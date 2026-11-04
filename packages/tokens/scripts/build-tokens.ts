@@ -130,9 +130,16 @@ function buildTailwindTheme(tokens: TokenInfo[]): string {
   lines.push("  --font-*: initial;");
   add("font", "font");
 
-  lines.push("", "  /* 字号：text-body、text-caption …… */");
+  lines.push("", "  /* 字号：text-body、text-caption …… 每级自动带上 leading 里的行高 */");
   lines.push("  --text-*: initial;");
-  add("text", "text");
+  for (const t of tokens.filter((t) => t.path[0] === "text")) {
+    const key = t.path.slice(1).join("-");
+    lines.push(`  --text-${key}: var(--${t.name});`);
+    const leading = tokens.find(
+      (l) => l.path[0] === "leading" && l.path.slice(1).join("-") === key,
+    );
+    if (leading) lines.push(`  --text-${key}--line-height: var(--${leading.name});`);
+  }
 
   lines.push("", "  /* 间距：p-4 = 4 × 4px = 16px，跟 4pt 网格一一对应 */");
   lines.push("  --spacing: var(--sl-space-unit);");

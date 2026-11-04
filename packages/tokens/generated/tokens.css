@@ -5,62 +5,94 @@
   --sl-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Segoe UI', sans-serif;
   --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --sl-text-caption: 12px;
-  --sl-text-footnote: 13px;
-  --sl-text-body: 15px;
-  --sl-text-title: 17px;
-  --sl-text-headline: 22px;
+  --sl-text-footnote: 14px;
+  --sl-text-body: 16px;
+  --sl-text-title: 18px;
+  --sl-text-headline: 24px;
+  --sl-leading-caption: 16px;
+  --sl-leading-footnote: 20px;
+  --sl-leading-body: 24px;
+  --sl-leading-title: 26px;
+  --sl-leading-headline: 32px;
   --sl-space-unit: 4px; /** 4pt 网格的基本单位。所有间距都是它的整数倍。 */
-  --sl-radius-sm: 4px;
-  --sl-radius-md: 8px;
-  --sl-radius-lg: 12px;
-  --sl-radius-bubble: 16px;
-  --sl-radius-full: 999px;
+  --sl-radius-sm: 6px; /** 小标签、状态标签 */
+  --sl-radius-md: 10px; /** 小按钮、输入框、菜单项 */
+  --sl-radius-lg: 20px; /** 卡片、面板、对话框 */
+  --sl-radius-bubble: 22px; /** 消息气泡 */
+  --sl-radius-full: 999px; /** 头像、胶囊按钮、圆形图标按钮、输入框外壳 */
   --sl-duration-fast: 0.15s;
   --sl-duration-normal: 0.25s;
-  --sl-color-bg: #fafaf9;
-  --sl-color-surface: #ffffff;
-  --sl-color-surface-2: #f2f1ef;
-  --sl-color-fg: #1c1b1a;
-  --sl-color-fg-muted: #6b6862;
-  --sl-color-border: #e4e2de;
-  --sl-color-accent: #c2410c;
-  --sl-color-accent-soft: #fdeee6;
-  --sl-color-status-running: #1d4ed8;
-  --sl-color-status-waiting: #b45309;
-  --sl-color-status-done: #15803d;
-  --sl-color-status-failed: #b91c1c;
+  --sl-color-bg: #ffffff; /** 对话区底色 */
+  --sl-color-bg-sidebar: #f7f7f8; /** 侧栏底色，比对话区稍深（浅色下稍灰） */
+  --sl-color-surface: #f1f1f3; /** agent 气泡、卡片、输入框 */
+  --sl-color-surface-2: #e8e8eb; /** surface 上再叠一层：选中行、字母键、加号按钮 */
+  --sl-color-fg: #18181a; /** 主要文字 */
+  --sl-color-fg-muted: #6c6c73; /** 次要文字 */
+  --sl-color-border: #e3e3e6; /** 分割线、描边 */
+  --sl-color-accent: #6b3ad6; /** 强调色（紫）：用户消息气泡、主按钮、语音键 */
+  --sl-color-accent-soft: #f1ebff; /** 强调色的浅底：选中项、提及 */
+  --sl-color-on-accent: #ffffff; /** accent / danger 底上的文字和图标 */
+  --sl-color-danger: #b91c1c; /** 危险操作按钮的底色（删除、解绑） */
+  --sl-color-status-running: #1d4ed8; /** 任务：进行中 */
+  --sl-color-status-waiting: #b45309; /** 任务：等待中 */
+  --sl-color-status-done: #15803d; /** 任务：已完成 */
+  --sl-color-status-failed: #b91c1c; /** 任务：失败 */
+  --sl-color-agent-purple: #9259f5; /** agent 头像颜色，深浅模式相同 */
+  --sl-color-agent-blue: #2f7cf6;
+  --sl-color-agent-red: #f03a4b;
+  --sl-color-agent-orange: #f59a0b;
+  --sl-color-agent-green: #1fb85a;
+  --sl-color-agent-pink: #ec4c9a;
 }
 
 /* 深色：跟随系统设置。用户手动选了浅色（data-theme=light）时不生效。 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sl-color-bg: #161514;
-    --sl-color-surface: #1f1e1c;
-    --sl-color-surface-2: #282724;
-    --sl-color-fg: #efede9;
-    --sl-color-fg-muted: #a29e96;
-    --sl-color-border: #36342f;
-    --sl-color-accent: #fb8a4c;
-    --sl-color-accent-soft: #3a2418;
+    --sl-color-bg: #121213;
+    --sl-color-bg-sidebar: #0e0e0f;
+    --sl-color-surface: #1b1b1d;
+    --sl-color-surface-2: #252527;
+    --sl-color-fg: #f2f2f3;
+    --sl-color-fg-muted: #909097;
+    --sl-color-border: #2c2c2f;
+    --sl-color-accent: #7c4ce6;
+    --sl-color-accent-soft: #2b1f4d;
+    --sl-color-on-accent: #ffffff;
+    --sl-color-danger: #d63a3a;
     --sl-color-status-running: #8fb0ff;
     --sl-color-status-waiting: #f3b35e;
     --sl-color-status-done: #6fcf8f;
     --sl-color-status-failed: #f58a8a;
+    --sl-color-agent-purple: #9259f5;
+    --sl-color-agent-blue: #2f7cf6;
+    --sl-color-agent-red: #f03a4b;
+    --sl-color-agent-orange: #f59a0b;
+    --sl-color-agent-green: #1fb85a;
+    --sl-color-agent-pink: #ec4c9a;
   }
 }
 
 /* 深色：用户手动选了深色 */
 :root[data-theme="dark"] {
-  --sl-color-bg: #161514;
-  --sl-color-surface: #1f1e1c;
-  --sl-color-surface-2: #282724;
-  --sl-color-fg: #efede9;
-  --sl-color-fg-muted: #a29e96;
-  --sl-color-border: #36342f;
-  --sl-color-accent: #fb8a4c;
-  --sl-color-accent-soft: #3a2418;
+  --sl-color-bg: #121213;
+  --sl-color-bg-sidebar: #0e0e0f;
+  --sl-color-surface: #1b1b1d;
+  --sl-color-surface-2: #252527;
+  --sl-color-fg: #f2f2f3;
+  --sl-color-fg-muted: #909097;
+  --sl-color-border: #2c2c2f;
+  --sl-color-accent: #7c4ce6;
+  --sl-color-accent-soft: #2b1f4d;
+  --sl-color-on-accent: #ffffff;
+  --sl-color-danger: #d63a3a;
   --sl-color-status-running: #8fb0ff;
   --sl-color-status-waiting: #f3b35e;
   --sl-color-status-done: #6fcf8f;
   --sl-color-status-failed: #f58a8a;
+  --sl-color-agent-purple: #9259f5;
+  --sl-color-agent-blue: #2f7cf6;
+  --sl-color-agent-red: #f03a4b;
+  --sl-color-agent-orange: #f59a0b;
+  --sl-color-agent-green: #1fb85a;
+  --sl-color-agent-pink: #ec4c9a;
 }

@@ -1,18 +1,30 @@
 {
-  "$description": "临时 token：浅色模式的颜色。和 color.dark.json 的 key 必须一一对应。",
+  "$description": "浅色模式的颜色，从 Figma（SoloLab 文件的 Color 集合 · Light 模式）同步。和 color.dark.json 的 key 必须一一对应。",
   "color": {
     "$type": "color",
-    "bg": { "$value": "#fafaf9" },
-    "surface": { "$value": "#ffffff" },
-    "surface-2": { "$value": "#f2f1ef" },
-    "fg": { "$value": "#1c1b1a" },
-    "fg-muted": { "$value": "#6b6862" },
-    "border": { "$value": "#e4e2de" },
-    "accent": { "$value": "#c2410c" },
-    "accent-soft": { "$value": "#fdeee6" },
-    "status-running": { "$value": "#1d4ed8" },
-    "status-waiting": { "$value": "#b45309" },
-    "status-done": { "$value": "#15803d" },
-    "status-failed": { "$value": "#b91c1c" }
+    "bg": { "$value": "#ffffff", "$description": "对话区底色" },
+    "bg-sidebar": { "$value": "#f7f7f8", "$description": "侧栏底色，比对话区稍深（浅色下稍灰）" },
+    "surface": { "$value": "#f1f1f3", "$description": "agent 气泡、卡片、输入框" },
+    "surface-2": {
+      "$value": "#e8e8eb",
+      "$description": "surface 上再叠一层：选中行、字母键、加号按钮"
+    },
+    "fg": { "$value": "#18181a", "$description": "主要文字" },
+    "fg-muted": { "$value": "#6c6c73", "$description": "次要文字" },
+    "border": { "$value": "#e3e3e6", "$description": "分割线、描边" },
+    "accent": { "$value": "#6b3ad6", "$description": "强调色（紫）：用户消息气泡、主按钮、语音键" },
+    "accent-soft": { "$value": "#f1ebff", "$description": "强调色的浅底：选中项、提及" },
+    "on-accent": { "$value": "#ffffff", "$description": "accent / danger 底上的文字和图标" },
+    "danger": { "$value": "#b91c1c", "$description": "危险操作按钮的底色（删除、解绑）" },
+    "status-running": { "$value": "#1d4ed8", "$description": "任务：进行中" },
+    "status-waiting": { "$value": "#b45309", "$description": "任务：等待中" },
+    "status-done": { "$value": "#15803d", "$description": "任务：已完成" },
+    "status-failed": { "$value": "#b91c1c", "$description": "任务：失败" },
+    "agent-purple": { "$value": "#9259f5", "$description": "agent 头像颜色，深浅模式相同" },
+    "agent-blue": { "$value": "#2f7cf6" },
+    "agent-red": { "$value": "#f03a4b" },
+    "agent-orange": { "$value": "#f59a0b" },
+    "agent-green": { "$value": "#1fb85a" },
+    "agent-pink": { "$value": "#ec4c9a" }
   }
 }
