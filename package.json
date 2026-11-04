@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @sololab/server dev",
+    "dev": "concurrently -n server,web -c blue,green \"pnpm --filter @sololab/server dev\" \"pnpm --filter @sololab/web dev\"",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
@@ -16,6 +16,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
+    "concurrently": "9.2.5",
     "typescript": "6.0.3"
   }
 }
