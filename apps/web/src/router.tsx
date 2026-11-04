@@ -3,14 +3,16 @@ import { ConnectionPage } from "./pages/connection-page.tsx";
 
 const rootRoute = createRootRoute({
   component: () => (
-    <div className="app">
-      <header className="app-header">
-        <Link to="/" className="brand">
+    <div className="mx-auto max-w-[880px] px-4 pb-12">
+      <header className="flex items-center gap-2.5 border-b border-border py-4">
+        <Link to="/" className="font-bold text-fg no-underline">
           SoloLab
         </Link>
-        <span className="tag">P0 骨架</span>
+        <span className="rounded-sm border border-border px-1.5 text-caption text-fg-muted">
+          P0 骨架
+        </span>
       </header>
-      <main className="app-main">
+      <main className="pt-6">
         <Outlet />
       </main>
     </div>

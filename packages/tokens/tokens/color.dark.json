@@ -1,0 +1,18 @@
+{
+  "$description": "临时 token：深色模式的颜色。和 color.light.json 的 key 必须一一对应。",
+  "color": {
+    "$type": "color",
+    "bg": { "$value": "#161514" },
+    "surface": { "$value": "#1f1e1c" },
+    "surface-2": { "$value": "#282724" },
+    "fg": { "$value": "#efede9" },
+    "fg-muted": { "$value": "#a29e96" },
+    "border": { "$value": "#36342f" },
+    "accent": { "$value": "#fb8a4c" },
+    "accent-soft": { "$value": "#3a2418" },
+    "status-running": { "$value": "#8fb0ff" },
+    "status-waiting": { "$value": "#f3b35e" },
+    "status-done": { "$value": "#6fcf8f" },
+    "status-failed": { "$value": "#f58a8a" }
+  }
+}

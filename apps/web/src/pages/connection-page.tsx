@@ -6,42 +6,69 @@ export function ConnectionPage({ agentId }: { agentId: string }) {
   const { status, log } = useAgentConnection(agentId);
 
   return (
-    <section className="panel">
-      <h1>连接调试</h1>
-      <dl className="facts">
-        <dt>Agent</dt>
-        <dd>
-          <code>{agentId}</code>
+    <section>
+      <h1 className="mb-4 text-headline font-semibold">连接调试</h1>
+      <dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.5">
+        <dt className="text-fg-muted">Agent</dt>
+        <dd className="m-0">
+          <code className="font-mono">{agentId}</code>
         </dd>
-        <dt>状态</dt>
-        <dd data-testid="status" data-kind={status.kind}>
+        <dt className="text-fg-muted">状态</dt>
+        <dd data-testid="status" data-kind={status.kind} className={`m-0 ${statusColor(status)}`}>
           {describe(status)}
         </dd>
-        <dt>往返延迟</dt>
-        <dd data-testid="rtt">
+        <dt className="text-fg-muted">往返延迟</dt>
+        <dd data-testid="rtt" className="m-0 tabular-nums">
           {status.kind === "ready" && status.rttMs !== null ? `${status.rttMs} ms` : "—"}
         </dd>
       </dl>
 
       {status.kind === "upgrade_required" && (
-        <p className="notice">当前版本太旧，服务端已不再支持。请刷新页面或更新应用。</p>
+        <p className="mt-4 rounded-md border border-accent bg-accent-soft px-3.5 py-2.5">
+          当前版本太旧，服务端已不再支持。请刷新页面或更新应用。
+        </p>
       )}
 
-      <h2>最近的消息</h2>
-      <ol className="log" data-testid="log">
+      <h2 className="mt-6 mb-2 text-title font-semibold">最近的消息</h2>
+      <ol
+        data-testid="log"
+        className="m-0 max-h-[360px] list-none overflow-auto rounded-md border border-border bg-surface p-0 text-footnote"
+      >
         {log
           .slice()
           .reverse()
           .map((entry) => (
-            <li key={`${entry.at}-${entry.direction}-${entry.text}`} data-dir={entry.direction}>
-              <time>{new Date(entry.at).toLocaleTimeString("zh-CN", { hour12: false })}</time>
-              <span className="dir">{arrow(entry.direction)}</span>
-              <code>{entry.text}</code>
+            <li
+              key={`${entry.at}-${entry.direction}-${entry.text}`}
+              className="grid grid-cols-[72px_16px_1fr] gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+            >
+              <time className="text-fg-muted tabular-nums">
+                {new Date(entry.at).toLocaleTimeString("zh-CN", { hour12: false })}
+              </time>
+              <span className="text-fg-muted">{arrow(entry.direction)}</span>
+              <code className="font-mono break-all">{entry.text}</code>
             </li>
           ))}
       </ol>
     </section>
   );
+}
+
+/** 状态文字的颜色，用的是 token 里的状态色。 */
+function statusColor(status: ConnectionStatus): string {
+  switch (status.kind) {
+    case "ready":
+      return "text-status-done";
+    case "connecting":
+    case "handshaking":
+      return "text-status-running";
+    case "disconnected":
+      return "text-status-waiting";
+    case "upgrade_required":
+      return "text-status-failed";
+    case "idle":
+      return "text-fg-muted";
+  }
 }
 
 function describe(status: ConnectionStatus): string {
