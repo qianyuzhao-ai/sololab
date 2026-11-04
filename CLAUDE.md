@@ -52,4 +52,16 @@
 
 提交前至少跑一遍 `pnpm lint` 和 `pnpm typecheck`。
 
-启动、部署相关的命令等对应的施工步骤做完再补。
+- `pnpm dev`：启动本地服务端（wrangler dev，地址 http://localhost:8787）
+
+在 `apps/server` 目录下：
+
+- `pnpm smoke`：冒烟测试，先 `pnpm dev` 起服务再跑
+- `pnpm types`：改了 `wrangler.jsonc` 后重新生成 `worker-configuration.d.ts`，不然 typecheck 会挂
+
+### 服务端注意事项
+
+- 现在所有接口都没有登录校验，只能在本地用。做登录前别部署到线上。
+- 客户端只能收到 `packages/protocol` 里定义的消息。新写的 DO 要重写 `shouldSendProtocolMessages` 返回 `false`，并设 `sendIdentityOnConnect: false`。
+
+部署相关的命令等第 8 步做完再补。
