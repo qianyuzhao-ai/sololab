@@ -1,0 +1,116 @@
+/* 临时样式。第 5 步接入设计 token 后，颜色和尺寸都换成 token 变量。 */
+:root {
+  color-scheme: light dark;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
+  line-height: 1.6;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --text: #1c1c1e;
+  --muted: #6e6e73;
+  --border: #e5e5ea;
+  --accent: #c2410c;
+  background: var(--bg);
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161616;
+    --surface: #1f1f1f;
+    --text: #f2f2f7;
+    --muted: #a1a1a6;
+    --border: #333336;
+    --accent: #fb8a4c;
+  }
+}
+body {
+  margin: 0;
+}
+.app {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+.tag {
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+.app-main {
+  padding-top: 24px;
+}
+.panel h1 {
+  font-size: 22px;
+  margin: 0 0 16px;
+}
+.panel h2 {
+  font-size: 16px;
+  margin: 24px 0 8px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+}
+[data-kind="ready"] {
+  color: #15803d;
+}
+[data-kind="upgrade_required"],
+[data-kind="disconnected"] {
+  color: var(--accent);
+}
+.notice {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.log {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 360px;
+  overflow: auto;
+}
+.log li {
+  display: grid;
+  grid-template-columns: 80px 16px 1fr;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.log li:last-child {
+  border-bottom: none;
+}
+.log time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.log code {
+  overflow-wrap: anywhere;
+}

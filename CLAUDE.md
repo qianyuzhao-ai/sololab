@@ -52,7 +52,8 @@
 
 提交前至少跑一遍 `pnpm lint` 和 `pnpm typecheck`。
 
-- `pnpm dev`：启动本地服务端（wrangler dev，地址 http://localhost:8787）
+- `pnpm dev`：同时启动服务端（http://localhost:8787）和网页前端（http://localhost:5173）。打开 5173 就行，接口请求会被 Vite 转给 8787
+- 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
 
 在 `apps/server` 目录下：
 
@@ -63,5 +64,9 @@
 
 - 现在所有接口都没有登录校验，只能在本地用。做登录前别部署到线上。
 - 客户端只能收到 `packages/protocol` 里定义的消息。新写的 DO 要重写 `shouldSendProtocolMessages` 返回 `false`，并设 `sendIdentityOnConnect: false`。
+
+在 `apps/web` 目录下：
+
+- `pnpm build`：生产构建，输出到 `dist/`
 
 部署相关的命令等第 8 步做完再补。
