@@ -32,6 +32,9 @@
     // 运行环境。不是 local 时，还没加登录校验的临时接口一律 404（见 src/local-only.ts）。
     "ENVIRONMENT": "local"
   },
+  // 要用到的密钥。本地放 .dev.vars（不提交），线上用 wrangler secret put。
+  // 写在这里以后，wrangler types 只按这份清单生成类型，不再去猜 .dev.vars / .env 里有什么。
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] },
 
   "env": {
     // 部署：apps/web 先 pnpm build，再在这里 wrangler deploy --env staging
@@ -62,7 +65,8 @@
       "vars": {
         "MIN_PROTOCOL_VERSION": "1",
         "ENVIRONMENT": "staging"
-      }
+      },
+      "secrets": { "required": ["BETTER_AUTH_SECRET"] }
     }
   }
 }

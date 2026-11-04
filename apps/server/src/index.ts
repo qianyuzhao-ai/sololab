@@ -1,26 +1,61 @@
 /**
  * Worker 入口：所有请求先到这里，再按路径分给对应的 Durable Object。
  *
- * ⚠️ 现在还没有登录，/api/users、/api/agents 谁都能调，所以用 localOnly
- * 挡着，只在本地开发时开放，staging 上返回 404。
- * 做登录那一步时，要给这些接口加上身份校验，去掉 localOnly，
- * 并且 DO 的名字要带上用户 id，防止访问到别人的数据。
+ * 登录相关的请求（/api/auth/*）交给 Better Auth。
+ * 其他要用到用户数据的接口都挂 requireSession，没登录返回 401。
+ * DO 的名字由服务端根据登录用户拼出来，客户端没法指定别人的。
  */
 import { getAgentByName } from "agents";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import { type Auth, type AuthSession, createAuth } from "./auth.ts";
+import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
 import { localOnly } from "./local-only.ts";
+import { AGENT_ID_PATTERN, agentObjectName } from "./names.ts";
 import { readProtocolPolicy } from "./protocol/session.ts";
 
 export { AgentDO } from "./agents/agent-do.ts";
 export { UserDO } from "./agents/user-do.ts";
 
-const app = new Hono<{ Bindings: Env }>();
+type AppEnv = {
+  Bindings: Env;
+  Variables: { auth: Auth; session: AuthSession };
+};
 
-/** DO 名字只允许字母、数字、横线、下划线，最长 64 位。 */
-const NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const app = new Hono<AppEnv>();
 
-app.use("/api/users/*", localOnly);
-app.use("/api/agents/*", localOnly);
+/** 本地开发时网页跑在 Vite 上，跟 Worker 不是同一个端口。 */
+const LOCAL_WEB_ORIGIN = "http://localhost:5173";
+
+/** 给这次请求现建一个 auth。env 只有收到请求时才拿得到，没法在顶层建全局的。 */
+const withAuth = createMiddleware<AppEnv>(async (c, next) => {
+  const origin = new URL(c.req.url).origin;
+  const local = c.env.ENVIRONMENT === "local";
+  c.set(
+    "auth",
+    createAuth({
+      database: c.env.DB,
+      secret: c.env.BETTER_AUTH_SECRET,
+      baseURL: origin,
+      trustedOrigins: local ? [origin, LOCAL_WEB_ORIGIN] : [origin],
+      sendOtp: local
+        ? sendOtpToLog
+        : async () => {
+            // TODO(登录)：接 Resend。在那之前线上发不了验证码，直接报错，不假装发出去了。
+            throw new Error("邮件发送还没配置");
+          },
+    }),
+  );
+  await next();
+});
+
+/** 没登录返回 401；登录了把会话放进 c.var.session。网页用 cookie，App 用 Bearer。 */
+const requireSession = createMiddleware<AppEnv>(async (c, next) => {
+  const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
+  if (!session) return c.json({ error: "unauthorized" }, 401);
+  c.set("session", session);
+  await next();
+});
 
 app.get("/api/health", async (c) => {
   const policy = readProtocolPolicy(c.env.MIN_PROTOCOL_VERSION);
@@ -33,23 +68,34 @@ app.get("/api/health", async (c) => {
   });
 });
 
-/** 临时接口：验证 UserDO 通了。做登录时换掉。 */
-app.get("/api/users/:userId/ping", async (c) => {
-  const userId = c.req.param("userId");
-  if (!NAME_PATTERN.test(userId)) return c.json({ error: "bad user id" }, 400);
-  const user = await getAgentByName(c.env.USER_DO, userId);
-  return c.json(await user.ping());
+app.on(["GET", "POST"], "/api/auth/*", withAuth, (c) => c.var.auth.handler(c.req.raw));
+
+/** 当前登录的用户。顺便调一下他的 UserDO，确认 DO 按用户分开了。 */
+app.get("/api/me", withAuth, requireSession, async (c) => {
+  const { user } = c.var.session;
+  const userDo = await getAgentByName(c.env.USER_DO, user.id);
+  return c.json({
+    user: { id: user.id, email: user.email, name: user.name },
+    userDo: await userDo.ping(),
+  });
 });
 
 /** 客户端连某个 agent 的 WebSocket。 */
-app.get("/api/agents/:agentId/ws", async (c) => {
+app.get("/api/agents/:agentId/ws", withAuth, requireSession, async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
     return c.text("需要 WebSocket 连接", 426);
   }
   const agentId = c.req.param("agentId");
-  if (!NAME_PATTERN.test(agentId)) return c.json({ error: "bad agent id" }, 400);
-  const agent = await getAgentByName(c.env.AGENT_DO, agentId);
+  if (!AGENT_ID_PATTERN.test(agentId)) return c.json({ error: "bad agent id" }, 400);
+  const name = agentObjectName(c.var.session.user.id, agentId);
+  const agent = await getAgentByName(c.env.AGENT_DO, name);
   return agent.fetch(c.req.raw);
+});
+
+/** 只在本地：冒烟脚本拿最近一次发出的验证码。 */
+app.get("/api/dev/last-otp", localOnly, (c) => {
+  const otp = readLastOtp(c.req.query("email") ?? "");
+  return otp ? c.json({ otp }) : c.json({ error: "not found" }, 404);
 });
 
 app.notFound((c) => c.json({ error: "not found" }, 404));

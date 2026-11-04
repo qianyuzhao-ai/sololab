@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.5 · 2026-11-04 · 状态：方案草案</div>
+  <div class="meta">版本 v0.6 · 2026-11-04 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.5 更新</strong>
+  <strong>v0.6 更新</strong>
+  <ul>
+    <li>登录确定用 Better Auth 实现。会话改为每台设备一个可续期的会话 token（网页用 cookie，App 用 Bearer），不再自己做 access + refresh 两段式；D1 的账号表按 Better Auth 的结构来（第 9、12 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.5 更新</strong>
   <ul>
     <li>确定客户端只说我们自己的协议，SDK 的内部格式只在服务端出现；协议带版本号，服务端兼容新旧两版，并设最低支持版本（第 10 节）。</li>
   </ul>
@@ -550,10 +554,10 @@
 </table>
 </div>
 <ul>
-  <li><strong>统一会话</strong>：三种方式验证通过后，Worker 签发 SoloLab 自己的会话：短期 access token 加长期 refresh token，存在 D1 的 <code>auth_sessions</code> 中。每台设备一个会话，可以在设置里查看和注销。</li>
-  <li><strong>账号合并</strong>：一个账号可以绑定多种登录方式（<code>identities</code> 表）。邮箱已验证且相同时自动归到同一账号。Apple 的"隐藏邮件地址"无法自动匹配，用户可以在设置里手动绑定。</li>
+  <li><strong>统一会话</strong>：三种方式验证通过后，Worker 签发 SoloLab 自己的会话 token，存在 D1 的 <code>session</code> 表里。每台设备一个会话，有效期内经常使用会自动续期，长期不用就过期。网页放在 HttpOnly cookie 里，App 放在 <code>Authorization: Bearer</code> 请求头里。可以在设置里查看和注销每台设备。</li>
+  <li><strong>账号合并</strong>：一个账号可以绑定多种登录方式（<code>account</code> 表，每种登录方式一行）。邮箱已验证且相同时自动归到同一账号。Apple 的"隐藏邮件地址"无法自动匹配，用户可以在设置里手动绑定。</li>
   <li><strong>上架要求</strong>：iOS 提供了 Google 登录，就必须同时提供 Apple 登录。本方案已满足。</li>
-  <li><strong>实现</strong>：可以用 Better Auth（支持在 Workers + D1 上运行）。邮件发送用 Cloudflare Email Service 或 Resend。</li>
+  <li><strong>实现</strong>：用 Better Auth（在 Workers + D1 上运行，邮箱验证码、Apple / Google 的 ID Token 校验、账号合并、设备会话都有现成实现）。邮件发送用 Resend，以后可换 Cloudflare Email Service。</li>
 </ul>
 
 <h3>密钥与安全</h3>
@@ -742,10 +746,11 @@ messages  (seq, session_id, role, parts_json, provider_meta_json,
 memories  (id, content, vector_id, source_session, created_at)</code></pre>
 
 <h3>D1（全局）</h3>
-<pre><code>users         (id, email, display_name, created_at)
-identities    (id, user_id, provider, subject, email, created_at)  -- provider: apple | google | email
-auth_sessions (id, user_id, device_id, refresh_hash, expires_at)
-email_codes   (email, code_hash, attempts, expires_at)</code></pre>
+<pre><code>-- 下面四张表的结构由 Better Auth 决定，这里只列主要字段
+user          (id, email, name, email_verified, created_at)
+account       (id, user_id, provider_id, account_id, created_at)  -- 每种登录方式一行；provider_id: apple | google | email
+session       (id, user_id, token, expires_at, ip_address, user_agent)  -- 每台设备一行
+verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存哈希</code></pre>
 
 <!-- 13 -->
 <h2 id="roadmap"><span class="num">13</span>里程碑</h2>
@@ -814,6 +819,7 @@ email_codes   (email, code_hash, attempts, expires_at)</code></pre>
     <tr><td>主 agent</td><td>首个 agent 默认为主；可切换的设计已预留，前期不做切换</td><td>v0.3</td></tr>
     <tr><td>接口协议</td><td>用 Zod 定义，导出 JSON Schema 供 Swift 使用</td><td>v0.4</td></tr>
     <tr><td>协议边界</td><td>客户端只说自有协议，SDK 格式只在服务端；协议带版本号，兼容新旧两版，设最低支持版本</td><td>v0.5</td></tr>
+    <tr><td>登录实现</td><td>用 Better Auth；每台设备一个可续期的会话 token（网页 cookie，App Bearer），表结构按 Better Auth</td><td>v0.6</td></tr>
   </tbody>
 </table>
 </div>
