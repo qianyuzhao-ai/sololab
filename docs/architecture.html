@@ -188,11 +188,18 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.2 · 2026-11-04 · 状态：方案草案</div>
+  <div class="meta">版本 v0.3 · 2026-11-04 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.2 更新</strong>
+  <strong>v0.3 更新</strong>
+  <ul>
+    <li>登录方式确定为 Apple、Google、邮箱三种（第 9 节）。</li>
+    <li>Figma 作为设计规范的唯一源头（第 11 节）。</li>
+    <li>新增"设置 → 用量"：按 agent、模型、时间查看 token 用量和费用（第 6 节）。</li>
+    <li>首次引导创建的 agent 默认为主 agent；主 agent 设计为可切换，前期不做切换功能（第 5 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.2 更新</strong>
   <ul>
     <li>iOS / iPadOS 改为 SwiftUI 原生开发；新增第 11 节"设计系统与跨端一致性"。</li>
     <li>新增用户画像：全局有一份默认画像，创建 agent 时如果单独填写，就用填写的版本（第 8 节）。</li>
@@ -210,12 +217,12 @@
     <li><a href="#models">模型接入</a></li>
     <li><a href="#capabilities">能力：MCP 与 Skill</a></li>
     <li><a href="#memory">记忆、上下文与用户画像</a></li>
-    <li><a href="#security">密钥与安全</a></li>
+    <li><a href="#security">账号、密钥与安全</a></li>
     <li><a href="#clients">客户端与多端同步</a></li>
     <li><a href="#design">设计系统与跨端一致性</a></li>
     <li><a href="#data">数据模型</a></li>
     <li><a href="#roadmap">里程碑</a></li>
-    <li><a href="#open">待定问题</a></li>
+    <li><a href="#open">决策记录</a></li>
   </ol>
 </nav>
 
@@ -223,7 +230,7 @@
 <h2 id="scope"><span class="num">01</span>目标与范围</h2>
 <h3>核心流程</h3>
 <ol>
-  <li><strong>首次引导</strong>：配置至少一个模型 Provider，填写默认用户画像，然后创建<strong>主 agent</strong>。之后的大多数对话都发生在主 agent 这里。</li>
+  <li><strong>首次引导</strong>：登录后配置至少一个模型 Provider，填写默认用户画像，然后创建第一个 agent。这个 agent 默认就是<strong>主 agent</strong>，之后的大多数对话都发生在它这里。</li>
   <li><strong>创建工作 agent</strong>：每个工作 agent 有自己的身份标签、性格、模型、MCP 和 Skill。记忆与上下文完全独立。</li>
   <li><strong>委派与回报</strong>：主 agent 把需求交接给工作 agent，异步等待执行结果，再汇总汇报给用户。</li>
   <li><strong>模型可选</strong>：创建 agent 时选择模型，之后可以随时单独修改。</li>
@@ -250,7 +257,7 @@
 <!-- 2 -->
 <h2 id="concepts"><span class="num">02</span>核心概念</h2>
 <div class="cards">
-  <div class="card"><h4>主 Agent</h4><p>每个用户唯一一个，默认的对话入口，也是 agent 之间唯一的沟通枢纽。负责理解需求、委派任务、汇总结果。</p></div>
+  <div class="card"><h4>主 Agent</h4><p>每个用户同一时刻只有一个，默认的对话入口，也是 agent 之间唯一的沟通枢纽。"主"是一个角色，不是固定身份，以后可以切换给别的 agent。</p></div>
   <div class="card"><h4>工作 Agent</h4><p>按身份创建，比如"研究员"或"前端工程师"。各自有独立的人格、模型、工具和记忆。</p></div>
   <div class="card"><h4>Provider</h4><p>一个模型服务账号：厂商类型、Base URL、加密后的 API Key。agent 通过引用 Provider 来选择模型。</p></div>
   <div class="card"><h4>Task</h4><p>一次委派。包含 brief、期望产出、状态、结果、用量。可以查看完整的执行过程。</p></div>
@@ -326,7 +333,7 @@
   <thead><tr><th>组件</th><th>粒度</th><th>职责</th></tr></thead>
   <tbody>
     <tr><td>Worker</td><td>无状态</td><td>鉴权、把请求路由到对应 DO、WebSocket 升级、托管 Web 前端的静态资源</td></tr>
-    <tr><td><code>UserDO</code></td><td>每用户 1 个</td><td>Provider 配置（加密密钥）、默认用户画像、agent 目录、Task 表（委派的唯一事实来源）、设备在线状态、全局通知推送</td></tr>
+    <tr><td><code>UserDO</code></td><td>每用户 1 个</td><td>Provider 配置（加密密钥）、主 agent 指针、默认用户画像、agent 目录、用量汇总、Task 表（委派的唯一事实来源）、设备在线状态、全局通知推送</td></tr>
     <tr><td><code>AgentDO</code></td><td>每 agent 1 个</td><td>人格与配置、会话和消息、模型调用和工具执行循环、记忆读写、流式推送给所有已连接的客户端</td></tr>
     <tr><td>D1</td><td>全局</td><td>账号、登录会话、用户 ID 到 DO 的映射等跨用户的数据</td></tr>
     <tr><td>R2</td><td>全局</td><td>用户上传的附件、agent 生成的文件</td></tr>
@@ -422,6 +429,21 @@
   <li><strong>可观测</strong>：UI 中每条委派都可以点开，查看工作 agent 的完整执行过程（消息、工具调用、用量）。</li>
 </ul>
 
+<h3>主 agent 是角色，不是身份</h3>
+<p>首次引导创建的第一个 agent 默认成为主 agent。前期<strong>不做</strong>切换功能，但设计上留好空间，以后加上切换时不用改数据结构和协作逻辑：</p>
+<ul>
+  <li><strong>单一指针</strong>：谁是主 agent，只由 UserDO 里的 <code>primary_agent_id</code> 一个字段决定。AgentDO 自身不存"我是主 agent"这类标记，所有 agent 的数据结构完全相同。</li>
+  <li><strong>工具按角色注入</strong>：每次调用模型前，AgentDO 先向 UserDO 查询自己当前的角色，再决定挂载哪组协作工具。主 agent 挂 <code>delegate</code> 等工具，工作 agent 挂 <code>ask_requester</code> 和 <code>complete_task</code>。</li>
+  <li><strong>服务端校验跟随指针</strong>：拓扑约束检查的是"调用方是否等于当前的 <code>primary_agent_id</code>"，而不是某个写死的 ID。</li>
+  <li><strong>界面跟随指针</strong>：客户端的默认入口、侧边栏置顶位置、主 agent 标识都读取这个字段，不写死。</li>
+</ul>
+<p>以后实现切换时需要额外处理的事项，先记录在这里：</p>
+<ul>
+  <li>切换前还有进行中的 Task：选择等待完成、转交给新的主 agent，或者取消。</li>
+  <li>原主 agent 的对话历史留在它自己身上，不迁移。新主 agent 从自己的历史开始。</li>
+  <li>原主 agent 降为普通工作 agent 后，可以被新主 agent 委派任务。</li>
+</ul>
+
 <!-- 6 -->
 <h2 id="models"><span class="num">06</span>模型接入</h2>
 <h3>两层配置</h3>
@@ -446,6 +468,26 @@
   <strong>中途换模型</strong>
   历史消息里可能有厂商特有的内容，比如 Claude 的 thinking 签名、各家不同格式的 tool call ID。因此存储时把这类内容放进 <code>provider_meta</code> 字段。换模型时，适配器丢弃不兼容的部分，并重新映射工具调用 ID，保证切换后对话还能继续。
 </div>
+
+<h3>用量与费用（设置 → 用量）</h3>
+<p>token 用量和费用集中展示在<strong>设置里的"用量"页面</strong>，不在对话界面里打扰用户。任务详情页只显示该任务自己的用量。</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>维度</th><th>展示内容</th></tr></thead>
+  <tbody>
+    <tr><td>时间</td><td>今天、本周、本月、自定义区间；按天的用量趋势图</td></tr>
+    <tr><td>按 agent</td><td>每个 agent 的 token 数和费用，委派任务产生的用量计入执行任务的工作 agent</td></tr>
+    <tr><td>按 Provider / 模型</td><td>每个 API 账号、每个模型的用量，方便对照厂商后台账单</td></tr>
+    <tr><td>token 明细</td><td>输入、输出、缓存命中、思考（reasoning）分开统计</td></tr>
+    <tr><td>预算</td><td>当前预算上限和已用比例；接近上限时提示</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>采集</strong>：每次模型调用结束，AgentDO 从响应里取出用量，写进这条消息的 <code>usage_json</code>，并上报给 UserDO 累加到按天汇总的表里。用量页只查汇总表，速度快。</li>
+  <li><strong>价格</strong>：官方 Provider（DeepSeek、OpenAI、Anthropic）内置价格表，随版本更新；中转站没有公开价格，由用户在 Provider 设置里为每个模型手动填写单价。没有单价的模型只显示 token 数，不显示金额。</li>
+  <li><strong>口径说明</strong>：页面上注明"费用为估算值，以厂商账单为准"。币种按价格表原币种显示，不做汇率换算。</li>
+</ul>
 
 <!-- 7 -->
 <h2 id="capabilities"><span class="num">07</span>能力：MCP 与 Skill</h2>
@@ -484,7 +526,27 @@
 </ul>
 
 <!-- 9 -->
-<h2 id="security"><span class="num">09</span>密钥与安全</h2>
+<h2 id="security"><span class="num">09</span>账号、密钥与安全</h2>
+<h3>登录方式</h3>
+<p>提供三种登录方式，三端一致。这里的 Google 登录只用于登录 SoloLab 账号，和模型接入无关。</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>方式</th><th>Web / macOS</th><th>iOS / iPadOS</th><th>服务端</th></tr></thead>
+  <tbody>
+    <tr><td>Apple 登录</td><td>Sign in with Apple JS（网页跳转）</td><td>系统原生 <code>AuthenticationServices</code></td><td>校验 Apple 的 ID Token</td></tr>
+    <tr><td>Google 登录</td><td>Google OAuth / OpenID Connect</td><td>Google Sign-In SDK</td><td>校验 Google 的 ID Token</td></tr>
+    <tr><td>邮箱登录</td><td colspan="2">输入邮箱，收 6 位验证码登录，不设密码</td><td>生成验证码并发送邮件，10 分钟有效，限制重试次数</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>统一会话</strong>：三种方式验证通过后，Worker 签发 SoloLab 自己的会话：短期 access token 加长期 refresh token，存在 D1 的 <code>auth_sessions</code> 中。每台设备一个会话，可以在设置里查看和注销。</li>
+  <li><strong>账号合并</strong>：一个账号可以绑定多种登录方式（<code>identities</code> 表）。邮箱已验证且相同时自动归到同一账号。Apple 的"隐藏邮件地址"无法自动匹配，用户可以在设置里手动绑定。</li>
+  <li><strong>上架要求</strong>：iOS 提供了 Google 登录，就必须同时提供 Apple 登录。本方案已满足。</li>
+  <li><strong>实现</strong>：可以用 Better Auth（支持在 Workers + D1 上运行）。邮件发送用 Cloudflare Email Service 或 Resend。</li>
+</ul>
+
+<h3>密钥与安全</h3>
 <ul>
   <li><strong>信封加密</strong>：主密钥放在 Workers Secret 里。每个用户生成一把数据密钥（DEK），DEK 用主密钥加密后保存。API Key 和 MCP 凭证都用 DEK 做 AES-GCM 加密（WebCrypto）。</li>
   <li><strong>只进不出</strong>：密钥只在服务端调用模型的那一刻解密，接口永远不返回明文。界面上只显示 <code>sk-…abcd</code>。</li>
@@ -523,11 +585,14 @@
 <!-- 11 -->
 <h2 id="design"><span class="num">11</span>设计系统与跨端一致性</h2>
 <p>Web/Mac 用 React，iOS/iPadOS 用 SwiftUI，两套 UI 代码天然会慢慢走样。办法是：<strong>让视觉决策只存在一个地方</strong>，两端都从那里生成或对照实现，并用自动化截图持续检查。</p>
+<div class="callout">
+  <strong>决策：Figma 是设计规范的唯一源头</strong>
+  颜色、字体、间距等 token 在 Figma Variables 中定义，组件规范也以 Figma 组件库为准。仓库里的 <code>tokens.json</code> 只从 Figma 导出，不手工修改；两端代码再从 <code>tokens.json</code> 生成。数据只有一个流向：Figma → 仓库 → 代码。</div>
 
 <h3>单一 token 源</h3>
 <figure>
 <div class="diagram">
-<svg viewBox="0 0 780 210" role="img" aria-label="设计 token 管线：Figma Variables 与 tokens.json 双向同步，tokens.json 经 Style Dictionary 生成 CSS 变量供 Web 和 macOS 使用，并生成 Swift 代码与颜色资源供 iOS 和 iPadOS 使用">
+<svg viewBox="0 0 780 210" role="img" aria-label="设计 token 管线：Figma Variables 导出为 tokens.json，tokens.json 经 Style Dictionary 生成 CSS 变量供 Web 和 macOS 使用，并生成 Swift 代码与颜色资源供 iOS 和 iPadOS 使用">
   <defs>
     <marker id="th" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
@@ -545,14 +610,14 @@
   <rect class="box-violet" x="620" y="134" width="140" height="56" rx="8"/>
   <text class="t" x="690" y="158">Swift + Assets</text><text class="s" x="690" y="177">iOS · iPadOS</text>
 
-  <path class="edge" d="M172 106 H223" marker-start="url(#th)" marker-end="url(#th)"/>
-  <text class="lbl" x="198" y="96">同步</text>
+  <path class="edge" d="M172 106 H223" marker-end="url(#th)"/>
+  <text class="lbl" x="198" y="96">导出</text>
   <path class="edge" d="M377 106 H428" marker-end="url(#th)"/>
   <path class="edge" d="M572 96 C 595 96, 595 50, 618 50" marker-end="url(#th)"/>
   <path class="edge" d="M572 116 C 595 116, 595 162, 618 162" marker-end="url(#th)"/>
 </svg>
 </div>
-<figcaption>图 3：设计师在 Figma 改 Variables，导出到仓库的 tokens.json；构建时自动生成两端代码。任何一端都不手写颜色值和尺寸。</figcaption>
+<figcaption>图 3：在 Figma 修改 Variables，导出到仓库的 tokens.json（可以用 Figma 插件或 Variables REST API 在 CI 中自动拉取）；构建时自动生成两端代码。任何一端都不手写颜色值和尺寸。</figcaption>
 </figure>
 
 <div class="table-wrap">
@@ -633,10 +698,14 @@
 <h3>UserDO（SQLite）</h3>
 <pre><code>providers (id, kind, name, base_url, key_cipher, key_hint, models_json, created_at)
   -- kind: openai | anthropic | deepseek | openai_compatible
-user_profile (default_profile, updated_at)                       -- 单行：默认用户画像
-agents    (id, name, role_tag, avatar, color, is_primary, created_at)   -- 目录，详情在 AgentDO
-tasks     (id, to_agent, brief, expected_output, status, result,
-           budget_json, usage_json, created_at, updated_at)        -- 发起方固定为主 agent
+user_settings (primary_agent_id, default_profile, updated_at)   -- 单行：当前主 agent 指针、默认用户画像
+agents    (id, name, role_tag, avatar, color, created_at)       -- 目录，详情在 AgentDO；不存"是否主 agent"
+tasks     (id, from_agent, to_agent, brief, expected_output, status, result,
+           budget_json, usage_json, created_at, updated_at)     -- from_agent 记录发起时的主 agent
+usage_daily  (date, agent_id, provider_id, model, input_tokens, output_tokens,
+              cached_tokens, reasoning_tokens, cost, currency)  -- 用量页的汇总数据
+model_prices (provider_id, model, input_price, output_price, cached_price,
+              currency, source)                                 -- source: builtin | user
 devices   (id, platform, name, push_token, local_tools_json, last_seen_at)
 mcp_creds (id, server_url, auth_cipher, created_at)</code></pre>
 
@@ -649,8 +718,10 @@ messages  (seq, session_id, role, parts_json, provider_meta_json,
 memories  (id, content, vector_id, source_session, created_at)</code></pre>
 
 <h3>D1（全局）</h3>
-<pre><code>users         (id, email, created_at)
-auth_sessions (id, user_id, device_id, expires_at)</code></pre>
+<pre><code>users         (id, email, display_name, created_at)
+identities    (id, user_id, provider, subject, email, created_at)  -- provider: apple | google | email
+auth_sessions (id, user_id, device_id, refresh_hash, expires_at)
+email_codes   (email, code_hash, attempts, expires_at)</code></pre>
 
 <!-- 13 -->
 <h2 id="roadmap"><span class="num">13</span>里程碑</h2>
@@ -658,8 +729,10 @@ auth_sessions (id, user_id, device_id, expires_at)</code></pre>
   <div class="phase"><div class="tag">P0</div><div>
     <h4>单 agent 跑通 + 设计基础</h4>
     <ul>
-      <li>账号登录，Provider 配置（4 类 API）</li>
-      <li>引导流程：填写默认用户画像，创建主 agent，选择模型</li>
+      <li>账号登录：Apple、Google、邮箱验证码</li>
+      <li>Provider 配置（4 类 API）</li>
+      <li>引导流程：填写默认用户画像，创建第一个 agent（默认为主 agent），选择模型</li>
+      <li>主 agent 指针（<code>primary_agent_id</code>）和按角色注入工具的机制，暂不开放切换界面</li>
       <li>流式对话，Web 端多标签页实时同步</li>
       <li>密钥信封加密</li>
       <li>设计 token 管线和核心组件规范 v1（Web 从第一天起就基于 token 开发）</li>
@@ -671,7 +744,7 @@ auth_sessions (id, user_id, device_id, expires_at)</code></pre>
     <ul>
       <li>创建和编辑工作 agent（人格、模型、远程 MCP、单独画像）</li>
       <li>委派工具、Task 状态机、异步回报与汇总</li>
-      <li>任务详情页、用量统计、预算限制</li>
+      <li>任务详情页、设置 → 用量页面、价格表、预算限制</li>
       <li>macOS 客户端（Tauri 2）</li>
     </ul>
   </div></div>
@@ -692,24 +765,32 @@ auth_sessions (id, user_id, device_id, expires_at)</code></pre>
       <li>两端截图对照测试接入 CI</li>
     </ul>
   </div></div>
+  <div class="phase"><div class="tag">以后</div><div>
+    <h4>暂不排期</h4>
+    <ul>
+      <li>切换主 agent（数据结构和机制已在 P0 预留，见第 5 节）</li>
+    </ul>
+  </div></div>
 </div>
 
 <!-- 14 -->
-<h2 id="open"><span class="num">14</span>待定问题</h2>
-<ul>
-  <li><strong>账号体系</strong>：邮箱验证码、Passkey、Sign in with Apple 选哪几种？iOS 上架如果提供第三方登录，就必须同时提供 Apple 登录。</li>
-  <li><strong>设计来源</strong>：是否以 Figma 作为视觉规范的源头？如果不用 Figma，tokens.json 就由人直接维护。</li>
-  <li><strong>费用展示</strong>：各家价格不同，中转站价格未知。是否允许用户为每个模型手动填写单价？</li>
-  <li><strong>主 agent 可替换</strong>：是否允许把某个工作 agent 升级为主 agent？</li>
-</ul>
-
-<h3>已定</h3>
-<ul>
-  <li>只接 API，不做 ChatGPT OAuth。</li>
-  <li>Web 与 macOS 用 React + Tauri 2；iOS / iPadOS 用 SwiftUI 原生开发。</li>
-  <li>用户画像：全局默认一份，创建 agent 时单独填写的优先。</li>
-  <li>agent 之间一律经过主 agent 中转。</li>
-</ul>
+<h2 id="open"><span class="num">14</span>决策记录</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>主题</th><th>决定</th><th>版本</th></tr></thead>
+  <tbody>
+    <tr><td>模型接入</td><td>只接 API，不做 ChatGPT OAuth</td><td>v0.1</td></tr>
+    <tr><td>客户端</td><td>Web 与 macOS 用 React + Tauri 2；iOS / iPadOS 用 SwiftUI 原生开发</td><td>v0.2</td></tr>
+    <tr><td>用户画像</td><td>全局默认一份，创建 agent 时单独填写的优先</td><td>v0.2</td></tr>
+    <tr><td>agent 通信</td><td>一律经过主 agent 中转</td><td>v0.2</td></tr>
+    <tr><td>登录</td><td>Apple、Google、邮箱验证码</td><td>v0.3</td></tr>
+    <tr><td>设计源头</td><td>Figma 是唯一源头，单向导出到 tokens.json</td><td>v0.3</td></tr>
+    <tr><td>费用展示</td><td>放在设置 → 用量；中转站单价由用户填写</td><td>v0.3</td></tr>
+    <tr><td>主 agent</td><td>首个 agent 默认为主；可切换的设计已预留，前期不做切换</td><td>v0.3</td></tr>
+  </tbody>
+</table>
+</div>
+<p>目前没有待定问题。</p>
 
 </main>
 </body>
