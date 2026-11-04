@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sololab",
+  "main": "src/index.ts",
+  // 不能晚于本地 workerd 运行时的版本日期（1.20261019）
+  "compatibility_date": "2026-10-19",
+  // agents 包依赖部分 Node 内置模块
+  "compatibility_flags": ["nodejs_compat"],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "USER_DO", "class_name": "UserDO" },
+      { "name": "AGENT_DO", "class_name": "AgentDO" }
+    ]
+  },
+  // 新建 DO 类要在这里登记一次。用 SQLite 存储的类放 new_sqlite_classes。
+  // 已经发布过的 tag 不能再改，以后加类就追加一条新的 tag。
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO", "AgentDO"] }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sololab",
+      // 本地开发用的占位 id。第 8 步建 staging 时换成真实的数据库 id。
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+
+  "vars": {
+    // 服务端最低支持的协议版本。比它老的客户端会收到 upgrade_required。
+    "MIN_PROTOCOL_VERSION": "1"
+  }
+}

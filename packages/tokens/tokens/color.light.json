@@ -1,0 +1,18 @@
+{
+  "$description": "临时 token：浅色模式的颜色。和 color.dark.json 的 key 必须一一对应。",
+  "color": {
+    "$type": "color",
+    "bg": { "$value": "#fafaf9" },
+    "surface": { "$value": "#ffffff" },
+    "surface-2": { "$value": "#f2f1ef" },
+    "fg": { "$value": "#1c1b1a" },
+    "fg-muted": { "$value": "#6b6862" },
+    "border": { "$value": "#e4e2de" },
+    "accent": { "$value": "#c2410c" },
+    "accent-soft": { "$value": "#fdeee6" },
+    "status-running": { "$value": "#1d4ed8" },
+    "status-waiting": { "$value": "#b45309" },
+    "status-done": { "$value": "#15803d" },
+    "status-failed": { "$value": "#b91c1c" }
+  }
+}

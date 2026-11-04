@@ -1,36 +1,31 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# 依赖
+node_modules/
 
-# dependencies
-/node_modules
-/.pnp
-.pnp.js
-
-# testing
-/coverage
-
-# next.js
-/.next/
-/out/
-
-# production
-/build
-
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# local env files
-.env*.local
-.env
-
-# vercel
-.vercel
-
-# typescript
+# 构建产物
+dist/
+build/
+storybook-static/
 *.tsbuildinfo
-next-env.d.ts
+
+# Cloudflare / Wrangler 本地文件
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# 测试
+coverage/
+
+# 环境变量
+.env
+.env.*
+!.env.example
+
+# 日志
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 系统和编辑器
+.DS_Store
+.idea/
+*.pem

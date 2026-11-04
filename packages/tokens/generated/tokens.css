@@ -1,0 +1,66 @@
+/* 由 packages/tokens 自动生成，不要手改。改 tokens/*.json 后跑 pnpm build。 */
+
+/* 浅色 + 和深浅色无关的 token */
+:root {
+  --sl-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Segoe UI', sans-serif;
+  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sl-text-caption: 12px;
+  --sl-text-footnote: 13px;
+  --sl-text-body: 15px;
+  --sl-text-title: 17px;
+  --sl-text-headline: 22px;
+  --sl-space-unit: 4px; /** 4pt 网格的基本单位。所有间距都是它的整数倍。 */
+  --sl-radius-sm: 4px;
+  --sl-radius-md: 8px;
+  --sl-radius-lg: 12px;
+  --sl-radius-bubble: 16px;
+  --sl-radius-full: 999px;
+  --sl-duration-fast: 0.15s;
+  --sl-duration-normal: 0.25s;
+  --sl-color-bg: #fafaf9;
+  --sl-color-surface: #ffffff;
+  --sl-color-surface-2: #f2f1ef;
+  --sl-color-fg: #1c1b1a;
+  --sl-color-fg-muted: #6b6862;
+  --sl-color-border: #e4e2de;
+  --sl-color-accent: #c2410c;
+  --sl-color-accent-soft: #fdeee6;
+  --sl-color-status-running: #1d4ed8;
+  --sl-color-status-waiting: #b45309;
+  --sl-color-status-done: #15803d;
+  --sl-color-status-failed: #b91c1c;
+}
+
+/* 深色：跟随系统设置。用户手动选了浅色（data-theme=light）时不生效。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --sl-color-bg: #161514;
+    --sl-color-surface: #1f1e1c;
+    --sl-color-surface-2: #282724;
+    --sl-color-fg: #efede9;
+    --sl-color-fg-muted: #a29e96;
+    --sl-color-border: #36342f;
+    --sl-color-accent: #fb8a4c;
+    --sl-color-accent-soft: #3a2418;
+    --sl-color-status-running: #8fb0ff;
+    --sl-color-status-waiting: #f3b35e;
+    --sl-color-status-done: #6fcf8f;
+    --sl-color-status-failed: #f58a8a;
+  }
+}
+
+/* 深色：用户手动选了深色 */
+:root[data-theme="dark"] {
+  --sl-color-bg: #161514;
+  --sl-color-surface: #1f1e1c;
+  --sl-color-surface-2: #282724;
+  --sl-color-fg: #efede9;
+  --sl-color-fg-muted: #a29e96;
+  --sl-color-border: #36342f;
+  --sl-color-accent: #fb8a4c;
+  --sl-color-accent-soft: #3a2418;
+  --sl-color-status-running: #8fb0ff;
+  --sl-color-status-waiting: #f3b35e;
+  --sl-color-status-done: #6fcf8f;
+  --sl-color-status-failed: #f58a8a;
+}

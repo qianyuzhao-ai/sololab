@@ -1,0 +1,60 @@
+# 每次提 PR、往 main 推代码时自动跑检查。
+# 第三方 Action 都锁到具体的 commit（后面注释是对应的版本号），
+# 防止别人改了 tag 指向的代码。Renovate 会负责提升级 PR。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # 允许在 GitHub 网页上手动触发
+  workflow_dispatch:
+
+# 同一个 PR 推了新提交，就取消还在跑的旧检查
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# 只给读代码的权限
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 检查与测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 拉代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 装 pnpm（版本读 package.json 的 packageManager）
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          cache: true
+
+      - name: 装 Node（版本读 .node-version）
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: 装依赖
+        # --frozen-lockfile：lock 文件跟 package.json 对不上就直接失败，不偷偷更新
+        run: pnpm install --frozen-lockfile
+
+      - name: 代码检查（Biome）
+        run: pnpm exec biome ci .
+
+      - name: 类型检查
+        run: pnpm typecheck
+
+      - name: 单元测试
+        run: pnpm test
+
+      - name: 构建网页
+        run: pnpm --filter @sololab/web build
+
+      - name: 构建组件展示页
+        run: pnpm --filter @sololab/web build-storybook

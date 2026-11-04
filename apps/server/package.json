@@ -1,0 +1,23 @@
+{
+  "name": "@sololab/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "types": "wrangler types",
+    "typecheck": "wrangler types --check && tsc -p . && tsc -p tsconfig.scripts.json",
+    "test": "vitest run",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@sololab/protocol": "workspace:*",
+    "agents": "0.29.0",
+    "hono": "4.13.13"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "vitest": "5.0.5",
+    "wrangler": "4.151.3"
+  }
+}
