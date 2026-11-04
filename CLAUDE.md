@@ -50,7 +50,10 @@
 - `pnpm typecheck`：所有子项目跑类型检查
 - `pnpm test`：所有子项目跑测试
 
-提交前至少跑一遍 `pnpm lint` 和 `pnpm typecheck`。
+提交前至少跑一遍 `pnpm lint` 和 `pnpm typecheck`。CI（`.github/workflows/ci.yml`）会在每个 PR 上跑：Biome、类型检查、测试、网页构建、Storybook 构建。
+
+- GitHub Actions 里的第三方 Action 要锁到具体 commit，后面注释写版本号。
+- 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。
 
 - `pnpm dev`：同时启动服务端（http://localhost:8787）和网页前端（http://localhost:5173）。打开 5173 就行，接口请求会被 Vite 转给 8787
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
