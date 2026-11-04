@@ -12,6 +12,8 @@ import { authClient } from "./lib/auth-client.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
+import { ProvidersPage } from "./pages/settings/providers-page.tsx";
+import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
 
 const rootRoute = createRootRoute({ component: Outlet });
@@ -65,7 +67,14 @@ const appRoute = createRoute({
     if (!data) throw redirect({ to: "/login", search: { redirect: location.href } });
     return { session: data };
   },
-  component: function AppLayout() {
+  component: Outlet,
+});
+
+/** 调试页的外壳：顶栏（邮箱、设置、退出登录）+ 内容。正式的主对话页做出来后换掉。 */
+const devLayoutRoute = createRoute({
+  getParentRoute: () => appRoute,
+  id: "dev",
+  component: function DevLayout() {
     const { session } = appRoute.useRouteContext();
     const router = useRouter();
     return (
@@ -78,6 +87,12 @@ const appRoute = createRoute({
             P0 骨架
           </span>
           <span className="ml-auto text-footnote text-fg-muted">{session.user.email}</span>
+          <Link
+            to="/settings/providers"
+            className="rounded-full px-4 py-2 text-fg no-underline hover:bg-surface-2"
+          >
+            设置
+          </Link>
           <Button
             variant="ghost"
             onClick={async () => {
@@ -96,14 +111,35 @@ const appRoute = createRoute({
   },
 });
 
-const indexRoute = createRoute({
+const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
+  path: "/settings",
+  component: SettingsLayout,
+});
+
+/** /settings 直接进第一项。 */
+const settingsIndexRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/providers" });
+  },
+});
+
+const providersRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/providers",
+  component: ProvidersPage,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => devLayoutRoute,
   path: "/",
   component: () => <ConnectionPage agentId="dev-agent" />,
 });
 
 const agentRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => devLayoutRoute,
   path: "/agents/$agentId",
   component: function AgentRoute() {
     const { agentId } = agentRoute.useParams();
@@ -115,7 +151,10 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     loginRoute,
     verifyRoute,
-    appRoute.addChildren([indexRoute, agentRoute]),
+    appRoute.addChildren([
+      devLayoutRoute.addChildren([indexRoute, agentRoute]),
+      settingsRoute.addChildren([settingsIndexRoute, providersRoute]),
+    ]),
   ]),
 });
 

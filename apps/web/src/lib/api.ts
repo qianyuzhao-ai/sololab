@@ -1,0 +1,55 @@
+/**
+ * 调自家接口的小工具。会话在 cookie 里，浏览器自动带上，这里不用管登录。
+ * 请求和返回的格式都来自 @sololab/protocol，跟服务端是同一份定义。
+ */
+import {
+  type CreateProviderRequest,
+  ProviderListResponse,
+  ProviderView,
+  type TestProviderRequest,
+  TestProviderResponse,
+  type UpdateProviderRequest,
+} from "@sololab/protocol";
+import { z } from "zod";
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  schema: z.ZodType<T> | null,
+  body?: unknown,
+): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new ApiError(res.status, data.message ?? `请求失败（${res.status}）`);
+  }
+  if (!schema) return undefined as T;
+  return schema.parse(await res.json());
+}
+
+const TestedProvider = z.object({ provider: ProviderView, result: TestProviderResponse });
+
+export const providersApi = {
+  list: () => request("GET", "/api/providers", ProviderListResponse).then((r) => r.providers),
+  create: (body: CreateProviderRequest) => request("POST", "/api/providers", ProviderView, body),
+  update: (id: string, body: UpdateProviderRequest) =>
+    request("PATCH", `/api/providers/${id}`, ProviderView, body),
+  remove: (id: string) => request("DELETE", `/api/providers/${id}`, null),
+  /** 测一个已保存的，服务端会顺便更新它的状态和模型列表。 */
+  test: (id: string) => request("POST", `/api/providers/${id}/test`, TestedProvider),
+  /** 测一份还没保存的配置。 */
+  testDraft: (body: TestProviderRequest) =>
+    request("POST", "/api/providers/test", TestProviderResponse, body),
+};
