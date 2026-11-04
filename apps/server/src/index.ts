@@ -6,12 +6,18 @@
  * DO 的名字由服务端根据登录用户拼出来，客户端没法指定别人的。
  */
 import {
+  type AgentDetail,
+  type AgentListResponse,
+  type AgentView,
+  CreateAgentRequest,
   CreateProviderRequest,
+  type MeResponse,
   type ProviderListResponse,
   type ProviderView,
   TestProviderRequest,
   type TestProviderResponse,
   UpdateProviderRequest,
+  UserProfile,
 } from "@sololab/protocol";
 import { getAgentByName } from "agents";
 import { type Context, Hono } from "hono";
@@ -83,14 +89,61 @@ app.get("/api/health", async (c) => {
 
 app.on(["GET", "POST"], "/api/auth/*", withAuth, (c) => c.var.auth.handler(c.req.raw));
 
-/** 当前登录的用户。顺便调一下他的 UserDO，确认 DO 按用户分开了。 */
+/** 当前登录的用户，加上引导做到哪了（网页据此决定要不要进引导页）。 */
 app.get("/api/me", withAuth, requireSession, async (c) => {
   const { user } = c.var.session;
-  const userDo = await getAgentByName(c.env.USER_DO, user.id);
+  const onboarding = await (await userDo(c)).getOnboarding();
   return c.json({
     user: { id: user.id, email: user.email, name: user.name },
-    userDo: await userDo.ping(),
-  });
+    onboarding,
+  } satisfies MeResponse);
+});
+
+// ---- 关于你 ----
+
+app.get("/api/profile", withAuth, requireSession, async (c) => {
+  return c.json((await (await userDo(c)).getProfile()) satisfies UserProfile);
+});
+
+app.put("/api/profile", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, UserProfile);
+  if (!body) return badRequest("请求格式不对");
+  return c.json((await (await userDo(c)).setProfile(body)) satisfies UserProfile);
+});
+
+// ---- agent ----
+
+app.get("/api/agents", withAuth, requireSession, async (c) => {
+  const agents = await (await userDo(c)).listAgents();
+  return c.json({ agents } satisfies AgentListResponse);
+});
+
+/**
+ * 新建 agent，写两个地方：先在 UserDO 登记目录（第一个自动成为主 agent），
+ * 再把人格和模型写进它自己的 AgentDO。两步不是一个事务，第二步失败时返回 500 让用户重试。
+ */
+app.post("/api/agents", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, CreateAgentRequest);
+  if (!body) return badRequest("请求格式不对");
+  const created = await (await userDo(c)).createAgent(body);
+  if ("inputError" in created) return badRequest(created.inputError);
+  const agent = await getAgentByName(
+    c.env.AGENT_DO,
+    agentObjectName(c.var.session.user.id, created.id),
+  );
+  await agent.configure({ persona: body.persona, model: body.model });
+  return c.json(created satisfies AgentView, 201);
+});
+
+app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
+  const agentId = c.req.param("agentId");
+  const view = await (await userDo(c)).getAgent(agentId);
+  if (!view) return c.json({ error: "not found" }, 404);
+  const agent = await getAgentByName(
+    c.env.AGENT_DO,
+    agentObjectName(c.var.session.user.id, agentId),
+  );
+  return c.json({ ...view, ...(await agent.getConfig()) } satisfies AgentDetail);
 });
 
 /** 客户端连某个 agent 的 WebSocket。 */

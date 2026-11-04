@@ -37,6 +37,7 @@
   --sl-color-status-waiting: #b45309; /** 任务：等待中 */
   --sl-color-status-done: #15803d; /** 任务：已完成 */
   --sl-color-status-failed: #b91c1c; /** 任务：失败 */
+  --sl-color-on-agent: #0e0e0f; /** agent 头像上的眼睛，深浅模式都是深色 */
   --sl-color-agent-purple: #9259f5; /** agent 头像颜色，深浅模式相同 */
   --sl-color-agent-blue: #2f7cf6;
   --sl-color-agent-red: #f03a4b;
@@ -63,6 +64,7 @@
     --sl-color-status-waiting: #f3b35e;
     --sl-color-status-done: #6fcf8f;
     --sl-color-status-failed: #f58a8a;
+    --sl-color-on-agent: #0e0e0f;
     --sl-color-agent-purple: #9259f5;
     --sl-color-agent-blue: #2f7cf6;
     --sl-color-agent-red: #f03a4b;
@@ -89,6 +91,7 @@
   --sl-color-status-waiting: #f3b35e;
   --sl-color-status-done: #6fcf8f;
   --sl-color-status-failed: #f58a8a;
+  --sl-color-on-agent: #0e0e0f;
   --sl-color-agent-purple: #9259f5;
   --sl-color-agent-blue: #2f7cf6;
   --sl-color-agent-red: #f03a4b;

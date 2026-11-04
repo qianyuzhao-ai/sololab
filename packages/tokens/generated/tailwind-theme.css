@@ -20,6 +20,7 @@
   --color-status-waiting: var(--sl-color-status-waiting);
   --color-status-done: var(--sl-color-status-done);
   --color-status-failed: var(--sl-color-status-failed);
+  --color-on-agent: var(--sl-color-on-agent);
   --color-agent-purple: var(--sl-color-agent-purple);
   --color-agent-blue: var(--sl-color-agent-blue);
   --color-agent-red: var(--sl-color-agent-red);

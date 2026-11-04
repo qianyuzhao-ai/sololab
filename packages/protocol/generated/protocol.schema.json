@@ -523,6 +523,285 @@
           ]
         }
       ]
+    },
+    "MeResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "user": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "email",
+            "name"
+          ]
+        },
+        "onboarding": {
+          "type": "object",
+          "properties": {
+            "hasProvider": {
+              "type": "boolean"
+            },
+            "hasProfile": {
+              "type": "boolean"
+            },
+            "primaryAgentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "hasProvider",
+            "hasProfile",
+            "primaryAgentId"
+          ]
+        }
+      },
+      "required": [
+        "user",
+        "onboarding"
+      ]
+    },
+    "UserProfile": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "preferences": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "name",
+        "background",
+        "preferences"
+      ]
+    },
+    "AgentView": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string",
+          "enum": [
+            "purple",
+            "blue",
+            "red",
+            "orange",
+            "green",
+            "pink"
+          ]
+        },
+        "isPrimary": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "color",
+        "isPrimary",
+        "createdAt"
+      ]
+    },
+    "AgentListResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string",
+                "enum": [
+                  "purple",
+                  "blue",
+                  "red",
+                  "orange",
+                  "green",
+                  "pink"
+                ]
+              },
+              "isPrimary": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "color",
+              "isPrimary",
+              "createdAt"
+            ]
+          }
+        }
+      },
+      "required": [
+        "agents"
+      ]
+    },
+    "AgentDetail": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string",
+          "enum": [
+            "purple",
+            "blue",
+            "red",
+            "orange",
+            "green",
+            "pink"
+          ]
+        },
+        "isPrimary": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "persona": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "providerId",
+                "model"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "color",
+        "isPrimary",
+        "createdAt",
+        "persona",
+        "model"
+      ]
+    },
+    "CreateAgentRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "color": {
+          "type": "string",
+          "enum": [
+            "purple",
+            "blue",
+            "red",
+            "orange",
+            "green",
+            "pink"
+          ]
+        },
+        "persona": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "model": {
+          "type": "object",
+          "properties": {
+            "providerId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "providerId",
+            "model"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "color",
+        "persona",
+        "model"
+      ]
     }
   }
 }

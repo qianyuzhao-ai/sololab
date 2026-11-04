@@ -82,14 +82,16 @@ check("网页拿到会话 cookie，App 拿到 Bearer token", cookie.length > 0 &
   bearer: bearer.length,
 });
 
-// 4. 登录后：cookie 和 Bearer 都能用，UserDO 按用户分开
+// 4. 登录后：cookie 和 Bearer 都能用
 const meCookie = (await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as {
   user?: { id?: string; email?: string };
-  userDo?: { name?: string };
+  onboarding?: { hasProvider?: boolean; primaryAgentId?: string | null };
 };
 check(
-  "用 cookie 调 /api/me → 当前用户，UserDO 名字就是用户 id",
-  meCookie.user?.email === email && meCookie.userDo?.name === meCookie.user?.id,
+  "用 cookie 调 /api/me → 当前用户，新用户引导还没开始",
+  meCookie.user?.email === email &&
+    meCookie.onboarding?.hasProvider === false &&
+    meCookie.onboarding?.primaryAgentId === null,
   meCookie,
 );
 
@@ -235,7 +237,64 @@ check(
 const missing = await api("DELETE", `/api/providers/${second.json.id}`);
 check("删不存在的 → 404", missing.status === 404, missing.status);
 
-// 7. 退出登录：会话作废
+// 7. 引导：关于你、创建主 agent
+const savedProfile = await api("PUT", "/api/profile", {
+  name: "Smoke",
+  background: "冒烟测试",
+  preferences: "",
+});
+const readProfile = await api("GET", "/api/profile");
+check("「关于你」存进去读得回来", readProfile.json.name === "Smoke", {
+  put: savedProfile.status,
+  get: readProfile.json,
+});
+
+const providerId = first.json.id as string;
+const badAgent = await api("POST", "/api/agents", {
+  name: "管家",
+  color: "purple",
+  persona: "",
+  model: { providerId: "not-mine", model: "deepseek-chat" },
+});
+check("选了不存在的 Provider → 400", badAgent.status === 400, badAgent.json);
+
+const mainAgent = await api("POST", "/api/agents", {
+  name: "管家",
+  color: "purple",
+  persona: "温和、靠谱，说话简洁。",
+  model: { providerId, model: "deepseek-chat" },
+});
+check(
+  "第一个 agent → 201，自动成为主 agent",
+  mainAgent.status === 201 && mainAgent.json.isPrimary === true,
+  mainAgent.json,
+);
+
+const detail = await api("GET", `/api/agents/${mainAgent.json.id}`);
+check(
+  "agent 详情里有人格和模型（写进了它自己的 AgentDO）",
+  detail.json.persona === "温和、靠谱，说话简洁。" && detail.json.model?.providerId === providerId,
+  detail.json,
+);
+
+const worker = await api("POST", "/api/agents", {
+  name: "写作助手",
+  color: "blue",
+  persona: "",
+  model: { providerId, model: "deepseek-chat" },
+});
+check("第二个 agent → 不是主 agent", worker.json.isPrimary === false, worker.json);
+
+const done = await api("GET", "/api/me");
+check(
+  "引导状态：有 Provider、填了关于你、主 agent 是第一个",
+  done.json.onboarding?.hasProvider === true &&
+    done.json.onboarding?.hasProfile === true &&
+    done.json.onboarding?.primaryAgentId === mainAgent.json.id,
+  done.json.onboarding,
+);
+
+// 8. 退出登录：会话作废
 const signOut = await post("/api/auth/sign-out", {}, { cookie });
 const afterOut = await fetch(`${base}/api/me`, { headers: { cookie } });
 check("退出登录后 cookie 失效 → 401", signOut.ok && afterOut.status === 401, {

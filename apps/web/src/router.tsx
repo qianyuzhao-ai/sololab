@@ -8,10 +8,17 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { Button } from "./components/button.tsx";
+import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
+import { onboardingStart } from "./lib/onboarding.ts";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
+import { AgentStepPage } from "./pages/onboarding/agent-page.tsx";
+import { DonePage } from "./pages/onboarding/done-page.tsx";
+import { ProfileStepPage } from "./pages/onboarding/profile-page.tsx";
+import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
+import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
@@ -74,6 +81,12 @@ const appRoute = createRoute({
 const devLayoutRoute = createRoute({
   getParentRoute: () => appRoute,
   id: "dev",
+  // 引导没做完（还没有主 agent），先去引导页，从缺的那一步接着走。
+  beforeLoad: async () => {
+    const { onboarding } = await accountApi.me();
+    if (!onboarding.primaryAgentId) throw redirect({ to: onboardingStart(onboarding) });
+    return { primaryAgentId: onboarding.primaryAgentId };
+  },
   component: function DevLayout() {
     const { session } = appRoute.useRouteContext();
     const router = useRouter();
@@ -111,6 +124,38 @@ const devLayoutRoute = createRoute({
   },
 });
 
+/** 引导页。已经做完的（有主 agent）再打开，送回首页；完成页除外，刚做完要看到它。 */
+const onboardingRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/onboarding",
+  beforeLoad: async ({ location }) => {
+    const { onboarding } = await accountApi.me();
+    const isDone = location.pathname === "/onboarding/done";
+    if (onboarding.primaryAgentId && !isDone) throw redirect({ to: "/" });
+    if (!onboarding.primaryAgentId && isDone) throw redirect({ to: onboardingStart(onboarding) });
+    if (location.pathname === "/onboarding" || location.pathname === "/onboarding/") {
+      throw redirect({ to: onboardingStart(onboarding) });
+    }
+  },
+  component: Outlet,
+});
+
+const onboardingPages = [
+  createRoute({ getParentRoute: () => onboardingRoute, path: "/welcome", component: WelcomePage }),
+  createRoute({
+    getParentRoute: () => onboardingRoute,
+    path: "/provider",
+    component: ProviderStepPage,
+  }),
+  createRoute({
+    getParentRoute: () => onboardingRoute,
+    path: "/profile",
+    component: ProfileStepPage,
+  }),
+  createRoute({ getParentRoute: () => onboardingRoute, path: "/agent", component: AgentStepPage }),
+  createRoute({ getParentRoute: () => onboardingRoute, path: "/done", component: DonePage }),
+];
+
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
@@ -135,7 +180,10 @@ const providersRoute = createRoute({
 const indexRoute = createRoute({
   getParentRoute: () => devLayoutRoute,
   path: "/",
-  component: () => <ConnectionPage agentId="dev-agent" />,
+  component: function IndexRoute() {
+    const { primaryAgentId } = devLayoutRoute.useRouteContext();
+    return <ConnectionPage agentId={primaryAgentId} />;
+  },
 });
 
 const agentRoute = createRoute({
@@ -154,6 +202,7 @@ export const router = createRouter({
     appRoute.addChildren([
       devLayoutRoute.addChildren([indexRoute, agentRoute]),
       settingsRoute.addChildren([settingsIndexRoute, providersRoute]),
+      onboardingRoute.addChildren(onboardingPages),
     ]),
   ]),
 });

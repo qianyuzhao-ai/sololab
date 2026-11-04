@@ -1,0 +1,90 @@
+import { z } from "zod";
+
+/**
+ * 「关于你」、agent 目录、引导状态相关的 HTTP 接口。
+ */
+
+// ---------------------------------------------------------------------------
+// 关于你（默认用户画像）
+// ---------------------------------------------------------------------------
+
+/** 所有 agent 默认读这一份。三项都可以空着。 */
+export const UserProfile = z.object({
+  /** 怎么称呼你 */
+  name: z.string().trim().max(40),
+  /** 职业、在做的事 */
+  background: z.string().trim().max(2000),
+  /** 回答长短、语气、常用的语言和工具 */
+  preferences: z.string().trim().max(2000),
+});
+export type UserProfile = z.infer<typeof UserProfile>;
+
+export const EMPTY_PROFILE: UserProfile = { name: "", background: "", preferences: "" };
+
+// ---------------------------------------------------------------------------
+// agent
+// ---------------------------------------------------------------------------
+
+/** agent 的颜色，对应 token 里的 agent-* 六种。 */
+export const AgentColor = z.enum(["purple", "blue", "red", "orange", "green", "pink"]);
+export type AgentColor = z.infer<typeof AgentColor>;
+
+/** agent 用哪个 Provider 的哪个模型。 */
+export const ModelRef = z.object({
+  providerId: z.string().min(1),
+  model: z.string().min(1).max(128),
+});
+export type ModelRef = z.infer<typeof ModelRef>;
+
+/** 列表里的一个 agent。人格描述这类详情不在列表里返回。 */
+export const AgentView = z.object({
+  id: z.string(),
+  name: z.string(),
+  color: AgentColor,
+  /** 是不是当前的主 agent。只看 UserDO 里的指针，agent 自己不存。 */
+  isPrimary: z.boolean(),
+  createdAt: z.number().int(),
+});
+export type AgentView = z.infer<typeof AgentView>;
+
+export const AgentListResponse = z.object({ agents: z.array(AgentView) });
+export type AgentListResponse = z.infer<typeof AgentListResponse>;
+
+/** 一个 agent 的详情：列表里的字段，加上人格描述和模型。 */
+export const AgentDetail = AgentView.extend({
+  persona: z.string(),
+  /** 还没配置好（创建时第二步失败）是 null。 */
+  model: ModelRef.nullable(),
+});
+export type AgentDetail = z.infer<typeof AgentDetail>;
+
+/** 新建 agent。第一个自动成为主 agent。 */
+export const CreateAgentRequest = z.object({
+  name: z.string().trim().min(1).max(24),
+  color: AgentColor,
+  /** 人格描述，会写进它的系统提示词。 */
+  persona: z.string().trim().max(2000),
+  model: ModelRef,
+});
+export type CreateAgentRequest = z.infer<typeof CreateAgentRequest>;
+
+// ---------------------------------------------------------------------------
+// 当前用户 + 引导状态
+// ---------------------------------------------------------------------------
+
+/**
+ * 引导做到哪了。不单独存标记，全是从数据算出来的：
+ * 有主 agent 就算做完了。「关于你」可以跳过，不算条件。
+ */
+export const OnboardingState = z.object({
+  hasProvider: z.boolean(),
+  hasProfile: z.boolean(),
+  primaryAgentId: z.string().nullable(),
+});
+export type OnboardingState = z.infer<typeof OnboardingState>;
+
+export const MeResponse = z.object({
+  user: z.object({ id: z.string(), email: z.string(), name: z.string() }),
+  onboarding: OnboardingState,
+});
+export type MeResponse = z.infer<typeof MeResponse>;
