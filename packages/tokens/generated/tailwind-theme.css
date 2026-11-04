@@ -6,6 +6,7 @@
   --color-transparent: transparent;
   --color-current: currentColor;
   --color-bg: var(--sl-color-bg);
+  --color-bg-sidebar: var(--sl-color-bg-sidebar);
   --color-surface: var(--sl-color-surface);
   --color-surface-2: var(--sl-color-surface-2);
   --color-fg: var(--sl-color-fg);
@@ -13,23 +14,36 @@
   --color-border: var(--sl-color-border);
   --color-accent: var(--sl-color-accent);
   --color-accent-soft: var(--sl-color-accent-soft);
+  --color-on-accent: var(--sl-color-on-accent);
+  --color-danger: var(--sl-color-danger);
   --color-status-running: var(--sl-color-status-running);
   --color-status-waiting: var(--sl-color-status-waiting);
   --color-status-done: var(--sl-color-status-done);
   --color-status-failed: var(--sl-color-status-failed);
+  --color-agent-purple: var(--sl-color-agent-purple);
+  --color-agent-blue: var(--sl-color-agent-blue);
+  --color-agent-red: var(--sl-color-agent-red);
+  --color-agent-orange: var(--sl-color-agent-orange);
+  --color-agent-green: var(--sl-color-agent-green);
+  --color-agent-pink: var(--sl-color-agent-pink);
 
   /* 字体：font-sans、font-mono */
   --font-*: initial;
   --font-sans: var(--sl-font-sans);
   --font-mono: var(--sl-font-mono);
 
-  /* 字号：text-body、text-caption …… */
+  /* 字号：text-body、text-caption …… 每级自动带上 leading 里的行高 */
   --text-*: initial;
   --text-caption: var(--sl-text-caption);
+  --text-caption--line-height: var(--sl-leading-caption);
   --text-footnote: var(--sl-text-footnote);
+  --text-footnote--line-height: var(--sl-leading-footnote);
   --text-body: var(--sl-text-body);
+  --text-body--line-height: var(--sl-leading-body);
   --text-title: var(--sl-text-title);
+  --text-title--line-height: var(--sl-leading-title);
   --text-headline: var(--sl-text-headline);
+  --text-headline--line-height: var(--sl-leading-headline);
 
   /* 间距：p-4 = 4 × 4px = 16px，跟 4pt 网格一一对应 */
   --spacing: var(--sl-space-unit);

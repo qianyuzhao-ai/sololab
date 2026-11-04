@@ -68,7 +68,9 @@
 - 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-surface`、`text-fg-muted`、`p-4`、`rounded-md`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
 - 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
-- 以后 token 从 Figma 导出，现在的是临时的。
+- token 以 Figma 文件为准（<figma-design-url> ）。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
+- 字号 class（`text-body` 等）自带行高，一般不用再写 `leading-*`。
+- 按钮上的文字用 `text-on-accent`；删除这类危险按钮底色用 `bg-danger`，不要用 `status-failed`。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
 
 ### 服务端注意事项

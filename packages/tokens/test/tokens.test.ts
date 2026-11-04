@@ -25,6 +25,12 @@ describe("生成的 CSS", () => {
     expect(tailwindCss).toContain("--color-accent: var(--sl-color-accent);");
   });
 
+  it("字号自动带上对应的行高", async () => {
+    const { tailwindCss } = await buildTokensCss();
+    expect(tailwindCss).toContain("--text-body: var(--sl-text-body);");
+    expect(tailwindCss).toContain("--text-body--line-height: var(--sl-leading-body);");
+  });
+
   it("间距基数接到 4pt 网格", async () => {
     const { tokensCss, tailwindCss } = await buildTokensCss();
     expect(tokensCss).toContain("--sl-space-unit: 4px;");
