@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoloLab 架构方案</title>
+<meta name="description" content="SoloLab 多 agent 个人工作台的整体架构：Cloudflare 服务端、agent 协作、模型接入、多端客户端。">
+<style>
+  :root {
+    --bg: #fbfaf8;
+    --surface: #ffffff;
+    --surface-2: #f3f1ed;
+    --text: #1f1d1a;
+    --muted: #6b665e;
+    --border: #e3dfd8;
+    --line: #8a847a;
+    --accent: #c2410c;
+    --accent-soft: #fdeee6;
+    --blue: #1d4ed8;
+    --blue-soft: #e8eefc;
+    --green: #15803d;
+    --green-soft: #e6f4ea;
+    --amber: #b45309;
+    --amber-soft: #fdf3e1;
+    --red: #b91c1c;
+    --red-soft: #fbe9e9;
+    --code-bg: #f3f1ed;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161513;
+      --surface: #1e1d1a;
+      --surface-2: #26241f;
+      --text: #ece9e3;
+      --muted: #a39d93;
+      --border: #36332d;
+      --line: #8f897f;
+      --accent: #fb8a4c;
+      --accent-soft: #3a2418;
+      --blue: #8fb0ff;
+      --blue-soft: #1d2640;
+      --green: #6fcf8f;
+      --green-soft: #17301f;
+      --amber: #f3b35e;
+      --amber-soft: #352816;
+      --red: #f58a8a;
+      --red-soft: #3a1c1c;
+      --code-bg: #26241f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161513;
+    --surface: #1e1d1a;
+    --surface-2: #26241f;
+    --text: #ece9e3;
+    --muted: #a39d93;
+    --border: #36332d;
+    --line: #8f897f;
+    --accent: #fb8a4c;
+    --accent-soft: #3a2418;
+    --blue: #8fb0ff;
+    --blue-soft: #1d2640;
+    --green: #6fcf8f;
+    --green-soft: #17301f;
+    --amber: #f3b35e;
+    --amber-soft: #352816;
+    --red: #f58a8a;
+    --red-soft: #3a1c1c;
+    --code-bg: #26241f;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 16px 96px; }
+  header.hero { margin-bottom: 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; }
+  h1 { font-size: 34px; line-height: 1.25; margin: 8px 0 12px; }
+  h2 { font-size: 23px; margin: 56px 0 14px; padding-top: 8px; border-top: 1px solid var(--border); }
+  h2 .num { color: var(--accent); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p, li { color: var(--text); }
+  .lead { color: var(--muted); font-size: 17px; margin: 0; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  a { color: var(--blue); }
+  code {
+    font: 0.88em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--code-bg); padding: 1px 5px; border-radius: 4px;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.6;
+  }
+  pre code { background: none; padding: 0; overflow-wrap: normal; }
+  ul, ol { padding-left: 1.3em; }
+  li { margin: 4px 0; }
+
+  nav.toc {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 18px; font-size: 14.5px;
+  }
+  nav.toc ol { margin: 0; padding-left: 1.4em; columns: 2; column-gap: 32px; }
+  nav.toc li { margin: 3px 0; break-inside: avoid; }
+  nav.toc a { color: var(--text); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); }
+
+  .callout {
+    border-left: 3px solid var(--accent); background: var(--accent-soft);
+    padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 18px 0;
+  }
+  .callout.info { border-color: var(--blue); background: var(--blue-soft); }
+  .callout strong:first-child { display: block; margin-bottom: 2px; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 16px 0; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .card h4 { margin: 0 0 4px; font-size: 15.5px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+  .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  td code { white-space: nowrap; }
+
+  figure { margin: 18px 0; }
+  .diagram {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; overflow-x: auto;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 620px; height: auto; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
+
+  svg .box { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+  svg .box-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; }
+  svg .box-blue { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.2; }
+  svg .box-green { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.2; }
+  svg .box-ext { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 4; }
+  svg .t { fill: var(--text); font-size: 14px; font-weight: 600; text-anchor: middle; }
+  svg .s { fill: var(--muted); font-size: 12px; text-anchor: middle; }
+  svg .lbl { fill: var(--text); font-size: 12.5px; text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+  svg .edge { stroke: var(--line); stroke-width: 1.4; fill: none; }
+  svg .edge-dash { stroke: var(--line); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+  svg .edge-accent { stroke: var(--accent); stroke-width: 1.6; fill: none; }
+  svg .life { stroke: var(--border); stroke-width: 1.4; stroke-dasharray: 3 4; }
+  svg .head { fill: var(--line); }
+  svg .head-accent { fill: var(--accent); }
+
+  .states { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; font-size: 14px; }
+  .chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .chip.run { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
+  .chip.wait { background: var(--amber-soft); border-color: var(--amber); color: var(--amber); }
+  .chip.ok { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+  .chip.bad { background: var(--red-soft); border-color: var(--red); color: var(--red); }
+  .arrow { color: var(--muted); }
+
+  .phase { display: grid; grid-template-columns: 56px 1fr; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+  .phase:last-child { border-bottom: none; }
+  .phase .tag { font-weight: 700; color: var(--accent); font-size: 18px; }
+  .phase h4 { margin: 0 0 4px; font-size: 16px; }
+  .phase ul { margin: 4px 0 0; }
+
+  .badge { display: inline-block; font-size: 12px; padding: 0 7px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+  .badge.off { background: var(--red-soft); border-color: var(--red); color: var(--red); }
+
+  @media (max-width: 600px) {
+    main { padding-top: 32px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 20px; }
+    nav.toc ol { columns: 1; }
+    .phase { grid-template-columns: 40px 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header class="hero">
+  <div class="eyebrow">SOLOLAB · 架构方案</div>
+  <h1>多 Agent 个人工作台</h1>
+  <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上，Web、macOS、iOS / iPadOS 三端实时同步。</p>
+  <div class="meta">版本 v0.1 · 2026-11-04 · 状态：方案草案</div>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#scope">目标与范围</a></li>
+    <li><a href="#concepts">核心概念</a></li>
+    <li><a href="#overview">系统总览</a></li>
+    <li><a href="#server">服务端组件</a></li>
+    <li><a href="#collab">Agent 协作</a></li>
+    <li><a href="#models">模型接入</a></li>
+    <li><a href="#capabilities">能力：MCP 与 Skill</a></li>
+    <li><a href="#memory">记忆与上下文</a></li>
+    <li><a href="#security">密钥与安全</a></li>
+    <li><a href="#clients">客户端与多端同步</a></li>
+    <li><a href="#data">数据模型</a></li>
+    <li><a href="#roadmap">里程碑</a></li>
+    <li><a href="#open">待定问题</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<h2 id="scope"><span class="num">01</span>目标与范围</h2>
+<h3>核心流程</h3>
+<ol>
+  <li><strong>首次引导</strong>：配置至少一个模型 Provider，并创建<strong>主 agent</strong>。之后的大多数对话都发生在主 agent 这里。</li>
+  <li><strong>创建工作 agent</strong>：每个工作 agent 有自己的身份标签、性格、模型、MCP 和 Skill。记忆与上下文完全独立。</li>
+  <li><strong>委派与回报</strong>：主 agent 把需求交接给工作 agent，异步等待执行结果，再汇总汇报给用户。</li>
+  <li><strong>模型可选</strong>：创建 agent 时选择模型，之后可以随时单独修改。</li>
+</ol>
+
+<h3>模型接入范围</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Provider</th><th>接入方式</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr><td>DeepSeek</td><td>API Key</td><td>支持</td></tr>
+    <tr><td>OpenAI（ChatGPT 系列模型）</td><td>API Key</td><td>支持</td></tr>
+    <tr><td>Anthropic（Claude）</td><td>API Key</td><td>支持</td></tr>
+    <tr><td>中转站</td><td>API Key + 自定义 Base URL</td><td>支持</td></tr>
+    <tr><td>ChatGPT 订阅登录</td><td>OAuth</td><td><span class="badge off">不做</span></td></tr>
+  </tbody>
+</table>
+</div>
+<div class="callout">
+  <strong>决策：只走 API，放弃 ChatGPT OAuth</strong>
+  OpenAI 没有面向第三方应用的订阅 OAuth。复用 Codex CLI 的登录流程属于灰色地带，而且所有请求都从云端服务器 IP 发出，被风控和封号的风险较高。因此认证只做 API Key 一种，架构上也不再为 OAuth 预留专门路径。
+</div>
+
+<!-- 2 -->
+<h2 id="concepts"><span class="num">02</span>核心概念</h2>
+<div class="cards">
+  <div class="card"><h4>主 Agent</h4><p>每个用户唯一一个，默认的对话入口。负责理解需求、委派任务、汇总结果。</p></div>
+  <div class="card"><h4>工作 Agent</h4><p>按身份创建，比如"研究员"或"前端工程师"。各自有独立的人格、模型、工具和记忆。</p></div>
+  <div class="card"><h4>Provider</h4><p>一个模型服务账号：厂商类型、Base URL、加密后的 API Key。agent 通过引用 Provider 来选择模型。</p></div>
+  <div class="card"><h4>Task</h4><p>一次委派。包含 brief、期望产出、状态、结果、用量。可以查看完整的执行过程。</p></div>
+</div>
+<p>用户也可以直接打开任意一个工作 agent 与它对话。主 agent 只是默认入口，不是唯一入口。</p>
+
+<!-- 3 -->
+<h2 id="overview"><span class="num">03</span>系统总览</h2>
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 800 420" role="img" aria-label="系统架构图：三端客户端经 Worker 入口连接到 UserDO 和 AgentDO，AgentDO 之间互相委派，并使用 D1、R2、Vectorize、Sandbox 以及外部模型 API 和远程 MCP">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-accent" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <!-- clients -->
+  <rect class="box-blue" x="60" y="20" width="200" height="58" rx="8"/>
+  <text class="t" x="160" y="44">Web</text><text class="s" x="160" y="64">浏览器 · 同一套前端</text>
+  <rect class="box-blue" x="300" y="20" width="200" height="58" rx="8"/>
+  <text class="t" x="400" y="44">macOS · Tauri 2</text><text class="s" x="400" y="64">+ 本地 MCP 桥</text>
+  <rect class="box-blue" x="540" y="20" width="200" height="58" rx="8"/>
+  <text class="t" x="640" y="44">iOS / iPadOS · Tauri 2</text><text class="s" x="640" y="64">同一套前端</text>
+
+  <path class="edge" d="M160 78 V118" marker-end="url(#ah)"/>
+  <path class="edge" d="M400 78 V118" marker-end="url(#ah)"/>
+  <path class="edge" d="M640 78 V118" marker-end="url(#ah)"/>
+  <text class="lbl" x="520" y="104">HTTPS + WebSocket</text>
+
+  <!-- worker -->
+  <rect class="box" x="60" y="120" width="680" height="50" rx="8"/>
+  <text class="t" x="400" y="142">Worker 入口</text><text class="s" x="400" y="160">鉴权 · 路由 · WebSocket 升级 · 静态资源</text>
+
+  <path class="edge" d="M150 170 V213" marker-end="url(#ah)"/>
+  <path class="edge" d="M370 170 V213" marker-end="url(#ah)"/>
+  <path class="edge" d="M650 170 V213" marker-end="url(#ah)"/>
+
+  <!-- DOs -->
+  <rect class="box" x="60" y="215" width="180" height="66" rx="8"/>
+  <text class="t" x="150" y="241">UserDO</text><text class="s" x="150" y="261">Provider · agent 目录 · Task</text>
+  <rect class="box-accent" x="280" y="215" width="180" height="66" rx="8"/>
+  <text class="t" x="370" y="241">AgentDO（主）</text><text class="s" x="370" y="261">对话 · 记忆 · 执行循环</text>
+  <rect class="box" x="568" y="223" width="180" height="66" rx="8"/>
+  <rect class="box-green" x="560" y="215" width="180" height="66" rx="8"/>
+  <text class="t" x="650" y="241">AgentDO（工作）× N</text><text class="s" x="650" y="261">各自独立的上下文</text>
+
+  <path class="edge-accent" d="M462 248 H558" marker-start="url(#ah-acc)" marker-end="url(#ah-acc)"/>
+  <text class="lbl" x="510" y="238">委派/回报</text>
+  <path class="edge-dash" d="M242 248 H278" marker-end="url(#ah)"/>
+
+  <!-- storage -->
+  <path class="edge" d="M370 281 V328" marker-end="url(#ah)"/>
+  <path class="edge" d="M650 289 V320" marker-end="url(#ah)"/>
+  <path class="edge" d="M150 281 V328" marker-end="url(#ah)"/>
+
+  <rect class="box" x="60" y="330" width="110" height="52" rx="8"/>
+  <text class="t" x="115" y="353">D1</text><text class="s" x="115" y="371">账号 · 全局索引</text>
+  <rect class="box" x="185" y="330" width="110" height="52" rx="8"/>
+  <text class="t" x="240" y="353">R2</text><text class="s" x="240" y="371">文件 · 附件</text>
+  <rect class="box" x="310" y="330" width="120" height="52" rx="8"/>
+  <text class="t" x="370" y="353">Vectorize</text><text class="s" x="370" y="371">长期记忆检索</text>
+  <rect class="box" x="445" y="330" width="110" height="52" rx="8"/>
+  <text class="t" x="500" y="353">Sandbox</text><text class="s" x="500" y="371">Skill 脚本执行</text>
+  <rect class="box-ext" x="575" y="322" width="165" height="68" rx="8"/>
+  <text class="t" x="657" y="346">外部服务</text><text class="s" x="657" y="364">模型 API</text><text class="s" x="657" y="380">远程 MCP Server</text>
+</svg>
+</div>
+<figcaption>图 1：每个用户一个 UserDO，每个 agent 一个 AgentDO。客户端通过 WebSocket 直接挂在 DO 上，实现多端实时同步。</figcaption>
+</figure>
+
+<!-- 4 -->
+<h2 id="server"><span class="num">04</span>服务端组件（Cloudflare）</h2>
+<p>核心判断是：<strong>每个 agent 对应一个 Durable Object</strong>。DO 自带 SQLite 存储，单线程执行，这和"每个 agent 记忆、上下文完全独立"的需求一一对应，也不会出现并发写冲突。建议基于 Cloudflare 官方的 Agents SDK（<code>agents</code> 包），它在 DO 之上封装了状态同步、定时调度、WebSocket 和 MCP client。</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>组件</th><th>粒度</th><th>职责</th></tr></thead>
+  <tbody>
+    <tr><td>Worker</td><td>无状态</td><td>鉴权、把请求路由到对应 DO、WebSocket 升级、托管 Web 前端的静态资源</td></tr>
+    <tr><td><code>UserDO</code></td><td>每用户 1 个</td><td>Provider 配置（加密密钥）、agent 目录、Task 表（委派的唯一事实来源）、设备在线状态、全局通知推送</td></tr>
+    <tr><td><code>AgentDO</code></td><td>每 agent 1 个</td><td>人格与配置、会话和消息、模型调用和工具执行循环、记忆读写、流式推送给所有已连接的客户端</td></tr>
+    <tr><td>D1</td><td>全局</td><td>账号、登录会话、用户 ID 到 DO 的映射等跨用户的数据</td></tr>
+    <tr><td>R2</td><td>全局</td><td>用户上传的附件、agent 生成的文件</td></tr>
+    <tr><td>Vectorize</td><td>每 agent 一个 namespace</td><td>长期记忆的向量检索</td></tr>
+    <tr><td>Sandbox / Containers</td><td>按需</td><td>运行 Skill 携带的脚本（P2）</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>长时间运行</strong>：Worker 计费和限制按 CPU 时间算，不按挂钟时间。等待 LLM 流式返回几乎不消耗 CPU，所以长对话和多轮工具调用都不会碰到限制。</li>
+  <li><strong>WebSocket Hibernation</strong>：空闲连接不占用计费时长。多个设备同时连到同一个 AgentDO，每一端都能实时看到 token 流。</li>
+  <li><strong>Alarm</strong>：用于任务超时检测、定时任务，以及唤醒等待中的 agent。</li>
+</ul>
+
+<!-- 5 -->
+<h2 id="collab"><span class="num">05</span>Agent 协作</h2>
+<h3>主 agent 的协作工具</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>工具</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>list_agents()</code></td><td>列出工作 agent 的名称、身份标签、能力摘要和当前是否忙碌</td></tr>
+    <tr><td><code>delegate(agent_id, brief, expected_output)</code></td><td>发起委派，立即返回 <code>task_id</code>，不阻塞主 agent</td></tr>
+    <tr><td><code>get_task(task_id)</code></td><td>查询状态、中间进度、结果</td></tr>
+    <tr><td><code>reply_task(task_id, message)</code></td><td>补充说明，或回答子 agent 的反问</td></tr>
+    <tr><td><code>cancel_task(task_id)</code></td><td>取消任务</td></tr>
+  </tbody>
+</table>
+</div>
+<p>工作 agent 那边对应有 <code>ask_requester(question)</code> 和 <code>complete_task(result)</code> 两个工具。</p>
+
+<h3>委派时序</h3>
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 780 450" role="img" aria-label="委派时序图：用户向主 agent 提出需求，主 agent 委派给工作 agent，工作 agent 独立执行后回报，主 agent 汇总汇报给用户">
+  <defs>
+    <marker id="sh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="sh-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-accent" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="box-blue" x="30" y="16" width="120" height="38" rx="8"/><text class="t" x="90" y="40">用户</text>
+  <rect class="box-accent" x="235" y="16" width="130" height="38" rx="8"/><text class="t" x="300" y="40">主 Agent</text>
+  <rect class="box-green" x="445" y="16" width="130" height="38" rx="8"/><text class="t" x="510" y="40">工作 Agent</text>
+  <rect class="box" x="630" y="16" width="120" height="38" rx="8"/><text class="t" x="690" y="40">模型 API</text>
+
+  <line class="life" x1="90" y1="54" x2="90" y2="436"/>
+  <line class="life" x1="300" y1="54" x2="300" y2="436"/>
+  <line class="life" x1="510" y1="54" x2="510" y2="436"/>
+  <line class="life" x1="690" y1="54" x2="690" y2="436"/>
+
+  <path class="edge" d="M90 90 H298" marker-end="url(#sh)"/><text class="lbl" x="195" y="82">① 提出需求</text>
+  <path class="edge" d="M300 130 H688" marker-end="url(#sh)"/><text class="lbl" x="600" y="122">② 推理：决定委派</text>
+  <path class="edge-accent" d="M300 170 H508" marker-end="url(#sh-acc)"/><text class="lbl" x="405" y="162">③ delegate(brief)</text>
+  <path class="edge-dash" d="M300 210 H92" marker-end="url(#sh)"/><text class="lbl" x="195" y="202">④ "已交给 XX 处理"</text>
+  <path class="edge" d="M510 250 H688" marker-end="url(#sh)"/><text class="lbl" x="600" y="242">⑤ 独立上下文多轮执行</text>
+  <path class="edge-dash" d="M510 290 H302" marker-end="url(#sh)"/><text class="lbl" x="405" y="282">⑥ 反问（可选）</text>
+  <path class="edge-accent" d="M510 330 H302" marker-end="url(#sh-acc)"/><text class="lbl" x="405" y="322">⑦ complete_task · 唤醒</text>
+  <path class="edge" d="M300 370 H688" marker-end="url(#sh)"/><text class="lbl" x="600" y="362">⑧ 汇总结果</text>
+  <path class="edge" d="M300 410 H92" marker-end="url(#sh)"/><text class="lbl" x="195" y="402">⑨ 汇报</text>
+</svg>
+</div>
+<figcaption>图 2：委派是异步的。第 ④ 步之后用户可以继续和主 agent 聊别的话题，工作 agent 完成时再唤醒主 agent。</figcaption>
+</figure>
+
+<ol>
+  <li>主 agent 调用 <code>delegate</code>，通过 RPC 在 UserDO 中创建 Task，再通知目标 AgentDO。</li>
+  <li>工作 agent 只拿到 <code>brief</code> 和 <code>expected_output</code>，拿不到主 agent 的对话历史。这样上下文隔离，也省 token。它在自己的 DO 里新开一个任务会话，然后执行。</li>
+  <li>完成后，结果写回 Task，并通过 RPC 唤醒主 AgentDO。主 agent 往用户的会话里插入一条"任务结果"消息，再触发一轮推理，生成汇报。</li>
+  <li>主 agent 同时等待多个任务时，每个结果到达都会唤醒一次。也可以由主 agent 自己决定"等全部完成再汇总"。</li>
+</ol>
+
+<h3>Task 状态机</h3>
+<div class="states">
+  <span class="chip">pending</span><span class="arrow">→</span>
+  <span class="chip run">running</span><span class="arrow">⇄</span>
+  <span class="chip wait">needs_input</span><span class="arrow">→</span>
+  <span class="chip ok">done</span><span class="arrow">/</span>
+  <span class="chip bad">failed</span><span class="arrow">/</span>
+  <span class="chip bad">cancelled</span>
+</div>
+
+<h3>防护规则</h3>
+<ul>
+  <li><strong>委派深度</strong>：默认工作 agent 不能再往下委派（深度为 1），可以在 agent 设置里放开，最多 2 层。</li>
+  <li><strong>循环检测</strong>：Task 记录委派链（<code>chain</code>），目标 agent 已经在链上时直接拒绝。</li>
+  <li><strong>预算</strong>：每个 Task 有 token 和费用上限，以及最大工具调用轮数。超出后转为 <code>failed</code>，并附上原因。</li>
+  <li><strong>超时</strong>：用 Alarm 检测。超时后通知主 agent，由它决定重试、取消还是询问用户。</li>
+  <li><strong>可观测</strong>：UI 中每条委派都可以点开，查看工作 agent 的完整执行过程（消息、工具调用、用量）。</li>
+</ul>
+
+<!-- 6 -->
+<h2 id="models"><span class="num">06</span>模型接入</h2>
+<h3>两层配置</h3>
+<ul>
+  <li><strong>Provider</strong>（用户级）：类型、名称、Base URL、加密后的 API Key、可用模型列表。模型列表从 <code>/v1/models</code> 拉取，或者手动填写。</li>
+  <li><strong>Agent 的模型选择</strong>：<code>{ provider_id, model, params }</code>。创建 agent 时选定，之后可以单独修改。更换 API Key 只需改 Provider，不用动每个 agent。</li>
+</ul>
+
+<h3>适配器</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>适配器</th><th>覆盖</th></tr></thead>
+  <tbody>
+    <tr><td>OpenAI 兼容（Chat Completions）</td><td>DeepSeek、绝大多数中转站</td></tr>
+    <tr><td>OpenAI Responses</td><td>OpenAI 官方 API</td></tr>
+    <tr><td>Anthropic Messages</td><td>Claude 官方 API，以及提供 Anthropic 格式的中转站</td></tr>
+  </tbody>
+</table>
+</div>
+<p>可以直接使用 Vercel AI SDK（能在 Workers 上运行），省掉大部分流式输出和工具调用格式的适配工作。内部只存一套统一的消息格式（文本、图片、工具调用、工具结果、思考内容），在调用模型时再由适配器转换成各家的格式。</p>
+<div class="callout info">
+  <strong>中途换模型</strong>
+  历史消息里可能有厂商特有的内容，比如 Claude 的 thinking 签名、各家不同格式的 tool call ID。因此存储时把这类内容放进 <code>provider_meta</code> 字段。换模型时，适配器丢弃不兼容的部分，并重新映射工具调用 ID，保证切换后对话还能继续。
+</div>
+
+<!-- 7 -->
+<h2 id="capabilities"><span class="num">07</span>能力：MCP 与 Skill</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>类型</th><th>运行位置</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>远程 MCP（HTTP / SSE）</td><td>AgentDO 直连</td><td>GitHub、Notion 等 SaaS 提供的 MCP。凭证加密后存在 UserDO 里。</td></tr>
+    <tr><td>本地 MCP（stdio）</td><td>Mac 客户端</td><td>文件系统、本地命令、浏览器自动化等。由 Tauri 的 Rust 端拉起进程，再通过 WebSocket 桥接到云端。Mac 离线时返回"设备离线"错误。</td></tr>
+    <tr><td>Prompt 型 Skill</td><td>注入上下文</td><td>纯说明文档，按需加载进 system prompt，几乎没有成本。</td></tr>
+    <tr><td>脚本型 Skill</td><td>Cloudflare Sandbox</td><td>说明文档加脚本，需要代码执行环境（P2）。</td></tr>
+  </tbody>
+</table>
+</div>
+<p>每个 agent 的能力配置 = 人格 prompt + 模型 + 远程 MCP 列表 + 本地 MCP 列表 + Skill 列表 + 委派策略。</p>
+<p><strong>本地 MCP 桥的路径</strong>：Mac 客户端登录后，向 UserDO 注册为一台设备，并上报本机的工具清单。AgentDO 需要调用本地工具时，经 UserDO 转发到这台设备的 WebSocket，执行结果再原路返回。iOS 不支持这一能力。</p>
+
+<!-- 8 -->
+<h2 id="memory"><span class="num">08</span>记忆与上下文</h2>
+<ul>
+  <li><strong>短期记忆</strong>：当前会话的历史。接近模型的上下文窗口时自动压缩：早期消息生成摘要，最近的消息保留原文。</li>
+  <li><strong>长期记忆</strong>：agent 通过 <code>remember</code> 和 <code>recall</code> 工具读写。原文存在 AgentDO 的 SQLite 里，向量存在 Vectorize 中以 agent 为单位划分的 namespace 里。不同 agent 之间天然隔离。</li>
+  <li><strong>人格</strong>：放在 system prompt 的固定部分，用户可以随时编辑。</li>
+  <li><strong>任务会话</strong>：工作 agent 每接到一个委派，就新建一个会话。任务完成后，可以把关键结论沉淀到它自己的长期记忆里。</li>
+</ul>
+
+<!-- 9 -->
+<h2 id="security"><span class="num">09</span>密钥与安全</h2>
+<ul>
+  <li><strong>信封加密</strong>：主密钥放在 Workers Secret 里。每个用户生成一把数据密钥（DEK），DEK 用主密钥加密后保存。API Key 和 MCP 凭证都用 DEK 做 AES-GCM 加密（WebCrypto）。</li>
+  <li><strong>只进不出</strong>：密钥只在服务端调用模型的那一刻解密，接口永远不返回明文。界面上只显示 <code>sk-…abcd</code>。</li>
+  <li><strong>日志脱敏</strong>：请求和错误日志中不出现 Authorization 头和密钥。</li>
+  <li><strong>用量保护</strong>：每个 agent 和每个 Task 都有预算上限，防止委派失控、刷爆用户的 API 账单。</li>
+  <li><strong>本地桥授权</strong>：Mac 端暴露哪些本地工具，由用户逐项勾选。高危工具（写文件、执行命令）可以设置为每次调用前确认。</li>
+</ul>
+
+<!-- 10 -->
+<h2 id="clients"><span class="num">10</span>客户端与多端同步</h2>
+<h3>一套前端，Tauri 2 打包多端</h3>
+<div class="cards">
+  <div class="card"><h4>Web</h4><p>React + Vite 构建，由 Worker 托管静态资源。所有功能都先在 Web 上跑通。</p></div>
+  <div class="card"><h4>macOS</h4><p>Tauri 2 打包同一套前端。Rust 端负责拉起本地 MCP 进程并完成桥接，这是 Mac 端的差异化能力。</p></div>
+  <div class="card"><h4>iOS / iPadOS</h4><p>Tauri 2 mobile，复用同一套前端，界面按屏幕尺寸做响应式布局。</p></div>
+</div>
+<p>客户端是一层很薄的界面：业务逻辑、模型调用、密钥全部在云端。前端只负责渲染、输入和本地缓存。平台差异（推送通知、本地桥、文件选择）通过 Tauri 插件隔离开。</p>
+<div class="callout info">
+  <strong>风险备注</strong>
+  Tauri 2 的移动端生态相对年轻，推送、后台运行、键盘处理等细节可能需要自己写插件。iOS 放在最后一个阶段，到时再评估效果。即使需要改用 SwiftUI 或 Expo 重写，因为客户端很薄，成本也可控。
+</div>
+
+<h3>同步机制</h3>
+<ul>
+  <li>客户端打开某个 agent 的会话时，连接这个 AgentDO 的 WebSocket，实时接收 token 流和新消息。</li>
+  <li>同时保持一条到 UserDO 的连接，接收全局事件：任务状态变化、其他 agent 有新消息、设备上下线。</li>
+  <li>每条消息带一个在该 agent 内单调递增的序号 <code>seq</code>。断线重连时，客户端带上自己已有的最大 <code>seq</code>，增量拉取缺失的消息。</li>
+  <li>流式输出过程中定期把部分内容落库，这样中途切换设备也能接着看。</li>
+  <li>本地缓存：Web 用 IndexedDB，Tauri 用 SQLite，保证离线时也能浏览历史记录。</li>
+</ul>
+
+<!-- 11 -->
+<h2 id="data"><span class="num">11</span>数据模型（草案）</h2>
+<h3>UserDO（SQLite）</h3>
+<pre><code>providers (id, kind, name, base_url, key_cipher, key_hint, models_json, created_at)
+  -- kind: openai | anthropic | deepseek | openai_compatible
+agents    (id, name, role_tag, avatar, is_primary, created_at)   -- 目录，详情在 AgentDO
+tasks     (id, from_agent, to_agent, brief, expected_output, status,
+           result, chain_json, depth, budget_json, usage_json,
+           created_at, updated_at)
+devices   (id, platform, name, local_tools_json, last_seen_at)
+mcp_creds (id, server_url, auth_cipher, created_at)</code></pre>
+
+<h3>AgentDO（SQLite）</h3>
+<pre><code>profile   (persona, model_ref_json, mcp_json, skills_json, delegation_json)  -- 单行
+sessions  (id, kind, task_id, title, summary, created_at)  -- kind: chat | task
+messages  (seq, session_id, role, parts_json, provider_meta_json,
+           usage_json, created_at)
+memories  (id, content, vector_id, source_session, created_at)</code></pre>
+
+<h3>D1（全局）</h3>
+<pre><code>users        (id, email, created_at)
+auth_sessions (id, user_id, device_id, expires_at)</code></pre>
+
+<!-- 12 -->
+<h2 id="roadmap"><span class="num">12</span>里程碑</h2>
+<div>
+  <div class="phase"><div class="tag">P0</div><div>
+    <h4>单 agent 跑通</h4>
+    <ul>
+      <li>账号登录，Provider 配置（4 类 API）</li>
+      <li>引导流程：创建主 agent，选择模型</li>
+      <li>流式对话，Web 端多标签页实时同步</li>
+      <li>密钥信封加密</li>
+    </ul>
+  </div></div>
+  <div class="phase"><div class="tag">P1</div><div>
+    <h4>多 agent 协作</h4>
+    <ul>
+      <li>创建和编辑工作 agent（人格、模型、远程 MCP）</li>
+      <li>委派工具、Task 状态机、异步回报与汇总</li>
+      <li>任务详情页、用量统计、预算限制</li>
+      <li>macOS 客户端（Tauri 2）</li>
+    </ul>
+  </div></div>
+  <div class="phase"><div class="tag">P2</div><div>
+    <h4>能力增强</h4>
+    <ul>
+      <li>长期记忆（Vectorize）与上下文压缩</li>
+      <li>Skill（Prompt 型优先，脚本型基于 Sandbox）</li>
+      <li>Mac 本地 MCP 桥</li>
+    </ul>
+  </div></div>
+  <div class="phase"><div class="tag">P3</div><div>
+    <h4>移动端</h4>
+    <ul>
+      <li>iOS / iPadOS（Tauri 2 mobile），推送通知</li>
+      <li>离线缓存与增量同步完善</li>
+    </ul>
+  </div></div>
+</div>
+
+<!-- 13 -->
+<h2 id="open"><span class="num">13</span>待定问题</h2>
+<ul>
+  <li><strong>账号体系</strong>：邮箱验证码、Passkey、Sign in with Apple 选哪几种？iOS 上架如果提供第三方登录，就必须同时提供 Apple 登录。</li>
+  <li><strong>共享记忆</strong>：是否需要一份所有 agent 都能读取的"用户画像"（称呼、偏好、背景）？目前设计是完全隔离。</li>
+  <li><strong>agent 之间横向沟通</strong>：工作 agent 之间能否直接协作，还是一律经过主 agent 中转？建议先只做中转。</li>
+  <li><strong>费用展示</strong>：各家价格不同，中转站价格未知。是否允许用户为每个模型手动填写单价？</li>
+  <li><strong>主 agent 可替换</strong>：是否允许把某个工作 agent 升级为主 agent？</li>
+</ul>
+
+</main>
+</body>
+</html>
