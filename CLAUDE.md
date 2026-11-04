@@ -60,8 +60,12 @@
 
 在 `apps/server` 目录下：
 
-- `pnpm smoke`：冒烟测试，先 `pnpm dev` 起服务再跑
+- `pnpm smoke`：冒烟测试，先 `pnpm dev` 起服务再跑。会真的发验证码，同一个 IP 一分钟最多 3 次，连着跑会被限流
 - `pnpm types`：改了 `wrangler.jsonc` 后重新生成 `worker-configuration.d.ts`，不然 typecheck 会挂
+- `pnpm db:migrate`：把 `migrations/` 里的建表 SQL 用到本地 D1。新克隆下来、或者加了迁移文件，先跑这个
+- `pnpm auth:migration`：改了 `src/auth.ts` 的登录配置后，重新生成建表 SQL
+- 本地要有 `apps/server/.dev.vars`，里面写 `BETTER_AUTH_SECRET=随便一个长随机串`（`openssl rand -base64 32`）。这个文件不提交
+- 本地登录的验证码不发邮件，打印在服务端日志里
 
 ### 样式规范
 
@@ -75,7 +79,10 @@
 
 ### 服务端注意事项
 
-- 现在所有接口都没有登录校验。`/api/users/*`、`/api/agents/*` 用 `localOnly`（`src/local-only.ts`）挡着，只在本地开放，staging 上是 404。新加的接口在做完登录前也要挂上 `localOnly`。做登录前别配 production。
+- 登录用 Better Auth（`src/auth.ts`）。要用到用户数据的接口都挂 `withAuth, requireSession`，用 `c.var.session.user.id` 认人，不要信客户端传来的用户 id。
+- DO 的名字由服务端拼：UserDO 用用户 id，AgentDO 用 `agentObjectName(用户id, agentId)`。
+- 只给本地调试用的接口放在 `/api/dev/*`，挂 `localOnly`，staging 上是 404。
+- production 等 Apple / Google 登录和邮件发送都接好再配。
 - 改了 `wrangler.jsonc` 里的绑定或变量，顶层和 `env.staging` 两处都要改（它们不会继承）。
 - 客户端只能收到 `packages/protocol` 里定义的消息。新写的 DO 要重写 `shouldSendProtocolMessages` 返回 `false`，并设 `sendIdentityOnConnect: false`。
 
@@ -88,4 +95,5 @@
 部署（在 `apps/server` 目录下）：
 
 - `pnpm deploy:staging`：打包网页，部署到 staging（https://staging.example.workers.dev）。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
-- staging 上临时接口是关着的，`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
+- staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
+- 带登录的代码第一次上 staging 前，先设 `BETTER_AUTH_SECRET`、跑 `pnpm db:migrate:staging`，步骤见 `docs/p0.md` 第八节。

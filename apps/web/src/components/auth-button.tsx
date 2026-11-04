@@ -1,0 +1,41 @@
+import type { ButtonHTMLAttributes } from "react";
+
+export type AuthProvider = "apple" | "google" | "email";
+
+const labels: Record<AuthProvider, string> = {
+  apple: "通过 Apple 继续",
+  google: "通过 Google 继续",
+  email: "用邮箱继续",
+};
+
+export interface AuthButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  provider: AuthProvider;
+}
+
+/**
+ * 登录方式按钮，360×48 胶囊。
+ * Apple 按官方规范用反色实心（深色模式白底黑字，浅色模式黑底白字），Google 和邮箱用描边。
+ * 左边的标志是占位，接 Apple / Google 登录时换成官方提供的标志。
+ */
+export function AuthButton({
+  provider,
+  className = "",
+  type = "button",
+  ...rest
+}: AuthButtonProps) {
+  const apple = provider === "apple";
+  return (
+    <button
+      type={type}
+      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full text-body transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+        apple
+          ? "bg-fg text-bg hover:opacity-90"
+          : "border border-border bg-surface text-fg hover:bg-surface-2"
+      } ${className}`}
+      {...rest}
+    >
+      <span aria-hidden="true" className="size-5 rounded-sm bg-current opacity-80" />
+      {labels[provider]}
+    </button>
+  );
+}
