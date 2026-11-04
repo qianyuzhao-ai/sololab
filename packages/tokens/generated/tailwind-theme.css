@@ -1,0 +1,44 @@
+/* 由 packages/tokens 自动生成，不要手改。改 tokens/*.json 后跑 pnpm build。 */
+
+@theme inline {
+  /* 颜色：bg-surface、text-fg-muted、border-border …… */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--sl-color-bg);
+  --color-surface: var(--sl-color-surface);
+  --color-surface-2: var(--sl-color-surface-2);
+  --color-fg: var(--sl-color-fg);
+  --color-fg-muted: var(--sl-color-fg-muted);
+  --color-border: var(--sl-color-border);
+  --color-accent: var(--sl-color-accent);
+  --color-accent-soft: var(--sl-color-accent-soft);
+  --color-status-running: var(--sl-color-status-running);
+  --color-status-waiting: var(--sl-color-status-waiting);
+  --color-status-done: var(--sl-color-status-done);
+  --color-status-failed: var(--sl-color-status-failed);
+
+  /* 字体：font-sans、font-mono */
+  --font-*: initial;
+  --font-sans: var(--sl-font-sans);
+  --font-mono: var(--sl-font-mono);
+
+  /* 字号：text-body、text-caption …… */
+  --text-*: initial;
+  --text-caption: var(--sl-text-caption);
+  --text-footnote: var(--sl-text-footnote);
+  --text-body: var(--sl-text-body);
+  --text-title: var(--sl-text-title);
+  --text-headline: var(--sl-text-headline);
+
+  /* 间距：p-4 = 4 × 4px = 16px，跟 4pt 网格一一对应 */
+  --spacing: var(--sl-space-unit);
+
+  /* 圆角：rounded-md、rounded-bubble …… */
+  --radius-*: initial;
+  --radius-sm: var(--sl-radius-sm);
+  --radius-md: var(--sl-radius-md);
+  --radius-lg: var(--sl-radius-lg);
+  --radius-bubble: var(--sl-radius-bubble);
+  --radius-full: var(--sl-radius-full);
+}

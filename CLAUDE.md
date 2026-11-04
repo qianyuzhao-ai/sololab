@@ -60,6 +60,13 @@
 - `pnpm smoke`：冒烟测试，先 `pnpm dev` 起服务再跑
 - `pnpm types`：改了 `wrangler.jsonc` 后重新生成 `worker-configuration.d.ts`，不然 typecheck 会挂
 
+### 样式规范
+
+- 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-surface`、`text-fg-muted`、`p-4`、`rounded-md`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
+- 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
+- 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
+- 以后 token 从 Figma 导出，现在的是临时的。
+
 ### 服务端注意事项
 
 - 现在所有接口都没有登录校验，只能在本地用。做登录前别部署到线上。
