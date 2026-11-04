@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { type Auth, type AuthSession, createAuth } from "./auth.ts";
 import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
+import { buildOtpEmail, sendWithResend } from "./email.ts";
 import { localOnly } from "./local-only.ts";
 import { AGENT_ID_PATTERN, agentObjectName } from "./names.ts";
 import { readProtocolPolicy } from "./protocol/session.ts";
@@ -38,11 +39,13 @@ const withAuth = createMiddleware<AppEnv>(async (c, next) => {
       secret: c.env.BETTER_AUTH_SECRET,
       baseURL: origin,
       trustedOrigins: local ? [origin, LOCAL_WEB_ORIGIN] : [origin],
+      // 本地只打印到日志（冒烟脚本用的是 example.com 的假邮箱，真发会被退信）；线上走 Resend。
       sendOtp: local
         ? sendOtpToLog
-        : async () => {
-            // TODO(登录)：接 Resend。在那之前线上发不了验证码，直接报错，不假装发出去了。
-            throw new Error("邮件发送还没配置");
+        : async (email, otp) => {
+            const key = c.env.RESEND_API_KEY;
+            if (!key) throw new Error("没有配置 RESEND_API_KEY，发不了验证码邮件");
+            await sendWithResend(key, buildOtpEmail(c.env.EMAIL_FROM, email, otp));
           },
     }),
   );

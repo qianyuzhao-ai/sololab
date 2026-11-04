@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.6 · 2026-11-04 · 状态：方案草案</div>
+  <div class="meta">版本 v0.7 · 2026-11-04 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.6 更新</strong>
+  <strong>v0.7 更新</strong>
+  <ul>
+    <li>P0 的登录先只做邮箱验证码；Apple、Google 登录挪到正式上线前再接，三种登录方式的设计不变（第 9、13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.6 更新</strong>
   <ul>
     <li>登录确定用 Better Auth 实现。会话改为每台设备一个可续期的会话 token（网页用 cookie，App 用 Bearer），不再自己做 access + refresh 两段式；D1 的账号表按 Better Auth 的结构来（第 9、12 节）。</li>
   </ul>
@@ -758,7 +762,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
   <div class="phase"><div class="tag">P0</div><div>
     <h4>单 agent 跑通 + 设计基础</h4>
     <ul>
-      <li>账号登录：Apple、Google、邮箱验证码</li>
+      <li>账号登录：邮箱验证码（Apple、Google 在正式上线前接入）</li>
       <li>Provider 配置（4 类 API）</li>
       <li>引导流程：填写默认用户画像，创建第一个 agent（默认为主 agent），选择模型</li>
       <li>主 agent 指针（<code>primary_agent_id</code>）和按角色注入工具的机制，暂不开放切换界面</li>
@@ -820,6 +824,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>接口协议</td><td>用 Zod 定义，导出 JSON Schema 供 Swift 使用</td><td>v0.4</td></tr>
     <tr><td>协议边界</td><td>客户端只说自有协议，SDK 格式只在服务端；协议带版本号，兼容新旧两版，设最低支持版本</td><td>v0.5</td></tr>
     <tr><td>登录实现</td><td>用 Better Auth；每台设备一个可续期的会话 token（网页 cookie，App Bearer），表结构按 Better Auth</td><td>v0.6</td></tr>
+    <tr><td>登录排期</td><td>P0 只做邮箱验证码；Apple、Google 在正式上线前接入</td><td>v0.7</td></tr>
   </tbody>
 </table>
 </div>

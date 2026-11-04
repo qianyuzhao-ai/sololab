@@ -30,7 +30,9 @@
     // 服务端最低支持的协议版本。比它老的客户端会收到 upgrade_required。
     "MIN_PROTOCOL_VERSION": "1",
     // 运行环境。不是 local 时，还没加登录校验的临时接口一律 404（见 src/local-only.ts）。
-    "ENVIRONMENT": "local"
+    "ENVIRONMENT": "local",
+    // 验证码邮件的发件人。本地不发邮件，这个值用不上，只是让类型跟 staging 对齐。
+    "EMAIL_FROM": "SoloLab <noreply@sololab.win>"
   },
   // 要用到的密钥。本地放 .dev.vars（不提交），线上用 wrangler secret put。
   // 写在这里以后，wrangler types 只按这份清单生成类型，不再去猜 .dev.vars / .env 里有什么。
@@ -64,9 +66,12 @@
       ],
       "vars": {
         "MIN_PROTOCOL_VERSION": "1",
-        "ENVIRONMENT": "staging"
+        "ENVIRONMENT": "staging",
+        // 发件域名 sololab.win 在 Resend 后台验证过，能发给任何邮箱。
+        "EMAIL_FROM": "SoloLab <noreply@sololab.win>"
       },
-      "secrets": { "required": ["BETTER_AUTH_SECRET"] }
+      // 本地不发邮件，所以 RESEND_API_KEY 只在 staging 必填。
+      "secrets": { "required": ["BETTER_AUTH_SECRET", "RESEND_API_KEY"] }
     }
   }
 }
