@@ -3,6 +3,7 @@
  * 请求和返回的格式都来自 @sololab/protocol，跟服务端是同一份定义。
  */
 import {
+  AgentDetail,
   AgentListResponse,
   AgentView,
   type CreateAgentRequest,
@@ -65,5 +66,6 @@ export const accountApi = {
   profile: () => request("GET", "/api/profile", UserProfile),
   saveProfile: (body: UserProfile) => request("PUT", "/api/profile", UserProfile, body),
   agents: () => request("GET", "/api/agents", AgentListResponse).then((r) => r.agents),
+  agent: (id: string) => request("GET", `/api/agents/${id}`, AgentDetail),
   createAgent: (body: CreateAgentRequest) => request("POST", "/api/agents", AgentView, body),
 };

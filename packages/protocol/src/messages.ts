@@ -1,4 +1,16 @@
 import { z } from "zod";
+import {
+  ClientChatRetry,
+  ClientChatSend,
+  ClientChatStop,
+  ClientChatSync,
+  ServerChatDelta,
+  ServerChatDone,
+  ServerChatHistory,
+  ServerChatMessage,
+  ServerChatRejected,
+  ServerChatRemoved,
+} from "./chat.ts";
 
 // ---------------------------------------------------------------------------
 // 公共字段
@@ -40,7 +52,14 @@ export const ClientPing = z.object({
 });
 export type ClientPing = z.infer<typeof ClientPing>;
 
-export const ClientMessage = z.discriminatedUnion("type", [ClientHello, ClientPing]);
+export const ClientMessage = z.discriminatedUnion("type", [
+  ClientHello,
+  ClientPing,
+  ClientChatSync,
+  ClientChatSend,
+  ClientChatStop,
+  ClientChatRetry,
+]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 // ---------------------------------------------------------------------------
@@ -101,5 +120,11 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerUpgradeRequired,
   ServerPong,
   ServerError,
+  ServerChatHistory,
+  ServerChatMessage,
+  ServerChatDelta,
+  ServerChatDone,
+  ServerChatRejected,
+  ServerChatRemoved,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;

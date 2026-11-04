@@ -5,13 +5,12 @@ import {
   Link,
   Outlet,
   redirect,
-  useRouter,
 } from "@tanstack/react-router";
-import { Button } from "./components/button.tsx";
 import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
+import { ChatPage } from "./pages/chat/chat-page.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
 import { AgentStepPage } from "./pages/onboarding/agent-page.tsx";
@@ -77,51 +76,16 @@ const appRoute = createRoute({
   component: Outlet,
 });
 
-/** 调试页的外壳：顶栏（邮箱、设置、退出登录）+ 内容。正式的主对话页做出来后换掉。 */
-const devLayoutRoute = createRoute({
+/** 引导做完以后才能进的页面（对话、调试）。没做完（还没有主 agent）先去引导页缺的那一步。 */
+const mainRoute = createRoute({
   getParentRoute: () => appRoute,
-  id: "dev",
-  // 引导没做完（还没有主 agent），先去引导页，从缺的那一步接着走。
+  id: "main",
   beforeLoad: async () => {
     const { onboarding } = await accountApi.me();
     if (!onboarding.primaryAgentId) throw redirect({ to: onboardingStart(onboarding) });
     return { primaryAgentId: onboarding.primaryAgentId };
   },
-  component: function DevLayout() {
-    const { session } = appRoute.useRouteContext();
-    const router = useRouter();
-    return (
-      <div className="mx-auto max-w-[880px] px-4 pb-12">
-        <header className="flex items-center gap-2.5 border-b border-border py-4">
-          <Link to="/" className="font-bold text-fg no-underline">
-            SoloLab
-          </Link>
-          <span className="rounded-sm border border-border px-1.5 text-caption text-fg-muted">
-            P0 骨架
-          </span>
-          <span className="ml-auto text-footnote text-fg-muted">{session.user.email}</span>
-          <Link
-            to="/settings/providers"
-            className="rounded-full px-4 py-2 text-fg no-underline hover:bg-surface-2"
-          >
-            设置
-          </Link>
-          <Button
-            variant="ghost"
-            onClick={async () => {
-              await authClient.signOut();
-              await router.invalidate();
-            }}
-          >
-            退出登录
-          </Button>
-        </header>
-        <main className="pt-6">
-          <Outlet />
-        </main>
-      </div>
-    );
-  },
+  component: Outlet,
 });
 
 /** 引导页。已经做完的（有主 agent）再打开，送回首页；完成页除外，刚做完要看到它。 */
@@ -177,21 +141,42 @@ const providersRoute = createRoute({
   component: ProvidersPage,
 });
 
+/** 首页：跟主 agent 对话。 */
 const indexRoute = createRoute({
-  getParentRoute: () => devLayoutRoute,
+  getParentRoute: () => mainRoute,
   path: "/",
   component: function IndexRoute() {
-    const { primaryAgentId } = devLayoutRoute.useRouteContext();
-    return <ConnectionPage agentId={primaryAgentId} />;
+    const { primaryAgentId } = mainRoute.useRouteContext();
+    // 换 agent 时用 key 重建，不留上一个 agent 的消息。
+    return <ChatPage key={primaryAgentId} agentId={primaryAgentId} />;
   },
 });
 
 const agentRoute = createRoute({
-  getParentRoute: () => devLayoutRoute,
+  getParentRoute: () => mainRoute,
   path: "/agents/$agentId",
   component: function AgentRoute() {
     const { agentId } = agentRoute.useParams();
-    return <ConnectionPage agentId={agentId} />;
+    return <ChatPage key={agentId} agentId={agentId} />;
+  },
+});
+
+/** 连接调试页：看握手、心跳和收发的原始消息。从侧栏账号菜单进。 */
+const debugRoute = createRoute({
+  getParentRoute: () => mainRoute,
+  path: "/debug/connection",
+  component: function DebugRoute() {
+    const { primaryAgentId } = mainRoute.useRouteContext();
+    return (
+      <div className="mx-auto max-w-[880px] px-4 pt-6 pb-12">
+        <Link to="/" className="text-footnote text-accent">
+          ← 回到对话
+        </Link>
+        <div className="pt-4">
+          <ConnectionPage agentId={primaryAgentId} />
+        </div>
+      </div>
+    );
   },
 });
 
@@ -200,7 +185,7 @@ export const router = createRouter({
     loginRoute,
     verifyRoute,
     appRoute.addChildren([
-      devLayoutRoute.addChildren([indexRoute, agentRoute]),
+      mainRoute.addChildren([indexRoute, agentRoute, debugRoute]),
       settingsRoute.addChildren([settingsIndexRoute, providersRoute]),
       onboardingRoute.addChildren(onboardingPages),
     ]),

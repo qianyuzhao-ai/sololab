@@ -1,0 +1,33 @@
+import type { ConnectionStatus } from "../lib/agent-connection.ts";
+import { Button } from "./button.tsx";
+
+/**
+ * 浮在对话区顶部的胶囊提示：断线重连中、版本太老。连上了就不显示。
+ * 第一次连接（还没连上过）不提示，免得刚打开页面就闪一下。
+ */
+export function ConnectionBanner({ status }: { status: ConnectionStatus }) {
+  if (status.kind === "disconnected" || (status.kind === "connecting" && status.attempt > 1)) {
+    return (
+      <div
+        role="status"
+        className="flex items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2 text-footnote shadow-lg"
+      >
+        <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-status-waiting" />
+        连接断开了，正在重连…
+      </div>
+    );
+  }
+  if (status.kind === "upgrade_required") {
+    return (
+      <div
+        role="alert"
+        className="flex items-center gap-2.5 rounded-full border border-border bg-surface py-1.5 pr-1.5 pl-4 text-footnote shadow-lg"
+      >
+        <span aria-hidden="true" className="size-2 rounded-full bg-accent" />
+        有新版本，当前版本已经不能继续收消息了
+        <Button onClick={() => window.location.reload()}>刷新</Button>
+      </div>
+    );
+  }
+  return null;
+}
