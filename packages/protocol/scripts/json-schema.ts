@@ -1,0 +1,20 @@
+import { z } from "zod";
+import { ClientMessage, ServerMessage } from "../src/messages.ts";
+import { PROTOCOL_VERSION } from "../src/version.ts";
+
+/** 生成完整的 JSON Schema 文本（带末尾换行）。导出脚本和测试共用。 */
+export function buildJsonSchema(): string {
+  const schema = {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "SoloLab Protocol",
+    description: "由 packages/protocol 自动生成，不要手改。",
+    "x-protocol-version": PROTOCOL_VERSION,
+    $defs: {
+      // io: "input" 描述"能接受什么"，不会给对象加 additionalProperties: false。
+      // 这样 Swift 端照着生成的代码也能容忍新加的字段，跟 TS 端行为一致。
+      ClientMessage: z.toJSONSchema(ClientMessage, { io: "input" }),
+      ServerMessage: z.toJSONSchema(ServerMessage, { io: "input" }),
+    },
+  };
+  return `${JSON.stringify(schema, null, 2)}\n`;
+}

@@ -35,6 +35,9 @@
 - 现在在 P0 阶段，正在按 `docs/p0.md` 的施工顺序搭骨架。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
+- 新依赖选发布满两周的版本，太新的先不用。
+- 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
+- 改了 `packages/protocol` 里的消息定义，要在该目录下跑 `pnpm schema` 重新生成 JSON Schema，一起提交。不然测试会挂。
 - commit message 用中文。
 
 ### 常用命令
