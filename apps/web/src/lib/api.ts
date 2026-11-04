@@ -3,12 +3,17 @@
  * 请求和返回的格式都来自 @sololab/protocol，跟服务端是同一份定义。
  */
 import {
+  AgentListResponse,
+  AgentView,
+  type CreateAgentRequest,
   type CreateProviderRequest,
+  MeResponse,
   ProviderListResponse,
   ProviderView,
   type TestProviderRequest,
   TestProviderResponse,
   type UpdateProviderRequest,
+  UserProfile,
 } from "@sololab/protocol";
 import { z } from "zod";
 
@@ -52,4 +57,13 @@ export const providersApi = {
   /** 测一份还没保存的配置。 */
   testDraft: (body: TestProviderRequest) =>
     request("POST", "/api/providers/test", TestProviderResponse, body),
+};
+
+export const accountApi = {
+  /** 当前用户和引导状态。 */
+  me: () => request("GET", "/api/me", MeResponse),
+  profile: () => request("GET", "/api/profile", UserProfile),
+  saveProfile: (body: UserProfile) => request("PUT", "/api/profile", UserProfile, body),
+  agents: () => request("GET", "/api/agents", AgentListResponse).then((r) => r.agents),
+  createAgent: (body: CreateAgentRequest) => request("POST", "/api/agents", AgentView, body),
 };

@@ -17,6 +17,7 @@
     "status-waiting": { "$value": "#f3b35e" },
     "status-done": { "$value": "#6fcf8f" },
     "status-failed": { "$value": "#f58a8a" },
+    "on-agent": { "$value": "#0e0e0f" },
     "agent-purple": { "$value": "#9259f5" },
     "agent-blue": { "$value": "#2f7cf6" },
     "agent-red": { "$value": "#f03a4b" },

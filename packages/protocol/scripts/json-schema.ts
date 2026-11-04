@@ -1,4 +1,12 @@
 import { z } from "zod";
+import {
+  AgentDetail,
+  AgentListResponse,
+  AgentView,
+  CreateAgentRequest,
+  MeResponse,
+  UserProfile,
+} from "../src/agents.ts";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
 import {
   CreateProviderRequest,
@@ -29,6 +37,12 @@ export function buildJsonSchema(): string {
       UpdateProviderRequest: z.toJSONSchema(UpdateProviderRequest, { io: "input" }),
       TestProviderRequest: z.toJSONSchema(TestProviderRequest, { io: "input" }),
       TestProviderResponse: z.toJSONSchema(TestProviderResponse, { io: "input" }),
+      MeResponse: z.toJSONSchema(MeResponse, { io: "input" }),
+      UserProfile: z.toJSONSchema(UserProfile, { io: "input" }),
+      AgentView: z.toJSONSchema(AgentView, { io: "input" }),
+      AgentListResponse: z.toJSONSchema(AgentListResponse, { io: "input" }),
+      AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
+      CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
     },
   };
   return `${JSON.stringify(schema, null, 2)}\n`;

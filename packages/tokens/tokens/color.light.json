@@ -20,6 +20,7 @@
     "status-waiting": { "$value": "#b45309", "$description": "任务：等待中" },
     "status-done": { "$value": "#15803d", "$description": "任务：已完成" },
     "status-failed": { "$value": "#b91c1c", "$description": "任务：失败" },
+    "on-agent": { "$value": "#0e0e0f", "$description": "agent 头像上的眼睛，深浅模式都是深色" },
     "agent-purple": { "$value": "#9259f5", "$description": "agent 头像颜色，深浅模式相同" },
     "agent-blue": { "$value": "#2f7cf6" },
     "agent-red": { "$value": "#f03a4b" },
