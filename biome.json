@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!docs", "!**/generated"]
+    "includes": ["**", "!docs", "!**/generated", "!**/worker-configuration.d.ts"]
   },
   "formatter": {
     "enabled": true,
