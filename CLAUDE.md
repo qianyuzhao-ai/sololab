@@ -32,6 +32,21 @@
 
 ## 代码相关
 
-- 现在还在 P0 阶段，代码骨架还没搭。骨架方案见 `docs/p0.md`。
-- 骨架搭好后，在这里补上：目录说明、常用命令（启动、测试、部署）。
+- 现在在 P0 阶段，正在按 `docs/p0.md` 的施工顺序搭骨架。
+- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
+- 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - commit message 用中文。
+
+### 常用命令
+
+在仓库根目录执行：
+
+- `pnpm install`：装依赖
+- `pnpm lint`：代码检查 + 格式检查（Biome）
+- `pnpm lint:fix`：自动修掉能修的问题
+- `pnpm typecheck`：所有子项目跑类型检查
+- `pnpm test`：所有子项目跑测试
+
+提交前至少跑一遍 `pnpm lint` 和 `pnpm typecheck`。
+
+启动、部署相关的命令等对应的施工步骤做完再补。
