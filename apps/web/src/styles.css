@@ -1,0 +1,24 @@
+/*
+ * 样式入口。
+ * 颜色、字号、间距、圆角全部来自 @sololab/tokens，不在这里手写具体数值。
+ * 深浅色由 token 的 CSS 变量自动切换，组件里不需要写 dark: 前缀。
+ */
+@import "tailwindcss";
+@import "@sololab/tokens/tokens.css";
+@import "@sololab/tokens/tailwind.css";
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-bg font-sans text-body text-fg;
+    line-height: 1.6;
+  }
+}
