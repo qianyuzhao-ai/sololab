@@ -294,7 +294,87 @@ check(
   done.json.onboarding,
 );
 
-// 8. 退出登录：会话作废
+// 8. 对话：用上面那个假 Key 的 agent，走一遍协议（不花钱：真的 DeepSeek 会回 401）
+const chatWs = new WebSocket(`${base.replace(/^http/, "ws")}/api/agents/${mainAgent.json.id}/ws`, {
+  headers: { authorization: `Bearer ${bearer}` },
+} as never);
+const chatInbox: ServerMessage[] = [];
+let chatWaiter: (() => void) | undefined;
+chatWs.addEventListener("message", (e) => {
+  const r = decodeServerMessage(String(e.data));
+  if (r.ok) chatInbox.push(r.message);
+  chatWaiter?.();
+});
+await new Promise((resolve, reject) => {
+  chatWs.addEventListener("open", resolve);
+  chatWs.addEventListener("error", reject);
+});
+/** 等到收到某种类型的消息（中间的其他消息留在 chatInbox 里）。 */
+async function waitFor<T extends ServerMessage["type"]>(type: T, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const i = chatInbox.findIndex((m) => m.type === type);
+    if (i >= 0) return chatInbox.splice(i, 1)[0] as Extract<ServerMessage, { type: T }>;
+    await new Promise<void>((resolve) => {
+      chatWaiter = resolve;
+      setTimeout(resolve, 500);
+    });
+  }
+  return undefined;
+}
+
+chatWs.send(
+  encodeMessage({ type: "hello", protocol: PROTOCOL_VERSION, app: "web", appVersion: "smoke" }),
+);
+await waitFor("hello_ok");
+chatWs.send(encodeMessage({ type: "chat.sync", afterSeq: 0 }));
+const emptyHistory = await waitFor("chat.history");
+check("新 agent 的 chat.sync → 空的历史", emptyHistory?.messages.length === 0, emptyHistory);
+
+chatWs.send(encodeMessage({ type: "chat.send", clientId: "c1", text: "你好" }));
+const userEcho = await waitFor("chat.message");
+const replyStart = await waitFor("chat.message");
+check(
+  "chat.send → 先回显用户消息，再出现一条正在生成的回复",
+  userEcho?.message.role === "user" &&
+    userEcho.message.text === "你好" &&
+    replyStart?.message.role === "assistant" &&
+    replyStart.message.status === "streaming",
+  { userEcho, replyStart },
+);
+const doneMsg = await waitFor("chat.done");
+check(
+  "假 Key → 回复以出错结束，原因是 Key 不对或连不上",
+  doneMsg?.status === "error" &&
+    ["unauthorized", "unreachable"].includes(doneMsg.error?.code ?? ""),
+  doneMsg,
+);
+
+chatWs.send(encodeMessage({ type: "chat.sync", afterSeq: 0 }));
+const fullHistory = await waitFor("chat.history");
+const [firstMsg, secondMsg] = fullHistory?.messages ?? [];
+check(
+  "再 sync 一次 → 两条消息都存下来了，seq 递增，回复是 error",
+  fullHistory?.messages.length === 2 &&
+    !!firstMsg &&
+    !!secondMsg &&
+    firstMsg.seq < secondMsg.seq &&
+    secondMsg.status === "error",
+  fullHistory?.messages.map((m) => [m.seq, m.role, m.status]),
+);
+
+chatWs.send(encodeMessage({ type: "chat.retry" }));
+const removedReply = await waitFor("chat.removed");
+const retried = await waitFor("chat.message");
+await waitFor("chat.done");
+check(
+  "chat.retry → 删掉旧回复，重新生成一条",
+  removedReply?.messageId === replyStart?.message.id && retried?.message.role === "assistant",
+  { removedReply, retried: retried?.message.id },
+);
+chatWs.close();
+
+// 9. 退出登录：会话作废
 const signOut = await post("/api/auth/sign-out", {}, { cookie });
 const afterOut = await fetch(`${base}/api/me`, { headers: { cookie } });
 check("退出登录后 cookie 失效 → 401", signOut.ok && afterOut.status === 401, {

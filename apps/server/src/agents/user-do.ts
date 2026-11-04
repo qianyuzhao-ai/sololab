@@ -18,7 +18,7 @@ import type {
 } from "@sololab/protocol";
 import { Agent, type AgentStaticOptions } from "agents";
 import { importMasterKey } from "../crypto/envelope.ts";
-import { checkProvider } from "../providers/check.ts";
+import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
 import { AccountStore } from "./account-store.ts";
 
@@ -77,6 +77,14 @@ export class UserDO extends Agent<Env> {
       return { inputError: "选的 Provider 不存在" };
     }
     return this.accounts().createAgent({ name: input.name, color: input.color });
+  }
+
+  /**
+   * 给 AgentDO 调模型用：解密出 Key。只在服务端两个 DO 之间传，不会返回给客户端。
+   * Provider 已经删了就返回 null。
+   */
+  async resolveModel(providerId: string): Promise<ProviderTarget | null> {
+    return this.providers().target(providerId);
   }
 
   async listProviders(): Promise<ProviderView[]> {

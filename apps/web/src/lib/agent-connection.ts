@@ -12,6 +12,7 @@ import {
   decodeServerMessage,
   encodeMessage,
   PROTOCOL_VERSION,
+  type ServerMessage,
 } from "@sololab/protocol";
 
 export type ConnectionStatus =
@@ -27,6 +28,11 @@ export interface LogEntry {
   direction: "in" | "out" | "info";
   text: string;
 }
+
+/** 对话相关的服务端消息，交给对话那一层处理。 */
+export type ChatServerMessage = Extract<ServerMessage, { type: `chat.${string}` }>;
+/** 对话相关的客户端消息。 */
+export type ChatClientMessage = Extract<ClientMessage, { type: `chat.${string}` }>;
 
 export interface ConnectionSnapshot {
   status: ConnectionStatus;
@@ -77,6 +83,8 @@ export class AgentConnection {
   private socket: SocketLike | null = null;
   private snapshot: ConnectionSnapshot = { status: { kind: "idle" }, log: [] };
   private readonly listeners = new Set<() => void>();
+  private readonly chatListeners = new Set<(message: ChatServerMessage) => void>();
+  private readonly readyListeners = new Set<() => void>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
@@ -102,6 +110,24 @@ export class AgentConnection {
   };
 
   getSnapshot = (): ConnectionSnapshot => this.snapshot;
+
+  /** 订阅对话消息（chat.*）。 */
+  onChat(listener: (message: ChatServerMessage) => void): () => void {
+    this.chatListeners.add(listener);
+    return () => this.chatListeners.delete(listener);
+  }
+
+  /** 每次握手成功（包括断线重连后）都会调用，对话那一层在这里补消息。 */
+  onReady(listener: () => void): () => void {
+    this.readyListeners.add(listener);
+    return () => this.readyListeners.delete(listener);
+  }
+
+  /** 发一条对话消息。还没握手成功就发不出去，返回 false。 */
+  sendChat(message: ChatClientMessage): boolean {
+    if (this.snapshot.status.kind !== "ready") return false;
+    return this.send(message);
+  }
 
   // ---- 生命周期 ----
 
@@ -169,7 +195,13 @@ export class AgentConnection {
       return;
     }
     const message = decoded.message;
-    this.log("in", raw);
+    // 流式回复的每一小段不进调试日志，不然一条回复就把日志刷满了。
+    if (message.type !== "chat.delta") this.log("in", raw);
+
+    if (message.type.startsWith("chat.")) {
+      for (const listener of this.chatListeners) listener(message as ChatServerMessage);
+      return;
+    }
 
     switch (message.type) {
       case "hello_ok":
@@ -177,6 +209,7 @@ export class AgentConnection {
         this.lastPongAt = this.now();
         this.setStatus({ kind: "ready", protocol: message.protocol, rttMs: null }, "握手成功");
         this.startHeartbeat();
+        for (const listener of this.readyListeners) listener();
         return;
 
       case "pong": {
@@ -229,11 +262,12 @@ export class AgentConnection {
     }, delay);
   }
 
-  private send(message: ClientMessage): void {
-    if (this.socket?.readyState !== OPEN) return;
+  private send(message: ClientMessage): boolean {
+    if (this.socket?.readyState !== OPEN) return false;
     const raw = encodeMessage(message);
     this.socket.send(raw);
     this.log("out", raw);
+    return true;
   }
 
   private clearTimers(): void {

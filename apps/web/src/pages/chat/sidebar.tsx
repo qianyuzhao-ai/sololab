@@ -1,0 +1,96 @@
+import type { AgentView } from "@sololab/protocol";
+import { Link, useRouter } from "@tanstack/react-router";
+import { AgentAvatar } from "../../components/agent-avatar.tsx";
+import { IconButton } from "../../components/icon-button.tsx";
+import { MoreIcon, SettingsIcon } from "../../components/icons.tsx";
+import { Menu } from "../../components/menu.tsx";
+import { authClient } from "../../lib/auth-client.ts";
+
+/** 主对话页的左侧栏：主 agent 卡片置顶，下面是工作 agent，最底下是账号和设置。 */
+export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; currentId: string }) {
+  const router = useRouter();
+  const session = authClient.useSession();
+  const primary = agents.find((a) => a.isPrimary);
+  const workers = agents.filter((a) => !a.isPrimary);
+  const email = session.data?.user.email ?? "";
+
+  return (
+    <nav
+      aria-label="agent"
+      className="flex w-[280px] shrink-0 flex-col gap-1 bg-bg-sidebar px-3 pt-6 pb-3"
+    >
+      {primary && (
+        <div className="flex justify-center pb-4">
+          <Link
+            to="/"
+            className={`flex w-40 flex-col items-center gap-2 rounded-lg pt-5 pb-3.5 no-underline ${
+              currentId === primary.id ? "bg-surface-2" : "bg-surface hover:bg-surface-2"
+            }`}
+          >
+            <AgentAvatar color={primary.color} size="xl" primary />
+            <span className="text-body text-fg">{primary.name}</span>
+          </Link>
+        </div>
+      )}
+
+      <span className="px-3 pb-1 text-caption text-fg-muted">工作 agent</span>
+      {workers.length === 0 ? (
+        <span className="px-3 py-2 text-footnote text-fg-muted">
+          还没有。多 agent 协作在下一阶段做。
+        </span>
+      ) : (
+        workers.map((a) => (
+          <Link
+            key={a.id}
+            to="/agents/$agentId"
+            params={{ agentId: a.id }}
+            className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-fg no-underline ${
+              currentId === a.id ? "bg-surface-2" : "hover:bg-surface"
+            }`}
+          >
+            <AgentAvatar color={a.color} size="l" />
+            <span className="truncate text-body">{a.name}</span>
+          </Link>
+        ))
+      )}
+
+      <div className="mt-auto flex items-center gap-2.5 pt-3 pl-2">
+        <span
+          aria-hidden="true"
+          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 text-caption uppercase"
+        >
+          {email.slice(0, 2)}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-footnote text-fg-muted">{email}</span>
+        <Link
+          to="/settings/providers"
+          aria-label="设置"
+          className="flex size-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
+        >
+          <SettingsIcon />
+        </Link>
+        <Menu
+          trigger={
+            <IconButton label="账号操作">
+              <MoreIcon />
+            </IconButton>
+          }
+          items={[
+            {
+              label: "连接调试",
+              onSelect: () => router.navigate({ to: "/debug/connection" }),
+            },
+            {
+              label: "退出登录",
+              danger: true,
+              onSelect: async () => {
+                await authClient.signOut();
+                await router.invalidate();
+              },
+            },
+          ]}
+        />
+      </div>
+    </nav>
+  );
+}

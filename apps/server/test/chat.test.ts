@@ -1,0 +1,121 @@
+/// <reference types="node" />
+import { DatabaseSync } from "node:sqlite";
+import type { ChatMessage } from "@sololab/protocol";
+import { describe, expect, it } from "vitest";
+import { buildContext, buildSystemPrompt, classifyError } from "../src/chat/context.ts";
+import { ChatStore } from "../src/chat/store.ts";
+import type { Sql } from "../src/providers/store.ts";
+
+function setup() {
+  const db = new DatabaseSync(":memory:");
+  const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const query = strings.reduce((q, s, i) => q + s + (i < values.length ? "?" : ""), "");
+    return db.prepare(query).all(...(values as never[]));
+  }) as Sql;
+  let t = 1_000;
+  let n = 0;
+  return new ChatStore(
+    sql,
+    () => t++,
+    () => `m${++n}`,
+  );
+}
+
+describe("消息存取", () => {
+  it("seq 一直往上加；after 只给更新的", () => {
+    const store = setup();
+    const a = store.addUser("你好");
+    const b = store.startAssistant("deepseek-chat");
+    expect([a.seq, b.seq]).toEqual([1, 2]);
+    expect(b).toMatchObject({
+      role: "assistant",
+      status: "streaming",
+      text: "",
+      model: "deepseek-chat",
+    });
+    expect(store.after(1).map((m) => m.id)).toEqual([b.id]);
+  });
+
+  it("生成中落库进度；结束时写最终状态", () => {
+    const store = setup();
+    const r = store.startAssistant("m");
+    store.saveProgress(r.id, "一半");
+    expect(store.get(r.id)?.text).toBe("一半");
+    store.finish(r.id, { text: "完整的回复", status: "done", error: null });
+    expect(store.get(r.id)).toMatchObject({ text: "完整的回复", status: "done" });
+    // 结束以后再来的进度不能覆盖
+    store.saveProgress(r.id, "迟到的");
+    expect(store.get(r.id)?.text).toBe("完整的回复");
+  });
+
+  it("after 有上限时，取最新的那几条，按顺序返回", () => {
+    const store = setup();
+    for (let i = 0; i < 5; i++) store.addUser(`第 ${i} 条`);
+    expect(store.after(0, 2).map((m) => m.text)).toEqual(["第 3 条", "第 4 条"]);
+  });
+
+  it("启动时把卡在 streaming 的回复标成出错", () => {
+    const store = setup();
+    const r = store.startAssistant("m");
+    store.saveProgress(r.id, "写到一半");
+    const closed = store.closeDangling();
+    expect(closed[0]).toMatchObject({ id: r.id, status: "error", text: "写到一半" });
+    expect(closed[0]?.error?.code).toBe("internal");
+  });
+});
+
+describe("系统提示词", () => {
+  it("人格 + 关于你，空的部分不写", () => {
+    expect(
+      buildSystemPrompt("说话简洁。", { name: "QY", background: "", preferences: "先给结论" }),
+    ).toBe("说话简洁。\n\n关于用户：\n称呼：QY\n偏好：先给结论");
+    expect(buildSystemPrompt("", { name: "", background: "", preferences: "" })).toBe("");
+  });
+});
+
+describe("上下文", () => {
+  const msg = (over: Partial<ChatMessage>): ChatMessage => ({
+    id: "x",
+    seq: 1,
+    role: "user",
+    text: "hi",
+    status: "done",
+    error: null,
+    model: null,
+    createdAt: 0,
+    ...over,
+  });
+
+  it("空的出错回复不带；停止的、出错但有内容的照常带", () => {
+    const ctx = buildContext([
+      msg({ text: "问题一" }),
+      msg({ role: "assistant", text: "", status: "error" }),
+      msg({ text: "问题二" }),
+      msg({ role: "assistant", text: "答到一半", status: "stopped" }),
+      msg({ role: "assistant", text: "正在写", status: "streaming" }),
+    ]);
+    expect(ctx).toEqual([
+      { role: "user", content: "问题一" },
+      { role: "user", content: "问题二" },
+      { role: "assistant", content: "答到一半" },
+    ]);
+  });
+});
+
+describe("错误分类", () => {
+  it("按状态码分", () => {
+    expect(classifyError({ statusCode: 401 }).code).toBe("unauthorized");
+    expect(classifyError({ statusCode: 429 }).code).toBe("rate_limited");
+    expect(classifyError({ statusCode: 500 }).code).toBe("provider_error");
+  });
+
+  it("包在里面的也认得（重试后的错误、cause）", () => {
+    expect(classifyError({ lastError: { statusCode: 403 } }).code).toBe("unauthorized");
+    expect(classifyError({ cause: { statusCode: 429 } }).code).toBe("rate_limited");
+  });
+
+  it("网络错误 → 连不上；其他 → 内部错误", () => {
+    expect(classifyError(new TypeError("fetch failed")).code).toBe("unreachable");
+    expect(classifyError(new Error("boom")).code).toBe("internal");
+  });
+});

@@ -8,6 +8,7 @@
  */
 import {
   type ClientApp,
+  type ClientMessage,
   decodeClientMessage,
   PROTOCOL_VERSION,
   type ServerMessage,
@@ -31,10 +32,15 @@ export interface ProtocolPolicy {
 /** 要求关闭连接时用的关闭码。4000–4999 是留给应用自定义的。 */
 export const CLOSE_UPGRADE_REQUIRED = 4426; // 借用 HTTP 426 Upgrade Required 的意思
 
+/** 对话相关的客户端消息。握手、心跳由这一层处理，对话消息转交给 AgentDO。 */
+export type ChatClientMessage = Extract<ClientMessage, { type: `chat.${string}` }>;
+
 export interface FrameResult {
   state: SessionState;
   replies: ServerMessage[];
   close?: { code: number; reason: string };
+  /** 握手后的对话消息：这一层不处理，交给调用方（AgentDO）。 */
+  forward?: ChatClientMessage;
 }
 
 /**
@@ -115,6 +121,16 @@ export function handleClientFrame(
         sentAt: message.sentAt,
         serverTime: now,
       });
+    }
+
+    case "chat.sync":
+    case "chat.send":
+    case "chat.stop":
+    case "chat.retry": {
+      if (state.phase !== "ready") {
+        return reply(state, error("handshake_required", "请先发送 hello"));
+      }
+      return { state, replies: [], forward: message };
     }
   }
 }

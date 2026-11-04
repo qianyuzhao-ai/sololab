@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.7 · 2026-11-04 · 状态：方案草案</div>
+  <div class="meta">版本 v0.8 · 2026-11-05 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.7 更新</strong>
+  <strong>v0.8 更新</strong>
+  <ul>
+    <li>Web 端不再走「先用 SDK 自带 React hook 过渡」这条路，从流式对话第一天起就用自有协议；对话循环在 AgentDO 里用 Vercel AI SDK 自己写，不用 SDK 的聊天基类（第 10 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.7 更新</strong>
   <ul>
     <li>P0 的登录先只做邮箱验证码；Apple、Google 登录挪到正式上线前再接，三种登录方式的设计不变（第 9、13 节）。</li>
   </ul>
@@ -601,7 +605,7 @@
   <li><strong>最低支持版本</strong>：服务端维护一个最低支持版本。低于它的客户端不直接报错，而是提示用户去更新 App。</li>
   <li><strong>契约测试</strong>：用固定输入检查服务端输出的协议消息。SDK 升级后格式一旦被意外改变，测试就会失败。</li>
   <li><strong>升级流程</strong>：SDK 不自动升级。由自动化工具提 PR，看更新日志、跑契约测试、在测试环境用旧版 App 验证后，再上线。</li>
-  <li><strong>Web 的过渡安排</strong>：前期 Web 端可以直接用 SDK 自带的 React hook 来加快开发；在 iOS 开工之前，Web 端也切换到自有协议，保证所有客户端说同一种话。</li>
+  <li><strong>不设过渡期</strong>：Web 端从流式对话的第一天起就用自有协议，不先用 SDK 自带的 React hook 再迁移。对话循环（调模型、存消息、推流）在 AgentDO 里用 Vercel AI SDK 自己写，消息存在自己的表里，格式完全由我们决定。这样 iOS 开工时不用回头改 Web。</li>
 </ul>
 
 <h3>同步机制</h3>
@@ -825,6 +829,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>协议边界</td><td>客户端只说自有协议，SDK 格式只在服务端；协议带版本号，兼容新旧两版，设最低支持版本</td><td>v0.5</td></tr>
     <tr><td>登录实现</td><td>用 Better Auth；每台设备一个可续期的会话 token（网页 cookie，App Bearer），表结构按 Better Auth</td><td>v0.6</td></tr>
     <tr><td>登录排期</td><td>P0 只做邮箱验证码；Apple、Google 在正式上线前接入</td><td>v0.7</td></tr>
+    <tr><td>对话实现</td><td>自有协议 + 在 AgentDO 里自己写对话循环（AI SDK），不用 SDK 的聊天基类和 React hook</td><td>v0.8</td></tr>
   </tbody>
 </table>
 </div>

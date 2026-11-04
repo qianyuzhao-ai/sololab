@@ -87,6 +87,7 @@
 - production 等 Apple / Google 登录和邮件发送都接好再配。
 - 改了 `wrangler.jsonc` 里的绑定或变量，顶层和 `env.staging` 两处都要改（它们不会继承）。
 - 客户端只能收到 `packages/protocol` 里定义的消息。新写的 DO 要重写 `shouldSendProtocolMessages` 返回 `false`，并设 `sendIdentityOnConnect: false`。
+- DO 里耗时长的事（比如调模型）不要在 `onMessage` 里 await：SDK 对同一连接的消息是排队处理的，后面的消息（比如停止）会被堵住。放到后台跑，用 `keepAliveWhile` 包住。
 
 在 `apps/web` 目录下：
 

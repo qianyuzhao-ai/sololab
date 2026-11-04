@@ -64,3 +64,46 @@ export function PlusIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+export function StopIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props} stroke="none" fill="currentColor">
+      <rect x="5.5" y="5.5" width="9" height="9" rx="2" />
+    </Icon>
+  );
+}
+
+export function CopyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="7" y="7" width="9" height="9" rx="2" />
+      <path d="M13 7V5.5C13 4.7 12.3 4 11.5 4H5.5C4.7 4 4 4.7 4 5.5V11.5C4 12.3 4.7 13 5.5 13H7" />
+    </Icon>
+  );
+}
+
+export function RetryIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M15.5 10A5.5 5.5 0 1 1 13.9 6.1" />
+      <path d="M14 2.5V6.5H10" />
+    </Icon>
+  );
+}
+
+export function ArrowDownIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M10 4V16M10 16L5 11M10 16L15 11" />
+    </Icon>
+  );
+}
+
+export function SettingsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <circle cx="10" cy="10" r="2.5" />
+      <path d="M10 2.5V4.5M10 15.5V17.5M2.5 10H4.5M15.5 10H17.5M4.7 4.7L6.1 6.1M13.9 13.9L15.3 15.3M4.7 15.3L6.1 13.9M13.9 6.1L15.3 4.7" />
+    </Icon>
+  );
+}
