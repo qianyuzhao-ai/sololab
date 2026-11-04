@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "storybook": "storybook dev -p 6006 --no-open",
+    "build-storybook": "storybook build"
   },
   "dependencies": {
     "@sololab/protocol": "workspace:*",
@@ -18,10 +20,12 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@storybook/react-vite": "10.6.3",
     "@tailwindcss/vite": "4.3.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
+    "storybook": "10.6.3",
     "tailwindcss": "4.3.3",
     "vite": "8.3.5",
     "vitest": "5.0.5"

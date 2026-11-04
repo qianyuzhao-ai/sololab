@@ -1,3 +1,4 @@
+import { StatusChip, type StatusTone } from "../components/status-chip.tsx";
 import type { ConnectionStatus } from "../lib/agent-connection.ts";
 import { useAgentConnection } from "../lib/use-agent-connection.ts";
 
@@ -14,8 +15,8 @@ export function ConnectionPage({ agentId }: { agentId: string }) {
           <code className="font-mono">{agentId}</code>
         </dd>
         <dt className="text-fg-muted">状态</dt>
-        <dd data-testid="status" data-kind={status.kind} className={`m-0 ${statusColor(status)}`}>
-          {describe(status)}
+        <dd data-testid="status" data-kind={status.kind} className="m-0">
+          <StatusChip tone={statusTone(status)}>{describe(status)}</StatusChip>
         </dd>
         <dt className="text-fg-muted">往返延迟</dt>
         <dd data-testid="rtt" className="m-0 tabular-nums">
@@ -54,20 +55,20 @@ export function ConnectionPage({ agentId }: { agentId: string }) {
   );
 }
 
-/** 状态文字的颜色，用的是 token 里的状态色。 */
-function statusColor(status: ConnectionStatus): string {
+/** 连接状态对应的标签语气。 */
+function statusTone(status: ConnectionStatus): StatusTone {
   switch (status.kind) {
     case "ready":
-      return "text-status-done";
+      return "done";
     case "connecting":
     case "handshaking":
-      return "text-status-running";
+      return "running";
     case "disconnected":
-      return "text-status-waiting";
+      return "waiting";
     case "upgrade_required":
-      return "text-status-failed";
+      return "failed";
     case "idle":
-      return "text-fg-muted";
+      return "neutral";
   }
 }
 

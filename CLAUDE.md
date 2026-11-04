@@ -66,6 +66,7 @@
 - 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
 - 以后 token 从 Figma 导出，现在的是临时的。
+- 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
 
 ### 服务端注意事项
 
@@ -75,5 +76,7 @@
 在 `apps/web` 目录下：
 
 - `pnpm build`：生产构建，输出到 `dist/`
+- `pnpm storybook`：启动组件展示页（http://localhost:6006）
+- `pnpm build-storybook`：构建组件展示页，输出到 `storybook-static/`
 
 部署相关的命令等第 8 步做完再补。
