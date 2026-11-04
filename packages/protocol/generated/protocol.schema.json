@@ -168,6 +168,361 @@
           ]
         }
       ]
+    },
+    "ProviderView": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "deepseek",
+            "openai",
+            "anthropic",
+            "openai_compatible"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keyHint": {
+          "type": "string"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "defaultModel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "failed",
+            "unknown"
+          ]
+        },
+        "lastError": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "unauthorized",
+                "unreachable",
+                "bad_response",
+                "bad_base_url"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "baseUrl",
+        "keyHint",
+        "models",
+        "defaultModel",
+        "isDefault",
+        "status",
+        "lastError",
+        "createdAt"
+      ]
+    },
+    "ProviderListResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "deepseek",
+                  "openai",
+                  "anthropic",
+                  "openai_compatible"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "keyHint": {
+                "type": "string"
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "defaultModel": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "isDefault": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "failed",
+                  "unknown"
+                ]
+              },
+              "lastError": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "unauthorized",
+                      "unreachable",
+                      "bad_response",
+                      "bad_base_url"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "baseUrl",
+              "keyHint",
+              "models",
+              "defaultModel",
+              "isDefault",
+              "status",
+              "lastError",
+              "createdAt"
+            ]
+          }
+        }
+      },
+      "required": [
+        "providers"
+      ]
+    },
+    "CreateProviderRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "deepseek",
+            "openai",
+            "anthropic",
+            "openai_compatible"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "baseUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "apiKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512
+        },
+        "defaultModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "kind",
+        "apiKey"
+      ]
+    },
+    "UpdateProviderRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "baseUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "apiKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512
+        },
+        "defaultModel": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isDefault": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "TestProviderRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "deepseek",
+            "openai",
+            "anthropic",
+            "openai_compatible"
+          ]
+        },
+        "baseUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "apiKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "kind",
+        "apiKey"
+      ]
+    },
+    "TestProviderResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          },
+          "required": [
+            "ok",
+            "models"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false
+            },
+            "error": {
+              "type": "string",
+              "enum": [
+                "unauthorized",
+                "unreachable",
+                "bad_response",
+                "bad_base_url"
+              ]
+            },
+            "detail": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ok",
+            "error",
+            "detail"
+          ]
+        }
+      ]
     }
   }
 }

@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
+import {
+  CreateProviderRequest,
+  ProviderListResponse,
+  ProviderView,
+  TestProviderRequest,
+  TestProviderResponse,
+  UpdateProviderRequest,
+} from "../src/providers.ts";
 import { PROTOCOL_VERSION } from "../src/version.ts";
 
 /** 生成完整的 JSON Schema 文本（带末尾换行）。导出脚本和测试共用。 */
@@ -14,6 +22,13 @@ export function buildJsonSchema(): string {
       // 这样 Swift 端照着生成的代码也能容忍新加的字段，跟 TS 端行为一致。
       ClientMessage: z.toJSONSchema(ClientMessage, { io: "input" }),
       ServerMessage: z.toJSONSchema(ServerMessage, { io: "input" }),
+      // HTTP 接口
+      ProviderView: z.toJSONSchema(ProviderView, { io: "input" }),
+      ProviderListResponse: z.toJSONSchema(ProviderListResponse, { io: "input" }),
+      CreateProviderRequest: z.toJSONSchema(CreateProviderRequest, { io: "input" }),
+      UpdateProviderRequest: z.toJSONSchema(UpdateProviderRequest, { io: "input" }),
+      TestProviderRequest: z.toJSONSchema(TestProviderRequest, { io: "input" }),
+      TestProviderResponse: z.toJSONSchema(TestProviderResponse, { io: "input" }),
     },
   };
   return `${JSON.stringify(schema, null, 2)}\n`;

@@ -64,7 +64,7 @@
 - `pnpm types`：改了 `wrangler.jsonc` 后重新生成 `worker-configuration.d.ts`，不然 typecheck 会挂
 - `pnpm db:migrate`：把 `migrations/` 里的建表 SQL 用到本地 D1。新克隆下来、或者加了迁移文件，先跑这个
 - `pnpm auth:migration`：改了 `src/auth.ts` 的登录配置后，重新生成建表 SQL
-- 本地要有 `apps/server/.dev.vars`，里面写 `BETTER_AUTH_SECRET=随便一个长随机串`（`openssl rand -base64 32`）。这个文件不提交
+- 本地要有 `apps/server/.dev.vars`，里面写 `BETTER_AUTH_SECRET` 和 `MASTER_KEY` 两行，值都用 `openssl rand -base64 32` 生成。这个文件不提交。`MASTER_KEY` 换了，本地存过的 Provider Key 就解不开了
 - 本地登录的验证码不发邮件，打印在服务端日志里
 
 ### 样式规范
@@ -81,6 +81,8 @@
 
 - 登录用 Better Auth（`src/auth.ts`）。要用到用户数据的接口都挂 `withAuth, requireSession`，用 `c.var.session.user.id` 认人，不要信客户端传来的用户 id。
 - DO 的名字由服务端拼：UserDO 用用户 id，AgentDO 用 `agentObjectName(用户id, agentId)`。
+- API Key 这类机密只存密文（`src/crypto/envelope.ts`），解密只在 UserDO 里做。任何接口都不返回明文，界面上只显示 `keyHint`。
+- HTTP 接口的请求和返回格式写在 `packages/protocol` 里，服务端用同一份 Zod 定义校验请求体。
 - 只给本地调试用的接口放在 `/api/dev/*`，挂 `localOnly`，staging 上是 404。
 - production 等 Apple / Google 登录和邮件发送都接好再配。
 - 改了 `wrangler.jsonc` 里的绑定或变量，顶层和 `env.staging` 两处都要改（它们不会继承）。

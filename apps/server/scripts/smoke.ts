@@ -157,7 +157,85 @@ check("握手后不认识的类型 → 忽略", ignored === undefined, ignored);
 check("全程没收到协议以外的消息（比如 SDK 自己的）", foreign === 0, foreign);
 ws.close();
 
-// 6. 退出登录：会话作废
+// 6. Provider：增删改查，Key 只进不出
+async function api(method: string, path: string, body?: unknown) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { cookie, origin: base, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  // biome-ignore lint/suspicious/noExplicitAny: 冒烟脚本里随手读返回的字段，不值得为每个接口写类型
+  return { status: res.status, text, json: text ? (JSON.parse(text) as Record<string, any>) : {} };
+}
+
+const anonProviders = await fetch(`${base}/api/providers`);
+check("没登录调 /api/providers → 401", anonProviders.status === 401, anonProviders.status);
+
+const empty = await api("GET", "/api/providers");
+check("新用户没有 Provider", empty.json.providers?.length === 0, empty.json);
+
+const fakeKey = ["s", "k-smoke-not-a-real-key-wxyz"].join("");
+const badUrl = await api("POST", "/api/providers", {
+  kind: "openai_compatible",
+  baseUrl: "http://relay.example.com/v1",
+  apiKey: fakeKey,
+});
+check("中转站地址不是 https → 400", badUrl.status === 400, badUrl.json);
+
+const unsaved = await api("POST", "/api/providers/test", {
+  kind: "openai_compatible",
+  baseUrl: "http://relay.example.com/v1",
+  apiKey: fakeKey,
+});
+check(
+  "测试未保存的配置：地址不对 → bad_base_url",
+  unsaved.json.error === "bad_base_url",
+  unsaved.json,
+);
+
+const first = await api("POST", "/api/providers", { kind: "deepseek", apiKey: fakeKey });
+check(
+  "新加 DeepSeek → 201，只返回 sk-…wxyz，自动成为默认",
+  first.status === 201 && first.json.keyHint === "sk-…wxyz" && first.json.isDefault === true,
+  first.json,
+);
+check("返回里没有明文 Key", !first.text.includes("not-a-real-key"), first.text.slice(0, 120));
+check(
+  "假 Key 去连真的 DeepSeek → 测试失败（Key 不对或连不上）",
+  first.json.status === "failed" && ["unauthorized", "unreachable"].includes(first.json.lastError),
+  { status: first.json.status, lastError: first.json.lastError },
+);
+
+const second = await api("POST", "/api/providers", { kind: "openai", apiKey: fakeKey });
+check("再加一个 → 不是默认", second.status === 201 && second.json.isDefault === false, second.json);
+
+const renamed = await api("PATCH", `/api/providers/${second.json.id}`, {
+  name: "我的 OpenAI",
+  isDefault: true,
+});
+const afterSwitch = await api("GET", "/api/providers");
+const flags = (afterSwitch.json.providers as { id: string; isDefault: boolean }[]).map(
+  (p) => p.isDefault,
+);
+check(
+  "改名 + 设为默认 → 原来的默认自动取消",
+  renamed.json.name === "我的 OpenAI" && flags.join() === "false,true",
+  flags,
+);
+
+const removed = await api("DELETE", `/api/providers/${second.json.id}`);
+const afterDelete = await api("GET", "/api/providers");
+check(
+  "删掉默认的 → 剩下的接班成默认",
+  removed.status === 204 && afterDelete.json.providers?.[0]?.isDefault === true,
+  afterDelete.json,
+);
+
+const missing = await api("DELETE", `/api/providers/${second.json.id}`);
+check("删不存在的 → 404", missing.status === 404, missing.status);
+
+// 7. 退出登录：会话作废
 const signOut = await post("/api/auth/sign-out", {}, { cookie });
 const afterOut = await fetch(`${base}/api/me`, { headers: { cookie } });
 check("退出登录后 cookie 失效 → 401", signOut.ok && afterOut.status === 401, {

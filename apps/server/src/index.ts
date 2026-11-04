@@ -5,15 +5,25 @@
  * 其他要用到用户数据的接口都挂 requireSession，没登录返回 401。
  * DO 的名字由服务端根据登录用户拼出来，客户端没法指定别人的。
  */
+import {
+  CreateProviderRequest,
+  type ProviderListResponse,
+  type ProviderView,
+  TestProviderRequest,
+  type TestProviderResponse,
+  UpdateProviderRequest,
+} from "@sololab/protocol";
 import { getAgentByName } from "agents";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
+import type { z } from "zod";
 import { type Auth, type AuthSession, createAuth } from "./auth.ts";
 import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
 import { buildOtpEmail, sendWithResend } from "./email.ts";
 import { localOnly } from "./local-only.ts";
 import { AGENT_ID_PATTERN, agentObjectName } from "./names.ts";
 import { readProtocolPolicy } from "./protocol/session.ts";
+import { checkProvider } from "./providers/check.ts";
 
 export { AgentDO } from "./agents/agent-do.ts";
 export { UserDO } from "./agents/user-do.ts";
@@ -93,6 +103,60 @@ app.get("/api/agents/:agentId/ws", withAuth, requireSession, async (c) => {
   const name = agentObjectName(c.var.session.user.id, agentId);
   const agent = await getAgentByName(c.env.AGENT_DO, name);
   return agent.fetch(c.req.raw);
+});
+
+// ---- Provider：都要登录，数据在当前用户的 UserDO 里 ----
+
+/** 按协议里的定义校验请求体。不合格返回 null，路由里回 400。 */
+async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<T | null> {
+  const parsed = schema.safeParse(await req.json().catch(() => undefined));
+  return parsed.success ? parsed.data : null;
+}
+
+const badRequest = (message: string) =>
+  Response.json({ error: "bad_request", message }, { status: 400 });
+
+/** 当前登录用户的 UserDO。 */
+const userDo = (c: Context<AppEnv>) => getAgentByName(c.env.USER_DO, c.var.session.user.id);
+
+app.get("/api/providers", withAuth, requireSession, async (c) => {
+  const providers = await (await userDo(c)).listProviders();
+  return c.json({ providers } satisfies ProviderListResponse);
+});
+
+app.post("/api/providers", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, CreateProviderRequest);
+  if (!body) return badRequest("请求格式不对");
+  const result = await (await userDo(c)).createProvider(body);
+  if ("inputError" in result) return badRequest(result.inputError);
+  return c.json(result satisfies ProviderView, 201);
+});
+
+/** 测一份还没保存的配置。Key 只在这次请求里用一下，不存。 */
+app.post("/api/providers/test", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, TestProviderRequest);
+  if (!body) return badRequest("请求格式不对");
+  return c.json((await checkProvider(body)) satisfies TestProviderResponse);
+});
+
+app.patch("/api/providers/:id", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, UpdateProviderRequest);
+  if (!body) return badRequest("请求格式不对");
+  const result = await (await userDo(c)).updateProvider(c.req.param("id"), body);
+  if (!result) return c.json({ error: "not found" }, 404);
+  if ("inputError" in result) return badRequest(result.inputError);
+  return c.json(result satisfies ProviderView);
+});
+
+app.delete("/api/providers/:id", withAuth, requireSession, async (c) => {
+  const deleted = await (await userDo(c)).deleteProvider(c.req.param("id"));
+  return deleted ? c.body(null, 204) : c.json({ error: "not found" }, 404);
+});
+
+app.post("/api/providers/:id/test", withAuth, requireSession, async (c) => {
+  const tested = await (await userDo(c)).testProvider(c.req.param("id"));
+  if (!tested) return c.json({ error: "not found" }, 404);
+  return c.json(tested);
 });
 
 /** 只在本地：冒烟脚本拿最近一次发出的验证码。 */

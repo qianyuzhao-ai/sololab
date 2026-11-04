@@ -46,3 +46,21 @@ export function SendIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+export function MoreIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props} stroke="none" fill="currentColor">
+      <circle cx="5" cy="10" r="1.4" />
+      <circle cx="10" cy="10" r="1.4" />
+      <circle cx="15" cy="10" r="1.4" />
+    </Icon>
+  );
+}
+
+export function PlusIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M10 4V16M4 10H16" />
+    </Icon>
+  );
+}
