@@ -188,11 +188,17 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.3 · 2026-11-04 · 状态：方案草案</div>
+  <div class="meta">版本 v0.4 · 2026-11-04 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.3 更新</strong>
+  <strong>v0.4 更新</strong>
+  <ul>
+    <li>接口协议改为用 Zod 定义、导出 JSON Schema（第 10 节）。</li>
+    <li>补充说明：Figma Variables REST API 需要企业版，前期用插件手动导出（第 11 节）。</li>
+    <li>具体执行细节移到 <code>docs/p0.md</code> 等执行文档。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.3 更新</strong>
   <ul>
     <li>登录方式确定为 Apple、Google、邮箱三种（第 9 节）。</li>
     <li>Figma 作为设计规范的唯一源头（第 11 节）。</li>
@@ -567,7 +573,7 @@
 
 <h3>共享协议</h3>
 <ul>
-  <li>HTTP 接口和 WebSocket 事件只定义一次，用 JSON Schema（或 TypeSpec）描述，再分别生成 TypeScript 类型和 Swift <code>Codable</code> 模型。</li>
+  <li>HTTP 接口和 WebSocket 事件只定义一次：用 Zod 编写，TypeScript 两端直接使用；再导出 JSON Schema，生成 Swift <code>Codable</code> 模型。</li>
   <li>协议变更只改 schema 一处，两端重新生成代码，编译期就能发现不一致。</li>
   <li>Markdown 渲染规则（支持的语法子集、代码高亮主题、表格和数学公式）写成同一份规范，两端分别实现，用同一批测试样例验收。</li>
 </ul>
@@ -617,7 +623,7 @@
   <path class="edge" d="M572 116 C 595 116, 595 162, 618 162" marker-end="url(#th)"/>
 </svg>
 </div>
-<figcaption>图 3：在 Figma 修改 Variables，导出到仓库的 tokens.json（可以用 Figma 插件或 Variables REST API 在 CI 中自动拉取）；构建时自动生成两端代码。任何一端都不手写颜色值和尺寸。</figcaption>
+<figcaption>图 3：在 Figma 修改 Variables，导出到仓库的 tokens.json。Variables REST API 只有 Figma 企业版可用，因此前期用插件手动导出，以后升级套餐再改为 CI 自动拉取；构建时自动生成两端代码。任何一端都不手写颜色值和尺寸。</figcaption>
 </figure>
 
 <div class="table-wrap">
@@ -787,6 +793,7 @@ email_codes   (email, code_hash, attempts, expires_at)</code></pre>
     <tr><td>设计源头</td><td>Figma 是唯一源头，单向导出到 tokens.json</td><td>v0.3</td></tr>
     <tr><td>费用展示</td><td>放在设置 → 用量；中转站单价由用户填写</td><td>v0.3</td></tr>
     <tr><td>主 agent</td><td>首个 agent 默认为主；可切换的设计已预留，前期不做切换</td><td>v0.3</td></tr>
+    <tr><td>接口协议</td><td>用 Zod 定义，导出 JSON Schema 供 Swift 使用</td><td>v0.4</td></tr>
   </tbody>
 </table>
 </div>
