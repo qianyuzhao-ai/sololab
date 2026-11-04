@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "types": "wrangler types",
-    "typecheck": "wrangler types --check && tsc -p . && tsc -p tsconfig.scripts.json",
+    "dev": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev",
+    "types": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types",
+    "typecheck": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types --check && tsc -p . && tsc -p tsconfig.scripts.json",
     "test": "vitest run",
-    "smoke": "node scripts/smoke.ts"
+    "smoke": "node scripts/smoke.ts",
+    "deploy:staging": "pnpm --filter @sololab/web build && wrangler deploy --env staging"
   },
   "dependencies": {
     "@sololab/protocol": "workspace:*",

@@ -75,7 +75,8 @@
 
 ### 服务端注意事项
 
-- 现在所有接口都没有登录校验，只能在本地用。做登录前别部署到线上。
+- 现在所有接口都没有登录校验。`/api/users/*`、`/api/agents/*` 用 `localOnly`（`src/local-only.ts`）挡着，只在本地开放，staging 上是 404。新加的接口在做完登录前也要挂上 `localOnly`。做登录前别配 production。
+- 改了 `wrangler.jsonc` 里的绑定或变量，顶层和 `env.staging` 两处都要改（它们不会继承）。
 - 客户端只能收到 `packages/protocol` 里定义的消息。新写的 DO 要重写 `shouldSendProtocolMessages` 返回 `false`，并设 `sendIdentityOnConnect: false`。
 
 在 `apps/web` 目录下：
@@ -84,4 +85,7 @@
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm build-storybook`：构建组件展示页，输出到 `storybook-static/`
 
-部署相关的命令等第 8 步做完再补。
+部署（在 `apps/server` 目录下）：
+
+- `pnpm deploy:staging`：打包网页，部署到 staging（https://sololab-staging.sololab-server.workers.dev）。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
+- staging 上临时接口是关着的，`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
