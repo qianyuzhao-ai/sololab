@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { formatDuration, formatValue, toolLabel, toolSummary } from "../src/lib/tool-labels.ts";
+
+describe("工具的显示", () => {
+  it("认识的工具用中文名，不认识的显示原名", () => {
+    expect(toolLabel("current_time")).toBe("查时间");
+    expect(toolLabel("github_search")).toBe("github_search");
+  });
+
+  it("摘要：字符串和数字连起来，空的、对象不算，太长截断", () => {
+    expect(toolSummary({ timeZone: "Asia/Shanghai" })).toBe("Asia/Shanghai");
+    expect(toolSummary({ a: "x", b: 2, c: { d: 1 }, e: " " })).toBe("x、2");
+    expect(toolSummary({})).toBe("");
+    expect(toolSummary(null)).toBe("");
+    expect(toolSummary({ q: "字".repeat(60) })).toHaveLength(40);
+  });
+
+  it("耗时：10 秒以内一位小数", () => {
+    expect(formatDuration(12)).toBe("<0.1s");
+    expect(formatDuration(840)).toBe("0.8s");
+    expect(formatDuration(15_400)).toBe("15s");
+  });
+
+  it("值：字符串原样，其他缩进 JSON", () => {
+    expect(formatValue("hi")).toBe("hi");
+    expect(formatValue({ a: 1 })).toBe('{\n  "a": 1\n}');
+    expect(formatValue(undefined)).toBe("null");
+  });
+});

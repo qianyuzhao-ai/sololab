@@ -107,3 +107,36 @@ export function SettingsIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+export function ChevronRightIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M8 5L13 10L8 15" />
+    </Icon>
+  );
+}
+
+export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M5 8L10 13L15 8" />
+    </Icon>
+  );
+}
+
+/** 扳手：工具调用。 */
+export function ToolIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12.6 3.3a4 4 0 0 0-4.8 5.2L3.4 12.9a1.5 1.5 0 0 0 2.1 2.1l4.4-4.4a4 4 0 0 0 5.2-4.8l-2.4 2.4-2-.5-.5-2 2.4-2.4Z" />
+    </Icon>
+  );
+}
+
+export function CheckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4.5 10.5L8 14L15.5 6.5" />
+    </Icon>
+  );
+}

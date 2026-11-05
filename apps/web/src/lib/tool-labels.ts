@@ -1,0 +1,37 @@
+/**
+ * 工具在界面上叫什么、摘要怎么写。纯函数，单独测试。
+ * 不认识的工具（以后的远程 MCP）直接显示原名。
+ */
+
+const NAMES: Record<string, string> = {
+  current_time: "查时间",
+  list_agents: "查看工作 agent",
+};
+
+export function toolLabel(toolName: string): string {
+  return NAMES[toolName] ?? toolName;
+}
+
+/** 摘要：参数里的字符串和数字，用「、」连起来，最多 40 个字。没有就是空。 */
+export function toolSummary(input: unknown): string {
+  if (!input || typeof input !== "object") return "";
+  const values = Object.values(input as Record<string, unknown>)
+    .filter((v) => typeof v === "string" || typeof v === "number")
+    .map(String)
+    .filter((v) => v.trim());
+  const text = values.join("、");
+  return text.length > 40 ? `${text.slice(0, 39)}…` : text;
+}
+
+/** 耗时：<0.1s、0.8s、12s。 */
+export function formatDuration(ms: number): string {
+  const s = ms / 1000;
+  if (s < 0.1) return "<0.1s";
+  return s < 10 ? `${s.toFixed(1)}s` : `${Math.round(s)}s`;
+}
+
+/** 参数、结果显示成缩进的 JSON；字符串原样显示。 */
+export function formatValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  return JSON.stringify(value ?? null, null, 2);
+}

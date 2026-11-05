@@ -6,17 +6,24 @@
  * DO 的名字由服务端根据登录用户拼出来，客户端没法指定别人的。
  */
 import {
+  AgentBudget,
   type AgentDetail,
   type AgentListResponse,
   type AgentView,
   CreateAgentRequest,
+  CreateMcpRequest,
   CreateProviderRequest,
   type MeResponse,
   type ProviderListResponse,
   type ProviderView,
+  SaveModelPrice,
   TestProviderRequest,
   type TestProviderResponse,
+  ToggleMcpRequest,
+  UpdateAgentRequest,
+  UpdateMcpRequest,
   UpdateProviderRequest,
+  UsageQuery,
   UserProfile,
 } from "@sololab/protocol";
 import { getAgentByName } from "agents";
@@ -131,19 +138,83 @@ app.post("/api/agents", withAuth, requireSession, async (c) => {
     c.env.AGENT_DO,
     agentObjectName(c.var.session.user.id, created.id),
   );
-  await agent.configure({ persona: body.persona, model: body.model });
+  await agent.configure({
+    persona: body.persona,
+    model: body.model,
+    profileOverride: body.profileOverride ?? null,
+  });
   return c.json(created satisfies AgentView, 201);
+});
+
+/** 修改 agent：目录里的名字、颜色在 UserDO；人格、模型、单独的「关于你」在它自己的 AgentDO。 */
+app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
+  const agentId = c.req.param("agentId");
+  const body = await readBody(c.req.raw, UpdateAgentRequest);
+  if (!body) return badRequest("请求格式不对");
+  const updated = await (await userDo(c)).updateAgent(agentId, body);
+  if (!updated) return c.json({ error: "not found" }, 404);
+  if ("inputError" in updated) return badRequest(updated.inputError);
+  const agent = await getAgentByName(
+    c.env.AGENT_DO,
+    agentObjectName(c.var.session.user.id, agentId),
+  );
+  await agent.configure({
+    persona: body.persona,
+    model: body.model,
+    profileOverride: body.profileOverride,
+  });
+  return c.json({
+    ...updated,
+    ...(await agent.getConfig()),
+    mcpIds: await (await userDo(c)).agentMcpIds(agentId),
+  } satisfies AgentDetail);
+});
+
+/** 删除工作 agent：先从目录里删掉（主 agent 会被拒绝），再清掉它 AgentDO 里的数据。 */
+app.delete("/api/agents/:agentId", withAuth, requireSession, async (c) => {
+  const agentId = c.req.param("agentId");
+  const result = await (await userDo(c)).deleteAgent(agentId);
+  if (result === "not_found") return c.json({ error: "not found" }, 404);
+  if (result === "primary") return badRequest("主 agent 不能删除");
+  if (result === "busy") return badRequest("它还有没做完的任务，先取消或者等它做完");
+  const agent = await getAgentByName(
+    c.env.AGENT_DO,
+    agentObjectName(c.var.session.user.id, agentId),
+  );
+  // destroy 会结束那个 DO，RPC 这边可能报连接断开，不影响结果。
+  await agent.wipe().catch(() => {});
+  return c.body(null, 204);
 });
 
 app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   const agentId = c.req.param("agentId");
-  const view = await (await userDo(c)).getAgent(agentId);
+  const user = await userDo(c);
+  const view = await user.getAgent(agentId);
   if (!view) return c.json({ error: "not found" }, 404);
   const agent = await getAgentByName(
     c.env.AGENT_DO,
     agentObjectName(c.var.session.user.id, agentId),
   );
-  return c.json({ ...view, ...(await agent.getConfig()) } satisfies AgentDetail);
+  return c.json({
+    ...view,
+    ...(await agent.getConfig()),
+    mcpIds: await user.agentMcpIds(agentId),
+  } satisfies AgentDetail);
+});
+
+/** 任务详情不依赖全局快照里最近的几十条任务。 */
+app.get("/api/agents/:agentId/tasks/:taskId", withAuth, requireSession, async (c) => {
+  const task = await (await userDo(c)).taskForAgent(c.req.param("taskId"), c.req.param("agentId"));
+  if (!task) return c.json({ message: "找不到这个任务，或执行它的 agent 已被删除" }, 404);
+  return c.json(task);
+});
+
+/** 客户端连自己的 UserDO，收全局事件（agent 状态、数据变化）。 */
+app.get("/api/me/ws", withAuth, requireSession, async (c) => {
+  if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+    return c.text("需要 WebSocket 连接", 426);
+  }
+  return (await userDo(c)).fetch(c.req.raw);
 });
 
 /** 客户端连某个 agent 的 WebSocket。 */
@@ -159,6 +230,71 @@ app.get("/api/agents/:agentId/ws", withAuth, requireSession, async (c) => {
 });
 
 // ---- Provider：都要登录，数据在当前用户的 UserDO 里 ----
+
+app.get("/api/usage", withAuth, requireSession, async (c) => {
+  const parsed = UsageQuery.safeParse(c.req.query());
+  if (!parsed.success) return badRequest("日期范围不正确，最多查询一年");
+  return c.json(await (await userDo(c)).usageReport(parsed.data));
+});
+
+// ---- MCP 连接：归整个应用（设置 → 自定义），agent 的使用权限跟着 agent 保存（mcpIds） ----
+
+app.get("/api/mcp", withAuth, requireSession, async (c) => {
+  return c.json({ connections: await (await userDo(c)).listMcp() });
+});
+app.post("/api/mcp", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, CreateMcpRequest);
+  if (!input) return badRequest("MCP 配置不正确，请检查地址、Token 和请求头");
+  const saved = await (await userDo(c)).createMcp(input);
+  return "inputError" in saved ? badRequest(saved.inputError) : c.json(saved, 201);
+});
+app.put("/api/mcp/:id", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, UpdateMcpRequest);
+  if (!input) return badRequest("MCP 配置不正确，请检查地址、Token 和请求头");
+  const saved = await (await userDo(c)).updateMcp(c.req.param("id"), input);
+  if (!saved) return c.json({ message: "找不到这个 MCP 连接" }, 404);
+  return "inputError" in saved ? badRequest(saved.inputError) : c.json(saved);
+});
+app.patch("/api/mcp/:id", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, ToggleMcpRequest);
+  if (!input) return badRequest("启停设置不正确");
+  const saved = await (await userDo(c)).toggleMcp(c.req.param("id"), input.enabled);
+  return saved ? c.json(saved) : c.json({ message: "找不到这个 MCP 连接" }, 404);
+});
+app.delete("/api/mcp/:id", withAuth, requireSession, async (c) => {
+  const removed = await (await userDo(c)).deleteMcp(c.req.param("id"));
+  return removed ? c.body(null, 204) : c.json({ message: "找不到这个 MCP 连接" }, 404);
+});
+app.post("/api/mcp/:id/test", withAuth, requireSession, async (c) => {
+  const result = await (await userDo(c)).testMcp(c.req.param("id"));
+  return result ? c.json(result) : c.json({ message: "找不到这个 MCP 连接" }, 404);
+});
+app.get("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {
+  const prices = await (await userDo(c)).modelPrices(c.req.param("providerId"));
+  return prices ? c.json({ prices }) : c.json({ message: "找不到这个 Provider" }, 404);
+});
+app.put("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, SaveModelPrice);
+  if (!input) return badRequest("模型单价格式不正确");
+  const price = await (await userDo(c)).saveModelPrice(c.req.param("providerId"), input);
+  return price ? c.json(price) : c.json({ message: "找不到这个 Provider" }, 404);
+});
+app.delete("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {
+  const model = SaveModelPrice.shape.model.safeParse(c.req.query("model"));
+  if (!model.success) return badRequest("缺少模型名称");
+  const reset = await (await userDo(c)).resetModelPrice(c.req.param("providerId"), model.data);
+  return reset ? c.body(null, 204) : c.json({ message: "找不到这个 Provider" }, 404);
+});
+app.get("/api/agents/:agentId/budget", withAuth, requireSession, async (c) => {
+  const budget = await (await userDo(c)).agentBudget(c.req.param("agentId"));
+  return budget ? c.json(budget) : c.json({ message: "找不到这个 agent" }, 404);
+});
+app.put("/api/agents/:agentId/budget", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, AgentBudget);
+  if (!input) return badRequest("预算格式不正确，上限必须是非负数或留空");
+  const budget = await (await userDo(c)).saveAgentBudget(c.req.param("agentId"), input);
+  return budget ? c.json(budget) : c.json({ message: "找不到这个 agent" }, 404);
+});
 
 /** 按协议里的定义校验请求体。不合格返回 null，路由里回 400。 */
 async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<T | null> {

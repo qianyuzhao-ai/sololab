@@ -10,6 +10,7 @@ import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
+import { UserEventsProvider } from "./lib/use-user-events.tsx";
 import { ChatPage } from "./pages/chat/chat-page.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
@@ -18,8 +19,14 @@ import { DonePage } from "./pages/onboarding/done-page.tsx";
 import { ProfileStepPage } from "./pages/onboarding/profile-page.tsx";
 import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
+import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
+import { AgentsPage } from "./pages/settings/agents-page.tsx";
+import { CustomizePage, type CustomizeTab } from "./pages/settings/customize-page.tsx";
+import { PricesPage } from "./pages/settings/prices-page.tsx";
+import { ProfileSettingsPage } from "./pages/settings/profile-settings-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
+import { UsagePage } from "./pages/settings/usage-page.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
 
 const rootRoute = createRootRoute({ component: Outlet });
@@ -73,7 +80,12 @@ const appRoute = createRoute({
     if (!data) throw redirect({ to: "/login", search: { redirect: location.href } });
     return { session: data };
   },
-  component: Outlet,
+  // 登录后的页面共用一条到 UserDO 的事件连接。
+  component: () => (
+    <UserEventsProvider>
+      <Outlet />
+    </UserEventsProvider>
+  ),
 });
 
 /** 引导做完以后才能进的页面（对话、调试）。没做完（还没有主 agent）先去引导页缺的那一步。 */
@@ -141,6 +153,58 @@ const providersRoute = createRoute({
   component: ProvidersPage,
 });
 
+const agentsSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents",
+  component: AgentsPage,
+});
+
+const newAgentRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents/new",
+  component: () => <AgentEditPage />,
+});
+
+const editAgentRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents/$agentId",
+  component: function EditAgentRoute() {
+    const { agentId } = editAgentRoute.useParams();
+    return <AgentEditPage key={agentId} agentId={agentId} />;
+  },
+});
+
+const profileSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/profile",
+  component: ProfileSettingsPage,
+});
+const usageRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/usage",
+  component: UsagePage,
+});
+/** 设置 → 自定义（Skill / MCP 两栏）。默认进 MCP：Skill 还是占位，先进去没东西看。 */
+const customizeRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/customize",
+  validateSearch: (search: Record<string, unknown>): { tab?: CustomizeTab } => ({
+    tab: search.tab === "skill" || search.tab === "mcp" ? search.tab : undefined,
+  }),
+  component: function CustomizeRoute() {
+    const { tab } = customizeRoute.useSearch();
+    return <CustomizePage tab={tab ?? "mcp"} />;
+  },
+});
+const pricesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/providers/$providerId/prices",
+  component: function PricesRoute() {
+    const { providerId } = pricesRoute.useParams();
+    return <PricesPage key={providerId} providerId={providerId} />;
+  },
+});
+
 /** 首页：跟主 agent 对话。 */
 const indexRoute = createRoute({
   getParentRoute: () => mainRoute,
@@ -155,9 +219,13 @@ const indexRoute = createRoute({
 const agentRoute = createRoute({
   getParentRoute: () => mainRoute,
   path: "/agents/$agentId",
+  validateSearch: (search: Record<string, unknown>): { task?: string } => ({
+    task: typeof search.task === "string" && search.task.trim() ? search.task : undefined,
+  }),
   component: function AgentRoute() {
     const { agentId } = agentRoute.useParams();
-    return <ChatPage key={agentId} agentId={agentId} />;
+    const { task } = agentRoute.useSearch();
+    return <ChatPage key={agentId} agentId={agentId} taskId={task} />;
   },
 });
 
@@ -186,7 +254,17 @@ export const router = createRouter({
     verifyRoute,
     appRoute.addChildren([
       mainRoute.addChildren([indexRoute, agentRoute, debugRoute]),
-      settingsRoute.addChildren([settingsIndexRoute, providersRoute]),
+      settingsRoute.addChildren([
+        settingsIndexRoute,
+        providersRoute,
+        agentsSettingsRoute,
+        newAgentRoute,
+        editAgentRoute,
+        profileSettingsRoute,
+        usageRoute,
+        pricesRoute,
+        customizeRoute,
+      ]),
       onboardingRoute.addChildren(onboardingPages),
     ]),
   ]),

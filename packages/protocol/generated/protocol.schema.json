@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SoloLab Protocol",
   "description": "由 packages/protocol 自动生成，不要手改。",
-  "x-protocol-version": 1,
+  "x-protocol-version": 4,
   "$defs": {
     "ClientMessage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -76,6 +76,11 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
             }
           },
           "required": [
@@ -125,6 +130,18 @@
             "type": {
               "type": "string",
               "const": "chat.retry"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "user.sync"
             }
           },
           "required": [
@@ -253,15 +270,140 @@
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "sessionId": {
+                    "type": "string"
+                  },
                   "role": {
                     "type": "string",
                     "enum": [
                       "user",
-                      "assistant"
+                      "assistant",
+                      "event"
                     ]
                   },
-                  "text": {
-                    "type": "string"
+                  "parts": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "text"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "reasoning"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "text"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "tool"
+                            },
+                            "toolCallId": {
+                              "type": "string"
+                            },
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "type": "string",
+                              "maxLength": 180
+                            },
+                            "input": {},
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "running",
+                                "done",
+                                "error"
+                              ]
+                            },
+                            "output": {},
+                            "error": {
+                              "type": "string"
+                            },
+                            "durationMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "toolCallId",
+                            "toolName",
+                            "input",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "task"
+                            },
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "agentName": {
+                              "type": "string"
+                            },
+                            "event": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "failed",
+                                "needs_input"
+                              ]
+                            },
+                            "brief": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "taskId",
+                            "agentId",
+                            "agentName",
+                            "event",
+                            "brief",
+                            "text"
+                          ]
+                        }
+                      ]
+                    }
                   },
                   "status": {
                     "type": "string",
@@ -286,6 +428,7 @@
                               "unreachable",
                               "no_model",
                               "busy",
+                              "budget_exceeded",
                               "internal"
                             ]
                           },
@@ -313,19 +456,104 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
+                  },
+                  "usage": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "inputTokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "outputTokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "totalTokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "inputTokens",
+                          "outputTokens",
+                          "totalTokens"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "id",
                   "seq",
+                  "sessionId",
                   "role",
-                  "text",
+                  "parts",
                   "status",
                   "error",
                   "model",
                   "createdAt"
                 ]
               }
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "unauthorized",
+                    "rate_limited",
+                    "provider_error",
+                    "unreachable",
+                    "no_model",
+                    "busy",
+                    "budget_exceeded",
+                    "internal"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "detail"
+              ]
             }
           },
           "required": [
@@ -351,15 +579,140 @@
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
                 },
+                "sessionId": {
+                  "type": "string"
+                },
                 "role": {
                   "type": "string",
                   "enum": [
                     "user",
-                    "assistant"
+                    "assistant",
+                    "event"
                   ]
                 },
-                "text": {
-                  "type": "string"
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "text"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "reasoning"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "tool"
+                          },
+                          "toolCallId": {
+                            "type": "string"
+                          },
+                          "toolName": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string",
+                            "maxLength": 180
+                          },
+                          "input": {},
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "done",
+                              "error"
+                            ]
+                          },
+                          "output": {},
+                          "error": {
+                            "type": "string"
+                          },
+                          "durationMs": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "toolCallId",
+                          "toolName",
+                          "input",
+                          "state"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "task"
+                          },
+                          "taskId": {
+                            "type": "string"
+                          },
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "agentName": {
+                            "type": "string"
+                          },
+                          "event": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "failed",
+                              "needs_input"
+                            ]
+                          },
+                          "brief": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "taskId",
+                          "agentId",
+                          "agentName",
+                          "event",
+                          "brief",
+                          "text"
+                        ]
+                      }
+                    ]
+                  }
                 },
                 "status": {
                   "type": "string",
@@ -384,6 +737,7 @@
                             "unreachable",
                             "no_model",
                             "busy",
+                            "budget_exceeded",
                             "internal"
                           ]
                         },
@@ -411,13 +765,67 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "usage": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "inputTokens": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "outputTokens": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "totalTokens": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "inputTokens",
+                        "outputTokens",
+                        "totalTokens"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
                 "id",
                 "seq",
+                "sessionId",
                 "role",
-                "text",
+                "parts",
                 "status",
                 "error",
                 "model",
@@ -440,6 +848,13 @@
             "messageId": {
               "type": "string"
             },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "text",
+                "reasoning"
+              ]
+            },
             "text": {
               "type": "string"
             }
@@ -447,7 +862,69 @@
           "required": [
             "type",
             "messageId",
+            "kind",
             "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "chat.tool"
+            },
+            "messageId": {
+              "type": "string"
+            },
+            "part": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "tool"
+                },
+                "toolCallId": {
+                  "type": "string"
+                },
+                "toolName": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string",
+                  "maxLength": 180
+                },
+                "input": {},
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "error"
+                  ]
+                },
+                "output": {},
+                "error": {
+                  "type": "string"
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "toolCallId",
+                "toolName",
+                "input",
+                "state"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "messageId",
+            "part"
           ]
         },
         {
@@ -482,6 +959,7 @@
                         "unreachable",
                         "no_model",
                         "busy",
+                        "budget_exceeded",
                         "internal"
                       ]
                     },
@@ -492,6 +970,59 @@
                   "required": [
                     "code",
                     "detail"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "usage": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "inputTokens": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "outputTokens": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "totalTokens": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "inputTokens",
+                    "outputTokens",
+                    "totalTokens"
                   ]
                 },
                 {
@@ -532,6 +1063,7 @@
                     "unreachable",
                     "no_model",
                     "busy",
+                    "budget_exceeded",
                     "internal"
                   ]
                 },
@@ -565,6 +1097,317 @@
           "required": [
             "type",
             "messageId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "user.snapshot"
+            },
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "agentId": {
+                    "type": "string"
+                  },
+                  "busy": {
+                    "type": "boolean"
+                  },
+                  "preview": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "user",
+                              "assistant",
+                              "event"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "role",
+                          "text",
+                          "at"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "busy",
+                  "preview"
+                ]
+              }
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "fromAgentId": {
+                    "type": "string"
+                  },
+                  "toAgentId": {
+                    "type": "string"
+                  },
+                  "brief": {
+                    "type": "string"
+                  },
+                  "expectedOutput": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "running",
+                      "needs_input",
+                      "done",
+                      "failed",
+                      "cancelled"
+                    ]
+                  },
+                  "result": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "question": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "updatedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "fromAgentId",
+                  "toAgentId",
+                  "brief",
+                  "expectedOutput",
+                  "status",
+                  "result",
+                  "question",
+                  "error",
+                  "createdAt",
+                  "updatedAt"
+                ]
+              }
+            }
+          },
+          "required": [
+            "type",
+            "agents",
+            "tasks"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "user.activity"
+            },
+            "activity": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string"
+                },
+                "busy": {
+                  "type": "boolean"
+                },
+                "preview": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant",
+                            "event"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "role",
+                        "text",
+                        "at"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "agentId",
+                "busy",
+                "preview"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "activity"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "user.changed"
+            },
+            "topic": {
+              "type": "string",
+              "enum": [
+                "agents",
+                "providers",
+                "profile",
+                "usage",
+                "mcp"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "topic"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "user.task"
+            },
+            "task": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "fromAgentId": {
+                  "type": "string"
+                },
+                "toAgentId": {
+                  "type": "string"
+                },
+                "brief": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "running",
+                    "needs_input",
+                    "done",
+                    "failed",
+                    "cancelled"
+                  ]
+                },
+                "result": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "question": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "updatedAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "fromAgentId",
+                "toAgentId",
+                "brief",
+                "expectedOutput",
+                "status",
+                "result",
+                "question",
+                "error",
+                "createdAt",
+                "updatedAt"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "task"
           ]
         }
       ]
@@ -1141,6 +1984,41 @@
               "type": "null"
             }
           ]
+        },
+        "profileOverride": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "background": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "preferences": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "name",
+                "background",
+                "preferences"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mcpIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -1150,7 +2028,9 @@
         "isPrimary",
         "createdAt",
         "persona",
-        "model"
+        "model",
+        "profileOverride",
+        "mcpIds"
       ]
     },
     "CreateAgentRequest": {
@@ -1194,6 +2074,44 @@
             "providerId",
             "model"
           ]
+        },
+        "profileOverride": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "background": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "preferences": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "name",
+                "background",
+                "preferences"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mcpIds": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
         }
       },
       "required": [
@@ -1201,6 +2119,1150 @@
         "color",
         "persona",
         "model"
+      ]
+    },
+    "TaskView": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fromAgentId": {
+          "type": "string"
+        },
+        "toAgentId": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "expectedOutput": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "needs_input",
+            "done",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "result": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "question": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "updatedAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "fromAgentId",
+        "toAgentId",
+        "brief",
+        "expectedOutput",
+        "status",
+        "result",
+        "question",
+        "error",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CreateMcpRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "http",
+            "sse"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "auth": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "none"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "bearer"
+                },
+                "token": {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 8192,
+                  "pattern": "^\\S+$"
+                }
+              },
+              "required": [
+                "type",
+                "token"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "headers"
+                },
+                "headers": {
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80,
+                        "pattern": "^[a-zA-Z0-9!#$%&'*+.^_`|~-]+$"
+                      },
+                      "value": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8192
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "headers"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "transport",
+        "enabled",
+        "auth"
+      ]
+    },
+    "UpdateMcpRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "http",
+            "sse"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "auth": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "none"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "bearer"
+                },
+                "token": {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 8192,
+                  "pattern": "^\\S+$"
+                }
+              },
+              "required": [
+                "type",
+                "token"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "headers"
+                },
+                "headers": {
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80,
+                        "pattern": "^[a-zA-Z0-9!#$%&'*+.^_`|~-]+$"
+                      },
+                      "value": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8192
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "headers"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "transport",
+        "enabled"
+      ]
+    },
+    "ToggleMcpRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "McpView": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "http",
+            "sse"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "agentIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "authType": {
+          "type": "string",
+          "enum": [
+            "none",
+            "bearer",
+            "headers"
+          ]
+        },
+        "credentialHint": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "untested",
+            "ready",
+            "failed"
+          ]
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "name",
+              "description"
+            ]
+          }
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checkedAt": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "transport",
+        "enabled",
+        "id",
+        "agentIds",
+        "authType",
+        "credentialHint",
+        "status",
+        "tools",
+        "error",
+        "checkedAt",
+        "version"
+      ]
+    },
+    "McpListResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              "transport": {
+                "type": "string",
+                "enum": [
+                  "http",
+                  "sse"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "agentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "authType": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "bearer",
+                  "headers"
+                ]
+              },
+              "credentialHint": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "untested",
+                  "ready",
+                  "failed"
+                ]
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description"
+                  ]
+                }
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "checkedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "name",
+              "url",
+              "transport",
+              "enabled",
+              "id",
+              "agentIds",
+              "authType",
+              "credentialHint",
+              "status",
+              "tools",
+              "error",
+              "checkedAt",
+              "version"
+            ]
+          }
+        }
+      },
+      "required": [
+        "connections"
+      ]
+    },
+    "AgentBudget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "enum": [
+                "USD",
+                "CNY"
+              ]
+            }
+          },
+          "required": [
+            "tokens",
+            "amount",
+            "currency"
+          ]
+        },
+        "month": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "amount": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "enum": [
+                "USD",
+                "CNY"
+              ]
+            }
+          },
+          "required": [
+            "tokens",
+            "amount",
+            "currency"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "month"
+      ]
+    },
+    "BudgetResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "budget": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "object",
+              "properties": {
+                "tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amount": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "currency": {
+                  "type": "string",
+                  "enum": [
+                    "USD",
+                    "CNY"
+                  ]
+                }
+              },
+              "required": [
+                "tokens",
+                "amount",
+                "currency"
+              ]
+            },
+            "month": {
+              "type": "object",
+              "properties": {
+                "tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amount": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "currency": {
+                  "type": "string",
+                  "enum": [
+                    "USD",
+                    "CNY"
+                  ]
+                }
+              },
+              "required": [
+                "tokens",
+                "amount",
+                "currency"
+              ]
+            }
+          },
+          "required": [
+            "task",
+            "month"
+          ]
+        },
+        "month": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "amounts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "USD",
+                      "CNY"
+                    ]
+                  },
+                  "nanos": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "currency",
+                  "nanos"
+                ]
+              }
+            },
+            "missingUsage": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "unpriced": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "tokens",
+            "amounts",
+            "missingUsage",
+            "unpriced"
+          ]
+        }
+      },
+      "required": [
+        "budget",
+        "month"
+      ]
+    },
+    "PriceListResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "USD",
+                  "CNY"
+                ]
+              },
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "cacheRead": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cacheWrite": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "checkedAt": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "longContext": {
+                "type": "object",
+                "properties": {
+                  "above": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "input": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "output": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "cacheRead": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cacheWrite": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "above",
+                  "input",
+                  "output",
+                  "cacheRead",
+                  "cacheWrite"
+                ]
+              }
+            },
+            "required": [
+              "model",
+              "currency",
+              "input",
+              "output",
+              "cacheRead",
+              "cacheWrite",
+              "source",
+              "checkedAt",
+              "note"
+            ]
+          }
+        }
+      },
+      "required": [
+        "prices"
+      ]
+    },
+    "SaveModelPrice": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "USD",
+            "CNY"
+          ]
+        },
+        "input": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "output": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "cacheRead": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cacheWrite": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "currency",
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite"
+      ]
+    },
+    "UsageQuery": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "to": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "providerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "UsageResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string"
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "agentName": {
+                "type": "string"
+              },
+              "providerId": {
+                "type": "string"
+              },
+              "providerName": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "inputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "totalTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cacheReadTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cacheWriteTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reasoningTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "calls": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "missingUsage": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "missingDetails": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "estimated": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unpriced": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "USD",
+                      "CNY"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "costNanos": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "day",
+              "agentId",
+              "agentName",
+              "providerId",
+              "providerName",
+              "model",
+              "inputTokens",
+              "outputTokens",
+              "totalTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "reasoningTokens",
+              "calls",
+              "missingUsage",
+              "missingDetails",
+              "estimated",
+              "unpriced",
+              "currency",
+              "costNanos"
+            ]
+          }
+        },
+        "timeZone": {
+          "type": "string",
+          "const": "Asia/Shanghai"
+        }
+      },
+      "required": [
+        "since",
+        "rows",
+        "timeZone"
       ]
     }
   }

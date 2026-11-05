@@ -18,10 +18,13 @@ export function SettingsLayout() {
         </Link>
         <h2 className="m-0 px-3 pt-4 pb-3 text-headline font-semibold">设置</h2>
         <NavItem to="/settings/providers">模型 Provider</NavItem>
-        <span className="px-3 py-2 text-fg-muted opacity-60">关于你（即将支持）</span>
+        <NavItem to="/settings/agents">Agent</NavItem>
+        <NavItem to="/settings/profile">关于你</NavItem>
+        <NavItem to="/settings/customize">自定义</NavItem>
+        <NavItem to="/settings/usage">用量</NavItem>
         <span className="px-3 py-2 text-fg-muted opacity-60">账号（即将支持）</span>
       </nav>
-      <main className="flex flex-1 justify-center px-6 pt-16 pb-12">
+      <main className="flex min-w-0 flex-1 justify-center px-6 pt-16 pb-12">
         <div className="w-full max-w-[680px]">
           <Outlet />
         </div>
@@ -30,7 +33,18 @@ export function SettingsLayout() {
   );
 }
 
-function NavItem({ to, children }: { to: "/settings/providers"; children: string }) {
+function NavItem({
+  to,
+  children,
+}: {
+  to:
+    | "/settings/providers"
+    | "/settings/agents"
+    | "/settings/profile"
+    | "/settings/customize"
+    | "/settings/usage";
+  children: string;
+}) {
   return (
     <Link
       to={to}

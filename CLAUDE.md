@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- 现在在 P0 阶段，正在按 `docs/p0.md` 的施工顺序搭骨架。
+- P0 已完成。现在在 P1 阶段（多 agent 协作），按 `docs/p1.md` 的功能块顺序往下做。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。

@@ -1,26 +1,74 @@
 /**
  * UserDO：每个用户一个 Durable Object，名字就是用户 id。
  *
- * 现在放：Provider 配置（API Key 用信封加密存）、「关于你」、agent 目录、主 agent 指针。
- * 以后放：Task 表、用量汇总。
+ * 现在放：Provider 配置（API Key 用信封加密存）、「关于你」、agent 目录、主 agent 指针、
+ * 每个 agent 的状态（侧栏用）、委派任务（Task，唯一的事实来源）。以后放：用量汇总。
  *
- * Worker 通过 RPC 调这里的方法。解密 Key 只在这个 DO 里发生，明文不出 DO。
+ * Worker 通过 RPC 调这里的方法。解密 Key 只在这个 DO 里发生，明文不出服务端。
+ *
+ * 客户端还会连一条 WebSocket 上来（GET /api/me/ws），收全局事件：
+ * 某个 agent 开始 / 结束回复（user.activity）、某类数据变了（user.changed）、任务变了（user.task）。
  */
-import type {
-  AgentView,
-  CreateAgentRequest,
-  CreateProviderRequest,
-  OnboardingState,
-  ProviderView,
-  TestProviderResponse,
-  UpdateProviderRequest,
-  UserProfile,
+import {
+  type AgentActivity,
+  type AgentBudget,
+  type AgentView,
+  type BudgetResponse,
+  type ChangeTopic,
+  type ChatError,
+  type CreateAgentRequest,
+  type CreateMcpRequest,
+  type CreateProviderRequest,
+  encodeMessage,
+  type McpToolView,
+  type McpView,
+  type ModelPrice,
+  type OnboardingState,
+  type ProviderView,
+  type SaveModelPrice,
+  type ServerMessage,
+  type TaskEventKind,
+  type TaskView,
+  type TestProviderResponse,
+  type UpdateAgentRequest,
+  type UpdateMcpRequest,
+  type UpdateProviderRequest,
+  type UsageQuery,
+  type UsageRecord,
+  type UsageResponse,
+  type UserProfile,
 } from "@sololab/protocol";
-import { Agent, type AgentStaticOptions } from "agents";
+import {
+  Agent,
+  type AgentStaticOptions,
+  type Connection,
+  getAgentByName,
+  type WSMessage,
+} from "agents";
 import { importMasterKey } from "../crypto/envelope.ts";
+import { openMcp } from "../mcp/client.ts";
+import { mcpError } from "../mcp/security.ts";
+import { McpStore, type McpTarget } from "../mcp/store.ts";
+import { McpInputError } from "../mcp/url.ts";
+import { agentObjectName } from "../names.ts";
+import {
+  handleClientFrame,
+  INITIAL_SESSION,
+  readProtocolPolicy,
+  type SessionState,
+} from "../protocol/session.ts";
 import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
+import { type TaskResult, TaskStore } from "../tasks/store.ts";
+import type { AgentRole, AgentSummary } from "../tools/index.ts";
+import { budgetReason } from "../usage/budget.ts";
+import type { UsagePermit } from "../usage/meter.ts";
+import { UsageStore } from "../usage/store.ts";
 import { AccountStore } from "./account-store.ts";
+import type { AgentDO } from "./agent-do.ts";
+
+/** 有任务在跑时，多久检查一次有没有卡住的（秒）。 */
+const TIMEOUT_CHECK_SECONDS = 60;
 
 /** 用户输入有问题时的返回。错误类型过不了 RPC，所以改成普通对象。 */
 export type InputError = { inputError: string };
@@ -30,6 +78,191 @@ export class UserDO extends Agent<Env> {
 
   private store?: ProviderStore;
   private account?: AccountStore;
+  private taskStore?: TaskStore;
+  private usageStore?: UsageStore;
+  private mcpStore?: McpStore;
+
+  private mcpConfigs(): McpStore {
+    this.mcpStore ??= new McpStore(
+      this.sql.bind(this),
+      () => this.providers().encryptionKey(),
+      this.env.ENVIRONMENT === "local",
+    );
+    return this.mcpStore;
+  }
+  // ---- MCP：连接归整个应用（设置 → 自定义），agent 只拿使用权限 ----
+
+  async listMcp(): Promise<McpView[]> {
+    return this.mcpConfigs().list();
+  }
+  async createMcp(input: CreateMcpRequest): Promise<McpView | InputError> {
+    return this.catchInput(async () => {
+      const created = await this.mcpConfigs().create(input);
+      this.changed("mcp");
+      return created;
+    });
+  }
+  async updateMcp(id: string, input: UpdateMcpRequest): Promise<McpView | InputError | null> {
+    return this.catchInput(async () => {
+      const saved = await this.mcpConfigs().update(id, input);
+      if (saved) this.changed("mcp");
+      return saved;
+    });
+  }
+  async toggleMcp(id: string, enabled: boolean): Promise<McpView | null> {
+    const saved = this.mcpConfigs().toggle(id, enabled);
+    if (saved) this.changed("mcp");
+    return saved;
+  }
+  /** 删连接，所有 agent 对它的权限一起删。有 agent 受影响时也推 agents（它们详情里的 mcpIds 变了）。 */
+  async deleteMcp(id: string): Promise<boolean> {
+    const { removed, agentCount } = this.mcpConfigs().remove(id);
+    if (removed) {
+      this.changed("mcp");
+      if (agentCount > 0) this.changed("agents");
+    }
+    return removed;
+  }
+  async testMcp(id: string): Promise<McpView | null> {
+    const target = await this.mcpConfigs().target(id);
+    if (!target) return null;
+    try {
+      const session = await openMcp(target, { local: this.env.ENVIRONMENT === "local" });
+      try {
+        return await this.recordMcpCheck(id, target.view.version, session.catalog, null);
+      } finally {
+        await session.close();
+      }
+    } catch (error) {
+      return this.recordMcpCheck(id, target.view.version, [], mcpError(error));
+    }
+  }
+  /** 这个 agent 被授权的 MCP（编辑页、agent 详情用）。 */
+  async agentMcpIds(agentId: string): Promise<string[]> {
+    return this.mcpConfigs().mcpIdsFor(agentId);
+  }
+  /** AgentDO 开一轮时：这个 agent 有权限、并且整体启用的连接，带解密后的凭证（只在两个 DO 之间传）。 */
+  async mcpTargets(agentId: string): Promise<McpTarget[]> {
+    if (!this.accounts().getAgent(agentId)) return [];
+    const targets = await Promise.all(
+      this.mcpConfigs()
+        .usableFor(agentId)
+        .map((c) => this.mcpConfigs().target(c.id)),
+    );
+    return targets.filter((t): t is McpTarget => !!t?.view.enabled);
+  }
+  /** 调工具前复查：agent 还在、还有权限、连接还启用、配置没变过。 */
+  async mcpAllowed(agentId: string, id: string, version: number): Promise<boolean> {
+    if (!this.accounts().getAgent(agentId)) return false;
+    const current = this.mcpConfigs().get(id);
+    return !!current?.enabled && current.version === version && current.agentIds.includes(agentId);
+  }
+  async recordMcpCheck(
+    id: string,
+    version: number,
+    tools: McpToolView[],
+    error: string | null,
+  ): Promise<McpView | null> {
+    const current = this.mcpConfigs().recordCheck(id, version, { tools, error });
+    if (current) this.changed("mcp");
+    return current;
+  }
+  /** 保存 agent 时校验 mcpIds：每个都得是这个用户自己的连接。不认识的报错，不悄悄忽略。 */
+  private checkMcpIds(ids: string[] | undefined): InputError | null {
+    const unknown = this.mcpConfigs().unknownIds(ids ?? []);
+    return unknown.length ? { inputError: "选的 MCP 连接不存在，请刷新后重试" } : null;
+  }
+
+  private accounting(): UsageStore {
+    this.usageStore ??= new UsageStore(this.sql.bind(this), (body) =>
+      this.ctx.storage.transactionSync(body),
+    );
+    return this.usageStore;
+  }
+
+  async usageReport(query: UsageQuery): Promise<UsageResponse> {
+    return this.accounting().query(query);
+  }
+  async modelPrices(providerId: string): Promise<ModelPrice[] | null> {
+    const provider = this.providers().get(providerId);
+    return provider ? this.accounting().settings.prices(providerId, provider.kind) : null;
+  }
+  async saveModelPrice(providerId: string, price: SaveModelPrice): Promise<ModelPrice | null> {
+    if (!this.providers().get(providerId)) return null;
+    const saved = this.accounting().settings.savePrice(providerId, price, Date.now());
+    this.changed("usage");
+    return saved;
+  }
+  async resetModelPrice(providerId: string, model: string): Promise<boolean> {
+    if (!this.providers().get(providerId)) return false;
+    this.accounting().settings.resetPrice(providerId, model);
+    this.changed("usage");
+    return true;
+  }
+  async agentBudget(agentId: string): Promise<BudgetResponse | null> {
+    if (!this.accounts().getAgent(agentId)) return null;
+    const store = this.accounting();
+    return { budget: store.settings.budget(agentId), month: store.spent(agentId) };
+  }
+  async saveAgentBudget(agentId: string, budget: AgentBudget): Promise<BudgetResponse | null> {
+    if (!this.accounts().getAgent(agentId)) return null;
+    this.accounting().settings.saveBudget(agentId, budget);
+    this.changed("usage");
+    return this.agentBudget(agentId);
+  }
+
+  async usagePermit(
+    agentId: string,
+    providerId: string,
+    model: string,
+    taskId: string | null,
+  ): Promise<UsagePermit> {
+    const agent = this.accounts().getAgent(agentId),
+      provider = this.providers().get(providerId);
+    if (!agent || !provider)
+      return { allowed: false, error: { code: "no_model", detail: "agent 或 Provider 已不存在" } };
+    if (taskId) {
+      const task = this.delegations().get(taskId);
+      if (
+        !task ||
+        task.toAgentId !== agentId ||
+        (task.status !== "running" && task.status !== "pending")
+      )
+        return {
+          allowed: false,
+          error: { code: "internal", detail: "任务已停止或不属于这个 agent" },
+        };
+    }
+    const price =
+      this.accounting()
+        .settings.prices(providerId, provider.kind)
+        .find((p) => p.model === model) ?? null;
+    const error = await this.checkUsageBudget(agentId, taskId, price, false);
+    return error
+      ? { allowed: false, error }
+      : { allowed: true, agentName: agent.name, providerName: provider.name, price };
+  }
+
+  async reportUsage(record: UsageRecord): Promise<void> {
+    if (this.accounting().record(record)) this.changed("usage");
+  }
+
+  async checkUsageBudget(
+    agentId: string,
+    taskId: string | null,
+    price: ModelPrice | null,
+    afterCall: boolean,
+  ): Promise<ChatError | null> {
+    const store = this.accounting();
+    const reason = budgetReason(
+      store.settings.budget(agentId),
+      store.spent(agentId),
+      taskId ? store.spent(agentId, taskId) : null,
+      price,
+      afterCall,
+    );
+    return reason ? { code: "budget_exceeded", detail: reason } : null;
+  }
 
   override shouldSendProtocolMessages(): boolean {
     return false;
@@ -47,6 +280,12 @@ export class UserDO extends Agent<Env> {
     return this.account;
   }
 
+  /** 委派任务的表。不叫 tasks()：SDK 的 Agent 基类已经有同名成员了。 */
+  private delegations(): TaskStore {
+    this.taskStore ??= new TaskStore(this.sql.bind(this));
+    return this.taskStore;
+  }
+
   /** 引导做到哪了，从数据算出来。 */
   async getOnboarding(): Promise<OnboardingState> {
     return this.accounts().onboarding(this.providers().list().length > 0);
@@ -57,7 +296,9 @@ export class UserDO extends Agent<Env> {
   }
 
   async setProfile(profile: UserProfile): Promise<UserProfile> {
-    return this.accounts().setProfile(profile);
+    const saved = this.accounts().setProfile(profile);
+    this.changed("profile");
+    return saved;
   }
 
   async listAgents(): Promise<AgentView[]> {
@@ -76,7 +317,241 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
-    return this.accounts().createAgent({ name: input.name, color: input.color });
+    const bad = this.checkMcpIds(input.mcpIds);
+    if (bad) return bad;
+    const agent = this.accounts().createAgent({ name: input.name, color: input.color });
+    if (input.mcpIds?.length) {
+      this.mcpConfigs().setGrants(agent.id, input.mcpIds);
+      this.changed("mcp");
+    }
+    this.changed("agents");
+    return agent;
+  }
+
+  /** 改名字、颜色（人格、模型在 AgentDO 里，由 Worker 接着写）。 */
+  async updateAgent(id: string, input: UpdateAgentRequest): Promise<AgentView | InputError | null> {
+    if (!this.providers().get(input.model.providerId)) {
+      return { inputError: "选的 Provider 不存在" };
+    }
+    const bad = this.checkMcpIds(input.mcpIds);
+    if (bad) return bad;
+    const agent = this.accounts().updateAgent(id, { name: input.name, color: input.color });
+    if (agent) {
+      this.mcpConfigs().setGrants(id, input.mcpIds);
+      this.changed("agents");
+      // 连接卡片上「哪些 agent 能用」也变了
+      this.changed("mcp");
+    }
+    return agent;
+  }
+
+  /** 从目录里删掉一个工作 agent。它自己的数据由 Worker 接着让 AgentDO 清掉。还有没做完的任务就不让删。 */
+  async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary" | "busy"> {
+    if (this.accounts().getAgent(id) && this.delegations().active(id).length > 0) return "busy";
+    const result = this.accounts().deleteAgent(id);
+    if (result === "deleted") {
+      this.mcpConfigs().removeAgent(id);
+      this.changed("agents");
+      this.changed("mcp");
+    }
+    return result;
+  }
+
+  /** 这个 agent 现在是什么角色。AgentDO 每轮生成前问一次，按角色挂工具。 */
+  async roleOf(agentId: string): Promise<AgentRole> {
+    return this.accounts().primaryAgentId() === agentId ? "primary" : "worker";
+  }
+
+  /** 工作 agent 列表（不含主 agent），带是否正在忙（在回复或者有没做完的任务）。 */
+  async listWorkers(): Promise<AgentSummary[]> {
+    const busy = new Map(
+      this.accounts()
+        .activities()
+        .map((a) => [a.agentId, a.busy]),
+    );
+    const tasked = new Set(
+      this.delegations()
+        .active()
+        .map((t) => t.toAgentId),
+    );
+    return this.accounts()
+      .listAgents()
+      .filter((a) => !a.isPrimary)
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        busy: (busy.get(a.id) ?? false) || tasked.has(a.id),
+      }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 委派任务。调用方 id 都是 AgentDO 根据自己的名字传的，校验在 TaskStore 里。
+  // ---------------------------------------------------------------------------
+
+  /** 主 agent 调 delegate：建任务，通知工作 agent 开工。 */
+  async delegate(input: {
+    fromAgentId: string;
+    toAgentId: string;
+    brief: string;
+    expectedOutput: string;
+  }): Promise<TaskResult> {
+    const created = this.delegations().create({
+      ...input,
+      primaryAgentId: this.accounts().primaryAgentId(),
+      agentIds: this.accounts()
+        .listAgents()
+        .map((a) => a.id),
+    });
+    if (!created.ok) return created;
+    this.taskChanged(created.task);
+    const from = this.accounts().getAgent(input.fromAgentId);
+    try {
+      await (await this.agentStub(input.toAgentId)).startTask({
+        taskId: created.task.id,
+        brief: created.task.brief,
+        expectedOutput: created.task.expectedOutput,
+        fromName: from?.name ?? "主 agent",
+      });
+    } catch (e) {
+      console.error("通知工作 agent 开工失败", e);
+      return this.finish(this.delegations().fail(created.task.id, "工作 agent 没能开工"), "failed");
+    }
+    const started = this.delegations().start(created.task.id);
+    if (started.ok) {
+      this.taskChanged(started.task);
+      await this.scheduleTimeoutCheck();
+    }
+    return started;
+  }
+
+  /** 客户端只读查询。UserDO 已按登录用户隔离，再检查执行者和目录。 */
+  async taskForAgent(taskId: string, agentId: string): Promise<TaskView | null> {
+    const task = this.delegations().get(taskId);
+    return task?.toAgentId === agentId && this.accounts().getAgent(agentId) ? task : null;
+  }
+
+  /** 主 agent 查任务。只能查自己发起的。 */
+  async getTask(taskId: string, callerId: string): Promise<TaskResult> {
+    const task = this.delegations().get(taskId);
+    if (!task || task.fromAgentId !== callerId) return { ok: false, error: "没有这个任务" };
+    return { ok: true, task };
+  }
+
+  /** 主 agent 回答提问 / 补充说明：任务回到 running，消息转给工作 agent。 */
+  async replyTask(taskId: string, callerId: string, message: string): Promise<TaskResult> {
+    const result = this.delegations().reply(taskId, callerId);
+    if (!result.ok) return result;
+    this.taskChanged(result.task);
+    await this.scheduleTimeoutCheck();
+    try {
+      await (await this.agentStub(result.task.toAgentId)).continueTask(taskId, message);
+    } catch (e) {
+      console.error("把回复转给工作 agent 失败", e);
+      return this.finish(this.delegations().fail(taskId, "回复没能转给工作 agent"), "failed");
+    }
+    return result;
+  }
+
+  /** 主 agent 取消任务：让工作 agent 停下。主 agent 自己发起的，不用再通知它。 */
+  async cancelTask(taskId: string, callerId: string): Promise<TaskResult> {
+    const result = this.delegations().cancel(taskId, callerId);
+    if (!result.ok) return result;
+    this.taskChanged(result.task);
+    await (await this.agentStub(result.task.toAgentId))
+      .abortTask(taskId)
+      .catch((e: unknown) => console.error("让工作 agent 停下失败", e));
+    return result;
+  }
+
+  /** 工作 agent 报进展（定期调，用来判断有没有卡住）。 */
+  async touchTask(taskId: string, callerId: string): Promise<void> {
+    this.delegations().touch(taskId, callerId);
+  }
+
+  /** 工作 agent 反问：任务转成 needs_input，唤醒主 agent。 */
+  async askRequester(taskId: string, callerId: string, question: string): Promise<TaskResult> {
+    return this.finish(this.delegations().ask(taskId, callerId, question), "needs_input");
+  }
+
+  /** 工作 agent 交结果：任务完成，唤醒主 agent。 */
+  async completeTask(taskId: string, callerId: string, result: string): Promise<TaskResult> {
+    return this.finish(this.delegations().complete(taskId, callerId, result), "done");
+  }
+
+  /** 工作 agent 那边出错了（模型报错、被打断）。 */
+  async failTask(taskId: string, callerId: string, error: string): Promise<TaskResult> {
+    return this.finish(this.delegations().fail(taskId, error, callerId), "failed");
+  }
+
+  /** 定时检查：running 而且一直没进展的任务转失败，让工作 agent 停下，唤醒主 agent。 */
+  async checkTaskTimeouts(): Promise<void> {
+    for (const t of this.delegations().timedOut()) {
+      await (await this.agentStub(t.toAgentId))
+        .abortTask(t.id)
+        .catch((e: unknown) => console.error("让超时的工作 agent 停下失败", e));
+      await this.finish(this.delegations().fail(t.id, "超时：10 分钟一直没有进展"), "failed");
+    }
+    // 没有在跑的任务了，就不用再定时检查。
+    if (
+      !this.delegations()
+        .active()
+        .some((t) => t.status === "running")
+    ) {
+      for (const s of await this.listSchedules({ type: "interval" })) {
+        if (s.callback === "checkTaskTimeouts") await this.cancelSchedule(s.id);
+      }
+    }
+  }
+
+  /** 状态改成功了：推给客户端，再唤醒主 agent（插一条任务通知）。 */
+  private async finish(result: TaskResult, event: TaskEventKind): Promise<TaskResult> {
+    if (!result.ok) return result;
+    const task = result.task;
+    this.taskChanged(task);
+    const agent = this.accounts().getAgent(task.toAgentId);
+    const text =
+      event === "done"
+        ? (task.result ?? "")
+        : event === "needs_input"
+          ? (task.question ?? "")
+          : (task.error ?? "");
+    try {
+      await (await this.agentStub(task.fromAgentId)).onTaskEvent({
+        type: "task",
+        taskId: task.id,
+        agentId: task.toAgentId,
+        agentName: agent?.name ?? "工作 agent",
+        event,
+        brief: task.brief,
+        text,
+      });
+    } catch (e) {
+      console.error("唤醒主 agent 失败", e);
+    }
+    return result;
+  }
+
+  private taskChanged(task: TaskView): void {
+    this.broadcastUser({ type: "user.task", task });
+  }
+
+  // 两个 DO 互相调用，返回类型写明，不然 TypeScript 推断会绕成一圈推不出来。
+  private agentStub(agentId: string): Promise<DurableObjectStub<AgentDO>> {
+    return getAgentByName<Env, AgentDO>(this.env.AGENT_DO, agentObjectName(this.name, agentId));
+  }
+
+  /**
+   * 有任务在跑时，每分钟检查一次有没有卡住的。
+   * scheduleEvery 是幂等的：同样的参数调多少次都只有一个定时器。没有在跑的任务时检查里会把它取消。
+   */
+  private async scheduleTimeoutCheck(): Promise<void> {
+    await this.scheduleEvery(TIMEOUT_CHECK_SECONDS, "checkTaskTimeouts");
+  }
+
+  /** AgentDO 通知：某个 agent 开始 / 结束回复了。记下来，推给这个用户所有的连接。 */
+  async reportActivity(activity: AgentActivity): Promise<void> {
+    this.accounts().setActivity(activity);
+    this.broadcastUser({ type: "user.activity", activity });
   }
 
   /**
@@ -96,7 +571,9 @@ export class UserDO extends Agent<Env> {
     return this.catchInput(async () => {
       const store = this.providers();
       const created = await store.create(input);
-      return (await this.check(created.id)) ?? created;
+      const checked = (await this.check(created.id)) ?? created;
+      this.changed("providers");
+      return checked;
     });
   }
 
@@ -108,15 +585,19 @@ export class UserDO extends Agent<Env> {
     return this.catchInput(async () => {
       const updated = await this.providers().update(id, input);
       if (!updated) return null;
-      if (input.apiKey !== undefined || input.baseUrl !== undefined) {
-        return (await this.check(id)) ?? updated;
-      }
-      return updated;
+      const result =
+        input.apiKey !== undefined || input.baseUrl !== undefined
+          ? ((await this.check(id)) ?? updated)
+          : updated;
+      this.changed("providers");
+      return result;
     });
   }
 
   async deleteProvider(id: string): Promise<boolean> {
-    return this.providers().delete(id);
+    const deleted = this.providers().delete(id);
+    if (deleted) this.changed("providers");
+    return deleted;
   }
 
   /** 测一个已保存的 Provider，结果存下来，也原样返回给页面显示。 */
@@ -128,6 +609,7 @@ export class UserDO extends Agent<Env> {
     if (!target) return null;
     const result = await checkProvider(target);
     const provider = store.recordCheck(id, result);
+    if (provider) this.changed("providers");
     return provider ? { provider, result } : null;
   }
 
@@ -135,11 +617,57 @@ export class UserDO extends Agent<Env> {
     return (await this.testProvider(id))?.provider ?? null;
   }
 
+  // ---------------------------------------------------------------------------
+  // 全局事件的连接
+  // ---------------------------------------------------------------------------
+
+  override onConnect(connection: Connection<SessionState>): void {
+    connection.setState(INITIAL_SESSION);
+  }
+
+  /** 握手、心跳跟 AgentDO 一样；握手后只认 user.sync，回当前所有 agent 的状态。 */
+  override onMessage(connection: Connection<SessionState>, message: WSMessage): void {
+    const result = handleClientFrame(
+      connection.state ?? INITIAL_SESSION,
+      typeof message === "string" ? message : null,
+      readProtocolPolicy(this.env.MIN_PROTOCOL_VERSION),
+      Date.now(),
+    );
+    connection.setState(result.state);
+    for (const reply of result.replies) connection.send(encodeMessage(reply));
+    if (result.close) {
+      connection.close(result.close.code, result.close.reason);
+      return;
+    }
+    if (result.forward?.type === "user.sync") {
+      connection.send(
+        encodeMessage({
+          type: "user.snapshot",
+          agents: this.accounts().activities(),
+          tasks: this.delegations().snapshot(),
+        }),
+      );
+    }
+  }
+
+  /** 某类数据变了，告诉这个用户所有的连接（别的标签页、别的设备）去重新拉。 */
+  private changed(topic: ChangeTopic): void {
+    this.broadcastUser({ type: "user.changed", topic });
+  }
+
+  private broadcastUser(message: ServerMessage): void {
+    const text = encodeMessage(message);
+    for (const conn of this.getConnections<SessionState>()) {
+      if (conn.state?.phase === "ready") conn.send(text);
+    }
+  }
+
   private async catchInput<T>(run: () => Promise<T>): Promise<T | InputError> {
     try {
       return await run();
     } catch (e) {
-      if (e instanceof ProviderInputError) return { inputError: e.message };
+      if (e instanceof ProviderInputError || e instanceof McpInputError)
+        return { inputError: e.message };
       throw e;
     }
   }
