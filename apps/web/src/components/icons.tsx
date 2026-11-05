@@ -140,3 +140,12 @@ export function CheckIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+export function MailIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4.5" width="14" height="11" rx="2" />
+      <path d="M3.5 6L10 10.5L16.5 6" />
+    </Icon>
+  );
+}

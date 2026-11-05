@@ -14,7 +14,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
-/** 登录页上的样子。Apple、Google 还没接，先禁用。 */
+/** 三种登录方式，最后一个是禁用态（登录页上 Apple、Google 还没接，先禁用）。 */
 export const All: Story = {
   render: () => (
     <div className="flex flex-col gap-3">

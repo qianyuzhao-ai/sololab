@@ -3,19 +3,15 @@
  */
 import type { ProviderErrorCode, ProviderKind, ProviderView } from "@sololab/protocol";
 
-export const KIND_OPTIONS: { kind: ProviderKind; label: string; initial: string }[] = [
-  { kind: "deepseek", label: "DeepSeek", initial: "D" },
-  { kind: "openai", label: "OpenAI", initial: "O" },
-  { kind: "anthropic", label: "Claude", initial: "C" },
-  { kind: "openai_compatible", label: "中转站", initial: "中" },
+export const KIND_OPTIONS: { kind: ProviderKind; label: string }[] = [
+  { kind: "deepseek", label: "DeepSeek" },
+  { kind: "openai", label: "OpenAI" },
+  { kind: "anthropic", label: "Claude" },
+  { kind: "openai_compatible", label: "中转站" },
 ];
 
 export function kindLabel(kind: ProviderKind): string {
   return KIND_OPTIONS.find((o) => o.kind === kind)?.label ?? kind;
-}
-
-export function kindInitial(kind: ProviderKind): string {
-  return KIND_OPTIONS.find((o) => o.kind === kind)?.initial ?? "?";
 }
 
 const ERROR_TEXT: Record<ProviderErrorCode, string> = {

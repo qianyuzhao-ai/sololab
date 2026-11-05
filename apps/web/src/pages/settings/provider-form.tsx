@@ -173,7 +173,7 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
             <ProviderOption
               key={o.kind}
               name={o.label}
-              initial={o.initial}
+              kind={o.kind}
               selected={form.kind === o.kind}
               onSelect={() => form.setKind(o.kind)}
             />

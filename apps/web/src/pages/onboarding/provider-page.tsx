@@ -1,7 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "../../components/button.tsx";
-import { detailLine, kindInitial, statusLine } from "../../lib/provider-labels.ts";
+import { ProviderLogo } from "../../components/provider-logo.tsx";
+import { detailLine, statusLine } from "../../lib/provider-labels.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 import { ProviderFields, useProviderForm } from "../settings/provider-form.tsx";
 import { OnboardingFrame, OnboardingHeading } from "./frame.tsx";
@@ -42,12 +43,7 @@ export function ProviderStepPage() {
             const status = statusLine(p);
             return (
               <li key={p.id} className="flex items-center gap-3 rounded-lg bg-surface px-4 py-3">
-                <span
-                  aria-hidden="true"
-                  className="flex size-9 items-center justify-center rounded-md bg-surface-2 text-title"
-                >
-                  {kindInitial(p.kind)}
-                </span>
+                <ProviderLogo kind={p.kind} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-body">{p.name}</span>
                   <span className="truncate text-footnote text-fg-muted">{detailLine(p)}</span>

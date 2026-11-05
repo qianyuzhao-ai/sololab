@@ -6,7 +6,7 @@ import { ProviderOption } from "./provider-option.tsx";
 const meta = {
   title: "组件/ProviderOption 厂商卡片",
   component: ProviderOption,
-  args: { name: "DeepSeek", initial: "D", selected: false, onSelect: () => {} },
+  args: { name: "DeepSeek", kind: "deepseek", selected: false, onSelect: () => {} },
 } satisfies Meta<typeof ProviderOption>;
 
 export default meta;
@@ -22,7 +22,7 @@ export const Group: Story = {
           <ProviderOption
             key={o.kind}
             name={o.label}
-            initial={o.initial}
+            kind={o.kind}
             selected={kind === o.kind}
             onSelect={() => setKind(o.kind)}
           />

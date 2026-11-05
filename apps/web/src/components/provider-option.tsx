@@ -1,20 +1,17 @@
+import type { ProviderKind } from "@sololab/protocol";
+import { ProviderLogo } from "./provider-logo.tsx";
+
 export interface ProviderOptionProps {
   name: string;
-  /** 卡片上的大字。正式上线前换成厂商官方的标志。 */
-  initial: string;
+  /** 决定卡片上画哪个标志。 */
+  kind: ProviderKind;
   selected: boolean;
   onSelect: () => void;
   disabled?: boolean;
 }
 
 /** 选厂商的卡片，四个一排。选中用 accent 描边加 accent-soft 底。 */
-export function ProviderOption({
-  name,
-  initial,
-  selected,
-  onSelect,
-  disabled,
-}: ProviderOptionProps) {
+export function ProviderOption({ name, kind, selected, onSelect, disabled }: ProviderOptionProps) {
   return (
     // 卡片样式没法套在原生 radio 上；button 加 role="radio" 和 aria-checked，键盘和读屏一样能用。
     // biome-ignore lint/a11y/useSemanticElements: 见上
@@ -31,12 +28,7 @@ export function ProviderOption({
           : "border-border bg-surface hover:bg-surface-2"
       }`}
     >
-      <span
-        aria-hidden="true"
-        className="flex size-9 items-center justify-center rounded-md bg-surface-2 text-title text-fg"
-      >
-        {initial}
-      </span>
+      <ProviderLogo kind={kind} />
       <span className="text-footnote text-fg">{name}</span>
     </button>
   );
