@@ -165,6 +165,98 @@ check("握手后不认识的类型 → 忽略", ignored === undefined, ignored);
 check("全程没收到协议以外的消息（比如 SDK 自己的）", foreign === 0, foreign);
 ws.close();
 
+// 5b. Mac App：跨源只放行 tauri://localhost；WebSocket 用票据登录
+const desktopOrigin = "tauri://localhost";
+const preflight = await fetch(`${base}/api/me`, {
+  method: "OPTIONS",
+  headers: {
+    origin: desktopOrigin,
+    "access-control-request-method": "GET",
+    "access-control-request-headers": "authorization",
+  },
+});
+check(
+  "App 的预检请求放行，允许带 Authorization",
+  preflight.headers.get("access-control-allow-origin") === desktopOrigin &&
+    (preflight.headers.get("access-control-allow-headers") ?? "").includes("authorization"),
+  Object.fromEntries(preflight.headers),
+);
+const evilPreflight = await fetch(`${base}/api/me`, {
+  method: "OPTIONS",
+  headers: { origin: "https://evil.example.com", "access-control-request-method": "GET" },
+});
+check(
+  "别的来源不放行跨源",
+  !evilPreflight.headers.get("access-control-allow-origin"),
+  evilPreflight.headers.get("access-control-allow-origin"),
+);
+const meDesktop = await fetch(`${base}/api/me`, {
+  headers: { origin: desktopOrigin, authorization: `Bearer ${bearer}` },
+});
+check(
+  "App 跨源用 Bearer 调 /api/me → 200，并能读到登录 token 的响应头",
+  meDesktop.status === 200 &&
+    (meDesktop.headers.get("access-control-expose-headers") ?? "").includes("set-auth-token"),
+  { status: meDesktop.status, expose: meDesktop.headers.get("access-control-expose-headers") },
+);
+const anonTicket = await post("/api/ws-ticket", {});
+check("没登录换不到票据 → 401", anonTicket.status === 401, anonTicket.status);
+const ticketRes = await fetch(`${base}/api/ws-ticket`, {
+  method: "POST",
+  headers: { origin: desktopOrigin, authorization: `Bearer ${bearer}` },
+});
+const ticketBody = (await ticketRes.json()) as { ticket?: string; expiresAt?: number };
+check(
+  "用 Bearer 换到 WebSocket 票据，60 秒左右过期",
+  ticketRes.status === 200 &&
+    typeof ticketBody.ticket === "string" &&
+    Math.abs((ticketBody.expiresAt ?? 0) - Date.now() - 60_000) < 10_000,
+  ticketBody,
+);
+/** 用票据连 WebSocket，看能不能握手成功。 */
+async function ticketHello(path: string, ticket: string): Promise<string> {
+  return new Promise((resolve) => {
+    const s = new WebSocket(
+      `${base.replace(/^http/, "ws")}${path}?ticket=${encodeURIComponent(ticket)}`,
+    );
+    const done = (r: string) => {
+      resolve(r);
+      s.close();
+    };
+    s.addEventListener("open", () =>
+      s.send(
+        encodeMessage({
+          type: "hello",
+          protocol: PROTOCOL_VERSION,
+          app: "macos",
+          appVersion: "smoke",
+        }),
+      ),
+    );
+    s.addEventListener("message", (e) => {
+      const r = decodeServerMessage(String(e.data));
+      done(r.ok ? r.message.type : "bad");
+    });
+    s.addEventListener("error", () => done("error"));
+    s.addEventListener("close", () => done("closed"));
+    setTimeout(() => done("timeout"), 3000);
+  });
+}
+const ticket = ticketBody.ticket ?? "";
+check(
+  "带票据连 agent 的 WebSocket → hello_ok",
+  (await ticketHello("/api/agents/smoke-agent/ws", ticket)) === "hello_ok",
+);
+check(
+  "同一张票据在有效期内也能连 UserDO（重连用）",
+  (await ticketHello("/api/me/ws", ticket)) === "hello_ok",
+);
+const [ticketPayload] = ticket.split(".");
+check(
+  "改过签名的票据连不上",
+  (await ticketHello("/api/agents/smoke-agent/ws", `${ticketPayload}.AAAA`)) !== "hello_ok",
+);
+
 // 6. Provider：增删改查，Key 只进不出
 async function api(method: string, path: string, body?: unknown) {
   const res = await fetch(`${base}${path}`, {

@@ -17,6 +17,7 @@ import {
   type ProviderListResponse,
   type ProviderView,
   SaveModelPrice,
+  type SocketTicketResponse,
   TestProviderRequest,
   type TestProviderResponse,
   ToggleMcpRequest,
@@ -28,6 +29,7 @@ import {
 } from "@sololab/protocol";
 import { getAgentByName } from "agents";
 import { type Context, Hono } from "hono";
+import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import type { z } from "zod";
 import { type Auth, type AuthSession, createAuth } from "./auth.ts";
@@ -37,19 +39,36 @@ import { localOnly } from "./local-only.ts";
 import { AGENT_ID_PATTERN, agentObjectName } from "./names.ts";
 import { readProtocolPolicy } from "./protocol/session.ts";
 import { checkProvider } from "./providers/check.ts";
+import { issueTicket, verifyTicket } from "./socket-ticket.ts";
 
 export { AgentDO } from "./agents/agent-do.ts";
 export { UserDO } from "./agents/user-do.ts";
 
 type AppEnv = {
   Bindings: Env;
-  Variables: { auth: Auth; session: AuthSession };
+  /** userId：登录用户。普通接口来自会话；WebSocket 也可能来自票据（App 用）。 */
+  Variables: { auth: Auth; session: AuthSession; userId: string };
 };
 
 const app = new Hono<AppEnv>();
 
 /** 本地开发时网页跑在 Vite 上，跟 Worker 不是同一个端口。 */
 const LOCAL_WEB_ORIGIN = "http://localhost:5173";
+/** Mac App（Tauri）里页面的地址。App 跨源调接口，登录用 Bearer，不带 cookie。 */
+const DESKTOP_ORIGIN = "tauri://localhost";
+
+// 只给 App 放行跨源。网页是同源的，用不到 CORS。
+app.use(
+  "/api/*",
+  cors({
+    origin: (origin) => (origin === DESKTOP_ORIGIN ? origin : null),
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowHeaders: ["authorization", "content-type"],
+    // Better Auth 登录成功时把会话 token 放在这个响应头里，App 要能读到。
+    exposeHeaders: ["set-auth-token"],
+    maxAge: 600,
+  }),
+);
 
 /** 给这次请求现建一个 auth。env 只有收到请求时才拿得到，没法在顶层建全局的。 */
 const withAuth = createMiddleware<AppEnv>(async (c, next) => {
@@ -61,7 +80,7 @@ const withAuth = createMiddleware<AppEnv>(async (c, next) => {
       database: c.env.DB,
       secret: c.env.BETTER_AUTH_SECRET,
       baseURL: origin,
-      trustedOrigins: local ? [origin, LOCAL_WEB_ORIGIN] : [origin],
+      trustedOrigins: local ? [origin, LOCAL_WEB_ORIGIN, DESKTOP_ORIGIN] : [origin, DESKTOP_ORIGIN],
       // 本地只打印到日志（冒烟脚本用的是 example.com 的假邮箱，真发会被退信）；线上走 Resend。
       sendOtp: local
         ? sendOtpToLog
@@ -80,6 +99,20 @@ const requireSession = createMiddleware<AppEnv>(async (c, next) => {
   const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
   if (!session) return c.json({ error: "unauthorized" }, 401);
   c.set("session", session);
+  c.set("userId", session.user.id);
+  await next();
+});
+
+/**
+ * WebSocket 的登录：网页靠 cookie（同 requireSession）；App 带不了请求头，
+ * 就在地址上带 ticket（先调 /api/ws-ticket 换的）。
+ */
+const requireSocketUser = createMiddleware<AppEnv>(async (c, next) => {
+  const ticket = c.req.query("ticket");
+  if (ticket === undefined) return requireSession(c, next);
+  const userId = await verifyTicket(c.env.BETTER_AUTH_SECRET, ticket);
+  if (!userId) return c.json({ error: "unauthorized" }, 401);
+  c.set("userId", userId);
   await next();
 });
 
@@ -209,8 +242,15 @@ app.get("/api/agents/:agentId/tasks/:taskId", withAuth, requireSession, async (c
   return c.json(task);
 });
 
+/** App 连 WebSocket 前先换一张票据，60 秒内有效。 */
+app.post("/api/ws-ticket", withAuth, requireSession, async (c) => {
+  return c.json(
+    (await issueTicket(c.env.BETTER_AUTH_SECRET, c.var.userId)) satisfies SocketTicketResponse,
+  );
+});
+
 /** 客户端连自己的 UserDO，收全局事件（agent 状态、数据变化）。 */
-app.get("/api/me/ws", withAuth, requireSession, async (c) => {
+app.get("/api/me/ws", withAuth, requireSocketUser, async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
     return c.text("需要 WebSocket 连接", 426);
   }
@@ -218,13 +258,13 @@ app.get("/api/me/ws", withAuth, requireSession, async (c) => {
 });
 
 /** 客户端连某个 agent 的 WebSocket。 */
-app.get("/api/agents/:agentId/ws", withAuth, requireSession, async (c) => {
+app.get("/api/agents/:agentId/ws", withAuth, requireSocketUser, async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
     return c.text("需要 WebSocket 连接", 426);
   }
   const agentId = c.req.param("agentId");
   if (!AGENT_ID_PATTERN.test(agentId)) return c.json({ error: "bad agent id" }, 400);
-  const name = agentObjectName(c.var.session.user.id, agentId);
+  const name = agentObjectName(c.var.userId, agentId);
   const agent = await getAgentByName(c.env.AGENT_DO, name);
   return agent.fetch(c.req.raw);
 });
@@ -306,7 +346,7 @@ const badRequest = (message: string) =>
   Response.json({ error: "bad_request", message }, { status: 400 });
 
 /** 当前登录用户的 UserDO。 */
-const userDo = (c: Context<AppEnv>) => getAgentByName(c.env.USER_DO, c.var.session.user.id);
+const userDo = (c: Context<AppEnv>) => getAgentByName(c.env.USER_DO, c.var.userId);
 
 app.get("/api/providers", withAuth, requireSession, async (c) => {
   const providers = await (await userDo(c)).listProviders();

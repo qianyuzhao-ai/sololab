@@ -9,6 +9,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
 import { AgentConnection, type UserServerMessage } from "./agent-connection.ts";
+import { clientApp, socketUrl } from "./platform.ts";
 import {
   type ActivityMap,
   applyActivityEvent,
@@ -20,15 +21,15 @@ import {
 const ActivityContext = createContext<ActivityMap>({});
 const TaskContext = createContext<TaskMap>({});
 
-function userSocketUrl(): string {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}/api/me/ws`;
-}
-
 export function UserEventsProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const connection = useMemo(
-    () => new AgentConnection({ url: userSocketUrl(), app: "web", appVersion: __APP_VERSION__ }),
+    () =>
+      new AgentConnection({
+        url: socketUrl("/api/me/ws"),
+        app: clientApp,
+        appVersion: __APP_VERSION__,
+      }),
     [],
   );
   const [activities, dispatch] = useReducer(applyActivityEvent, {});

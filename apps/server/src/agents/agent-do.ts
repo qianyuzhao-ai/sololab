@@ -598,10 +598,9 @@ export class AgentDO extends Agent<Env> {
     const meterError = await meter.finish();
     let finalError = result.error ?? meterError;
     const aborted = result.aborted || controller.signal.aborted;
-    if (isTask && !aborted && !finalError) {
+    if (isTask && !aborted) {
       try {
-        const delivered = await reports.deliver();
-        if (delivered && !delivered.ok) finalError = { code: "internal", detail: delivered.error };
+        finalError = await reports.deliver(finalError);
       } catch (error) {
         console.error("交回任务结果失败", error);
         finalError = { code: "internal", detail: "交回任务结果失败" };
