@@ -30,6 +30,7 @@ import {
   UserProfile,
 } from "@sololab/protocol";
 import { z } from "zod";
+import { apiUrl, authHeaders } from "./platform.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -45,9 +46,12 @@ async function request<T>(
   schema: z.ZodType<T> | null,
   body?: unknown,
 ): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers: {
+      ...(await authHeaders()),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {

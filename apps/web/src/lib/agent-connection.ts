@@ -59,7 +59,8 @@ export interface SocketLike {
 }
 
 export interface AgentConnectionOptions {
-  url: string;
+  /** 连接地址。Mac App 每次连之前要先换票据，所以也可以是一个现取地址的函数。 */
+  url: string | (() => Promise<string>);
   app: ClientApp;
   appVersion: string;
   /** 心跳间隔，默认 15 秒。 */
@@ -80,7 +81,7 @@ export function retryDelay(attempt: number): number {
 }
 
 export class AgentConnection {
-  private readonly url: string;
+  private readonly url: string | (() => Promise<string>);
   private readonly app: ClientApp;
   private readonly appVersion: string;
   private readonly heartbeatMs: number;
@@ -98,6 +99,8 @@ export class AgentConnection {
   private stopped = true;
   private pingSeq = 0;
   private lastPongAt = 0;
+  /** 每次 open / stop 加一。异步拿地址回来时对不上，说明中间停过或重开过，丢掉。 */
+  private openSeq = 0;
 
   constructor(options: AgentConnectionOptions) {
     this.url = options.url;
@@ -147,6 +150,7 @@ export class AgentConnection {
 
   stop(): void {
     this.stopped = true;
+    this.openSeq += 1;
     this.clearTimers();
     const socket = this.socket;
     this.socket = null;
@@ -159,8 +163,26 @@ export class AgentConnection {
   private open(): void {
     this.attempt += 1;
     this.setStatus({ kind: "connecting", attempt: this.attempt }, `第 ${this.attempt} 次连接`);
+    const url = this.url;
+    if (typeof url === "string") {
+      this.connect(url);
+      return;
+    }
+    const seq = ++this.openSeq;
+    url().then(
+      (resolved) => {
+        if (seq === this.openSeq && !this.stopped) this.connect(resolved);
+      },
+      (e: unknown) => {
+        if (seq !== this.openSeq || this.stopped) return;
+        this.log("info", `拿不到连接地址：${e instanceof Error ? e.message : String(e)}`);
+        this.scheduleRetry();
+      },
+    );
+  }
 
-    const socket = this.createSocket(this.url);
+  private connect(url: string): void {
+    const socket = this.createSocket(url);
     this.socket = socket;
 
     socket.onopen = () => {

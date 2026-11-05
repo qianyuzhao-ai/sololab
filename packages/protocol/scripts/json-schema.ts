@@ -5,6 +5,7 @@ import {
   AgentView,
   CreateAgentRequest,
   MeResponse,
+  SocketTicketResponse,
   UserProfile,
 } from "../src/agents.ts";
 import {
@@ -54,6 +55,7 @@ export function buildJsonSchema(): string {
       TestProviderRequest: z.toJSONSchema(TestProviderRequest, { io: "input" }),
       TestProviderResponse: z.toJSONSchema(TestProviderResponse, { io: "input" }),
       MeResponse: z.toJSONSchema(MeResponse, { io: "input" }),
+      SocketTicketResponse: z.toJSONSchema(SocketTicketResponse, { io: "input" }),
       UserProfile: z.toJSONSchema(UserProfile, { io: "input" }),
       AgentView: z.toJSONSchema(AgentView, { io: "input" }),
       AgentListResponse: z.toJSONSchema(AgentListResponse, { io: "input" }),
