@@ -56,6 +56,9 @@
 - 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。
 
 - `pnpm dev`：同时启动服务端（http://localhost:8787）和网页前端（http://localhost:5173）。打开 5173 就行，接口请求会被 Vite 转给 8787
+- `pnpm dev:desktop`：在 `pnpm dev` 的基础上再开 Mac 客户端（Tauri），连本地服务端。别和 `pnpm dev` 同时开，端口会撞
+- `pnpm storybook`：启动组件展示页（http://localhost:6006）
+- `pnpm db:migrate`：把建表 SQL 用到本地 D1，等于在 `apps/server` 下跑同名命令
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
 
 在 `apps/server` 目录下：
