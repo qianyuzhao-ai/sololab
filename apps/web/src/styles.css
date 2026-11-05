@@ -4,6 +4,9 @@
  * 深浅色由 token 的 CSS 变量自动切换，组件里不需要写 dark: 前缀。
  */
 @import "tailwindcss";
+/* shadcn/ui 组件要用的动画（data-[state=open]:animate-in 这些）和工具类（scroll-fade、shimmer） */
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @import "@sololab/tokens/tokens.css";
 @import "@sololab/tokens/tailwind.css";
 

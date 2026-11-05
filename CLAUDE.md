@@ -1,6 +1,6 @@
 # SoloLab
 
-多 agent 个人工作台。一个主 agent 跟用户聊天，多个工作 agent 干活，服务端放在 Cloudflare 上，Web / macOS / iOS / iPadOS 多端同步。
+多 agent 个人工作台。一个主 agent 跟用户聊天，多个工作 agent 干活，服务端放在 Cloudflare 上，macOS / iOS / iPadOS 多端同步。不提供浏览器入口：`apps/web` 的 React 代码只给 Mac 端（Tauri）当界面，浏览器只在本地开发时用。
 
 ## 文档规范
 
@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0 已完成。现在在 P1 阶段（多 agent 协作），按 `docs/p1.md` 的功能块顺序往下做。
+- P0、P1 已完成。现在在 P1.5：Mac 端换 shadcn/ui（交互底层用 Radix）、token 改用 shadcn 命名、定好并实现 Mac 端样式风格、去掉浏览器入口（见 `architecture.html` v0.11）。P1.5 做完才开始 P2。按 `docs/p1.5.md` 的功能块顺序往下做。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -79,6 +79,8 @@
 - 字号 class（`text-body` 等）自带行高，一般不用再写 `leading-*`。
 - 按钮上的文字用 `text-on-accent`；删除这类危险按钮底色用 `bg-danger`，不要用 `status-failed`。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
+- `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，用 `@/` 别名、不带后缀，改的时候照 shadcn 原来的写法改，方便 `shadcn add xxx --diff` 对比上游。
+- 不要在仓库里跑 `shadcn init`（会改写 `styles.css`）。在 `apps/web` 下跑 `shadcn add` 可以，但跑完要把它新加的依赖改回满两周、写死的版本。
 
 ### 服务端注意事项
 
