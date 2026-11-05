@@ -246,49 +246,25 @@ export class AgentDO extends Agent<Env> {
       connection.close(result.close.code, result.close.reason);
       return;
     }
-    if (result.forward) await this.handleChat(connection, result.forward);
+    // 不 await：SDK 对同一连接的消息是一条处理完再处理下一条，等在这里会把后面的「停止」堵住。
+    if (result.forward) this.handleChat(connection, result.forward);
   }
 
   // ---------------------------------------------------------------------------
   // 对话（主对话，跟用户聊）
   // ---------------------------------------------------------------------------
 
-  private async handleChat(
+  private handleChat(
     connection: Connection<SessionState>,
     msg: ChatClientMessage | UserClientMessage,
-  ): Promise<void> {
+  ): void {
     const store = this.chats();
     const running = this.runs.get(MAIN_SESSION) ?? null;
     switch (msg.type) {
       case "chat.sync":
         if (msg.sessionId) {
-          try {
-            const task = await (await this.userDo()).taskForAgent(msg.sessionId, this.agentId());
-            if (!task) {
-              this.sendTo(connection, {
-                type: "chat.history",
-                sessionId: msg.sessionId,
-                messages: [],
-                error: { code: "internal", detail: "找不到这个任务，或执行它的 agent 已被删除" },
-              });
-              return;
-            }
-            const page = this.chats(msg.sessionId).page(msg.afterSeq);
-            this.sendTo(connection, {
-              type: "chat.history",
-              sessionId: msg.sessionId,
-              hasMore: page.hasMore,
-              messages: withLiveParts(page.messages, this.runs.values()),
-            });
-          } catch (error) {
-            console.error("读取任务会话失败", error);
-            this.sendTo(connection, {
-              type: "chat.history",
-              sessionId: msg.sessionId,
-              messages: [],
-              error: { code: "internal", detail: "读取执行过程失败，请重试" },
-            });
-          }
+          // 要先问 UserDO 这个任务归不归这个 agent，是一次 RPC，放到后台跑（见 onMessage 的说明）。
+          this.sendTaskHistory(connection, msg.sessionId, msg.afterSeq);
           return;
         }
         // 所有会话的消息都给（工作 agent 的窗口里要看到派来的任务和它的回复）。
@@ -343,6 +319,48 @@ export class AgentDO extends Agent<Env> {
         return;
       }
     }
+  }
+
+  /**
+   * 任务详情页：按 seq 从早到晚分页给一个任务会话的消息。
+   * 先确认任务属于这个 agent，不属于就回一条带 error 的 chat.history。
+   * 在后台跑、不阻塞同一连接后面的消息；页面内容在 RPC 回来以后才取，所以拿到的是那一刻最新的实时片段，
+   * 跟之后的 delta 接得上。
+   */
+  private sendTaskHistory(
+    connection: Connection<SessionState>,
+    sessionId: string,
+    afterSeq: number,
+  ): void {
+    // RPC 回来时这个标签页可能已经关了，往关掉的连接发会抛错，这时候直接不发。
+    const send = (message: ServerMessage) => {
+      try {
+        this.sendTo(connection, message);
+      } catch {
+        // 连接已经断开
+      }
+    };
+    const fail = (detail: string) =>
+      send({ type: "chat.history", sessionId, messages: [], error: { code: "internal", detail } });
+    this.userDo()
+      .then((userDo) => userDo.taskForAgent(sessionId, this.agentId()))
+      .then((task) => {
+        if (!task) {
+          fail("找不到这个任务，或执行它的 agent 已被删除");
+          return;
+        }
+        const page = this.chats(sessionId).page(afterSeq);
+        send({
+          type: "chat.history",
+          sessionId,
+          hasMore: page.hasMore,
+          messages: withLiveParts(page.messages, this.runs.values()),
+        });
+      })
+      .catch((error) => {
+        console.error("读取任务会话失败", error);
+        fail("读取执行过程失败，请重试");
+      });
   }
 
   // ---------------------------------------------------------------------------
