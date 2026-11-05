@@ -14,8 +14,9 @@ import {
   formToRequest,
   modelOptions,
   NEW_AGENT_FORM,
+  toggleMcpId,
 } from "../../lib/agent-form.ts";
-import { ApiError, accountApi } from "../../lib/api.ts";
+import { ApiError, accountApi, mcpApi } from "../../lib/api.ts";
 import { defaultModelChoice } from "../../lib/onboarding.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 
@@ -149,23 +150,10 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
       />
 
       <hr className="m-0 border-0 border-border border-t" />
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="m-0 text-body font-semibold">远程 MCP</h2>
-          <p className="mt-1 mb-0 text-footnote text-fg-muted">为这个 Agent 连接外部服务和工具。</p>
-        </div>
-        {agentId ? (
-          <Link
-            to="/settings/agents/$agentId/mcp"
-            params={{ agentId }}
-            className="shrink-0 text-footnote text-accent hover:underline"
-          >
-            管理连接 →
-          </Link>
-        ) : (
-          <span className="text-footnote text-fg-muted">创建后可配置</span>
-        )}
-      </div>
+      <McpGrants
+        selected={form.mcpIds}
+        onChange={(id, on) => set("mcpIds", toggleMcpId(form.mcpIds, id, on))}
+      />
       <hr className="m-0 border-0 border-border border-t" />
       <div className="flex items-center gap-4">
         <div className="flex flex-1 flex-col gap-0.5">
@@ -245,5 +233,74 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
         {null}
       </Dialog>
     </form>
+  );
+}
+
+/**
+ * 这个 agent 能用哪些 MCP：列出应用里所有连接，勾上就是给它用。
+ * 在「自定义」里停用的照样列出来，标「已停用」，勾了也暂时不生效。改完点页面底部的保存。
+ */
+function McpGrants({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (id: string, on: boolean) => void;
+}) {
+  const query = useQuery({ queryKey: ["mcp"], queryFn: () => mcpApi.list() });
+  const connections = query.data?.connections ?? [];
+  return (
+    <section aria-labelledby="mcp-grants-title" className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="mcp-grants-title" className="m-0 text-body font-semibold">
+            能用的 MCP
+          </h2>
+          <p className="mt-1 mb-0 text-footnote text-fg-muted">
+            勾上的这个 agent 才能用。连接在「设置 → 自定义」里统一添加。
+          </p>
+        </div>
+        <Link
+          to="/settings/customize"
+          search={{ tab: "mcp" }}
+          className="shrink-0 text-footnote text-accent hover:underline"
+        >
+          去自定义里添加 →
+        </Link>
+      </div>
+      {query.isPending && <p className="m-0 text-footnote text-fg-muted">正在读取连接…</p>}
+      {query.error && (
+        <p role="alert" className="m-0 text-footnote text-status-failed">
+          {query.error.message}
+        </p>
+      )}
+      {query.data && connections.length === 0 && (
+        <p className="m-0 rounded-md bg-surface px-4 py-3 text-footnote text-fg-muted">
+          还没有 MCP 连接。先到「设置 → 自定义」里添加一个，再回来勾上。
+        </p>
+      )}
+      {connections.length > 0 && (
+        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-md bg-surface p-0">
+          {connections.map((c) => (
+            <li
+              key={c.id}
+              className="flex items-center gap-3 border-border border-t px-4 py-3 first:border-t-0"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-body">{c.name}</span>
+                <span className="truncate text-caption text-fg-muted">
+                  {c.enabled ? `${c.tools.length} 个工具` : "已停用，勾了也暂时不生效"}
+                </span>
+              </span>
+              <Toggle
+                label={`让这个 agent 使用 ${c.name}`}
+                checked={selected.includes(c.id)}
+                onChange={(on) => onChange(c.id, on)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

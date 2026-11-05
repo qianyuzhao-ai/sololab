@@ -5,6 +5,7 @@ import {
   formToRequest,
   modelOptions,
   NEW_AGENT_FORM,
+  toggleMcpId,
 } from "../src/lib/agent-form.ts";
 
 const detail: AgentDetail = {
@@ -16,6 +17,7 @@ const detail: AgentDetail = {
   persona: "严谨",
   model: { providerId: "p1", model: "deepseek-chat" },
   profileOverride: null,
+  mcpIds: ["m1"],
 };
 
 const provider = (over: Partial<ProviderView>): ProviderView => ({
@@ -43,7 +45,17 @@ describe("agent 表单", () => {
       persona: "严谨",
       model: { providerId: "p1", model: "deepseek-chat" },
       profileOverride: null,
+      mcpIds: ["m1"],
     });
+  });
+
+  it("MCP 勾选：新建默认一个都不给；勾上、取消、重复勾都对", () => {
+    expect(NEW_AGENT_FORM.mcpIds).toEqual([]);
+    let ids = toggleMcpId([], "a", true);
+    ids = toggleMcpId(ids, "a", true);
+    ids = toggleMcpId(ids, "b", true);
+    expect(ids).toEqual(["a", "b"]);
+    expect(toggleMcpId(ids, "a", false)).toEqual(["b"]);
   });
 
   it("打开单独画像：整份带上（去掉首尾空格）；关掉就是 null", () => {

@@ -90,81 +90,87 @@ export class UserDO extends Agent<Env> {
     );
     return this.mcpStore;
   }
-  async listMcp(agentId: string): Promise<McpView[] | null> {
-    return this.accounts().getAgent(agentId) ? this.mcpConfigs().list(agentId) : null;
+  // ---- MCP：连接归整个应用（设置 → 自定义），agent 只拿使用权限 ----
+
+  async listMcp(): Promise<McpView[]> {
+    return this.mcpConfigs().list();
   }
-  async createMcp(agentId: string, input: CreateMcpRequest): Promise<McpView | InputError | null> {
-    if (!this.accounts().getAgent(agentId)) return null;
+  async createMcp(input: CreateMcpRequest): Promise<McpView | InputError> {
     return this.catchInput(async () => {
-      const created = await this.mcpConfigs().create(agentId, input);
-      if (!this.accounts().getAgent(agentId)) {
-        this.mcpConfigs().remove(agentId, created.id);
-        return null;
-      }
+      const created = await this.mcpConfigs().create(input);
       this.changed("mcp");
       return created;
     });
   }
-  async updateMcp(
-    agentId: string,
-    id: string,
-    input: UpdateMcpRequest,
-  ): Promise<McpView | InputError | null> {
-    if (!this.accounts().getAgent(agentId)) return null;
+  async updateMcp(id: string, input: UpdateMcpRequest): Promise<McpView | InputError | null> {
     return this.catchInput(async () => {
-      const saved = await this.mcpConfigs().update(agentId, id, input);
+      const saved = await this.mcpConfigs().update(id, input);
       if (saved) this.changed("mcp");
       return saved;
     });
   }
-  async toggleMcp(agentId: string, id: string, enabled: boolean): Promise<McpView | null> {
-    const saved = this.mcpConfigs().toggle(agentId, id, enabled);
+  async toggleMcp(id: string, enabled: boolean): Promise<McpView | null> {
+    const saved = this.mcpConfigs().toggle(id, enabled);
     if (saved) this.changed("mcp");
     return saved;
   }
-  async deleteMcp(agentId: string, id: string): Promise<boolean> {
-    const removed = this.mcpConfigs().remove(agentId, id);
-    if (removed) this.changed("mcp");
+  /** 删连接，所有 agent 对它的权限一起删。有 agent 受影响时也推 agents（它们详情里的 mcpIds 变了）。 */
+  async deleteMcp(id: string): Promise<boolean> {
+    const { removed, agentCount } = this.mcpConfigs().remove(id);
+    if (removed) {
+      this.changed("mcp");
+      if (agentCount > 0) this.changed("agents");
+    }
     return removed;
   }
-  async testMcp(agentId: string, id: string): Promise<McpView | null> {
-    const target = await this.mcpConfigs().target(agentId, id);
-    if (!target || !this.accounts().getAgent(agentId)) return null;
+  async testMcp(id: string): Promise<McpView | null> {
+    const target = await this.mcpConfigs().target(id);
+    if (!target) return null;
     try {
       const session = await openMcp(target, { local: this.env.ENVIRONMENT === "local" });
       try {
-        return await this.recordMcpCheck(agentId, id, target.view.version, session.catalog, null);
+        return await this.recordMcpCheck(id, target.view.version, session.catalog, null);
       } finally {
         await session.close();
       }
     } catch (error) {
-      return this.recordMcpCheck(agentId, id, target.view.version, [], mcpError(error));
+      return this.recordMcpCheck(id, target.view.version, [], mcpError(error));
     }
   }
+  /** 这个 agent 被授权的 MCP（编辑页、agent 详情用）。 */
+  async agentMcpIds(agentId: string): Promise<string[]> {
+    return this.mcpConfigs().mcpIdsFor(agentId);
+  }
+  /** AgentDO 开一轮时：这个 agent 有权限、并且整体启用的连接，带解密后的凭证（只在两个 DO 之间传）。 */
   async mcpTargets(agentId: string): Promise<McpTarget[]> {
     if (!this.accounts().getAgent(agentId)) return [];
     const targets = await Promise.all(
       this.mcpConfigs()
-        .list(agentId)
-        .filter((c) => c.enabled)
-        .map((c) => this.mcpConfigs().target(agentId, c.id)),
+        .usableFor(agentId)
+        .map((c) => this.mcpConfigs().target(c.id)),
     );
     return targets.filter((t): t is McpTarget => !!t?.view.enabled);
   }
+  /** 调工具前复查：agent 还在、还有权限、连接还启用、配置没变过。 */
   async mcpAllowed(agentId: string, id: string, version: number): Promise<boolean> {
-    const current = this.mcpConfigs().get(agentId, id);
-    return !!this.accounts().getAgent(agentId) && !!current?.enabled && current.version === version;
+    if (!this.accounts().getAgent(agentId)) return false;
+    const current = this.mcpConfigs().get(id);
+    return !!current?.enabled && current.version === version && current.agentIds.includes(agentId);
   }
   async recordMcpCheck(
-    agentId: string,
     id: string,
     version: number,
     tools: McpToolView[],
     error: string | null,
   ): Promise<McpView | null> {
-    const current = this.mcpConfigs().recordCheck(agentId, id, version, { tools, error });
+    const current = this.mcpConfigs().recordCheck(id, version, { tools, error });
     if (current) this.changed("mcp");
     return current;
+  }
+  /** 保存 agent 时校验 mcpIds：每个都得是这个用户自己的连接。不认识的报错，不悄悄忽略。 */
+  private checkMcpIds(ids: string[] | undefined): InputError | null {
+    const unknown = this.mcpConfigs().unknownIds(ids ?? []);
+    return unknown.length ? { inputError: "选的 MCP 连接不存在，请刷新后重试" } : null;
   }
 
   private accounting(): UsageStore {
@@ -311,7 +317,13 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
+    const bad = this.checkMcpIds(input.mcpIds);
+    if (bad) return bad;
     const agent = this.accounts().createAgent({ name: input.name, color: input.color });
+    if (input.mcpIds?.length) {
+      this.mcpConfigs().setGrants(agent.id, input.mcpIds);
+      this.changed("mcp");
+    }
     this.changed("agents");
     return agent;
   }
@@ -321,8 +333,15 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
+    const bad = this.checkMcpIds(input.mcpIds);
+    if (bad) return bad;
     const agent = this.accounts().updateAgent(id, { name: input.name, color: input.color });
-    if (agent) this.changed("agents");
+    if (agent) {
+      this.mcpConfigs().setGrants(id, input.mcpIds);
+      this.changed("agents");
+      // 连接卡片上「哪些 agent 能用」也变了
+      this.changed("mcp");
+    }
     return agent;
   }
 

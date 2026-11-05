@@ -312,7 +312,8 @@ const worker = await api("POST", "/api/agents", {
   model: { providerId, model: "deepseek-chat" },
 });
 check("第二个 agent → 不是主 agent", worker.json.isPrimary === false, worker.json);
-const mcpRoot = `/api/agents/${worker.json.id}/mcp`;
+// MCP 连接归整个应用（设置 → 自定义），agent 的使用权限跟着 agent 保存（mcpIds）
+const mcpRoot = "/api/mcp";
 const mcpSecret = "smoke-mcp-secret-1234";
 const mcpBody = {
   name: "测试连接",
@@ -324,10 +325,13 @@ const mcpBody = {
 check("未登录读取 MCP → 401", (await fetch(`${base}${mcpRoot}`)).status === 401);
 const mcpCreated = await api("POST", mcpRoot, mcpBody);
 check(
-  "MCP 配置保存，响应没有 Token",
+  "MCP 配置保存，响应没有 Token，默认谁都不能用",
   mcpCreated.status === 201 &&
     !mcpCreated.text.includes(mcpSecret) &&
-    mcpCreated.json.credentialHint === "…1234",
+    mcpCreated.json.credentialHint === "…1234" &&
+    Array.isArray(mcpCreated.json.agentIds) &&
+    mcpCreated.json.agentIds.length === 0,
+  mcpCreated.json,
 );
 const mcpId = mcpCreated.json.id as string;
 const { auth: _mcpAuth, ...mcpFields } = mcpBody;
@@ -343,10 +347,49 @@ const movedMcp = await api("PUT", `${mcpRoot}/${mcpId}`, {
   url: "https://other.example.com/mcp",
 });
 check("MCP 改地址不自动转发旧凭证", movedMcp.status === 400);
-const otherAgentMcp = await api("DELETE", `/api/agents/${mainAgent.json.id}/mcp/${mcpId}`);
-check("其他 Agent 不能删除 MCP 连接", otherAgentMcp.status === 404);
+check(
+  "旧的按 agent 管理的接口已经没了",
+  (await api("GET", `/api/agents/${worker.json.id}/mcp`)).status === 404,
+);
+
+// 给工作 agent 勾上这个连接
+const workerDetail = (await api("GET", `/api/agents/${worker.json.id}`)).json;
+const workerUpdate = {
+  name: workerDetail.name,
+  color: workerDetail.color,
+  persona: workerDetail.persona,
+  model: workerDetail.model,
+  profileOverride: workerDetail.profileOverride,
+};
+const badGrant = await api("PUT", `/api/agents/${worker.json.id}`, {
+  ...workerUpdate,
+  mcpIds: ["not-mine"],
+});
+check("给 agent 勾不存在的 MCP → 400", badGrant.status === 400, badGrant.json);
+const granted = await api("PUT", `/api/agents/${worker.json.id}`, {
+  ...workerUpdate,
+  mcpIds: [mcpId],
+});
+const mcpAfterGrant = (await api("GET", mcpRoot)).json.connections.find(
+  (c: { id: string }) => c.id === mcpId,
+);
+check(
+  "勾上以后：agent 详情里有 mcpIds，连接上有 agentIds",
+  granted.status === 200 &&
+    JSON.stringify(granted.json.mcpIds) === JSON.stringify([mcpId]) &&
+    JSON.stringify(mcpAfterGrant?.agentIds) === JSON.stringify([worker.json.id]),
+  { granted: granted.json, mcpAfterGrant },
+);
+const mainDetail = (await api("GET", `/api/agents/${mainAgent.json.id}`)).json;
+check("别的 agent 没有被顺带授权", mainDetail.mcpIds?.length === 0, mainDetail.mcpIds);
+
 const mcpRemoved = await api("DELETE", `${mcpRoot}/${mcpId}`);
-check("删除指定 MCP 连接", mcpRemoved.status === 204);
+const workerAfterRemove = (await api("GET", `/api/agents/${worker.json.id}`)).json;
+check(
+  "删除 MCP 连接：agent 对它的权限一起删掉",
+  mcpRemoved.status === 204 && workerAfterRemove.mcpIds?.length === 0,
+  workerAfterRemove.mcpIds,
+);
 
 const done = await api("GET", "/api/me");
 check(
@@ -371,6 +414,7 @@ const edited = await api("PUT", `/api/agents/${temp.json.id}`, {
   persona: "严谨",
   model: { providerId, model: "deepseek-chat" },
   profileOverride: override,
+  mcpIds: [],
 });
 check(
   "PUT 修改 agent → 名字、颜色、人格、单独的「关于你」都改了",
@@ -387,6 +431,7 @@ const cleared = await api("PUT", `/api/agents/${temp.json.id}`, {
   persona: "严谨",
   model: { providerId, model: "deepseek-chat" },
   profileOverride: null,
+  mcpIds: [],
 });
 check(
   "单独的「关于你」传 null → 恢复用默认的",

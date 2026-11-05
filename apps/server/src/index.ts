@@ -163,7 +163,11 @@ app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     model: body.model,
     profileOverride: body.profileOverride,
   });
-  return c.json({ ...updated, ...(await agent.getConfig()) } satisfies AgentDetail);
+  return c.json({
+    ...updated,
+    ...(await agent.getConfig()),
+    mcpIds: await (await userDo(c)).agentMcpIds(agentId),
+  } satisfies AgentDetail);
 });
 
 /** 删除工作 agent：先从目录里删掉（主 agent 会被拒绝），再清掉它 AgentDO 里的数据。 */
@@ -184,13 +188,18 @@ app.delete("/api/agents/:agentId", withAuth, requireSession, async (c) => {
 
 app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   const agentId = c.req.param("agentId");
-  const view = await (await userDo(c)).getAgent(agentId);
+  const user = await userDo(c);
+  const view = await user.getAgent(agentId);
   if (!view) return c.json({ error: "not found" }, 404);
   const agent = await getAgentByName(
     c.env.AGENT_DO,
     agentObjectName(c.var.session.user.id, agentId),
   );
-  return c.json({ ...view, ...(await agent.getConfig()) } satisfies AgentDetail);
+  return c.json({
+    ...view,
+    ...(await agent.getConfig()),
+    mcpIds: await user.agentMcpIds(agentId),
+  } satisfies AgentDetail);
 });
 
 /** 任务详情不依赖全局快照里最近的几十条任务。 */
@@ -228,40 +237,36 @@ app.get("/api/usage", withAuth, requireSession, async (c) => {
   return c.json(await (await userDo(c)).usageReport(parsed.data));
 });
 
-app.get("/api/agents/:agentId/mcp", withAuth, requireSession, async (c) => {
-  const connections = await (await userDo(c)).listMcp(c.req.param("agentId"));
-  return connections ? c.json({ connections }) : c.json({ message: "找不到这个 Agent" }, 404);
+// ---- MCP 连接：归整个应用（设置 → 自定义），agent 的使用权限跟着 agent 保存（mcpIds） ----
+
+app.get("/api/mcp", withAuth, requireSession, async (c) => {
+  return c.json({ connections: await (await userDo(c)).listMcp() });
 });
-app.post("/api/agents/:agentId/mcp", withAuth, requireSession, async (c) => {
+app.post("/api/mcp", withAuth, requireSession, async (c) => {
   const input = await readBody(c.req.raw, CreateMcpRequest);
   if (!input) return badRequest("MCP 配置不正确，请检查地址、Token 和请求头");
-  const saved = await (await userDo(c)).createMcp(c.req.param("agentId"), input);
-  if (!saved) return c.json({ message: "找不到这个 Agent" }, 404);
+  const saved = await (await userDo(c)).createMcp(input);
   return "inputError" in saved ? badRequest(saved.inputError) : c.json(saved, 201);
 });
-app.put("/api/agents/:agentId/mcp/:id", withAuth, requireSession, async (c) => {
+app.put("/api/mcp/:id", withAuth, requireSession, async (c) => {
   const input = await readBody(c.req.raw, UpdateMcpRequest);
   if (!input) return badRequest("MCP 配置不正确，请检查地址、Token 和请求头");
-  const saved = await (await userDo(c)).updateMcp(c.req.param("agentId"), c.req.param("id"), input);
+  const saved = await (await userDo(c)).updateMcp(c.req.param("id"), input);
   if (!saved) return c.json({ message: "找不到这个 MCP 连接" }, 404);
   return "inputError" in saved ? badRequest(saved.inputError) : c.json(saved);
 });
-app.patch("/api/agents/:agentId/mcp/:id", withAuth, requireSession, async (c) => {
+app.patch("/api/mcp/:id", withAuth, requireSession, async (c) => {
   const input = await readBody(c.req.raw, ToggleMcpRequest);
   if (!input) return badRequest("启停设置不正确");
-  const saved = await (await userDo(c)).toggleMcp(
-    c.req.param("agentId"),
-    c.req.param("id"),
-    input.enabled,
-  );
+  const saved = await (await userDo(c)).toggleMcp(c.req.param("id"), input.enabled);
   return saved ? c.json(saved) : c.json({ message: "找不到这个 MCP 连接" }, 404);
 });
-app.delete("/api/agents/:agentId/mcp/:id", withAuth, requireSession, async (c) => {
-  const removed = await (await userDo(c)).deleteMcp(c.req.param("agentId"), c.req.param("id"));
+app.delete("/api/mcp/:id", withAuth, requireSession, async (c) => {
+  const removed = await (await userDo(c)).deleteMcp(c.req.param("id"));
   return removed ? c.body(null, 204) : c.json({ message: "找不到这个 MCP 连接" }, 404);
 });
-app.post("/api/agents/:agentId/mcp/:id/test", withAuth, requireSession, async (c) => {
-  const result = await (await userDo(c)).testMcp(c.req.param("agentId"), c.req.param("id"));
+app.post("/api/mcp/:id/test", withAuth, requireSession, async (c) => {
+  const result = await (await userDo(c)).testMcp(c.req.param("id"));
   return result ? c.json(result) : c.json({ message: "找不到这个 MCP 连接" }, 404);
 });
 app.get("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {

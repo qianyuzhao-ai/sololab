@@ -1,6 +1,5 @@
 import type { McpView } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
@@ -9,55 +8,58 @@ import { Toggle } from "../../components/toggle.tsx";
 import { accountApi, mcpApi } from "../../lib/api.ts";
 import { McpDialog } from "./mcp-dialog.tsx";
 
-export function McpPage({ agentId }: { agentId: string }) {
+/** 整个应用最多几个 MCP 连接（跟服务端 MAX_MCP_CONNECTIONS 一致，服务端会再校验一次）。 */
+const MAX_CONNECTIONS = 20;
+
+/**
+ * 设置 → 自定义 → MCP：整个应用的 MCP 连接，在这里统一添加、测试、启停、删除。
+ * 每张卡片显示哪些 agent 能用；授权在各个 agent 的编辑页里勾。
+ */
+export function McpSection() {
   const client = useQueryClient();
-  const agent = useQuery({
-    queryKey: ["agent", agentId],
-    queryFn: () => accountApi.agent(agentId),
-  });
-  const query = useQuery({ queryKey: ["mcp", agentId], queryFn: () => mcpApi.list(agentId) });
-  const refresh = () => client.invalidateQueries({ queryKey: ["mcp", agentId] });
+  const agents = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
+  const query = useQuery({ queryKey: ["mcp"], queryFn: () => mcpApi.list() });
+  const refresh = () => client.invalidateQueries({ queryKey: ["mcp"] });
   const test = useMutation({
-    mutationFn: (id: string) => mcpApi.test(agentId, id),
+    mutationFn: (id: string) => mcpApi.test(id),
     onSuccess: refresh,
   });
   const toggle = useMutation({
-    mutationFn: (v: { id: string; enabled: boolean }) => mcpApi.toggle(agentId, v.id, v.enabled),
+    mutationFn: (v: { id: string; enabled: boolean }) => mcpApi.toggle(v.id, v.enabled),
     onSuccess: refresh,
   });
   const remove = useMutation({
-    mutationFn: (id: string) => mcpApi.remove(agentId, id),
+    mutationFn: (id: string) => mcpApi.remove(id),
     onSuccess: () => {
       setDeleting(null);
       void refresh();
+      // 能用它的 agent 详情里 mcpIds 也变了
+      void client.invalidateQueries({ queryKey: ["agent"] });
     },
   });
+  const agentName = (id: string) => agents.data?.find((a) => a.id === id)?.name ?? "已删除的 agent";
   const [editing, setEditing] = useState<McpView | "new" | null>(null),
     [deleting, setDeleting] = useState<McpView | null>(null);
   const connections = query.data?.connections ?? [];
   const mutationError = test.error ?? toggle.error;
   return (
     <div className="flex flex-col gap-5">
-      <Link
-        to="/settings/agents/$agentId"
-        params={{ agentId }}
-        className="self-start text-footnote text-accent"
-      >
-        ← Agent 设置
-      </Link>
       <header className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="m-0 text-headline font-semibold">
-            {agent.data?.name ?? "Agent"} · 远程 MCP
-          </h1>
-          <p className="mt-2 mb-0 text-fg-muted">连接外部服务，让这个 Agent 使用它们的工具。</p>
+          <h2 className="m-0 text-title font-semibold">远程 MCP</h2>
+          <p className="mt-2 mb-0 text-fg-muted">
+            接给整个应用。要让哪个 agent 用，到它的编辑页里勾上；新加的默认谁都不能用。
+          </p>
         </div>
-        <Button disabled={!query.data || connections.length >= 5} onClick={() => setEditing("new")}>
+        <Button
+          disabled={!query.data || connections.length >= MAX_CONNECTIONS}
+          onClick={() => setEditing("new")}
+        >
           添加连接
         </Button>
       </header>
       <p className="m-0 text-footnote text-fg-muted">
-        支持 Token 和自定义请求头，暂不支持 OAuth 登录。每个 Agent 最多 5
+        支持 Token 和自定义请求头，暂不支持 OAuth 登录。最多 {MAX_CONNECTIONS}{" "}
         个连接；工具自身的服务费用另计。
       </p>
       {query.isPending && <p role="status">正在读取连接…</p>}
@@ -78,7 +80,7 @@ export function McpPage({ agentId }: { agentId: string }) {
         <div className="rounded-lg bg-surface p-6 text-center">
           <p className="m-0 text-title">还没有 MCP 连接</p>
           <p className="mt-2 mb-0 text-fg-muted">
-            添加服务地址和凭证后，可以先测试连接、查看工具，再让 Agent 使用。
+            添加服务地址和凭证后，可以先测试连接、查看工具，再到 agent 的编辑页里给它勾上。
           </p>
         </div>
       )}
@@ -120,6 +122,12 @@ export function McpPage({ agentId }: { agentId: string }) {
             </span>
           </div>
           <p className="m-0 break-all text-footnote text-fg-muted">{connection.url}</p>
+          <p className="m-0 text-footnote">
+            <span className="text-fg-muted">能用的 agent：</span>
+            {connection.agentIds.length
+              ? connection.agentIds.map(agentName).join("、")
+              : "还没有（到 agent 的编辑页里勾上）"}
+          </p>
           {connection.error && (
             <p className="m-0 text-footnote text-status-failed" role="alert">
               {connection.error}
@@ -180,11 +188,11 @@ export function McpPage({ agentId }: { agentId: string }) {
         </section>
       ))}
       <p className="m-0 text-caption text-fg-muted">
-        启用后，普通对话和委派任务都可使用工具。配置变更在下一次工具调用前校验；已发送到远端的操作不一定能撤回。
+        连接启用、并且 agent
+        被勾上，两个都满足才能用；普通对话和委派任务都可以用。配置和权限的变更在下一次工具调用前校验；已发送到远端的操作不一定能撤回。
       </p>
       {editing && (
         <McpDialog
-          agentId={agentId}
           existing={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -198,7 +206,11 @@ export function McpPage({ agentId }: { agentId: string }) {
           if (!open && !remove.isPending) setDeleting(null);
         }}
         title={`删除「${deleting?.name ?? ""}」？`}
-        description="只删除此 MCP 连接和保存的凭证，已有对话记录会保留。"
+        description={`连接和保存的凭证都会删掉${
+          deleting?.agentIds.length
+            ? `，同时取消 ${deleting.agentIds.length} 个 agent（${deleting.agentIds.map(agentName).join("、")}）的使用权限`
+            : ""
+        }。已有的对话记录会保留。`}
         footer={
           <div className="ml-auto flex gap-3">
             <Button

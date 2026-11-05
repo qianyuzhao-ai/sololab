@@ -4,7 +4,7 @@ import { mcpForm, mcpRequest } from "../src/lib/mcp-form.ts";
 
 const existing: McpView = {
   id: "c",
-  agentId: "a",
+  agentIds: [],
   name: "资料库",
   url: "https://mcp.example.com/",
   transport: "http",

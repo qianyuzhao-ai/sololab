@@ -7,7 +7,7 @@ const secret = "test-secret-12345678";
 const target: McpTarget = {
   view: {
     id: "00000000-0000-4000-8000-000000000001",
-    agentId: "a",
+    agentIds: ["a"],
     name: "测试资料库",
     url: "https://mcp.example.com/mcp",
     transport: "http",

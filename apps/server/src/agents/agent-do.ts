@@ -545,8 +545,7 @@ export class AgentDO extends Agent<Env> {
         local: this.env.ENVIRONMENT === "local",
         signal: controller.signal,
         allowed: (id, version) => userDo.mcpAllowed(this.agentId(), id, version),
-        checked: (id, version, tools, error) =>
-          userDo.recordMcpCheck(this.agentId(), id, version, tools, error),
+        checked: (id, version, tools, error) => userDo.recordMcpCheck(id, version, tools, error),
       });
       if (Object.keys(nativeTools).length + Object.keys(remote.tools).length > 128) {
         await remote.close();

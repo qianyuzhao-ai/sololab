@@ -69,10 +69,14 @@ export const McpToolView = z.object({
   description: z.string().max(1000),
 });
 export type McpToolView = z.infer<typeof McpToolView>;
+/**
+ * 一个 MCP 连接。连接归整个应用（设置 → 自定义），agent 只拿使用权限：
+ * agentIds 是被授权可以用它的 agent。默认谁都没有。
+ */
 export const McpView = z.object({
   ...Fields,
   id: z.string(),
-  agentId: z.string(),
+  agentIds: z.array(z.string()),
   authType: z.enum(["none", "bearer", "headers"]),
   credentialHint: z.string(),
   status: z.enum(["untested", "ready", "failed"]),

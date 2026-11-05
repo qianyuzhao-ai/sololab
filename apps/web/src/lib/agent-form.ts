@@ -20,6 +20,8 @@ export interface AgentForm {
   /** 打开了「单独写给它的关于你」。 */
   overrideOn: boolean;
   override: UserProfile;
+  /** 勾上的 MCP 连接：这个 agent 能用哪些。 */
+  mcpIds: string[];
 }
 
 export const NEW_AGENT_FORM: AgentForm = {
@@ -29,6 +31,8 @@ export const NEW_AGENT_FORM: AgentForm = {
   model: "",
   overrideOn: false,
   override: EMPTY_PROFILE,
+  // 默认一个都不给
+  mcpIds: [],
 };
 
 export function formFromDetail(d: AgentDetail): AgentForm {
@@ -39,6 +43,7 @@ export function formFromDetail(d: AgentDetail): AgentForm {
     model: d.model ? `${d.model.providerId}::${d.model.model}` : "",
     overrideOn: d.profileOverride !== null,
     override: d.profileOverride ?? EMPTY_PROFILE,
+    mcpIds: d.mcpIds,
   };
 }
 
@@ -60,7 +65,13 @@ export function formToRequest(f: AgentForm): UpdateAgentRequest | null {
           preferences: f.override.preferences.trim(),
         }
       : null,
+    mcpIds: f.mcpIds,
   };
+}
+
+/** 勾选 / 取消一个 MCP。 */
+export function toggleMcpId(ids: string[], id: string, on: boolean): string[] {
+  return on ? (ids.includes(id) ? ids : [...ids, id]) : ids.filter((x) => x !== id);
 }
 
 /**

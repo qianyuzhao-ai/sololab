@@ -20,6 +20,7 @@ export function SettingsLayout() {
         <NavItem to="/settings/providers">模型 Provider</NavItem>
         <NavItem to="/settings/agents">Agent</NavItem>
         <NavItem to="/settings/profile">关于你</NavItem>
+        <NavItem to="/settings/customize">自定义</NavItem>
         <NavItem to="/settings/usage">用量</NavItem>
         <span className="px-3 py-2 text-fg-muted opacity-60">账号（即将支持）</span>
       </nav>
@@ -36,7 +37,12 @@ function NavItem({
   to,
   children,
 }: {
-  to: "/settings/providers" | "/settings/agents" | "/settings/profile" | "/settings/usage";
+  to:
+    | "/settings/providers"
+    | "/settings/agents"
+    | "/settings/profile"
+    | "/settings/customize"
+    | "/settings/usage";
   children: string;
 }) {
   return (
