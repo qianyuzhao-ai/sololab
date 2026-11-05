@@ -1,0 +1,52 @@
+//! SoloLab 的 Mac App：只套壳，界面就是打包进来的网页（apps/web）。
+//!
+//! Rust 这边现在只做一件事：把登录用的会话 token 存进 macOS 钥匙串。
+//! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
+
+use keyring::Entry;
+
+/// 钥匙串里的条目：服务名用 App 的 identifier，账户名固定。
+const SERVICE: &str = "app.sololab.desktop";
+const ACCOUNT: &str = "session-token";
+
+fn entry() -> Result<Entry, String> {
+    Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn auth_token_get() -> Result<Option<String>, String> {
+    match entry()?.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn auth_token_set(token: String) -> Result<(), String> {
+    // 会话 token 很短；太长的直接拒绝，防止页面里的脚本拿钥匙串当存储用。
+    if token.is_empty() || token.len() > 4096 {
+        return Err("token 格式不对".into());
+    }
+    entry()?.set_password(&token).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn auth_token_clear() -> Result<(), String> {
+    match entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            auth_token_get,
+            auth_token_set,
+            auth_token_clear
+        ])
+        .run(tauri::generate_context!())
+        .expect("启动 SoloLab 失败");
+}

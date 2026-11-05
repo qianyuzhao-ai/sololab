@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "主窗口的权限。只开 Tauri 核心的默认权限；钥匙串命令是 App 自己的命令，默认允许。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

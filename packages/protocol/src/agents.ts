@@ -104,3 +104,11 @@ export const MeResponse = z.object({
   onboarding: OnboardingState,
 });
 export type MeResponse = z.infer<typeof MeResponse>;
+
+/** POST /api/ws-ticket：App 连 WebSocket 前换的票据，放在地址的 ticket 参数里。 */
+export const SocketTicketResponse = z.object({
+  ticket: z.string().min(1),
+  /** 过期时间（毫秒时间戳）。 */
+  expiresAt: z.number().int(),
+});
+export type SocketTicketResponse = z.infer<typeof SocketTicketResponse>;

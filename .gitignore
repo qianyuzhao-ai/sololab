@@ -3,6 +3,7 @@ node_modules/
 
 # 构建产物
 dist/
+dist-desktop/
 build/
 storybook-static/
 *.tsbuildinfo
