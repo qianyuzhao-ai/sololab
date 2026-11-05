@@ -187,6 +187,13 @@ app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   return c.json({ ...view, ...(await agent.getConfig()) } satisfies AgentDetail);
 });
 
+/** 任务详情不依赖全局快照里最近的几十条任务。 */
+app.get("/api/agents/:agentId/tasks/:taskId", withAuth, requireSession, async (c) => {
+  const task = await (await userDo(c)).taskForAgent(c.req.param("taskId"), c.req.param("agentId"));
+  if (!task) return c.json({ message: "找不到这个任务，或执行它的 agent 已被删除" }, 404);
+  return c.json(task);
+});
+
 /** 客户端连自己的 UserDO，收全局事件（agent 状态、数据变化）。 */
 app.get("/api/me/ws", withAuth, requireSession, async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {

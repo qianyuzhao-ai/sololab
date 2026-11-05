@@ -78,6 +78,14 @@ export const MessagePart = z.discriminatedUnion("type", [
 ]);
 export type MessagePart = z.infer<typeof MessagePart>;
 
+/** 厂商没有返回的指标用 null，不能当成 0。 */
+export const TokenUsage = z.object({
+  inputTokens: z.number().int().nonnegative().nullable(),
+  outputTokens: z.number().int().nonnegative().nullable(),
+  totalTokens: z.number().int().nonnegative().nullable(),
+});
+export type TokenUsage = z.infer<typeof TokenUsage>;
+
 export const ChatMessage = z.object({
   id: z.string(),
   /** 在这个 agent 里一直往上加的序号。断线重连时靠它补缺的消息。 */
@@ -94,6 +102,7 @@ export const ChatMessage = z.object({
   /** 生成这条回复用的模型，用户消息是 null。 */
   model: z.string().nullable(),
   createdAt: z.number().int(),
+  usage: TokenUsage.nullable().optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -103,6 +112,8 @@ export type ChatMessage = z.infer<typeof ChatMessage>;
 export const ClientChatSync = z.object({
   type: z.literal("chat.sync"),
   afterSeq: z.number().int().nonnegative(),
+  /** 指定任务时，从最早的消息开始分页；省略时仍返回所有会话的近期消息。 */
+  sessionId: z.string().min(1).max(128).optional(),
 });
 
 /** 发一条消息。clientId 是客户端自己生成的，服务端在回显的消息里不带它，只在被拒绝时带回来。 */
@@ -124,6 +135,9 @@ export const ClientChatRetry = z.object({ type: z.literal("chat.retry") });
 export const ServerChatHistory = z.object({
   type: z.literal("chat.history"),
   messages: z.array(ChatMessage),
+  sessionId: z.string().optional(),
+  hasMore: z.boolean().optional(),
+  error: ChatError.optional(),
 });
 
 /** 新消息出现：用户发的（回显给所有标签页），或者 agent 开始回复。 */
@@ -156,6 +170,7 @@ export const ServerChatDone = z.object({
   messageId: z.string(),
   status: z.enum(["done", "stopped", "error"]),
   error: ChatError.nullable(),
+  usage: TokenUsage.nullable().optional(),
 });
 
 /** 一次 chat.send / chat.retry 没被接受（比如正在生成），什么都没存。 */

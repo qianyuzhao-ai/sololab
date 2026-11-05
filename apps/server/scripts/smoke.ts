@@ -38,6 +38,8 @@ check("GET /api/health 返回 ok", health.ok === true && health.d1 === true, hea
 // 2. 没登录：接口和 WebSocket 都进不去
 const anon = await fetch(`${base}/api/me`);
 check("没登录调 /api/me → 401", anon.status === 401, anon.status);
+const anonTask = await fetch(`${base}/api/agents/missing/tasks/missing`);
+check("没登录查任务 → 401", anonTask.status === 401, anonTask.status);
 
 const wsBase = `${base.replace(/^http/, "ws")}/api/agents/smoke-agent/ws`;
 const anonWs = await new Promise<boolean>((resolve) => {
@@ -380,6 +382,19 @@ await waitFor("hello_ok");
 chatWs.send(encodeMessage({ type: "chat.sync", afterSeq: 0 }));
 const emptyHistory = await waitFor("chat.history");
 check("新 agent 的 chat.sync → 空的历史", emptyHistory?.messages.length === 0, emptyHistory);
+const missingTask = await fetch(`${base}/api/agents/${mainAgent.json.id}/tasks/missing`, {
+  headers: { authorization: `Bearer ${bearer}` },
+});
+check("不存在的任务详情 → 404", missingTask.status === 404, missingTask.status);
+chatWs.send(encodeMessage({ type: "chat.sync", sessionId: "missing", afterSeq: 0 }));
+const missingTaskHistory = await waitFor("chat.history");
+check(
+  "不存在的任务会话 → 明确报错，不返回其他会话",
+  missingTaskHistory?.sessionId === "missing" &&
+    !!missingTaskHistory.error &&
+    missingTaskHistory.messages.length === 0,
+  missingTaskHistory,
+);
 
 /** 再开一条连接（模拟另一个标签页 / 设备），握手好，带自己的收件箱。 */
 async function connect(path: string) {

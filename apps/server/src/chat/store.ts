@@ -16,6 +16,7 @@ import {
   partsText,
 } from "@sololab/protocol";
 import type { Sql } from "../providers/store.ts";
+import { normalizeUsage } from "./usage.ts";
 
 interface MessageRow {
   seq: number;
@@ -42,6 +43,7 @@ function toMessage(r: MessageRow): ChatMessage {
     error: r.error_json ? (JSON.parse(r.error_json) as ChatError) : null,
     model: r.model,
     createdAt: r.created_at,
+    usage: normalizeUsage(r.usage_json ? JSON.parse(r.usage_json) : null),
   };
 }
 
@@ -94,6 +96,7 @@ export class ChatStore {
     if (!columns.some((c) => c.name === "session_id")) {
       this.sql`ALTER TABLE messages ADD COLUMN session_id TEXT NOT NULL DEFAULT 'main'`;
     }
+    this.sql`CREATE INDEX IF NOT EXISTS messages_session_seq ON messages(session_id, seq)`;
     for (const r of this.sql<{ id: string; text: string }>`
       SELECT id, text FROM messages WHERE parts_json IS NULL`) {
       this.sql`UPDATE messages SET parts_json = ${JSON.stringify(textParts(r.text))}
@@ -127,6 +130,15 @@ export class ChatStore {
     return this.sql<MessageRow>`SELECT * FROM (
         SELECT * FROM messages WHERE seq > ${afterSeq} ORDER BY seq DESC LIMIT ${limit}
       ) ORDER BY seq`.map(toMessage);
+  }
+
+  /** 从游标向后逐页读完任务，不受近期聊天的 200 条上限影响。 */
+  page(afterSeq: number, limit = 100): { messages: ChatMessage[]; hasMore: boolean } {
+    this.migrate();
+    const rows = this.sql<MessageRow>`SELECT * FROM messages
+      WHERE session_id = ${this.session} AND seq > ${afterSeq}
+      ORDER BY seq LIMIT ${limit + 1}`;
+    return { messages: rows.slice(0, limit).map(toMessage), hasMore: rows.length > limit };
   }
 
   /** 最近 limit 条消息，给模型当上下文。 */

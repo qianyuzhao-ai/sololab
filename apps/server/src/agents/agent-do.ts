@@ -36,6 +36,7 @@ import {
 import { createLanguageModel } from "../chat/model.ts";
 import { MAX_STEPS, runReply, TASK_MAX_STEPS } from "../chat/run-reply.ts";
 import { ChatStore, MAIN_SESSION } from "../chat/store.ts";
+import { normalizeUsage } from "../chat/usage.ts";
 import {
   type ChatClientMessage,
   handleClientFrame,
@@ -230,21 +231,51 @@ export class AgentDO extends Agent<Env> {
       connection.close(result.close.code, result.close.reason);
       return;
     }
-    if (result.forward) this.handleChat(connection, result.forward);
+    if (result.forward) await this.handleChat(connection, result.forward);
   }
 
   // ---------------------------------------------------------------------------
   // 对话（主对话，跟用户聊）
   // ---------------------------------------------------------------------------
 
-  private handleChat(
+  private async handleChat(
     connection: Connection<SessionState>,
     msg: ChatClientMessage | UserClientMessage,
-  ): void {
+  ): Promise<void> {
     const store = this.chats();
     const running = this.runs.get(MAIN_SESSION) ?? null;
     switch (msg.type) {
       case "chat.sync":
+        if (msg.sessionId) {
+          try {
+            const task = await (await this.userDo()).taskForAgent(msg.sessionId, this.agentId());
+            if (!task) {
+              this.sendTo(connection, {
+                type: "chat.history",
+                sessionId: msg.sessionId,
+                messages: [],
+                error: { code: "internal", detail: "找不到这个任务，或执行它的 agent 已被删除" },
+              });
+              return;
+            }
+            const page = this.chats(msg.sessionId).page(msg.afterSeq);
+            this.sendTo(connection, {
+              type: "chat.history",
+              sessionId: msg.sessionId,
+              hasMore: page.hasMore,
+              messages: withLiveParts(page.messages, this.runs.values()),
+            });
+          } catch (error) {
+            console.error("读取任务会话失败", error);
+            this.sendTo(connection, {
+              type: "chat.history",
+              sessionId: msg.sessionId,
+              messages: [],
+              error: { code: "internal", detail: "读取执行过程失败，请重试" },
+            });
+          }
+          return;
+        }
         // 所有会话的消息都给（工作 agent 的窗口里要看到派来的任务和它的回复）。
         // 正在生成的那几条用内存里的实时片段，跟后面的 delta 接得上（见 withLiveParts）。
         this.sendTo(connection, {
@@ -523,7 +554,13 @@ export class AgentDO extends Agent<Env> {
     usage?: unknown,
   ): void {
     this.chats(session).finish(id, { parts, status, error, usage });
-    this.broadcastChat({ type: "chat.done", messageId: id, status, error });
+    this.broadcastChat({
+      type: "chat.done",
+      messageId: id,
+      status,
+      error,
+      usage: normalizeUsage(usage),
+    });
   }
 
   private sendTo(connection: Connection<SessionState>, message: ServerMessage): void {

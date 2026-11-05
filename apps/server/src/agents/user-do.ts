@@ -204,6 +204,12 @@ export class UserDO extends Agent<Env> {
     return started;
   }
 
+  /** 客户端只读查询。UserDO 已按登录用户隔离，再检查执行者和目录。 */
+  async taskForAgent(taskId: string, agentId: string): Promise<TaskView | null> {
+    const task = this.delegations().get(taskId);
+    return task?.toAgentId === agentId && this.accounts().getAgent(agentId) ? task : null;
+  }
+
   /** 主 agent 查任务。只能查自己发起的。 */
   async getTask(taskId: string, callerId: string): Promise<TaskResult> {
     const task = this.delegations().get(taskId);

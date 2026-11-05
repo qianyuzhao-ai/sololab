@@ -62,6 +62,24 @@ describe("消息存取", () => {
     expect(store.after(0, 2).map(messageText)).toEqual(["第 3 条", "第 4 条"]);
   });
 
+  it("已存的多步用量随任务历史返回；旧消息没有用量则为 null", () => {
+    const store = setup(undefined, "task-1");
+    const user = store.addUser("查资料");
+    const r = store.startAssistant("test");
+    store.finish(r.id, {
+      parts: text("结果"),
+      status: "done",
+      error: null,
+      usage: { inputTokens: 300, outputTokens: 80, totalTokens: 380 },
+    });
+    expect(store.get(user.id)?.usage).toBeNull();
+    expect(store.page(0).messages[1]?.usage).toEqual({
+      inputTokens: 300,
+      outputTokens: 80,
+      totalTokens: 380,
+    });
+  });
+
   it("启动时把所有会话里卡在 streaming 的回复标成出错，并说明属于哪个会话", () => {
     const db = new DatabaseSync(":memory:");
     const store = setup(db);
@@ -104,6 +122,24 @@ describe("消息存取", () => {
     store.finish(r.id, { parts, status: "done", error: null });
     expect(store.get(r.id)?.parts).toEqual(parts);
     expect(store.lastWithText()?.id).toBe(r.id);
+  });
+
+  it("任务分页按最早的开始，超过 200 条和交错的主对话也不丢", () => {
+    const db = new DatabaseSync(":memory:");
+    const task = setup(db, "task-long");
+    const main = setup(db);
+    for (let i = 0; i < 205; i++) {
+      task.addUser(`任务 ${i}`);
+      main.addUser(`普通聊天 ${i}`);
+    }
+    const a = task.page(0);
+    const b = task.page(a.messages.at(-1)?.seq ?? 0);
+    const c = task.page(b.messages.at(-1)?.seq ?? 0);
+    expect([a.hasMore, b.hasMore, c.hasMore]).toEqual([true, true, false]);
+    const all = [...a.messages, ...b.messages, ...c.messages];
+    expect(all.map(messageText)).toEqual(Array.from({ length: 205 }, (_, i) => `任务 ${i}`));
+    expect(all.every((m) => m.sessionId === "task-long")).toBe(true);
+    expect(task.page(all.at(-1)?.seq ?? 0)).toEqual({ messages: [], hasMore: false });
   });
 
   it("老表（P0 只有 text 列）迁移成片段；跑两次结果一样", () => {

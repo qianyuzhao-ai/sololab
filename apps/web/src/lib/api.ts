@@ -11,6 +11,7 @@ import {
   MeResponse,
   ProviderListResponse,
   ProviderView,
+  TaskView,
   type TestProviderRequest,
   TestProviderResponse,
   type UpdateAgentRequest,
@@ -62,6 +63,12 @@ export const providersApi = {
 };
 
 export const accountApi = {
+  task: (agentId: string, taskId: string) =>
+    request(
+      "GET",
+      `/api/agents/${encodeURIComponent(agentId)}/tasks/${encodeURIComponent(taskId)}`,
+      TaskView,
+    ),
   /** 当前用户和引导状态。 */
   me: () => request("GET", "/api/me", MeResponse),
   profile: () => request("GET", "/api/profile", UserProfile),

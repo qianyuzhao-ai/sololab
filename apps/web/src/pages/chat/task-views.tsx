@@ -5,9 +5,12 @@
  * - 工作 agent 的窗口里，任务会话的开头 → 一行「管家 派来的任务 · 状态」；派来的内容和回复 → 「消息来自 管家」
  */
 import type { AgentView, ChatMessage, TaskPart, TaskView, ToolPart } from "@sololab/protocol";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { RelayNote } from "../../components/relay-note.tsx";
 import { StatusChip } from "../../components/status-chip.tsx";
 import { TaskCard } from "../../components/task-card.tsx";
+import { accountApi } from "../../lib/api.ts";
 import { useTasks } from "../../lib/use-user-events.tsx";
 import { TASK_STATUS } from "../../lib/user-events.ts";
 
@@ -46,10 +49,12 @@ function taskDetail(t: TaskView): string | null {
  * - 工作 agent 的 complete_task / ask_requester 成功了 → 「已发消息给 管家」，展开就是交回的结果 / 问的问题
  * - 其他工具用默认的工具卡片
  */
-export function useRenderTool(agents: AgentView[]) {
+export function useRenderTool(agents: AgentView[], selectedTask?: TaskView) {
   const tasks = useTasks();
   const primary = agents.find((a) => a.isPrimary);
-  return (part: ToolPart) => {
+  return (part: ToolPart, sessionId?: string) => {
+    const sessionTask = selectedTask?.id === sessionId ? selectedTask : tasks[sessionId ?? ""];
+    const requester = agents.find((a) => a.id === sessionTask?.fromAgentId) ?? primary;
     if (
       (part.toolName === "complete_task" || part.toolName === "ask_requester") &&
       part.state === "done"
@@ -61,8 +66,8 @@ export function useRenderTool(agents: AgentView[]) {
       return (
         <RelayNote
           direction="to"
-          agentName={primary?.name ?? "主 agent"}
-          agentColor={primary?.color ?? "purple"}
+          agentName={requester?.name ?? "主 agent"}
+          agentColor={requester?.color ?? "purple"}
           title={part.toolName === "complete_task" ? "交回结果" : "提了个问题"}
           body={body}
           defaultOpen
@@ -70,20 +75,45 @@ export function useRenderTool(agents: AgentView[]) {
       );
     }
     if (part.toolName !== "delegate" || part.state !== "done") return null;
-    const info = delegateInfo(part);
-    const task = info.taskId ? tasks[info.taskId] : undefined;
-    const agent = agents.find((a) => a.id === (task?.toAgentId ?? info.agentId));
-    return (
-      <TaskCard
-        agentName={agent?.name ?? "工作 agent"}
-        agentColor={agent?.color ?? "blue"}
-        title={task?.brief ?? info.brief ?? ""}
-        // 页面刚打开、还没收到这个任务的状态时，先当它在进行中。
-        status={task?.status ?? "running"}
-        detail={task ? taskDetail(task) : null}
-      />
-    );
+    return <DelegatedTaskCard part={part} agents={agents} />;
   };
+}
+
+function DelegatedTaskCard({ part, agents }: { part: ToolPart; agents: AgentView[] }) {
+  const tasks = useTasks();
+  const info = delegateInfo(part);
+  const live = info.taskId ? tasks[info.taskId] : undefined;
+  const query = useQuery({
+    queryKey: ["task", info.agentId, info.taskId],
+    queryFn: () => accountApi.task(info.agentId ?? "", info.taskId ?? ""),
+    enabled: !live && !!info.agentId && !!info.taskId,
+    retry: false,
+  });
+  const task = live && (!query.data || live.updatedAt >= query.data.updatedAt) ? live : query.data;
+  const agent = agents.find((a) => a.id === (task?.toAgentId ?? info.agentId));
+  return (
+    <TaskCard
+      agentName={agent?.name ?? "工作 agent"}
+      agentColor={agent?.color ?? "blue"}
+      title={task?.brief ?? info.brief ?? ""}
+      status={
+        task?.status ?? (query.error || !info.taskId || !info.agentId ? "unavailable" : "loading")
+      }
+      detail={task ? taskDetail(task) : query.error?.message}
+      action={
+        info.taskId && (task?.toAgentId ?? info.agentId) ? (
+          <Link
+            to="/agents/$agentId"
+            params={{ agentId: task?.toAgentId ?? info.agentId ?? "" }}
+            search={{ task: info.taskId }}
+            className="inline-block rounded-sm py-2 text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            查看执行过程 →
+          </Link>
+        ) : null
+      }
+    />
+  );
 }
 
 const EVENT_TITLE: Record<TaskPart["event"], string> = {
@@ -130,13 +160,15 @@ export function TaskIncomingNote({
   message,
   agents,
   first,
+  task: selectedTask,
 }: {
   message: ChatMessage;
   agents: AgentView[];
   first: boolean;
+  task?: TaskView;
 }) {
   const tasks = useTasks();
-  const task = tasks[message.sessionId];
+  const task = selectedTask ?? tasks[message.sessionId];
   const from = agents.find((a) => a.id === task?.fromAgentId) ?? agents.find((a) => a.isPrimary);
   const text = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
   return (
