@@ -159,6 +159,12 @@ export function UsagePage() {
               {t.cacheWrite.toLocaleString("zh-CN")} · 思考 {t.reasoning.toLocaleString("zh-CN")}{" "}
               token。缓存包含在输入中，思考包含在输出中。
             </p>
+            {t.estimated > 0 && (
+              <p className="m-0 text-caption text-status-waiting">
+                其中 {t.estimated}{" "}
+                次调用厂商没返回用量（比如回复被停止或中途出错），按字数估算，一般比实际偏多。
+              </p>
+            )}
             {(t.missing > 0 || t.missingDetails > 0) && (
               <p className="m-0 text-caption text-status-waiting">
                 部分调用未返回完整用量或明细，以上只累计已知值。
@@ -200,6 +206,7 @@ export function UsagePage() {
                       <td className="p-3 text-right tabular-nums">
                         {r.totalTokens.toLocaleString("zh-CN")}
                         {r.missingUsage > 0 ? "（部分）" : ""}
+                        {r.estimated > 0 ? "（含估算）" : ""}
                       </td>
                       <td className="whitespace-nowrap p-3 text-right tabular-nums">
                         {r.currency && r.calls > r.unpriced

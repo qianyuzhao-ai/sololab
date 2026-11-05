@@ -20,4 +20,9 @@ export function migrateUsage(sql: Sql, now: number): void {
     unpriced INTEGER NOT NULL, cost_nanos INTEGER NOT NULL,
     PRIMARY KEY(day,agent_id,provider_id,model,currency)
   )`;
+  // 后加的列：用量是估算的调用次数。老表没有就补上。
+  const columns = sql<{ name: string }>`PRAGMA table_info(usage_daily)`;
+  if (!columns.some((c) => c.name === "estimated")) {
+    sql`ALTER TABLE usage_daily ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0`;
+  }
 }

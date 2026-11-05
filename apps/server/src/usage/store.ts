@@ -46,15 +46,16 @@ export class UsageStore {
       if (!inserted.length) return false;
       this.sql`INSERT INTO usage_daily
         (day,agent_id,agent_name,provider_id,provider_name,model,currency,input_tokens,output_tokens,total_tokens,
-          cache_read,cache_write,reasoning,calls,missing_usage,missing_details,unpriced,cost_nanos)
+          cache_read,cache_write,reasoning,calls,missing_usage,missing_details,estimated,unpriced,cost_nanos)
         VALUES (${day},${record.agentId},${record.agentName},${record.providerId},${record.providerName},${record.model},${price?.currency ?? ""},
           ${usage.inputTokens ?? 0},${usage.outputTokens ?? 0},${usage.totalTokens ?? 0},${usage.cacheReadTokens ?? 0},${usage.cacheWriteTokens ?? 0},${usage.reasoningTokens ?? 0},
-          1,${missing},${details},${Number(cost === null)},${cost ?? 0})
+          1,${missing},${details},${Number(usage.estimated === true)},${Number(cost === null)},${cost ?? 0})
         ON CONFLICT(day,agent_id,provider_id,model,currency) DO UPDATE SET
           agent_name=excluded.agent_name,provider_name=excluded.provider_name,
           input_tokens=input_tokens+excluded.input_tokens,output_tokens=output_tokens+excluded.output_tokens,total_tokens=total_tokens+excluded.total_tokens,
           cache_read=cache_read+excluded.cache_read,cache_write=cache_write+excluded.cache_write,reasoning=reasoning+excluded.reasoning,
           calls=calls+1,missing_usage=missing_usage+excluded.missing_usage,missing_details=missing_details+excluded.missing_details,
+          estimated=estimated+excluded.estimated,
           unpriced=unpriced+excluded.unpriced,cost_nanos=cost_nanos+excluded.cost_nanos`;
       return true;
     });
@@ -68,7 +69,7 @@ export class UsageStore {
       .sql<UsageRow>`SELECT day,agent_id AS agentId,agent_name AS agentName,provider_id AS providerId,provider_name AS providerName,model,
       input_tokens AS inputTokens,output_tokens AS outputTokens,total_tokens AS totalTokens,
       cache_read AS cacheReadTokens,cache_write AS cacheWriteTokens,reasoning AS reasoningTokens,calls,
-      missing_usage AS missingUsage,missing_details AS missingDetails,unpriced,NULLIF(currency,'') AS currency,cost_nanos AS costNanos
+      missing_usage AS missingUsage,missing_details AS missingDetails,estimated,unpriced,NULLIF(currency,'') AS currency,cost_nanos AS costNanos
       FROM usage_daily WHERE day>=${query.from} AND day<=${query.to}
       AND (${agent} IS NULL OR agent_id=${agent}) AND (${provider} IS NULL OR provider_id=${provider}) AND (${model} IS NULL OR model=${model})
       ORDER BY day,agent_id,provider_id,model`;

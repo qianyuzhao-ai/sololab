@@ -8,6 +8,11 @@ export const UsageMetrics = z.object({
   cacheReadTokens: Count.nullable(),
   cacheWriteTokens: Count.nullable(),
   reasoningTokens: Count.nullable(),
+  /**
+   * 厂商没返回用量（回复被停止、中途出错、DO 重启，或者中转站根本不给），
+   * 缺的输入 / 输出 token 按发出去和已经收到的字数估算的。估算偏多不偏少，缓存按 0 算（按全价计费）。
+   */
+  estimated: z.boolean().optional(),
 });
 export type UsageMetrics = z.infer<typeof UsageMetrics>;
 export const Currency = z.enum(["USD", "CNY"]);
@@ -91,6 +96,8 @@ export const UsageRow = z.object({
   calls: Count,
   missingUsage: Count,
   missingDetails: Count,
+  /** 其中用量是估算的调用次数。 */
+  estimated: Count,
   unpriced: Count,
   currency: Currency.nullable(),
   costNanos: Count,

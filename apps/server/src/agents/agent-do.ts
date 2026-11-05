@@ -579,6 +579,7 @@ export class AgentDO extends Agent<Env> {
         toolLabels: remote.labels,
         beforeStep: meter.beforeStep,
         afterStep: meter.afterStep,
+        onOutput: meter.observeOutput,
         maxSteps: isTask ? TASK_MAX_STEPS : MAX_STEPS,
         stopAfterTools: isTask ? [...TASK_STOP_TOOLS] : [],
         abortSignal: controller.signal,

@@ -357,3 +357,34 @@ describe("提示词", () => {
     expect(rosterPrompt([])).toContain("还没有工作 agent");
   });
 });
+
+describe("估算用的输入和输出", () => {
+  it("每一步调用前拿到要发出去的内容，收到的输出也会转出来", async () => {
+    const prompts: string[] = [];
+    const outputs: string[] = [];
+    await runReply({
+      model: scripted([
+        step({ call: { id: "c1", name: "current_time", input: { timeZone: "Asia/Shanghai" } } }),
+        step({ text: "现在中午。" }),
+      ]),
+      system: "你是管家",
+      messages: [{ role: "user", content: "现在几点" }],
+      tools: toolsFor("worker", ctx),
+      abortSignal: new AbortController().signal,
+      onDelta: () => {},
+      onTool: () => {},
+      beforeStep: async (_step, prompt) => {
+        prompts.push(prompt);
+        return null;
+      },
+      onOutput: (text) => outputs.push(text),
+    });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("现在几点");
+    expect(prompts[0]).toContain("current_time");
+    // 第二步带上了第一步的工具调用和结果，所以更长
+    expect((prompts[1] ?? "").length).toBeGreaterThan((prompts[0] ?? "").length);
+    expect(outputs.join("")).toContain("Asia/Shanghai");
+    expect(outputs.join("")).toContain("现在中午。");
+  });
+});

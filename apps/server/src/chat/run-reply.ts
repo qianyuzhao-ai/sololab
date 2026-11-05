@@ -42,7 +42,10 @@ export interface RunReplyInput {
   onTool: (part: ToolPart, parts: MessagePart[]) => void;
   /** 测试里换成假的时钟。 */
   now?: () => number;
-  beforeStep?: (step: number) => Promise<ChatError | null>;
+  /** prompt：这一步要发给模型的内容拼成的文字，只用来在厂商不给用量时估算。 */
+  beforeStep?: (step: number, prompt: string) => Promise<ChatError | null>;
+  /** 收到一段输出（正文、思考、工具参数）。 */
+  onOutput?: (text: string) => void;
   afterStep?: (step: number, usage: unknown) => Promise<ChatError | null>;
 }
 
@@ -67,9 +70,12 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
   let error: ChatError | null = null;
   let usage: unknown;
   let guardError: ChatError | null = null;
+  /** 工具的名字和说明（也会发给模型）。只用来估算输入 token。 */
+  const toolSummary = Object.entries(input.tools ?? {}).map(([name, t]) => [name, t.description]);
 
   const delta = (kind: "text" | "reasoning", text: string) => {
     if (!text) return;
+    input.onOutput?.(text);
     parts = applyDelta(parts, kind, text);
     input.onDelta(kind, text, parts);
   };
@@ -85,8 +91,11 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
       system: input.system || undefined,
       messages: input.messages,
       tools: input.tools,
-      prepareStep: async ({ stepNumber }) => {
-        guardError = (await input.beforeStep?.(stepNumber)) ?? null;
+      prepareStep: async ({ stepNumber, instructions, messages }) => {
+        const prompt = input.beforeStep
+          ? JSON.stringify({ instructions, messages, tools: toolSummary })
+          : "";
+        guardError = (await input.beforeStep?.(stepNumber, prompt)) ?? null;
         if (guardError) throw new Error(guardError.detail);
       },
       onStepEnd: async ({ stepNumber, usage }) => {
@@ -114,6 +123,7 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
           delta("reasoning", part.text);
           break;
         case "tool-call":
+          input.onOutput?.(JSON.stringify(part.input ?? null));
           startedAt.set(part.toolCallId, now());
           updateTool({
             type: "tool",
