@@ -19,6 +19,9 @@ import { DonePage } from "./pages/onboarding/done-page.tsx";
 import { ProfileStepPage } from "./pages/onboarding/profile-page.tsx";
 import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
+import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
+import { AgentsPage } from "./pages/settings/agents-page.tsx";
+import { ProfileSettingsPage } from "./pages/settings/profile-settings-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
@@ -147,6 +150,33 @@ const providersRoute = createRoute({
   component: ProvidersPage,
 });
 
+const agentsSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents",
+  component: AgentsPage,
+});
+
+const newAgentRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents/new",
+  component: () => <AgentEditPage />,
+});
+
+const editAgentRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents/$agentId",
+  component: function EditAgentRoute() {
+    const { agentId } = editAgentRoute.useParams();
+    return <AgentEditPage key={agentId} agentId={agentId} />;
+  },
+});
+
+const profileSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/profile",
+  component: ProfileSettingsPage,
+});
+
 /** 首页：跟主 agent 对话。 */
 const indexRoute = createRoute({
   getParentRoute: () => mainRoute,
@@ -192,7 +222,14 @@ export const router = createRouter({
     verifyRoute,
     appRoute.addChildren([
       mainRoute.addChildren([indexRoute, agentRoute, debugRoute]),
-      settingsRoute.addChildren([settingsIndexRoute, providersRoute]),
+      settingsRoute.addChildren([
+        settingsIndexRoute,
+        providersRoute,
+        agentsSettingsRoute,
+        newAgentRoute,
+        editAgentRoute,
+        profileSettingsRoute,
+      ]),
       onboardingRoute.addChildren(onboardingPages),
     ]),
   ]),

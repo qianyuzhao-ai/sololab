@@ -1516,6 +1516,35 @@
               "type": "null"
             }
           ]
+        },
+        "profileOverride": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "background": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "preferences": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "name",
+                "background",
+                "preferences"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1525,7 +1554,8 @@
         "isPrimary",
         "createdAt",
         "persona",
-        "model"
+        "model",
+        "profileOverride"
       ]
     },
     "CreateAgentRequest": {
@@ -1568,6 +1598,35 @@
           "required": [
             "providerId",
             "model"
+          ]
+        },
+        "profileOverride": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "background": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "preferences": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "name",
+                "background",
+                "preferences"
+              ]
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },

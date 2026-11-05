@@ -2,7 +2,7 @@ import type { AgentView } from "@sololab/protocol";
 import { Link, useRouter } from "@tanstack/react-router";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { IconButton } from "../../components/icon-button.tsx";
-import { MoreIcon, SettingsIcon } from "../../components/icons.tsx";
+import { MoreIcon, PlusIcon, SettingsIcon } from "../../components/icons.tsx";
 import { Menu } from "../../components/menu.tsx";
 import { authClient } from "../../lib/auth-client.ts";
 import { useAgentActivity } from "../../lib/use-user-events.tsx";
@@ -38,10 +38,20 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
         </div>
       )}
 
-      <span className="px-3 pb-1 text-caption text-fg-muted">工作 agent</span>
+      <div className="flex items-center pr-1 pl-3">
+        <span className="flex-1 text-caption text-fg-muted">工作 agent</span>
+        <Link
+          to="/settings/agents/new"
+          aria-label="新建工作 agent"
+          title="新建工作 agent"
+          className="flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
+        >
+          <PlusIcon width={16} height={16} />
+        </Link>
+      </div>
       {workers.length === 0 ? (
         <span className="px-3 py-2 text-footnote text-fg-muted">
-          还没有。多 agent 协作在下一阶段做。
+          还没有。点右上角的「+」建一个，比如「研究员」。
         </span>
       ) : (
         workers.map((a) => (

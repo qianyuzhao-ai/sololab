@@ -132,3 +132,11 @@ export function ToolIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+export function CheckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4.5 10.5L8 14L15.5 6.5" />
+    </Icon>
+  );
+}

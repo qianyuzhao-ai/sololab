@@ -50,11 +50,13 @@ export type AgentView = z.infer<typeof AgentView>;
 export const AgentListResponse = z.object({ agents: z.array(AgentView) });
 export type AgentListResponse = z.infer<typeof AgentListResponse>;
 
-/** 一个 agent 的详情：列表里的字段，加上人格描述和模型。 */
+/** 一个 agent 的详情：列表里的字段，加上人格描述、模型、单独的「关于你」。 */
 export const AgentDetail = AgentView.extend({
   persona: z.string(),
   /** 还没配置好（创建时第二步失败）是 null。 */
   model: ModelRef.nullable(),
+  /** 单独写给这个 agent 的「关于你」。null 表示用默认的那份（整份替换，不合并）。 */
+  profileOverride: UserProfile.nullable(),
 });
 export type AgentDetail = z.infer<typeof AgentDetail>;
 
@@ -65,8 +67,16 @@ export const CreateAgentRequest = z.object({
   /** 人格描述，会写进它的系统提示词。 */
   persona: z.string().trim().max(2000),
   model: ModelRef,
+  /** 单独的「关于你」。不传或 null 就用默认的。 */
+  profileOverride: UserProfile.nullable().optional(),
 });
 export type CreateAgentRequest = z.infer<typeof CreateAgentRequest>;
+
+/** 修改 agent：整份替换。profileOverride 传 null 就是恢复用默认的。 */
+export const UpdateAgentRequest = CreateAgentRequest.extend({
+  profileOverride: UserProfile.nullable(),
+});
+export type UpdateAgentRequest = z.infer<typeof UpdateAgentRequest>;
 
 // ---------------------------------------------------------------------------
 // 当前用户 + 引导状态
