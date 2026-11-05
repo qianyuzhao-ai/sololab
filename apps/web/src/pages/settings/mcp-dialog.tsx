@@ -10,12 +10,10 @@ import { mcpApi } from "../../lib/api.ts";
 import { type McpForm, mcpForm, mcpRequest } from "../../lib/mcp-form.ts";
 
 export function McpDialog({
-  agentId,
   existing,
   onClose,
   onSaved,
 }: {
-  agentId: string;
   existing?: McpView;
   onClose: () => void;
   onSaved: () => void;
@@ -34,7 +32,7 @@ export function McpDialog({
         if (!open && !saving) onClose();
       }}
       title={existing ? "编辑 MCP 连接" : "添加远程 MCP"}
-      description="连接的工具可被这个 Agent 用于普通对话和委派任务。"
+      description="接给整个应用。要让哪个 agent 用，到它的编辑页里勾上。"
     >
       <form
         className="flex flex-col gap-4"
@@ -48,8 +46,8 @@ export function McpDialog({
           setSaving(true);
           setError("");
           try {
-            if (parsed.kind === "create") await mcpApi.create(agentId, parsed.body);
-            else await mcpApi.update(agentId, parsed.id, parsed.body);
+            if (parsed.kind === "create") await mcpApi.create(parsed.body);
+            else await mcpApi.update(parsed.id, parsed.body);
             onSaved();
             onClose();
           } catch (err) {

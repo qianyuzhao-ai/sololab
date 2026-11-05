@@ -2013,6 +2013,12 @@
               "type": "null"
             }
           ]
+        },
+        "mcpIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -2023,7 +2029,8 @@
         "createdAt",
         "persona",
         "model",
-        "profileOverride"
+        "profileOverride",
+        "mcpIds"
       ]
     },
     "CreateAgentRequest": {
@@ -2096,6 +2103,15 @@
               "type": "null"
             }
           ]
+        },
+        "mcpIds": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
         }
       },
       "required": [
@@ -2428,8 +2444,11 @@
         "id": {
           "type": "string"
         },
-        "agentId": {
-          "type": "string"
+        "agentIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "authType": {
           "type": "string",
@@ -2500,7 +2519,7 @@
         "transport",
         "enabled",
         "id",
-        "agentId",
+        "agentIds",
         "authType",
         "credentialHint",
         "status",
@@ -2542,8 +2561,11 @@
               "id": {
                 "type": "string"
               },
-              "agentId": {
-                "type": "string"
+              "agentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "authType": {
                 "type": "string",
@@ -2614,7 +2636,7 @@
               "transport",
               "enabled",
               "id",
-              "agentId",
+              "agentIds",
               "authType",
               "credentialHint",
               "status",

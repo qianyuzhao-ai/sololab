@@ -21,7 +21,7 @@ import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
 import { AgentsPage } from "./pages/settings/agents-page.tsx";
-import { McpPage } from "./pages/settings/mcp-page.tsx";
+import { CustomizePage, type CustomizeTab } from "./pages/settings/customize-page.tsx";
 import { PricesPage } from "./pages/settings/prices-page.tsx";
 import { ProfileSettingsPage } from "./pages/settings/profile-settings-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
@@ -184,12 +184,16 @@ const usageRoute = createRoute({
   path: "/usage",
   component: UsagePage,
 });
-const mcpRoute = createRoute({
+/** 设置 → 自定义（Skill / MCP 两栏）。默认进 MCP：Skill 还是占位，先进去没东西看。 */
+const customizeRoute = createRoute({
   getParentRoute: () => settingsRoute,
-  path: "/agents/$agentId/mcp",
-  component: function McpRoute() {
-    const { agentId } = mcpRoute.useParams();
-    return <McpPage key={agentId} agentId={agentId} />;
+  path: "/customize",
+  validateSearch: (search: Record<string, unknown>): { tab?: CustomizeTab } => ({
+    tab: search.tab === "skill" || search.tab === "mcp" ? search.tab : undefined,
+  }),
+  component: function CustomizeRoute() {
+    const { tab } = customizeRoute.useSearch();
+    return <CustomizePage tab={tab ?? "mcp"} />;
   },
 });
 const pricesRoute = createRoute({
@@ -259,7 +263,7 @@ export const router = createRouter({
         profileSettingsRoute,
         usageRoute,
         pricesRoute,
-        mcpRoute,
+        customizeRoute,
       ]),
       onboardingRoute.addChildren(onboardingPages),
     ]),

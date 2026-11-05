@@ -60,19 +60,15 @@ async function request<T>(
 
 const TestedProvider = z.object({ provider: ProviderView, result: TestProviderResponse });
 
-const mcpPath = (agentId: string, id?: string) =>
-  `/api/agents/${encodeURIComponent(agentId)}/mcp${id ? `/${encodeURIComponent(id)}` : ""}`;
+/** MCP 连接归整个应用（设置 → 自定义）。agent 能用哪些，跟着 agent 保存（mcpIds）。 */
+const mcpPath = (id?: string) => `/api/mcp${id ? `/${encodeURIComponent(id)}` : ""}`;
 export const mcpApi = {
-  list: (agentId: string) => request("GET", mcpPath(agentId), McpListResponse),
-  create: (agentId: string, body: CreateMcpRequest) =>
-    request("POST", mcpPath(agentId), McpView, body),
-  update: (agentId: string, id: string, body: UpdateMcpRequest) =>
-    request("PUT", mcpPath(agentId, id), McpView, body),
-  toggle: (agentId: string, id: string, enabled: boolean) =>
-    request("PATCH", mcpPath(agentId, id), McpView, { enabled }),
-  remove: (agentId: string, id: string) => request("DELETE", mcpPath(agentId, id), null),
-  test: (agentId: string, id: string) =>
-    request("POST", `${mcpPath(agentId, id)}/test`, McpView, {}),
+  list: () => request("GET", mcpPath(), McpListResponse),
+  create: (body: CreateMcpRequest) => request("POST", mcpPath(), McpView, body),
+  update: (id: string, body: UpdateMcpRequest) => request("PUT", mcpPath(id), McpView, body),
+  toggle: (id: string, enabled: boolean) => request("PATCH", mcpPath(id), McpView, { enabled }),
+  remove: (id: string) => request("DELETE", mcpPath(id), null),
+  test: (id: string) => request("POST", `${mcpPath(id)}/test`, McpView, {}),
 };
 
 export const usageApi = {
