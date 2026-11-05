@@ -2,9 +2,11 @@ import type { AgentView } from "@sololab/protocol";
 import { Link, useRouter } from "@tanstack/react-router";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { IconButton } from "../../components/icon-button.tsx";
-import { MoreIcon, SettingsIcon } from "../../components/icons.tsx";
+import { MoreIcon, PlusIcon, SettingsIcon } from "../../components/icons.tsx";
 import { Menu } from "../../components/menu.tsx";
 import { authClient } from "../../lib/auth-client.ts";
+import { useAgentActivity, useTasks } from "../../lib/use-user-events.tsx";
+import { hasActiveTask } from "../../lib/user-events.ts";
 
 /** 主对话页的左侧栏：主 agent 卡片置顶，下面是工作 agent，最底下是账号和设置。 */
 export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; currentId: string }) {
@@ -13,6 +15,11 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
   const primary = agents.find((a) => a.isPrimary);
   const workers = agents.filter((a) => !a.isPrimary);
   const email = session.data?.user.email ?? "";
+  const activity = useAgentActivity();
+  const tasks = useTasks();
+  /** 工作 agent 的状态：有没做完的任务是「进行中」，在跟你聊是「正在回复」。 */
+  const workerStatus = (id: string) =>
+    hasActiveTask(tasks, id) ? "进行中" : activity[id]?.busy ? "正在回复" : null;
 
   return (
     <nav
@@ -29,14 +36,27 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
           >
             <AgentAvatar color={primary.color} size="xl" primary />
             <span className="text-body text-fg">{primary.name}</span>
+            {activity[primary.id]?.busy && (
+              <span className="text-caption text-status-running">正在回复</span>
+            )}
           </Link>
         </div>
       )}
 
-      <span className="px-3 pb-1 text-caption text-fg-muted">工作 agent</span>
+      <div className="flex items-center pr-1 pl-3">
+        <span className="flex-1 text-caption text-fg-muted">工作 agent</span>
+        <Link
+          to="/settings/agents/new"
+          aria-label="新建工作 agent"
+          title="新建工作 agent"
+          className="flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
+        >
+          <PlusIcon width={16} height={16} />
+        </Link>
+      </div>
       {workers.length === 0 ? (
         <span className="px-3 py-2 text-footnote text-fg-muted">
-          还没有。多 agent 协作在下一阶段做。
+          还没有。点右上角的「+」建一个，比如「研究员」。
         </span>
       ) : (
         workers.map((a) => (
@@ -48,8 +68,30 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
               currentId === a.id ? "bg-surface-2" : "hover:bg-surface"
             }`}
           >
-            <AgentAvatar color={a.color} size="l" />
-            <span className="truncate text-body">{a.name}</span>
+            <span className="relative">
+              <AgentAvatar color={a.color} size="l" />
+              {workerStatus(a.id) && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-status-running ring-2 ring-bg-sidebar"
+                />
+              )}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex items-center gap-2">
+                <span className="truncate text-body">{a.name}</span>
+                {workerStatus(a.id) && (
+                  <span className="ml-auto shrink-0 text-caption text-status-running">
+                    {workerStatus(a.id)}
+                  </span>
+                )}
+              </span>
+              {activity[a.id]?.preview && (
+                <span className="truncate text-footnote text-fg-muted">
+                  {activity[a.id]?.preview?.text}
+                </span>
+              )}
+            </span>
           </Link>
         ))
       )}

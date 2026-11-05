@@ -7,6 +7,13 @@ import {
   MeResponse,
   UserProfile,
 } from "../src/agents.ts";
+import {
+  CreateMcpRequest,
+  McpListResponse,
+  McpView,
+  ToggleMcpRequest,
+  UpdateMcpRequest,
+} from "../src/mcp.ts";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
 import {
   CreateProviderRequest,
@@ -16,6 +23,15 @@ import {
   TestProviderResponse,
   UpdateProviderRequest,
 } from "../src/providers.ts";
+import { TaskView } from "../src/tasks.ts";
+import {
+  AgentBudget,
+  BudgetResponse,
+  PriceListResponse,
+  SaveModelPrice,
+  UsageQuery,
+  UsageResponse,
+} from "../src/usage.ts";
 import { PROTOCOL_VERSION } from "../src/version.ts";
 
 /** 生成完整的 JSON Schema 文本（带末尾换行）。导出脚本和测试共用。 */
@@ -43,6 +59,18 @@ export function buildJsonSchema(): string {
       AgentListResponse: z.toJSONSchema(AgentListResponse, { io: "input" }),
       AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
       CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
+      TaskView: z.toJSONSchema(TaskView, { io: "input" }),
+      CreateMcpRequest: z.toJSONSchema(CreateMcpRequest, { io: "input" }),
+      UpdateMcpRequest: z.toJSONSchema(UpdateMcpRequest, { io: "input" }),
+      ToggleMcpRequest: z.toJSONSchema(ToggleMcpRequest, { io: "input" }),
+      McpView: z.toJSONSchema(McpView, { io: "input" }),
+      McpListResponse: z.toJSONSchema(McpListResponse, { io: "input" }),
+      AgentBudget: z.toJSONSchema(AgentBudget, { io: "input" }),
+      BudgetResponse: z.toJSONSchema(BudgetResponse, { io: "input" }),
+      PriceListResponse: z.toJSONSchema(PriceListResponse, { io: "input" }),
+      SaveModelPrice: z.toJSONSchema(SaveModelPrice, { io: "input" }),
+      UsageQuery: z.toJSONSchema(UsageQuery, { io: "input" }),
+      UsageResponse: z.toJSONSchema(UsageResponse, { io: "input" }),
     },
   };
   return `${JSON.stringify(schema, null, 2)}\n`;

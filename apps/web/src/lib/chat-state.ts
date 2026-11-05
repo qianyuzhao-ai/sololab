@@ -1,7 +1,13 @@
 /**
  * 对话的状态：把服务端推来的 chat.* 消息一条条应用到消息列表上。纯函数，单独测试。
  */
-import type { ChatError, ChatMessage } from "@sololab/protocol";
+import {
+  applyDelta,
+  applyToolPart,
+  type ChatError,
+  type ChatMessage,
+  MAIN_SESSION_ID,
+} from "@sololab/protocol";
 import type { ChatServerMessage } from "./agent-connection.ts";
 
 export interface ChatState {
@@ -29,14 +35,25 @@ export function applyChatEvent(state: ChatState, event: ChatServerMessage): Chat
       return {
         ...state,
         messages: state.messages.map((m) =>
-          m.id === event.messageId ? { ...m, text: m.text + event.text } : m,
+          m.id === event.messageId
+            ? { ...m, parts: applyDelta(m.parts, event.kind, event.text) }
+            : m,
+        ),
+      };
+    case "chat.tool":
+      return {
+        ...state,
+        messages: state.messages.map((m) =>
+          m.id === event.messageId ? { ...m, parts: applyToolPart(m.parts, event.part) } : m,
         ),
       };
     case "chat.done":
       return {
         ...state,
         messages: state.messages.map((m) =>
-          m.id === event.messageId ? { ...m, status: event.status, error: event.error } : m,
+          m.id === event.messageId
+            ? { ...m, status: event.status, error: event.error, usage: event.usage }
+            : m,
         ),
       };
     case "chat.removed":
@@ -56,7 +73,15 @@ export function syncFrom(state: ChatState): number {
   return state.messages.at(-1)?.seq ?? 0;
 }
 
-/** 有没有正在生成的回复：生成中不能再发，主按钮变成停止。 */
+/**
+ * 主对话里有没有正在生成的回复：生成中不能再发，主按钮变成停止。
+ * 工作 agent 在做任务（任务会话在生成）不算，你照样可以跟它聊。
+ */
 export function isGenerating(state: ChatState): boolean {
-  return state.messages.some((m) => m.status === "streaming");
+  return state.messages.some((m) => m.status === "streaming" && m.sessionId === MAIN_SESSION_ID);
+}
+
+/** 主对话的最后一条（「重新生成」只对它）。 */
+export function lastMainMessage(state: ChatState): ChatMessage | undefined {
+  return state.messages.filter((m) => m.sessionId === MAIN_SESSION_ID).at(-1);
 }

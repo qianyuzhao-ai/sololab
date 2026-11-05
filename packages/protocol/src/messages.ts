@@ -10,7 +10,15 @@ import {
   ServerChatMessage,
   ServerChatRejected,
   ServerChatRemoved,
+  ServerChatTool,
 } from "./chat.ts";
+import {
+  ClientUserSync,
+  ServerUserActivity,
+  ServerUserChanged,
+  ServerUserSnapshot,
+  ServerUserTask,
+} from "./user-events.ts";
 
 // ---------------------------------------------------------------------------
 // 公共字段
@@ -59,6 +67,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ClientChatSend,
   ClientChatStop,
   ClientChatRetry,
+  ClientUserSync,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -123,8 +132,13 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerChatHistory,
   ServerChatMessage,
   ServerChatDelta,
+  ServerChatTool,
   ServerChatDone,
   ServerChatRejected,
   ServerChatRemoved,
+  ServerUserSnapshot,
+  ServerUserActivity,
+  ServerUserChanged,
+  ServerUserTask,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
