@@ -1,4 +1,5 @@
 import type { ProviderView } from "@sololab/protocol";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
@@ -79,6 +80,13 @@ export function ProvidersPage() {
                     )}
                   </div>
                   <span className="truncate text-footnote text-fg-muted">{detailLine(p)}</span>
+                  <Link
+                    to="/settings/providers/$providerId/prices"
+                    params={{ providerId: p.id }}
+                    className="self-start py-1 text-footnote text-accent hover:underline"
+                  >
+                    模型单价
+                  </Link>
                   <span className="flex items-center gap-1.5 text-caption">
                     <span
                       aria-hidden="true"

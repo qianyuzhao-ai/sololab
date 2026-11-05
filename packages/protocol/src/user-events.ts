@@ -25,7 +25,7 @@ export const AgentActivity = z.object({
 export type AgentActivity = z.infer<typeof AgentActivity>;
 
 /** 哪类数据变了，客户端收到后重新拉一次。 */
-export const ChangeTopic = z.enum(["agents", "providers", "profile"]);
+export const ChangeTopic = z.enum(["agents", "providers", "profile", "usage"]);
 export type ChangeTopic = z.infer<typeof ChangeTopic>;
 
 // ---- 客户端 → 服务端 ----
