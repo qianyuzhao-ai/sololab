@@ -9,6 +9,7 @@
 import {
   decodeServerMessage,
   encodeMessage,
+  messageText,
   PROTOCOL_VERSION,
   type ServerMessage,
 } from "@sololab/protocol";
@@ -384,7 +385,7 @@ const replyStart = await waitFor("chat.message");
 check(
   "chat.send → 先回显用户消息，再出现一条正在生成的回复",
   userEcho?.message.role === "user" &&
-    userEcho.message.text === "你好" &&
+    messageText(userEcho.message) === "你好" &&
     replyStart?.message.role === "assistant" &&
     replyStart.message.status === "streaming",
   { userEcho, replyStart },
@@ -394,7 +395,8 @@ const otherEcho = await otherTab.wait("chat.message", (m) => m.message.role === 
 const otherDone = await otherTab.wait("chat.done");
 check(
   "另一个标签页也收到了这条消息和回复的结束",
-  otherEcho?.message.text === "你好" && otherDone?.messageId === replyStart?.message.id,
+  (otherEcho ? messageText(otherEcho.message) : "") === "你好" &&
+    otherDone?.messageId === replyStart?.message.id,
   { otherEcho, otherDone },
 );
 const busyEvent = await userEvents.wait("user.activity", (m) => m.activity.busy);

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SoloLab Protocol",
   "description": "由 packages/protocol 自动生成，不要手改。",
-  "x-protocol-version": 1,
+  "x-protocol-version": 2,
   "$defs": {
     "ClientMessage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -272,8 +272,84 @@
                       "assistant"
                     ]
                   },
-                  "text": {
-                    "type": "string"
+                  "parts": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "text"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "reasoning"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "text"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "tool"
+                            },
+                            "toolCallId": {
+                              "type": "string"
+                            },
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "input": {},
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "running",
+                                "done",
+                                "error"
+                              ]
+                            },
+                            "output": {},
+                            "error": {
+                              "type": "string"
+                            },
+                            "durationMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "toolCallId",
+                            "toolName",
+                            "input",
+                            "state"
+                          ]
+                        }
+                      ]
+                    }
                   },
                   "status": {
                     "type": "string",
@@ -331,7 +407,7 @@
                   "id",
                   "seq",
                   "role",
-                  "text",
+                  "parts",
                   "status",
                   "error",
                   "model",
@@ -370,8 +446,84 @@
                     "assistant"
                   ]
                 },
-                "text": {
-                  "type": "string"
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "text"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "reasoning"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "tool"
+                          },
+                          "toolCallId": {
+                            "type": "string"
+                          },
+                          "toolName": {
+                            "type": "string"
+                          },
+                          "input": {},
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "done",
+                              "error"
+                            ]
+                          },
+                          "output": {},
+                          "error": {
+                            "type": "string"
+                          },
+                          "durationMs": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "toolCallId",
+                          "toolName",
+                          "input",
+                          "state"
+                        ]
+                      }
+                    ]
+                  }
                 },
                 "status": {
                   "type": "string",
@@ -429,7 +581,7 @@
                 "id",
                 "seq",
                 "role",
-                "text",
+                "parts",
                 "status",
                 "error",
                 "model",
@@ -452,6 +604,13 @@
             "messageId": {
               "type": "string"
             },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "text",
+                "reasoning"
+              ]
+            },
             "text": {
               "type": "string"
             }
@@ -459,7 +618,65 @@
           "required": [
             "type",
             "messageId",
+            "kind",
             "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "chat.tool"
+            },
+            "messageId": {
+              "type": "string"
+            },
+            "part": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "tool"
+                },
+                "toolCallId": {
+                  "type": "string"
+                },
+                "toolName": {
+                  "type": "string"
+                },
+                "input": {},
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "error"
+                  ]
+                },
+                "output": {},
+                "error": {
+                  "type": "string"
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "toolCallId",
+                "toolName",
+                "input",
+                "state"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "messageId",
+            "part"
           ]
         },
         {

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * 对话相关的 WebSocket 消息。跟握手、心跳走同一条连接。
- * 加这些新类型不用升协议版本：旧客户端会忽略不认识的类型。
+ * 协议 v2：消息从一段文字（text）改成一串片段（parts），加了 chat.tool。
  */
 
 /** 回复出错的原因，网页按这个显示对应的话。 */
@@ -38,12 +38,44 @@ export type ChatRole = z.infer<typeof ChatRole>;
 export const ChatStatus = z.enum(["streaming", "done", "stopped", "error"]);
 export type ChatStatus = z.infer<typeof ChatStatus>;
 
+/** 正文。 */
+export const TextPart = z.object({ type: z.literal("text"), text: z.string() });
+export type TextPart = z.infer<typeof TextPart>;
+
+/** 思考过程（模型先想后答时）。 */
+export const ReasoningPart = z.object({ type: z.literal("reasoning"), text: z.string() });
+export type ReasoningPart = z.infer<typeof ReasoningPart>;
+
+export const ToolState = z.enum(["running", "done", "error"]);
+export type ToolState = z.infer<typeof ToolState>;
+
+/** 一次工具调用。调用和结果放在同一个片段里，按 toolCallId 更新。 */
+export const ToolPart = z.object({
+  type: z.literal("tool"),
+  toolCallId: z.string(),
+  toolName: z.string(),
+  /** 调用参数（JSON）。 */
+  input: z.unknown(),
+  state: ToolState,
+  /** 结果（JSON），state 是 done 时有。 */
+  output: z.unknown().optional(),
+  /** 出错说明，state 是 error 时有。 */
+  error: z.string().optional(),
+  /** 从开始调用到有结果用了多久（毫秒），结束时才有。 */
+  durationMs: z.number().int().nonnegative().optional(),
+});
+export type ToolPart = z.infer<typeof ToolPart>;
+
+/** 消息由一串片段组成，按出现的顺序排。 */
+export const MessagePart = z.discriminatedUnion("type", [TextPart, ReasoningPart, ToolPart]);
+export type MessagePart = z.infer<typeof MessagePart>;
+
 export const ChatMessage = z.object({
   id: z.string(),
   /** 在这个 agent 里一直往上加的序号。断线重连时靠它补缺的消息。 */
   seq: z.number().int().positive(),
   role: ChatRole,
-  text: z.string(),
+  parts: z.array(MessagePart),
   status: ChatStatus,
   error: ChatError.nullable(),
   /** 生成这条回复用的模型，用户消息是 null。 */
@@ -87,11 +119,22 @@ export const ServerChatMessage = z.object({
   message: ChatMessage,
 });
 
-/** 回复的新一段文字，追加到 messageId 那条后面。 */
+/**
+ * 回复的新一段文字。最后一个片段是同类（kind）就往后接，不是就新开一个片段。
+ * 怎么应用见 parts.ts 的 applyDelta。
+ */
 export const ServerChatDelta = z.object({
   type: z.literal("chat.delta"),
   messageId: z.string(),
+  kind: z.enum(["text", "reasoning"]),
   text: z.string(),
+});
+
+/** 工具调用开始或有结果了：按 toolCallId 更新这个片段，没有就追加。 */
+export const ServerChatTool = z.object({
+  type: z.literal("chat.tool"),
+  messageId: z.string(),
+  part: ToolPart,
 });
 
 /** 一条回复结束。 */

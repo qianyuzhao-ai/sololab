@@ -10,6 +10,7 @@ import {
   ServerChatMessage,
   ServerChatRejected,
   ServerChatRemoved,
+  ServerChatTool,
 } from "./chat.ts";
 import {
   ClientUserSync,
@@ -130,6 +131,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerChatHistory,
   ServerChatMessage,
   ServerChatDelta,
+  ServerChatTool,
   ServerChatDone,
   ServerChatRejected,
   ServerChatRemoved,

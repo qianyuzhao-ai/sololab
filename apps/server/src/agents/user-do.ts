@@ -33,6 +33,7 @@ import {
 } from "../protocol/session.ts";
 import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
+import type { AgentRole, AgentSummary } from "../tools/index.ts";
 import { AccountStore } from "./account-store.ts";
 
 /** 用户输入有问题时的返回。错误类型过不了 RPC，所以改成普通对象。 */
@@ -94,6 +95,24 @@ export class UserDO extends Agent<Env> {
     const agent = this.accounts().createAgent({ name: input.name, color: input.color });
     this.changed("agents");
     return agent;
+  }
+
+  /** 这个 agent 现在是什么角色。AgentDO 每轮生成前问一次，按角色挂工具。 */
+  async roleOf(agentId: string): Promise<AgentRole> {
+    return this.accounts().primaryAgentId() === agentId ? "primary" : "worker";
+  }
+
+  /** 工作 agent 列表（不含主 agent），带是否正在忙。给主 agent 的 list_agents 工具用。 */
+  async listWorkers(): Promise<AgentSummary[]> {
+    const busy = new Map(
+      this.accounts()
+        .activities()
+        .map((a) => [a.agentId, a.busy]),
+    );
+    return this.accounts()
+      .listAgents()
+      .filter((a) => !a.isPrimary)
+      .map((a) => ({ id: a.id, name: a.name, busy: busy.get(a.id) ?? false }));
   }
 
   /** AgentDO 通知：某个 agent 开始 / 结束回复了。记下来，推给这个用户所有的连接。 */

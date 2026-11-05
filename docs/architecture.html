@@ -188,11 +188,16 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.8 · 2026-11-05 · 状态：方案草案</div>
+  <div class="meta">版本 v0.9 · 2026-11-05 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.8 更新</strong>
+  <strong>v0.9 更新</strong>
+  <ul>
+    <li>P1 的远程 MCP 先只支持 Token 认证（地址 + Token / 请求头）；需要 OAuth 授权的 MCP 挪到 P2（第 7、13 节）。</li>
+    <li>P0 已完成。P3 里「Web 端从 SDK 的 React hook 切换到自有协议」这一项删掉，v0.8 起 Web 一直用自有协议（第 13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.8 更新</strong>
   <ul>
     <li>Web 端不再走「先用 SDK 自带 React hook 过渡」这条路，从流式对话第一天起就用自有协议；对话循环在 AgentDO 里用 Vercel AI SDK 自己写，不用 SDK 的聊天基类（第 10 节）。</li>
   </ul>
@@ -517,7 +522,7 @@
 <table>
   <thead><tr><th>类型</th><th>运行位置</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td>远程 MCP（HTTP / SSE）</td><td>AgentDO 直连</td><td>GitHub、Notion 等 SaaS 提供的 MCP。凭证加密后存在 UserDO 里。</td></tr>
+    <tr><td>远程 MCP（HTTP / SSE）</td><td>AgentDO 直连</td><td>GitHub、Notion 等 SaaS 提供的 MCP。凭证加密后存在 UserDO 里。P1 只支持 Token 认证，OAuth 授权在 P2。</td></tr>
     <tr><td>本地 MCP（stdio）</td><td>Mac 客户端</td><td>文件系统、本地命令、浏览器自动化等。由 Tauri 的 Rust 端拉起进程，再通过 WebSocket 桥接到云端。Mac 离线时返回"设备离线"错误。</td></tr>
     <tr><td>Prompt 型 Skill</td><td>注入上下文</td><td>纯说明文档，按需加载进 system prompt，几乎没有成本。</td></tr>
     <tr><td>脚本型 Skill</td><td>Cloudflare Sandbox</td><td>说明文档加脚本，需要代码执行环境（P2）。</td></tr>
@@ -764,7 +769,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
 <h2 id="roadmap"><span class="num">13</span>里程碑</h2>
 <div>
   <div class="phase"><div class="tag">P0</div><div>
-    <h4>单 agent 跑通 + 设计基础</h4>
+    <h4>单 agent 跑通 + 设计基础（已完成）</h4>
     <ul>
       <li>账号登录：邮箱验证码（Apple、Google 在正式上线前接入）</li>
       <li>Provider 配置（4 类 API）</li>
@@ -779,7 +784,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
   <div class="phase"><div class="tag">P1</div><div>
     <h4>多 agent 协作</h4>
     <ul>
-      <li>创建和编辑工作 agent（人格、模型、远程 MCP、单独画像）</li>
+      <li>创建和编辑工作 agent（人格、模型、远程 MCP、单独画像）；远程 MCP 先只支持 Token 认证</li>
       <li>委派工具、Task 状态机、异步回报与汇总</li>
       <li>任务详情页、设置 → 用量页面、价格表、预算限制</li>
       <li>macOS 客户端（Tauri 2）</li>
@@ -791,12 +796,12 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
       <li>长期记忆（Vectorize）与上下文压缩</li>
       <li>Skill（Prompt 型优先，脚本型基于 Sandbox）</li>
       <li>Mac 本地 MCP 桥</li>
+      <li>远程 MCP 的 OAuth 授权</li>
     </ul>
   </div></div>
   <div class="phase"><div class="tag">P3</div><div>
     <h4>iOS / iPadOS（SwiftUI）</h4>
     <ul>
-      <li>开工前：Web 端从 SDK 的 React hook 切换到自有协议</li>
       <li>按组件规范实现全部组件，接入 token 生成的 Swift 代码</li>
       <li>iPhone 堆栈导航 + iPad 三栏布局</li>
       <li>APNs 推送、本地缓存与增量同步</li>
@@ -830,6 +835,8 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>登录实现</td><td>用 Better Auth；每台设备一个可续期的会话 token（网页 cookie，App Bearer），表结构按 Better Auth</td><td>v0.6</td></tr>
     <tr><td>登录排期</td><td>P0 只做邮箱验证码；Apple、Google 在正式上线前接入</td><td>v0.7</td></tr>
     <tr><td>对话实现</td><td>自有协议 + 在 AgentDO 里自己写对话循环（AI SDK），不用 SDK 的聊天基类和 React hook</td><td>v0.8</td></tr>
+    <tr><td>远程 MCP 认证</td><td>P1 只支持 Token 认证；OAuth 授权挪到 P2</td><td>v0.9</td></tr>
+    <tr><td>macOS 排期</td><td>保留在 P1 末尾，先只把网页套进 Tauri；本地 MCP 桥仍在 P2</td><td>v0.9</td></tr>
   </tbody>
 </table>
 </div>

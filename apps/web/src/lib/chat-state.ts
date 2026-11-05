@@ -1,7 +1,7 @@
 /**
  * 对话的状态：把服务端推来的 chat.* 消息一条条应用到消息列表上。纯函数，单独测试。
  */
-import type { ChatError, ChatMessage } from "@sololab/protocol";
+import { applyDelta, applyToolPart, type ChatError, type ChatMessage } from "@sololab/protocol";
 import type { ChatServerMessage } from "./agent-connection.ts";
 
 export interface ChatState {
@@ -29,7 +29,16 @@ export function applyChatEvent(state: ChatState, event: ChatServerMessage): Chat
       return {
         ...state,
         messages: state.messages.map((m) =>
-          m.id === event.messageId ? { ...m, text: m.text + event.text } : m,
+          m.id === event.messageId
+            ? { ...m, parts: applyDelta(m.parts, event.kind, event.text) }
+            : m,
+        ),
+      };
+    case "chat.tool":
+      return {
+        ...state,
+        messages: state.messages.map((m) =>
+          m.id === event.messageId ? { ...m, parts: applyToolPart(m.parts, event.part) } : m,
         ),
       };
     case "chat.done":

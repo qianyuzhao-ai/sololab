@@ -6,4 +6,10 @@
  *
  * 服务端至少同时支持当前版本和上一个版本，详见 docs/p0.md 第四节。
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+
+/*
+ * 版本历史：
+ * 1：P0，消息是一段文字。
+ * 2：P1 第 1 块，消息改成一串片段（parts），加了工具调用。
+ */

@@ -5,14 +5,17 @@
  * 名字是「用户 id:agent id」，由 Worker 根据登录用户拼，见 names.ts。
  *
  * 对话没用 SDK 的 AIChatAgent，自己写（架构文档 v0.8）：
- * 调模型交给 AI SDK 的 streamText，消息存自己的表，用 packages/protocol 里的消息推给客户端。
+ * 调模型交给 AI SDK 的 streamText（见 run-reply.ts），消息存自己的表，用 packages/protocol 里的消息推给客户端。
+ * 每轮生成前问 UserDO 自己现在是什么角色，按角色挂工具（tools/index.ts）。
  */
 import {
   type AgentActivity,
   type ChatError,
   type ChatMessage,
   encodeMessage,
+  type MessagePart,
   type ModelRef,
+  messageText,
   type ServerMessage,
 } from "@sololab/protocol";
 import {
@@ -22,16 +25,15 @@ import {
   getAgentByName,
   type WSMessage,
 } from "agents";
-import { streamText } from "ai";
 import {
   buildContext,
   buildSystemPrompt,
   CONTEXT_LIMIT,
-  classifyError,
   toPreview,
-  withLiveText,
+  withLiveParts,
 } from "../chat/context.ts";
 import { createLanguageModel } from "../chat/model.ts";
+import { runReply } from "../chat/run-reply.ts";
 import { ChatStore } from "../chat/store.ts";
 import {
   type ChatClientMessage,
@@ -41,6 +43,7 @@ import {
   type SessionState,
   type UserClientMessage,
 } from "../protocol/session.ts";
+import { toolsFor } from "../tools/index.ts";
 
 /** 生成过程中多久落库一次已生成的文字。 */
 const SAVE_EVERY_MS = 1000;
@@ -59,8 +62,9 @@ export class AgentDO extends Agent<Env> {
 
   private profileReady = false;
   private chatStore?: ChatStore;
-  /** 正在生成的回复。同一时间只有一条。text 是到目前为止的完整文字（比库里的新）。 */
-  private running: { messageId: string; text: string; controller: AbortController } | null = null;
+  /** 正在生成的回复。同一时间只有一条。parts 是到目前为止的全部片段（比库里的新）。 */
+  private running: { messageId: string; parts: MessagePart[]; controller: AbortController } | null =
+    null;
 
   private chats(): ChatStore {
     this.chatStore ??= new ChatStore(this.sql.bind(this));
@@ -169,10 +173,10 @@ export class AgentDO extends Agent<Env> {
     const store = this.chats();
     switch (msg.type) {
       case "chat.sync":
-        // 正在生成的那条用内存里的实时文字，跟后面的 delta 接得上（见 withLiveText）。
+        // 正在生成的那条用内存里的实时片段，跟后面的 delta 接得上（见 withLiveParts）。
         this.sendTo(connection, {
           type: "chat.history",
-          messages: withLiveText(store.after(msg.afterSeq), this.running),
+          messages: withLiveParts(store.after(msg.afterSeq), this.running),
         });
         return;
 
@@ -233,7 +237,7 @@ export class AgentDO extends Agent<Env> {
    */
   private startGeneration(): void {
     const controller = new AbortController();
-    this.running = { messageId: "", text: "", controller };
+    this.running = { messageId: "", parts: [], controller };
     this.keepAliveWhile(() => this.generate(controller))
       .catch((e) => console.error("生成回复时出错", e))
       .finally(() => {
@@ -253,7 +257,7 @@ export class AgentDO extends Agent<Env> {
     this.broadcastChat({ type: "chat.message", message: reply });
 
     if (!config.model || !target) {
-      this.finishReply(reply.id, "", "error", {
+      this.finishReply(reply.id, [], "error", {
         code: "no_model",
         detail: config.model ? "这个 agent 用的 Provider 已经删掉了" : "这个 agent 还没选模型",
       });
@@ -261,54 +265,69 @@ export class AgentDO extends Agent<Env> {
     }
 
     if (this.running) this.running.messageId = reply.id;
-    let text = "";
-    let error: ChatError | null = null;
-    let usage: unknown;
     let lastSave = Date.now();
-
-    try {
-      const profile = await userDo.getProfile();
-      const result = streamText({
-        model: createLanguageModel(target, config.model.model),
-        system: buildSystemPrompt(config.persona, profile) || undefined,
-        messages: buildContext(history),
-        abortSignal: controller.signal,
-        maxRetries: 1,
-      });
-      for await (const part of result.fullStream) {
-        if (part.type === "text-delta" && part.text) {
-          text += part.text;
-          if (this.running) this.running.text = text;
-          this.broadcastChat({ type: "chat.delta", messageId: reply.id, text: part.text });
-          if (Date.now() - lastSave > SAVE_EVERY_MS) {
-            store.saveProgress(reply.id, text);
-            lastSave = Date.now();
-          }
-        } else if (part.type === "error") {
-          error = classifyError(part.error);
-        } else if (part.type === "finish") {
-          usage = part.totalUsage;
-        }
+    const progress = (parts: MessagePart[]) => {
+      if (this.running) this.running.parts = parts;
+      if (Date.now() - lastSave > SAVE_EVERY_MS) {
+        store.saveProgress(reply.id, parts);
+        lastSave = Date.now();
       }
-    } catch (e) {
-      if (!controller.signal.aborted) error = classifyError(e);
-    }
+    };
 
-    const status = controller.signal.aborted ? "stopped" : error ? "error" : "done";
-    this.finishReply(reply.id, text, status, status === "error" ? error : null, usage);
+    let profile: Awaited<ReturnType<typeof userDo.getProfile>>;
+    let role: Awaited<ReturnType<typeof userDo.roleOf>>;
+    try {
+      [profile, role] = await Promise.all([userDo.getProfile(), userDo.roleOf(this.agentId())]);
+    } catch (e) {
+      console.error("读画像 / 角色失败", e);
+      this.finishReply(reply.id, [], "error", { code: "internal", detail: "读配置的时候出错了" });
+      return;
+    }
+    const tools = toolsFor(role, {
+      now: () => new Date(),
+      listWorkers: () => userDo.listWorkers(),
+    });
+
+    const result = await runReply({
+      model: createLanguageModel(target, config.model.model),
+      system: buildSystemPrompt(config.persona, profile),
+      messages: buildContext(history),
+      tools,
+      abortSignal: controller.signal,
+      onDelta: (kind, text, parts) => {
+        this.broadcastChat({ type: "chat.delta", messageId: reply.id, kind, text });
+        progress(parts);
+      },
+      onTool: (part, parts) => {
+        this.broadcastChat({ type: "chat.tool", messageId: reply.id, part });
+        progress(parts);
+      },
+    });
+
+    const status = result.aborted ? "stopped" : result.error ? "error" : "done";
+    this.finishReply(
+      reply.id,
+      result.parts,
+      status,
+      status === "error" ? result.error : null,
+      result.usage,
+    );
   }
 
   private finishReply(
     id: string,
-    text: string,
+    parts: MessagePart[],
     status: "done" | "stopped" | "error",
     error: ChatError | null,
     usage?: unknown,
   ): void {
-    const finished = this.chats().finish(id, { text, status, error, usage });
+    const finished = this.chats().finish(id, { parts, status, error, usage });
     this.broadcastChat({ type: "chat.done", messageId: id, status, error });
-    // 空回复（出错、刚开始就停）不当预览，用前一条（用户的问题）。
-    this.reportActivity(false, finished?.text ? finished : this.chats().lastWithText());
+    // 没有正文的回复（出错、刚开始就停、只调了工具）不当预览，用前一条有文字的。
+    this.reportActivity(
+      false,
+      finished && messageText(finished) ? finished : this.chats().lastWithText(),
+    );
   }
 
   private sendTo(connection: Connection<SessionState>, message: ServerMessage): void {

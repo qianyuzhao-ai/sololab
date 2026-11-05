@@ -1,10 +1,19 @@
 /**
  * 对话消息的存取，跑在 AgentDO 里。SQL 执行函数从外面传进来，测试里用 node:sqlite。
  *
- * P0 每个 agent 只有一个对话，所以没有 sessions 表；做多会话时再加。
+ * 现在每个 agent 只有一个对话，所以没有 sessions 表；P1 第 3 块做任务会话时再加。
  * seq 用 SQLite 的自增主键，在这个 agent 里一直往上加，断线重连时靠它补缺的消息。
+ *
+ * 消息内容存在 parts_json（一串片段）。text 列是正文片段拼起来的纯文字，只给预览和以后搜索用。
  */
-import type { ChatError, ChatMessage, ChatRole, ChatStatus } from "@sololab/protocol";
+import {
+  type ChatError,
+  type ChatMessage,
+  type ChatRole,
+  type ChatStatus,
+  type MessagePart,
+  partsText,
+} from "@sololab/protocol";
 import type { Sql } from "../providers/store.ts";
 
 interface MessageRow {
@@ -12,6 +21,7 @@ interface MessageRow {
   id: string;
   role: ChatRole;
   text: string;
+  parts_json: string | null;
   status: ChatStatus;
   error_json: string | null;
   model: string | null;
@@ -24,12 +34,17 @@ function toMessage(r: MessageRow): ChatMessage {
     id: r.id,
     seq: r.seq,
     role: r.role,
-    text: r.text,
+    parts: r.parts_json ? (JSON.parse(r.parts_json) as MessagePart[]) : textParts(r.text),
     status: r.status,
     error: r.error_json ? (JSON.parse(r.error_json) as ChatError) : null,
     model: r.model,
     createdAt: r.created_at,
   };
+}
+
+/** 一段纯文字 → 片段。空文字就是没有片段。 */
+function textParts(text: string): MessagePart[] {
+  return text ? [{ type: "text", text }] : [];
 }
 
 export class ChatStore {
@@ -61,6 +76,16 @@ export class ChatStore {
       usage_json TEXT,
       created_at INTEGER NOT NULL
     )`;
+    // P1 加的列：老表没有就补上，再把老消息的 text 转成片段。跑几次都一样。
+    const columns = this.sql<{ name: string }>`PRAGMA table_info(messages)`;
+    if (!columns.some((c) => c.name === "parts_json")) {
+      this.sql`ALTER TABLE messages ADD COLUMN parts_json TEXT`;
+    }
+    for (const r of this.sql<{ id: string; text: string }>`
+      SELECT id, text FROM messages WHERE parts_json IS NULL`) {
+      this.sql`UPDATE messages SET parts_json = ${JSON.stringify(textParts(r.text))}
+        WHERE id = ${r.id}`;
+    }
     this.migrated = true;
   }
 
@@ -98,31 +123,33 @@ export class ChatStore {
   }
 
   addUser(text: string): ChatMessage {
-    return this.insert("user", text, "done", null);
+    return this.insert("user", textParts(text), "done", null);
   }
 
   /** 新建一条「正在生成」的回复。 */
   startAssistant(model: string | null): ChatMessage {
-    return this.insert("assistant", "", "streaming", model);
+    return this.insert("assistant", [], "streaming", model);
   }
 
-  /** 生成过程中把已经生成的文字落库，中途刷新也能看到进度。 */
-  saveProgress(id: string, text: string): void {
+  /** 生成过程中把已经生成的片段落库，中途刷新也能看到进度。 */
+  saveProgress(id: string, parts: MessagePart[]): void {
     this.migrate();
-    this.sql`UPDATE messages SET text = ${text} WHERE id = ${id} AND status = 'streaming'`;
+    this.sql`UPDATE messages SET parts_json = ${JSON.stringify(parts)}, text = ${partsText(parts)}
+      WHERE id = ${id} AND status = 'streaming'`;
   }
 
   finish(
     id: string,
     result: {
-      text: string;
+      parts: MessagePart[];
       status: Exclude<ChatStatus, "streaming">;
       error: ChatError | null;
       usage?: unknown;
     },
   ): ChatMessage | null {
     this.migrate();
-    this.sql`UPDATE messages SET text = ${result.text}, status = ${result.status},
+    this.sql`UPDATE messages SET parts_json = ${JSON.stringify(result.parts)},
+      text = ${partsText(result.parts)}, status = ${result.status},
       error_json = ${result.error ? JSON.stringify(result.error) : null},
       usage_json = ${result.usage === undefined ? null : JSON.stringify(result.usage)}
       WHERE id = ${id}`;
@@ -144,7 +171,7 @@ export class ChatStore {
     const rows = this.sql<MessageRow>`SELECT * FROM messages WHERE status = 'streaming'`;
     for (const r of rows) {
       this.finish(r.id, {
-        text: r.text,
+        parts: toMessage(r).parts,
         status: "error",
         error: { code: "internal", detail: "回复被打断了，可以重新生成" },
       });
@@ -154,14 +181,15 @@ export class ChatStore {
 
   private insert(
     role: ChatRole,
-    text: string,
+    parts: MessagePart[],
     status: ChatStatus,
     model: string | null,
   ): ChatMessage {
     this.migrate();
     const id = this.newId();
-    this.sql`INSERT INTO messages (id, role, text, status, model, created_at)
-      VALUES (${id}, ${role}, ${text}, ${status}, ${model}, ${this.now()})`;
+    this.sql`INSERT INTO messages (id, role, text, parts_json, status, model, created_at)
+      VALUES (${id}, ${role}, ${partsText(parts)}, ${JSON.stringify(parts)}, ${status},
+        ${model}, ${this.now()})`;
     return this.get(id) as ChatMessage;
   }
 }
