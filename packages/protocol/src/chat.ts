@@ -59,6 +59,8 @@ export const ToolPart = z.object({
   type: z.literal("tool"),
   toolCallId: z.string(),
   toolName: z.string(),
+  /** 远程 MCP 的连接名和原工具名；toolName 仍用稳定且隔离的机器名。 */
+  displayName: z.string().max(180).optional(),
   /** 调用参数（JSON）。 */
   input: z.unknown(),
   state: ToolState,
