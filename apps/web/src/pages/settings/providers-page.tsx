@@ -6,8 +6,9 @@ import { Dialog } from "../../components/dialog.tsx";
 import { IconButton } from "../../components/icon-button.tsx";
 import { MoreIcon } from "../../components/icons.tsx";
 import { Menu } from "../../components/menu.tsx";
+import { ProviderLogo } from "../../components/provider-logo.tsx";
 import { ApiError } from "../../lib/api.ts";
-import { detailLine, kindInitial, type StatusTone, statusLine } from "../../lib/provider-labels.ts";
+import { detailLine, type StatusTone, statusLine } from "../../lib/provider-labels.ts";
 import { useProviderActions, useProviders } from "../../lib/use-providers.ts";
 import { ProviderDialog } from "./provider-dialog.tsx";
 
@@ -66,12 +67,7 @@ export function ProvidersPage() {
                 key={p.id}
                 className="flex items-center gap-3.5 border-border border-t py-4 pr-3 pl-5 first:border-t-0"
               >
-                <span
-                  aria-hidden="true"
-                  className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-2 text-title"
-                >
-                  {kindInitial(p.kind)}
-                </span>
+                <ProviderLogo kind={p.kind} size="lg" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-body">{p.name}</span>
