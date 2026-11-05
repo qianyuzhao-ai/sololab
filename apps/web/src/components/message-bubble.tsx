@@ -1,8 +1,9 @@
-import type { ChatErrorCode, ChatMessage } from "@sololab/protocol";
+import { type ChatErrorCode, type ChatMessage, messageText } from "@sololab/protocol";
 import { useState } from "react";
 import { IconButton } from "./icon-button.tsx";
 import { CopyIcon, RetryIcon } from "./icons.tsx";
 import { Markdown } from "./markdown.tsx";
+import { ToolCallCard } from "./tool-call-card.tsx";
 
 const ERROR_TEXT: Record<ChatErrorCode, string> = {
   unauthorized: "Key 不对或没有权限",
@@ -21,44 +22,57 @@ export interface MessageBubbleProps {
 }
 
 /**
- * 一条消息。用户靠右、紫色气泡、纯文字；agent 靠左、surface 气泡、Markdown。
- * 生成中末尾有紫色光标；出错时下面一行红字加重试；悬停时出现复制 / 重新生成。
+ * 一条消息。用户靠右、紫色气泡、纯文字；agent 靠左，按片段的顺序排：正文是 surface 气泡（Markdown），
+ * 工具调用是一张卡片（ToolCallCard）。思考过程现在不显示。
+ * 生成中最后一段正文末尾有紫色光标；出错时下面一行红字加重试；悬停时出现复制 / 重新生成。
  */
 export function MessageBubble({ message, onRegenerate }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const user = message.role === "user";
   const streaming = message.status === "streaming";
+  const text = messageText(message);
+  // 要显示的片段：思考过程和空文字不显示。
+  const visible = message.parts.filter(
+    (p) => p.type === "tool" || (p.type === "text" && p.text.length > 0),
+  );
+  const last = visible.at(-1);
 
   if (user) {
     return (
       <div className="flex justify-end">
         <div className="max-w-[520px] whitespace-pre-wrap break-words rounded-bubble bg-accent px-5 py-3 text-on-accent">
-          {message.text}
+          {text}
         </div>
       </div>
     );
   }
 
   async function copy() {
-    await navigator.clipboard.writeText(message.text);
+    await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
 
   return (
     <div className="group flex flex-col items-start gap-1.5">
-      {message.text && (
-        <div className="max-w-[600px] rounded-bubble bg-surface px-5 py-3">
-          <Markdown text={message.text} />
-          {streaming && (
-            <span
-              aria-hidden="true"
-              className="ml-0.5 inline-block h-[1.1em] w-2 translate-y-[0.2em] animate-pulse rounded-sm bg-accent"
-            />
-          )}
-        </div>
+      {visible.map((p, i) =>
+        p.type === "tool" ? (
+          <ToolCallCard key={p.toolCallId} part={p} />
+        ) : p.type === "text" ? (
+          // 片段只会追加、不会挪位置，用下标当 key 没问题。
+          // biome-ignore lint/suspicious/noArrayIndexKey: 片段只追加不重排
+          <div key={i} className="max-w-[600px] rounded-bubble bg-surface px-5 py-3">
+            <Markdown text={p.text} />
+            {streaming && p === last && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-[1.1em] w-2 translate-y-[0.2em] animate-pulse rounded-sm bg-accent"
+              />
+            )}
+          </div>
+        ) : null,
       )}
-      {streaming && !message.text && (
+      {streaming && (visible.length === 0 || last?.type === "tool") && (
         <div className="rounded-bubble bg-surface px-5 py-3 text-fg-muted">
           <span className="animate-pulse">正在思考…</span>
         </div>
@@ -85,7 +99,7 @@ export function MessageBubble({ message, onRegenerate }: MessageBubbleProps) {
 
       {message.status !== "streaming" && message.status !== "error" && (
         <div className="flex gap-0.5 pl-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-          {message.text && (
+          {text && (
             <IconButton size="s" label={copied ? "已复制" : "复制"} onClick={copy}>
               <CopyIcon width={16} height={16} />
             </IconButton>
