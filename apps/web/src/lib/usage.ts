@@ -18,6 +18,7 @@ export function summarizeUsage(rows: UsageRow[]) {
     calls: 0,
     missing: 0,
     missingDetails: 0,
+    estimated: 0,
     unpriced: 0,
   };
   const money = new Map<string, number>(),
@@ -32,6 +33,7 @@ export function summarizeUsage(rows: UsageRow[]) {
     total.calls += row.calls;
     total.missing += row.missingUsage;
     total.missingDetails += row.missingDetails;
+    total.estimated += row.estimated;
     total.unpriced += row.unpriced;
     if (row.currency && row.calls > row.unpriced)
       money.set(row.currency, (money.get(row.currency) ?? 0) + row.costNanos);

@@ -18,6 +18,7 @@ const row: UsageRow = {
   calls: 1,
   missingUsage: 0,
   missingDetails: 0,
+  estimated: 0,
   unpriced: 0,
   currency: "USD",
   costNanos: 100000,
@@ -50,5 +51,16 @@ describe("用量页口径", () => {
     expect(summarizeUsage([{ ...row, unpriced: 1, costNanos: 0 }]).money).toEqual([]);
     expect(formatCost(250236, "USD")).toBe("USD 0.00025");
     expect(formatCost(6, "USD")).toBe("USD <0.000001");
+  });
+});
+
+describe("估算的用量", () => {
+  it("估算次数单独累计，token 照常算进总数", () => {
+    const sum = summarizeUsage([
+      { ...row, totalTokens: 100, estimated: 0 },
+      { ...row, day: "2026-11-06", totalTokens: 50, estimated: 1 },
+    ]);
+    expect(sum.total.estimated).toBe(1);
+    expect(sum.total.tokens).toBe(150);
   });
 });
