@@ -2,7 +2,13 @@
 import { DatabaseSync } from "node:sqlite";
 import type { ChatMessage } from "@sololab/protocol";
 import { describe, expect, it } from "vitest";
-import { buildContext, buildSystemPrompt, classifyError } from "../src/chat/context.ts";
+import {
+  buildContext,
+  buildSystemPrompt,
+  classifyError,
+  toPreview,
+  withLiveText,
+} from "../src/chat/context.ts";
 import { ChatStore } from "../src/chat/store.ts";
 import type { Sql } from "../src/providers/store.ts";
 
@@ -117,5 +123,42 @@ describe("错误分类", () => {
   it("网络错误 → 连不上；其他 → 内部错误", () => {
     expect(classifyError(new TypeError("fetch failed")).code).toBe("unreachable");
     expect(classifyError(new Error("boom")).code).toBe("internal");
+  });
+});
+
+describe("多端同步", () => {
+  const msg = (over: Partial<ChatMessage>): ChatMessage => ({
+    id: "r",
+    seq: 2,
+    role: "assistant",
+    text: "库里落后的",
+    status: "streaming",
+    error: null,
+    model: null,
+    createdAt: 5,
+    ...over,
+  });
+
+  it("sync 时正在生成的回复用内存里的实时文字", () => {
+    const out = withLiveText([msg({})], { messageId: "r", text: "库里落后的，加上最新的" });
+    expect(out[0]?.text).toBe("库里落后的，加上最新的");
+  });
+
+  it("已经结束的、或者没在生成的，不动", () => {
+    expect(withLiveText([msg({ status: "done" })], { messageId: "r", text: "x" })[0]?.text).toBe(
+      "库里落后的",
+    );
+    expect(withLiveText([msg({})], null)[0]?.text).toBe("库里落后的");
+  });
+
+  it("预览：去换行，截到 100 个字", () => {
+    const p = toPreview({
+      role: "assistant",
+      text: `第一行\n\n第二行${"字".repeat(200)}`,
+      createdAt: 9,
+    });
+    expect(p.text.startsWith("第一行 第二行")).toBe(true);
+    expect(p.text.length).toBe(100);
+    expect(p.at).toBe(9);
   });
 });

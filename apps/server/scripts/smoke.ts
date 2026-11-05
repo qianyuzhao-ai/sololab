@@ -331,6 +331,53 @@ chatWs.send(encodeMessage({ type: "chat.sync", afterSeq: 0 }));
 const emptyHistory = await waitFor("chat.history");
 check("新 agent 的 chat.sync → 空的历史", emptyHistory?.messages.length === 0, emptyHistory);
 
+/** 再开一条连接（模拟另一个标签页 / 设备），握手好，带自己的收件箱。 */
+async function connect(path: string) {
+  const ws = new WebSocket(`${base.replace(/^http/, "ws")}${path}`, {
+    headers: { authorization: `Bearer ${bearer}` },
+  } as never);
+  const inbox: ServerMessage[] = [];
+  ws.addEventListener("message", (e) => {
+    const r = decodeServerMessage(String(e.data));
+    if (r.ok) inbox.push(r.message);
+  });
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve);
+    ws.addEventListener("error", reject);
+  });
+  async function wait<T extends ServerMessage["type"]>(
+    type: T,
+    match: (m: Extract<ServerMessage, { type: T }>) => boolean = () => true,
+    timeoutMs = 20_000,
+  ) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const i = inbox.findIndex(
+        (m) => m.type === type && match(m as Extract<ServerMessage, { type: T }>),
+      );
+      if (i >= 0) return inbox.splice(i, 1)[0] as Extract<ServerMessage, { type: T }>;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return undefined;
+  }
+  ws.send(
+    encodeMessage({ type: "hello", protocol: PROTOCOL_VERSION, app: "web", appVersion: "smoke" }),
+  );
+  await wait("hello_ok");
+  return { ws, wait };
+}
+
+// 第二个标签页连同一个 agent；再开一条到 UserDO 的事件连接
+const otherTab = await connect(`/api/agents/${mainAgent.json.id}/ws`);
+const userEvents = await connect("/api/me/ws");
+userEvents.ws.send(encodeMessage({ type: "user.sync" }));
+const snapshot = await userEvents.wait("user.snapshot");
+check(
+  "UserDO 连接：user.sync → 每个 agent 的状态，都是空闲",
+  snapshot?.agents.length === 2 && snapshot.agents.every((a) => !a.busy),
+  snapshot,
+);
+
 chatWs.send(encodeMessage({ type: "chat.send", clientId: "c1", text: "你好" }));
 const userEcho = await waitFor("chat.message");
 const replyStart = await waitFor("chat.message");
@@ -343,6 +390,23 @@ check(
   { userEcho, replyStart },
 );
 const doneMsg = await waitFor("chat.done");
+const otherEcho = await otherTab.wait("chat.message", (m) => m.message.role === "user");
+const otherDone = await otherTab.wait("chat.done");
+check(
+  "另一个标签页也收到了这条消息和回复的结束",
+  otherEcho?.message.text === "你好" && otherDone?.messageId === replyStart?.message.id,
+  { otherEcho, otherDone },
+);
+const busyEvent = await userEvents.wait("user.activity", (m) => m.activity.busy);
+const idleEvent = await userEvents.wait("user.activity", (m) => !m.activity.busy);
+check(
+  "UserDO 连接：先收到「正在回复」，再收到「回复完了」，带预览",
+  busyEvent?.activity.agentId === mainAgent.json.id && idleEvent?.activity.preview?.text === "你好",
+  { busyEvent, idleEvent },
+);
+otherTab.ws.close();
+userEvents.ws.close();
+
 check(
   "假 Key → 回复以出错结束，原因是 Key 不对或连不上",
   doneMsg?.status === "error" &&

@@ -1,23 +1,36 @@
 /**
  * UserDO：每个用户一个 Durable Object，名字就是用户 id。
  *
- * 现在放：Provider 配置（API Key 用信封加密存）、「关于你」、agent 目录、主 agent 指针。
- * 以后放：Task 表、用量汇总。
+ * 现在放：Provider 配置（API Key 用信封加密存）、「关于你」、agent 目录、主 agent 指针、
+ * 每个 agent 的状态（侧栏用）。以后放：Task 表、用量汇总。
  *
- * Worker 通过 RPC 调这里的方法。解密 Key 只在这个 DO 里发生，明文不出 DO。
+ * Worker 通过 RPC 调这里的方法。解密 Key 只在这个 DO 里发生，明文不出服务端。
+ *
+ * 客户端还会连一条 WebSocket 上来（GET /api/me/ws），收全局事件：
+ * 某个 agent 开始 / 结束回复（user.activity）、某类数据变了（user.changed）。
  */
-import type {
-  AgentView,
-  CreateAgentRequest,
-  CreateProviderRequest,
-  OnboardingState,
-  ProviderView,
-  TestProviderResponse,
-  UpdateProviderRequest,
-  UserProfile,
+import {
+  type AgentActivity,
+  type AgentView,
+  type ChangeTopic,
+  type CreateAgentRequest,
+  type CreateProviderRequest,
+  encodeMessage,
+  type OnboardingState,
+  type ProviderView,
+  type ServerMessage,
+  type TestProviderResponse,
+  type UpdateProviderRequest,
+  type UserProfile,
 } from "@sololab/protocol";
-import { Agent, type AgentStaticOptions } from "agents";
+import { Agent, type AgentStaticOptions, type Connection, type WSMessage } from "agents";
 import { importMasterKey } from "../crypto/envelope.ts";
+import {
+  handleClientFrame,
+  INITIAL_SESSION,
+  readProtocolPolicy,
+  type SessionState,
+} from "../protocol/session.ts";
 import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
 import { AccountStore } from "./account-store.ts";
@@ -57,7 +70,9 @@ export class UserDO extends Agent<Env> {
   }
 
   async setProfile(profile: UserProfile): Promise<UserProfile> {
-    return this.accounts().setProfile(profile);
+    const saved = this.accounts().setProfile(profile);
+    this.changed("profile");
+    return saved;
   }
 
   async listAgents(): Promise<AgentView[]> {
@@ -76,7 +91,15 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
-    return this.accounts().createAgent({ name: input.name, color: input.color });
+    const agent = this.accounts().createAgent({ name: input.name, color: input.color });
+    this.changed("agents");
+    return agent;
+  }
+
+  /** AgentDO 通知：某个 agent 开始 / 结束回复了。记下来，推给这个用户所有的连接。 */
+  async reportActivity(activity: AgentActivity): Promise<void> {
+    this.accounts().setActivity(activity);
+    this.broadcastUser({ type: "user.activity", activity });
   }
 
   /**
@@ -96,7 +119,9 @@ export class UserDO extends Agent<Env> {
     return this.catchInput(async () => {
       const store = this.providers();
       const created = await store.create(input);
-      return (await this.check(created.id)) ?? created;
+      const checked = (await this.check(created.id)) ?? created;
+      this.changed("providers");
+      return checked;
     });
   }
 
@@ -108,15 +133,19 @@ export class UserDO extends Agent<Env> {
     return this.catchInput(async () => {
       const updated = await this.providers().update(id, input);
       if (!updated) return null;
-      if (input.apiKey !== undefined || input.baseUrl !== undefined) {
-        return (await this.check(id)) ?? updated;
-      }
-      return updated;
+      const result =
+        input.apiKey !== undefined || input.baseUrl !== undefined
+          ? ((await this.check(id)) ?? updated)
+          : updated;
+      this.changed("providers");
+      return result;
     });
   }
 
   async deleteProvider(id: string): Promise<boolean> {
-    return this.providers().delete(id);
+    const deleted = this.providers().delete(id);
+    if (deleted) this.changed("providers");
+    return deleted;
   }
 
   /** 测一个已保存的 Provider，结果存下来，也原样返回给页面显示。 */
@@ -128,11 +157,53 @@ export class UserDO extends Agent<Env> {
     if (!target) return null;
     const result = await checkProvider(target);
     const provider = store.recordCheck(id, result);
+    if (provider) this.changed("providers");
     return provider ? { provider, result } : null;
   }
 
   private async check(id: string): Promise<ProviderView | null> {
     return (await this.testProvider(id))?.provider ?? null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 全局事件的连接
+  // ---------------------------------------------------------------------------
+
+  override onConnect(connection: Connection<SessionState>): void {
+    connection.setState(INITIAL_SESSION);
+  }
+
+  /** 握手、心跳跟 AgentDO 一样；握手后只认 user.sync，回当前所有 agent 的状态。 */
+  override onMessage(connection: Connection<SessionState>, message: WSMessage): void {
+    const result = handleClientFrame(
+      connection.state ?? INITIAL_SESSION,
+      typeof message === "string" ? message : null,
+      readProtocolPolicy(this.env.MIN_PROTOCOL_VERSION),
+      Date.now(),
+    );
+    connection.setState(result.state);
+    for (const reply of result.replies) connection.send(encodeMessage(reply));
+    if (result.close) {
+      connection.close(result.close.code, result.close.reason);
+      return;
+    }
+    if (result.forward?.type === "user.sync") {
+      connection.send(
+        encodeMessage({ type: "user.snapshot", agents: this.accounts().activities() }),
+      );
+    }
+  }
+
+  /** 某类数据变了，告诉这个用户所有的连接（别的标签页、别的设备）去重新拉。 */
+  private changed(topic: ChangeTopic): void {
+    this.broadcastUser({ type: "user.changed", topic });
+  }
+
+  private broadcastUser(message: ServerMessage): void {
+    const text = encodeMessage(message);
+    for (const conn of this.getConnections<SessionState>()) {
+      if (conn.state?.phase === "ready") conn.send(text);
+    }
   }
 
   private async catchInput<T>(run: () => Promise<T>): Promise<T | InputError> {

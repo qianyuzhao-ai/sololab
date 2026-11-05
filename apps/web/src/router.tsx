@@ -10,6 +10,7 @@ import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
+import { UserEventsProvider } from "./lib/use-user-events.tsx";
 import { ChatPage } from "./pages/chat/chat-page.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
@@ -73,7 +74,12 @@ const appRoute = createRoute({
     if (!data) throw redirect({ to: "/login", search: { redirect: location.href } });
     return { session: data };
   },
-  component: Outlet,
+  // 登录后的页面共用一条到 UserDO 的事件连接。
+  component: () => (
+    <UserEventsProvider>
+      <Outlet />
+    </UserEventsProvider>
+  ),
 });
 
 /** 引导做完以后才能进的页面（对话、调试）。没做完（还没有主 agent）先去引导页缺的那一步。 */

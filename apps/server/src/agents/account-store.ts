@@ -5,6 +5,7 @@
  * agent 的详情（人格、模型、对话）不在这里，在它自己的 AgentDO 里。
  */
 import {
+  type AgentActivity,
   type AgentColor,
   type AgentView,
   EMPTY_PROFILE,
@@ -46,6 +47,13 @@ export class AccountStore {
       updated_at INTEGER NOT NULL
     )`;
     this.sql`INSERT OR IGNORE INTO user_settings (id, updated_at) VALUES (1, ${this.now()})`;
+    // 每个 agent 是不是正在回复、最后一条消息的预览。侧栏用，由 AgentDO 通知过来。
+    this.sql`CREATE TABLE IF NOT EXISTS agent_activity (
+      agent_id TEXT PRIMARY KEY,
+      busy INTEGER NOT NULL DEFAULT 0,
+      preview_json TEXT,
+      updated_at INTEGER NOT NULL
+    )`;
     this.sql`CREATE TABLE IF NOT EXISTS agents (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -110,6 +118,33 @@ export class AccountStore {
       this.sql`UPDATE user_settings SET primary_agent_id = ${id}, updated_at = ${now} WHERE id = 1`;
     }
     return this.getAgent(id) as AgentView;
+  }
+
+  /** 记下某个 agent 的最新状态。 */
+  setActivity(activity: AgentActivity): void {
+    this.migrate();
+    const preview = activity.preview ? JSON.stringify(activity.preview) : null;
+    this.sql`INSERT INTO agent_activity (agent_id, busy, preview_json, updated_at)
+      VALUES (${activity.agentId}, ${activity.busy ? 1 : 0}, ${preview}, ${this.now()})
+      ON CONFLICT (agent_id) DO UPDATE SET busy = excluded.busy,
+        preview_json = COALESCE(excluded.preview_json, agent_activity.preview_json),
+        updated_at = excluded.updated_at`;
+  }
+
+  /** 每个 agent 的状态。还没聊过的 agent 是空闲、没有预览。 */
+  activities(): AgentActivity[] {
+    this.migrate();
+    const rows = this.sql<{ agent_id: string; busy: number; preview_json: string | null }>`
+      SELECT agent_id, busy, preview_json FROM agent_activity`;
+    const byId = new Map(rows.map((r) => [r.agent_id, r]));
+    return this.listAgents().map((a) => {
+      const r = byId.get(a.id);
+      return {
+        agentId: a.id,
+        busy: r?.busy === 1,
+        preview: r?.preview_json ? JSON.parse(r.preview_json) : null,
+      };
+    });
   }
 
   /** 引导做到哪了。有主 agent 就算做完；「关于你」可以跳过，不算条件。 */

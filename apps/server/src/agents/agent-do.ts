@@ -8,7 +8,9 @@
  * 调模型交给 AI SDK 的 streamText，消息存自己的表，用 packages/protocol 里的消息推给客户端。
  */
 import {
+  type AgentActivity,
   type ChatError,
+  type ChatMessage,
   encodeMessage,
   type ModelRef,
   type ServerMessage,
@@ -21,7 +23,14 @@ import {
   type WSMessage,
 } from "agents";
 import { streamText } from "ai";
-import { buildContext, buildSystemPrompt, CONTEXT_LIMIT, classifyError } from "../chat/context.ts";
+import {
+  buildContext,
+  buildSystemPrompt,
+  CONTEXT_LIMIT,
+  classifyError,
+  toPreview,
+  withLiveText,
+} from "../chat/context.ts";
 import { createLanguageModel } from "../chat/model.ts";
 import { ChatStore } from "../chat/store.ts";
 import {
@@ -30,6 +39,7 @@ import {
   INITIAL_SESSION,
   readProtocolPolicy,
   type SessionState,
+  type UserClientMessage,
 } from "../protocol/session.ts";
 
 /** 生成过程中多久落库一次已生成的文字。 */
@@ -49,8 +59,8 @@ export class AgentDO extends Agent<Env> {
 
   private profileReady = false;
   private chatStore?: ChatStore;
-  /** 正在生成的回复。同一时间只有一条。 */
-  private running: { messageId: string; controller: AbortController } | null = null;
+  /** 正在生成的回复。同一时间只有一条。text 是到目前为止的完整文字（比库里的新）。 */
+  private running: { messageId: string; text: string; controller: AbortController } | null = null;
 
   private chats(): ChatStore {
     this.chatStore ??= new ChatStore(this.sql.bind(this));
@@ -59,12 +69,34 @@ export class AgentDO extends Agent<Env> {
 
   /** DO 启动时：上次被打断、一直停在「正在生成」的回复，标成出错。 */
   override async onStart(): Promise<void> {
-    this.chats().closeDangling();
+    const closed = this.chats().closeDangling();
+    const last = closed.at(-1);
+    if (last) this.reportActivity(false, last);
   }
 
   /** 名字是「用户 id:agent id」，前半段就是用户 id。 */
   private userId(): string {
     return this.name.split(":")[0] ?? "";
+  }
+
+  /** 后半段是 agent id。 */
+  private agentId(): string {
+    return this.name.slice(this.name.indexOf(":") + 1);
+  }
+
+  /**
+   * 告诉 UserDO 这个 agent 开始 / 结束回复了，UserDO 再推给这个用户所有的连接（侧栏用）。
+   * 只是通知，失败了不影响对话，不等它。
+   */
+  private reportActivity(busy: boolean, last: ChatMessage | null): void {
+    const activity: AgentActivity = {
+      agentId: this.agentId(),
+      busy,
+      preview: last ? toPreview(last) : null,
+    };
+    getAgentByName(this.env.USER_DO, this.userId())
+      .then((userDo) => userDo.reportActivity(activity))
+      .catch((e) => console.error("通知 UserDO 失败", e));
   }
 
   /** 这个 agent 自己的配置，只有一行。用户画像覆盖（profile_override）等做 agent 编辑时再加。 */
@@ -130,11 +162,22 @@ export class AgentDO extends Agent<Env> {
   // 对话
   // ---------------------------------------------------------------------------
 
-  private handleChat(connection: Connection<SessionState>, msg: ChatClientMessage): void {
+  private handleChat(
+    connection: Connection<SessionState>,
+    msg: ChatClientMessage | UserClientMessage,
+  ): void {
     const store = this.chats();
     switch (msg.type) {
       case "chat.sync":
-        this.sendTo(connection, { type: "chat.history", messages: store.after(msg.afterSeq) });
+        // 正在生成的那条用内存里的实时文字，跟后面的 delta 接得上（见 withLiveText）。
+        this.sendTo(connection, {
+          type: "chat.history",
+          messages: withLiveText(store.after(msg.afterSeq), this.running),
+        });
+        return;
+
+      case "user.sync":
+        // 用户级事件归 UserDO 管，连到 AgentDO 的客户端发这个就忽略。
         return;
 
       case "chat.stop":
@@ -150,8 +193,10 @@ export class AgentDO extends Agent<Env> {
           });
           return;
         }
-        this.broadcastChat({ type: "chat.message", message: store.addUser(msg.text) });
+        const userMessage = store.addUser(msg.text);
+        this.broadcastChat({ type: "chat.message", message: userMessage });
         this.startGeneration();
+        this.reportActivity(true, userMessage);
         return;
       }
 
@@ -172,6 +217,7 @@ export class AgentDO extends Agent<Env> {
           this.broadcastChat({ type: "chat.removed", messageId: last.id });
         }
         this.startGeneration();
+        this.reportActivity(true, store.last());
         return;
       }
     }
@@ -187,7 +233,7 @@ export class AgentDO extends Agent<Env> {
    */
   private startGeneration(): void {
     const controller = new AbortController();
-    this.running = { messageId: "", controller };
+    this.running = { messageId: "", text: "", controller };
     this.keepAliveWhile(() => this.generate(controller))
       .catch((e) => console.error("生成回复时出错", e))
       .finally(() => {
@@ -232,6 +278,7 @@ export class AgentDO extends Agent<Env> {
       for await (const part of result.fullStream) {
         if (part.type === "text-delta" && part.text) {
           text += part.text;
+          if (this.running) this.running.text = text;
           this.broadcastChat({ type: "chat.delta", messageId: reply.id, text: part.text });
           if (Date.now() - lastSave > SAVE_EVERY_MS) {
             store.saveProgress(reply.id, text);
@@ -258,8 +305,10 @@ export class AgentDO extends Agent<Env> {
     error: ChatError | null,
     usage?: unknown,
   ): void {
-    this.chats().finish(id, { text, status, error, usage });
+    const finished = this.chats().finish(id, { text, status, error, usage });
     this.broadcastChat({ type: "chat.done", messageId: id, status, error });
+    // 空回复（出错、刚开始就停）不当预览，用前一条（用户的问题）。
+    this.reportActivity(false, finished?.text ? finished : this.chats().lastWithText());
   }
 
   private sendTo(connection: Connection<SessionState>, message: ServerMessage): void {

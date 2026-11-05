@@ -34,13 +34,15 @@ export const CLOSE_UPGRADE_REQUIRED = 4426; // 借用 HTTP 426 Upgrade Required 
 
 /** 对话相关的客户端消息。握手、心跳由这一层处理，对话消息转交给 AgentDO。 */
 export type ChatClientMessage = Extract<ClientMessage, { type: `chat.${string}` }>;
+/** 用户级事件的客户端消息，转交给 UserDO。 */
+export type UserClientMessage = Extract<ClientMessage, { type: `user.${string}` }>;
 
 export interface FrameResult {
   state: SessionState;
   replies: ServerMessage[];
   close?: { code: number; reason: string };
-  /** 握手后的对话消息：这一层不处理，交给调用方（AgentDO）。 */
-  forward?: ChatClientMessage;
+  /** 握手后的业务消息：这一层不处理，交给调用方（AgentDO 处理 chat.*，UserDO 处理 user.*）。 */
+  forward?: ChatClientMessage | UserClientMessage;
 }
 
 /**
@@ -126,7 +128,8 @@ export function handleClientFrame(
     case "chat.sync":
     case "chat.send":
     case "chat.stop":
-    case "chat.retry": {
+    case "chat.retry":
+    case "user.sync": {
       if (state.phase !== "ready") {
         return reply(state, error("handshake_required", "请先发送 hello"));
       }

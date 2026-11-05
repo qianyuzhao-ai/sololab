@@ -146,6 +146,14 @@ app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   return c.json({ ...view, ...(await agent.getConfig()) } satisfies AgentDetail);
 });
 
+/** 客户端连自己的 UserDO，收全局事件（agent 状态、数据变化）。 */
+app.get("/api/me/ws", withAuth, requireSession, async (c) => {
+  if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+    return c.text("需要 WebSocket 连接", 426);
+  }
+  return (await userDo(c)).fetch(c.req.raw);
+});
+
 /** 客户端连某个 agent 的 WebSocket。 */
 app.get("/api/agents/:agentId/ws", withAuth, requireSession, async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {

@@ -75,3 +75,24 @@ describe("引导状态", () => {
     expect(store.onboarding(true).primaryAgentId).toBe(agent.id);
   });
 });
+
+describe("agent 状态（侧栏用）", () => {
+  it("没聊过是空闲、没预览；记下以后能读回来", () => {
+    const { store } = setup();
+    const a = store.createAgent({ name: "管家", color: "purple" });
+    expect(store.activities()).toEqual([{ agentId: a.id, busy: false, preview: null }]);
+
+    const preview = { role: "user" as const, text: "你好", at: 1 };
+    store.setActivity({ agentId: a.id, busy: true, preview });
+    expect(store.activities()[0]).toEqual({ agentId: a.id, busy: true, preview });
+  });
+
+  it("新状态不带预览时，保留原来的预览", () => {
+    const { store } = setup();
+    const a = store.createAgent({ name: "管家", color: "purple" });
+    const preview = { role: "assistant" as const, text: "好的", at: 2 };
+    store.setActivity({ agentId: a.id, busy: true, preview });
+    store.setActivity({ agentId: a.id, busy: false, preview: null });
+    expect(store.activities()[0]).toEqual({ agentId: a.id, busy: false, preview });
+  });
+});

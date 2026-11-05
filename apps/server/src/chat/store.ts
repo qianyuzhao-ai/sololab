@@ -89,6 +89,14 @@ export class ChatStore {
     return row ? toMessage(row) : null;
   }
 
+  /** 最近一条有文字的消息（侧栏预览用）。 */
+  lastWithText(): ChatMessage | null {
+    this.migrate();
+    const row = this
+      .sql<MessageRow>`SELECT * FROM messages WHERE text != '' ORDER BY seq DESC LIMIT 1`[0];
+    return row ? toMessage(row) : null;
+  }
+
   addUser(text: string): ChatMessage {
     return this.insert("user", text, "done", null);
   }

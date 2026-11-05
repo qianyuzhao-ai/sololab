@@ -31,8 +31,15 @@ export interface LogEntry {
 
 /** 对话相关的服务端消息，交给对话那一层处理。 */
 export type ChatServerMessage = Extract<ServerMessage, { type: `chat.${string}` }>;
-/** 对话相关的客户端消息。 */
-export type ChatClientMessage = Extract<ClientMessage, { type: `chat.${string}` }>;
+/** 用户级事件（UserDO 推的）。 */
+export type UserServerMessage = Extract<ServerMessage, { type: `user.${string}` }>;
+/** 握手、心跳以外的业务消息：这一层不处理，交给上层。 */
+export type AppServerMessage = ChatServerMessage | UserServerMessage;
+/** 上层发的业务消息。 */
+export type AppClientMessage = Extract<
+  ClientMessage,
+  { type: `chat.${string}` | `user.${string}` }
+>;
 
 export interface ConnectionSnapshot {
   status: ConnectionStatus;
@@ -83,7 +90,7 @@ export class AgentConnection {
   private socket: SocketLike | null = null;
   private snapshot: ConnectionSnapshot = { status: { kind: "idle" }, log: [] };
   private readonly listeners = new Set<() => void>();
-  private readonly chatListeners = new Set<(message: ChatServerMessage) => void>();
+  private readonly eventListeners = new Set<(message: AppServerMessage) => void>();
   private readonly readyListeners = new Set<() => void>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -111,10 +118,10 @@ export class AgentConnection {
 
   getSnapshot = (): ConnectionSnapshot => this.snapshot;
 
-  /** 订阅对话消息（chat.*）。 */
-  onChat(listener: (message: ChatServerMessage) => void): () => void {
-    this.chatListeners.add(listener);
-    return () => this.chatListeners.delete(listener);
+  /** 订阅业务消息（chat.*、user.*）。 */
+  onEvent(listener: (message: AppServerMessage) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
   }
 
   /** 每次握手成功（包括断线重连后）都会调用，对话那一层在这里补消息。 */
@@ -123,8 +130,8 @@ export class AgentConnection {
     return () => this.readyListeners.delete(listener);
   }
 
-  /** 发一条对话消息。还没握手成功就发不出去，返回 false。 */
-  sendChat(message: ChatClientMessage): boolean {
+  /** 发一条业务消息。还没握手成功就发不出去，返回 false。 */
+  sendEvent(message: AppClientMessage): boolean {
     if (this.snapshot.status.kind !== "ready") return false;
     return this.send(message);
   }
@@ -198,8 +205,8 @@ export class AgentConnection {
     // 流式回复的每一小段不进调试日志，不然一条回复就把日志刷满了。
     if (message.type !== "chat.delta") this.log("in", raw);
 
-    if (message.type.startsWith("chat.")) {
-      for (const listener of this.chatListeners) listener(message as ChatServerMessage);
+    if (message.type.startsWith("chat.") || message.type.startsWith("user.")) {
+      for (const listener of this.eventListeners) listener(message as AppServerMessage);
       return;
     }
 
