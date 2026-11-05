@@ -36,3 +36,6 @@ export function partsText(parts: readonly MessagePart[]): string {
 export function messageText(message: Pick<ChatMessage, "parts">): string {
   return partsText(message.parts);
 }
+
+/** 主对话的会话 id。 */
+export const MAIN_SESSION_ID = "main";

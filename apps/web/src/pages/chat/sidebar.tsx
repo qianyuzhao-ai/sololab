@@ -5,7 +5,8 @@ import { IconButton } from "../../components/icon-button.tsx";
 import { MoreIcon, PlusIcon, SettingsIcon } from "../../components/icons.tsx";
 import { Menu } from "../../components/menu.tsx";
 import { authClient } from "../../lib/auth-client.ts";
-import { useAgentActivity } from "../../lib/use-user-events.tsx";
+import { useAgentActivity, useTasks } from "../../lib/use-user-events.tsx";
+import { hasActiveTask } from "../../lib/user-events.ts";
 
 /** 主对话页的左侧栏：主 agent 卡片置顶，下面是工作 agent，最底下是账号和设置。 */
 export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; currentId: string }) {
@@ -15,6 +16,10 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
   const workers = agents.filter((a) => !a.isPrimary);
   const email = session.data?.user.email ?? "";
   const activity = useAgentActivity();
+  const tasks = useTasks();
+  /** 工作 agent 的状态：有没做完的任务是「进行中」，在跟你聊是「正在回复」。 */
+  const workerStatus = (id: string) =>
+    hasActiveTask(tasks, id) ? "进行中" : activity[id]?.busy ? "正在回复" : null;
 
   return (
     <nav
@@ -65,7 +70,7 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
           >
             <span className="relative">
               <AgentAvatar color={a.color} size="l" />
-              {activity[a.id]?.busy && (
+              {workerStatus(a.id) && (
                 <span
                   aria-hidden="true"
                   className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-status-running ring-2 ring-bg-sidebar"
@@ -75,9 +80,9 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-2">
                 <span className="truncate text-body">{a.name}</span>
-                {activity[a.id]?.busy && (
+                {workerStatus(a.id) && (
                   <span className="ml-auto shrink-0 text-caption text-status-running">
-                    正在回复
+                    {workerStatus(a.id)}
                   </span>
                 )}
               </span>

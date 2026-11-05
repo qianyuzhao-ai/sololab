@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { AgentConnection, type ChatServerMessage } from "./agent-connection.ts";
-import { applyChatEvent, EMPTY_CHAT, isGenerating, syncFrom } from "./chat-state.ts";
+import {
+  applyChatEvent,
+  EMPTY_CHAT,
+  isGenerating,
+  lastMainMessage,
+  syncFrom,
+} from "./chat-state.ts";
 import { agentSocketUrl } from "./use-agent-connection.ts";
 
 /**
@@ -47,6 +53,8 @@ export function useChat(agentId: string) {
     status,
     synced,
     messages: state.messages,
+    /** 主对话的最后一条（工作 agent 的窗口里还有任务会话的消息，重新生成只对主对话）。 */
+    lastMain: lastMainMessage(state),
     notice: state.notice,
     generating: isGenerating(state),
     send: (text: string) =>

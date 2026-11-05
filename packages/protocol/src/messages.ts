@@ -17,6 +17,7 @@ import {
   ServerUserActivity,
   ServerUserChanged,
   ServerUserSnapshot,
+  ServerUserTask,
 } from "./user-events.ts";
 
 // ---------------------------------------------------------------------------
@@ -138,5 +139,6 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerUserSnapshot,
   ServerUserActivity,
   ServerUserChanged,
+  ServerUserTask,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;

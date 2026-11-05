@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SoloLab Protocol",
   "description": "由 packages/protocol 自动生成，不要手改。",
-  "x-protocol-version": 2,
+  "x-protocol-version": 3,
   "$defs": {
     "ClientMessage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -265,11 +265,15 @@
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "sessionId": {
+                    "type": "string"
+                  },
                   "role": {
                     "type": "string",
                     "enum": [
                       "user",
-                      "assistant"
+                      "assistant",
+                      "event"
                     ]
                   },
                   "parts": {
@@ -347,6 +351,47 @@
                             "input",
                             "state"
                           ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "task"
+                            },
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "agentName": {
+                              "type": "string"
+                            },
+                            "event": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "failed",
+                                "needs_input"
+                              ]
+                            },
+                            "brief": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "taskId",
+                            "agentId",
+                            "agentName",
+                            "event",
+                            "brief",
+                            "text"
+                          ]
                         }
                       ]
                     }
@@ -406,6 +451,7 @@
                 "required": [
                   "id",
                   "seq",
+                  "sessionId",
                   "role",
                   "parts",
                   "status",
@@ -439,11 +485,15 @@
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
                 },
+                "sessionId": {
+                  "type": "string"
+                },
                 "role": {
                   "type": "string",
                   "enum": [
                     "user",
-                    "assistant"
+                    "assistant",
+                    "event"
                   ]
                 },
                 "parts": {
@@ -521,6 +571,47 @@
                           "input",
                           "state"
                         ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "task"
+                          },
+                          "taskId": {
+                            "type": "string"
+                          },
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "agentName": {
+                            "type": "string"
+                          },
+                          "event": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "failed",
+                              "needs_input"
+                            ]
+                          },
+                          "brief": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "taskId",
+                          "agentId",
+                          "agentName",
+                          "event",
+                          "brief",
+                          "text"
+                        ]
                       }
                     ]
                   }
@@ -580,6 +671,7 @@
               "required": [
                 "id",
                 "seq",
+                "sessionId",
                 "role",
                 "parts",
                 "status",
@@ -823,7 +915,8 @@
                             "type": "string",
                             "enum": [
                               "user",
-                              "assistant"
+                              "assistant",
+                              "event"
                             ]
                           },
                           "text": {
@@ -853,11 +946,87 @@
                   "preview"
                 ]
               }
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "fromAgentId": {
+                    "type": "string"
+                  },
+                  "toAgentId": {
+                    "type": "string"
+                  },
+                  "brief": {
+                    "type": "string"
+                  },
+                  "expectedOutput": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "running",
+                      "needs_input",
+                      "done",
+                      "failed",
+                      "cancelled"
+                    ]
+                  },
+                  "result": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "question": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "updatedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "fromAgentId",
+                  "toAgentId",
+                  "brief",
+                  "expectedOutput",
+                  "status",
+                  "result",
+                  "question",
+                  "error",
+                  "createdAt",
+                  "updatedAt"
+                ]
+              }
             }
           },
           "required": [
             "type",
-            "agents"
+            "agents",
+            "tasks"
           ]
         },
         {
@@ -885,7 +1054,8 @@
                           "type": "string",
                           "enum": [
                             "user",
-                            "assistant"
+                            "assistant",
+                            "event"
                           ]
                         },
                         "text": {
@@ -940,6 +1110,91 @@
           "required": [
             "type",
             "topic"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "user.task"
+            },
+            "task": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "fromAgentId": {
+                  "type": "string"
+                },
+                "toAgentId": {
+                  "type": "string"
+                },
+                "brief": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "running",
+                    "needs_input",
+                    "done",
+                    "failed",
+                    "cancelled"
+                  ]
+                },
+                "result": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "question": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "updatedAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "fromAgentId",
+                "toAgentId",
+                "brief",
+                "expectedOutput",
+                "status",
+                "result",
+                "question",
+                "error",
+                "createdAt",
+                "updatedAt"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "task"
           ]
         }
       ]

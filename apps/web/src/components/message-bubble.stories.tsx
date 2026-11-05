@@ -7,6 +7,7 @@ const t = (text: string): MessagePart[] => (text ? [{ type: "text", text }] : []
 const base: ChatMessage = {
   id: "m",
   seq: 1,
+  sessionId: "main",
   role: "assistant",
   parts: t(
     "好，周报草稿写好了：本周完成 P0 第 1 到 7 步，骨架已经能在本地跑通。**下周开始做登录。**",
