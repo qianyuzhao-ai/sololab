@@ -5,6 +5,7 @@ import { IconButton } from "../../components/icon-button.tsx";
 import { MoreIcon, SettingsIcon } from "../../components/icons.tsx";
 import { Menu } from "../../components/menu.tsx";
 import { authClient } from "../../lib/auth-client.ts";
+import { useAgentActivity } from "../../lib/use-user-events.tsx";
 
 /** 主对话页的左侧栏：主 agent 卡片置顶，下面是工作 agent，最底下是账号和设置。 */
 export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; currentId: string }) {
@@ -13,6 +14,7 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
   const primary = agents.find((a) => a.isPrimary);
   const workers = agents.filter((a) => !a.isPrimary);
   const email = session.data?.user.email ?? "";
+  const activity = useAgentActivity();
 
   return (
     <nav
@@ -29,6 +31,9 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
           >
             <AgentAvatar color={primary.color} size="xl" primary />
             <span className="text-body text-fg">{primary.name}</span>
+            {activity[primary.id]?.busy && (
+              <span className="text-caption text-status-running">正在回复</span>
+            )}
           </Link>
         </div>
       )}
@@ -48,8 +53,30 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
               currentId === a.id ? "bg-surface-2" : "hover:bg-surface"
             }`}
           >
-            <AgentAvatar color={a.color} size="l" />
-            <span className="truncate text-body">{a.name}</span>
+            <span className="relative">
+              <AgentAvatar color={a.color} size="l" />
+              {activity[a.id]?.busy && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-status-running ring-2 ring-bg-sidebar"
+                />
+              )}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex items-center gap-2">
+                <span className="truncate text-body">{a.name}</span>
+                {activity[a.id]?.busy && (
+                  <span className="ml-auto shrink-0 text-caption text-status-running">
+                    正在回复
+                  </span>
+                )}
+              </span>
+              {activity[a.id]?.preview && (
+                <span className="truncate text-footnote text-fg-muted">
+                  {activity[a.id]?.preview?.text}
+                </span>
+              )}
+            </span>
           </Link>
         ))
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
-import { AgentConnection } from "./agent-connection.ts";
+import { AgentConnection, type ChatServerMessage } from "./agent-connection.ts";
 import { applyChatEvent, EMPTY_CHAT, isGenerating, syncFrom } from "./chat-state.ts";
 import { agentSocketUrl } from "./use-agent-connection.ts";
 
@@ -25,12 +25,13 @@ export function useChat(agentId: string) {
   const [synced, markSynced] = useReducer(() => true, false);
 
   useEffect(() => {
-    const offChat = connection.onChat((event) => {
-      dispatch(event);
+    const offChat = connection.onEvent((event) => {
+      if (!event.type.startsWith("chat.")) return;
+      dispatch(event as ChatServerMessage);
       if (event.type === "chat.history") markSynced();
     });
     const offReady = connection.onReady(() => {
-      connection.sendChat({ type: "chat.sync", afterSeq: syncFrom(stateRef.current) });
+      connection.sendEvent({ type: "chat.sync", afterSeq: syncFrom(stateRef.current) });
     });
     connection.start();
     return () => {
@@ -49,8 +50,8 @@ export function useChat(agentId: string) {
     notice: state.notice,
     generating: isGenerating(state),
     send: (text: string) =>
-      connection.sendChat({ type: "chat.send", clientId: crypto.randomUUID(), text }),
-    stop: () => connection.sendChat({ type: "chat.stop" }),
-    retry: () => connection.sendChat({ type: "chat.retry" }),
+      connection.sendEvent({ type: "chat.send", clientId: crypto.randomUUID(), text }),
+    stop: () => connection.sendEvent({ type: "chat.stop" }),
+    retry: () => connection.sendEvent({ type: "chat.retry" }),
   };
 }
