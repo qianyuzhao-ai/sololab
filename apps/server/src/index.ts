@@ -166,6 +166,7 @@ app.delete("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   const result = await (await userDo(c)).deleteAgent(agentId);
   if (result === "not_found") return c.json({ error: "not found" }, 404);
   if (result === "primary") return badRequest("主 agent 不能删除");
+  if (result === "busy") return badRequest("它还有没做完的任务，先取消或者等它做完");
   const agent = await getAgentByName(
     c.env.AGENT_DO,
     agentObjectName(c.var.session.user.id, agentId),

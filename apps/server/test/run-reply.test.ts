@@ -2,7 +2,14 @@ import type { MessagePart, ToolPart } from "@sololab/protocol";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { MAX_STEPS, runReply } from "../src/chat/run-reply.ts";
-import { limitOutput, TOOL_OUTPUT_LIMIT, toolsFor } from "../src/tools/index.ts";
+import {
+  limitOutput,
+  rosterPrompt,
+  type TaskCallResult,
+  TOOL_OUTPUT_LIMIT,
+  type ToolContext,
+  toolsFor,
+} from "../src/tools/index.ts";
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -59,9 +66,16 @@ function scripted(steps: Chunk[][]) {
   });
 }
 
-const ctx = {
+const notUsed = async (): Promise<TaskCallResult> => ({ ok: false, error: "测试里没用到" });
+const ctx: ToolContext = {
   now: () => new Date("2026-11-05T04:00:00Z"),
   listWorkers: async () => [{ id: "w1", name: "研究员", busy: false }],
+  delegate: notUsed,
+  getTask: notUsed,
+  replyTask: notUsed,
+  cancelTask: notUsed,
+  askRequester: notUsed,
+  completeTask: notUsed,
 };
 
 async function run(model: MockLanguageModelV4, tools = toolsFor("primary", ctx)) {
@@ -130,7 +144,14 @@ describe("生成一条回复", () => {
 
   it("工作 agent 没有 list_agents；主 agent 有", async () => {
     expect(Object.keys(toolsFor("worker", ctx))).toEqual(["current_time"]);
-    expect(Object.keys(toolsFor("primary", ctx)).sort()).toEqual(["current_time", "list_agents"]);
+    expect(Object.keys(toolsFor("primary", ctx)).sort()).toEqual([
+      "cancel_task",
+      "current_time",
+      "delegate",
+      "get_task",
+      "list_agents",
+      "reply_task",
+    ]);
     const { result } = await run(
       scripted([
         step({ call: { id: "c", name: "list_agents", input: {} } }),
@@ -172,5 +193,112 @@ describe("工具结果截断", () => {
     };
     expect(long.truncated).toBe(true);
     expect(long.head.length).toBe(TOOL_OUTPUT_LIMIT);
+  });
+});
+
+describe("委派", () => {
+  const task = {
+    id: "t1",
+    fromAgentId: "main",
+    toAgentId: "w1",
+    brief: "查 DO 计费",
+    expectedOutput: "",
+    status: "running" as const,
+    result: null,
+    question: null,
+    error: null,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+
+  it("主 agent 调 delegate：参数原样转给 UserDO，返回 taskId", async () => {
+    const calls: unknown[] = [];
+    const tools = toolsFor("primary", {
+      ...ctx,
+      delegate: async (input) => {
+        calls.push(input);
+        return { ok: true, task };
+      },
+    });
+    const { result } = await run(
+      scripted([
+        step({
+          call: {
+            id: "c",
+            name: "delegate",
+            input: { agent_id: "w1", brief: "查 DO 计费", expected_output: "要点" },
+          },
+        }),
+        step({ text: "交给研究员了。" }),
+      ]),
+      tools,
+    );
+    expect(calls).toEqual([{ agentId: "w1", brief: "查 DO 计费", expectedOutput: "要点" }]);
+    expect((result.parts[0] as ToolPart).output).toMatchObject({ taskId: "t1" });
+  });
+
+  it("UserDO 拒绝时（比如超过上限），模型看到的是工具错误", async () => {
+    const tools = toolsFor("primary", {
+      ...ctx,
+      delegate: async () => ({ ok: false, error: "同时进行的任务最多 3 个" }),
+    });
+    const { result } = await run(
+      scripted([
+        step({
+          call: {
+            id: "c",
+            name: "delegate",
+            input: { agent_id: "w1", brief: "x", expected_output: "" },
+          },
+        }),
+        step({ text: "现在派不了。" }),
+      ]),
+      tools,
+    );
+    expect(result.parts[0]).toMatchObject({ state: "error", error: "同时进行的任务最多 3 个" });
+  });
+
+  it("工作 agent 做任务时有 ask_requester / complete_task；调了 complete_task 这一轮就停", async () => {
+    expect(Object.keys(toolsFor("worker", ctx, "task")).sort()).toEqual([
+      "ask_requester",
+      "complete_task",
+      "current_time",
+    ]);
+    const done: string[] = [];
+    const model = scripted([
+      step({ call: { id: "c", name: "complete_task", input: { result: "按请求计费" } } }),
+      step({ text: "不该走到这一步" }),
+    ]);
+    const result = await runReply({
+      model,
+      messages: [{ role: "user", content: "任务：查 DO 计费" }],
+      tools: toolsFor(
+        "worker",
+        {
+          ...ctx,
+          completeTask: async (r) => {
+            done.push(r);
+            return { ok: true, task: { ...task, status: "done", result: r } };
+          },
+        },
+        "task",
+      ),
+      stopAfterTools: ["complete_task", "ask_requester"],
+      abortSignal: new AbortController().signal,
+      onDelta: () => {},
+      onTool: () => {},
+    });
+    expect(done).toEqual(["按请求计费"]);
+    expect(model.doStreamCalls.length).toBe(1);
+    expect(result.parts.map((p) => p.type)).toEqual(["tool"]);
+  });
+});
+
+describe("提示词", () => {
+  it("主 agent 的名单：有就列出来，没有就提醒先建", () => {
+    expect(rosterPrompt([{ id: "w1", name: "研究员", busy: true }])).toContain(
+      "研究员（id: w1，正在忙）",
+    );
+    expect(rosterPrompt([])).toContain("还没有工作 agent");
   });
 });

@@ -1,7 +1,8 @@
 import type { AgentView } from "@sololab/protocol";
+import { MAIN_SESSION_ID } from "@sololab/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { Composer } from "../../components/composer.tsx";
 import { ConnectionBanner } from "../../components/connection-banner.tsx";
@@ -11,6 +12,12 @@ import { MessageBubble } from "../../components/message-bubble.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useChat } from "../../lib/use-chat.ts";
 import { ChatSidebar } from "./sidebar.tsx";
+import {
+  TaskEventNote,
+  TaskIncomingNote,
+  TaskSessionHeader,
+  useRenderTool,
+} from "./task-views.tsx";
 
 /** 空状态里的几个建议问题，点一下直接发。 */
 const SUGGESTIONS = ["你能帮我做什么？", "帮我把今天要做的事排个优先级", "用三句话介绍一下你自己"];
@@ -50,11 +57,12 @@ function ChatView({ agentId }: { agentId: string }) {
   });
   const agent: AgentView | undefined = agents?.find((a) => a.id === agentId);
   const chat = useChat(agentId);
+  const renderTool = useRenderTool(agents ?? []);
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   const canChat = chat.status.kind === "ready";
-  const last = chat.messages.at(-1);
+  const last = chat.lastMain;
 
   // 新内容来了：用户本来就在底部就跟着滚；往上翻了就不打扰，右下角出现「回到底部」。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 消息内容变化时都要检查一次
@@ -128,17 +136,39 @@ function ChatView({ agentId }: { agentId: string }) {
                 disabled={!canChat}
               />
             )}
-            {chat.messages.map((m) => (
-              <MessageBubble
-                key={m.id}
-                message={m}
-                onRegenerate={
-                  m.id === last?.id && m.role === "assistant" && !chat.generating && canChat
-                    ? chat.retry
-                    : undefined
-                }
-              />
-            ))}
+            {chat.messages.map((m, i) => {
+              const prev = chat.messages[i - 1];
+              const inTask = m.sessionId !== MAIN_SESSION_ID;
+              // 工作 agent 的窗口：任务会话的一段开头加一行「管家 派来的任务」。
+              const header =
+                inTask && prev?.sessionId !== m.sessionId ? (
+                  <TaskSessionHeader taskId={m.sessionId} agents={agents ?? []} />
+                ) : null;
+              const firstInTask =
+                inTask && !chat.messages.slice(0, i).some((x) => x.sessionId === m.sessionId);
+              const body =
+                m.role === "event" ? (
+                  <TaskEventNote message={m} agents={agents ?? []} />
+                ) : inTask && m.role === "user" ? (
+                  <TaskIncomingNote message={m} agents={agents ?? []} first={firstInTask} />
+                ) : (
+                  <MessageBubble
+                    message={m}
+                    renderTool={renderTool}
+                    onRegenerate={
+                      m.id === last?.id && m.role === "assistant" && !chat.generating && canChat
+                        ? chat.retry
+                        : undefined
+                    }
+                  />
+                );
+              return (
+                <Fragment key={m.id}>
+                  {header}
+                  {body}
+                </Fragment>
+              );
+            })}
           </div>
         </div>
 

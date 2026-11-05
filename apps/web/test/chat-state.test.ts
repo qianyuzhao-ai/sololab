@@ -1,12 +1,19 @@
 import { type ChatMessage, messageText } from "@sololab/protocol";
 import { describe, expect, it } from "vitest";
-import { applyChatEvent, EMPTY_CHAT, isGenerating, syncFrom } from "../src/lib/chat-state.ts";
+import {
+  applyChatEvent,
+  EMPTY_CHAT,
+  isGenerating,
+  lastMainMessage,
+  syncFrom,
+} from "../src/lib/chat-state.ts";
 
 const msg = (over: Partial<ChatMessage> & { text?: string }): ChatMessage => {
   const { text = "你好", ...rest } = over;
   return {
     id: "m1",
     seq: 1,
+    sessionId: "main",
     role: "user",
     parts: text ? [{ type: "text", text }] : [],
     status: "done",
@@ -101,5 +108,19 @@ describe("断线重连从哪补", () => {
 
   it("什么都没有：从 0 开始", () => {
     expect(syncFrom(EMPTY_CHAT)).toBe(0);
+  });
+});
+
+describe("工作 agent 的窗口：主对话和任务会话混在一起", () => {
+  it("任务会话在生成不算「正在回复」；重新生成只看主对话的最后一条", () => {
+    const s = {
+      ...EMPTY_CHAT,
+      messages: [
+        msg({ id: "a", seq: 1, role: "assistant" }),
+        msg({ id: "t", seq: 2, sessionId: "task-1", role: "assistant", status: "streaming" }),
+      ],
+    };
+    expect(isGenerating(s)).toBe(false);
+    expect(lastMainMessage(s)?.id).toBe("a");
   });
 });

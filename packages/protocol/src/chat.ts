@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { TaskPart } from "./tasks.ts";
 
 /**
  * 对话相关的 WebSocket 消息。跟握手、心跳走同一条连接。
  * 协议 v2：消息从一段文字（text）改成一串片段（parts），加了 chat.tool。
+ * 协议 v3：加了 event 角色（任务通知）和 task 片段。
  */
 
 /** 回复出错的原因，网页按这个显示对应的话。 */
@@ -31,7 +33,8 @@ export const ChatError = z.object({
 });
 export type ChatError = z.infer<typeof ChatError>;
 
-export const ChatRole = z.enum(["user", "assistant"]);
+/** event：系统插进对话的通知（比如任务完成了），不是用户也不是 agent 说的。 */
+export const ChatRole = z.enum(["user", "assistant", "event"]);
 export type ChatRole = z.infer<typeof ChatRole>;
 
 /** 一条消息的状态。用户消息永远是 done。 */
@@ -67,13 +70,23 @@ export const ToolPart = z.object({
 export type ToolPart = z.infer<typeof ToolPart>;
 
 /** 消息由一串片段组成，按出现的顺序排。 */
-export const MessagePart = z.discriminatedUnion("type", [TextPart, ReasoningPart, ToolPart]);
+export const MessagePart = z.discriminatedUnion("type", [
+  TextPart,
+  ReasoningPart,
+  ToolPart,
+  TaskPart,
+]);
 export type MessagePart = z.infer<typeof MessagePart>;
 
 export const ChatMessage = z.object({
   id: z.string(),
   /** 在这个 agent 里一直往上加的序号。断线重连时靠它补缺的消息。 */
   seq: z.number().int().positive(),
+  /**
+   * 属于哪个会话：跟用户的主对话是 "main"；工作 agent 做主 agent 派的任务时，每个任务一个会话，id 就是 task id。
+   * 工作 agent 的对话窗口里两种都显示，用这个区分。
+   */
+  sessionId: z.string(),
   role: ChatRole,
   parts: z.array(MessagePart),
   status: ChatStatus,

@@ -1,5 +1,10 @@
-import { type ChatErrorCode, type ChatMessage, messageText } from "@sololab/protocol";
-import { useState } from "react";
+import {
+  type ChatErrorCode,
+  type ChatMessage,
+  messageText,
+  type ToolPart,
+} from "@sololab/protocol";
+import { type ReactNode, useState } from "react";
 import { IconButton } from "./icon-button.tsx";
 import { CopyIcon, RetryIcon } from "./icons.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -19,6 +24,8 @@ export interface MessageBubbleProps {
   message: ChatMessage;
   /** 出错、停止或者是最后一条回复时，显示「重新生成」。 */
   onRegenerate?: () => void;
+  /** 某些工具片段想换个样子显示（比如 delegate 显示成任务卡片）。返回 null 就用默认的工具卡片。 */
+  renderTool?: (part: ToolPart) => ReactNode | null;
 }
 
 /**
@@ -26,7 +33,7 @@ export interface MessageBubbleProps {
  * 工具调用是一张卡片（ToolCallCard）。思考过程现在不显示。
  * 生成中最后一段正文末尾有紫色光标；出错时下面一行红字加重试；悬停时出现复制 / 重新生成。
  */
-export function MessageBubble({ message, onRegenerate }: MessageBubbleProps) {
+export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const user = message.role === "user";
   const streaming = message.status === "streaming";
@@ -57,7 +64,9 @@ export function MessageBubble({ message, onRegenerate }: MessageBubbleProps) {
     <div className="group flex flex-col items-start gap-1.5">
       {visible.map((p, i) =>
         p.type === "tool" ? (
-          <ToolCallCard key={p.toolCallId} part={p} />
+          <div key={p.toolCallId} className="w-full">
+            {renderTool?.(p) ?? <ToolCallCard part={p} />}
+          </div>
         ) : p.type === "text" ? (
           // 片段只会追加、不会挪位置，用下标当 key 没问题。
           // biome-ignore lint/suspicious/noArrayIndexKey: 片段只追加不重排

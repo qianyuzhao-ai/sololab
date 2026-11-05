@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TaskView } from "./tasks.ts";
 
 /**
  * 用户级的全局事件：走客户端到 UserDO 的那条连接（GET /api/me/ws）。
@@ -7,7 +8,7 @@ import { z } from "zod";
 
 /** 最后一条消息的预览：侧栏用。 */
 export const MessagePreview = z.object({
-  role: z.enum(["user", "assistant"]),
+  role: z.enum(["user", "assistant", "event"]),
   /** 前 100 个字，去掉换行。 */
   text: z.string(),
   at: z.number().int(),
@@ -34,10 +35,17 @@ export const ClientUserSync = z.object({ type: z.literal("user.sync") });
 
 // ---- 服务端 → 客户端 ----
 
-/** 回复 user.sync：每个 agent 的当前状态。 */
+/** 回复 user.sync：每个 agent 的当前状态，加上进行中的和最近的任务。 */
 export const ServerUserSnapshot = z.object({
   type: z.literal("user.snapshot"),
   agents: z.array(AgentActivity),
+  tasks: z.array(TaskView),
+});
+
+/** 某个任务有变化（新建、开工、提问、完成……）。 */
+export const ServerUserTask = z.object({
+  type: z.literal("user.task"),
+  task: TaskView,
 });
 
 /** 某个 agent 开始回复、回复完了。 */

@@ -423,8 +423,11 @@ const userEvents = await connect("/api/me/ws");
 userEvents.ws.send(encodeMessage({ type: "user.sync" }));
 const snapshot = await userEvents.wait("user.snapshot");
 check(
-  "UserDO 连接：user.sync → 每个 agent 的状态，都是空闲",
-  snapshot?.agents.length === 2 && snapshot.agents.every((a) => !a.busy),
+  "UserDO 连接：user.sync → 每个 agent 的状态都是空闲，还没有任务",
+  snapshot?.agents.length === 2 &&
+    snapshot.agents.every((a) => !a.busy) &&
+    Array.isArray(snapshot.tasks) &&
+    snapshot.tasks.length === 0,
   snapshot,
 );
 

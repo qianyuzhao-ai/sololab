@@ -2,12 +2,12 @@
  * UserDO：每个用户一个 Durable Object，名字就是用户 id。
  *
  * 现在放：Provider 配置（API Key 用信封加密存）、「关于你」、agent 目录、主 agent 指针、
- * 每个 agent 的状态（侧栏用）。以后放：Task 表、用量汇总。
+ * 每个 agent 的状态（侧栏用）、委派任务（Task，唯一的事实来源）。以后放：用量汇总。
  *
  * Worker 通过 RPC 调这里的方法。解密 Key 只在这个 DO 里发生，明文不出服务端。
  *
  * 客户端还会连一条 WebSocket 上来（GET /api/me/ws），收全局事件：
- * 某个 agent 开始 / 结束回复（user.activity）、某类数据变了（user.changed）。
+ * 某个 agent 开始 / 结束回复（user.activity）、某类数据变了（user.changed）、任务变了（user.task）。
  */
 import {
   type AgentActivity,
@@ -19,13 +19,22 @@ import {
   type OnboardingState,
   type ProviderView,
   type ServerMessage,
+  type TaskEventKind,
+  type TaskView,
   type TestProviderResponse,
   type UpdateAgentRequest,
   type UpdateProviderRequest,
   type UserProfile,
 } from "@sololab/protocol";
-import { Agent, type AgentStaticOptions, type Connection, type WSMessage } from "agents";
+import {
+  Agent,
+  type AgentStaticOptions,
+  type Connection,
+  getAgentByName,
+  type WSMessage,
+} from "agents";
 import { importMasterKey } from "../crypto/envelope.ts";
+import { agentObjectName } from "../names.ts";
 import {
   handleClientFrame,
   INITIAL_SESSION,
@@ -34,8 +43,13 @@ import {
 } from "../protocol/session.ts";
 import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
+import { type TaskResult, TaskStore } from "../tasks/store.ts";
 import type { AgentRole, AgentSummary } from "../tools/index.ts";
 import { AccountStore } from "./account-store.ts";
+import type { AgentDO } from "./agent-do.ts";
+
+/** 有任务在跑时，多久检查一次有没有卡住的（秒）。 */
+const TIMEOUT_CHECK_SECONDS = 60;
 
 /** 用户输入有问题时的返回。错误类型过不了 RPC，所以改成普通对象。 */
 export type InputError = { inputError: string };
@@ -45,6 +59,7 @@ export class UserDO extends Agent<Env> {
 
   private store?: ProviderStore;
   private account?: AccountStore;
+  private taskStore?: TaskStore;
 
   override shouldSendProtocolMessages(): boolean {
     return false;
@@ -60,6 +75,12 @@ export class UserDO extends Agent<Env> {
   private accounts(): AccountStore {
     this.account ??= new AccountStore(this.sql.bind(this));
     return this.account;
+  }
+
+  /** 委派任务的表。不叫 tasks()：SDK 的 Agent 基类已经有同名成员了。 */
+  private delegations(): TaskStore {
+    this.taskStore ??= new TaskStore(this.sql.bind(this));
+    return this.taskStore;
   }
 
   /** 引导做到哪了，从数据算出来。 */
@@ -108,8 +129,9 @@ export class UserDO extends Agent<Env> {
     return agent;
   }
 
-  /** 从目录里删掉一个工作 agent。它自己的数据由 Worker 接着让 AgentDO 清掉。 */
-  async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary"> {
+  /** 从目录里删掉一个工作 agent。它自己的数据由 Worker 接着让 AgentDO 清掉。还有没做完的任务就不让删。 */
+  async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary" | "busy"> {
+    if (this.accounts().getAgent(id) && this.delegations().active(id).length > 0) return "busy";
     const result = this.accounts().deleteAgent(id);
     if (result === "deleted") this.changed("agents");
     return result;
@@ -120,17 +142,184 @@ export class UserDO extends Agent<Env> {
     return this.accounts().primaryAgentId() === agentId ? "primary" : "worker";
   }
 
-  /** 工作 agent 列表（不含主 agent），带是否正在忙。给主 agent 的 list_agents 工具用。 */
+  /** 工作 agent 列表（不含主 agent），带是否正在忙（在回复或者有没做完的任务）。 */
   async listWorkers(): Promise<AgentSummary[]> {
     const busy = new Map(
       this.accounts()
         .activities()
         .map((a) => [a.agentId, a.busy]),
     );
+    const tasked = new Set(
+      this.delegations()
+        .active()
+        .map((t) => t.toAgentId),
+    );
     return this.accounts()
       .listAgents()
       .filter((a) => !a.isPrimary)
-      .map((a) => ({ id: a.id, name: a.name, busy: busy.get(a.id) ?? false }));
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        busy: (busy.get(a.id) ?? false) || tasked.has(a.id),
+      }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 委派任务。调用方 id 都是 AgentDO 根据自己的名字传的，校验在 TaskStore 里。
+  // ---------------------------------------------------------------------------
+
+  /** 主 agent 调 delegate：建任务，通知工作 agent 开工。 */
+  async delegate(input: {
+    fromAgentId: string;
+    toAgentId: string;
+    brief: string;
+    expectedOutput: string;
+  }): Promise<TaskResult> {
+    const created = this.delegations().create({
+      ...input,
+      primaryAgentId: this.accounts().primaryAgentId(),
+      agentIds: this.accounts()
+        .listAgents()
+        .map((a) => a.id),
+    });
+    if (!created.ok) return created;
+    this.taskChanged(created.task);
+    const from = this.accounts().getAgent(input.fromAgentId);
+    try {
+      await (await this.agentStub(input.toAgentId)).startTask({
+        taskId: created.task.id,
+        brief: created.task.brief,
+        expectedOutput: created.task.expectedOutput,
+        fromName: from?.name ?? "主 agent",
+      });
+    } catch (e) {
+      console.error("通知工作 agent 开工失败", e);
+      return this.finish(this.delegations().fail(created.task.id, "工作 agent 没能开工"), "failed");
+    }
+    const started = this.delegations().start(created.task.id);
+    if (started.ok) {
+      this.taskChanged(started.task);
+      await this.scheduleTimeoutCheck();
+    }
+    return started;
+  }
+
+  /** 主 agent 查任务。只能查自己发起的。 */
+  async getTask(taskId: string, callerId: string): Promise<TaskResult> {
+    const task = this.delegations().get(taskId);
+    if (!task || task.fromAgentId !== callerId) return { ok: false, error: "没有这个任务" };
+    return { ok: true, task };
+  }
+
+  /** 主 agent 回答提问 / 补充说明：任务回到 running，消息转给工作 agent。 */
+  async replyTask(taskId: string, callerId: string, message: string): Promise<TaskResult> {
+    const result = this.delegations().reply(taskId, callerId);
+    if (!result.ok) return result;
+    this.taskChanged(result.task);
+    await this.scheduleTimeoutCheck();
+    try {
+      await (await this.agentStub(result.task.toAgentId)).continueTask(taskId, message);
+    } catch (e) {
+      console.error("把回复转给工作 agent 失败", e);
+      return this.finish(this.delegations().fail(taskId, "回复没能转给工作 agent"), "failed");
+    }
+    return result;
+  }
+
+  /** 主 agent 取消任务：让工作 agent 停下。主 agent 自己发起的，不用再通知它。 */
+  async cancelTask(taskId: string, callerId: string): Promise<TaskResult> {
+    const result = this.delegations().cancel(taskId, callerId);
+    if (!result.ok) return result;
+    this.taskChanged(result.task);
+    await (await this.agentStub(result.task.toAgentId))
+      .abortTask(taskId)
+      .catch((e: unknown) => console.error("让工作 agent 停下失败", e));
+    return result;
+  }
+
+  /** 工作 agent 报进展（定期调，用来判断有没有卡住）。 */
+  async touchTask(taskId: string, callerId: string): Promise<void> {
+    this.delegations().touch(taskId, callerId);
+  }
+
+  /** 工作 agent 反问：任务转成 needs_input，唤醒主 agent。 */
+  async askRequester(taskId: string, callerId: string, question: string): Promise<TaskResult> {
+    return this.finish(this.delegations().ask(taskId, callerId, question), "needs_input");
+  }
+
+  /** 工作 agent 交结果：任务完成，唤醒主 agent。 */
+  async completeTask(taskId: string, callerId: string, result: string): Promise<TaskResult> {
+    return this.finish(this.delegations().complete(taskId, callerId, result), "done");
+  }
+
+  /** 工作 agent 那边出错了（模型报错、被打断）。 */
+  async failTask(taskId: string, callerId: string, error: string): Promise<TaskResult> {
+    return this.finish(this.delegations().fail(taskId, error, callerId), "failed");
+  }
+
+  /** 定时检查：running 而且一直没进展的任务转失败，让工作 agent 停下，唤醒主 agent。 */
+  async checkTaskTimeouts(): Promise<void> {
+    for (const t of this.delegations().timedOut()) {
+      await (await this.agentStub(t.toAgentId))
+        .abortTask(t.id)
+        .catch((e: unknown) => console.error("让超时的工作 agent 停下失败", e));
+      await this.finish(this.delegations().fail(t.id, "超时：10 分钟一直没有进展"), "failed");
+    }
+    // 没有在跑的任务了，就不用再定时检查。
+    if (
+      !this.delegations()
+        .active()
+        .some((t) => t.status === "running")
+    ) {
+      for (const s of await this.listSchedules({ type: "interval" })) {
+        if (s.callback === "checkTaskTimeouts") await this.cancelSchedule(s.id);
+      }
+    }
+  }
+
+  /** 状态改成功了：推给客户端，再唤醒主 agent（插一条任务通知）。 */
+  private async finish(result: TaskResult, event: TaskEventKind): Promise<TaskResult> {
+    if (!result.ok) return result;
+    const task = result.task;
+    this.taskChanged(task);
+    const agent = this.accounts().getAgent(task.toAgentId);
+    const text =
+      event === "done"
+        ? (task.result ?? "")
+        : event === "needs_input"
+          ? (task.question ?? "")
+          : (task.error ?? "");
+    try {
+      await (await this.agentStub(task.fromAgentId)).onTaskEvent({
+        type: "task",
+        taskId: task.id,
+        agentId: task.toAgentId,
+        agentName: agent?.name ?? "工作 agent",
+        event,
+        brief: task.brief,
+        text,
+      });
+    } catch (e) {
+      console.error("唤醒主 agent 失败", e);
+    }
+    return result;
+  }
+
+  private taskChanged(task: TaskView): void {
+    this.broadcastUser({ type: "user.task", task });
+  }
+
+  // 两个 DO 互相调用，返回类型写明，不然 TypeScript 推断会绕成一圈推不出来。
+  private agentStub(agentId: string): Promise<DurableObjectStub<AgentDO>> {
+    return getAgentByName<Env, AgentDO>(this.env.AGENT_DO, agentObjectName(this.name, agentId));
+  }
+
+  /**
+   * 有任务在跑时，每分钟检查一次有没有卡住的。
+   * scheduleEvery 是幂等的：同样的参数调多少次都只有一个定时器。没有在跑的任务时检查里会把它取消。
+   */
+  private async scheduleTimeoutCheck(): Promise<void> {
+    await this.scheduleEvery(TIMEOUT_CHECK_SECONDS, "checkTaskTimeouts");
   }
 
   /** AgentDO 通知：某个 agent 开始 / 结束回复了。记下来，推给这个用户所有的连接。 */
@@ -226,7 +415,11 @@ export class UserDO extends Agent<Env> {
     }
     if (result.forward?.type === "user.sync") {
       connection.send(
-        encodeMessage({ type: "user.snapshot", agents: this.accounts().activities() }),
+        encodeMessage({
+          type: "user.snapshot",
+          agents: this.accounts().activities(),
+          tasks: this.delegations().snapshot(),
+        }),
       );
     }
   }

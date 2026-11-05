@@ -8,6 +8,7 @@ import {
   type MessagePart,
   type MessagePreview,
   messageText,
+  type TaskPart,
   type UserProfile,
 } from "@sololab/protocol";
 import type { AssistantModelMessage, ModelMessage, ToolModelMessage } from "ai";
@@ -15,8 +16,12 @@ import type { AssistantModelMessage, ModelMessage, ToolModelMessage } from "ai";
 /** 上下文最多带几条消息。 */
 export const CONTEXT_LIMIT = 40;
 
-/** 系统提示词 = 人格描述 + 「关于你」。空的部分不写进去。 */
-export function buildSystemPrompt(persona: string, profile: UserProfile): string {
+/** 系统提示词 = 人格描述 + 「关于你」+ 额外的几段（工作 agent 名单、任务说明）。空的部分不写进去。 */
+export function buildSystemPrompt(
+  persona: string,
+  profile: UserProfile,
+  extra: string[] = [],
+): string {
   const parts: string[] = [];
   if (persona.trim()) parts.push(persona.trim());
   const about = [
@@ -25,6 +30,7 @@ export function buildSystemPrompt(persona: string, profile: UserProfile): string
     profile.preferences && `偏好：${profile.preferences}`,
   ].filter(Boolean);
   if (about.length) parts.push(`关于用户：\n${about.join("\n")}`);
+  parts.push(...extra.filter((e) => e.trim()));
   return parts.join("\n\n");
 }
 
@@ -50,6 +56,13 @@ export function buildContext(history: ChatMessage[]): ModelMessage[] {
       if (text.trim()) out.push({ role: "user", content: text });
       continue;
     }
+    if (m.role === "event") {
+      // 任务通知：对模型来说就是一条用户消息，开头写明是通知。
+      for (const p of m.parts) {
+        if (p.type === "task") out.push({ role: "user", content: taskEventText(p) });
+      }
+      continue;
+    }
     out.push(...assistantToModel(m.parts));
   }
   return out;
@@ -68,7 +81,7 @@ function assistantToModel(parts: MessagePart[]): ModelMessage[] {
   };
 
   for (const p of parts) {
-    if (p.type === "reasoning") continue;
+    if (p.type === "reasoning" || p.type === "task") continue;
     if (p.type === "text") {
       if (!p.text.trim()) continue;
       // 前面有工具结果，说明这段文字是拿到结果以后说的，要另起一条 assistant。
@@ -95,6 +108,31 @@ function assistantToModel(parts: MessagePart[]): ModelMessage[] {
   }
   flush();
   return out;
+}
+
+/** 任务通知给模型看的文字。带上 task_id，模型回答、取消时要用。 */
+export function taskEventText(p: TaskPart): string {
+  const head = `【任务通知】（task_id: ${p.taskId}）`;
+  switch (p.event) {
+    case "done":
+      return `${head}${p.agentName} 完成了任务。\n任务：${p.brief}\n结果：\n${p.text}`;
+    case "failed":
+      return `${head}${p.agentName} 的任务失败了。\n任务：${p.brief}\n原因：${p.text}`;
+    case "needs_input":
+      return `${head}${p.agentName} 做任务时提了个问题：${p.text}\n任务：${p.brief}\n能回答就用 reply_task 回答；答不了就问用户，用户答了再用 reply_task 转过去。`;
+  }
+}
+
+/** 侧栏预览用的一句话（任务通知没有正文）。 */
+export function taskEventSummary(p: TaskPart): string {
+  switch (p.event) {
+    case "done":
+      return `${p.agentName} 完成了任务：${p.brief}`;
+    case "failed":
+      return `${p.agentName} 的任务失败了：${p.text}`;
+    case "needs_input":
+      return `${p.agentName} 在问：${p.text}`;
+  }
 }
 
 /** 模型服务的错误 → 分类。AI SDK 的 APICallError 带 statusCode，网络错误没有。 */
@@ -133,21 +171,29 @@ function isNetworkError(e: unknown): boolean {
  */
 export function withLiveParts(
   history: ChatMessage[],
-  live: { messageId: string; parts: MessagePart[] } | null,
+  live:
+    | { messageId: string; parts: MessagePart[] }
+    | Iterable<{ messageId: string; parts: MessagePart[] }>
+    | null,
 ): ChatMessage[] {
   if (!live) return history;
-  return history.map((m) =>
-    m.id === live.messageId && m.status === "streaming" ? { ...m, parts: live.parts } : m,
-  );
+  const runs = Symbol.iterator in live ? [...live] : [live];
+  const byId = new Map(runs.map((r) => [r.messageId, r.parts]));
+  return history.map((m) => {
+    const parts = byId.get(m.id);
+    return parts && m.status === "streaming" ? { ...m, parts } : m;
+  });
 }
 
 /** 侧栏预览：前 100 个字，换行换成空格。 */
 export const PREVIEW_LENGTH = 100;
 
 export function toPreview(m: Pick<ChatMessage, "role" | "parts" | "createdAt">): MessagePreview {
+  const task = m.parts.find((p) => p.type === "task");
+  const text = m.role === "event" && task ? taskEventSummary(task) : messageText(m);
   return {
     role: m.role,
-    text: messageText(m).replace(/\s+/g, " ").trim().slice(0, PREVIEW_LENGTH),
+    text: text.replace(/\s+/g, " ").trim().slice(0, PREVIEW_LENGTH),
     at: m.createdAt,
   };
 }

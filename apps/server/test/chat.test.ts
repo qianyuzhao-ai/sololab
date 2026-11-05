@@ -14,7 +14,7 @@ import type { Sql } from "../src/providers/store.ts";
 
 const text = (t: string): MessagePart[] => (t ? [{ type: "text", text: t }] : []);
 
-function setup(db = new DatabaseSync(":memory:")) {
+function setup(db = new DatabaseSync(":memory:"), session?: string) {
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.reduce((q, s, i) => q + s + (i < values.length ? "?" : ""), "");
     return db.prepare(query).all(...(values as never[]));
@@ -24,7 +24,8 @@ function setup(db = new DatabaseSync(":memory:")) {
   return new ChatStore(
     sql,
     () => t++,
-    () => `m${++n}`,
+    () => `m${session ?? ""}${++n}`,
+    session,
   );
 }
 
@@ -61,13 +62,35 @@ describe("消息存取", () => {
     expect(store.after(0, 2).map(messageText)).toEqual(["第 3 条", "第 4 条"]);
   });
 
-  it("启动时把卡在 streaming 的回复标成出错", () => {
-    const store = setup();
+  it("启动时把所有会话里卡在 streaming 的回复标成出错，并说明属于哪个会话", () => {
+    const db = new DatabaseSync(":memory:");
+    const store = setup(db);
+    const task = setup(db, "task-1");
     const r = store.startAssistant("m");
     store.saveProgress(r.id, text("写到一半"));
+    task.startAssistant("m");
     const closed = store.closeDangling();
-    expect(closed[0]).toMatchObject({ id: r.id, status: "error", parts: text("写到一半") });
-    expect(closed[0]?.error?.code).toBe("internal");
+    expect(closed.map((c) => c.session).sort()).toEqual(["main", "task-1"]);
+    expect(closed.find((c) => c.session === "main")?.message).toMatchObject({
+      id: r.id,
+      status: "error",
+      parts: text("写到一半"),
+    });
+    expect(store.get(r.id)?.error?.code).toBe("internal");
+  });
+
+  it("会话互相隔离：各看各的消息", () => {
+    const db = new DatabaseSync(":memory:");
+    const main = setup(db);
+    const task = setup(db, "task-1");
+    main.addUser("跟用户聊");
+    task.addUser("任务：查资料");
+    task.addEvent([]);
+    expect(main.after(0).map(messageText)).toEqual(["跟用户聊"]);
+    expect(task.after(0).map((m) => m.role)).toEqual(["user", "event"]);
+    expect(main.last()?.role).toBe("user");
+    // 工作 agent 的窗口要看全部会话：按 seq 排，带上属于哪个会话
+    expect(main.allSessionsAfter(0).map((m) => m.sessionId)).toEqual(["main", "task-1", "task-1"]);
   });
 
   it("工具片段原样存取；text 列只有正文（预览用）", () => {
@@ -112,6 +135,7 @@ describe("上下文", () => {
     return {
       id: "x",
       seq: 1,
+      sessionId: "main",
       role: "user",
       parts: text(t ?? "hi"),
       status: "done",
@@ -189,6 +213,31 @@ describe("上下文", () => {
     ]);
   });
 
+  it("任务通知 → 一条 user 消息，写明是通知、带 task_id", () => {
+    const ctx = buildContext([
+      msg({
+        role: "event",
+        parts: [
+          {
+            type: "task",
+            taskId: "t1",
+            agentId: "w1",
+            agentName: "研究员",
+            event: "needs_input",
+            brief: "查 DO 计费",
+            text: "按哪个地区？",
+          },
+        ],
+      }),
+    ]);
+    expect(ctx).toHaveLength(1);
+    expect(ctx[0]?.role).toBe("user");
+    expect(String(ctx[0]?.content)).toContain(
+      "【任务通知】（task_id: t1）研究员 做任务时提了个问题：按哪个地区？",
+    );
+    expect(String(ctx[0]?.content)).toContain("reply_task");
+  });
+
   it("没跑完的工具调用整个不带", () => {
     const ctx = buildContext([
       msg({ role: "assistant", status: "error", parts: [tool({ state: "running" })] }),
@@ -219,6 +268,7 @@ describe("多端同步", () => {
   const msg = (over: Partial<ChatMessage>): ChatMessage => ({
     id: "r",
     seq: 2,
+    sessionId: "main",
     role: "assistant",
     parts: text("库里落后的"),
     status: "streaming",
@@ -231,6 +281,17 @@ describe("多端同步", () => {
   it("sync 时正在生成的回复用内存里的实时片段", () => {
     const out = withLiveParts([msg({})], { messageId: "r", parts: text("库里落后的，加上最新的") });
     expect(out[0]?.parts).toEqual(text("库里落后的，加上最新的"));
+  });
+
+  it("几个会话同时在生成：每条都换成自己的实时片段", () => {
+    const out = withLiveParts(
+      [msg({}), msg({ id: "t", sessionId: "task-1" })],
+      [
+        { messageId: "r", parts: text("主对话最新") },
+        { messageId: "t", parts: text("任务最新") },
+      ],
+    );
+    expect(out.map((m) => messageText(m))).toEqual(["主对话最新", "任务最新"]);
   });
 
   it("已经结束的、或者没在生成的，不动", () => {

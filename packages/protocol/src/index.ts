@@ -4,5 +4,6 @@ export * from "./codec.ts";
 export * from "./messages.ts";
 export * from "./parts.ts";
 export * from "./providers.ts";
+export * from "./tasks.ts";
 export * from "./user-events.ts";
 export * from "./version.ts";

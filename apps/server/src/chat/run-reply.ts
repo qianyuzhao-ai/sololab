@@ -11,17 +11,30 @@ import {
   type MessagePart,
   type ToolPart,
 } from "@sololab/protocol";
-import { type LanguageModel, type ModelMessage, stepCountIs, streamText, type ToolSet } from "ai";
+import {
+  hasToolCall,
+  type LanguageModel,
+  type ModelMessage,
+  stepCountIs,
+  streamText,
+  type ToolSet,
+} from "ai";
 import { classifyError } from "./context.ts";
 
 /** 一次回复最多几步（一步 = 调一次模型）。防止模型一直调工具停不下来。 */
 export const MAX_STEPS = 8;
+/** 工作 agent 做任务时，一轮最多几步。 */
+export const TASK_MAX_STEPS = 12;
 
 export interface RunReplyInput {
   model: LanguageModel;
   system?: string;
   messages: ModelMessage[];
   tools?: ToolSet;
+  /** 最多几步，默认 MAX_STEPS。 */
+  maxSteps?: number;
+  /** 调了这些工具，这一步结束后就停（比如工作 agent 的 complete_task）。 */
+  stopAfterTools?: string[];
   abortSignal: AbortSignal;
   /** 片段变了：kind/text 是新的一段文字，或者 tool 是更新后的工具片段。parts 是变化后的全部片段。 */
   onDelta: (kind: "text" | "reasoning", text: string, parts: MessagePart[]) => void;
@@ -67,7 +80,10 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
       system: input.system || undefined,
       messages: input.messages,
       tools: input.tools,
-      stopWhen: stepCountIs(MAX_STEPS),
+      stopWhen: [
+        stepCountIs(input.maxSteps ?? MAX_STEPS),
+        ...(input.stopAfterTools ?? []).map((name) => hasToolCall(name)),
+      ],
       abortSignal: input.abortSignal,
       maxRetries: 1,
     });
