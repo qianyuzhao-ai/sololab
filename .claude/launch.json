@@ -10,7 +10,7 @@
     {
       "name": "storybook",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@sololab/web", "storybook", "--no-open"],
+      "runtimeArgs": ["storybook"],
       "port": 6006
     }
   ]
