@@ -4,7 +4,7 @@ import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { IconButton } from "../../components/icon-button.tsx";
 import { MoreIcon, PlusIcon, SettingsIcon } from "../../components/icons.tsx";
 import { Menu } from "../../components/menu.tsx";
-import { authClient } from "../../lib/auth-client.ts";
+import { authClient, signOut } from "../../lib/auth-client.ts";
 import { useAgentActivity, useTasks } from "../../lib/use-user-events.tsx";
 import { hasActiveTask } from "../../lib/user-events.ts";
 
@@ -126,7 +126,7 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
               label: "退出登录",
               danger: true,
               onSelect: async () => {
-                await authClient.signOut();
+                await signOut();
                 await router.invalidate();
               },
             },

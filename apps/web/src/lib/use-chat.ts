@@ -7,6 +7,7 @@ import {
   lastMainMessage,
   syncFrom,
 } from "./chat-state.ts";
+import { clientApp } from "./platform.ts";
 import { watchTaskHistory } from "./task-history.ts";
 import { agentSocketUrl } from "./use-agent-connection.ts";
 
@@ -20,7 +21,7 @@ export function useChat(agentId: string, taskId?: string) {
     () =>
       new AgentConnection({
         url: agentSocketUrl(agentId),
-        app: "web",
+        app: clientApp,
         appVersion: __APP_VERSION__,
       }),
     [agentId],

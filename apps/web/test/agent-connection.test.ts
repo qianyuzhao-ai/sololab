@@ -32,16 +32,18 @@ class FakeSocket implements SocketLike {
 }
 
 let sockets: FakeSocket[];
+let urls: string[];
 let now: number;
 
-function makeConnection() {
+function makeConnection(url: string | (() => Promise<string>) = "ws://test/api/agents/a/ws") {
   return new AgentConnection({
-    url: "ws://test/api/agents/a/ws",
+    url,
     app: "web",
     appVersion: "0.0.0",
     heartbeatMs: 1000,
-    createSocket: () => {
+    createSocket: (u) => {
       const s = new FakeSocket();
+      urls.push(u);
       sockets.push(s);
       return s;
     },
@@ -52,6 +54,7 @@ function makeConnection() {
 beforeEach(() => {
   vi.useFakeTimers();
   sockets = [];
+  urls = [];
   now = 1_000_000;
 });
 afterEach(() => vi.useRealTimers());
@@ -163,6 +166,45 @@ describe("断线重连", () => {
     c.stop();
     vi.advanceTimersByTime(60_000);
     expect(sockets).toHaveLength(1);
+    expect(c.getSnapshot().status.kind).toBe("idle");
+  });
+});
+
+describe("现取地址（Mac App 先换票据）", () => {
+  it("每次连接都重新取一次地址", async () => {
+    let n = 0;
+    const c = makeConnection(async () => `ws://test/ws?ticket=t${++n}`);
+    c.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(urls).toEqual(["ws://test/ws?ticket=t1"]);
+    last().close(1006);
+    await vi.advanceTimersByTimeAsync(retryDelay(1));
+    expect(urls).toEqual(["ws://test/ws?ticket=t1", "ws://test/ws?ticket=t2"]);
+  });
+
+  it("取地址失败（比如换票据时断网）按退避时间重试", async () => {
+    let fail = true;
+    const c = makeConnection(async () => {
+      if (fail) throw new Error("断网了");
+      return "ws://test/ws?ticket=ok";
+    });
+    c.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(0);
+    expect(c.getSnapshot().status.kind).toBe("disconnected");
+    fail = false;
+    await vi.advanceTimersByTimeAsync(retryDelay(1));
+    expect(urls).toEqual(["ws://test/ws?ticket=ok"]);
+  });
+
+  it("地址还没回来就 stop，回来了也不再连", async () => {
+    let resolve: (u: string) => void = () => {};
+    const c = makeConnection(() => new Promise<string>((r) => (resolve = r)));
+    c.start();
+    c.stop();
+    resolve("ws://test/ws?ticket=late");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(0);
     expect(c.getSnapshot().status.kind).toBe("idle");
   });
 });
