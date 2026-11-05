@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelVerification, ProviderModel } from "./provider-models.ts";
 
 /**
  * Provider 相关的 HTTP 接口：请求和返回的格式。
@@ -44,7 +45,10 @@ export const ProviderView = z.object({
   keyHint: z.string(),
   /** 最近一次测试连接拿到的模型列表。 */
   models: z.array(ModelId),
+  modelDetails: z.array(ProviderModel).optional(),
+  modelChecks: z.array(ModelVerification).optional(),
   defaultModel: ModelId.nullable(),
+  agentCount: z.number().int().nonnegative().optional(),
   isDefault: z.boolean(),
   status: ProviderStatus,
   /** 最近一次测试失败的原因，成功或没测过时是 null。 */
@@ -93,7 +97,11 @@ export const TestProviderRequest = z
 export type TestProviderRequest = z.infer<typeof TestProviderRequest>;
 
 export const TestProviderResponse = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), models: z.array(ModelId) }),
+  z.object({
+    ok: z.literal(true),
+    models: z.array(ModelId),
+    modelDetails: z.array(ProviderModel).optional(),
+  }),
   z.object({
     ok: z.literal(false),
     error: ProviderErrorCode,

@@ -1,35 +1,43 @@
 import { Link, Outlet } from "@tanstack/react-router";
-import { ChevronLeftIcon } from "../../components/icons.tsx";
+import { Dialog } from "../../components/dialog.tsx";
+import { useCloseSettings } from "../chat/workspace-layout.tsx";
 
-/** 设置页的外壳：左边导航，右边内容。跟设计稿一致。 */
+/** 设置弹窗：左边导航，右边内容独立滚动。 */
 export function SettingsLayout() {
+  const onClose = useCloseSettings();
   return (
-    <div className="flex min-h-dvh">
-      <nav
-        aria-label="设置"
-        className="flex w-[280px] shrink-0 flex-col gap-0.5 bg-bg-sidebar px-3 pt-4"
-      >
-        <Link
-          to="/"
-          className="flex items-center gap-1 rounded-full py-2 pr-3 pl-2 text-fg-muted no-underline hover:bg-surface hover:text-fg"
+    <Dialog
+      open
+      size="l"
+      title="偏好设置"
+      description="管理模型 Provider、Agent、个人信息、自定义能力和用量。"
+      onOpenChange={(open) => !open && onClose()}
+      sidebar={
+        <nav
+          aria-label="偏好设置"
+          className="flex shrink-0 flex-col gap-1 bg-bg-sidebar px-3 pt-7 pb-3 sm:w-56"
         >
-          <ChevronLeftIcon />
-          返回
-        </Link>
-        <h2 className="m-0 px-3 pt-4 pb-3 text-headline font-semibold">设置</h2>
-        <NavItem to="/settings/providers">模型 Provider</NavItem>
-        <NavItem to="/settings/agents">Agent</NavItem>
-        <NavItem to="/settings/profile">关于你</NavItem>
-        <NavItem to="/settings/customize">自定义</NavItem>
-        <NavItem to="/settings/usage">用量</NavItem>
-        <span className="px-3 py-2 text-fg-muted opacity-60">账号（即将支持）</span>
-      </nav>
-      <main className="flex min-w-0 flex-1 justify-center px-6 pt-16 pb-12">
-        <div className="w-full max-w-[680px]">
+          <h2 className="m-0 px-0 pb-3 text-headline font-semibold">偏好设置</h2>
+          <div className="flex gap-1 overflow-x-auto sm:flex-col">
+            <NavItem to="/settings/general">常规</NavItem>
+            <NavItem to="/settings/providers">模型配置</NavItem>
+            <NavItem to="/settings/agents">Agent</NavItem>
+            <NavItem to="/settings/customize">自定义</NavItem>
+            <NavItem to="/settings/profile">关于你</NavItem>
+            <NavItem to="/settings/usage">用量</NavItem>
+            <span className="shrink-0 whitespace-nowrap px-3 py-2 text-fg-muted opacity-60">
+              账号 · 即将支持
+            </span>
+          </div>
+        </nav>
+      }
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 justify-center overflow-y-auto overscroll-contain bg-bg px-6 pt-8 pb-6 sm:px-8">
+        <div className="w-full max-w-none">
           <Outlet />
         </div>
-      </main>
-    </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -38,6 +46,7 @@ function NavItem({
   children,
 }: {
   to:
+    | "/settings/general"
     | "/settings/providers"
     | "/settings/agents"
     | "/settings/profile"
@@ -48,7 +57,8 @@ function NavItem({
   return (
     <Link
       to={to}
-      className="rounded-md px-3 py-2 text-fg-muted no-underline hover:bg-surface"
+      replace
+      className="shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-fg-muted no-underline hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent"
       activeProps={{ className: "bg-surface-2 text-fg" }}
     >
       {children}

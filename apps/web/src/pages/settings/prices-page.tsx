@@ -145,7 +145,7 @@ export function PricesPage({ providerId }: { providerId: string }) {
   );
 }
 
-function PriceForm({
+export function PriceForm({
   model,
   price,
   saving,

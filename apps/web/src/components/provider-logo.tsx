@@ -1,6 +1,7 @@
 import type { ProviderKind } from "@sololab/protocol";
 import type { ComponentType, SVGProps } from "react";
 import { ClaudeLogo, DeepSeekLogo, OpenAILogo } from "./brand-logos.tsx";
+import { SettingsIcon } from "./icons.tsx";
 
 const LOGOS: Partial<Record<ProviderKind, ComponentType<SVGProps<SVGSVGElement>>>> = {
   openai: OpenAILogo,
@@ -15,7 +16,7 @@ export interface ProviderLogoProps {
 }
 
 /**
- * 厂商标志的小方块。官方厂商画品牌标志；中转站没有统一的标志，写「自定义」三个字。
+ * 厂商标志的小方块。官方厂商画品牌标志；自定义配置使用设置图标。
  */
 export function ProviderLogo({ kind, size = "md" }: ProviderLogoProps) {
   const Logo = LOGOS[kind];
@@ -26,11 +27,7 @@ export function ProviderLogo({ kind, size = "md" }: ProviderLogoProps) {
         size === "lg" ? "size-10" : "size-9"
       }`}
     >
-      {Logo ? (
-        <Logo className="size-6" />
-      ) : (
-        <span className="whitespace-nowrap text-caption">自定义</span>
-      )}
+      {Logo ? <Logo className="size-6" /> : <SettingsIcon />}
     </span>
   );
 }

@@ -1,4 +1,4 @@
-import type { ProviderView } from "@sololab/protocol";
+import type { ProviderKind, ProviderView } from "@sololab/protocol";
 import type { FormEvent } from "react";
 import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
@@ -6,6 +6,7 @@ import { ProviderFields, useProviderForm } from "./provider-form.tsx";
 
 export interface ProviderDialogProps {
   open: boolean;
+  initialKind?: ProviderKind;
   onOpenChange: (open: boolean) => void;
   /** 传了就是编辑，没传就是新加。 */
   provider?: ProviderView;
@@ -14,8 +15,14 @@ export interface ProviderDialogProps {
 }
 
 /** 添加 / 编辑 Provider 的弹窗。表单本身和引导页共用，见 provider-form.tsx。 */
-export function ProviderDialog({ open, onOpenChange, provider, onDelete }: ProviderDialogProps) {
-  const form = useProviderForm({ provider, resetKey: open });
+export function ProviderDialog({
+  open,
+  onOpenChange,
+  provider,
+  onDelete,
+  initialKind,
+}: ProviderDialogProps) {
+  const form = useProviderForm({ provider, resetKey: open, initialKind });
 
   async function submit(e: FormEvent) {
     e.preventDefault();

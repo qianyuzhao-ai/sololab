@@ -17,6 +17,7 @@ import {
   type ProviderListResponse,
   type ProviderView,
   SaveModelPrice,
+  SaveProviderModel,
   type SocketTicketResponse,
   TestProviderRequest,
   type TestProviderResponse,
@@ -26,6 +27,7 @@ import {
   UpdateProviderRequest,
   UsageQuery,
   UserProfile,
+  VerifyProviderModel,
 } from "@sololab/protocol";
 import { getAgentByName } from "agents";
 import { type Context, Hono } from "hono";
@@ -375,6 +377,22 @@ app.patch("/api/providers/:id", withAuth, requireSession, async (c) => {
   if (!result) return c.json({ error: "not found" }, 404);
   if ("inputError" in result) return badRequest(result.inputError);
   return c.json(result satisfies ProviderView);
+});
+
+app.post("/api/providers/:id/verify-model", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, VerifyProviderModel);
+  if (!body) return badRequest("模型格式不对");
+  const result = await (await userDo(c)).verifyProviderModel(c.req.param("id"), body.model);
+  return result ? c.json(result) : c.json({ message: "找不到这个模型" }, 404);
+});
+
+app.put("/api/providers/:id/models", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, SaveProviderModel);
+  if (!body) return badRequest("模型资料格式不对");
+  const result = await (await userDo(c)).saveProviderModel(c.req.param("id"), body);
+  if (!result) return c.json({ message: "找不到这个服务商" }, 404);
+  if ("inputError" in result) return badRequest(result.inputError);
+  return c.json(result);
 });
 
 app.delete("/api/providers/:id", withAuth, requireSession, async (c) => {

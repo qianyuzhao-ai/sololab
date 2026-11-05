@@ -15,3 +15,6 @@ tauri-build = { version = "=2.7.4", features = [] }
 tauri = { version = "=2.12.5", features = [] }
 # 会话 token 存 macOS 钥匙串。4.x 改成了命令行工具的结构，先用成熟的 3.x。
 keyring = { version = "=3.6.3", features = ["apple-native"] }
+
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-notification = "=2.7.0"

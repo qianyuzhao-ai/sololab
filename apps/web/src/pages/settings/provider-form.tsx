@@ -17,14 +17,21 @@ import { useProviderActions } from "../../lib/use-providers.ts";
 export interface ProviderFormOptions {
   /** 传了就是编辑，没传就是新加。 */
   provider?: ProviderView;
+  initialKind?: ProviderKind;
+  preserveDraft?: boolean;
   /** 变成 true 时把表单重置成当前数据（弹窗每次打开用）。 */
   resetKey?: unknown;
 }
 
-export function useProviderForm({ provider, resetKey }: ProviderFormOptions = {}) {
+export function useProviderForm({
+  provider,
+  resetKey,
+  initialKind,
+  preserveDraft,
+}: ProviderFormOptions = {}) {
   const editing = !!provider;
   const { create, update } = useProviderActions();
-  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? "deepseek");
+  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? initialKind ?? "deepseek");
   const [name, setName] = useState(provider?.name ?? "");
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -34,10 +41,12 @@ export function useProviderForm({ provider, resetKey }: ProviderFormOptions = {}
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string>();
 
+  const resetProvider = preserveDraft ? provider?.id : provider;
+
   // 重置成当前数据，不留上次没保存的输入。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在 resetKey 或 provider 变化时重置
   useEffect(() => {
-    setKind(provider?.kind ?? "deepseek");
+    setKind(provider?.kind ?? initialKind ?? "deepseek");
     setName(provider?.name ?? "");
     setBaseUrl(provider?.baseUrl ?? "");
     setApiKey("");
@@ -45,7 +54,7 @@ export function useProviderForm({ provider, resetKey }: ProviderFormOptions = {}
     setMakeDefault(provider?.isDefault ?? false);
     setTest(null);
     setError(undefined);
-  }, [resetKey, provider]);
+  }, [resetKey, resetProvider, initialKind]);
 
   const relay = kind === "openai_compatible";
   const baseUrlChanged = editing && baseUrl.trim() !== (provider.baseUrl ?? "");

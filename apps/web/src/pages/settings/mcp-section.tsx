@@ -12,7 +12,7 @@ import { McpDialog } from "./mcp-dialog.tsx";
 const MAX_CONNECTIONS = 20;
 
 /**
- * 设置 → 自定义 → MCP：整个应用的 MCP 连接，在这里统一添加、测试、启停、删除。
+ * 偏好设置 → 自定义 → MCP：整个应用的 MCP 连接，在这里统一添加、测试、启停、删除。
  * 每张卡片显示哪些 agent 能用；授权在各个 agent 的编辑页里勾。
  */
 export function McpSection() {

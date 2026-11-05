@@ -1,6 +1,6 @@
 //! SoloLab 的 Mac App：只套壳，界面就是打包进来的网页（apps/web）。
 //!
-//! Rust 这边现在只做一件事：把登录用的会话 token 存进 macOS 钥匙串。
+//! Rust 负责会话钥匙串、登录启动和系统通知。
 //! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
 
 use keyring::Entry;
@@ -42,6 +42,11 @@ fn auth_token_clear() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             auth_token_get,
             auth_token_set,

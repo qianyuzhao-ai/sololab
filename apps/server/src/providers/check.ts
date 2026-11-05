@@ -2,7 +2,14 @@
  * 测试连接：请求厂商的「模型列表」接口。能拿到列表，说明 Key 和地址都对。
  * 不调模型，不花钱。
  */
-import type { ProviderErrorCode, ProviderKind, TestProviderResponse } from "@sololab/protocol";
+import type {
+  ProviderErrorCode,
+  ProviderKind,
+  ProviderModel,
+  TestProviderResponse,
+} from "@sololab/protocol";
+
+import { readModelMetadata } from "./model-metadata.ts";
 
 const TIMEOUT_MS = 10_000;
 
@@ -17,7 +24,7 @@ export const KIND_LABEL: Record<ProviderKind, string> = {
   deepseek: "DeepSeek",
   openai: "OpenAI",
   anthropic: "Claude",
-  openai_compatible: "中转站",
+  openai_compatible: "自定义配置",
 };
 
 export interface ProviderTarget {
@@ -78,20 +85,31 @@ export async function checkProvider(
   }
   if (!res.ok) return fail("bad_response", `服务返回 ${res.status}`);
 
-  const models = await readModelIds(res);
-  if (!models) return fail("bad_response", "地址是通的，但返回的不是模型列表");
-  return { ok: true, models };
+  const catalog = await readModelIds(res, `${base}/models`);
+  if (!catalog) return fail("bad_response", "地址是通的，但返回的不是模型列表");
+  return { ok: true, ...catalog };
 }
 
 /** 各家的模型列表都是 `{ data: [{ id: "..." }, ...] }` 这个形状。 */
-async function readModelIds(res: Response): Promise<string[] | null> {
+async function readModelIds(
+  res: Response,
+  sourceUrl: string,
+): Promise<{ models: string[]; modelDetails?: ProviderModel[] } | null> {
   try {
     const body = (await res.json()) as { data?: unknown };
     if (!Array.isArray(body.data)) return null;
     const ids = body.data
       .map((m) => (m && typeof m === "object" && "id" in m ? m.id : null))
       .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 128);
-    return [...new Set(ids)].sort();
+    const details = body.data.flatMap((value) => {
+      if (!value || typeof value !== "object") return [];
+      const model = readModelMetadata(value as Record<string, unknown>, sourceUrl, Date.now());
+      return model ? [model] : [];
+    });
+    return {
+      models: [...new Set(ids)].sort(),
+      ...(details.length ? { modelDetails: details } : {}),
+    };
   } catch {
     return null;
   }

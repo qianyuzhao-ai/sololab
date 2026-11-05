@@ -4,7 +4,7 @@ import { McpSection } from "./mcp-section.tsx";
 export type CustomizeTab = "mcp" | "skill";
 
 /**
- * 设置 → 自定义：给整个应用接的能力（架构文档 v0.10 第 7 节）。
+ * 偏好设置 → 自定义：给整个应用接的能力（架构文档 v0.10 第 7 节）。
  * agent 只拿使用权限，在各自的编辑页里勾。两栏：Skill、MCP；地址上带 ?tab=，刷新不丢。
  */
 export function CustomizePage({ tab }: { tab: CustomizeTab }) {
