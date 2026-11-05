@@ -131,7 +131,7 @@ export function ProviderModelForm({
             ))}
           </div>
           {(error || save.error) && (
-            <p role="alert" className="m-0 text-footnote text-status-failed">
+            <p role="alert" className="m-0 text-sm text-status-failed">
               {error || save.error?.message}
             </p>
           )}

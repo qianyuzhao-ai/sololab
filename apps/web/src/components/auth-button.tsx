@@ -35,10 +35,10 @@ export function AuthButton({
   return (
     <button
       type={type}
-      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full text-body transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full text-base transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
         apple
-          ? "bg-fg text-bg hover:opacity-90"
-          : "border border-border bg-surface text-fg hover:bg-surface-2"
+          ? "bg-foreground text-background hover:opacity-90"
+          : "border border-border bg-muted text-foreground hover:bg-accent"
       } ${className}`}
       {...rest}
     >

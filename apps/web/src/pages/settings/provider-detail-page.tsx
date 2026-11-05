@@ -14,7 +14,7 @@ export function ProviderDetailPage({ providerId, tab }: { providerId: string; ta
     return (
       <div role="alert">
         {query.error?.message ?? "找不到这个服务商"}{" "}
-        <Link to="/settings/providers" className="text-accent">
+        <Link to="/settings/providers" className="text-primary">
           回到模型配置
         </Link>
       </div>
@@ -40,7 +40,7 @@ export function ProviderDetailPage({ providerId, tab }: { providerId: string; ta
             search={{ tab: value }}
             replace
             aria-current={tab === value ? "page" : undefined}
-            className={`-mb-px border-b-2 px-3 py-2.5 no-underline ${tab === value ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}
+            className={`-mb-px border-b-2 px-3 py-2.5 no-underline ${tab === value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
             {label}
           </Link>

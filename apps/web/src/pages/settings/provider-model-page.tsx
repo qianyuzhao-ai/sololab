@@ -46,7 +46,7 @@ export function ProviderModelPage({
     return (
       <p role="alert">
         {query.error?.message ?? "找不到这个服务商"}{" "}
-        <Link to="/settings/providers" className="text-accent">
+        <Link to="/settings/providers" className="text-primary">
           回到模型配置
         </Link>
       </p>
@@ -77,7 +77,7 @@ export function ProviderModelPage({
             search={{ tab: value }}
             replace
             aria-current={tab === value ? "page" : undefined}
-            className={`-mb-px border-b-2 px-3 py-2.5 no-underline ${tab === value ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}
+            className={`-mb-px border-b-2 px-3 py-2.5 no-underline ${tab === value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
             {label}
           </Link>
@@ -86,17 +86,17 @@ export function ProviderModelPage({
       {tab === "overview" && (
         <>
           <section className={panelClass}>
-            <h2 className="m-0 text-title font-medium">上下文与输出</h2>
+            <h2 className="m-0 text-lg font-medium">上下文与输出</h2>
             <dl className="m-0 divide-y divide-border">
               <DetailRow label="上下文长度">{tokenDetail(model?.contextWindow)}</DetailRow>
               <DetailRow label="单次最大输出">{tokenDetail(model?.maxOutputTokens)}</DetailRow>
             </dl>
-            <p className="m-0 text-caption text-fg-muted">
+            <p className="m-0 text-xs text-muted-foreground">
               上下文还包括对话历史、系统提示和工具定义。
             </p>
           </section>
           <section className={panelClass}>
-            <h2 className="m-0 text-title font-medium">模型能力</h2>
+            <h2 className="m-0 text-lg font-medium">模型能力</h2>
             <dl className="m-0 divide-y divide-border">
               <DetailRow label="工具调用">
                 <Capability value={model?.toolCalling} />
@@ -121,7 +121,7 @@ export function ProviderModelPage({
               </DetailRow>
             </dl>
           </section>
-          <p className="m-0 text-caption text-fg-muted">
+          <p className="m-0 text-xs text-muted-foreground">
             能力描述来自模型资料，当前渠道是否可用，请查看「来源与验证」。
           </p>
         </>
@@ -146,14 +146,14 @@ export function ProviderModelPage({
       {tab === "source" && (
         <>
           <section className={panelClass}>
-            <h2 className="m-0 text-title font-medium">模型资料</h2>
+            <h2 className="m-0 text-lg font-medium">模型资料</h2>
             <dl className="m-0">
               <DetailRow label="来源">
                 {model ? (
                   model.sourceUrl ? (
                     <a
                       href={model.sourceUrl}
-                      className="text-accent"
+                      className="text-primary"
                       target="_blank"
                       rel="noreferrer"
                     >
@@ -204,7 +204,7 @@ export function ProviderModelPage({
           </section>
           <section className={panelClass}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="m-0 text-title font-medium">当前渠道</h2>
+              <h2 className="m-0 text-lg font-medium">当前渠道</h2>
               <Button
                 variant="secondary"
                 loading={verify.isPending}
@@ -214,7 +214,7 @@ export function ProviderModelPage({
                 验证模型
               </Button>
             </div>
-            <p className="m-0 text-footnote text-fg-muted">
+            <p className="m-0 text-sm text-muted-foreground">
               {provider.name} · {provider.baseUrl ?? "官方接口"}
             </p>
             <dl className="m-0">
@@ -225,7 +225,7 @@ export function ProviderModelPage({
                       ? "text-status-done"
                       : check?.text === "failed"
                         ? "text-status-failed"
-                        : "text-fg-muted"
+                        : "text-muted-foreground"
                   }
                 >
                   {check?.text === "passed"
@@ -239,7 +239,7 @@ export function ProviderModelPage({
               <DetailRow label="视觉理解">未验证</DetailRow>
             </dl>
             {check && (
-              <p role="status" className="m-0 text-caption text-fg-muted">
+              <p role="status" className="m-0 text-xs text-muted-foreground">
                 最近验证：{new Date(check.checkedAt).toLocaleString("zh-CN")}
                 {check.error ? ` · ${check.error}` : ""}
               </p>
@@ -249,7 +249,7 @@ export function ProviderModelPage({
                 {verify.error.message}
               </p>
             )}
-            <p className="m-0 text-caption text-fg-muted">
+            <p className="m-0 text-xs text-muted-foreground">
               验证仅发起一次简短文本调用，可能产生少量费用；不会验证工具或视觉能力。
             </p>
           </section>

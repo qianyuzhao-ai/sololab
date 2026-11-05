@@ -10,7 +10,7 @@ export interface ProviderOptionProps {
   disabled?: boolean;
 }
 
-/** 选厂商的卡片，四个一排。选中用 accent 描边加 accent-soft 底。 */
+/** 选厂商的卡片，四个一排。选中用 primary 描边加 primary-soft 底。 */
 export function ProviderOption({ name, kind, selected, onSelect, disabled }: ProviderOptionProps) {
   return (
     // 卡片样式没法套在原生 radio 上；button 加 role="radio" 和 aria-checked，键盘和读屏一样能用。
@@ -24,12 +24,12 @@ export function ProviderOption({ name, kind, selected, onSelect, disabled }: Pro
       onClick={onSelect}
       className={`flex flex-1 flex-col items-center gap-2.5 rounded-lg border px-2 pt-4 pb-3.5 transition-colors duration-150 disabled:opacity-40 ${
         selected
-          ? "border-accent bg-accent-soft ring-1 ring-accent"
-          : "border-border bg-surface hover:bg-surface-2"
+          ? "border-primary bg-primary-soft ring-1 ring-primary"
+          : "border-border bg-muted hover:bg-accent"
       }`}
     >
       <ProviderLogo kind={kind} />
-      <span className="text-footnote text-fg">{name}</span>
+      <span className="text-sm text-foreground">{name}</span>
     </button>
   );
 }

@@ -36,15 +36,15 @@ export function LoginPage({ redirect }: { redirect?: string }) {
   return (
     <CenteredPage>
       <div className="flex w-[360px] max-w-full flex-col items-center gap-3">
-        <h1 className="m-0 text-headline font-semibold">SoloLab</h1>
-        <p className="m-0 text-fg-muted">一个主 agent 陪你聊，一群 agent 帮你干活</p>
+        <h1 className="m-0 text-2xl font-semibold">SoloLab</h1>
+        <p className="m-0 text-muted-foreground">一个主 agent 陪你聊，一群 agent 帮你干活</p>
 
         <div className="mt-5 flex w-full flex-col gap-3">
           <AuthButton provider="apple" disabled title="即将支持" />
           <AuthButton provider="google" disabled title="即将支持" />
         </div>
 
-        <div className="flex w-full items-center gap-3 py-2 text-caption text-fg-muted">
+        <div className="flex w-full items-center gap-3 py-2 text-xs text-muted-foreground">
           <span className="h-px flex-1 bg-border" />或<span className="h-px flex-1 bg-border" />
         </div>
 
@@ -67,7 +67,7 @@ export function LoginPage({ redirect }: { redirect?: string }) {
           </Button>
         </form>
 
-        <p className="mt-3 text-caption text-fg-muted">
+        <p className="mt-3 text-xs text-muted-foreground">
           继续即表示你同意《用户协议》和《隐私政策》
         </p>
       </div>

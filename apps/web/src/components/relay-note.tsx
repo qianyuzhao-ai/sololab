@@ -39,7 +39,7 @@ export function RelayNote({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 rounded-full px-2 py-1 text-footnote text-fg-muted hover:bg-surface"
+        className="flex items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground hover:bg-muted"
       >
         {direction === "from" ? "消息来自" : "已发消息给"}
         <AgentAvatar color={agentColor} size="s" />
@@ -51,11 +51,11 @@ export function RelayNote({
         )}
       </button>
       {open && (
-        <div className="flex w-full max-w-[520px] flex-col gap-1 rounded-md bg-surface px-4 py-3">
-          <span className="text-caption text-fg-muted">{title}</span>
+        <div className="flex w-full max-w-[520px] flex-col gap-1 rounded-md bg-muted px-4 py-3">
+          <span className="text-xs text-muted-foreground">{title}</span>
           <p
-            className={`m-0 whitespace-pre-wrap break-words text-footnote ${
-              failed ? "text-status-failed" : "text-fg"
+            className={`m-0 whitespace-pre-wrap break-words text-sm ${
+              failed ? "text-status-failed" : "text-foreground"
             }`}
           >
             {body}

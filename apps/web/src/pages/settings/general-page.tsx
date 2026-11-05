@@ -28,14 +28,14 @@ export function GeneralPage() {
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-headline font-semibold">常规</h1>
-        <p className="m-0 text-footnote text-fg-muted">调整 SoloLab 的外观与日常使用习惯。</p>
+        <h1 className="m-0 text-2xl font-semibold">常规</h1>
+        <p className="m-0 text-sm text-muted-foreground">调整 SoloLab 的外观与日常使用习惯。</p>
       </header>
       <section
-        className="flex items-center justify-between gap-3 rounded-lg bg-surface p-5"
+        className="flex items-center justify-between gap-3 rounded-lg bg-muted p-5"
         aria-label="外观"
       >
-        <h2 className="m-0 text-title font-medium">外观</h2>
+        <h2 className="m-0 text-lg font-medium">外观</h2>
         <fieldset className="m-0 flex gap-2 border-0 p-0" aria-label="界面配色">
           {(
             [
@@ -50,7 +50,7 @@ export function GeneralPage() {
               variant={preferences.theme === theme ? "filled" : "ghost"}
               aria-pressed={preferences.theme === theme}
               onClick={() => change({ theme })}
-              className="relative before:absolute before:-inset-1 aria-pressed:text-accent aria-pressed:ring-1 aria-pressed:ring-accent"
+              className="relative before:absolute before:-inset-1 aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
             >
               <span
                 aria-hidden="true"
@@ -60,15 +60,12 @@ export function GeneralPage() {
           ))}
         </fieldset>
       </section>
-      <section
-        className="divide-y divide-border rounded-lg bg-surface px-5"
-        aria-label="显示与输入"
-      >
+      <section className="divide-y divide-border rounded-lg bg-muted px-5" aria-label="显示与输入">
         <SettingRow title="语言" description="应用界面的显示语言">
           <select
             aria-label="语言"
             disabled
-            className="w-46 rounded-md border border-border bg-surface px-3 py-2 text-body text-fg-muted"
+            className="w-46 rounded-md border border-border bg-muted px-3 py-2 text-base text-muted-foreground"
           >
             <option>简体中文</option>
           </select>
@@ -85,17 +82,14 @@ export function GeneralPage() {
             onChange={(e) =>
               change({ sendMode: e.target.value === "modifier-enter" ? "modifier-enter" : "enter" })
             }
-            className="w-46 rounded-md border border-border bg-surface px-3 py-2 text-body focus-visible:outline-2 focus-visible:outline-accent"
+            className="w-46 rounded-md border border-border bg-muted px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-primary"
           >
             <option value="enter">Enter 发送</option>
             <option value="modifier-enter">⌘ / Ctrl + Enter 发送</option>
           </select>
         </SettingRow>
       </section>
-      <section
-        className="divide-y divide-border rounded-lg bg-surface px-5"
-        aria-label="启动与通知"
-      >
+      <section className="divide-y divide-border rounded-lg bg-muted px-5" aria-label="启动与通知">
         <SettingRow title="登录时启动" description="登录电脑后自动打开 SoloLab（桌面端支持）">
           <Toggle
             label="登录时启动"
@@ -138,7 +132,7 @@ export function GeneralPage() {
         </SettingRow>
       </section>
       {error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {error}
         </p>
       )}
@@ -159,7 +153,7 @@ function SettingRow({
     <div className="flex flex-wrap items-center justify-between gap-4 py-4">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span>{title}</span>
-        <span className="text-footnote text-fg-muted">{description}</span>
+        <span className="text-sm text-muted-foreground">{description}</span>
       </div>
       <div className="shrink-0">{children}</div>
     </div>

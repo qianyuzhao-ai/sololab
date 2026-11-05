@@ -15,7 +15,7 @@ const toneClass: Record<StatusTone, string> = {
   waiting: "text-status-waiting",
   done: "text-status-done",
   failed: "text-status-failed",
-  neutral: "text-fg-muted",
+  neutral: "text-muted-foreground",
 };
 
 export interface StatusChipProps {
@@ -28,7 +28,7 @@ export function StatusChip({ tone, children }: StatusChipProps) {
   return (
     <span
       data-tone={tone}
-      className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 text-footnote ${toneClass[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-sm ${toneClass[tone]}`}
     >
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
       {children}

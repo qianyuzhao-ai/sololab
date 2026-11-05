@@ -8,32 +8,32 @@ export function ConnectionPage({ agentId }: { agentId: string }) {
 
   return (
     <section>
-      <h1 className="mb-4 text-headline font-semibold">连接调试</h1>
+      <h1 className="mb-4 text-2xl font-semibold">连接调试</h1>
       <dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.5">
-        <dt className="text-fg-muted">Agent</dt>
+        <dt className="text-muted-foreground">Agent</dt>
         <dd className="m-0">
           <code className="font-mono">{agentId}</code>
         </dd>
-        <dt className="text-fg-muted">状态</dt>
+        <dt className="text-muted-foreground">状态</dt>
         <dd data-testid="status" data-kind={status.kind} className="m-0">
           <StatusChip tone={statusTone(status)}>{describe(status)}</StatusChip>
         </dd>
-        <dt className="text-fg-muted">往返延迟</dt>
+        <dt className="text-muted-foreground">往返延迟</dt>
         <dd data-testid="rtt" className="m-0 tabular-nums">
           {status.kind === "ready" && status.rttMs !== null ? `${status.rttMs} ms` : "—"}
         </dd>
       </dl>
 
       {status.kind === "upgrade_required" && (
-        <p className="mt-4 rounded-md border border-accent bg-accent-soft px-3.5 py-2.5">
+        <p className="mt-4 rounded-md border border-primary bg-primary-soft px-3.5 py-2.5">
           当前版本太旧，服务端已不再支持。请刷新页面或更新应用。
         </p>
       )}
 
-      <h2 className="mt-6 mb-2 text-title font-semibold">最近的消息</h2>
+      <h2 className="mt-6 mb-2 text-lg font-semibold">最近的消息</h2>
       <ol
         data-testid="log"
-        className="m-0 max-h-[360px] list-none overflow-auto rounded-md border border-border bg-surface p-0 text-footnote"
+        className="m-0 max-h-[360px] list-none overflow-auto rounded-md border border-border bg-muted p-0 text-sm"
       >
         {log
           .slice()
@@ -43,10 +43,10 @@ export function ConnectionPage({ agentId }: { agentId: string }) {
               key={`${entry.at}-${entry.direction}-${entry.text}`}
               className="grid grid-cols-[72px_16px_1fr] gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
             >
-              <time className="text-fg-muted tabular-nums">
+              <time className="text-muted-foreground tabular-nums">
                 {new Date(entry.at).toLocaleTimeString("zh-CN", { hour12: false })}
               </time>
-              <span className="text-fg-muted">{arrow(entry.direction)}</span>
+              <span className="text-muted-foreground">{arrow(entry.direction)}</span>
               <code className="font-mono break-all">{entry.text}</code>
             </li>
           ))}

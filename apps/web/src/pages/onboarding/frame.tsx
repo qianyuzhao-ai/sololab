@@ -20,7 +20,7 @@ export function OnboardingFrame({ step, back, children }: OnboardingFrameProps) 
         <Link
           to={back}
           aria-label="返回上一步"
-          className="absolute top-6 left-6 flex size-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
+          className="absolute top-6 left-6 flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <ChevronLeftIcon />
         </Link>
@@ -39,8 +39,8 @@ export function OnboardingFrame({ step, back, children }: OnboardingFrameProps) 
 export function OnboardingHeading({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <h1 className="m-0 text-headline font-semibold">{title}</h1>
-      <p className="m-0 text-fg-muted">{subtitle}</p>
+      <h1 className="m-0 text-2xl font-semibold">{title}</h1>
+      <p className="m-0 text-muted-foreground">{subtitle}</p>
     </div>
   );
 }

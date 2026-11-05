@@ -10,7 +10,7 @@ export function ConnectionBanner({ status }: { status: ConnectionStatus }) {
     return (
       <div
         role="status"
-        className="flex items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2 text-footnote shadow-lg"
+        className="flex items-center gap-2.5 rounded-full border border-border bg-muted px-4 py-2 text-sm shadow-lg"
       >
         <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-status-waiting" />
         连接断开了，正在重连…
@@ -21,9 +21,9 @@ export function ConnectionBanner({ status }: { status: ConnectionStatus }) {
     return (
       <div
         role="alert"
-        className="flex items-center gap-2.5 rounded-full border border-border bg-surface py-1.5 pr-1.5 pl-4 text-footnote shadow-lg"
+        className="flex items-center gap-2.5 rounded-full border border-border bg-muted py-1.5 pr-1.5 pl-4 text-sm shadow-lg"
       >
-        <span aria-hidden="true" className="size-2 rounded-full bg-accent" />
+        <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
         有新版本，当前版本已经不能继续收消息了
         <Button onClick={() => window.location.reload()}>刷新</Button>
       </div>

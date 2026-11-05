@@ -35,7 +35,7 @@ const preview: Preview = {
   ],
   parameters: {
     layout: "padded",
-    // 背景色交给 token（body 是 bg-bg），不用 Storybook 自带的背景切换
+    // 背景色交给 token（body 是 bg-background），不用 Storybook 自带的背景切换
     backgrounds: { disable: true },
   },
 };

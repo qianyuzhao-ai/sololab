@@ -33,7 +33,7 @@ export function ProvidersPage() {
         action={<Button onClick={() => setAdding("deepseek")}>添加服务商</Button>}
       />
       {query.isPending && (
-        <p role="status" className="text-fg-muted">
+        <p role="status" className="text-muted-foreground">
           正在加载…
         </p>
       )}
@@ -69,7 +69,7 @@ export function ProvidersPage() {
           <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-180 border-collapse text-left">
               <caption className="sr-only">模型服务商与连接状态</caption>
-              <thead className="bg-bg text-caption text-fg-muted">
+              <thead className="bg-background text-xs text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-normal">服务商</th>
                   <th className="px-3 py-3 font-normal">连接状态</th>
@@ -78,7 +78,7 @@ export function ProvidersPage() {
                   <th className="px-4 py-3 text-right font-normal">操作</th>
                 </tr>
               </thead>
-              <tbody className="bg-surface">
+              <tbody className="bg-muted">
                 {shown.map(({ kind, provider }) => {
                   const status = provider ? statusLine(provider) : null;
                   return (
@@ -91,12 +91,12 @@ export function ProvidersPage() {
                               {provider?.name ??
                                 (kind === "openai_compatible" ? "自定义配置" : kindLabel(kind))}
                               {provider?.isDefault && (
-                                <span className="rounded-sm bg-accent-soft px-2 text-caption">
+                                <span className="rounded-sm bg-primary-soft px-2 text-xs">
                                   默认
                                 </span>
                               )}
                             </span>
-                            <span className="text-caption text-fg-muted">
+                            <span className="text-xs text-muted-foreground">
                               {provider ? detailLine(provider) : "尚未配置 API Key"}
                             </span>
                           </div>
@@ -113,10 +113,10 @@ export function ProvidersPage() {
                             : "待配置"}
                         </StatusChip>
                       </td>
-                      <td className="px-3 py-3 text-footnote tabular-nums">
+                      <td className="px-3 py-3 text-sm tabular-nums">
                         {provider?.models.length ?? "—"}
                       </td>
-                      <td className="px-3 py-3 text-footnote tabular-nums">
+                      <td className="px-3 py-3 text-sm tabular-nums">
                         {provider?.agentCount ?? "—"}
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -145,13 +145,15 @@ export function ProvidersPage() {
               </tbody>
             </table>
             {!shown.length && (
-              <p className="m-0 bg-surface p-6 text-center text-fg-muted">没有符合条件的配置</p>
+              <p className="m-0 bg-muted p-6 text-center text-muted-foreground">
+                没有符合条件的配置
+              </p>
             )}
           </div>
-          <p className="m-0 text-caption text-fg-muted">
+          <p className="m-0 text-xs text-muted-foreground">
             默认服务商用于新建 Agent，已有配置不受影响。
           </p>
-          <p className="m-0 text-caption text-fg-muted">
+          <p className="m-0 text-xs text-muted-foreground">
             Key 加密保存在服务端，任何界面都只显示末尾 4 位。
           </p>
         </>

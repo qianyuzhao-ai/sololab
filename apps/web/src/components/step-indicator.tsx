@@ -17,12 +17,12 @@ export function StepIndicator({ current, steps }: StepIndicatorProps) {
             key={name}
             aria-hidden="true"
             className={`h-1 rounded-full transition-all duration-250 ${n === current ? "w-7" : "w-4"} ${
-              n <= current ? "bg-accent" : "bg-surface-2"
+              n <= current ? "bg-primary" : "bg-accent"
             }`}
           />
         );
       })}
-      <span className="text-caption text-fg-muted">
+      <span className="text-xs text-muted-foreground">
         {current} / {steps.length} · {steps[current - 1]}
       </span>
     </div>

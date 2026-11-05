@@ -36,7 +36,7 @@ export function Dialog({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-bg-sidebar/70 backdrop-blur-sm" />
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-sidebar/70 backdrop-blur-sm" />
         <RadixDialog.Content
           onOpenAutoFocus={() => {
             trigger.current =
@@ -48,7 +48,7 @@ export function Dialog({
               trigger.current.focus();
             }
           }}
-          className={`fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-var(--spacing)*8)] w-[calc(100vw-var(--spacing)*8)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border bg-surface shadow-2xl outline-none ${
+          className={`fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-var(--spacing)*8)] w-[calc(100vw-var(--spacing)*8)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border bg-muted shadow-2xl outline-none ${
             size === "l"
               ? "h-190 max-w-280 overflow-hidden"
               : `gap-4 overflow-y-auto px-6 py-5 ${size === "m" ? "max-w-[520px]" : "max-w-[420px]"}`
@@ -56,11 +56,9 @@ export function Dialog({
         >
           <div className={sidebar ? "sr-only" : "flex items-start gap-3"}>
             <div className="flex flex-1 flex-col gap-1">
-              <RadixDialog.Title className="m-0 text-title font-semibold">
-                {title}
-              </RadixDialog.Title>
+              <RadixDialog.Title className="m-0 text-lg font-semibold">{title}</RadixDialog.Title>
               {description ? (
-                <RadixDialog.Description className="m-0 text-fg-muted">
+                <RadixDialog.Description className="m-0 text-muted-foreground">
                   {description}
                 </RadixDialog.Description>
               ) : (

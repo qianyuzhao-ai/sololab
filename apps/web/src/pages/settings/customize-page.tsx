@@ -11,8 +11,8 @@ export function CustomizePage({ tab }: { tab: CustomizeTab }) {
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-headline font-semibold">自定义</h1>
-        <p className="m-0 text-fg-muted">
+        <h1 className="m-0 text-2xl font-semibold">自定义</h1>
+        <p className="m-0 text-muted-foreground">
           接给整个应用的能力。哪个 agent 能用，在它的编辑页里单独勾选。
         </p>
       </header>
@@ -27,9 +27,9 @@ export function CustomizePage({ tab }: { tab: CustomizeTab }) {
       {tab === "mcp" ? (
         <McpSection />
       ) : (
-        <div className="rounded-lg bg-surface p-6 text-center">
-          <p className="m-0 text-title">Skill（即将支持）</p>
-          <p className="mt-2 mb-0 text-fg-muted">
+        <div className="rounded-lg bg-muted p-6 text-center">
+          <p className="m-0 text-lg">Skill（即将支持）</p>
+          <p className="mt-2 mb-0 text-muted-foreground">
             Skill 是一份写好的做事说明，按需交给 agent。做好以后也在这里统一管理，按 agent 授权。
           </p>
         </div>
@@ -54,7 +54,9 @@ function TabLink({
       search={{ tab }}
       aria-current={active ? "page" : undefined}
       className={`-mb-px border-b-2 px-3 py-2 no-underline ${
-        active ? "border-accent text-fg" : "border-transparent text-fg-muted hover:text-fg"
+        active
+          ? "border-primary text-foreground"
+          : "border-transparent text-muted-foreground hover:text-foreground"
       }`}
     >
       {children}

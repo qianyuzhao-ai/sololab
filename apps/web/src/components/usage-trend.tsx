@@ -4,10 +4,10 @@ export function UsageTrend({ days }: { days: { day: string; tokens: number }[] }
     height = 140,
     step = width / Math.max(days.length, 1);
   return (
-    <figure className="m-0 flex flex-col gap-2 rounded-lg bg-surface p-4">
-      <figcaption className="text-footnote font-semibold">每日已知 token</figcaption>
+    <figure className="m-0 flex flex-col gap-2 rounded-lg bg-muted p-4">
+      <figcaption className="text-sm font-semibold">每日已知 token</figcaption>
       {days.length === 0 ? (
-        <p className="m-0 py-6 text-center text-fg-muted">这个时间范围还没有调用记录</p>
+        <p className="m-0 py-6 text-center text-muted-foreground">这个时间范围还没有调用记录</p>
       ) : (
         <>
           <svg
@@ -24,7 +24,7 @@ export function UsageTrend({ days }: { days: { day: string; tokens: number }[] }
                 y={height - (d.tokens / max) * height}
                 width={Math.min(step * 0.7, 32)}
                 height={(d.tokens / max) * height}
-                className="fill-accent"
+                className="fill-primary"
               >
                 <title>
                   {d.day}：{d.tokens.toLocaleString("zh-CN")} token
@@ -32,7 +32,7 @@ export function UsageTrend({ days }: { days: { day: string; tokens: number }[] }
               </rect>
             ))}
           </svg>
-          <div className="flex justify-between text-caption text-fg-muted">
+          <div className="flex justify-between text-xs text-muted-foreground">
             <span>{days[0]?.day}</span>
             <span>{days.at(-1)?.day}</span>
           </div>

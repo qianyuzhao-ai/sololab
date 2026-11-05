@@ -5,7 +5,7 @@ import { ChevronDownIcon, ChevronRightIcon, ToolIcon } from "./icons.tsx";
 
 const stateClass: Record<ToolPart["state"], string> = {
   running: "text-status-running",
-  done: "text-fg-muted",
+  done: "text-muted-foreground",
   error: "text-status-failed",
 };
 
@@ -41,13 +41,13 @@ export function ToolCallCard({ part, defaultOpen = false }: ToolCallCardProps) {
         className="flex w-full items-center gap-2 text-left"
       >
         <ToolIcon width={16} height={16} className={`shrink-0 ${stateClass[part.state]}`} />
-        <span className="min-w-0 flex-1 truncate text-footnote text-fg">
+        <span className="min-w-0 flex-1 truncate text-sm text-foreground">
           {part.displayName ?? toolLabel(part.toolName)}
           {summary && ` · ${summary}`}
         </span>
         {status && (
           <span
-            className={`shrink-0 text-caption ${stateClass[part.state]} ${
+            className={`shrink-0 text-xs ${stateClass[part.state]} ${
               part.state === "running" ? "animate-pulse" : ""
             }`}
           >
@@ -55,9 +55,9 @@ export function ToolCallCard({ part, defaultOpen = false }: ToolCallCardProps) {
           </span>
         )}
         {open ? (
-          <ChevronDownIcon width={16} height={16} className="shrink-0 text-fg-muted" />
+          <ChevronDownIcon width={16} height={16} className="shrink-0 text-muted-foreground" />
         ) : (
-          <ChevronRightIcon width={16} height={16} className="shrink-0 text-fg-muted" />
+          <ChevronRightIcon width={16} height={16} className="shrink-0 text-muted-foreground" />
         )}
       </button>
 
@@ -74,11 +74,11 @@ export function ToolCallCard({ part, defaultOpen = false }: ToolCallCardProps) {
 
 function Section({ title, body, failed }: { title: string; body: string; failed?: boolean }) {
   return (
-    <div className="flex flex-col gap-1 rounded-sm bg-surface-2 px-2.5 py-2">
-      <span className="text-caption text-fg-muted">{title}</span>
+    <div className="flex flex-col gap-1 rounded-sm bg-accent px-2.5 py-2">
+      <span className="text-xs text-muted-foreground">{title}</span>
       <pre
-        className={`m-0 max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-footnote ${
-          failed ? "text-status-failed" : "text-fg"
+        className={`m-0 max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-sm ${
+          failed ? "text-status-failed" : "text-foreground"
         }`}
       >
         {body}

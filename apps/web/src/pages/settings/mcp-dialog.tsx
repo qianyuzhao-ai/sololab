@@ -127,7 +127,7 @@ export function McpDialog({
             />
           )}
           <div className="flex items-center justify-between gap-3">
-            <span className="text-footnote">启用此连接</span>
+            <span className="text-sm">启用此连接</span>
             <Toggle
               checked={form.enabled}
               onChange={(value) => set("enabled", value)}
@@ -136,7 +136,7 @@ export function McpDialog({
           </div>
         </fieldset>
         {error && (
-          <p role="alert" className="m-0 text-footnote text-status-failed">
+          <p role="alert" className="m-0 text-sm text-status-failed">
             {error}
           </p>
         )}

@@ -273,7 +273,7 @@ const debugRoute = createRoute({
     const { primaryAgentId } = mainRoute.useRouteContext();
     return (
       <div className="mx-auto max-w-[880px] px-4 pt-6 pb-12">
-        <Link to="/" className="text-footnote text-accent">
+        <Link to="/" className="text-sm text-primary">
           ← 回到对话
         </Link>
         <div className="pt-4">

@@ -10,10 +10,10 @@ import type { ButtonHTMLAttributes } from "react";
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const variantClass: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-on-accent hover:opacity-90",
-  secondary: "border border-border bg-surface text-fg hover:bg-surface-2",
-  ghost: "text-fg hover:bg-surface-2",
-  danger: "bg-danger text-on-accent hover:opacity-90",
+  primary: "bg-primary text-primary-foreground hover:opacity-90",
+  secondary: "border border-border bg-muted text-foreground hover:bg-accent",
+  ghost: "text-foreground hover:bg-accent",
+  danger: "bg-destructive text-primary-foreground hover:opacity-90",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -40,7 +40,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-full px-4 text-body transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`inline-flex items-center justify-center gap-2 rounded-full px-4 text-base transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
         block ? "w-full py-3" : "py-2"
       } ${variantClass[variant]} ${className}`}
       {...rest}

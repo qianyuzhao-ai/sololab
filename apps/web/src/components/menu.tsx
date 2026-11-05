@@ -24,7 +24,7 @@ export function Menu({ trigger, items }: MenuProps) {
         <RadixMenu.Content
           align="end"
           sideOffset={4}
-          className="z-50 min-w-44 rounded-md border border-border bg-surface-2 p-1.5 shadow-xl"
+          className="z-50 min-w-44 rounded-md border border-border bg-accent p-1.5 shadow-xl"
         >
           {items.map((item) => (
             <div key={item.label}>
@@ -32,8 +32,8 @@ export function Menu({ trigger, items }: MenuProps) {
               <RadixMenu.Item
                 disabled={item.disabled}
                 onSelect={item.onSelect}
-                className={`cursor-default rounded-sm px-2.5 py-2 text-body outline-none data-disabled:opacity-40 data-highlighted:bg-border ${
-                  item.danger ? "text-status-failed" : "text-fg"
+                className={`cursor-default rounded-sm px-2.5 py-2 text-base outline-none data-disabled:opacity-40 data-highlighted:bg-border ${
+                  item.danger ? "text-status-failed" : "text-foreground"
                 }`}
               >
                 {item.label}
