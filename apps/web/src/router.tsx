@@ -11,7 +11,7 @@ import { authClient } from "./lib/auth-client.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
 import { UserEventsProvider } from "./lib/use-user-events.tsx";
-import { ChatPage } from "./pages/chat/chat-page.tsx";
+import { WorkspaceLayout } from "./pages/chat/workspace-layout.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
 import { AgentStepPage } from "./pages/onboarding/agent-page.tsx";
@@ -22,8 +22,11 @@ import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
 import { AgentsPage } from "./pages/settings/agents-page.tsx";
 import { CustomizePage, type CustomizeTab } from "./pages/settings/customize-page.tsx";
+import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { PricesPage } from "./pages/settings/prices-page.tsx";
 import { ProfileSettingsPage } from "./pages/settings/profile-settings-page.tsx";
+import { ProviderDetailPage } from "./pages/settings/provider-detail-page.tsx";
+import { ProviderModelPage } from "./pages/settings/provider-model-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { UsagePage } from "./pages/settings/usage-page.tsx";
@@ -97,7 +100,10 @@ const mainRoute = createRoute({
     if (!onboarding.primaryAgentId) throw redirect({ to: onboardingStart(onboarding) });
     return { primaryAgentId: onboarding.primaryAgentId };
   },
-  component: Outlet,
+  component: function MainRoute() {
+    const { primaryAgentId } = mainRoute.useRouteContext();
+    return <WorkspaceLayout primaryAgentId={primaryAgentId} />;
+  },
 });
 
 /** 引导页。已经做完的（有主 agent）再打开，送回首页；完成页除外，刚做完要看到它。 */
@@ -133,7 +139,7 @@ const onboardingPages = [
 ];
 
 const settingsRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => mainRoute,
   path: "/settings",
   component: SettingsLayout,
 });
@@ -143,14 +149,52 @@ const settingsIndexRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/",
   beforeLoad: () => {
-    throw redirect({ to: "/settings/providers" });
+    throw redirect({ to: "/settings/general" });
   },
+});
+
+const generalRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/general",
+  component: GeneralPage,
 });
 
 const providersRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/providers",
   component: ProvidersPage,
+});
+
+const providerDetailRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/providers/$providerId",
+  validateSearch: (s: Record<string, unknown>): { tab: "connection" | "models" } => ({
+    tab: s.tab === "models" ? "models" : "connection",
+  }),
+  component: function ProviderDetailRoute() {
+    const { providerId } = providerDetailRoute.useParams();
+    const { tab } = providerDetailRoute.useSearch();
+    return <ProviderDetailPage providerId={providerId} tab={tab} />;
+  },
+});
+const providerModelRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/providers/$providerId/models/$modelId",
+  validateSearch: (s: Record<string, unknown>): { tab: "overview" | "prices" | "source" } => ({
+    tab: s.tab === "prices" || s.tab === "source" ? s.tab : "overview",
+  }),
+  component: function ProviderModelRoute() {
+    const { providerId, modelId } = providerModelRoute.useParams();
+    const { tab } = providerModelRoute.useSearch();
+    return (
+      <ProviderModelPage
+        key={`${providerId}:${modelId}`}
+        providerId={providerId}
+        modelId={modelId}
+        tab={tab}
+      />
+    );
+  },
 });
 
 const agentsSettingsRoute = createRoute({
@@ -209,11 +253,7 @@ const pricesRoute = createRoute({
 const indexRoute = createRoute({
   getParentRoute: () => mainRoute,
   path: "/",
-  component: function IndexRoute() {
-    const { primaryAgentId } = mainRoute.useRouteContext();
-    // 换 agent 时用 key 重建，不留上一个 agent 的消息。
-    return <ChatPage key={primaryAgentId} agentId={primaryAgentId} />;
-  },
+  component: () => null,
 });
 
 const agentRoute = createRoute({
@@ -222,11 +262,7 @@ const agentRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { task?: string } => ({
     task: typeof search.task === "string" && search.task.trim() ? search.task : undefined,
   }),
-  component: function AgentRoute() {
-    const { agentId } = agentRoute.useParams();
-    const { task } = agentRoute.useSearch();
-    return <ChatPage key={agentId} agentId={agentId} taskId={task} />;
-  },
+  component: () => null,
 });
 
 /** 连接调试页：看握手、心跳和收发的原始消息。从侧栏账号菜单进。 */
@@ -253,17 +289,24 @@ export const router = createRouter({
     loginRoute,
     verifyRoute,
     appRoute.addChildren([
-      mainRoute.addChildren([indexRoute, agentRoute, debugRoute]),
-      settingsRoute.addChildren([
-        settingsIndexRoute,
-        providersRoute,
-        agentsSettingsRoute,
-        newAgentRoute,
-        editAgentRoute,
-        profileSettingsRoute,
-        usageRoute,
-        pricesRoute,
-        customizeRoute,
+      mainRoute.addChildren([
+        indexRoute,
+        agentRoute,
+        debugRoute,
+        settingsRoute.addChildren([
+          settingsIndexRoute,
+          generalRoute,
+          providersRoute,
+          providerDetailRoute,
+          providerModelRoute,
+          agentsSettingsRoute,
+          newAgentRoute,
+          editAgentRoute,
+          profileSettingsRoute,
+          usageRoute,
+          pricesRoute,
+          customizeRoute,
+        ]),
       ]),
       onboardingRoute.addChildren(onboardingPages),
     ]),

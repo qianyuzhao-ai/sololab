@@ -105,8 +105,8 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
         </span>
         <span className="min-w-0 flex-1 truncate text-footnote text-fg-muted">{email}</span>
         <Link
-          to="/settings/providers"
-          aria-label="设置"
+          to="/settings/general"
+          aria-label="偏好设置"
           className="flex size-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
         >
           <SettingsIcon />

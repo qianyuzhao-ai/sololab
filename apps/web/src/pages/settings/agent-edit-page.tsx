@@ -161,7 +161,7 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
             单独写给它的「关于你」
           </span>
           <span className="text-footnote text-fg-muted">
-            关掉时用设置里的「关于你」。打开后只用这份，不跟默认的合并。
+            关掉时用偏好设置里的「关于你」。打开后只用这份，不跟默认的合并。
           </span>
         </div>
         <Toggle
@@ -257,7 +257,7 @@ function McpGrants({
             能用的 MCP
           </h2>
           <p className="mt-1 mb-0 text-footnote text-fg-muted">
-            勾上的这个 agent 才能用。连接在「设置 → 自定义」里统一添加。
+            勾上的这个 agent 才能用。连接在「偏好设置 → 自定义」里统一添加。
           </p>
         </div>
         <Link
@@ -276,7 +276,7 @@ function McpGrants({
       )}
       {query.data && connections.length === 0 && (
         <p className="m-0 rounded-md bg-surface px-4 py-3 text-footnote text-fg-muted">
-          还没有 MCP 连接。先到「设置 → 自定义」里添加一个，再回来勾上。
+          还没有 MCP 连接。先到「偏好设置 → 自定义」里添加一个，再回来勾上。
         </p>
       )}
       {connections.length > 0 && (

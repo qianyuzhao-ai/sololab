@@ -1,173 +1,167 @@
-import type { ProviderView } from "@sololab/protocol";
-import { Link } from "@tanstack/react-router";
+import type { ProviderKind, ProviderView } from "@sololab/protocol";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "../../components/button.tsx";
-import { Dialog } from "../../components/dialog.tsx";
-import { IconButton } from "../../components/icon-button.tsx";
-import { MoreIcon } from "../../components/icons.tsx";
-import { Menu } from "../../components/menu.tsx";
 import { ProviderLogo } from "../../components/provider-logo.tsx";
-import { ApiError } from "../../lib/api.ts";
-import { detailLine, type StatusTone, statusLine } from "../../lib/provider-labels.ts";
-import { useProviderActions, useProviders } from "../../lib/use-providers.ts";
+import { StatusChip } from "../../components/status-chip.tsx";
+import { detailLine, kindLabel, statusLine } from "../../lib/provider-labels.ts";
+import { useProviders } from "../../lib/use-providers.ts";
 import { ProviderDialog } from "./provider-dialog.tsx";
+import { PageHeading } from "./provider-ui.tsx";
 
-const toneClass: Record<StatusTone, string> = {
-  done: "bg-status-done",
-  failed: "bg-status-failed",
-  neutral: "bg-fg-muted",
-};
-
-/** 设置 → 模型 Provider：列表、添加、编辑、删除、测试连接。 */
+type Filter = "all" | "ok" | "failed" | "missing";
+const kinds: ProviderKind[] = ["deepseek", "openai", "anthropic", "openai_compatible"];
 export function ProvidersPage() {
-  const { data: providers, isPending, isError, refetch } = useProviders();
-  const { update, remove, test } = useProviderActions();
-  const [editing, setEditing] = useState<ProviderView | "new" | null>(null);
-  const [deleting, setDeleting] = useState<ProviderView | null>(null);
-  const [deleteError, setDeleteError] = useState<string>();
-
+  const query = useProviders();
+  const navigate = useNavigate();
+  const [adding, setAdding] = useState<ProviderKind | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const providers = query.data ?? [];
+  const missing = kinds.filter((kind) => !providers.some((p) => p.kind === kind));
+  const rows: { kind: ProviderKind; provider?: ProviderView }[] = [
+    ...providers.map((provider) => ({ kind: provider.kind, provider })),
+    ...missing.map((kind) => ({ kind })),
+  ];
+  const shown = rows.filter(
+    (r) => filter === "all" || (filter === "missing" ? !r.provider : r.provider?.status === filter),
+  );
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex items-center gap-4">
-        <div className="flex flex-1 flex-col gap-1">
-          <h1 className="m-0 text-headline font-semibold">模型 Provider</h1>
-          <p className="m-0 text-fg-muted">
-            agent 用的模型从这里来。可以接多个，每个 agent 单独选。
-          </p>
-        </div>
-        <Button onClick={() => setEditing("new")}>添加 Provider</Button>
-      </header>
-
-      {isPending && <p className="text-fg-muted">正在加载…</p>}
-
-      {isError && (
-        <div className="flex items-center gap-3 rounded-lg bg-surface px-5 py-4">
-          <span className="flex-1 text-status-failed">列表没加载出来</span>
-          <Button variant="secondary" onClick={() => refetch()}>
+      <PageHeading
+        title="模型配置"
+        description="管理模型来源与连接状态，每个 Agent 可独立选择。"
+        action={<Button onClick={() => setAdding("deepseek")}>添加服务商</Button>}
+      />
+      {query.isPending && (
+        <p role="status" className="text-fg-muted">
+          正在加载…
+        </p>
+      )}
+      {query.error && (
+        <div role="alert" className="flex items-center gap-3">
+          <span className="text-status-failed">{query.error.message}</span>
+          <Button variant="secondary" onClick={() => query.refetch()}>
             重试
           </Button>
         </div>
       )}
-
-      {providers && providers.length === 0 && (
-        <div className="flex flex-col items-center gap-3 rounded-lg bg-surface px-6 py-10 text-center">
-          <p className="m-0 text-title">还没有 Provider</p>
-          <p className="m-0 text-fg-muted">接一个模型，agent 才能开始干活。</p>
-          <Button onClick={() => setEditing("new")}>添加 Provider</Button>
-        </div>
-      )}
-
-      {providers && providers.length > 0 && (
-        <ul className="m-0 list-none overflow-hidden rounded-lg bg-surface p-0">
-          {providers.map((p) => {
-            const status = statusLine(p);
-            const testingThis = test.isPending && test.variables === p.id;
-            return (
-              <li
-                key={p.id}
-                className="flex items-center gap-3.5 border-border border-t py-4 pr-3 pl-5 first:border-t-0"
+      {query.data && (
+        <>
+          <fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0" aria-label="连接状态筛选">
+            {(
+              [
+                ["all", "全部", rows.length],
+                ["ok", "可用", providers.filter((p) => p.status === "ok").length],
+                ["failed", "连接异常", providers.filter((p) => p.status === "failed").length],
+                ["missing", "待配置", missing.length],
+              ] as const
+            ).map(([value, label, count]) => (
+              <Button
+                key={value}
+                variant={filter === value ? "secondary" : "ghost"}
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
               >
-                <ProviderLogo kind={p.kind} size="lg" />
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-body">{p.name}</span>
-                    {p.isDefault && (
-                      <span className="rounded-sm bg-accent-soft px-1.5 text-caption">默认</span>
-                    )}
-                  </div>
-                  <span className="truncate text-footnote text-fg-muted">{detailLine(p)}</span>
-                  <Link
-                    to="/settings/providers/$providerId/prices"
-                    params={{ providerId: p.id }}
-                    className="self-start py-1 text-footnote text-accent hover:underline"
-                  >
-                    模型单价
-                  </Link>
-                  <span className="flex items-center gap-1.5 text-caption">
-                    <span
-                      aria-hidden="true"
-                      className={`size-1.5 rounded-full ${toneClass[status.tone]}`}
-                    />
-                    <span
-                      className={status.tone === "failed" ? "text-status-failed" : "text-fg-muted"}
-                    >
-                      {testingThis ? "正在测试…" : status.text}
-                    </span>
-                  </span>
-                </div>
-                <Menu
-                  trigger={
-                    <IconButton label={`${p.name} 的更多操作`}>
-                      <MoreIcon />
-                    </IconButton>
-                  }
-                  items={[
-                    { label: "编辑", onSelect: () => setEditing(p) },
-                    { label: "测试连接", onSelect: () => test.mutate(p.id) },
-                    {
-                      label: "设为默认",
-                      disabled: p.isDefault,
-                      onSelect: () => update.mutate({ id: p.id, body: { isDefault: true } }),
-                    },
-                    { label: "删除", danger: true, onSelect: () => setDeleting(p) },
-                  ]}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <p className="m-0 text-caption text-fg-muted">
-        Key 加密保存在服务端，任何界面都只显示末尾 4 位。
-      </p>
-
-      <ProviderDialog
-        open={editing !== null}
-        onOpenChange={(open) => !open && setEditing(null)}
-        provider={editing && editing !== "new" ? editing : undefined}
-        onDelete={(p) => {
-          setEditing(null);
-          setDeleting(p);
-        }}
-      />
-
-      <Dialog
-        size="s"
-        open={deleting !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleting(null);
-            setDeleteError(undefined);
-          }
-        }}
-        title={`删除「${deleting?.name ?? ""}」？`}
-        description={`保存的 Key 会一起删掉，没法恢复。${deleting?.isDefault && (providers?.length ?? 0) > 1 ? "它是默认 Provider，删掉后剩下最早加的那个会成为默认。" : ""}`}
-        footer={
-          <div className="ml-auto flex gap-3">
-            <Button variant="secondary" onClick={() => setDeleting(null)}>
-              取消
-            </Button>
-            <Button
-              variant="danger"
-              loading={remove.isPending}
-              onClick={async () => {
-                if (!deleting) return;
-                try {
-                  await remove.mutateAsync(deleting.id);
-                  setDeleting(null);
-                } catch (e) {
-                  setDeleteError(e instanceof ApiError ? e.message : "没删掉，稍后再试");
-                }
-              }}
-            >
-              删除
-            </Button>
+                {label} {count}
+              </Button>
+            ))}
+          </fieldset>
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="w-full min-w-180 border-collapse text-left">
+              <caption className="sr-only">模型服务商与连接状态</caption>
+              <thead className="bg-bg text-caption text-fg-muted">
+                <tr>
+                  <th className="px-4 py-3 font-normal">服务商</th>
+                  <th className="px-3 py-3 font-normal">连接状态</th>
+                  <th className="px-3 py-3 font-normal">模型</th>
+                  <th className="px-3 py-3 font-normal">Agent</th>
+                  <th className="px-4 py-3 text-right font-normal">操作</th>
+                </tr>
+              </thead>
+              <tbody className="bg-surface">
+                {shown.map(({ kind, provider }) => {
+                  const status = provider ? statusLine(provider) : null;
+                  return (
+                    <tr key={provider?.id ?? kind} className="border-t border-border">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <ProviderLogo kind={kind} />
+                          <div className="flex min-w-0 flex-col gap-1">
+                            <span className="flex items-center gap-2">
+                              {provider?.name ??
+                                (kind === "openai_compatible" ? "自定义配置" : kindLabel(kind))}
+                              {provider?.isDefault && (
+                                <span className="rounded-sm bg-accent-soft px-2 text-caption">
+                                  默认
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-caption text-fg-muted">
+                              {provider ? detailLine(provider) : "尚未配置 API Key"}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <StatusChip tone={status?.tone ?? "neutral"}>
+                          {provider
+                            ? provider.status === "ok"
+                              ? "正常"
+                              : provider.status === "failed"
+                                ? "连接异常"
+                                : "未验证"
+                            : "待配置"}
+                        </StatusChip>
+                      </td>
+                      <td className="px-3 py-3 text-footnote tabular-nums">
+                        {provider?.models.length ?? "—"}
+                      </td>
+                      <td className="px-3 py-3 text-footnote tabular-nums">
+                        {provider?.agentCount ?? "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          variant={provider?.status === "failed" ? "secondary" : "ghost"}
+                          onClick={() =>
+                            provider
+                              ? navigate({
+                                  to: "/settings/providers/$providerId",
+                                  params: { providerId: provider.id },
+                                  search: { tab: "connection" },
+                                })
+                              : setAdding(kind)
+                          }
+                        >
+                          {provider
+                            ? provider.status === "failed"
+                              ? "更新 Key"
+                              : "配置"
+                            : "开始配置"}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length && (
+              <p className="m-0 bg-surface p-6 text-center text-fg-muted">没有符合条件的配置</p>
+            )}
           </div>
-        }
-      >
-        {deleteError && <p className="m-0 text-footnote text-status-failed">{deleteError}</p>}
-      </Dialog>
+          <p className="m-0 text-caption text-fg-muted">
+            默认服务商用于新建 Agent，已有配置不受影响。
+          </p>
+          <p className="m-0 text-caption text-fg-muted">
+            Key 加密保存在服务端，任何界面都只显示末尾 4 位。
+          </p>
+        </>
+      )}
+      <ProviderDialog
+        key={adding ?? "closed"}
+        open={adding !== null}
+        initialKind={adding ?? undefined}
+        onOpenChange={(open) => !open && setAdding(null)}
+      />
     </div>
   );
 }

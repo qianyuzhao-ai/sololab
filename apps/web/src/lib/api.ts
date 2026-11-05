@@ -15,10 +15,12 @@ import {
   McpView,
   MeResponse,
   ModelPrice,
+  ModelVerification,
   PriceListResponse,
   ProviderListResponse,
   ProviderView,
   type SaveModelPrice,
+  type SaveProviderModel,
   TaskView,
   type TestProviderRequest,
   TestProviderResponse,
@@ -107,6 +109,12 @@ export const providersApi = {
   /** 测一个已保存的，服务端会顺便更新它的状态和模型列表。 */
   test: (id: string) => request("POST", `/api/providers/${id}/test`, TestedProvider),
   /** 测一份还没保存的配置。 */
+  verifyModel: (id: string, model: string) =>
+    request("POST", `/api/providers/${encodeURIComponent(id)}/verify-model`, ModelVerification, {
+      model,
+    }),
+  saveModel: (id: string, body: SaveProviderModel) =>
+    request("PUT", `/api/providers/${encodeURIComponent(id)}/models`, ProviderView, body),
   testDraft: (body: TestProviderRequest) =>
     request("POST", "/api/providers/test", TestProviderResponse, body),
 };

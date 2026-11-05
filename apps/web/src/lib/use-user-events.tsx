@@ -7,8 +7,17 @@
  * - 收到 user.task：更新某个委派任务（对话里的任务卡片、侧栏的「进行中」）。
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+} from "react";
 import { AgentConnection, type UserServerMessage } from "./agent-connection.ts";
+import { notifyTask } from "./app-settings.ts";
 import { clientApp, socketUrl } from "./platform.ts";
 import {
   type ActivityMap,
@@ -35,10 +44,30 @@ export function UserEventsProvider({ children }: { children: ReactNode }) {
   const [activities, dispatch] = useReducer(applyActivityEvent, {});
   const [tasks, dispatchTask] = useReducer(applyTaskEvent, {});
 
+  const knownTasks = useRef<Record<string, { updatedAt: number; status: string }>>({});
+
   useEffect(() => {
     const offEvent = connection.onEvent((event) => {
       if (!event.type.startsWith("user.")) return;
       const userEvent = event as UserServerMessage;
+      if (userEvent.type === "user.snapshot") {
+        for (const task of userEvent.tasks)
+          knownTasks.current[task.id] = { updatedAt: task.updatedAt, status: task.status };
+      } else if (userEvent.type === "user.task") {
+        const task = userEvent.task,
+          prev = knownTasks.current[task.id];
+        if (!prev || task.updatedAt > prev.updatedAt) {
+          knownTasks.current[task.id] = { updatedAt: task.updatedAt, status: task.status };
+          if (
+            prev?.status !== task.status &&
+            (task.status === "done" || task.status === "needs_input")
+          ) {
+            void notifyTask("SoloLab", task.status === "needs_input").catch((error) =>
+              console.error("任务通知发送失败", error),
+            );
+          }
+        }
+      }
       dispatch(userEvent);
       dispatchTask(userEvent);
       if (userEvent.type === "user.changed") {

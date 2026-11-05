@@ -7,7 +7,7 @@ export const KIND_OPTIONS: { kind: ProviderKind; label: string }[] = [
   { kind: "deepseek", label: "DeepSeek" },
   { kind: "openai", label: "OpenAI" },
   { kind: "anthropic", label: "Claude" },
-  { kind: "openai_compatible", label: "中转站" },
+  { kind: "openai_compatible", label: "自定义配置" },
 ];
 
 export function kindLabel(kind: ProviderKind): string {

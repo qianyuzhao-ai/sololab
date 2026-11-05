@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useRef } from "react";
+import { shouldSendOnEnter, usePreferences } from "../lib/preferences.ts";
 import { IconButton } from "./icon-button.tsx";
 import { SendIcon, StopIcon } from "./icons.tsx";
 
@@ -28,10 +29,11 @@ export function Composer({
   placeholder = "发消息",
 }: ComposerProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const { sendMode } = usePreferences();
   const canSend = value.trim().length > 0 && !disabled && !generating;
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    if (!shouldSendOnEnter(sendMode, { ...e, isComposing: e.nativeEvent.isComposing })) return;
     e.preventDefault();
     if (canSend) onSend();
   }

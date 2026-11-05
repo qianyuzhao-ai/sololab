@@ -62,3 +62,25 @@ export const Confirm: Story = {
     </Demo>
   ),
 };
+
+export const Settings: Story = {
+  render: () => (
+    <Demo
+      size="l"
+      title="设置"
+      sidebar={
+        <nav aria-label="设置" className="flex shrink-0 flex-col gap-2 bg-bg-sidebar p-6 sm:w-60">
+          <h2 className="m-0 pb-3 text-headline font-semibold">设置</h2>
+          <Button variant="secondary">关于你</Button>
+          <Button variant="ghost">模型 Provider</Button>
+        </nav>
+      }
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto bg-bg p-8 sm:p-16">
+        <h1 className="m-0 text-headline font-semibold">关于你</h1>
+        <TextField label="怎么称呼你" defaultValue="Hugo" />
+        <Button onClick={() => {}}>保存</Button>
+      </div>
+    </Demo>
+  ),
+};
