@@ -15,6 +15,7 @@ export type RunMode = "chat" | "task";
 
 /** UserDO 那边任务操作的结果。出错时 error 是给模型看的原因。 */
 export type TaskCallResult = { ok: true; task: TaskView } | { ok: false; error: string };
+export type TaskActionResult = { ok: true } | { ok: false; error: string };
 
 /** list_agents 返回的一行。 */
 export interface AgentSummary {
@@ -42,8 +43,8 @@ export interface ToolContext {
   replyTask: (taskId: string, message: string) => Promise<TaskCallResult>;
   cancelTask: (taskId: string) => Promise<TaskCallResult>;
   /** 工作 agent 做任务时用（当前任务由 AgentDO 定，不用模型传 id） */
-  askRequester: (question: string) => Promise<TaskCallResult>;
-  completeTask: (result: string) => Promise<TaskCallResult>;
+  askRequester: (question: string) => Promise<TaskActionResult>;
+  completeTask: (result: string) => Promise<TaskActionResult>;
 }
 
 /** 任务操作失败就抛错，AI SDK 会把它变成工具错误给模型看。 */
@@ -170,7 +171,8 @@ function askRequester(ctx: ToolContext) {
       "缺信息、没法接着做时，向派活的主 agent 提问。问完这一轮就停下，等回复来了会接着做。",
     inputSchema: z.object({ question: z.string().min(1).max(2000) }),
     execute: async ({ question }) => {
-      unwrap(await ctx.askRequester(question));
+      const result = await ctx.askRequester(question);
+      if (!result.ok) throw new Error(result.error);
       return { ok: true, note: "问题已经转给主 agent，等回复" };
     },
   });
@@ -182,7 +184,8 @@ function completeTask(ctx: ToolContext) {
       "任务做完了，提交结果。result 会原样转给主 agent，要写完整（主 agent 看不到你的过程）。提交后任务结束。",
     inputSchema: z.object({ result: z.string().min(1).max(20_000) }),
     execute: async ({ result }) => {
-      unwrap(await ctx.completeTask(result));
+      const submitted = await ctx.completeTask(result);
+      if (!submitted.ok) throw new Error(submitted.error);
       return { ok: true };
     },
   });

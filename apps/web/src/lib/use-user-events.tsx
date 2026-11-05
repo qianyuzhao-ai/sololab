@@ -48,6 +48,7 @@ export function UserEventsProvider({ children }: { children: ReactNode }) {
     });
     const offReady = connection.onReady(() => {
       connection.sendEvent({ type: "user.sync" });
+      for (const queryKey of queryKeysFor("usage")) queryClient.invalidateQueries({ queryKey });
     });
     connection.start();
     return () => {

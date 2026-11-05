@@ -21,6 +21,8 @@ export const ChatErrorCode = z.enum([
   "no_model",
   /** 已经在生成一条回复了，这次不处理 */
   "busy",
+  /** 已达到预算，或启用预算后无法核对用量。 */
+  "budget_exceeded",
   /** 服务端自己出错 */
   "internal",
 ]);

@@ -6,6 +6,7 @@
  * DO 的名字由服务端根据登录用户拼出来，客户端没法指定别人的。
  */
 import {
+  AgentBudget,
   type AgentDetail,
   type AgentListResponse,
   type AgentView,
@@ -14,10 +15,12 @@ import {
   type MeResponse,
   type ProviderListResponse,
   type ProviderView,
+  SaveModelPrice,
   TestProviderRequest,
   type TestProviderResponse,
   UpdateAgentRequest,
   UpdateProviderRequest,
+  UsageQuery,
   UserProfile,
 } from "@sololab/protocol";
 import { getAgentByName } from "agents";
@@ -215,6 +218,38 @@ app.get("/api/agents/:agentId/ws", withAuth, requireSession, async (c) => {
 });
 
 // ---- Provider：都要登录，数据在当前用户的 UserDO 里 ----
+
+app.get("/api/usage", withAuth, requireSession, async (c) => {
+  const parsed = UsageQuery.safeParse(c.req.query());
+  if (!parsed.success) return badRequest("日期范围不正确，最多查询一年");
+  return c.json(await (await userDo(c)).usageReport(parsed.data));
+});
+app.get("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {
+  const prices = await (await userDo(c)).modelPrices(c.req.param("providerId"));
+  return prices ? c.json({ prices }) : c.json({ message: "找不到这个 Provider" }, 404);
+});
+app.put("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, SaveModelPrice);
+  if (!input) return badRequest("模型单价格式不正确");
+  const price = await (await userDo(c)).saveModelPrice(c.req.param("providerId"), input);
+  return price ? c.json(price) : c.json({ message: "找不到这个 Provider" }, 404);
+});
+app.delete("/api/providers/:providerId/prices", withAuth, requireSession, async (c) => {
+  const model = SaveModelPrice.shape.model.safeParse(c.req.query("model"));
+  if (!model.success) return badRequest("缺少模型名称");
+  const reset = await (await userDo(c)).resetModelPrice(c.req.param("providerId"), model.data);
+  return reset ? c.body(null, 204) : c.json({ message: "找不到这个 Provider" }, 404);
+});
+app.get("/api/agents/:agentId/budget", withAuth, requireSession, async (c) => {
+  const budget = await (await userDo(c)).agentBudget(c.req.param("agentId"));
+  return budget ? c.json(budget) : c.json({ message: "找不到这个 agent" }, 404);
+});
+app.put("/api/agents/:agentId/budget", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, AgentBudget);
+  if (!input) return badRequest("预算格式不正确，上限必须是非负数或留空");
+  const budget = await (await userDo(c)).saveAgentBudget(c.req.param("agentId"), input);
+  return budget ? c.json(budget) : c.json({ message: "找不到这个 agent" }, 404);
+});
 
 /** 按协议里的定义校验请求体。不合格返回 null，路由里回 400。 */
 async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<T | null> {

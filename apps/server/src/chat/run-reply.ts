@@ -41,6 +41,8 @@ export interface RunReplyInput {
   onTool: (part: ToolPart, parts: MessagePart[]) => void;
   /** 测试里换成假的时钟。 */
   now?: () => number;
+  beforeStep?: (step: number) => Promise<ChatError | null>;
+  afterStep?: (step: number, usage: unknown) => Promise<ChatError | null>;
 }
 
 export interface RunReplyResult {
@@ -63,6 +65,7 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
   const elapsed = (id: string) => Math.max(0, now() - (startedAt.get(id) ?? now()));
   let error: ChatError | null = null;
   let usage: unknown;
+  let guardError: ChatError | null = null;
 
   const delta = (kind: "text" | "reasoning", text: string) => {
     if (!text) return;
@@ -80,7 +83,20 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
       system: input.system || undefined,
       messages: input.messages,
       tools: input.tools,
+      prepareStep: async ({ stepNumber }) => {
+        guardError = (await input.beforeStep?.(stepNumber)) ?? null;
+        if (guardError) throw new Error(guardError.detail);
+      },
+      onStepEnd: async ({ stepNumber, usage }) => {
+        try {
+          guardError = (await input.afterStep?.(stepNumber, usage)) ?? null;
+        } catch (e) {
+          console.error("结算模型用量失败", e);
+          guardError = { code: "internal", detail: "用量结算失败，已停止后续调用" };
+        }
+      },
       stopWhen: [
+        () => guardError !== null,
         stepCountIs(input.maxSteps ?? MAX_STEPS),
         ...(input.stopAfterTools ?? []).map((name) => hasToolCall(name)),
       ],
@@ -150,5 +166,5 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
     }
   }
 
-  return { parts, error, usage, aborted: input.abortSignal.aborted };
+  return { parts, error: guardError ?? error, usage, aborted: input.abortSignal.aborted };
 }

@@ -21,9 +21,11 @@ import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
 import { AgentsPage } from "./pages/settings/agents-page.tsx";
+import { PricesPage } from "./pages/settings/prices-page.tsx";
 import { ProfileSettingsPage } from "./pages/settings/profile-settings-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
+import { UsagePage } from "./pages/settings/usage-page.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
 
 const rootRoute = createRootRoute({ component: Outlet });
@@ -176,6 +178,19 @@ const profileSettingsRoute = createRoute({
   path: "/profile",
   component: ProfileSettingsPage,
 });
+const usageRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/usage",
+  component: UsagePage,
+});
+const pricesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/providers/$providerId/prices",
+  component: function PricesRoute() {
+    const { providerId } = pricesRoute.useParams();
+    return <PricesPage key={providerId} providerId={providerId} />;
+  },
+});
 
 /** 首页：跟主 agent 对话。 */
 const indexRoute = createRoute({
@@ -233,6 +248,8 @@ export const router = createRouter({
         newAgentRoute,
         editAgentRoute,
         profileSettingsRoute,
+        usageRoute,
+        pricesRoute,
       ]),
       onboardingRoute.addChildren(onboardingPages),
     ]),

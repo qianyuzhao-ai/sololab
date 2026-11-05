@@ -20,9 +20,10 @@ export function SettingsLayout() {
         <NavItem to="/settings/providers">模型 Provider</NavItem>
         <NavItem to="/settings/agents">Agent</NavItem>
         <NavItem to="/settings/profile">关于你</NavItem>
+        <NavItem to="/settings/usage">用量</NavItem>
         <span className="px-3 py-2 text-fg-muted opacity-60">账号（即将支持）</span>
       </nav>
-      <main className="flex flex-1 justify-center px-6 pt-16 pb-12">
+      <main className="flex min-w-0 flex-1 justify-center px-6 pt-16 pb-12">
         <div className="w-full max-w-[680px]">
           <Outlet />
         </div>
@@ -35,7 +36,7 @@ function NavItem({
   to,
   children,
 }: {
-  to: "/settings/providers" | "/settings/agents" | "/settings/profile";
+  to: "/settings/providers" | "/settings/agents" | "/settings/profile" | "/settings/usage";
   children: string;
 }) {
   return (

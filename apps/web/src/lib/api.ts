@@ -3,19 +3,26 @@
  * 请求和返回的格式都来自 @sololab/protocol，跟服务端是同一份定义。
  */
 import {
+  type AgentBudget,
   AgentDetail,
   AgentListResponse,
   AgentView,
+  BudgetResponse,
   type CreateAgentRequest,
   type CreateProviderRequest,
   MeResponse,
+  ModelPrice,
+  PriceListResponse,
   ProviderListResponse,
   ProviderView,
+  type SaveModelPrice,
   TaskView,
   type TestProviderRequest,
   TestProviderResponse,
   type UpdateAgentRequest,
   type UpdateProviderRequest,
+  type UsageQuery,
+  UsageResponse,
   UserProfile,
 } from "@sololab/protocol";
 import { z } from "zod";
@@ -48,6 +55,29 @@ async function request<T>(
 }
 
 const TestedProvider = z.object({ provider: ProviderView, result: TestProviderResponse });
+
+export const usageApi = {
+  report: (query: UsageQuery) =>
+    request(
+      "GET",
+      `/api/usage?${new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => typeof entry[1] === "string"))}`,
+      UsageResponse,
+    ),
+  prices: (providerId: string) =>
+    request("GET", `/api/providers/${encodeURIComponent(providerId)}/prices`, PriceListResponse),
+  savePrice: (providerId: string, price: SaveModelPrice) =>
+    request("PUT", `/api/providers/${encodeURIComponent(providerId)}/prices`, ModelPrice, price),
+  resetPrice: (providerId: string, model: string) =>
+    request(
+      "DELETE",
+      `/api/providers/${encodeURIComponent(providerId)}/prices?${new URLSearchParams({ model })}`,
+      null,
+    ),
+  budget: (agentId: string) =>
+    request("GET", `/api/agents/${encodeURIComponent(agentId)}/budget`, BudgetResponse),
+  saveBudget: (agentId: string, budget: AgentBudget) =>
+    request("PUT", `/api/agents/${encodeURIComponent(agentId)}/budget`, BudgetResponse, budget),
+};
 
 export const providersApi = {
   list: () => request("GET", "/api/providers", ProviderListResponse).then((r) => r.providers),

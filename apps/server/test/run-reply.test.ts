@@ -100,6 +100,61 @@ async function run(model: MockLanguageModelV4, tools = toolsFor("primary", ctx))
 }
 
 describe("生成一条回复", () => {
+  it("预算在第一次调用前拦截，不会请求模型", async () => {
+    const model = scripted([step({ text: "不应出现" })]);
+    const result = await runReply({
+      model,
+      messages: [{ role: "user", content: "测试预算" }],
+      abortSignal: new AbortController().signal,
+      onDelta: () => {},
+      onTool: () => {},
+      beforeStep: async () => ({ code: "budget_exceeded", detail: "本月上限" }),
+    });
+    expect(model.doStreamCalls).toHaveLength(0);
+    expect(result.error).toEqual({ code: "budget_exceeded", detail: "本月上限" });
+  });
+  it("每步结算，超限后停止后续调用且保留已返回用量", async () => {
+    const model = scripted([
+      step({ call: { id: "c", name: "current_time", input: {} } }),
+      step({ text: "不能再调用" }),
+    ]);
+    const settled: unknown[] = [];
+    const result = await runReply({
+      model,
+      messages: [{ role: "user", content: "测试预算" }],
+      tools: toolsFor("primary", ctx),
+      abortSignal: new AbortController().signal,
+      onDelta: () => {},
+      onTool: () => {},
+      afterStep: async (n, u) => {
+        settled.push([n, u]);
+        return { code: "budget_exceeded", detail: "任务超限" };
+      },
+    });
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(settled).toHaveLength(1);
+    expect(result.usage).toMatchObject({ totalTokens: 15 });
+    expect(result.error?.code).toBe("budget_exceeded");
+  });
+  it("用量结算失败不会被 SDK 吞掉后继续调用", async () => {
+    const model = scripted([
+      step({ call: { id: "c", name: "current_time", input: {} } }),
+      step({ text: "不能再调用" }),
+    ]);
+    const result = await runReply({
+      model,
+      messages: [{ role: "user", content: "测试预算" }],
+      tools: toolsFor("primary", ctx),
+      abortSignal: new AbortController().signal,
+      onDelta: () => {},
+      onTool: () => {},
+      afterStep: async () => {
+        throw Error("模拟上报失败");
+      },
+    });
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(result.error?.detail).toContain("结算失败");
+  });
   it("调工具 → 拿到结果 → 接着回答，片段按顺序排", async () => {
     const { result, toolEvents, lastParts } = await run(
       scripted([

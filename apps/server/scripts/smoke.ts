@@ -40,6 +40,9 @@ const anon = await fetch(`${base}/api/me`);
 check("没登录调 /api/me → 401", anon.status === 401, anon.status);
 const anonTask = await fetch(`${base}/api/agents/missing/tasks/missing`);
 check("没登录查任务 → 401", anonTask.status === 401, anonTask.status);
+const usageDate = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+const usagePath = `/api/usage?from=${usageDate}&to=${usageDate}`;
+check("没登录查用量 → 401", (await fetch(`${base}${usagePath}`)).status === 401);
 
 const wsBase = `${base.replace(/^http/, "ws")}/api/agents/smoke-agent/ws`;
 const anonWs = await new Promise<boolean>((resolve) => {
@@ -206,6 +209,28 @@ check(
   first.json,
 );
 check("返回里没有明文 Key", !first.text.includes("not-a-real-key"), first.text.slice(0, 120));
+const prices = await api("GET", `/api/providers/${first.json.id}/prices`);
+check(
+  "官方价格包含 DeepSeek 当前模型",
+  prices.json.prices?.some((p: { model: string }) => p.model === "deepseek-flash"),
+);
+const priceInput = {
+  model: "smoke-price",
+  currency: "CNY",
+  input: 1,
+  output: 2,
+  cacheRead: null,
+  cacheWrite: null,
+};
+const savedPrice = await api("PUT", `/api/providers/${first.json.id}/prices`, priceInput);
+check(
+  "模型自定义单价保存",
+  savedPrice.json.currency === "CNY" &&
+    savedPrice.json.input === 1 &&
+    savedPrice.json.source === "manual",
+);
+const resetPrice = await api("DELETE", `/api/providers/${first.json.id}/prices?model=smoke-price`);
+check("模型单价恢复默认", resetPrice.status === 204);
 check(
   "假 Key 去连真的 DeepSeek → 测试失败（Key 不对或连不上）",
   first.json.status === "failed" && ["unauthorized", "unreachable"].includes(first.json.lastError),
@@ -506,6 +531,45 @@ check(
   { removedReply, retried: retried?.message.id },
 );
 chatWs.close();
+
+const budgetPath = `/api/agents/${worker.json.id}/budget`;
+const budget = await api("GET", budgetPath);
+check(
+  "预算默认无上限",
+  budget.json.budget?.task.tokens === null &&
+    budget.json.budget?.month.tokens === null &&
+    budget.json.budget?.month.amount === null,
+);
+const zeroBudget = await api("PUT", budgetPath, {
+  ...budget.json.budget,
+  month: { tokens: 0, amount: null, currency: "USD" },
+});
+check("填写零上限保存为限制，不变成无限制", zeroBudget.json.budget?.month.tokens === 0);
+const budgetChat = await connect(`/api/agents/${worker.json.id}/ws`);
+budgetChat.ws.send(
+  encodeMessage({
+    type: "chat.send",
+    clientId: "budget-check",
+    text: "这个请求应在模型调用前被拦截",
+  }),
+);
+const denied = await budgetChat.wait("chat.done");
+check(
+  "零预算在调用前拦截",
+  denied?.status === "error" && denied.error?.code === "budget_exceeded",
+  denied,
+);
+budgetChat.ws.close();
+const clearedBudget = await api("PUT", budgetPath, budget.json.budget);
+const usageReport = await api("GET", usagePath);
+check(
+  "清空预算仍能查询用量，失败调用也有记录",
+  clearedBudget.json.budget?.month.tokens === null &&
+    usageReport.status === 200 &&
+    usageReport.json.rows?.some((r: { calls: number }) => r.calls > 0),
+);
+const invalidRange = await api("GET", "/api/usage?from=2026-11-05&to=2026-11-01");
+check("倒序日期返回 400", invalidRange.status === 400);
 
 // 9. 退出登录：会话作废
 const signOut = await post("/api/auth/sign-out", {}, { cookie });

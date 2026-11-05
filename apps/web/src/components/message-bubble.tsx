@@ -17,6 +17,7 @@ const ERROR_TEXT: Record<ChatErrorCode, string> = {
   unreachable: "连不上模型服务",
   no_model: "这个 agent 还没配好模型",
   busy: "上一条回复还没完成",
+  budget_exceeded: "预算限制",
   internal: "回复的时候出错了",
 };
 

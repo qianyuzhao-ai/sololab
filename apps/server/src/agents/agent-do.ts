@@ -54,6 +54,9 @@ import {
   taskPrompt,
   toolsFor,
 } from "../tools/index.ts";
+import { deferTaskReport } from "../tools/task-report.ts";
+import { createUsageMeter } from "../usage/meter.ts";
+import { UsageOutbox } from "../usage/outbox.ts";
 import type { UserDO } from "./user-do.ts";
 
 /** 生成过程中多久落库一次已生成的文字。 */
@@ -96,11 +99,21 @@ export class AgentDO extends Agent<Env> {
     return store;
   }
 
+  private usageOutbox?: UsageOutbox;
+  private outbox(): UsageOutbox {
+    this.usageOutbox ??= new UsageOutbox(this.sql.bind(this));
+    return this.usageOutbox;
+  }
+
   /**
    * DO 启动时：上次被打断、一直停在「正在生成」的回复标成出错。
    * 任务会话里被打断的，那个任务也做不完了，告诉 UserDO 算失败。
    */
   override async onStart(): Promise<void> {
+    this.outbox().recover();
+    await this.outbox()
+      .flush(async (record) => (await this.userDo()).reportUsage(record))
+      .catch((error) => console.error("恢复用量上报失败，保留记录等待下一次重试", error));
     const closed = this.chats().closeDangling();
     if (closed.some((c) => c.session === MAIN_SESSION)) this.reportActivity();
     for (const c of closed) {
@@ -460,11 +473,37 @@ export class AgentDO extends Agent<Env> {
       return;
     }
 
+    const modelRef = config.model;
+    const meter = createUsageMeter({
+      agentId: this.agentId(),
+      providerId: config.model.providerId,
+      model: config.model.model,
+      taskId: isTask ? session : null,
+      messageId: reply.id,
+      outbox: this.outbox(),
+      permit: () =>
+        userDo.usagePermit(
+          this.agentId(),
+          modelRef.providerId,
+          modelRef.model,
+          isTask ? session : null,
+        ),
+      report: (record) => userDo.reportUsage(record),
+      check: (price) =>
+        userDo.checkUsageBudget(this.agentId(), isTask ? session : null, price, true),
+    });
+    const reports = deferTaskReport(this.toolContext(session));
     const result = await runReply({
       model: createLanguageModel(target, config.model.model),
       system: buildSystemPrompt(config.persona, profile, extra),
       messages: buildContext(history),
-      tools: toolsFor(role, this.toolContext(session), isTask ? "task" : "chat"),
+      tools: toolsFor(
+        role,
+        isTask ? reports.context : this.toolContext(session),
+        isTask ? "task" : "chat",
+      ),
+      beforeStep: meter.beforeStep,
+      afterStep: meter.afterStep,
       maxSteps: isTask ? TASK_MAX_STEPS : MAX_STEPS,
       stopAfterTools: isTask ? [...TASK_STOP_TOOLS] : [],
       abortSignal: controller.signal,
@@ -478,22 +517,52 @@ export class AgentDO extends Agent<Env> {
       },
     });
 
-    const status = result.aborted ? "stopped" : result.error ? "error" : "done";
+    const meterError = await meter.finish();
+    let finalError = result.error ?? meterError;
+    const aborted = result.aborted || controller.signal.aborted;
+    if (isTask && !aborted && !finalError) {
+      try {
+        const delivered = await reports.deliver();
+        if (delivered && !delivered.ok) finalError = { code: "internal", detail: delivered.error };
+      } catch (error) {
+        console.error("交回任务结果失败", error);
+        finalError = { code: "internal", detail: "交回任务结果失败" };
+      }
+    }
+    if (isTask && (finalError || aborted)) {
+      result.parts = result.parts.map((part) => {
+        if (
+          part.type !== "tool" ||
+          part.state !== "done" ||
+          !(TASK_STOP_TOOLS as readonly string[]).includes(part.toolName)
+        )
+          return part;
+        const failed = {
+          ...part,
+          state: "error" as const,
+          output: undefined,
+          error: finalError?.detail ?? "任务已停止，未交回结果",
+        };
+        push({ type: "chat.tool", messageId: reply.id, part: failed });
+        return failed;
+      });
+    }
+    const status = aborted ? "stopped" : finalError ? "error" : "done";
     this.finishReply(
       session,
       reply.id,
       result.parts,
       status,
-      status === "error" ? result.error : null,
+      status === "error" ? finalError : null,
       result.usage,
     );
-    if (isTask) await this.settleTask(session, result.parts, result.error, result.aborted);
+    if (isTask) await this.settleTask(session, result.parts, finalError, aborted);
   }
 
   /**
    * 任务会话的一轮跑完了，看看要不要告诉 UserDO：
    * - 被停下（取消、超时）：UserDO 那边已经改过状态了，什么都不做。
-   * - 调了 complete_task / ask_requester：工具里已经告诉过 UserDO 了。
+   * - 调了 complete_task / ask_requester：结算通过后已经交回给 UserDO。
    * - 出错：任务失败。
    * - 模型直接写了一段话就停了（忘了调工具）：把这段话当结果；空的就算失败。
    */
@@ -504,6 +573,11 @@ export class AgentDO extends Agent<Env> {
     aborted: boolean,
   ): Promise<void> {
     if (aborted) return;
+    const userDo = await this.userDo();
+    if (error) {
+      await userDo.failTask(taskId, this.agentId(), error.detail);
+      return;
+    }
     const reported = parts.some(
       (p) =>
         p.type === "tool" &&
@@ -511,10 +585,8 @@ export class AgentDO extends Agent<Env> {
         (TASK_STOP_TOOLS as readonly string[]).includes(p.toolName),
     );
     if (reported) return;
-    const userDo = await this.userDo();
     const text = partsText(parts).trim();
-    if (error) await userDo.failTask(taskId, this.agentId(), error.detail);
-    else if (text) await userDo.completeTask(taskId, this.agentId(), text);
+    if (text) await userDo.completeTask(taskId, this.agentId(), text);
     else await userDo.failTask(taskId, this.agentId(), "没有交回结果");
   }
 

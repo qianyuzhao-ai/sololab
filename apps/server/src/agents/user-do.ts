@@ -11,19 +11,27 @@
  */
 import {
   type AgentActivity,
+  type AgentBudget,
   type AgentView,
+  type BudgetResponse,
   type ChangeTopic,
+  type ChatError,
   type CreateAgentRequest,
   type CreateProviderRequest,
   encodeMessage,
+  type ModelPrice,
   type OnboardingState,
   type ProviderView,
+  type SaveModelPrice,
   type ServerMessage,
   type TaskEventKind,
   type TaskView,
   type TestProviderResponse,
   type UpdateAgentRequest,
   type UpdateProviderRequest,
+  type UsageQuery,
+  type UsageRecord,
+  type UsageResponse,
   type UserProfile,
 } from "@sololab/protocol";
 import {
@@ -45,6 +53,9 @@ import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
 import { type TaskResult, TaskStore } from "../tasks/store.ts";
 import type { AgentRole, AgentSummary } from "../tools/index.ts";
+import { budgetReason } from "../usage/budget.ts";
+import type { UsagePermit } from "../usage/meter.ts";
+import { UsageStore } from "../usage/store.ts";
 import { AccountStore } from "./account-store.ts";
 import type { AgentDO } from "./agent-do.ts";
 
@@ -60,6 +71,98 @@ export class UserDO extends Agent<Env> {
   private store?: ProviderStore;
   private account?: AccountStore;
   private taskStore?: TaskStore;
+  private usageStore?: UsageStore;
+
+  private accounting(): UsageStore {
+    this.usageStore ??= new UsageStore(this.sql.bind(this), (body) =>
+      this.ctx.storage.transactionSync(body),
+    );
+    return this.usageStore;
+  }
+
+  async usageReport(query: UsageQuery): Promise<UsageResponse> {
+    return this.accounting().query(query);
+  }
+  async modelPrices(providerId: string): Promise<ModelPrice[] | null> {
+    const provider = this.providers().get(providerId);
+    return provider ? this.accounting().settings.prices(providerId, provider.kind) : null;
+  }
+  async saveModelPrice(providerId: string, price: SaveModelPrice): Promise<ModelPrice | null> {
+    if (!this.providers().get(providerId)) return null;
+    const saved = this.accounting().settings.savePrice(providerId, price, Date.now());
+    this.changed("usage");
+    return saved;
+  }
+  async resetModelPrice(providerId: string, model: string): Promise<boolean> {
+    if (!this.providers().get(providerId)) return false;
+    this.accounting().settings.resetPrice(providerId, model);
+    this.changed("usage");
+    return true;
+  }
+  async agentBudget(agentId: string): Promise<BudgetResponse | null> {
+    if (!this.accounts().getAgent(agentId)) return null;
+    const store = this.accounting();
+    return { budget: store.settings.budget(agentId), month: store.spent(agentId) };
+  }
+  async saveAgentBudget(agentId: string, budget: AgentBudget): Promise<BudgetResponse | null> {
+    if (!this.accounts().getAgent(agentId)) return null;
+    this.accounting().settings.saveBudget(agentId, budget);
+    this.changed("usage");
+    return this.agentBudget(agentId);
+  }
+
+  async usagePermit(
+    agentId: string,
+    providerId: string,
+    model: string,
+    taskId: string | null,
+  ): Promise<UsagePermit> {
+    const agent = this.accounts().getAgent(agentId),
+      provider = this.providers().get(providerId);
+    if (!agent || !provider)
+      return { allowed: false, error: { code: "no_model", detail: "agent 或 Provider 已不存在" } };
+    if (taskId) {
+      const task = this.delegations().get(taskId);
+      if (
+        !task ||
+        task.toAgentId !== agentId ||
+        (task.status !== "running" && task.status !== "pending")
+      )
+        return {
+          allowed: false,
+          error: { code: "internal", detail: "任务已停止或不属于这个 agent" },
+        };
+    }
+    const price =
+      this.accounting()
+        .settings.prices(providerId, provider.kind)
+        .find((p) => p.model === model) ?? null;
+    const error = await this.checkUsageBudget(agentId, taskId, price, false);
+    return error
+      ? { allowed: false, error }
+      : { allowed: true, agentName: agent.name, providerName: provider.name, price };
+  }
+
+  async reportUsage(record: UsageRecord): Promise<void> {
+    if (this.accounting().record(record)) this.changed("usage");
+  }
+
+  async checkUsageBudget(
+    agentId: string,
+    taskId: string | null,
+    price: ModelPrice | null,
+    afterCall: boolean,
+  ): Promise<ChatError | null> {
+    const store = this.accounting();
+    const reason = budgetReason(
+      store.settings.budget(agentId),
+      store.spent(agentId),
+      taskId ? store.spent(agentId, taskId) : null,
+      price,
+      afterCall,
+    );
+    return reason ? { code: "budget_exceeded", detail: reason } : null;
+  }
 
   override shouldSendProtocolMessages(): boolean {
     return false;
