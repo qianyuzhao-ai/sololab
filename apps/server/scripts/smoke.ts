@@ -295,6 +295,55 @@ check(
   done.json.onboarding,
 );
 
+// 修改、删除 agent（另建一个临时的，删掉它，不影响后面用到的两个）
+const temp = await api("POST", "/api/agents", {
+  name: "临时",
+  color: "green",
+  persona: "",
+  model: { providerId, model: "deepseek-chat" },
+});
+const override = { name: "QY", background: "", preferences: "给出处" };
+const edited = await api("PUT", `/api/agents/${temp.json.id}`, {
+  name: "研究员",
+  color: "pink",
+  persona: "严谨",
+  model: { providerId, model: "deepseek-chat" },
+  profileOverride: override,
+});
+check(
+  "PUT 修改 agent → 名字、颜色、人格、单独的「关于你」都改了",
+  edited.status === 200 &&
+    edited.json.name === "研究员" &&
+    edited.json.color === "pink" &&
+    edited.json.persona === "严谨" &&
+    JSON.stringify(edited.json.profileOverride) === JSON.stringify(override),
+  edited.json,
+);
+const cleared = await api("PUT", `/api/agents/${temp.json.id}`, {
+  name: "研究员",
+  color: "pink",
+  persona: "严谨",
+  model: { providerId, model: "deepseek-chat" },
+  profileOverride: null,
+});
+check(
+  "单独的「关于你」传 null → 恢复用默认的",
+  cleared.json.profileOverride === null,
+  cleared.json,
+);
+const delMain = await api("DELETE", `/api/agents/${mainAgent.json.id}`);
+check("删主 agent → 400", delMain.status === 400, delMain.json);
+const delTemp = await api("DELETE", `/api/agents/${temp.json.id}`);
+const afterDel = await api("GET", `/api/agents/${temp.json.id}`);
+const listAfterDel = await api("GET", "/api/agents");
+check(
+  "删工作 agent → 204，详情 404，列表里没了",
+  delTemp.status === 204 &&
+    afterDel.status === 404 &&
+    !listAfterDel.json.agents.some((a: { id: string }) => a.id === temp.json.id),
+  { delTemp: delTemp.status, afterDel: afterDel.status },
+);
+
 // 8. 对话：用上面那个假 Key 的 agent，走一遍协议（不花钱：真的 DeepSeek 会回 401）
 const chatWs = new WebSocket(`${base.replace(/^http/, "ws")}/api/agents/${mainAgent.json.id}/ws`, {
   headers: { authorization: `Bearer ${bearer}` },

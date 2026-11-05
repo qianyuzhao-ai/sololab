@@ -17,6 +17,7 @@ import {
   type ModelRef,
   messageText,
   type ServerMessage,
+  type UserProfile,
 } from "@sololab/protocol";
 import {
   Agent,
@@ -43,7 +44,7 @@ import {
   type SessionState,
   type UserClientMessage,
 } from "../protocol/session.ts";
-import { toolsFor } from "../tools/index.ts";
+import { type AgentRole, toolsFor } from "../tools/index.ts";
 
 /** 生成过程中多久落库一次已生成的文字。 */
 const SAVE_EVERY_MS = 1000;
@@ -103,7 +104,7 @@ export class AgentDO extends Agent<Env> {
       .catch((e) => console.error("通知 UserDO 失败", e));
   }
 
-  /** 这个 agent 自己的配置，只有一行。用户画像覆盖（profile_override）等做 agent 编辑时再加。 */
+  /** 这个 agent 自己的配置，只有一行：人格、模型、单独的「关于你」。 */
   private ensureProfileTable(): void {
     if (this.profileReady) return;
     this.sql`CREATE TABLE IF NOT EXISTS profile (
@@ -112,27 +113,58 @@ export class AgentDO extends Agent<Env> {
       model_json TEXT,
       updated_at INTEGER NOT NULL
     )`;
+    // P1 第 2 块加的列：老表没有就补上。
+    const columns = this.sql<{ name: string }>`PRAGMA table_info(profile)`;
+    if (!columns.some((c) => c.name === "profile_override_json")) {
+      this.sql`ALTER TABLE profile ADD COLUMN profile_override_json TEXT`;
+    }
     this.profileReady = true;
   }
 
-  /** 写入人格描述和模型。创建 agent 时由 Worker 调用。 */
-  async configure(input: { persona: string; model: ModelRef }): Promise<void> {
+  /** 写入人格、模型、单独的「关于你」（null 表示用默认的）。创建和修改 agent 时由 Worker 调用。 */
+  async configure(input: {
+    persona: string;
+    model: ModelRef;
+    profileOverride?: UserProfile | null;
+  }): Promise<void> {
     this.ensureProfileTable();
-    this.sql`INSERT INTO profile (id, persona, model_json, updated_at)
-      VALUES (1, ${input.persona}, ${JSON.stringify(input.model)}, ${Date.now()})
+    const override = input.profileOverride ? JSON.stringify(input.profileOverride) : null;
+    this.sql`INSERT INTO profile (id, persona, model_json, profile_override_json, updated_at)
+      VALUES (1, ${input.persona}, ${JSON.stringify(input.model)}, ${override}, ${Date.now()})
       ON CONFLICT (id) DO UPDATE SET persona = excluded.persona,
-        model_json = excluded.model_json, updated_at = excluded.updated_at`;
+        model_json = excluded.model_json,
+        profile_override_json = excluded.profile_override_json,
+        updated_at = excluded.updated_at`;
   }
 
-  /** 读配置。还没配置过时 persona 是空、model 是 null。 */
-  async getConfig(): Promise<{ persona: string; model: ModelRef | null }> {
+  /** 读配置。还没配置过时 persona 是空、model 和 profileOverride 是 null。 */
+  async getConfig(): Promise<{
+    persona: string;
+    model: ModelRef | null;
+    profileOverride: UserProfile | null;
+  }> {
     this.ensureProfileTable();
-    const row = this.sql<{ persona: string; model_json: string | null }>`
-      SELECT persona, model_json FROM profile WHERE id = 1`[0];
+    const row = this.sql<{
+      persona: string;
+      model_json: string | null;
+      profile_override_json: string | null;
+    }>`SELECT persona, model_json, profile_override_json FROM profile WHERE id = 1`[0];
     return {
       persona: row?.persona ?? "",
       model: row?.model_json ? (JSON.parse(row.model_json) as ModelRef) : null,
+      profileOverride: row?.profile_override_json
+        ? (JSON.parse(row.profile_override_json) as UserProfile)
+        : null,
     };
+  }
+
+  /**
+   * 删掉这个 agent 的全部数据（对话、配置）。删除工作 agent 时由 Worker 调用。
+   * SDK 的 destroy 会清空所有表并结束这个 DO，所以调用方可能收到一个连接断开的错误，忽略就行。
+   */
+  async wipe(): Promise<void> {
+    this.running?.controller.abort();
+    await this.destroy();
   }
 
   override onConnect(connection: Connection<SessionState>): void {
@@ -274,10 +306,14 @@ export class AgentDO extends Agent<Env> {
       }
     };
 
-    let profile: Awaited<ReturnType<typeof userDo.getProfile>>;
-    let role: Awaited<ReturnType<typeof userDo.roleOf>>;
+    let profile: UserProfile;
+    let role: AgentRole;
     try {
-      [profile, role] = await Promise.all([userDo.getProfile(), userDo.roleOf(this.agentId())]);
+      // 有单独的「关于你」就用它（整份替换，不合并），没有才要默认的。
+      [profile, role] = await Promise.all([
+        config.profileOverride ?? userDo.getProfile(),
+        userDo.roleOf(this.agentId()),
+      ]);
     } catch (e) {
       console.error("读画像 / 角色失败", e);
       this.finishReply(reply.id, [], "error", { code: "internal", detail: "读配置的时候出错了" });

@@ -59,6 +59,31 @@ describe("agent 目录和主 agent", () => {
   });
 });
 
+describe("修改和删除 agent", () => {
+  it("改名字、颜色；没有这个 agent 返回 null", () => {
+    const { store } = setup();
+    const a = store.createAgent({ name: "管家", color: "purple" });
+    expect(store.updateAgent(a.id, { name: " 大管家 ", color: "blue" })).toMatchObject({
+      name: "大管家",
+      color: "blue",
+      isPrimary: true,
+    });
+    expect(store.updateAgent("nope", { name: "x", color: "red" })).toBeNull();
+  });
+
+  it("工作 agent 能删，连状态一起删；主 agent 不能删", () => {
+    const { store } = setup();
+    const main = store.createAgent({ name: "管家", color: "purple" });
+    const worker = store.createAgent({ name: "研究员", color: "blue" });
+    store.setActivity({ agentId: worker.id, busy: true, preview: null });
+    expect(store.deleteAgent(main.id)).toBe("primary");
+    expect(store.deleteAgent(worker.id)).toBe("deleted");
+    expect(store.deleteAgent(worker.id)).toBe("not_found");
+    expect(store.listAgents().map((a) => a.id)).toEqual([main.id]);
+    expect(store.activities().map((a) => a.agentId)).toEqual([main.id]);
+  });
+});
+
 describe("引导状态", () => {
   it("按数据算：有主 agent 就算做完，「关于你」可以没填", () => {
     const { store } = setup();

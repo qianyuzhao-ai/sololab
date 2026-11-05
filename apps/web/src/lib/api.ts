@@ -13,6 +13,7 @@ import {
   ProviderView,
   type TestProviderRequest,
   TestProviderResponse,
+  type UpdateAgentRequest,
   type UpdateProviderRequest,
   UserProfile,
 } from "@sololab/protocol";
@@ -68,4 +69,7 @@ export const accountApi = {
   agents: () => request("GET", "/api/agents", AgentListResponse).then((r) => r.agents),
   agent: (id: string) => request("GET", `/api/agents/${id}`, AgentDetail),
   createAgent: (body: CreateAgentRequest) => request("POST", "/api/agents", AgentView, body),
+  updateAgent: (id: string, body: UpdateAgentRequest) =>
+    request("PUT", `/api/agents/${id}`, AgentDetail, body),
+  deleteAgent: (id: string) => request("DELETE", `/api/agents/${id}`, null),
 };

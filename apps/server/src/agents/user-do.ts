@@ -20,6 +20,7 @@ import {
   type ProviderView,
   type ServerMessage,
   type TestProviderResponse,
+  type UpdateAgentRequest,
   type UpdateProviderRequest,
   type UserProfile,
 } from "@sololab/protocol";
@@ -95,6 +96,23 @@ export class UserDO extends Agent<Env> {
     const agent = this.accounts().createAgent({ name: input.name, color: input.color });
     this.changed("agents");
     return agent;
+  }
+
+  /** 改名字、颜色（人格、模型在 AgentDO 里，由 Worker 接着写）。 */
+  async updateAgent(id: string, input: UpdateAgentRequest): Promise<AgentView | InputError | null> {
+    if (!this.providers().get(input.model.providerId)) {
+      return { inputError: "选的 Provider 不存在" };
+    }
+    const agent = this.accounts().updateAgent(id, { name: input.name, color: input.color });
+    if (agent) this.changed("agents");
+    return agent;
+  }
+
+  /** 从目录里删掉一个工作 agent。它自己的数据由 Worker 接着让 AgentDO 清掉。 */
+  async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary"> {
+    const result = this.accounts().deleteAgent(id);
+    if (result === "deleted") this.changed("agents");
+    return result;
   }
 
   /** 这个 agent 现在是什么角色。AgentDO 每轮生成前问一次，按角色挂工具。 */

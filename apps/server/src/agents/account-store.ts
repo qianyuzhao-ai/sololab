@@ -120,6 +120,27 @@ export class AccountStore {
     return this.getAgent(id) as AgentView;
   }
 
+  /** 改名字、颜色。没有这个 agent 返回 null。 */
+  updateAgent(id: string, input: { name: string; color: AgentColor }): AgentView | null {
+    this.migrate();
+    this
+      .sql`UPDATE agents SET name = ${input.name.trim()}, color = ${input.color} WHERE id = ${id}`;
+    return this.getAgent(id);
+  }
+
+  /**
+   * 从目录里删掉一个 agent（连同它的状态）。主 agent 不能删。
+   * 返回 "deleted" / "not_found" / "primary"。
+   */
+  deleteAgent(id: string): "deleted" | "not_found" | "primary" {
+    this.migrate();
+    if (!this.getAgent(id)) return "not_found";
+    if (this.primaryAgentId() === id) return "primary";
+    this.sql`DELETE FROM agents WHERE id = ${id}`;
+    this.sql`DELETE FROM agent_activity WHERE agent_id = ${id}`;
+    return "deleted";
+  }
+
   /** 记下某个 agent 的最新状态。 */
   setActivity(activity: AgentActivity): void {
     this.migrate();

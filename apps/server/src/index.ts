@@ -16,6 +16,7 @@ import {
   type ProviderView,
   TestProviderRequest,
   type TestProviderResponse,
+  UpdateAgentRequest,
   UpdateProviderRequest,
   UserProfile,
 } from "@sololab/protocol";
@@ -131,8 +132,47 @@ app.post("/api/agents", withAuth, requireSession, async (c) => {
     c.env.AGENT_DO,
     agentObjectName(c.var.session.user.id, created.id),
   );
-  await agent.configure({ persona: body.persona, model: body.model });
+  await agent.configure({
+    persona: body.persona,
+    model: body.model,
+    profileOverride: body.profileOverride ?? null,
+  });
   return c.json(created satisfies AgentView, 201);
+});
+
+/** 修改 agent：目录里的名字、颜色在 UserDO；人格、模型、单独的「关于你」在它自己的 AgentDO。 */
+app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
+  const agentId = c.req.param("agentId");
+  const body = await readBody(c.req.raw, UpdateAgentRequest);
+  if (!body) return badRequest("请求格式不对");
+  const updated = await (await userDo(c)).updateAgent(agentId, body);
+  if (!updated) return c.json({ error: "not found" }, 404);
+  if ("inputError" in updated) return badRequest(updated.inputError);
+  const agent = await getAgentByName(
+    c.env.AGENT_DO,
+    agentObjectName(c.var.session.user.id, agentId),
+  );
+  await agent.configure({
+    persona: body.persona,
+    model: body.model,
+    profileOverride: body.profileOverride,
+  });
+  return c.json({ ...updated, ...(await agent.getConfig()) } satisfies AgentDetail);
+});
+
+/** 删除工作 agent：先从目录里删掉（主 agent 会被拒绝），再清掉它 AgentDO 里的数据。 */
+app.delete("/api/agents/:agentId", withAuth, requireSession, async (c) => {
+  const agentId = c.req.param("agentId");
+  const result = await (await userDo(c)).deleteAgent(agentId);
+  if (result === "not_found") return c.json({ error: "not found" }, 404);
+  if (result === "primary") return badRequest("主 agent 不能删除");
+  const agent = await getAgentByName(
+    c.env.AGENT_DO,
+    agentObjectName(c.var.session.user.id, agentId),
+  );
+  // destroy 会结束那个 DO，RPC 这边可能报连接断开，不影响结果。
+  await agent.wipe().catch(() => {});
+  return c.body(null, 204);
 });
 
 app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {

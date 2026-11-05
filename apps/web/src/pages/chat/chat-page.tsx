@@ -1,5 +1,6 @@
 import type { AgentView } from "@sololab/protocol";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { Composer } from "../../components/composer.tsx";
@@ -17,8 +18,31 @@ const SUGGESTIONS = ["你能帮我做什么？", "帮我把今天要做的事排
 /** 离底部多近算「在底部」，在底部时新内容来了自动跟着滚。 */
 const NEAR_BOTTOM_PX = 80;
 
-/** 主对话页：左侧栏 + 顶部 agent 名字和模型 + 消息 + 输入框。 */
+/**
+ * 主对话页。agent 列表加载完发现没有这个 agent（删掉了、地址写错了），
+ * 显示「找不到」，也不去连它的 WebSocket。
+ */
 export function ChatPage({ agentId }: { agentId: string }) {
+  const { data: agents } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
+  if (agents && !agents.some((a) => a.id === agentId)) {
+    return (
+      <div className="flex h-dvh">
+        <ChatSidebar agents={agents} currentId={agentId} />
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-bg">
+          <p className="m-0 text-title">找不到这个 agent</p>
+          <p className="m-0 text-fg-muted">它可能已经被删掉了。</p>
+          <Link to="/" className="text-accent">
+            回到主 agent
+          </Link>
+        </main>
+      </div>
+    );
+  }
+  return <ChatView agentId={agentId} />;
+}
+
+/** 左侧栏 + 顶部 agent 名字和模型 + 消息 + 输入框。 */
+function ChatView({ agentId }: { agentId: string }) {
   const { data: agents } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
   const { data: detail } = useQuery({
     queryKey: ["agent", agentId],
@@ -66,13 +90,18 @@ export function ChatPage({ agentId }: { agentId: string }) {
       <main className="relative flex min-w-0 flex-1 flex-col bg-bg">
         <header className="flex h-16 shrink-0 items-center justify-center">
           {agent && (
-            <div className="flex items-center gap-2 rounded-full bg-surface py-1.5 pr-3 pl-1.5">
+            <Link
+              to="/settings/agents/$agentId"
+              params={{ agentId: agent.id }}
+              title="编辑这个 agent"
+              className="flex items-center gap-2 rounded-full bg-surface py-1.5 pr-3 pl-1.5 text-fg no-underline hover:bg-surface-2"
+            >
               <AgentAvatar color={agent.color} size="s" primary={agent.isPrimary} />
               <span className="text-body">{agent.name}</span>
               {detail?.model && (
                 <span className="text-caption text-fg-muted">{detail.model.model}</span>
               )}
-            </div>
+            </Link>
           )}
         </header>
 
