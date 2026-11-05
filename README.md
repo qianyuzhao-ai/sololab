@@ -13,7 +13,9 @@
 
 - Node 22 以上
 - pnpm（版本见 `package.json` 里的 `packageManager`，用 `corepack enable` 就能自动对上）
-- 要跑 Mac 客户端的话，还要装 Rust（用官方 rustup 装）和 Xcode 命令行工具
+- 要跑 Mac 客户端的话，还要装 Rust（用官方 rustup 装）和 Xcode 命令行工具。
+  装完开个新终端，跑 `cargo --version` 确认能找到。找不到的话，`pnpm dev:desktop` 会报 `failed to run 'cargo metadata' ... No such file or directory`。
+  这是因为 rustup 没把 `~/.cargo/bin` 加进终端的 PATH（PATH 就是终端找命令的目录列表），在 `~/.zshenv` 里加一行 `. "$HOME/.cargo/env"` 就好
 
 ### 第一次跑
 
