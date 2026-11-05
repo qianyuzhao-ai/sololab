@@ -2,15 +2,18 @@ import type { AgentView } from "@sololab/protocol";
 import { MAIN_SESSION_ID } from "@sololab/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { Composer } from "../../components/composer.tsx";
 import { ConnectionBanner } from "../../components/connection-banner.tsx";
 import { IconButton } from "../../components/icon-button.tsx";
 import { ArrowDownIcon } from "../../components/icons.tsx";
 import { MessageBubble } from "../../components/message-bubble.tsx";
+import { TaskDetails } from "../../components/task-details.tsx";
+import { TaskUsage } from "../../components/task-usage.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useChat } from "../../lib/use-chat.ts";
+import { useTasks } from "../../lib/use-user-events.tsx";
 import { ChatSidebar } from "./sidebar.tsx";
 import {
   TaskEventNote,
@@ -29,8 +32,23 @@ const NEAR_BOTTOM_PX = 80;
  * 主对话页。agent 列表加载完发现没有这个 agent（删掉了、地址写错了），
  * 显示「找不到」，也不去连它的 WebSocket。
  */
-export function ChatPage({ agentId }: { agentId: string }) {
-  const { data: agents } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
+export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string }) {
+  const {
+    data: agents,
+    error,
+    refetch,
+  } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
+  if (!agents)
+    return (
+      <main className="flex h-dvh flex-col items-center justify-center gap-3 bg-bg" role="status">
+        <p>{error ? "读取 agent 列表失败" : "正在加载…"}</p>
+        {error && (
+          <button type="button" className="text-accent" onClick={() => refetch()}>
+            重试
+          </button>
+        )}
+      </main>
+    );
   if (agents && !agents.some((a) => a.id === agentId)) {
     return (
       <div className="flex h-dvh">
@@ -45,31 +63,68 @@ export function ChatPage({ agentId }: { agentId: string }) {
       </div>
     );
   }
-  return <ChatView agentId={agentId} />;
+  return <ChatView agentId={agentId} taskId={taskId} />;
 }
 
 /** 左侧栏 + 顶部 agent 名字和模型 + 消息 + 输入框。 */
-function ChatView({ agentId }: { agentId: string }) {
+function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
   const { data: agents } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
   const { data: detail } = useQuery({
     queryKey: ["agent", agentId],
     queryFn: () => accountApi.agent(agentId),
   });
   const agent: AgentView | undefined = agents?.find((a) => a.id === agentId);
-  const chat = useChat(agentId);
-  const renderTool = useRenderTool(agents ?? []);
+  const taskQuery = useQuery({
+    queryKey: ["task", agentId, taskId],
+    queryFn: () => accountApi.task(agentId, taskId ?? ""),
+    enabled: !!taskId,
+    retry: false,
+  });
+  const chat = useChat(agentId, taskQuery.data?.id === taskId ? taskId : undefined);
+  const tasks = useTasks();
+  const liveTask = taskId ? tasks[taskId] : undefined;
+  const task =
+    taskQuery.data && liveTask && liveTask.updatedAt >= taskQuery.data.updatedAt
+      ? liveTask
+      : taskQuery.data;
+  const renderTool = useRenderTool(agents ?? [], task);
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [atBottom, setAtBottom] = useState(true);
+  const [atBottom, setAtBottom] = useState(!taskId);
+  const taskStartRef = useRef<HTMLDivElement>(null);
+  const locatedTask = useRef<string | undefined>(undefined);
   const canChat = chat.status.kind === "ready";
   const last = chat.lastMain;
+  const firstMessageBySession = new Map<string, string>();
+  for (const message of chat.messages) {
+    if (!firstMessageBySession.has(message.sessionId))
+      firstMessageBySession.set(message.sessionId, message.id);
+  }
 
-  // 新内容来了：用户本来就在底部就跟着滚；往上翻了就不打扰，右下角出现「回到底部」。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 消息内容变化时都要检查一次
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 消息和同步状态改变后检查滚动位置，不因滚动本身重复定位
   useLayoutEffect(() => {
     const el = scrollRef.current;
+    if (taskId && locatedTask.current !== taskId) {
+      if (chat.taskSynced && taskStartRef.current) {
+        taskStartRef.current.scrollIntoView({ block: "start" });
+        taskStartRef.current.focus({ preventScroll: true });
+        locatedTask.current = taskId;
+        setAtBottom(false);
+      }
+      return;
+    }
+    if (!taskId) locatedTask.current = undefined;
     if (el && atBottom) el.scrollTop = el.scrollHeight;
-  }, [chat.messages]);
+  }, [chat.messages, taskId, chat.taskSynced]);
+
+  const taskDetails = task && (
+    <TaskDetails
+      task={task}
+      fromName={agents?.find((a) => a.id === task.fromAgentId)?.name ?? "主 agent"}
+      toName={agent?.name ?? "工作 agent"}
+      usage={<TaskUsage taskId={task.id} messages={chat.messages} synced={chat.taskSynced} />}
+    />
+  );
 
   const [notice, setNotice] = useState<string>();
   useEffect(() => {
@@ -96,7 +151,17 @@ function ChatView({ agentId }: { agentId: string }) {
       <ChatSidebar agents={agents ?? []} currentId={agentId} />
 
       <main className="relative flex min-w-0 flex-1 flex-col bg-bg">
-        <header className="flex h-16 shrink-0 items-center justify-center">
+        <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2">
+          {taskId && (
+            <Link
+              to="/agents/$agentId"
+              params={{ agentId }}
+              search={{}}
+              className="text-footnote text-accent hover:underline"
+            >
+              退出任务定位
+            </Link>
+          )}
           {agent && (
             <Link
               to="/settings/agents/$agentId"
@@ -128,7 +193,32 @@ function ChatView({ agentId }: { agentId: string }) {
           className="flex-1 overflow-y-auto"
         >
           <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-4 px-6 pt-2 pb-6">
-            {chat.synced && chat.messages.length === 0 && agent && (
+            {taskId && (
+              <div className="flex flex-col gap-2 text-footnote" role="status">
+                {taskQuery.error || chat.taskError ? (
+                  <>
+                    <p className="m-0 text-status-failed">
+                      {taskQuery.error?.message ?? chat.taskError}
+                    </p>
+                    <button
+                      type="button"
+                      className="self-start text-accent"
+                      onClick={() => {
+                        void taskQuery.refetch();
+                        chat.retryTask();
+                      }}
+                    >
+                      重新加载任务
+                    </button>
+                  </>
+                ) : (
+                  (!task || !chat.taskSynced) && (
+                    <p className="m-0 text-fg-muted">正在加载完整执行过程…</p>
+                  )
+                )}
+              </div>
+            )}
+            {chat.synced && chat.messages.length === 0 && agent && !taskId && (
               <EmptyState
                 agent={agent}
                 persona={detail?.persona ?? ""}
@@ -144,17 +234,21 @@ function ChatView({ agentId }: { agentId: string }) {
                 inTask && prev?.sessionId !== m.sessionId ? (
                   <TaskSessionHeader taskId={m.sessionId} agents={agents ?? []} />
                 ) : null;
-              const firstInTask =
-                inTask && !chat.messages.slice(0, i).some((x) => x.sessionId === m.sessionId);
+              const firstInTask = inTask && firstMessageBySession.get(m.sessionId) === m.id;
               const body =
                 m.role === "event" ? (
                   <TaskEventNote message={m} agents={agents ?? []} />
                 ) : inTask && m.role === "user" ? (
-                  <TaskIncomingNote message={m} agents={agents ?? []} first={firstInTask} />
+                  <TaskIncomingNote
+                    message={m}
+                    agents={agents ?? []}
+                    first={firstInTask}
+                    task={m.sessionId === task?.id ? task : undefined}
+                  />
                 ) : (
                   <MessageBubble
                     message={m}
-                    renderTool={renderTool}
+                    renderTool={(part) => renderTool(part, m.sessionId)}
                     onRegenerate={
                       m.id === last?.id && m.role === "assistant" && !chat.generating && canChat
                         ? chat.retry
@@ -163,12 +257,25 @@ function ChatView({ agentId }: { agentId: string }) {
                   />
                 );
               return (
-                <Fragment key={m.id}>
-                  {header}
+                <div
+                  key={m.id}
+                  ref={m.sessionId === taskId && firstInTask ? taskStartRef : undefined}
+                  tabIndex={m.sessionId === taskId && firstInTask ? -1 : undefined}
+                  className={`flex flex-col gap-4 ${m.sessionId === taskId ? "rounded-md border-l-2 border-accent pl-4" : ""}`}
+                >
+                  {m.sessionId === task?.id && firstInTask ? taskDetails : header}
                   {body}
-                </Fragment>
+                </div>
               );
             })}
+            {task && chat.taskSynced && !chat.messages.some((m) => m.sessionId === task.id) && (
+              <div ref={taskStartRef} tabIndex={-1} className="flex flex-col gap-3">
+                {taskDetails}
+                <p className="m-0 text-footnote text-fg-muted">
+                  还没有执行记录，工作 agent 开始后会自动显示。
+                </p>
+              </div>
+            )}
           </div>
         </div>
 

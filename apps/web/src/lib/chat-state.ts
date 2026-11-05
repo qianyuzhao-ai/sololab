@@ -51,7 +51,9 @@ export function applyChatEvent(state: ChatState, event: ChatServerMessage): Chat
       return {
         ...state,
         messages: state.messages.map((m) =>
-          m.id === event.messageId ? { ...m, status: event.status, error: event.error } : m,
+          m.id === event.messageId
+            ? { ...m, status: event.status, error: event.error, usage: event.usage }
+            : m,
         ),
       };
     case "chat.removed":

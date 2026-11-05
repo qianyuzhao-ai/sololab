@@ -9,6 +9,11 @@ const meta = {
     agentColor: "blue",
     title: "查一下 Durable Objects 的计费方式",
     status: "running",
+    action: (
+      <a href="#task" className="inline-block py-2 text-accent hover:underline">
+        查看执行过程 →
+      </a>
+    ),
   },
   decorators: [
     (Story) => (
@@ -46,4 +51,9 @@ export const LongTitle: Story = {
     title:
       "把这周所有关于 Cloudflare Durable Objects 的资料整理一下，重点看计费、休眠、存储上限和 SQLite 的限制，最后列一个跟 D1 的对比表，写清楚各自适合放什么数据",
   },
+};
+
+export const Loading: Story = { args: { status: "loading" } };
+export const Unavailable: Story = {
+  args: { status: "unavailable", detail: "执行它的 agent 已被删除。" },
 };

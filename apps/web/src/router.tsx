@@ -191,9 +191,13 @@ const indexRoute = createRoute({
 const agentRoute = createRoute({
   getParentRoute: () => mainRoute,
   path: "/agents/$agentId",
+  validateSearch: (search: Record<string, unknown>): { task?: string } => ({
+    task: typeof search.task === "string" && search.task.trim() ? search.task : undefined,
+  }),
   component: function AgentRoute() {
     const { agentId } = agentRoute.useParams();
-    return <ChatPage key={agentId} agentId={agentId} />;
+    const { task } = agentRoute.useSearch();
+    return <ChatPage key={agentId} agentId={agentId} taskId={task} />;
   },
 });
 
