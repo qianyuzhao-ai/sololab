@@ -312,6 +312,41 @@ const worker = await api("POST", "/api/agents", {
   model: { providerId, model: "deepseek-chat" },
 });
 check("第二个 agent → 不是主 agent", worker.json.isPrimary === false, worker.json);
+const mcpRoot = `/api/agents/${worker.json.id}/mcp`;
+const mcpSecret = "smoke-mcp-secret-1234";
+const mcpBody = {
+  name: "测试连接",
+  url: "https://mcp.example.com/mcp",
+  transport: "http",
+  enabled: false,
+  auth: { type: "bearer", token: mcpSecret },
+};
+check("未登录读取 MCP → 401", (await fetch(`${base}${mcpRoot}`)).status === 401);
+const mcpCreated = await api("POST", mcpRoot, mcpBody);
+check(
+  "MCP 配置保存，响应没有 Token",
+  mcpCreated.status === 201 &&
+    !mcpCreated.text.includes(mcpSecret) &&
+    mcpCreated.json.credentialHint === "…1234",
+);
+const mcpId = mcpCreated.json.id as string;
+const { auth: _mcpAuth, ...mcpFields } = mcpBody;
+const mcpEdited = await api("PUT", `${mcpRoot}/${mcpId}`, { ...mcpFields, name: "改名连接" });
+check(
+  "编辑 MCP 可保留凭证",
+  mcpEdited.status === 200 &&
+    mcpEdited.json.credentialHint === "…1234" &&
+    mcpEdited.json.name === "改名连接",
+);
+const movedMcp = await api("PUT", `${mcpRoot}/${mcpId}`, {
+  ...mcpFields,
+  url: "https://other.example.com/mcp",
+});
+check("MCP 改地址不自动转发旧凭证", movedMcp.status === 400);
+const otherAgentMcp = await api("DELETE", `/api/agents/${mainAgent.json.id}/mcp/${mcpId}`);
+check("其他 Agent 不能删除 MCP 连接", otherAgentMcp.status === 404);
+const mcpRemoved = await api("DELETE", `${mcpRoot}/${mcpId}`);
+check("删除指定 MCP 连接", mcpRemoved.status === 204);
 
 const done = await api("GET", "/api/me");
 check(

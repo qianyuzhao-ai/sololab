@@ -21,6 +21,7 @@ import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
 import { AgentsPage } from "./pages/settings/agents-page.tsx";
+import { McpPage } from "./pages/settings/mcp-page.tsx";
 import { PricesPage } from "./pages/settings/prices-page.tsx";
 import { ProfileSettingsPage } from "./pages/settings/profile-settings-page.tsx";
 import { ProvidersPage } from "./pages/settings/providers-page.tsx";
@@ -183,6 +184,14 @@ const usageRoute = createRoute({
   path: "/usage",
   component: UsagePage,
 });
+const mcpRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agents/$agentId/mcp",
+  component: function McpRoute() {
+    const { agentId } = mcpRoute.useParams();
+    return <McpPage key={agentId} agentId={agentId} />;
+  },
+});
 const pricesRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/providers/$providerId/prices",
@@ -250,6 +259,7 @@ export const router = createRouter({
         profileSettingsRoute,
         usageRoute,
         pricesRoute,
+        mcpRoute,
       ]),
       onboardingRoute.addChildren(onboardingPages),
     ]),

@@ -17,8 +17,11 @@ import {
   type ChangeTopic,
   type ChatError,
   type CreateAgentRequest,
+  type CreateMcpRequest,
   type CreateProviderRequest,
   encodeMessage,
+  type McpToolView,
+  type McpView,
   type ModelPrice,
   type OnboardingState,
   type ProviderView,
@@ -28,6 +31,7 @@ import {
   type TaskView,
   type TestProviderResponse,
   type UpdateAgentRequest,
+  type UpdateMcpRequest,
   type UpdateProviderRequest,
   type UsageQuery,
   type UsageRecord,
@@ -42,6 +46,10 @@ import {
   type WSMessage,
 } from "agents";
 import { importMasterKey } from "../crypto/envelope.ts";
+import { openMcp } from "../mcp/client.ts";
+import { mcpError } from "../mcp/security.ts";
+import { McpStore, type McpTarget } from "../mcp/store.ts";
+import { McpInputError } from "../mcp/url.ts";
 import { agentObjectName } from "../names.ts";
 import {
   handleClientFrame,
@@ -72,6 +80,92 @@ export class UserDO extends Agent<Env> {
   private account?: AccountStore;
   private taskStore?: TaskStore;
   private usageStore?: UsageStore;
+  private mcpStore?: McpStore;
+
+  private mcpConfigs(): McpStore {
+    this.mcpStore ??= new McpStore(
+      this.sql.bind(this),
+      () => this.providers().encryptionKey(),
+      this.env.ENVIRONMENT === "local",
+    );
+    return this.mcpStore;
+  }
+  async listMcp(agentId: string): Promise<McpView[] | null> {
+    return this.accounts().getAgent(agentId) ? this.mcpConfigs().list(agentId) : null;
+  }
+  async createMcp(agentId: string, input: CreateMcpRequest): Promise<McpView | InputError | null> {
+    if (!this.accounts().getAgent(agentId)) return null;
+    return this.catchInput(async () => {
+      const created = await this.mcpConfigs().create(agentId, input);
+      if (!this.accounts().getAgent(agentId)) {
+        this.mcpConfigs().remove(agentId, created.id);
+        return null;
+      }
+      this.changed("mcp");
+      return created;
+    });
+  }
+  async updateMcp(
+    agentId: string,
+    id: string,
+    input: UpdateMcpRequest,
+  ): Promise<McpView | InputError | null> {
+    if (!this.accounts().getAgent(agentId)) return null;
+    return this.catchInput(async () => {
+      const saved = await this.mcpConfigs().update(agentId, id, input);
+      if (saved) this.changed("mcp");
+      return saved;
+    });
+  }
+  async toggleMcp(agentId: string, id: string, enabled: boolean): Promise<McpView | null> {
+    const saved = this.mcpConfigs().toggle(agentId, id, enabled);
+    if (saved) this.changed("mcp");
+    return saved;
+  }
+  async deleteMcp(agentId: string, id: string): Promise<boolean> {
+    const removed = this.mcpConfigs().remove(agentId, id);
+    if (removed) this.changed("mcp");
+    return removed;
+  }
+  async testMcp(agentId: string, id: string): Promise<McpView | null> {
+    const target = await this.mcpConfigs().target(agentId, id);
+    if (!target || !this.accounts().getAgent(agentId)) return null;
+    try {
+      const session = await openMcp(target, { local: this.env.ENVIRONMENT === "local" });
+      try {
+        return await this.recordMcpCheck(agentId, id, target.view.version, session.catalog, null);
+      } finally {
+        await session.close();
+      }
+    } catch (error) {
+      return this.recordMcpCheck(agentId, id, target.view.version, [], mcpError(error));
+    }
+  }
+  async mcpTargets(agentId: string): Promise<McpTarget[]> {
+    if (!this.accounts().getAgent(agentId)) return [];
+    const targets = await Promise.all(
+      this.mcpConfigs()
+        .list(agentId)
+        .filter((c) => c.enabled)
+        .map((c) => this.mcpConfigs().target(agentId, c.id)),
+    );
+    return targets.filter((t): t is McpTarget => !!t?.view.enabled);
+  }
+  async mcpAllowed(agentId: string, id: string, version: number): Promise<boolean> {
+    const current = this.mcpConfigs().get(agentId, id);
+    return !!this.accounts().getAgent(agentId) && !!current?.enabled && current.version === version;
+  }
+  async recordMcpCheck(
+    agentId: string,
+    id: string,
+    version: number,
+    tools: McpToolView[],
+    error: string | null,
+  ): Promise<McpView | null> {
+    const current = this.mcpConfigs().recordCheck(agentId, id, version, { tools, error });
+    if (current) this.changed("mcp");
+    return current;
+  }
 
   private accounting(): UsageStore {
     this.usageStore ??= new UsageStore(this.sql.bind(this), (body) =>
@@ -236,7 +330,11 @@ export class UserDO extends Agent<Env> {
   async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary" | "busy"> {
     if (this.accounts().getAgent(id) && this.delegations().active(id).length > 0) return "busy";
     const result = this.accounts().deleteAgent(id);
-    if (result === "deleted") this.changed("agents");
+    if (result === "deleted") {
+      this.mcpConfigs().removeAgent(id);
+      this.changed("agents");
+      this.changed("mcp");
+    }
     return result;
   }
 
@@ -549,7 +647,8 @@ export class UserDO extends Agent<Env> {
     try {
       return await run();
     } catch (e) {
-      if (e instanceof ProviderInputError) return { inputError: e.message };
+      if (e instanceof ProviderInputError || e instanceof McpInputError)
+        return { inputError: e.message };
       throw e;
     }
   }

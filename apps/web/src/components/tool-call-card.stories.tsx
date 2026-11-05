@@ -91,3 +91,15 @@ export const UnknownToolLongOutput: Story = {
     },
   },
 };
+
+export const RemoteMcp: Story = {
+  args: {
+    part: {
+      ...base,
+      toolName: "mcp_connection_hash",
+      displayName: "资料库 / search_documents",
+      input: { query: "项目计划" },
+      output: { content: [{ type: "text", text: "找到 3 篇文档" }] },
+    },
+  },
+};

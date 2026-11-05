@@ -117,7 +117,7 @@ export class ProviderStore {
   }
 
   /** 这个用户的 DEK。第一次用时生成并存起来。 */
-  private async dek(): Promise<CryptoKey> {
+  async encryptionKey(): Promise<CryptoKey> {
     this.migrate();
     const master = await this.masterKey();
     const row = this.sql<{ dek: string }>`SELECT dek FROM user_secrets WHERE id = 1`[0];
@@ -145,7 +145,7 @@ export class ProviderStore {
   async create(input: CreateInput): Promise<ProviderView> {
     this.migrate();
     const baseUrl = this.checkBaseUrl(input.kind, input.baseUrl);
-    const dek = await this.dek();
+    const dek = await this.encryptionKey();
     const id = this.newId();
     const now = this.now();
     // 第一个加的自动成为默认。
@@ -173,7 +173,7 @@ export class ProviderStore {
         updated_at = ${now} WHERE id = ${id}`;
     }
     if (input.apiKey !== undefined) {
-      const cipher = await encryptSecret(await this.dek(), input.apiKey.trim());
+      const cipher = await encryptSecret(await this.encryptionKey(), input.apiKey.trim());
       this.sql`UPDATE providers SET key_cipher = ${cipher}, key_hint = ${keyHint(input.apiKey)},
         status = 'unknown', last_error = NULL, updated_at = ${now} WHERE id = ${id}`;
     }
@@ -207,7 +207,7 @@ export class ProviderStore {
   async target(id: string): Promise<ProviderTarget | null> {
     const row = this.row(id);
     if (!row) return null;
-    const apiKey = await decryptSecret(await this.dek(), row.key_cipher);
+    const apiKey = await decryptSecret(await this.encryptionKey(), row.key_cipher);
     return { kind: row.kind, baseUrl: row.base_url, apiKey };
   }
 

@@ -149,6 +149,24 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
       />
 
       <hr className="m-0 border-0 border-border border-t" />
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="m-0 text-body font-semibold">远程 MCP</h2>
+          <p className="mt-1 mb-0 text-footnote text-fg-muted">为这个 Agent 连接外部服务和工具。</p>
+        </div>
+        {agentId ? (
+          <Link
+            to="/settings/agents/$agentId/mcp"
+            params={{ agentId }}
+            className="shrink-0 text-footnote text-accent hover:underline"
+          >
+            管理连接 →
+          </Link>
+        ) : (
+          <span className="text-footnote text-fg-muted">创建后可配置</span>
+        )}
+      </div>
+      <hr className="m-0 border-0 border-border border-t" />
       <div className="flex items-center gap-4">
         <div className="flex flex-1 flex-col gap-0.5">
           <span id="override-label" className="text-body">

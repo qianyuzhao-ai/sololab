@@ -31,6 +31,7 @@ export interface RunReplyInput {
   system?: string;
   messages: ModelMessage[];
   tools?: ToolSet;
+  toolLabels?: Record<string, string>;
   /** 最多几步，默认 MAX_STEPS。 */
   maxSteps?: number;
   /** 调了这些工具，这一步结束后就停（比如工作 agent 的 complete_task）。 */
@@ -73,8 +74,9 @@ export async function runReply(input: RunReplyInput): Promise<RunReplyResult> {
     input.onDelta(kind, text, parts);
   };
   const updateTool = (part: ToolPart) => {
-    parts = applyToolPart(parts, part);
-    input.onTool(part, parts);
+    const labeled = { ...part, displayName: input.toolLabels?.[part.toolName] };
+    parts = applyToolPart(parts, labeled);
+    input.onTool(labeled, parts);
   };
 
   try {

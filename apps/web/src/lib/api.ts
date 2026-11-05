@@ -9,7 +9,10 @@ import {
   AgentView,
   BudgetResponse,
   type CreateAgentRequest,
+  type CreateMcpRequest,
   type CreateProviderRequest,
+  McpListResponse,
+  McpView,
   MeResponse,
   ModelPrice,
   PriceListResponse,
@@ -20,6 +23,7 @@ import {
   type TestProviderRequest,
   TestProviderResponse,
   type UpdateAgentRequest,
+  type UpdateMcpRequest,
   type UpdateProviderRequest,
   type UsageQuery,
   UsageResponse,
@@ -55,6 +59,21 @@ async function request<T>(
 }
 
 const TestedProvider = z.object({ provider: ProviderView, result: TestProviderResponse });
+
+const mcpPath = (agentId: string, id?: string) =>
+  `/api/agents/${encodeURIComponent(agentId)}/mcp${id ? `/${encodeURIComponent(id)}` : ""}`;
+export const mcpApi = {
+  list: (agentId: string) => request("GET", mcpPath(agentId), McpListResponse),
+  create: (agentId: string, body: CreateMcpRequest) =>
+    request("POST", mcpPath(agentId), McpView, body),
+  update: (agentId: string, id: string, body: UpdateMcpRequest) =>
+    request("PUT", mcpPath(agentId, id), McpView, body),
+  toggle: (agentId: string, id: string, enabled: boolean) =>
+    request("PATCH", mcpPath(agentId, id), McpView, { enabled }),
+  remove: (agentId: string, id: string) => request("DELETE", mcpPath(agentId, id), null),
+  test: (agentId: string, id: string) =>
+    request("POST", `${mcpPath(agentId, id)}/test`, McpView, {}),
+};
 
 export const usageApi = {
   report: (query: UsageQuery) =>

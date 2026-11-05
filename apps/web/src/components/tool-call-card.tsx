@@ -42,7 +42,7 @@ export function ToolCallCard({ part, defaultOpen = false }: ToolCallCardProps) {
       >
         <ToolIcon width={16} height={16} className={`shrink-0 ${stateClass[part.state]}`} />
         <span className="min-w-0 flex-1 truncate text-footnote text-fg">
-          {toolLabel(part.toolName)}
+          {part.displayName ?? toolLabel(part.toolName)}
           {summary && ` · ${summary}`}
         </span>
         {status && (

@@ -79,5 +79,7 @@ export function queryKeysFor(topic: ChangeTopic): string[][] {
       return [["profile"]];
     case "usage":
       return [["usage"], ["budget"], ["prices"], ["task-cost"]];
+    case "mcp":
+      return [["mcp"]];
   }
 }

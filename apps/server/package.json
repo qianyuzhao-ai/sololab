@@ -9,6 +9,7 @@
     "typecheck": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types --check && tsc -p . && tsc -p tsconfig.scripts.json",
     "test": "vitest run",
     "smoke": "node scripts/smoke.ts",
+    "mcp:fixture": "node scripts/mcp-fixture.ts",
     "deploy:staging": "pnpm --filter @sololab/web build && wrangler deploy --env staging",
     "auth:migration": "node scripts/auth-migration.ts",
     "db:migrate": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler d1 migrations apply DB --local",
@@ -17,6 +18,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.85",
     "@ai-sdk/deepseek": "3.0.70",
+    "@ai-sdk/mcp": "2.0.81",
     "@ai-sdk/openai": "4.0.99",
     "@ai-sdk/openai-compatible": "3.0.75",
     "@sololab/protocol": "workspace:*",

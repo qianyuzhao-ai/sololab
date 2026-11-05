@@ -7,6 +7,13 @@ import {
   MeResponse,
   UserProfile,
 } from "../src/agents.ts";
+import {
+  CreateMcpRequest,
+  McpListResponse,
+  McpView,
+  ToggleMcpRequest,
+  UpdateMcpRequest,
+} from "../src/mcp.ts";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
 import {
   CreateProviderRequest,
@@ -53,6 +60,11 @@ export function buildJsonSchema(): string {
       AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
       CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
       TaskView: z.toJSONSchema(TaskView, { io: "input" }),
+      CreateMcpRequest: z.toJSONSchema(CreateMcpRequest, { io: "input" }),
+      UpdateMcpRequest: z.toJSONSchema(UpdateMcpRequest, { io: "input" }),
+      ToggleMcpRequest: z.toJSONSchema(ToggleMcpRequest, { io: "input" }),
+      McpView: z.toJSONSchema(McpView, { io: "input" }),
+      McpListResponse: z.toJSONSchema(McpListResponse, { io: "input" }),
       AgentBudget: z.toJSONSchema(AgentBudget, { io: "input" }),
       BudgetResponse: z.toJSONSchema(BudgetResponse, { io: "input" }),
       PriceListResponse: z.toJSONSchema(PriceListResponse, { io: "input" }),
