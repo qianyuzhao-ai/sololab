@@ -47,8 +47,8 @@ export function ProfileSettingsPage() {
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-headline font-semibold">关于你</h1>
-        <p className="m-0 text-fg-muted">所有 agent 都会参考这些信息。改完自动保存。</p>
+        <h1 className="m-0 text-2xl font-semibold">关于你</h1>
+        <p className="m-0 text-muted-foreground">所有 agent 都会参考这些信息。改完自动保存。</p>
       </header>
       <TextField
         label="怎么称呼你"
@@ -77,7 +77,7 @@ export function ProfileSettingsPage() {
         maxLength={2000}
       />
       <p
-        className="m-0 flex h-4 items-center gap-1.5 text-caption text-fg-muted"
+        className="m-0 flex h-4 items-center gap-1.5 text-xs text-muted-foreground"
         aria-live="polite"
       >
         {state === "saving" && "正在保存…"}

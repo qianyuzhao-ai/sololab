@@ -40,10 +40,13 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
   } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
   if (!agents)
     return (
-      <main className="flex h-dvh flex-col items-center justify-center gap-3 bg-bg" role="status">
+      <main
+        className="flex h-dvh flex-col items-center justify-center gap-3 bg-background"
+        role="status"
+      >
         <p>{error ? "读取 agent 列表失败" : "正在加载…"}</p>
         {error && (
-          <button type="button" className="text-accent" onClick={() => refetch()}>
+          <button type="button" className="text-primary" onClick={() => refetch()}>
             重试
           </button>
         )}
@@ -53,10 +56,10 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
     return (
       <div className="flex h-dvh">
         <ChatSidebar agents={agents} currentId={agentId} />
-        <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-bg">
-          <p className="m-0 text-title">找不到这个 agent</p>
-          <p className="m-0 text-fg-muted">它可能已经被删掉了。</p>
-          <Link to="/" className="text-accent">
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-background">
+          <p className="m-0 text-lg">找不到这个 agent</p>
+          <p className="m-0 text-muted-foreground">它可能已经被删掉了。</p>
+          <Link to="/" className="text-primary">
             回到主 agent
           </Link>
         </main>
@@ -150,14 +153,14 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
     <div className="flex h-dvh">
       <ChatSidebar agents={agents ?? []} currentId={agentId} />
 
-      <main className="relative flex min-w-0 flex-1 flex-col bg-bg">
+      <main className="relative flex min-w-0 flex-1 flex-col bg-background">
         <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2">
           {taskId && (
             <Link
               to="/agents/$agentId"
               params={{ agentId }}
               search={{}}
-              className="text-footnote text-accent hover:underline"
+              className="text-sm text-primary hover:underline"
             >
               退出任务定位
             </Link>
@@ -167,12 +170,12 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
               to="/settings/agents/$agentId"
               params={{ agentId: agent.id }}
               title="编辑这个 agent"
-              className="flex items-center gap-2 rounded-full bg-surface py-1.5 pr-3 pl-1.5 text-fg no-underline hover:bg-surface-2"
+              className="flex items-center gap-2 rounded-full bg-muted py-1.5 pr-3 pl-1.5 text-foreground no-underline hover:bg-accent"
             >
               <AgentAvatar color={agent.color} size="s" primary={agent.isPrimary} />
-              <span className="text-body">{agent.name}</span>
+              <span className="text-base">{agent.name}</span>
               {detail?.model && (
-                <span className="text-caption text-fg-muted">{detail.model.model}</span>
+                <span className="text-xs text-muted-foreground">{detail.model.model}</span>
               )}
             </Link>
           )}
@@ -194,7 +197,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
         >
           <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-4 px-6 pt-2 pb-6">
             {taskId && (
-              <div className="flex flex-col gap-2 text-footnote" role="status">
+              <div className="flex flex-col gap-2 text-sm" role="status">
                 {taskQuery.error || chat.taskError ? (
                   <>
                     <p className="m-0 text-status-failed">
@@ -202,7 +205,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
                     </p>
                     <button
                       type="button"
-                      className="self-start text-accent"
+                      className="self-start text-primary"
                       onClick={() => {
                         void taskQuery.refetch();
                         chat.retryTask();
@@ -213,7 +216,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
                   </>
                 ) : (
                   (!task || !chat.taskSynced) && (
-                    <p className="m-0 text-fg-muted">正在加载完整执行过程…</p>
+                    <p className="m-0 text-muted-foreground">正在加载完整执行过程…</p>
                   )
                 )}
               </div>
@@ -261,7 +264,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
                   key={m.id}
                   ref={m.sessionId === taskId && firstInTask ? taskStartRef : undefined}
                   tabIndex={m.sessionId === taskId && firstInTask ? -1 : undefined}
-                  className={`flex flex-col gap-4 ${m.sessionId === taskId ? "rounded-md border-l-2 border-accent pl-4" : ""}`}
+                  className={`flex flex-col gap-4 ${m.sessionId === taskId ? "rounded-md border-l-2 border-primary pl-4" : ""}`}
                 >
                   {m.sessionId === task?.id && firstInTask ? taskDetails : header}
                   {body}
@@ -271,7 +274,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
             {task && chat.taskSynced && !chat.messages.some((m) => m.sessionId === task.id) && (
               <div ref={taskStartRef} tabIndex={-1} className="flex flex-col gap-3">
                 {taskDetails}
-                <p className="m-0 text-footnote text-fg-muted">
+                <p className="m-0 text-sm text-muted-foreground">
                   还没有执行记录，工作 agent 开始后会自动显示。
                 </p>
               </div>
@@ -293,7 +296,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
             </div>
           )}
           {notice && (
-            <p role="status" className="m-0 mb-2 text-center text-footnote text-fg-muted">
+            <p role="status" className="m-0 mb-2 text-center text-sm text-muted-foreground">
               {notice}
             </p>
           )}
@@ -327,8 +330,8 @@ function EmptyState({
   return (
     <div className="my-auto flex flex-col items-center gap-3 py-12 text-center">
       <AgentAvatar color={agent.color} size="xl" primary={agent.isPrimary} />
-      <h1 className="m-0 mt-2 text-headline font-semibold">{agent.name}</h1>
-      {persona && <p className="m-0 max-w-[480px] text-fg-muted">{persona}</p>}
+      <h1 className="m-0 mt-2 text-2xl font-semibold">{agent.name}</h1>
+      {persona && <p className="m-0 max-w-[480px] text-muted-foreground">{persona}</p>}
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {SUGGESTIONS.map((s) => (
           <button
@@ -336,7 +339,7 @@ function EmptyState({
             type="button"
             disabled={disabled}
             onClick={() => onPick(s)}
-            className="rounded-full border border-border bg-surface px-3.5 py-2 text-footnote hover:bg-surface-2 disabled:opacity-40"
+            className="rounded-full border border-border bg-muted px-3.5 py-2 text-sm hover:bg-accent disabled:opacity-40"
           >
             {s}
           </button>

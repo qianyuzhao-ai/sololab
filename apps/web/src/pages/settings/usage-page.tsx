@@ -54,8 +54,8 @@ export function UsagePage() {
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <header>
-        <h1 className="m-0 text-headline font-semibold">用量</h1>
-        <p className="mt-2 mb-0 text-fg-muted">查看模型调用和费用，按需设置预算。</p>
+        <h1 className="m-0 text-2xl font-semibold">用量</h1>
+        <p className="mt-2 mb-0 text-muted-foreground">查看模型调用和费用，按需设置预算。</p>
       </header>
       <div className="grid gap-3 md:grid-cols-3">
         <Select
@@ -129,7 +129,7 @@ export function UsagePage() {
       )}
       {valid && query.data && (
         <>
-          <dl className="m-0 grid grid-cols-2 gap-4 rounded-lg bg-surface p-4 md:grid-cols-4">
+          <dl className="m-0 grid grid-cols-2 gap-4 rounded-lg bg-muted p-4 md:grid-cols-4">
             {[
               ["已知总 token", t.tokens],
               ["输入", t.input],
@@ -137,15 +137,15 @@ export function UsagePage() {
               ["模型调用", t.calls],
             ].map(([label, value]) => (
               <div key={label}>
-                <dt className="text-footnote text-fg-muted">{label}</dt>
-                <dd className="m-0 pt-1 text-title font-semibold tabular-nums">
+                <dt className="text-sm text-muted-foreground">{label}</dt>
+                <dd className="m-0 pt-1 text-lg font-semibold tabular-nums">
                   {Number(value).toLocaleString("zh-CN")}
                 </dd>
               </div>
             ))}
           </dl>
           <div className="flex flex-col gap-2">
-            <p className="m-0 text-body">
+            <p className="m-0 text-base">
               估算费用：
               {summary.money.length
                 ? summary.money.map((a) => formatCost(a.nanos, a.currency)).join(" · ")
@@ -154,25 +154,25 @@ export function UsagePage() {
                   : "暂无调用"}
               {t.unpriced > 0 ? ` · ${t.unpriced} 次未计价` : ""}
             </p>
-            <p className="m-0 text-footnote text-fg-muted">
+            <p className="m-0 text-sm text-muted-foreground">
               缓存读取 {t.cacheRead.toLocaleString("zh-CN")} · 缓存写入{" "}
               {t.cacheWrite.toLocaleString("zh-CN")} · 思考 {t.reasoning.toLocaleString("zh-CN")}{" "}
               token。缓存包含在输入中，思考包含在输出中。
             </p>
             {t.estimated > 0 && (
-              <p className="m-0 text-caption text-status-waiting">
+              <p className="m-0 text-xs text-status-waiting">
                 其中 {t.estimated}{" "}
                 次调用厂商没返回用量（比如回复被停止或中途出错），按字数估算，一般比实际偏多。
               </p>
             )}
             {(t.missing > 0 || t.missingDetails > 0) && (
-              <p className="m-0 text-caption text-status-waiting">
+              <p className="m-0 text-xs text-status-waiting">
                 部分调用未返回完整用量或明细，以上只累计已知值。
               </p>
             )}
-            <p className="m-0 text-caption text-fg-muted">
+            <p className="m-0 text-xs text-muted-foreground">
               费用为估算值，以厂商账单为准。不同币种分别统计，不做汇率换算。
-              <Link to="/settings/providers" className="text-accent">
+              <Link to="/settings/providers" className="text-primary">
                 设置模型单价
               </Link>
             </p>
@@ -180,10 +180,10 @@ export function UsagePage() {
           <UsageTrend days={t.calls ? dailyTrend(range.from, range.to, summary.days) : []} />
           {rows.length > 0 && (
             <div className="max-h-96 overflow-auto rounded-lg border border-border">
-              <table className="w-full border-collapse text-left text-footnote">
+              <table className="w-full border-collapse text-left text-sm">
                 <caption className="p-3 text-left font-semibold">每日明细</caption>
                 <thead>
-                  <tr className="border-b border-border text-fg-muted">
+                  <tr className="border-b border-border text-muted-foreground">
                     <th className="p-3 font-normal">日期</th>
                     <th className="p-3 font-normal">Agent / 模型</th>
                     <th className="p-3 text-right font-normal">已知 token</th>
@@ -199,7 +199,7 @@ export function UsagePage() {
                       <td className="whitespace-nowrap p-3">{r.day}</td>
                       <td className="p-3">
                         <span>{agentOptions.get(r.agentId) ?? r.agentName}</span>
-                        <div className="text-caption text-fg-muted">
+                        <div className="text-xs text-muted-foreground">
                           {providerOptions.get(r.providerId) ?? r.providerName} · {r.model}
                         </div>
                       </td>
@@ -220,7 +220,7 @@ export function UsagePage() {
               </table>
             </div>
           )}
-          <p className="m-0 text-caption text-fg-muted">
+          <p className="m-0 text-xs text-muted-foreground">
             按上海时间统计。统计起点：
             {new Date(query.data.since).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
             。旧消息缺少当时的 Provider 信息，未追算历史费用。
@@ -230,7 +230,7 @@ export function UsagePage() {
       {agentId && agents.some((a) => a.id === agentId) ? (
         <BudgetPanel key={agentId} agentId={agentId} />
       ) : (
-        <p className="m-0 text-footnote text-fg-muted">
+        <p className="m-0 text-sm text-muted-foreground">
           选择一个现有 Agent，即可配置单任务和月度预算。默认均无上限。
         </p>
       )}

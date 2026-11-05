@@ -235,8 +235,8 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
           />
           <div className="flex items-center gap-3">
             <div className="flex flex-1 flex-col">
-              <span className="text-body">设为默认 Provider</span>
-              <span className="text-footnote text-fg-muted">新建 agent 时默认用它</span>
+              <span className="text-base">设为默认 Provider</span>
+              <span className="text-sm text-muted-foreground">新建 agent 时默认用它</span>
             </div>
             <Toggle
               label="设为默认 Provider"
@@ -249,7 +249,7 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
       )}
 
       {form.error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {form.error}
         </p>
       )}
@@ -262,7 +262,7 @@ function TestResult({ result }: { result: TestProviderResponse }) {
   return (
     <div
       role="status"
-      className={`flex items-center gap-2.5 rounded-md border bg-surface px-3.5 py-3 ${
+      className={`flex items-center gap-2.5 rounded-md border bg-muted px-3.5 py-3 ${
         result.ok ? "border-status-done" : "border-status-failed"
       }`}
     >
@@ -271,8 +271,8 @@ function TestResult({ result }: { result: TestProviderResponse }) {
         className={`size-2 shrink-0 rounded-full ${result.ok ? "bg-status-done" : "bg-status-failed"}`}
       />
       <div className="flex flex-col">
-        <span className="text-body">{result.ok ? "连接成功" : "连接失败"}</span>
-        <span className="text-footnote text-fg-muted">
+        <span className="text-base">{result.ok ? "连接成功" : "连接失败"}</span>
+        <span className="text-sm text-muted-foreground">
           {result.ok ? `找到 ${result.models.length} 个可用模型` : result.detail}
         </span>
       </div>

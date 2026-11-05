@@ -10,6 +10,22 @@
 @import "@sololab/tokens/tokens.css";
 @import "@sololab/tokens/tailwind.css";
 
+/*
+ * shadcn/ui 组件里带 dark: 前缀。Tailwind 默认的 dark: 只看系统深浅色，
+ * 这里改成跟 token 一样的判断：系统深色且没手动选浅色，或者手动选了深色。
+ * 我们自己写的代码还是不用 dark:，颜色交给 token。
+ */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+}
+
 @layer base {
   :root {
     color-scheme: light dark;
@@ -21,7 +37,7 @@
     color-scheme: dark;
   }
   body {
-    @apply bg-bg font-sans text-body text-fg;
+    @apply bg-background font-sans text-base text-foreground;
     line-height: 1.6;
   }
 }

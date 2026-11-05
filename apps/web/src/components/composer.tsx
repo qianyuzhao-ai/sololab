@@ -40,7 +40,7 @@ export function Composer({
 
   return (
     <div
-      className={`flex items-end gap-2 rounded-bubble border border-border bg-surface py-1.5 pr-1.5 pl-5 ${
+      className={`flex items-end gap-2 rounded-bubble border border-border bg-muted py-1.5 pr-1.5 pl-5 ${
         disabled ? "opacity-50" : ""
       }`}
     >
@@ -53,7 +53,7 @@ export function Composer({
         aria-label="消息"
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
-        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-body text-fg outline-none placeholder:text-fg-muted disabled:cursor-not-allowed"
+        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
       {generating ? (
         <IconButton variant="accent" label="停止" onClick={onStop} disabled={disabled}>

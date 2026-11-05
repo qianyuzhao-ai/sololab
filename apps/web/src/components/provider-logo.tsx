@@ -23,7 +23,7 @@ export function ProviderLogo({ kind, size = "md" }: ProviderLogoProps) {
   return (
     <span
       aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center rounded-md bg-surface-2 text-fg ${
+      className={`flex shrink-0 items-center justify-center rounded-md bg-accent text-foreground ${
         size === "lg" ? "size-10" : "size-9"
       }`}
     >

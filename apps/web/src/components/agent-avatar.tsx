@@ -59,11 +59,11 @@ export function AgentAvatar({ color, size = "m", primary = false, label }: Agent
       </svg>
       {primary && (
         <span
-          className={`absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-agent-orange ring-2 ring-bg ${s.badge}`}
+          className={`absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-agent-orange ring-2 ring-background ${s.badge}`}
         >
           <svg viewBox="0 0 20 20" className="size-3/5" aria-hidden="true">
             <path
-              className="fill-on-accent"
+              className="fill-primary-foreground"
               d="M10 1.8l2.5 5.2 5.7.8-4.1 4 1 5.7L10 14.8l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"
             />
           </svg>

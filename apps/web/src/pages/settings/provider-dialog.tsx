@@ -47,7 +47,7 @@ export function ProviderDialog({
           <button
             type="button"
             onClick={() => onDelete(provider)}
-            className="mr-auto text-body text-status-failed hover:underline"
+            className="mr-auto text-base text-status-failed hover:underline"
           >
             删除这个 Provider
           </button>

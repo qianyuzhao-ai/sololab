@@ -17,24 +17,24 @@ export function TextField({ label, helper, error, className = "", id, ...rest }:
 
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
-      <label htmlFor={inputId} className="text-footnote text-fg">
+      <label htmlFor={inputId} className="text-sm text-foreground">
         {label}
       </label>
       <input
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={note ? noteId : undefined}
-        className={`rounded-md border bg-surface px-3 py-2 text-body text-fg outline-none transition-colors duration-150 placeholder:text-fg-muted disabled:bg-surface-2 disabled:opacity-60 ${
+        className={`rounded-md border bg-muted px-3 py-2 text-base text-foreground outline-none transition-colors duration-150 placeholder:text-muted-foreground disabled:bg-accent disabled:opacity-60 ${
           error
             ? "border-status-failed ring-1 ring-status-failed"
-            : "border-border focus:border-accent focus:ring-1 focus:ring-accent"
+            : "border-border focus:border-primary focus:ring-1 focus:ring-primary"
         }`}
         {...rest}
       />
       {note && (
         <p
           id={noteId}
-          className={`m-0 text-caption ${error ? "text-status-failed" : "text-fg-muted"}`}
+          className={`m-0 text-xs ${error ? "text-status-failed" : "text-muted-foreground"}`}
         >
           {note}
         </p>

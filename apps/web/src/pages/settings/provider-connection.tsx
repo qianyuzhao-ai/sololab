@@ -83,13 +83,13 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
                 {changingKey ? "取消更换" : "更换 Key"}
               </Button>
             </div>
-            <p className="m-0 text-caption text-fg-muted">
+            <p className="m-0 text-xs text-muted-foreground">
               Key 加密保存，不会在界面中显示完整内容。
             </p>
             <div className="flex items-center justify-between gap-3">
               <span
                 role="status"
-                className={`text-footnote ${form.test?.ok === false ? "text-status-failed" : form.test?.ok ? "text-status-done" : "text-fg-muted"}`}
+                className={`text-sm ${form.test?.ok === false ? "text-status-failed" : form.test?.ok ? "text-status-done" : "text-muted-foreground"}`}
               >
                 {form.test
                   ? form.test.ok
@@ -111,7 +111,7 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
           <section className={`${panelClass} flex-row items-center justify-between`}>
             <div className="flex flex-col gap-1">
               <span>设为默认配置</span>
-              <span className="text-footnote text-fg-muted">
+              <span className="text-sm text-muted-foreground">
                 新建 Agent 时优先使用，已有 Agent 不受影响。
               </span>
             </div>
@@ -123,15 +123,15 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
             />
           </section>
           {form.error && (
-            <p role="alert" className="m-0 text-footnote text-status-failed">
+            <p role="alert" className="m-0 text-sm text-status-failed">
               {form.error}
             </p>
           )}
-          <div className="sticky -bottom-6 z-10 flex flex-wrap items-center gap-3 border-t border-border bg-bg py-4">
+          <div className="sticky -bottom-6 z-10 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4">
             <Button variant="ghost" onClick={() => setDeleting(true)}>
               删除服务商
             </Button>
-            <span className="mr-auto text-caption text-fg-muted" role="status">
+            <span className="mr-auto text-xs text-muted-foreground" role="status">
               {saved ? "配置已保存" : "更改仅在保存后生效"}
             </span>
             <Button variant="secondary" onClick={() => navigate({ to: "/settings/providers" })}>

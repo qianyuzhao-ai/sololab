@@ -30,7 +30,7 @@ export interface MessageBubbleProps {
 }
 
 /**
- * 一条消息。用户靠右、紫色气泡、纯文字；agent 靠左，按片段的顺序排：正文是 surface 气泡（Markdown），
+ * 一条消息。用户靠右、紫色气泡、纯文字；agent 靠左，按片段的顺序排：正文是 muted 气泡（Markdown），
  * 工具调用是一张卡片（ToolCallCard）。思考过程现在不显示。
  * 生成中最后一段正文末尾有紫色光标；出错时下面一行红字加重试；悬停时出现复制 / 重新生成。
  */
@@ -48,7 +48,7 @@ export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubb
   if (user) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[520px] whitespace-pre-wrap break-words rounded-bubble bg-accent px-5 py-3 text-on-accent">
+        <div className="max-w-[520px] whitespace-pre-wrap break-words rounded-bubble bg-primary px-5 py-3 text-primary-foreground">
           {text}
         </div>
       </div>
@@ -71,25 +71,25 @@ export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubb
         ) : p.type === "text" ? (
           // 片段只会追加、不会挪位置，用下标当 key 没问题。
           // biome-ignore lint/suspicious/noArrayIndexKey: 片段只追加不重排
-          <div key={i} className="max-w-[600px] rounded-bubble bg-surface px-5 py-3">
+          <div key={i} className="max-w-[600px] rounded-bubble bg-muted px-5 py-3">
             <Markdown text={p.text} />
             {streaming && p === last && (
               <span
                 aria-hidden="true"
-                className="ml-0.5 inline-block h-[1.1em] w-2 translate-y-[0.2em] animate-pulse rounded-sm bg-accent"
+                className="ml-0.5 inline-block h-[1.1em] w-2 translate-y-[0.2em] animate-pulse rounded-sm bg-primary"
               />
             )}
           </div>
         ) : null,
       )}
       {streaming && (visible.length === 0 || last?.type === "tool") && (
-        <div className="rounded-bubble bg-surface px-5 py-3 text-fg-muted">
+        <div className="rounded-bubble bg-muted px-5 py-3 text-muted-foreground">
           <span className="animate-pulse">正在思考…</span>
         </div>
       )}
 
       {message.status === "error" && (
-        <div className="flex items-center gap-2 pl-2 text-footnote" role="alert">
+        <div className="flex items-center gap-2 pl-2 text-sm" role="alert">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-status-failed" />
           <span className="text-status-failed">
             {message.error
@@ -97,14 +97,14 @@ export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubb
               : "出错了"}
           </span>
           {onRegenerate && (
-            <button type="button" onClick={onRegenerate} className="text-accent hover:underline">
+            <button type="button" onClick={onRegenerate} className="text-primary hover:underline">
               重试
             </button>
           )}
         </div>
       )}
       {message.status === "stopped" && (
-        <span className="pl-2 text-caption text-fg-muted">已停止</span>
+        <span className="pl-2 text-xs text-muted-foreground">已停止</span>
       )}
 
       {message.status !== "streaming" && message.status !== "error" && (

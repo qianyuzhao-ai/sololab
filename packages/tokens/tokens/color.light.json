@@ -1,31 +1,169 @@
 {
-  "$description": "浅色模式的颜色，从 Figma（SoloLab 文件的 Color 集合 · Light 模式）同步。和 color.dark.json 的 key 必须一一对应。",
+  "$description": "浅色模式的颜色，从 Figma（SoloLab-UI-UX 文件的 Color 集合 · Light 模式）同步。和 color.dark.json 的 key 必须一一对应。 语义色按 shadcn/ui 的名字（v0.11）。",
   "color": {
     "$type": "color",
-    "bg": { "$value": "#ffffff", "$description": "对话区底色" },
-    "bg-sidebar": { "$value": "#f7f7f8", "$description": "侧栏底色，比对话区稍深（浅色下稍灰）" },
-    "surface": { "$value": "#f1f1f3", "$description": "agent 气泡、卡片、输入框" },
-    "surface-2": {
-      "$value": "#e8e8eb",
-      "$description": "surface 上再叠一层：选中行、字母键、加号按钮"
+    "background": {
+      "$value": "#ffffff",
+      "$description": "对话区底色"
     },
-    "fg": { "$value": "#18181a", "$description": "主要文字" },
-    "fg-muted": { "$value": "#6c6c73", "$description": "次要文字" },
-    "border": { "$value": "#e3e3e6", "$description": "分割线、描边" },
-    "accent": { "$value": "#6b3ad6", "$description": "强调色（紫）：用户消息气泡、主按钮、语音键" },
-    "accent-soft": { "$value": "#f1ebff", "$description": "强调色的浅底：选中项、提及" },
-    "on-accent": { "$value": "#ffffff", "$description": "accent / danger 底上的文字和图标" },
-    "danger": { "$value": "#b91c1c", "$description": "危险操作按钮的底色（删除、解绑）" },
-    "status-running": { "$value": "#1d4ed8", "$description": "任务：进行中" },
-    "status-waiting": { "$value": "#b45309", "$description": "任务：等待中" },
-    "status-done": { "$value": "#15803d", "$description": "任务：已完成" },
-    "status-failed": { "$value": "#b91c1c", "$description": "任务：失败" },
-    "on-agent": { "$value": "#0e0e0f", "$description": "agent 头像上的眼睛，深浅模式都是深色" },
-    "agent-purple": { "$value": "#9259f5", "$description": "agent 头像颜色，深浅模式相同" },
-    "agent-blue": { "$value": "#2f7cf6" },
-    "agent-red": { "$value": "#f03a4b" },
-    "agent-orange": { "$value": "#f59a0b" },
-    "agent-green": { "$value": "#1fb85a" },
-    "agent-pink": { "$value": "#ec4c9a" }
+    "foreground": {
+      "$value": "#18181a",
+      "$description": "主要文字"
+    },
+    "card": {
+      "$value": "#f1f1f3",
+      "$description": "卡片底色"
+    },
+    "card-foreground": {
+      "$value": "#18181a",
+      "$description": "卡片上的文字"
+    },
+    "popover": {
+      "$value": "#f1f1f3",
+      "$description": "弹窗、菜单、浮层的底色"
+    },
+    "popover-foreground": {
+      "$value": "#18181a",
+      "$description": "浮层上的文字"
+    },
+    "primary": {
+      "$value": "#6b3ad6",
+      "$description": "品牌色（紫）：用户消息气泡、主按钮、焦点"
+    },
+    "primary-foreground": {
+      "$value": "#ffffff",
+      "$description": "primary / destructive 底上的文字和图标"
+    },
+    "primary-soft": {
+      "$value": "#f1ebff",
+      "$description": "品牌色的浅底：选中项、提及。shadcn 没有，我们自己加的"
+    },
+    "secondary": {
+      "$value": "#f1f1f3",
+      "$description": "次要按钮的底色"
+    },
+    "secondary-foreground": {
+      "$value": "#18181a",
+      "$description": "次要按钮上的文字"
+    },
+    "muted": {
+      "$value": "#f1f1f3",
+      "$description": "浅灰底：agent 气泡、输入框"
+    },
+    "muted-foreground": {
+      "$value": "#6c6c73",
+      "$description": "次要文字"
+    },
+    "accent": {
+      "$value": "#e8e8eb",
+      "$description": "悬停、选中时的浅底（选中行、字母键、加号按钮）。注意：不是品牌色，品牌色是 primary"
+    },
+    "accent-foreground": {
+      "$value": "#18181a",
+      "$description": "accent 底上的文字"
+    },
+    "destructive": {
+      "$value": "#b91c1c",
+      "$description": "危险操作按钮的底色（删除、解绑）"
+    },
+    "destructive-foreground": {
+      "$value": "#ffffff",
+      "$description": "destructive 底上的文字。shadcn 默认写 text-white，我们的色板里没有白色"
+    },
+    "border": {
+      "$value": "#e3e3e6",
+      "$description": "分割线、描边"
+    },
+    "input": {
+      "$value": "#e3e3e6",
+      "$description": "输入框的边框"
+    },
+    "ring": {
+      "$value": "#6b3ad6",
+      "$description": "键盘焦点圈"
+    },
+    "sidebar": {
+      "$value": "#f7f7f8",
+      "$description": "侧栏底色，比对话区稍深（浅色下稍灰）"
+    },
+    "sidebar-foreground": {
+      "$value": "#18181a",
+      "$description": "侧栏文字"
+    },
+    "sidebar-primary": {
+      "$value": "#6b3ad6",
+      "$description": "侧栏里的强调色"
+    },
+    "sidebar-primary-foreground": {
+      "$value": "#ffffff"
+    },
+    "sidebar-accent": {
+      "$value": "#e8e8eb",
+      "$description": "侧栏里悬停、选中的行"
+    },
+    "sidebar-accent-foreground": {
+      "$value": "#18181a"
+    },
+    "sidebar-border": {
+      "$value": "#e3e3e6"
+    },
+    "sidebar-ring": {
+      "$value": "#6b3ad6"
+    },
+    "chart-1": {
+      "$value": "#9259f5",
+      "$description": "图表配色，先用 agent 身份色"
+    },
+    "chart-2": {
+      "$value": "#2f7cf6"
+    },
+    "chart-3": {
+      "$value": "#1fb85a"
+    },
+    "chart-4": {
+      "$value": "#f59a0b"
+    },
+    "chart-5": {
+      "$value": "#ec4c9a"
+    },
+    "status-running": {
+      "$value": "#1d4ed8",
+      "$description": "任务：进行中"
+    },
+    "status-waiting": {
+      "$value": "#b45309",
+      "$description": "任务：等待中"
+    },
+    "status-done": {
+      "$value": "#15803d",
+      "$description": "任务：已完成"
+    },
+    "status-failed": {
+      "$value": "#b91c1c",
+      "$description": "任务：失败"
+    },
+    "on-agent": {
+      "$value": "#0e0e0f",
+      "$description": "agent 头像上的眼睛，深浅模式都是深色"
+    },
+    "agent-purple": {
+      "$value": "#9259f5",
+      "$description": "agent 头像颜色，深浅模式相同"
+    },
+    "agent-blue": {
+      "$value": "#2f7cf6"
+    },
+    "agent-red": {
+      "$value": "#f03a4b"
+    },
+    "agent-orange": {
+      "$value": "#f59a0b"
+    },
+    "agent-green": {
+      "$value": "#1fb85a"
+    },
+    "agent-pink": {
+      "$value": "#ec4c9a"
+    }
   }
 }

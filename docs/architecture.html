@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.11 · 2026-11-05 · 状态：方案草案</div>
+  <div class="meta">版本 v0.12 · 2026-11-06 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.11 更新</strong>
+  <strong>v0.12 更新</strong>
+  <ul>
+    <li>Figma 里的基础组件改成照代码画，不再用公开组件库。看过的两套都不合用：一套是 2023 年的老版本，没有变量；另一套免费版的深色模式、聊天组件、侧栏都挪进了付费版（第 11、13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.11 更新</strong>
   <ul>
     <li>不再提供浏览器入口。电脑上用 Mac 端（Tauri 2），React 代码保留，只作为 Mac 端的界面来源；浏览器只在本地开发时用。以后要用 Windows 电脑，再用 Tauri 打一个 Windows 版（第 3、10、13 节）。</li>
     <li>Mac 端的组件改用 shadcn/ui：基础组件从 shadcn 复制进仓库，交互底层继续用 Radix，业务组件在它上面搭。Figma 里的基础组件直接用 shadcn/ui 的公开组件库，不自己维护（第 11 节）。</li>
@@ -673,7 +677,7 @@
   <li><strong>分两层</strong>：基础组件（按钮、对话框、下拉菜单、选择框、开关、输入框、验证码输入、标签、提示、侧栏）直接用 shadcn 的；业务组件（消息气泡、输入框、任务卡片、工具调用卡片、agent 头像、Markdown）保留我们自己的，改成在 shadcn 基础组件上搭。</li>
   <li><strong>token 用 shadcn 的命名</strong>：shadcn 的组件代码里写死了 <code>bg-primary</code>、<code>text-muted-foreground</code> 这类 class。我们把语义色改成同一套名字（比如 <code>bg → background</code>、<code>fg → foreground</code>、<code>accent → primary</code>、<code>danger → destructive</code>），字号改成 <code>xs / sm / base / lg / 2xl</code>，数值都不变。这样复制进来的组件不用手改就能用上我们的颜色，以后升级也能直接对比差异。我们独有的状态色、agent 身份色保留原名。注意 shadcn 的 <code>accent</code> 指的是悬停时的浅底，不是品牌色，品牌紫改叫 <code>primary</code>。</li>
   <li><strong>交互底层用 Radix</strong>：shadcn 也支持 Base UI，但我们本来就在用 Radix，键盘操作、焦点、读屏这些行为已经摸熟了，不换。</li>
-  <li><strong>Figma 用公开组件库</strong>：shadcn/ui 在 Figma 上有公开的组件库。基础组件直接拿来用，不自己画、不自己维护，只把它的颜色、字号、圆角换成我们的变量。我们自己画的只有业务组件。</li>
+  <li><strong>Figma 组件照代码画</strong>：基础组件的结构以代码为准。照 <code>components/ui</code> 里的变体在 Figma 里画成组件，颜色、圆角、间距、字号全绑变量。这样 Figma 和真正上线的界面不会对不上。颜色、字号这些设计决定还是先改 Figma 变量，再同步到代码。</li>
   <li><strong>外观</strong>：Mac 端的样式风格在 P1.5 里定下来。定好后先在 Figma 里调变量，再把胶囊按钮、圆角这类改动落到复制进来的组件代码里。</li>
   <li><strong>Mac 手感</strong>：shadcn 默认是网页的感觉。Mac 端再加一层适配：按钮用默认箭头光标、界面框架上的文字不能选中、窗口可拖动、侧栏用系统毛玻璃。</li>
 </ul>
@@ -842,7 +846,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
   <div class="phase"><div class="tag">P1.5</div><div>
     <h4>Mac 端换 shadcn/ui，定好样式风格（当前阶段，做完才开始 P2）</h4>
     <ul>
-      <li>Figma 变量和 token 改成 shadcn 的命名，数值不变；Figma 的基础组件换成 shadcn/ui 公开组件库</li>
+      <li>Figma 变量和 token 改成 shadcn 的命名，数值不变；Figma 的基础组件照代码画</li>
       <li>定下 Mac 端的样式风格（颜色、圆角、密度、层次），先在 Figma 里调好再落到代码</li>
       <li>基础组件换成 shadcn/ui，业务组件改成在它上面搭，Storybook 跟着更新</li>
       <li>Mac 手感适配：光标、文字选择、窗口拖动、侧栏毛玻璃</li>
@@ -905,6 +909,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>Mac 技术栈</td><td>保持 Tauri + React，不再考虑迁到 SwiftUI</td><td>v0.11</td></tr>
     <tr><td>shadcn 交互底层</td><td>继续用 Radix，不换 Base UI</td><td>v0.11</td></tr>
     <tr><td>Figma 基础组件</td><td>直接用 shadcn/ui 的公开 Figma 组件库，不自己维护；只换成我们的变量，业务组件自己画</td><td>v0.11</td></tr>
+    <tr><td>Figma 基础组件（改）</td><td>不用公开组件库，照代码里的 shadcn/ui 组件画，全部绑变量；组件结构以代码为准，颜色等设计决定仍以 Figma 变量为准</td><td>v0.12</td></tr>
     <tr><td>P1.5 排期</td><td>换组件库、定好并实现 Mac 端样式风格，做完才开始 P2</td><td>v0.11</td></tr>
   </tbody>
 </table>

@@ -42,14 +42,14 @@ export function ProviderStepPage() {
           {existing.map((p) => {
             const status = statusLine(p);
             return (
-              <li key={p.id} className="flex items-center gap-3 rounded-lg bg-surface px-4 py-3">
+              <li key={p.id} className="flex items-center gap-3 rounded-lg bg-muted px-4 py-3">
                 <ProviderLogo kind={p.kind} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-body">{p.name}</span>
-                  <span className="truncate text-footnote text-fg-muted">{detailLine(p)}</span>
+                  <span className="text-base">{p.name}</span>
+                  <span className="truncate text-sm text-muted-foreground">{detailLine(p)}</span>
                 </span>
                 <span
-                  className={`text-caption ${status.tone === "failed" ? "text-status-failed" : "text-fg-muted"}`}
+                  className={`text-xs ${status.tone === "failed" ? "text-status-failed" : "text-muted-foreground"}`}
                 >
                   {status.text}
                 </span>

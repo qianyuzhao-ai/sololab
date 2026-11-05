@@ -17,13 +17,13 @@ export function Toggle({ checked, onChange, label, disabled }: ToggleProps) {
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors duration-150 disabled:opacity-40 ${
-        checked ? "bg-accent" : "bg-border"
+        checked ? "bg-primary" : "bg-border"
       }`}
     >
       <span
         aria-hidden="true"
         className={`size-5 rounded-full shadow transition-transform duration-150 ${
-          checked ? "translate-x-[18px] bg-on-accent" : "translate-x-0.5 bg-surface"
+          checked ? "translate-x-[18px] bg-primary-foreground" : "translate-x-0.5 bg-muted"
         }`}
       />
     </button>

@@ -39,7 +39,7 @@ export function ModelPricePanel({
     <>
       <section className={panelClass}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="m-0 text-title font-medium">
+          <h2 className="m-0 text-lg font-medium">
             {official ? "官方价格 · 高峰与低谷" : "输入与输出"}
           </h2>
           <Button
@@ -53,13 +53,13 @@ export function ModelPricePanel({
             编辑单价
           </Button>
         </div>
-        <p className="m-0 text-footnote text-fg-muted">
+        <p className="m-0 text-sm text-muted-foreground">
           {price?.currency ?? "币种未知"} / 百万 token
         </p>
         {official && price ? (
-          <table className="w-full text-left text-footnote tabular-nums">
+          <table className="w-full text-left text-sm tabular-nums">
             <caption className="sr-only">高峰与低谷价格</caption>
-            <thead className="text-fg-muted">
+            <thead className="text-muted-foreground">
               <tr>
                 <th className="py-2 font-normal">计费项目</th>
                 <th className="py-2 font-normal">高峰</th>
@@ -99,31 +99,31 @@ export function ModelPricePanel({
       </section>
       {official && (
         <section className={panelClass}>
-          <h2 className="m-0 text-title font-medium">高峰时段（上海时间）</h2>
-          <p className="m-0 text-footnote text-fg-muted">
+          <h2 className="m-0 text-lg font-medium">高峰时段（上海时间）</h2>
+          <p className="m-0 text-sm text-muted-foreground">
             工作日 09:00–12:00、14:00–18:00；中国法定节假日除外。其余时段均为低谷。
           </p>
-          <p className="m-0 text-caption text-fg-muted">
+          <p className="m-0 text-xs text-muted-foreground">
             费用统计沿用高峰价保守估算，低谷实际账单可能更低。
           </p>
         </section>
       )}
       {price?.longContext && (
         <section className={panelClass}>
-          <h2 className="m-0 text-title">长上下文分档</h2>
-          <p className="m-0 text-footnote">
+          <h2 className="m-0 text-lg">长上下文分档</h2>
+          <p className="m-0 text-sm">
             超过 {price.longContext.above.toLocaleString("zh-CN")} token：输入{" "}
             {price.longContext.input}，输出 {price.longContext.output}，缓存读取{" "}
             {price.longContext.cacheRead ?? "未提供"}。
           </p>
         </section>
       )}
-      <p className="m-0 text-caption text-fg-muted">
+      <p className="m-0 text-xs text-muted-foreground">
         价格来源：
         {price?.source === "manual" ? (
           "手动配置"
         ) : price ? (
-          <a href={price.source} target="_blank" rel="noreferrer" className="text-accent">
+          <a href={price.source} target="_blank" rel="noreferrer" className="text-primary">
             官方价目表
           </a>
         ) : (

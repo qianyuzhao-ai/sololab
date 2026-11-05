@@ -26,14 +26,14 @@ export function Select({
   const empty = options.length === 0;
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
-      <label htmlFor={selectId} className="text-footnote text-fg">
+      <label htmlFor={selectId} className="text-sm text-foreground">
         {label}
       </label>
       <div className="relative">
         <select
           id={selectId}
           disabled={empty || rest.disabled}
-          className="w-full appearance-none rounded-md border border-border bg-surface py-2 pr-9 pl-3 text-body text-fg outline-none focus:border-accent focus:ring-1 focus:ring-accent disabled:bg-surface-2 disabled:text-fg-muted"
+          className="w-full appearance-none rounded-md border border-border bg-muted py-2 pr-9 pl-3 text-base text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:bg-accent disabled:text-muted-foreground"
           {...rest}
         >
           {empty ? (
@@ -49,7 +49,7 @@ export function Select({
         <svg
           aria-hidden="true"
           viewBox="0 0 20 20"
-          className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-fg-muted"
+          className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
           fill="none"
           stroke="currentColor"
           strokeWidth={1.7}
@@ -59,7 +59,7 @@ export function Select({
           <path d="M5 8L10 13L15 8" />
         </svg>
       </div>
-      {helper && <p className="m-0 text-caption text-fg-muted">{helper}</p>}
+      {helper && <p className="m-0 text-xs text-muted-foreground">{helper}</p>}
     </div>
   );
 }

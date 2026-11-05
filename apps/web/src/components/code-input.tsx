@@ -60,15 +60,15 @@ export function CodeInput({
             // biome-ignore lint/suspicious/noArrayIndexKey: 格子数量和顺序永远不变
             key={i}
             aria-hidden="true"
-            className={`flex h-15 w-13 items-center justify-center rounded-md border bg-surface text-headline text-fg ${
+            className={`flex h-15 w-13 items-center justify-center rounded-md border bg-muted text-2xl text-foreground ${
               state === "error"
                 ? "border-status-failed ring-1 ring-status-failed"
                 : active
-                  ? "border-accent ring-1 ring-accent"
+                  ? "border-primary ring-1 ring-primary"
                   : "border-border"
             }`}
           >
-            {digit || (active && <span className="h-6 w-0.5 animate-pulse bg-accent" />)}
+            {digit || (active && <span className="h-6 w-0.5 animate-pulse bg-primary" />)}
           </span>
         );
       })}

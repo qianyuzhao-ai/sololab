@@ -55,19 +55,19 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
         )}
       </div>
       {test.error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {test.error.message}
         </p>
       )}
       {test.data?.result.ok === false && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {test.data.result.detail}
         </p>
       )}
-      <div className="overflow-x-auto rounded-lg bg-surface">
+      <div className="overflow-x-auto rounded-lg bg-muted">
         <table className="w-full min-w-180 border-collapse text-left">
           <caption className="sr-only">模型参数与价格比较</caption>
-          <thead className="text-caption text-fg-muted">
+          <thead className="text-xs text-muted-foreground">
             <tr>
               {["模型 / ID", "能力", "上下文", "最大输出", "价格 / 百万 token"].map((h) => (
                 <th key={h} className="px-4 py-3 font-normal">
@@ -88,7 +88,7 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <tr key={id} className="border-t border-border hover:bg-surface-2">
+                <tr key={id} className="border-t border-border hover:bg-accent">
                   <td className="max-w-64 px-4 py-4">
                     <Link
                       to="/settings/providers/$providerId/models/$modelId"
@@ -96,20 +96,20 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
                       search={{ tab: "overview" }}
                       className="flex flex-col gap-1 no-underline"
                     >
-                      <span className="break-words text-body">{model?.name || id}</span>
-                      <span className="break-all text-caption text-fg-muted">{id}</span>
+                      <span className="break-words text-base">{model?.name || id}</span>
+                      <span className="break-all text-xs text-muted-foreground">{id}</span>
                     </Link>
                   </td>
-                  <td className="px-4 py-4 text-caption text-fg-muted">
+                  <td className="px-4 py-4 text-xs text-muted-foreground">
                     {capabilities || "能力未知"}
                   </td>
-                  <td className="px-4 py-4 text-footnote tabular-nums">
+                  <td className="px-4 py-4 text-sm tabular-nums">
                     {formatTokens(model?.contextWindow)}
                   </td>
-                  <td className="px-4 py-4 text-footnote tabular-nums">
+                  <td className="px-4 py-4 text-sm tabular-nums">
                     {formatTokens(model?.maxOutputTokens)}
                   </td>
-                  <td className="px-4 py-4 text-caption text-fg-muted tabular-nums">
+                  <td className="px-4 py-4 text-xs text-muted-foreground tabular-nums">
                     {price ? (
                       <>
                         <div>
@@ -129,7 +129,7 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
           </tbody>
         </table>
         {!models.length && (
-          <p role="status" className="m-0 p-6 text-center text-fg-muted">
+          <p role="status" className="m-0 p-6 text-center text-muted-foreground">
             {search
               ? "没有匹配的模型"
               : provider.models.length
@@ -139,8 +139,8 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
         )}
       </div>
       {pages > 1 && (
-        <div className="flex items-center justify-end gap-3 text-footnote">
-          <span className="text-fg-muted">
+        <div className="flex items-center justify-end gap-3 text-sm">
+          <span className="text-muted-foreground">
             第 {currentPage + 1} / {pages} 页 · {models.length} 个模型
           </span>
           <Button
@@ -160,14 +160,14 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
         </div>
       )}
       {prices.error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           价格加载失败：{prices.error.message}{" "}
-          <button type="button" className="text-accent" onClick={() => prices.refetch()}>
+          <button type="button" className="text-primary" onClick={() => prices.refetch()}>
             重试
           </button>
         </p>
       )}
-      <p className="m-0 text-footnote text-fg-muted">
+      <p className="m-0 text-sm text-muted-foreground">
         能力未知的模型仍可配置。打开模型详情，查看来源或手动补充。
       </p>
       <section className={`${panelClass} flex-row items-center justify-between`}>

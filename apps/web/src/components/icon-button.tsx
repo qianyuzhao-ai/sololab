@@ -3,9 +3,9 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 export type IconButtonVariant = "ghost" | "filled" | "accent";
 
 const variantClass: Record<IconButtonVariant, string> = {
-  ghost: "text-fg-muted hover:bg-surface-2 hover:text-fg",
-  filled: "bg-surface-2 text-fg hover:bg-border",
-  accent: "bg-accent text-on-accent hover:opacity-90",
+  ghost: "text-muted-foreground hover:bg-accent hover:text-foreground",
+  filled: "bg-accent text-foreground hover:bg-border",
+  accent: "bg-primary text-primary-foreground hover:opacity-90",
 };
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

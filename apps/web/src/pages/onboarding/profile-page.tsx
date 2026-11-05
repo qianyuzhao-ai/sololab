@@ -74,7 +74,7 @@ export function ProfileStepPage() {
           maxLength={2000}
         />
         {error && (
-          <p role="alert" className="m-0 text-footnote text-status-failed">
+          <p role="alert" className="m-0 text-sm text-status-failed">
             {error}
           </p>
         )}

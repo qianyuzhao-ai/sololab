@@ -19,7 +19,7 @@ export interface ColorPickerProps {
 export function ColorPicker({ value, onChange, label = "颜色" }: ColorPickerProps) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-footnote text-fg">{label}</span>
+      <span className="text-sm text-foreground">{label}</span>
       <div role="radiogroup" aria-label={label} className="flex gap-2.5">
         {COLORS.map((c) => {
           const selected = c.value === value;
@@ -34,13 +34,13 @@ export function ColorPicker({ value, onChange, label = "颜色" }: ColorPickerPr
               aria-label={c.label}
               onClick={() => onChange(c.value)}
               className={`flex size-8 items-center justify-center rounded-full ${c.bg} ${
-                selected ? "ring-2 ring-fg ring-offset-2 ring-offset-bg" : ""
+                selected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""
               }`}
             >
               {selected && (
                 <svg
                   viewBox="0 0 20 20"
-                  className="size-4 text-on-accent"
+                  className="size-4 text-primary-foreground"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth={2}
