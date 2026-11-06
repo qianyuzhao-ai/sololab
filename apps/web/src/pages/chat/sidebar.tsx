@@ -1,20 +1,14 @@
 import type { AgentView } from "@sololab/protocol";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { IconButton } from "../../components/icon-button.tsx";
-import { MoreIcon, PlusIcon, SettingsIcon } from "../../components/icons.tsx";
-import { Menu } from "../../components/menu.tsx";
-import { authClient, signOut } from "../../lib/auth-client.ts";
+import { PlusIcon } from "../../components/icons.tsx";
 import { useAgentActivity, useTasks } from "../../lib/use-user-events.tsx";
 import { hasActiveTask } from "../../lib/user-events.ts";
 
-/** 主对话页的左侧栏：主 agent 卡片置顶，下面是工作 agent，最底下是账号和设置。 */
+/** 主对话页的 agent 列表：主 agent 卡片置顶，下面是工作 agent。账号和设置在窗口外框左边那一列（app-shell.tsx）。 */
 export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; currentId: string }) {
-  const router = useRouter();
-  const session = authClient.useSession();
   const primary = agents.find((a) => a.isPrimary);
   const workers = agents.filter((a) => !a.isPrimary);
-  const email = session.data?.user.email ?? "";
   const activity = useAgentActivity();
   const tasks = useTasks();
   /** 工作 agent 的状态：有没做完的任务是「进行中」，在跟你聊是「正在回复」。 */
@@ -24,7 +18,7 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
   return (
     <nav
       aria-label="agent"
-      className="flex w-[280px] shrink-0 flex-col gap-1 bg-sidebar px-3 pt-6 pb-3"
+      className="flex w-76 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar px-3 pt-4 pb-3"
     >
       {primary && (
         <div className="flex justify-center pb-4">
@@ -95,44 +89,6 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
           </Link>
         ))
       )}
-
-      <div className="mt-auto flex items-center gap-2.5 pt-3 pl-2">
-        <span
-          aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs uppercase"
-        >
-          {email.slice(0, 2)}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{email}</span>
-        <Link
-          to="/settings/general"
-          aria-label="偏好设置"
-          className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <SettingsIcon />
-        </Link>
-        <Menu
-          trigger={
-            <IconButton label="账号操作">
-              <MoreIcon />
-            </IconButton>
-          }
-          items={[
-            {
-              label: "连接调试",
-              onSelect: () => router.navigate({ to: "/debug/connection" }),
-            },
-            {
-              label: "退出登录",
-              danger: true,
-              onSelect: async () => {
-                await signOut();
-                await router.invalidate();
-              },
-            },
-          ]}
-        />
-      </div>
     </nav>
   );
 }

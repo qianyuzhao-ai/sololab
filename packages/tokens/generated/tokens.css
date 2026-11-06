@@ -67,6 +67,11 @@
   --sl-color-agent-orange: #f59a0b;
   --sl-color-agent-green: #1fb85a;
   --sl-color-agent-pink: #ec4c9a;
+  --sl-color-material-window: rgba(236, 236, 238, 0.6196078431372549); /** 窗口外框的半透明底色（磨砂材质）。Mac App 里窗口下面是系统的 sidebar 材质，这个颜色只在浏览器开发时当替身 */
+  --sl-color-material-window-highlight: rgba(255, 255, 255, 0.5490196078431373); /** 窗口内侧 1px 高光边。Mac App 里由系统画，Figma 和浏览器预览用 */
+  --sl-color-material-window-outline: rgba(0, 0, 0, 0.1803921568627451); /** 窗口外侧 0.5px 轮廓线。Mac App 里由系统画，Figma 和浏览器预览用 */
+  --sl-color-material-window-shadow: rgba(0, 0, 0, 0.2784313725490196); /** 窗口的大投影。Mac App 里由系统画，Figma 和浏览器预览用 */
+  --sl-color-material-panel-shadow: rgba(0, 0, 0, 0.0784313725490196); /** 玻璃上不透明内容区的轻描边和阴影 */
 }
 
 /* 深色：跟随系统设置。用户手动选了浅色（data-theme=light）时不生效。 */
@@ -116,6 +121,11 @@
     --sl-color-agent-orange: #f59a0b;
     --sl-color-agent-green: #1fb85a;
     --sl-color-agent-pink: #ec4c9a;
+    --sl-color-material-window: rgba(40, 40, 42, 0.6);
+    --sl-color-material-window-highlight: rgba(255, 255, 255, 0.12156862745098039);
+    --sl-color-material-window-outline: rgba(0, 0, 0, 0.6);
+    --sl-color-material-window-shadow: rgba(0, 0, 0, 0.5019607843137255);
+    --sl-color-material-panel-shadow: rgba(0, 0, 0, 0.34901960784313724);
   }
 }
 
@@ -165,6 +175,11 @@
   --sl-color-agent-orange: #f59a0b;
   --sl-color-agent-green: #1fb85a;
   --sl-color-agent-pink: #ec4c9a;
+  --sl-color-material-window: rgba(40, 40, 42, 0.6);
+  --sl-color-material-window-highlight: rgba(255, 255, 255, 0.12156862745098039);
+  --sl-color-material-window-outline: rgba(0, 0, 0, 0.6);
+  --sl-color-material-window-shadow: rgba(0, 0, 0, 0.5019607843137255);
+  --sl-color-material-panel-shadow: rgba(0, 0, 0, 0.34901960784313724);
 }
 
 /* shadcn/ui 的原始变量名（var(--primary) 这种），指向上面的 token */
@@ -213,5 +228,10 @@
   --agent-orange: var(--sl-color-agent-orange);
   --agent-green: var(--sl-color-agent-green);
   --agent-pink: var(--sl-color-agent-pink);
+  --material-window: var(--sl-color-material-window);
+  --material-window-highlight: var(--sl-color-material-window-highlight);
+  --material-window-outline: var(--sl-color-material-window-outline);
+  --material-window-shadow: var(--sl-color-material-window-shadow);
+  --material-panel-shadow: var(--sl-color-material-panel-shadow);
   --radius: var(--sl-radius-lg);
 }

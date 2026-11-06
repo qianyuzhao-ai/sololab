@@ -26,6 +26,14 @@
   }
 }
 
+/*
+ * 磨砂窗口：Mac App 的工作台（AppShell）打开时，<html> 上会挂 data-glass。
+ * 窗口底下是系统的 sidebar 材质（tauri.conf.json 的 windowEffects），
+ * 页面背景和外框要透明，材质才透得出来。浏览器里不挂，外框用 material-window 当替身。
+ * 用法：glass:bg-transparent
+ */
+@custom-variant glass (&:where([data-glass], [data-glass] *));
+
 @layer base {
   /*
    * Tailwind v4 的 border 默认是文字颜色。shadcn 初始化时会加这一行，
@@ -46,5 +54,8 @@
   body {
     @apply bg-background font-sans text-base text-foreground;
     line-height: 1.6;
+  }
+  :root[data-glass] body {
+    @apply bg-transparent;
   }
 }

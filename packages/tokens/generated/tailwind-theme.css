@@ -49,6 +49,11 @@
   --color-agent-orange: var(--sl-color-agent-orange);
   --color-agent-green: var(--sl-color-agent-green);
   --color-agent-pink: var(--sl-color-agent-pink);
+  --color-material-window: var(--sl-color-material-window);
+  --color-material-window-highlight: var(--sl-color-material-window-highlight);
+  --color-material-window-outline: var(--sl-color-material-window-outline);
+  --color-material-window-shadow: var(--sl-color-material-window-shadow);
+  --color-material-panel-shadow: var(--sl-color-material-panel-shadow);
 
   /* 字体：font-sans、font-mono */
   --font-*: initial;
