@@ -5,7 +5,14 @@
  * DO 里传 this.sql，测试里传一个基于 node:sqlite 的同样签名的函数。
  * 一个 UserDO 只装一个用户的数据，所以查询里不需要再写 user_id。
  */
-import type { ProviderKind, ProviderView, TestProviderResponse } from "@sololab/protocol";
+import type {
+  ModelVerification,
+  ProviderKind,
+  ProviderModel,
+  ProviderView,
+  SaveProviderModel,
+  TestProviderResponse,
+} from "@sololab/protocol";
 import {
   createWrappedDek,
   decryptSecret,
@@ -14,6 +21,8 @@ import {
   unwrapDek,
 } from "../crypto/envelope.ts";
 import { KIND_LABEL, normalizeBaseUrl, type ProviderTarget } from "./check.ts";
+
+import { officialModel } from "./official-models.ts";
 
 type SqlValue = string | number | boolean | null;
 export type Sql = <T = Record<string, SqlValue>>(
@@ -113,6 +122,15 @@ export class ProviderStore {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )`;
+    this.sql`CREATE TABLE IF NOT EXISTS provider_models (
+      provider_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      original_json TEXT, override_json TEXT,
+      PRIMARY KEY (provider_id, model_id)
+    )`;
+    this.sql`CREATE TABLE IF NOT EXISTS provider_model_checks (
+      provider_id TEXT NOT NULL, model_id TEXT NOT NULL, result_json TEXT NOT NULL,
+      PRIMARY KEY(provider_id,model_id)
+    )`;
     this.migrated = true;
   }
 
@@ -134,12 +152,66 @@ export class ProviderStore {
 
   list(): ProviderView[] {
     this.migrate();
-    return this.sql<ProviderRow>`SELECT * FROM providers ORDER BY created_at, id`.map(toView);
+    return this.sql<ProviderRow>`SELECT * FROM providers ORDER BY created_at, id`.map((row) =>
+      this.view(row),
+    );
   }
 
   get(id: string): ProviderView | null {
     const row = this.row(id);
-    return row ? toView(row) : null;
+    return row ? this.view(row) : null;
+  }
+
+  private view(row: ProviderRow): ProviderView {
+    const modelDetails = this.sql<{ original_json: string | null; override_json: string | null }>`
+      SELECT original_json, override_json FROM provider_models WHERE provider_id = ${row.id}`.flatMap(
+      (entry) => {
+        const original = entry.original_json ? JSON.parse(entry.original_json) : null;
+        const override = entry.override_json ? JSON.parse(entry.override_json) : null;
+        return original || override
+          ? ([{ ...original, ...override, overridden: !!override }] as ProviderModel[])
+          : [];
+      },
+    );
+    const view = toView(row);
+    const byId = new Map(modelDetails.map((m) => [m.id, m]));
+    const merged = view.models.flatMap((id) => {
+      const official = row.kind === "deepseek" ? officialModel(id) : null;
+      const stored = byId.get(id);
+      return official || stored ? [{ ...official, ...stored } as ProviderModel] : [];
+    });
+    const modelChecks = this.sql<{
+      result_json: string;
+    }>`SELECT result_json FROM provider_model_checks WHERE provider_id=${row.id}`.map(
+      (r) => JSON.parse(r.result_json) as ModelVerification,
+    );
+    return { ...view, modelDetails: merged, modelChecks };
+  }
+
+  recordVerification(id: string, result: ModelVerification) {
+    this.migrate();
+    this
+      .sql`INSERT INTO provider_model_checks(provider_id,model_id,result_json) VALUES(${id},${result.model},${JSON.stringify(result)})
+      ON CONFLICT(provider_id,model_id) DO UPDATE SET result_json=excluded.result_json`;
+  }
+
+  saveModel(id: string, input: SaveProviderModel): ProviderView | null {
+    const row = this.row(id);
+    if (!row) return null;
+    const models: string[] = JSON.parse(row.models_json);
+    if (row.kind !== "openai_compatible" && !models.includes(input.id)) {
+      throw new ProviderInputError("官方服务商只能编辑已有模型的资料");
+    }
+    const value: ProviderModel = { ...input, source: "manual", checkedAt: this.now() };
+    this.sql`INSERT INTO provider_models (provider_id, model_id, override_json)
+      VALUES (${id}, ${input.id}, ${JSON.stringify(value)})
+      ON CONFLICT(provider_id, model_id) DO UPDATE SET override_json=excluded.override_json`;
+    if (!models.includes(input.id)) {
+      models.push(input.id);
+      this
+        .sql`UPDATE providers SET models_json=${JSON.stringify(models)}, updated_at=${this.now()} WHERE id=${id}`;
+    }
+    return this.get(id);
   }
 
   async create(input: CreateInput): Promise<ProviderView> {
@@ -168,11 +240,14 @@ export class ProviderStore {
     }
     if (input.baseUrl !== undefined) {
       const baseUrl = this.checkBaseUrl(row.kind, input.baseUrl);
+      this.sql`UPDATE provider_models SET original_json=NULL WHERE provider_id=${id}`;
+      this.sql`DELETE FROM provider_model_checks WHERE provider_id=${id}`;
       // 地址变了，之前的测试结果作废。
       this.sql`UPDATE providers SET base_url = ${baseUrl}, status = 'unknown', last_error = NULL,
         updated_at = ${now} WHERE id = ${id}`;
     }
     if (input.apiKey !== undefined) {
+      this.sql`DELETE FROM provider_model_checks WHERE provider_id=${id}`;
       const cipher = await encryptSecret(await this.encryptionKey(), input.apiKey.trim());
       this.sql`UPDATE providers SET key_cipher = ${cipher}, key_hint = ${keyHint(input.apiKey)},
         status = 'unknown', last_error = NULL, updated_at = ${now} WHERE id = ${id}`;
@@ -192,6 +267,8 @@ export class ProviderStore {
   delete(id: string): boolean {
     const row = this.row(id);
     if (!row) return false;
+    this.sql`DELETE FROM provider_model_checks WHERE provider_id = ${id}`;
+    this.sql`DELETE FROM provider_models WHERE provider_id = ${id}`;
     this.sql`DELETE FROM providers WHERE id = ${id}`;
     if (row.is_default === 1) {
       // 删掉的是默认的，就让剩下最早加的那个接班。
@@ -217,10 +294,19 @@ export class ProviderStore {
     if (!row) return null;
     const now = this.now();
     if (result.ok) {
-      const keep = row.default_model && result.models.includes(row.default_model);
-      const defaultModel = keep ? row.default_model : (result.models[0] ?? null);
+      const manual = this.sql<{
+        model_id: string;
+      }>`SELECT model_id FROM provider_models WHERE provider_id=${id} AND override_json IS NOT NULL`;
+      const models = [...new Set([...result.models, ...manual.map((m) => m.model_id)])].sort();
+      const keep = row.default_model && models.includes(row.default_model);
+      const defaultModel = keep ? row.default_model : (models[0] ?? null);
+      for (const model of result.modelDetails ?? []) {
+        this.sql`INSERT INTO provider_models (provider_id,model_id,original_json)
+          VALUES (${id},${model.id},${JSON.stringify(model)})
+          ON CONFLICT(provider_id,model_id) DO UPDATE SET original_json=excluded.original_json`;
+      }
       this.sql`UPDATE providers SET status = 'ok', last_error = NULL,
-        models_json = ${JSON.stringify(result.models)}, default_model = ${defaultModel},
+        models_json = ${JSON.stringify(models)}, default_model = ${defaultModel},
         updated_at = ${now} WHERE id = ${id}`;
     } else {
       this.sql`UPDATE providers SET status = 'failed', last_error = ${result.error},

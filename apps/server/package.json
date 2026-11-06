@@ -10,7 +10,7 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke.ts",
     "mcp:fixture": "node scripts/mcp-fixture.ts",
-    "deploy:staging": "pnpm --filter @sololab/web build && wrangler deploy --env staging",
+    "deploy:staging": "wrangler deploy --env staging",
     "auth:migration": "node scripts/auth-migration.ts",
     "db:migrate": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler d1 migrations apply DB --local",
     "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote"

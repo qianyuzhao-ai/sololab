@@ -1,9 +1,10 @@
 import { AgentBudget, type BudgetResponse, Currency } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { usageApi } from "../../lib/api.ts";
 import { formatCost } from "../../lib/usage.ts";
 
@@ -22,7 +23,7 @@ export function BudgetPanel({ agentId }: { agentId: string }) {
     return (
       <div role="alert">
         预算加载失败{" "}
-        <Button variant="secondary" onClick={() => query.refetch()}>
+        <Button variant="outline" onClick={() => query.refetch()} type="button">
           重试
         </Button>
       </div>
@@ -32,8 +33,8 @@ export function BudgetPanel({ agentId }: { agentId: string }) {
       className="flex flex-col gap-4 rounded-lg border border-border p-4"
       aria-label="Agent 预算"
     >
-      <h2 className="m-0 text-title font-semibold">预算</h2>
-      <p className="m-0 text-footnote text-fg-muted">
+      <h2 className="m-0 text-lg font-semibold">预算</h2>
+      <p className="m-0 text-sm text-muted-foreground">
         留空没有上限，填写后启用；0 表示禁止新调用。是否设置预算都不影响用量统计。
       </p>
       <BudgetForm
@@ -49,11 +50,11 @@ export function BudgetPanel({ agentId }: { agentId: string }) {
         </p>
       )}
       {save.isSuccess && (
-        <p className="m-0 text-footnote text-status-done" role="status">
+        <p className="m-0 text-sm text-status-done" role="status">
           预算已保存
         </p>
       )}
-      <p className="m-0 text-caption text-fg-muted">
+      <p className="m-0 text-xs text-muted-foreground">
         每次模型调用前后检查。正在执行的调用可能使实际用量超过上限；金额预算按估算费用判断，以厂商账单为准。
       </p>
     </section>
@@ -125,7 +126,7 @@ function BudgetForm({
       <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
         {(["task", "month"] as const).map((scope) => (
           <div key={scope} className="flex flex-col gap-2">
-            <h3 className="m-0 text-footnote font-semibold">
+            <h3 className="m-0 text-sm font-semibold">
               {scope === "task" ? "每个任务的上限" : "Agent 每月的上限"}
             </h3>
             <div className="grid gap-3 md:grid-cols-3">
@@ -160,7 +161,7 @@ function BudgetForm({
           </div>
         ))}
       </fieldset>
-      <div className="flex flex-col gap-1 text-footnote">
+      <div className="flex flex-col gap-1 text-sm">
         <span>
           本月已知用量：{data.month.tokens.toLocaleString("zh-CN")} token
           {month.tokens !== null
@@ -180,7 +181,7 @@ function BudgetForm({
           <span className="text-status-waiting">已接近或达到预算上限</span>
         )}
         {(data.month.missingUsage > 0 || data.month.unpriced > 0) && (
-          <span className="text-fg-muted">
+          <span className="text-muted-foreground">
             部分调用用量或费用未知，启用对应预算后可能无法继续调用。
           </span>
         )}
@@ -190,7 +191,8 @@ function BudgetForm({
           {error}
         </p>
       )}
-      <Button type="submit" loading={saving} className="self-start">
+      <Button type="submit" className="self-start" disabled={saving}>
+        {saving && <Spinner data-icon="inline-start" />}
         保存预算
       </Button>
     </form>

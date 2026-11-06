@@ -4,10 +4,99 @@
  * 深浅色由 token 的 CSS 变量自动切换，组件里不需要写 dark: 前缀。
  */
 @import "tailwindcss";
+/* shadcn/ui 组件要用的动画（data-[state=open]:animate-in 这些）和工具类（scroll-fade、shimmer） */
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @import "@sololab/tokens/tokens.css";
 @import "@sololab/tokens/tailwind.css";
 
+/*
+ * shadcn/ui 组件里带 dark: 前缀。Tailwind 默认的 dark: 只看系统深浅色，
+ * 这里改成跟 token 一样的判断：系统深色且没手动选浅色，或者手动选了深色。
+ * 我们自己写的代码还是不用 dark:，颜色交给 token。
+ */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+}
+
+/*
+ * 磨砂窗口：Mac App 的工作台（AppShell）打开时，<html> 上会挂 data-glass。
+ * 窗口底下是系统的 sidebar 材质（tauri.conf.json 的 windowEffects），
+ * 页面背景和外框要透明，材质才透得出来。浏览器里不挂，外框用 material-window 当替身。
+ * 用法：glass:bg-transparent
+ */
+@custom-variant glass (&:where([data-glass], [data-glass] *));
+
+/*
+ * 动效：灵动一点的小动作。时长用 token 里的 --sl-duration-*。
+ * - ease-spring：带一点回弹的曲线，放大、抬起时会微微冲过头再落回来。只用在小动作上（hover 抬起）。
+ * - ease-smooth：先快后慢、稳稳停住，不冲过头。大块的形变（胶囊展开成面板）用它，回弹会显得「超出边界」。
+ * - animate-wiggle：左右晃一下、往上跳一点，像在打招呼。头像 hover 时用。
+ * 用的时候配 motion-safe:，系统开了「减弱动态效果」就不动。
+ */
+@theme {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-wiggle: wiggle calc(var(--sl-duration-normal) * 2) var(--ease-spring);
+
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(0) translateY(0);
+    }
+    25% {
+      transform: rotate(-18deg) translateY(-3px);
+    }
+    50% {
+      transform: rotate(14deg) translateY(-2px);
+    }
+    75% {
+      transform: rotate(-7deg) translateY(0);
+    }
+  }
+}
+
+/*
+ * 对话区顶部的 agent 胶囊 ↔ 信息面板（agent-island.tsx），像灵动岛那样形变。
+ * 浏览器在两张截图之间补动画：外框（group）平滑地变大变小、不冲过头（ease-smooth），里面新旧两张图交叉淡入淡出。
+ * 新旧图不拉伸（object-fit: none），贴着顶部中间放，超出的部分被圆角框裁掉，所以字不会被压扁。
+ * 整页（root）不做淡入淡出，免得别的地方闪一下。
+ */
+::view-transition-group(agent-island) {
+  animation-duration: calc(var(--sl-duration-normal) * 1.6);
+  animation-timing-function: var(--ease-smooth);
+}
+::view-transition-image-pair(agent-island) {
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+}
+::view-transition-old(agent-island),
+::view-transition-new(agent-island) {
+  height: 100%;
+  object-fit: none;
+  object-position: top center;
+  animation-duration: var(--sl-duration-normal);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
 @layer base {
+  /*
+   * Tailwind v4 的 border 默认是文字颜色。shadcn 初始化时会加这一行，
+   * 让没写颜色的 border 用 border 色、焦点外框用 ring 色。我们没跑 shadcn init，所以手动补上。
+   */
+  * {
+    @apply border-border outline-ring/50;
+  }
   :root {
     color-scheme: light dark;
   }
@@ -18,7 +107,51 @@
     color-scheme: dark;
   }
   body {
-    @apply bg-bg font-sans text-body text-fg;
+    @apply bg-background font-sans text-base text-foreground;
     line-height: 1.6;
   }
+  :root[data-glass] body {
+    @apply bg-transparent;
+  }
+}
+
+/* 只给 Mac App 用；放在 layer 外，覆盖组件自带的光标和滚动条工具类。 */
+:root[data-platform="macos"] body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-platform="macos"] * {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  scrollbar-gutter: auto;
+}
+
+:root[data-platform="macos"]
+  :is(
+    button,
+    a:not([target="_blank"]),
+    summary,
+    label[for],
+    input[type="checkbox"],
+    input[type="radio"],
+    input:disabled,
+    textarea:disabled,
+    [role="button"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"]
+  ) {
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-platform="macos"]
+  :is(input:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [data-selectable]) {
+  -webkit-user-select: text;
+  user-select: text;
 }

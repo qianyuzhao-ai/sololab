@@ -22,13 +22,19 @@ describe("生成的 CSS", () => {
   it("Tailwind 自带的颜色被清空，只能用 token", async () => {
     const { tailwindCss } = await buildTokensCss();
     expect(tailwindCss).toContain("--color-*: initial;");
-    expect(tailwindCss).toContain("--color-accent: var(--sl-color-accent);");
+    expect(tailwindCss).toContain("--color-primary: var(--sl-color-primary);");
   });
 
   it("字号自动带上对应的行高", async () => {
     const { tailwindCss } = await buildTokensCss();
-    expect(tailwindCss).toContain("--text-body: var(--sl-text-body);");
-    expect(tailwindCss).toContain("--text-body--line-height: var(--sl-leading-body);");
+    expect(tailwindCss).toContain("--text-base: var(--sl-text-base);");
+    expect(tailwindCss).toContain("--text-base--line-height: var(--sl-leading-base);");
+  });
+
+  it("给 shadcn/ui 的原始变量名起了别名", async () => {
+    const { tokensCss } = await buildTokensCss();
+    expect(tokensCss).toContain("--primary: var(--sl-color-primary);");
+    expect(tokensCss).toContain("--radius: var(--sl-radius-lg);");
   });
 
   it("间距基数接到 4pt 网格", async () => {

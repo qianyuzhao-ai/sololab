@@ -43,9 +43,15 @@ export const AgentView = z.object({
   color: AgentColor,
   /** 是不是当前的主 agent。只看 UserDO 里的指针，agent 自己不存。 */
   isPrimary: z.boolean(),
+  /** 什么时候置顶的（毫秒时间戳），没置顶是 null。可以置顶好几个，按这个时间排先后。 */
+  pinnedAt: z.number().int().nullable(),
   createdAt: z.number().int(),
 });
 export type AgentView = z.infer<typeof AgentView>;
+
+/** PUT /api/agents/:agentId/pin：置顶或取消置顶。返回改完的 AgentView。 */
+export const PinAgentRequest = z.object({ pinned: z.boolean() });
+export type PinAgentRequest = z.infer<typeof PinAgentRequest>;
 
 export const AgentListResponse = z.object({ agents: z.array(AgentView) });
 export type AgentListResponse = z.infer<typeof AgentListResponse>;

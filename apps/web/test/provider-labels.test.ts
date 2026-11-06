@@ -4,7 +4,7 @@ import { detailLine, errorText, kindLabel, statusLine } from "../src/lib/provide
 describe("Provider 显示", () => {
   it("厂商名", () => {
     expect(kindLabel("anthropic")).toBe("Claude");
-    expect(kindLabel("openai_compatible")).toBe("中转站");
+    expect(kindLabel("openai_compatible")).toBe("自定义配置");
   });
 
   it("第二行：官方接口或中转站域名，加 Key 提示", () => {

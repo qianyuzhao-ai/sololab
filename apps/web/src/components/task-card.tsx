@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { TASK_STATUS } from "../lib/user-events.ts";
 import { AgentAvatar } from "./agent-avatar.tsx";
 import { StatusChip } from "./status-chip.tsx";
+import { Card } from "./ui/card.tsx";
 
 export interface TaskCardProps {
   agentName: string;
@@ -25,25 +26,28 @@ export function TaskCard({ agentName, agentColor, title, status, detail, action 
       ? { tone: "neutral" as const, label: status === "loading" ? "读取中" : "状态不可用" }
       : TASK_STATUS[status];
   return (
-    <div className="flex w-full max-w-[440px] flex-col gap-2.5 rounded-lg border border-border bg-surface px-4 pt-3.5 pb-3">
+    <Card
+      data-selectable
+      className="w-full max-w-110 gap-2.5 rounded-lg border border-border bg-muted px-4 pt-3.5 pb-3 ring-0"
+    >
       <div className="flex items-center gap-2">
         <AgentAvatar color={agentColor} size="s" />
-        <span className="min-w-0 flex-1 truncate text-footnote text-fg-muted">
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
           交给 {agentName}
         </span>
         <StatusChip tone={s.tone}>{s.label}</StatusChip>
       </div>
-      <p className="m-0 line-clamp-2 text-body text-fg">{title}</p>
+      <p className="m-0 line-clamp-2 text-base text-foreground">{title}</p>
       {detail && (
         <p
-          className={`m-0 line-clamp-2 text-footnote ${
-            status === "failed" ? "text-status-failed" : "text-fg-muted"
+          className={`m-0 line-clamp-2 text-sm ${
+            status === "failed" ? "text-status-failed" : "text-muted-foreground"
           }`}
         >
           {status === "needs_input" ? `问：${detail}` : detail}
         </p>
       )}
-      {action && <div className="text-footnote">{action}</div>}
-    </div>
+      {action && <div className="text-sm">{action}</div>}
+    </Card>
   );
 }

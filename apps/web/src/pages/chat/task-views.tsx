@@ -106,7 +106,7 @@ function DelegatedTaskCard({ part, agents }: { part: ToolPart; agents: AgentView
             to="/agents/$agentId"
             params={{ agentId: task?.toAgentId ?? info.agentId ?? "" }}
             search={{ task: info.taskId }}
-            className="inline-block rounded-sm py-2 text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+            className="inline-block rounded-sm py-2 text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
           >
             查看执行过程 →
           </Link>
@@ -146,7 +146,7 @@ export function TaskSessionHeader({ taskId, agents }: { taskId: string; agents: 
   const from = agents.find((a) => a.id === task?.fromAgentId) ?? agents.find((a) => a.isPrimary);
   const status = task ? TASK_STATUS[task.status] : null;
   return (
-    <div className="flex items-center gap-3 pt-2 text-caption text-fg-muted">
+    <div className="flex items-center gap-3 pt-2 text-xs text-muted-foreground">
       <span className="h-px flex-1 bg-border" />
       <span>{from?.name ?? "主 agent"} 派来的任务</span>
       {status && <StatusChip tone={status.tone}>{status.label}</StatusChip>}

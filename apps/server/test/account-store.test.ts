@@ -84,6 +84,43 @@ describe("修改和删除 agent", () => {
   });
 });
 
+describe("置顶", () => {
+  it("新建的 agent 没置顶；置顶记下时间，取消后变回 null", () => {
+    const { store } = setup();
+    const a = store.createAgent({ name: "管家", color: "purple" });
+    expect(a.pinnedAt).toBeNull();
+    const pinned = store.setPinned(a.id, true);
+    expect(pinned?.pinnedAt).toEqual(expect.any(Number));
+    expect(store.setPinned(a.id, false)?.pinnedAt).toBeNull();
+  });
+
+  it("可以置顶好几个，按置顶的先后排；重复置顶不改时间", () => {
+    const { store } = setup();
+    const a = store.createAgent({ name: "管家", color: "purple" });
+    const b = store.createAgent({ name: "写作助手", color: "blue" });
+    const first = store.setPinned(b.id, true)?.pinnedAt as number;
+    const second = store.setPinned(a.id, true)?.pinnedAt as number;
+    expect(first).toBeLessThan(second);
+    expect(store.setPinned(b.id, true)?.pinnedAt).toBe(first);
+    expect(store.listAgents().filter((x) => x.pinnedAt !== null)).toHaveLength(2);
+  });
+
+  it("没有这个 agent 返回 null", () => {
+    const { store } = setup();
+    expect(store.setPinned("nope", true)).toBeNull();
+  });
+
+  it("老用户的表里没有 pinned_at 列，自动补上，原来的 agent 都是没置顶", () => {
+    const { store, db } = setup();
+    db.exec(
+      "CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, created_at INTEGER NOT NULL)",
+    );
+    db.prepare("INSERT INTO agents VALUES (?, ?, ?, ?)").run("old", "老 agent", "red", 1);
+    expect(store.listAgents()).toMatchObject([{ id: "old", pinnedAt: null }]);
+    expect(store.setPinned("old", true)?.pinnedAt).toEqual(expect.any(Number));
+  });
+});
+
 describe("引导状态", () => {
   it("按数据算：有主 agent 就算做完，「关于你」可以没填", () => {
     const { store } = setup();

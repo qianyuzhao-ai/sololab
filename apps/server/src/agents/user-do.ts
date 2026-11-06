@@ -23,9 +23,11 @@ import {
   type McpToolView,
   type McpView,
   type ModelPrice,
+  type ModelVerification,
   type OnboardingState,
   type ProviderView,
   type SaveModelPrice,
+  type SaveProviderModel,
   type ServerMessage,
   type TaskEventKind,
   type TaskView,
@@ -45,6 +47,8 @@ import {
   getAgentByName,
   type WSMessage,
 } from "agents";
+import { generateText } from "ai";
+import { createLanguageModel } from "../chat/model.ts";
 import { importMasterKey } from "../crypto/envelope.ts";
 import { openMcp } from "../mcp/client.ts";
 import { mcpError } from "../mcp/security.ts";
@@ -345,6 +349,13 @@ export class UserDO extends Agent<Env> {
     return agent;
   }
 
+  /** 置顶或取消置顶。可以置顶好几个；改完通知这个用户的所有设备重新拉 agent 列表。 */
+  async setAgentPinned(id: string, pinned: boolean): Promise<AgentView | null> {
+    const agent = this.accounts().setPinned(id, pinned);
+    if (agent) this.changed("agents");
+    return agent;
+  }
+
   /** 从目录里删掉一个工作 agent。它自己的数据由 Worker 接着让 AgentDO 清掉。还有没做完的任务就不让删。 */
   async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary" | "busy"> {
     if (this.accounts().getAgent(id) && this.delegations().active(id).length > 0) return "busy";
@@ -563,7 +574,49 @@ export class UserDO extends Agent<Env> {
   }
 
   async listProviders(): Promise<ProviderView[]> {
-    return this.providers().list();
+    const refs = await Promise.all(
+      this.accounts()
+        .listAgents()
+        .map(async (a) => (await (await this.agentStub(a.id)).getConfig()).model),
+    );
+    return this.providers()
+      .list()
+      .map((p) => ({ ...p, agentCount: refs.filter((m) => m?.providerId === p.id).length }));
+  }
+
+  async verifyProviderModel(id: string, model: string): Promise<ModelVerification | null> {
+    const store = this.providers();
+    const provider = store.get(id);
+    if (!provider?.models.includes(model)) return null;
+    const target = await store.target(id);
+    if (!target) return null;
+    let result: ModelVerification;
+    try {
+      const response = await generateText({
+        model: createLanguageModel(target, model),
+        prompt: "Reply with OK.",
+        maxOutputTokens: 16,
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(20_000),
+        reasoning: "none",
+      });
+      result = {
+        model,
+        checkedAt: Date.now(),
+        text: response.text.trim() ? "passed" : "failed",
+        ...(response.text.trim() ? {} : { error: "模型没有返回文本，请检查模型和接口兼容性。" }),
+      };
+    } catch {
+      result = {
+        model,
+        checkedAt: Date.now(),
+        text: "failed",
+        error: "文本调用失败，请检查连接、模型权限或余额。",
+      };
+    }
+    store.recordVerification(id, result);
+    this.changed("providers");
+    return result;
   }
 
   /** 新加一个，加完马上测一次连接，把模型列表和状态一起存下。 */
@@ -590,6 +643,17 @@ export class UserDO extends Agent<Env> {
           ? ((await this.check(id)) ?? updated)
           : updated;
       this.changed("providers");
+      return result;
+    });
+  }
+
+  async saveProviderModel(
+    id: string,
+    input: SaveProviderModel,
+  ): Promise<ProviderView | InputError | null> {
+    return this.catchInput(async () => {
+      const result = this.providers().saveModel(id, input);
+      if (result) this.changed("providers");
       return result;
     });
   }

@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
-import { detailLine, kindInitial, statusLine } from "../../lib/provider-labels.ts";
+import { ProviderLogo } from "../../components/provider-logo.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { detailLine, statusLine } from "../../lib/provider-labels.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 import { ProviderFields, useProviderForm } from "../settings/provider-form.tsx";
 import { OnboardingFrame, OnboardingHeading } from "./frame.tsx";
@@ -41,19 +43,14 @@ export function ProviderStepPage() {
           {existing.map((p) => {
             const status = statusLine(p);
             return (
-              <li key={p.id} className="flex items-center gap-3 rounded-lg bg-surface px-4 py-3">
-                <span
-                  aria-hidden="true"
-                  className="flex size-9 items-center justify-center rounded-md bg-surface-2 text-title"
-                >
-                  {kindInitial(p.kind)}
-                </span>
+              <li key={p.id} className="flex items-center gap-3 rounded-lg bg-muted px-4 py-3">
+                <ProviderLogo kind={p.kind} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-body">{p.name}</span>
-                  <span className="truncate text-footnote text-fg-muted">{detailLine(p)}</span>
+                  <span className="text-base">{p.name}</span>
+                  <span className="truncate text-sm text-muted-foreground">{detailLine(p)}</span>
                 </span>
                 <span
-                  className={`text-caption ${status.tone === "failed" ? "text-status-failed" : "text-fg-muted"}`}
+                  className={`text-xs ${status.tone === "failed" ? "text-status-failed" : "text-muted-foreground"}`}
                 >
                   {status.text}
                 </span>
@@ -68,38 +65,41 @@ export function ProviderStepPage() {
           <ProviderFields form={form} compact />
           <div className="flex justify-end gap-3 pt-2">
             {adding && (
-              <Button variant="ghost" onClick={() => setAdding(false)}>
+              <Button variant="ghost" onClick={() => setAdding(false)} type="button">
                 取消
               </Button>
             )}
             <Button
-              variant="secondary"
+              variant="outline"
               onClick={form.runTest}
-              loading={form.testing}
-              disabled={!form.canTest}
               title={form.testHint}
+              disabled={form.testing || !form.canTest}
+              type="button"
             >
+              {form.testing && <Spinner data-icon="inline-start" />}
               测试连接
             </Button>
             <Button
               onClick={saveAndNext}
-              loading={saving}
-              disabled={!form.test?.ok}
               title={form.test?.ok ? undefined : "测试连接成功后才能继续"}
+              disabled={saving || !form.test?.ok}
+              type="button"
             >
+              {saving && <Spinner data-icon="inline-start" />}
               下一步
             </Button>
           </div>
         </>
       ) : (
         <div className="flex items-center gap-3 pt-2">
-          <Button variant="ghost" className="mr-auto" onClick={() => setAdding(true)}>
+          <Button variant="ghost" onClick={() => setAdding(true)} className="mr-auto" type="button">
             再加一个
           </Button>
           <Button
             onClick={next}
-            disabled={!usable}
             title={usable ? undefined : "至少要有一个测试通过的 Provider"}
+            disabled={!usable}
+            type="button"
           >
             下一步
           </Button>

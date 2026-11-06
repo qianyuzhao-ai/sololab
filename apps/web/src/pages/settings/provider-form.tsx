@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 import { ProviderOption } from "../../components/provider-option.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { RadioGroup } from "../../components/ui/radio-group.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { ApiError, providersApi } from "../../lib/api.ts";
 import { KIND_OPTIONS, kindLabel } from "../../lib/provider-labels.ts";
 import { useProviderActions } from "../../lib/use-providers.ts";
@@ -17,14 +18,21 @@ import { useProviderActions } from "../../lib/use-providers.ts";
 export interface ProviderFormOptions {
   /** 传了就是编辑，没传就是新加。 */
   provider?: ProviderView;
+  initialKind?: ProviderKind;
+  preserveDraft?: boolean;
   /** 变成 true 时把表单重置成当前数据（弹窗每次打开用）。 */
   resetKey?: unknown;
 }
 
-export function useProviderForm({ provider, resetKey }: ProviderFormOptions = {}) {
+export function useProviderForm({
+  provider,
+  resetKey,
+  initialKind,
+  preserveDraft,
+}: ProviderFormOptions = {}) {
   const editing = !!provider;
   const { create, update } = useProviderActions();
-  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? "deepseek");
+  const [kind, setKind] = useState<ProviderKind>(provider?.kind ?? initialKind ?? "deepseek");
   const [name, setName] = useState(provider?.name ?? "");
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -34,10 +42,12 @@ export function useProviderForm({ provider, resetKey }: ProviderFormOptions = {}
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string>();
 
+  const resetProvider = preserveDraft ? provider?.id : provider;
+
   // 重置成当前数据，不留上次没保存的输入。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在 resetKey 或 provider 变化时重置
   useEffect(() => {
-    setKind(provider?.kind ?? "deepseek");
+    setKind(provider?.kind ?? initialKind ?? "deepseek");
     setName(provider?.name ?? "");
     setBaseUrl(provider?.baseUrl ?? "");
     setApiKey("");
@@ -45,7 +55,7 @@ export function useProviderForm({ provider, resetKey }: ProviderFormOptions = {}
     setMakeDefault(provider?.isDefault ?? false);
     setTest(null);
     setError(undefined);
-  }, [resetKey, provider]);
+  }, [resetKey, resetProvider, initialKind]);
 
   const relay = kind === "openai_compatible";
   const baseUrlChanged = editing && baseUrl.trim() !== (provider.baseUrl ?? "");
@@ -168,17 +178,17 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
   return (
     <div className="flex flex-col gap-4">
       {!form.editing && (
-        <div role="radiogroup" aria-label="厂商" className="flex gap-3">
+        <RadioGroup value={form.kind} aria-label="厂商" className="flex gap-3">
           {KIND_OPTIONS.map((o) => (
             <ProviderOption
               key={o.kind}
               name={o.label}
-              initial={o.initial}
+              kind={o.kind}
               selected={form.kind === o.kind}
               onSelect={() => form.setKind(o.kind)}
             />
           ))}
-        </div>
+        </RadioGroup>
       )}
 
       {!compact && (
@@ -226,13 +236,13 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
           />
           <div className="flex items-center gap-3">
             <div className="flex flex-1 flex-col">
-              <span className="text-body">设为默认 Provider</span>
-              <span className="text-footnote text-fg-muted">新建 agent 时默认用它</span>
+              <span className="text-base">设为默认 Provider</span>
+              <span className="text-sm text-muted-foreground">新建 agent 时默认用它</span>
             </div>
-            <Toggle
-              label="设为默认 Provider"
+            <Switch
+              aria-label="设为默认 Provider"
               checked={form.makeDefault}
-              onChange={form.setMakeDefault}
+              onCheckedChange={form.setMakeDefault}
               disabled={form.provider?.isDefault}
             />
           </div>
@@ -240,7 +250,7 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
       )}
 
       {form.error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {form.error}
         </p>
       )}
@@ -253,7 +263,7 @@ function TestResult({ result }: { result: TestProviderResponse }) {
   return (
     <div
       role="status"
-      className={`flex items-center gap-2.5 rounded-md border bg-surface px-3.5 py-3 ${
+      className={`flex items-center gap-2.5 rounded-md border bg-muted px-3.5 py-3 ${
         result.ok ? "border-status-done" : "border-status-failed"
       }`}
     >
@@ -262,8 +272,8 @@ function TestResult({ result }: { result: TestProviderResponse }) {
         className={`size-2 shrink-0 rounded-full ${result.ok ? "bg-status-done" : "bg-status-failed"}`}
       />
       <div className="flex flex-col">
-        <span className="text-body">{result.ok ? "连接成功" : "连接失败"}</span>
-        <span className="text-footnote text-fg-muted">
+        <span className="text-base">{result.ok ? "连接成功" : "连接失败"}</span>
+        <span className="text-sm text-muted-foreground">
           {result.ok ? `找到 ${result.models.length} 个可用模型` : result.detail}
         </span>
       </div>

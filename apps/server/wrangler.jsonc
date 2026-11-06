@@ -39,17 +39,10 @@
   "secrets": { "required": ["BETTER_AUTH_SECRET", "MASTER_KEY"] },
 
   "env": {
-    // 部署：apps/web 先 pnpm build，再在这里 wrangler deploy --env staging
+    // 只部署接口；Mac 界面由 Tauri 打包，Worker 不托管网页。
     // 地址：https://sololab-staging.<你的子域>.workers.dev
     "staging": {
       "workers_dev": true,
-      // 网页前端的打包结果由同一个 Worker 托管。/api 开头的请求先给 Worker，
-      // 其他路径找不到文件时回到 index.html，交给前端路由。
-      "assets": {
-        "directory": "../web/dist",
-        "not_found_handling": "single-page-application",
-        "run_worker_first": ["/api/*"]
-      },
       // 下面这些不会从顶层继承，每个环境都要写全。
       "durable_objects": {
         "bindings": [

@@ -15,10 +15,13 @@ import {
   McpView,
   MeResponse,
   ModelPrice,
+  ModelVerification,
+  type PinAgentRequest,
   PriceListResponse,
   ProviderListResponse,
   ProviderView,
   type SaveModelPrice,
+  type SaveProviderModel,
   TaskView,
   type TestProviderRequest,
   TestProviderResponse,
@@ -107,6 +110,12 @@ export const providersApi = {
   /** 测一个已保存的，服务端会顺便更新它的状态和模型列表。 */
   test: (id: string) => request("POST", `/api/providers/${id}/test`, TestedProvider),
   /** 测一份还没保存的配置。 */
+  verifyModel: (id: string, model: string) =>
+    request("POST", `/api/providers/${encodeURIComponent(id)}/verify-model`, ModelVerification, {
+      model,
+    }),
+  saveModel: (id: string, body: SaveProviderModel) =>
+    request("PUT", `/api/providers/${encodeURIComponent(id)}/models`, ProviderView, body),
   testDraft: (body: TestProviderRequest) =>
     request("POST", "/api/providers/test", TestProviderResponse, body),
 };
@@ -128,4 +137,7 @@ export const accountApi = {
   updateAgent: (id: string, body: UpdateAgentRequest) =>
     request("PUT", `/api/agents/${id}`, AgentDetail, body),
   deleteAgent: (id: string) => request("DELETE", `/api/agents/${id}`, null),
+  /** 置顶或取消置顶。可以置顶好几个。 */
+  pinAgent: (id: string, pinned: boolean) =>
+    request("PUT", `/api/agents/${id}/pin`, AgentView, { pinned } satisfies PinAgentRequest),
 };

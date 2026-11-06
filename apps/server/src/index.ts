@@ -14,9 +14,11 @@ import {
   CreateMcpRequest,
   CreateProviderRequest,
   type MeResponse,
+  PinAgentRequest,
   type ProviderListResponse,
   type ProviderView,
   SaveModelPrice,
+  SaveProviderModel,
   type SocketTicketResponse,
   TestProviderRequest,
   type TestProviderResponse,
@@ -26,6 +28,7 @@ import {
   UpdateProviderRequest,
   UsageQuery,
   UserProfile,
+  VerifyProviderModel,
 } from "@sololab/protocol";
 import { getAgentByName } from "agents";
 import { type Context, Hono } from "hono";
@@ -33,6 +36,7 @@ import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import type { z } from "zod";
 import { type Auth, type AuthSession, createAuth } from "./auth.ts";
+import { authTrustedOrigins, DESKTOP_ORIGIN, requireClientOrigin } from "./client-origin.ts";
 import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
 import { buildOtpEmail, sendWithResend } from "./email.ts";
 import { localOnly } from "./local-only.ts";
@@ -52,12 +56,9 @@ type AppEnv = {
 
 const app = new Hono<AppEnv>();
 
-/** 本地开发时网页跑在 Vite 上，跟 Worker 不是同一个端口。 */
-const LOCAL_WEB_ORIGIN = "http://localhost:5173";
-/** Mac App（Tauri）里页面的地址。App 跨源调接口，登录用 Bearer，不带 cookie。 */
-const DESKTOP_ORIGIN = "tauri://localhost";
-
-// 只给 App 放行跨源。网页是同源的，用不到 CORS。
+// 先校验来源，再处理 CORS，OPTIONS 预检也要遵守同一套规则。
+app.use("/api/dev/*", localOnly);
+app.use("/api/*", requireClientOrigin);
 app.use(
   "/api/*",
   cors({
@@ -80,7 +81,7 @@ const withAuth = createMiddleware<AppEnv>(async (c, next) => {
       database: c.env.DB,
       secret: c.env.BETTER_AUTH_SECRET,
       baseURL: origin,
-      trustedOrigins: local ? [origin, LOCAL_WEB_ORIGIN, DESKTOP_ORIGIN] : [origin, DESKTOP_ORIGIN],
+      trustedOrigins: authTrustedOrigins(c.env.ENVIRONMENT, origin),
       // 本地只打印到日志（冒烟脚本用的是 example.com 的假邮箱，真发会被退信）；线上走 Resend。
       sendOtp: local
         ? sendOtpToLog
@@ -201,6 +202,15 @@ app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...(await agent.getConfig()),
     mcpIds: await (await userDo(c)).agentMcpIds(agentId),
   } satisfies AgentDetail);
+});
+
+/** 置顶或取消置顶（只改 UserDO 里的目录，不碰 AgentDO）。 */
+app.put("/api/agents/:agentId/pin", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, PinAgentRequest);
+  if (!body) return badRequest("请求格式不对");
+  const agent = await (await userDo(c)).setAgentPinned(c.req.param("agentId"), body.pinned);
+  if (!agent) return c.json({ error: "not found" }, 404);
+  return c.json(agent satisfies AgentView);
 });
 
 /** 删除工作 agent：先从目录里删掉（主 agent 会被拒绝），再清掉它 AgentDO 里的数据。 */
@@ -377,6 +387,22 @@ app.patch("/api/providers/:id", withAuth, requireSession, async (c) => {
   return c.json(result satisfies ProviderView);
 });
 
+app.post("/api/providers/:id/verify-model", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, VerifyProviderModel);
+  if (!body) return badRequest("模型格式不对");
+  const result = await (await userDo(c)).verifyProviderModel(c.req.param("id"), body.model);
+  return result ? c.json(result) : c.json({ message: "找不到这个模型" }, 404);
+});
+
+app.put("/api/providers/:id/models", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, SaveProviderModel);
+  if (!body) return badRequest("模型资料格式不对");
+  const result = await (await userDo(c)).saveProviderModel(c.req.param("id"), body);
+  if (!result) return c.json({ message: "找不到这个服务商" }, 404);
+  if ("inputError" in result) return badRequest(result.inputError);
+  return c.json(result);
+});
+
 app.delete("/api/providers/:id", withAuth, requireSession, async (c) => {
   const deleted = await (await userDo(c)).deleteProvider(c.req.param("id"));
   return deleted ? c.body(null, 204) : c.json({ error: "not found" }, 404);
@@ -389,7 +415,7 @@ app.post("/api/providers/:id/test", withAuth, requireSession, async (c) => {
 });
 
 /** 只在本地：冒烟脚本拿最近一次发出的验证码。 */
-app.get("/api/dev/last-otp", localOnly, (c) => {
+app.get("/api/dev/last-otp", (c) => {
   const otp = readLastOtp(c.req.query("email") ?? "");
   return otp ? c.json({ otp }) : c.json({ error: "not found" }, 404);
 });

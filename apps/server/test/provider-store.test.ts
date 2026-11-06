@@ -114,3 +114,63 @@ describe("测试结果", () => {
     });
   });
 });
+
+describe("模型资料与手动覆盖", () => {
+  it("刷新目录不会丢失手动模型或覆盖字段", async () => {
+    const { store } = setup();
+    const p = await store.create({
+      kind: "openai_compatible",
+      baseUrl: "https://relay.example.com/v1",
+      apiKey: KEY_A,
+    });
+    store.recordCheck(p.id, {
+      ok: true,
+      models: ["remote"],
+      modelDetails: [
+        { id: "remote", name: "API name", contextWindow: 1000, source: "provider", checkedAt: 10 },
+      ],
+    });
+    store.saveModel(p.id, { id: "remote", name: "My name", contextWindow: 2000 });
+    store.saveModel(p.id, { id: "manual" });
+    store.recordCheck(p.id, {
+      ok: true,
+      models: ["remote"],
+      modelDetails: [
+        {
+          id: "remote",
+          name: "New API name",
+          contextWindow: 3000,
+          source: "provider",
+          checkedAt: 20,
+        },
+      ],
+    });
+    expect(store.get(p.id)?.models).toEqual(["manual", "remote"]);
+    expect(store.get(p.id)?.modelDetails?.find((m) => m.id === "remote")).toMatchObject({
+      name: "My name",
+      contextWindow: 2000,
+      overridden: true,
+    });
+  });
+  it("官方资料不会把未返回的模型加入账号列表", async () => {
+    const { store } = setup();
+    const p = await store.create({ kind: "deepseek", apiKey: KEY_A });
+    store.recordCheck(p.id, { ok: true, models: ["deepseek-flash"] });
+    expect(store.get(p.id)?.models).toEqual(["deepseek-flash"]);
+    expect(store.get(p.id)?.modelDetails).toHaveLength(1);
+    expect(store.get(p.id)?.modelDetails?.[0]).toMatchObject({
+      vision: true,
+      contextWindow: 1048576,
+    });
+    expect(() => store.saveModel(p.id, { id: "not-returned" })).toThrow(ProviderInputError);
+  });
+  it("更换 Key 后清除旧的调用验证", async () => {
+    const { store } = setup();
+    const p = await store.create({ kind: "deepseek", apiKey: KEY_A });
+    store.recordCheck(p.id, { ok: true, models: ["deepseek-flash"] });
+    store.recordVerification(p.id, { model: "deepseek-flash", checkedAt: 10, text: "passed" });
+    expect(store.get(p.id)?.modelChecks).toHaveLength(1);
+    await store.update(p.id, { apiKey: KEY_B });
+    expect(store.get(p.id)?.modelChecks).toEqual([]);
+  });
+});

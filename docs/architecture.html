@@ -187,12 +187,41 @@
 <header class="hero">
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
-  <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。Web、macOS、iOS / iPadOS 三端实时同步，视觉和体验保持一致。</p>
-  <div class="meta">版本 v0.10 · 2026-11-05 · 状态：方案草案</div>
+  <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
+  <div class="meta">版本 v0.16 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.10 更新</strong>
+  <strong>v0.16 更新</strong>
+  <ul>
+    <li>P1.5 已完成：Mac 组件与样式迁移、浏览器入口关闭及代码收尾均已落地；Mac 手感和连接 staging 的业务回归已由用户验收通过。下一阶段是 P2，尚未开始（第 13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.15 更新</strong>
+  <ul>
+    <li>agent 可以置顶，能置顶好几个，按置顶的先后排；置顶的在侧栏最上面显示成大卡片。主 agent 默认不置顶，跟其他 agent 一样是一行，靠头像上的星标区分（第 5 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.14 更新</strong>
+  <ul>
+    <li>Mac 端窗口外框用系统的磨砂材质：窗口透明，底下铺 macOS 的 sidebar 材质，标题栏透明、红绿灯浮在页面上。为此打开了 macOS 私有 API，代价是上不了 Mac App Store；现在走 dmg + 签名公证分发，不受影响（第 11 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.13 更新</strong>
+  <ul>
+    <li>Mac 端样式风格定为「Mac 原生感」：正文 13px、整体紧凑，小圆角，颜色贴近系统的灰；品牌紫只留给主按钮、开关和焦点圈，悬停和选中用灰（第 11 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.12 更新</strong>
+  <ul>
+    <li>Figma 里的基础组件改成照代码画，不再用公开组件库。看过的两套都不合用：一套是 2023 年的老版本，没有变量；另一套免费版的深色模式、聊天组件、侧栏都挪进了付费版（第 11、13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.11 更新</strong>
+  <ul>
+    <li>不再提供浏览器入口。电脑上用 Mac 端（Tauri 2），React 代码保留，只作为 Mac 端的界面来源；浏览器只在本地开发时用。以后要用 Windows 电脑，再用 Tauri 打一个 Windows 版（第 3、10、13 节）。</li>
+    <li>Mac 端的组件改用 shadcn/ui：基础组件从 shadcn 复制进仓库，交互底层继续用 Radix，业务组件在它上面搭。Figma 里的基础组件直接用 shadcn/ui 的公开组件库，不自己维护（第 11 节）。</li>
+    <li>新增 P1.5：换组件库，定好 Mac 端的样式风格并做出来。P1.5 做完才开始 P2（第 13 节）。</li>
+    <li>token 的语义色改用 shadcn 的命名（<code>background</code>、<code>foreground</code>、<code>primary</code>……），字号改用 <code>xs / sm / base / lg / 2xl</code>，数值不变（第 11 节）。</li>
+    <li>iOS / iPadOS 不再照着 Mac 的组件画，按苹果的设计规范、用系统组件单独做。两端只要求品牌色、信息架构、文案和 Markdown 语法一致；两端截图并排对照取消（第 11、13 节）。</li>
+    <li>删掉「以后考虑把 Mac 迁到 SwiftUI」这一条（第 11 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.10 更新</strong>
   <ul>
     <li>MCP 和 Skill 改成「整个应用一份」：在 设置 → 自定义 里统一添加和管理，下面分 Skill、MCP 两类。agent 不再各自配连接，只拿到「能不能用」的权限（第 1、7、12、13 节）。</li>
   </ul>
@@ -300,26 +329,23 @@
 <h2 id="overview"><span class="num">03</span>系统总览</h2>
 <figure>
 <div class="diagram">
-<svg viewBox="0 0 800 420" role="img" aria-label="系统架构图：Web、macOS（Tauri 2）、iOS/iPadOS（SwiftUI）三端经 Worker 入口连接到 UserDO 和 AgentDO，主 AgentDO 与工作 AgentDO 互相委派和回报，并使用 D1、R2、Vectorize、Sandbox 以及外部模型 API 和远程 MCP">
+<svg viewBox="0 0 800 420" role="img" aria-label="系统架构图：macOS（Tauri 2 + React）和 iOS/iPadOS（SwiftUI）两端经 Worker 入口连接到 UserDO 和 AgentDO，主 AgentDO 与工作 AgentDO 互相委派和回报，并使用 D1、R2、Vectorize、Sandbox 以及外部模型 API 和远程 MCP">
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
     <marker id="ah-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-accent" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
 
-  <rect class="box-blue" x="60" y="20" width="200" height="58" rx="8"/>
-  <text class="t" x="160" y="44">Web · React</text><text class="s" x="160" y="64">浏览器</text>
-  <rect class="box-blue" x="300" y="20" width="200" height="58" rx="8"/>
-  <text class="t" x="400" y="44">macOS · Tauri 2</text><text class="s" x="400" y="64">同一套 React + 本地 MCP 桥</text>
-  <rect class="box-violet" x="540" y="20" width="200" height="58" rx="8"/>
-  <text class="t" x="640" y="44">iOS / iPadOS · SwiftUI</text><text class="s" x="640" y="64">原生开发</text>
+  <rect class="box-blue" x="100" y="20" width="260" height="58" rx="8"/>
+  <text class="t" x="230" y="44">macOS · Tauri 2</text><text class="s" x="230" y="64">React + shadcn/ui · 本地 MCP 桥</text>
+  <rect class="box-violet" x="440" y="20" width="260" height="58" rx="8"/>
+  <text class="t" x="570" y="44">iOS / iPadOS · SwiftUI</text><text class="s" x="570" y="64">原生开发 · 系统组件</text>
 
-  <path class="edge" d="M160 78 V118" marker-end="url(#ah)"/>
-  <path class="edge" d="M400 78 V118" marker-end="url(#ah)"/>
-  <path class="edge" d="M640 78 V118" marker-end="url(#ah)"/>
-  <text class="lbl" x="520" y="104">HTTPS + WebSocket</text>
+  <path class="edge" d="M230 78 V118" marker-end="url(#ah)"/>
+  <path class="edge" d="M570 78 V118" marker-end="url(#ah)"/>
+  <text class="lbl" x="400" y="104">HTTPS + WebSocket</text>
 
   <rect class="box" x="60" y="120" width="680" height="50" rx="8"/>
-  <text class="t" x="400" y="142">Worker 入口</text><text class="s" x="400" y="160">鉴权 · 路由 · WebSocket 升级 · 静态资源</text>
+  <text class="t" x="400" y="142">Worker 入口</text><text class="s" x="400" y="160">鉴权 · 路由 · WebSocket 升级</text>
 
   <path class="edge" d="M150 170 V213" marker-end="url(#ah)"/>
   <path class="edge" d="M370 170 V213" marker-end="url(#ah)"/>
@@ -363,7 +389,7 @@
 <table>
   <thead><tr><th>组件</th><th>粒度</th><th>职责</th></tr></thead>
   <tbody>
-    <tr><td>Worker</td><td>无状态</td><td>鉴权、把请求路由到对应 DO、WebSocket 升级、托管 Web 前端的静态资源</td></tr>
+    <tr><td>Worker</td><td>无状态</td><td>鉴权、把请求路由到对应 DO、WebSocket 升级</td></tr>
     <tr><td><code>UserDO</code></td><td>每用户 1 个</td><td>Provider 配置（加密密钥）、主 agent 指针、默认用户画像、agent 目录、用量汇总、Task 表（委派的唯一事实来源）、设备在线状态、全局通知推送</td></tr>
     <tr><td><code>AgentDO</code></td><td>每 agent 1 个</td><td>人格与配置、会话和消息、模型调用和工具执行循环、记忆读写、流式推送给所有已连接的客户端</td></tr>
     <tr><td>D1</td><td>全局</td><td>账号、登录会话、用户 ID 到 DO 的映射等跨用户的数据</td></tr>
@@ -466,7 +492,8 @@
   <li><strong>单一指针</strong>：谁是主 agent，只由 UserDO 里的 <code>primary_agent_id</code> 一个字段决定。AgentDO 自身不存"我是主 agent"这类标记，所有 agent 的数据结构完全相同。</li>
   <li><strong>工具按角色注入</strong>：每次调用模型前，AgentDO 先向 UserDO 查询自己当前的角色，再决定挂载哪组协作工具。主 agent 挂 <code>delegate</code> 等工具，工作 agent 挂 <code>ask_requester</code> 和 <code>complete_task</code>。</li>
   <li><strong>服务端校验跟随指针</strong>：拓扑约束检查的是"调用方是否等于当前的 <code>primary_agent_id</code>"，而不是某个写死的 ID。</li>
-  <li><strong>界面跟随指针</strong>：客户端的默认入口、侧边栏置顶位置、主 agent 标识都读取这个字段，不写死。</li>
+  <li><strong>界面跟随指针</strong>：客户端的默认入口、主 agent 标识（头像上的星标）都读取这个字段，不写死。侧栏的置顶跟主 agent 无关，是用户自己选的，见下面的「置顶」。</li>
+  <li><strong>置顶</strong>：用户可以把任意 agent 置顶，能置顶好几个，按置顶的先后排。置顶时间存在 UserDO 的 agent 目录里，多端同步。</li>
 </ul>
 <p>以后实现切换时需要额外处理的事项，先记录在这里：</p>
 <ul>
@@ -582,10 +609,10 @@
 <!-- 9 -->
 <h2 id="security"><span class="num">09</span>账号、密钥与安全</h2>
 <h3>登录方式</h3>
-<p>提供三种登录方式，三端一致。这里的 Google 登录只用于登录 SoloLab 账号，和模型接入无关。</p>
+<p>提供三种登录方式，两端一致。这里的 Google 登录只用于登录 SoloLab 账号，和模型接入无关。</p>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>方式</th><th>Web / macOS</th><th>iOS / iPadOS</th><th>服务端</th></tr></thead>
+  <thead><tr><th>方式</th><th>macOS</th><th>iOS / iPadOS</th><th>服务端</th></tr></thead>
   <tbody>
     <tr><td>Apple 登录</td><td>Sign in with Apple JS（网页跳转）</td><td>系统原生 <code>AuthenticationServices</code></td><td>校验 Apple 的 ID Token</td></tr>
     <tr><td>Google 登录</td><td>Google OAuth / OpenID Connect</td><td>Google Sign-In SDK</td><td>校验 Google 的 ID Token</td></tr>
@@ -594,7 +621,7 @@
 </table>
 </div>
 <ul>
-  <li><strong>统一会话</strong>：三种方式验证通过后，Worker 签发 SoloLab 自己的会话 token，存在 D1 的 <code>session</code> 表里。每台设备一个会话，有效期内经常使用会自动续期，长期不用就过期。网页放在 HttpOnly cookie 里，App 放在 <code>Authorization: Bearer</code> 请求头里。可以在设置里查看和注销每台设备。</li>
+  <li><strong>统一会话</strong>：三种方式验证通过后，Worker 签发 SoloLab 自己的会话 token，存在 D1 的 <code>session</code> 表里。每台设备一个会话，有效期内经常使用会自动续期，长期不用就过期。两个 App 都放在 <code>Authorization: Bearer</code> 请求头里（本地开发时在浏览器里用 HttpOnly cookie）。可以在设置里查看和注销每台设备。</li>
   <li><strong>账号合并</strong>：一个账号可以绑定多种登录方式（<code>account</code> 表，每种登录方式一行）。邮箱已验证且相同时自动归到同一账号。Apple 的"隐藏邮件地址"无法自动匹配，用户可以在设置里手动绑定。</li>
   <li><strong>上架要求</strong>：iOS 提供了 Google 登录，就必须同时提供 Apple 登录。本方案已满足。</li>
   <li><strong>实现</strong>：用 Better Auth（在 Workers + D1 上运行，邮箱验证码、Apple / Google 的 ID Token 校验、账号合并、设备会话都有现成实现）。邮件发送用 Resend，以后可换 Cloudflare Email Service。</li>
@@ -611,13 +638,16 @@
 
 <!-- 10 -->
 <h2 id="clients"><span class="num">10</span>客户端与多端同步</h2>
-<h3>两套代码，一套设计</h3>
+<h3>两个 App，各按平台习惯</h3>
 <div class="cards">
-  <div class="card"><h4>Web · React</h4><p>React + Vite 构建，由 Worker 托管静态资源。所有功能都先在 Web 上跑通。</p></div>
-  <div class="card"><h4>macOS · Tauri 2</h4><p>和 Web 共用同一套 React 代码。Rust 端负责拉起本地 MCP 进程并完成桥接，这是 Mac 端的差异化能力。</p></div>
-  <div class="card"><h4>iOS / iPadOS · SwiftUI</h4><p>原生开发，一套 SwiftUI 代码同时适配 iPhone 和 iPad。推送、后台刷新、键盘、分屏都走系统原生能力。</p></div>
+  <div class="card"><h4>macOS · Tauri 2</h4><p>界面用 React + Vite + shadcn/ui 写，打包进 App。Rust 端负责拉起本地 MCP 进程并完成桥接，这是 Mac 端的差异化能力。所有功能都先在 Mac 上跑通。</p></div>
+  <div class="card"><h4>iOS / iPadOS · SwiftUI</h4><p>原生开发，一套 SwiftUI 代码同时适配 iPhone 和 iPad。界面用系统组件，推送、后台刷新、键盘、分屏都走系统原生能力。</p></div>
 </div>
-<p>客户端是一层很薄的界面：业务逻辑、模型调用、密钥全部在云端。前端只负责渲染、输入和本地缓存。因此 SwiftUI 重写的工作量主要在 UI 层，难点在于两套代码的视觉和体验保持一致，详见<a href="#design">第 11 节</a>。</p>
+<div class="callout">
+  <strong>决策：不提供浏览器入口</strong>
+  平时都在自己的 Mac 上用，浏览器版和 Mac 端功能完全一样，只是多一个入口。不做它，界面只用适配 Mac 的 WebKit（Mac 自带的网页渲染引擎，Tauri 就用它），Mac 才有的能力（本地 MCP、文件、通知、钥匙串）也不用给浏览器写备用方案。浏览器只在本地开发时用（改代码看效果最快，Storybook 也跑在浏览器里），不部署给公网访问。以后要用 Windows 电脑，再用 Tauri 打一个 Windows 版，到时候补上 Windows 的适配。
+</div>
+<p>客户端是一层很薄的界面：业务逻辑、模型调用、密钥全部在云端。前端只负责渲染、输入和本地缓存。所以两个 App 各写一套界面的工作量主要在 UI 层。两端哪些要一致、哪些各按平台来，详见<a href="#design">第 11 节</a>。</p>
 
 <h3>共享协议</h3>
 <ul>
@@ -627,7 +657,7 @@
 </ul>
 
 <h3>协议边界：客户端不接触 SDK 的内部格式</h3>
-<p>服务端基于 Cloudflare Agents SDK 和 Vercel AI SDK 构建。这两个 SDK 和客户端之间的消息格式由 SDK 自己决定，升级时可能会变。Web 和服务端一起部署，跟着变没问题；但 iOS、macOS 是装在用户设备上的 App，更新要经过审核，还要等用户手动更新。服务端一换格式，旧版 App 就连不上了。</p>
+<p>服务端基于 Cloudflare Agents SDK 和 Vercel AI SDK 构建。这两个 SDK 和客户端之间的消息格式由 SDK 自己决定，升级时可能会变。iOS、macOS 都是装在用户设备上的 App，更新要经过审核，还要等用户手动更新。服务端一换格式，旧版 App 就连不上了。</p>
 <div class="callout">
   <strong>决策：客户端只说我们自己的协议</strong>
   所有客户端只使用 <code>packages/protocol</code> 中定义的自有协议。SDK 的内部格式只出现在服务端，由一层转换代码负责翻译。SDK 升级时只改这层转换，客户端感知不到。
@@ -637,7 +667,7 @@
   <li><strong>最低支持版本</strong>：服务端维护一个最低支持版本。低于它的客户端不直接报错，而是提示用户去更新 App。</li>
   <li><strong>契约测试</strong>：用固定输入检查服务端输出的协议消息。SDK 升级后格式一旦被意外改变，测试就会失败。</li>
   <li><strong>升级流程</strong>：SDK 不自动升级。由自动化工具提 PR，看更新日志、跑契约测试、在测试环境用旧版 App 验证后，再上线。</li>
-  <li><strong>不设过渡期</strong>：Web 端从流式对话的第一天起就用自有协议，不先用 SDK 自带的 React hook 再迁移。对话循环（调模型、存消息、推流）在 AgentDO 里用 Vercel AI SDK 自己写，消息存在自己的表里，格式完全由我们决定。这样 iOS 开工时不用回头改 Web。</li>
+  <li><strong>不设过渡期</strong>：React 界面从流式对话的第一天起就用自有协议，不先用 SDK 自带的 React hook 再迁移。对话循环（调模型、存消息、推流）在 AgentDO 里用 Vercel AI SDK 自己写，消息存在自己的表里，格式完全由我们决定。这样 iOS 开工时不用回头改 Mac 端。</li>
 </ul>
 
 <h3>同步机制</h3>
@@ -646,21 +676,33 @@
   <li>同时保持一条到 UserDO 的连接，接收全局事件：任务状态变化、其他 agent 有新消息、设备上下线。</li>
   <li>每条消息带一个在该 agent 内单调递增的序号 <code>seq</code>。断线重连时，客户端带上自己已有的最大 <code>seq</code>，增量拉取缺失的消息。</li>
   <li>流式输出过程中定期把部分内容落库，这样中途切换设备也能接着看。</li>
-  <li>本地缓存：Web 用 IndexedDB，Tauri 用 SQLite，iOS 用 SwiftData（或 GRDB）。保证离线时也能浏览历史记录。</li>
+  <li>本地缓存：Mac 用 SQLite，iOS 用 SwiftData（或 GRDB）。保证离线时也能浏览历史记录。</li>
   <li>iOS 推送：任务完成、agent 需要你回答时，经 APNs 推送。用户点开通知直接跳到对应会话。</li>
 </ul>
 
 <!-- 11 -->
 <h2 id="design"><span class="num">11</span>设计系统与跨端一致性</h2>
-<p>Web/Mac 用 React，iOS/iPadOS 用 SwiftUI，两套 UI 代码天然会慢慢走样。办法是：<strong>让视觉决策只存在一个地方</strong>，两端都从那里生成或对照实现，并用自动化截图持续检查。</p>
+<p>Mac 用 React + shadcn/ui，iOS/iPadOS 用 SwiftUI + 系统组件。两边不追求长得一模一样：<strong>品牌和信息一致，界面各按平台习惯</strong>。Mac 做出桌面工具的手感，iPhone 和 iPad 做出系统 App 的手感。</p>
 <div class="callout">
   <strong>决策：Figma 是设计规范的唯一源头</strong>
-  颜色、字体、间距等 token 在 Figma Variables 中定义，组件规范也以 Figma 组件库为准。仓库里的 <code>tokens.json</code> 只从 Figma 导出，不手工修改；两端代码再从 <code>tokens.json</code> 生成。数据只有一个流向：Figma → 仓库 → 代码。</div>
+  颜色、字体、间距等 token 在 Figma Variables 中定义。仓库里的 <code>tokens.json</code> 只从 Figma 导出，不手工修改；两端代码再从 <code>tokens.json</code> 生成。数据只有一个流向：Figma → 仓库 → 代码。Mac 用全套 token，iOS 只用颜色，其余跟系统走。</div>
+
+<h3>Mac 端的组件：shadcn/ui</h3>
+<p>shadcn/ui 不是一个装上就用的依赖包。它用命令行把组件<strong>源码复制进仓库</strong>，之后代码归我们自己改。底层交互用 Radix（我们本来就在用），样式用 Tailwind，跟现在的技术栈对得上。</p>
+<ul>
+  <li><strong>为什么换</strong>：弹窗、菜单、下拉框、开关、输入框这些基础组件不再自己从头写。拿现成的、无障碍做好的组件来改外观，时间花在业务组件上。</li>
+  <li><strong>分两层</strong>：基础组件（按钮、对话框、下拉菜单、选择框、开关、输入框、验证码输入、标签、提示、侧栏）直接用 shadcn 的；业务组件（消息气泡、输入框、任务卡片、工具调用卡片、agent 头像、Markdown）保留我们自己的，改成在 shadcn 基础组件上搭。</li>
+  <li><strong>token 用 shadcn 的命名</strong>：shadcn 的组件代码里写死了 <code>bg-primary</code>、<code>text-muted-foreground</code> 这类 class。我们把语义色改成同一套名字（比如 <code>bg → background</code>、<code>fg → foreground</code>、<code>accent → primary</code>、<code>danger → destructive</code>），字号改成 <code>xs / sm / base / lg / 2xl</code>，数值都不变。这样复制进来的组件不用手改就能用上我们的颜色，以后升级也能直接对比差异。我们独有的状态色、agent 身份色保留原名。注意 shadcn 的 <code>accent</code> 指的是悬停时的浅底，不是品牌色，品牌紫改叫 <code>primary</code>。</li>
+  <li><strong>交互底层用 Radix</strong>：shadcn 也支持 Base UI，但我们本来就在用 Radix，键盘操作、焦点、读屏这些行为已经摸熟了，不换。</li>
+  <li><strong>Figma 组件照代码画</strong>：基础组件的结构以代码为准。照 <code>components/ui</code> 里的变体在 Figma 里画成组件，颜色、圆角、间距、字号全绑变量。这样 Figma 和真正上线的界面不会对不上。颜色、字号这些设计决定还是先改 Figma 变量，再同步到代码。</li>
+  <li><strong>外观</strong>：Mac 端走「Mac 原生感」，目标是用起来像系统自带的 App。比过三套方案（延续原来的大圆角胶囊风、Mac 原生感、shadcn 默认的中性灰），选了这套。具体是：正文 13px，字号整体小一号，更紧凑；圆角小，按钮是小圆角矩形，不是胶囊；底色、分割线、悬停都用贴近系统的灰；品牌紫只留给主按钮、开关、焦点圈和用户自己的消息。这些都只是 token 的值，组件代码不用改。窗口外框（标题栏和左边一列图标）是磨砂玻璃：窗口设成透明，底下铺 macOS 的 sidebar 材质，页面在这一圈是透明的；中间的内容放在一块不透明的白色面板上。</li>
+  <li><strong>Mac 手感</strong>：shadcn 默认是网页的感觉。Mac 端再加一层适配：按钮用默认箭头光标、界面框架上的文字不能选中、窗口可拖动、侧栏用系统毛玻璃。</li>
+</ul>
 
 <h3>单一 token 源</h3>
 <figure>
 <div class="diagram">
-<svg viewBox="0 0 780 210" role="img" aria-label="设计 token 管线：Figma Variables 导出为 tokens.json，tokens.json 经 Style Dictionary 生成 CSS 变量供 Web 和 macOS 使用，并生成 Swift 代码与颜色资源供 iOS 和 iPadOS 使用">
+<svg viewBox="0 0 780 210" role="img" aria-label="设计 token 管线：Figma Variables 导出为 tokens.json，tokens.json 经 Style Dictionary 生成 CSS 变量供 macOS 使用，并生成颜色资源供 iOS 和 iPadOS 使用">
   <defs>
     <marker id="th" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
@@ -674,9 +716,9 @@
   <text class="t" x="500" y="102">Style Dictionary</text><text class="s" x="500" y="121">构建时生成</text>
 
   <rect class="box-blue" x="620" y="22" width="140" height="56" rx="8"/>
-  <text class="t" x="690" y="46">CSS 变量</text><text class="s" x="690" y="65">Web · macOS</text>
+  <text class="t" x="690" y="46">CSS 变量</text><text class="s" x="690" y="65">macOS · 全套</text>
   <rect class="box-violet" x="620" y="134" width="140" height="56" rx="8"/>
-  <text class="t" x="690" y="158">Swift + Assets</text><text class="s" x="690" y="177">iOS · iPadOS</text>
+  <text class="t" x="690" y="158">颜色资源</text><text class="s" x="690" y="177">iOS · iPadOS · 只要颜色</text>
 
   <path class="edge" d="M172 106 H223" marker-end="url(#th)"/>
   <text class="lbl" x="198" y="96">导出</text>
@@ -685,27 +727,28 @@
   <path class="edge" d="M572 116 C 595 116, 595 162, 618 162" marker-end="url(#th)"/>
 </svg>
 </div>
-<figcaption>图 3：在 Figma 修改 Variables，导出到仓库的 tokens.json。Variables REST API 只有 Figma 企业版可用，因此前期用插件手动导出，以后升级套餐再改为 CI 自动拉取；构建时自动生成两端代码。任何一端都不手写颜色值和尺寸。</figcaption>
+<figcaption>图 3：在 Figma 修改 Variables，导出到仓库的 tokens.json。Variables REST API 只有 Figma 企业版可用，因此前期用插件手动导出，以后升级套餐再改为 CI 自动拉取；构建时自动生成两端代码。任何一端都不手写颜色值。</figcaption>
 </figure>
 
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Token 类别</th><th>内容</th><th>Web / macOS 产物</th><th>iOS / iPadOS 产物</th></tr></thead>
+  <thead><tr><th>Token 类别</th><th>内容</th><th>macOS 产物</th><th>iOS / iPadOS</th></tr></thead>
   <tbody>
-    <tr><td>颜色</td><td>语义色（背景、表面、文字、强调、边框）、状态色（运行中、等待、完成、失败）、agent 身份色板；每个都有浅色和深色两个值</td><td><code>--color-*</code> 变量，按 <code>prefers-color-scheme</code> 切换</td><td>Asset Catalog 颜色集（自动适配深浅色）+ <code>Color.sl*</code> 扩展</td></tr>
-    <tr><td>字体与字号</td><td>字体族、字号阶梯、字重、行高</td><td><code>--font-*</code>、<code>--text-*</code></td><td><code>Font.sl*</code>，与系统动态字体（Dynamic Type）挂钩</td></tr>
-    <tr><td>间距</td><td>4pt 网格：4 / 8 / 12 / 16 / 24 / 32 …</td><td><code>--space-*</code></td><td><code>Spacing.*</code> 常量</td></tr>
-    <tr><td>圆角与描边</td><td>按组件角色区分：气泡、卡片、输入框、标签</td><td><code>--radius-*</code></td><td><code>Radius.*</code></td></tr>
-    <tr><td>阴影与层级</td><td>浮层、弹窗、菜单</td><td><code>--shadow-*</code></td><td><code>.shadow()</code> 修饰器参数</td></tr>
-    <tr><td>动效</td><td>时长、缓动曲线、弹簧参数（流式文字出现、卡片展开、状态切换）</td><td>CSS 过渡 / Framer Motion 参数</td><td><code>Animation.spring(...)</code> 参数</td></tr>
+    <tr><td>颜色</td><td>语义色（按 shadcn 命名：background、foreground、primary、muted、border……）、状态色（运行中、等待、完成、失败）、agent 身份色板；每个都有浅色和深色两个值</td><td><code>--color-*</code> 变量，按 <code>prefers-color-scheme</code> 切换</td><td>只用品牌色、状态色、agent 身份色，生成 Asset Catalog 颜色集（自动适配深浅色）；背景、文字这些用系统颜色</td></tr>
+    <tr><td>字体与字号</td><td>字体族、字号阶梯（xs / sm / base / lg / 2xl）、字重、行高</td><td><code>--font-*</code>、<code>--text-*</code></td><td>跟系统走：系统字体 + 动态字体（Dynamic Type，用户在系统里调大字号，App 跟着变）</td></tr>
+    <tr><td>间距</td><td>4pt 网格：4 / 8 / 12 / 16 / 24 / 32 …</td><td><code>--spacing</code></td><td>跟系统组件的默认间距</td></tr>
+    <tr><td>圆角与描边</td><td>按组件角色区分：气泡、卡片、输入框、标签</td><td><code>--radius-*</code></td><td>跟系统组件的默认圆角</td></tr>
+    <tr><td>动效</td><td>时长、缓动曲线</td><td>CSS 过渡</td><td>系统默认动画</td></tr>
   </tbody>
 </table>
 </div>
-<p><strong>字体</strong>：建议全端使用系统字体（中文 PingFang SC，英文 SF Pro）。iOS 和 macOS 上两端都是这套字体，渲染效果最接近；Web 在 Windows 上回退到系统中文字体。不建议引入自定义品牌字体，否则 SwiftUI 需要打包字体文件，中文字体体积也很大。</p>
-<p><strong>单位</strong>：设计稿统一用 pt，Web 端 1pt = 1px。这样两端数值一一对应，不需要换算。</p>
+<p><strong>字体</strong>：全端使用系统字体（中文 PingFang SC，英文 SF Pro）。不引入自定义品牌字体，否则 SwiftUI 需要打包字体文件，中文字体体积也很大。</p>
+
+<h3>iOS / iPadOS：按系统特性单独做</h3>
+<p>iPhone 和 iPad 不照着 Mac 的组件画，按苹果的设计规范（Human Interface Guidelines，苹果给 App 定的界面规矩）来。能用系统组件就用系统的：列表、表单、底部弹出页、导航栏、菜单、SF Symbols 图标、系统材质。这样用起来就像系统自带的 App，系统更新换新样式时也能自动跟上。</p>
 
 <h3>组件规范</h3>
-<p>一份组件清单，两端用<strong>相同的名称、相同的变体、相同的状态</strong>实现。每个组件在 Figma 里有一页规范，标注尺寸、间距、各状态和深浅色效果。</p>
+<p>下面这些是我们的业务组件，两端用<strong>相同的名称、承载相同的信息和状态</strong>，外观各按平台来。Mac 端的规范在 Figma 里，iOS 端以系统组件为底，Figma 里另开一页画 iOS 的版本。</p>
 <div class="table-wrap">
 <table>
   <thead><tr><th>组件</th><th>变体与状态</th></tr></thead>
@@ -723,24 +766,24 @@
 </div>
 
 <h3>一致与差异的边界</h3>
-<p>完全相同的像素既做不到，也没必要。原则是：<strong>品牌和信息必须一致，交互容器可以遵循平台习惯</strong>。</p>
+<p>原则是：<strong>品牌和信息必须一致，界面长相各按平台习惯</strong>。换到另一台设备上，你能认出是同一个产品、找得到同样的东西，但不用长得一模一样。</p>
 <div class="split">
   <div class="must">
     <h4>必须一致</h4>
     <ul>
-      <li>颜色、字体、字号、间距、圆角</li>
-      <li>组件的外观、状态和图标</li>
+      <li>品牌色、状态色、agent 身份色</li>
       <li>信息架构：有哪些页面、页面里有什么</li>
+      <li>组件承载的信息和状态（比如任务卡片的 6 个状态）</li>
       <li>文案（共用一份字符串表）</li>
-      <li>Markdown 与代码块的渲染效果</li>
-      <li>流式文字的出现节奏和状态切换动效</li>
+      <li>Markdown 支持哪些语法（用同一批样例验收）</li>
     </ul>
   </div>
   <div class="may">
-    <h4>可以按平台不同</h4>
+    <h4>各按平台来</h4>
     <ul>
-      <li>导航容器：iPhone 用堆栈导航，iPad 用三栏 <code>NavigationSplitView</code>，Web/Mac 用三栏布局</li>
-      <li>系统控件：开关、日期选择、菜单、分享面板用原生</li>
+      <li>组件外观：Mac 用 shadcn/ui 改出来的样式，iOS 用系统组件</li>
+      <li>字号、间距、圆角、动效：iOS 跟系统走</li>
+      <li>导航容器：iPhone 用堆栈导航，iPad 用三栏 <code>NavigationSplitView</code>，Mac 用三栏布局</li>
       <li>手势：iOS 的滑动返回、长按菜单</li>
       <li>键盘快捷键与鼠标悬停效果（iPad 外接键盘同样支持）</li>
       <li>触控目标尺寸：iOS 不小于 44pt</li>
@@ -750,16 +793,12 @@
 
 <h3>保持一致的流程</h3>
 <ul>
-  <li><strong>组件展示页</strong>：两端各做一个内部页面（Web 用 Storybook，iOS 用 SwiftUI Preview 汇总页），用同一份模拟数据渲染全部组件和状态，方便并排对照。</li>
-  <li><strong>截图测试</strong>：同一份测试数据，Web 用 Playwright 截图，iOS 用 swift-snapshot-testing 截图，覆盖浅色和深色模式。CI 中把两端截图并排生成一份对照报告，组件变更时人工过目。</li>
-  <li><strong>文案</strong>：字符串只维护一份 JSON，构建时生成 Web 的 i18n 资源和 iOS 的 <code>Localizable.xcstrings</code>。</li>
-  <li><strong>变更顺序</strong>：先改 Figma 和 token，再改两端实现。不允许只在某一端改视觉。</li>
-  <li><strong>验收清单</strong>：每个新页面上线前，对照 Figma 检查两端：深浅色、大字号、iPad 横竖屏、窄窗口。</li>
+  <li><strong>组件展示页</strong>：两端各做一个内部页面（Mac 用 Storybook，iOS 用 SwiftUI Preview 汇总页），用同一份模拟数据渲染全部组件和状态，检查信息和状态是不是都对上了。</li>
+  <li><strong>截图测试</strong>：各端只跟自己上一版比，Mac 用 Playwright，iOS 用 swift-snapshot-testing，覆盖浅色和深色模式。两端长得本来就不一样，不做并排对照。</li>
+  <li><strong>文案</strong>：字符串只维护一份 JSON，构建时生成 Mac 端的 i18n 资源和 iOS 的 <code>Localizable.xcstrings</code>。</li>
+  <li><strong>变更顺序</strong>：改颜色先改 Figma 和 token，再改两端实现。</li>
+  <li><strong>验收清单</strong>：每个新页面上线前检查：深浅色、大字号、iPad 横竖屏、Mac 窄窗口。</li>
 </ul>
-<div class="callout info">
-  <strong>最大的一致性风险：Mac 与 iPad</strong>
-  Mac 是网页技术渲染，iPad 是原生渲染，并排使用时差异最明显，尤其是滚动手感、文字渲染和动效曲线。动效参数在 token 里统一定义，Web 端尽量用弹簧动画对齐 SwiftUI 的默认手感。如果之后 Mac 端的体验差距仍然明显，可以考虑把 Mac 也迁到 SwiftUI（与 iPad 共享代码），本地 MCP 桥改用 Swift 实现。
-</div>
 
 <!-- 12 -->
 <h2 id="data"><span class="num">12</span>数据模型（草案）</h2>
@@ -805,9 +844,9 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
       <li>Provider 配置（4 类 API）</li>
       <li>引导流程：填写默认用户画像，创建第一个 agent（默认为主 agent），选择模型</li>
       <li>主 agent 指针（<code>primary_agent_id</code>）和按角色注入工具的机制，暂不开放切换界面</li>
-      <li>流式对话，Web 端多标签页实时同步</li>
+      <li>流式对话，多个窗口实时同步</li>
       <li>密钥信封加密</li>
-      <li>设计 token 管线和核心组件规范 v1（Web 从第一天起就基于 token 开发）</li>
+      <li>设计 token 管线和核心组件规范 v1（React 界面从第一天起就基于 token 开发）</li>
       <li>接口 schema 与代码生成</li>
     </ul>
   </div></div>
@@ -819,6 +858,16 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
       <li>委派工具、Task 状态机、异步回报与汇总</li>
       <li>任务详情页、设置 → 用量页面、价格表、预算限制</li>
       <li>macOS 客户端（Tauri 2）</li>
+    </ul>
+  </div></div>
+  <div class="phase"><div class="tag">P1.5</div><div>
+    <h4>Mac 端换 shadcn/ui，定好样式风格（已完成，2026-11-07 验收通过）</h4>
+    <ul>
+      <li>Figma 变量和 token 改成 shadcn 的命名，数值不变；Figma 的基础组件照代码画</li>
+      <li>定下 Mac 端的样式风格（颜色、圆角、密度、层次），先在 Figma 里调好再落到代码</li>
+      <li>基础组件换成 shadcn/ui，业务组件改成在它上面搭，Storybook 跟着更新</li>
+      <li>Mac 手感适配：光标、文字选择、窗口拖动、侧栏毛玻璃</li>
+      <li>停掉浏览器入口：Worker 不再托管网页，staging 只留接口</li>
     </ul>
   </div></div>
   <div class="phase"><div class="tag">P2</div><div>
@@ -833,10 +882,10 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
   <div class="phase"><div class="tag">P3</div><div>
     <h4>iOS / iPadOS（SwiftUI）</h4>
     <ul>
-      <li>按组件规范实现全部组件，接入 token 生成的 Swift 代码</li>
+      <li>按苹果设计规范、用系统组件实现全部页面，接入 token 生成的颜色资源</li>
       <li>iPhone 堆栈导航 + iPad 三栏布局</li>
       <li>APNs 推送、本地缓存与增量同步</li>
-      <li>两端截图对照测试接入 CI</li>
+      <li>iOS 截图测试接入 CI</li>
     </ul>
   </div></div>
   <div class="phase"><div class="tag">以后</div><div>
@@ -870,6 +919,18 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>macOS 排期</td><td>保留在 P1 末尾，先只把网页套进 Tauri；本地 MCP 桥仍在 P2</td><td>v0.9</td></tr>
     <tr><td>MCP / Skill 归属</td><td>接给整个应用，在 设置 → 自定义 统一管理（Skill、MCP 两类）；agent 只拿使用权限，默认不给</td><td>v0.10</td></tr>
     <tr><td>MCP 权限粒度</td><td>P1 按整个 MCP 授权，不细分到单个工具</td><td>v0.10</td></tr>
+    <tr><td>入口</td><td>不提供浏览器入口，电脑上只用 Mac 端；浏览器只在本地开发时用。以后有 Windows 电脑再用 Tauri 打 Windows 版</td><td>v0.11</td></tr>
+    <tr><td>Mac 端组件</td><td>基础组件用 shadcn/ui（复制进仓库），业务组件在它上面搭</td><td>v0.11</td></tr>
+    <tr><td>token 命名</td><td>语义色和字号改用 shadcn / Tailwind 的命名，数值不变；状态色、agent 身份色保留原名</td><td>v0.11</td></tr>
+    <tr><td>iOS 界面</td><td>按苹果设计规范、用系统组件单独做；和 Mac 只要求品牌色、信息架构、文案、Markdown 语法一致，不做截图并排对照</td><td>v0.11</td></tr>
+    <tr><td>Mac 技术栈</td><td>保持 Tauri + React，不再考虑迁到 SwiftUI</td><td>v0.11</td></tr>
+    <tr><td>shadcn 交互底层</td><td>继续用 Radix，不换 Base UI</td><td>v0.11</td></tr>
+    <tr><td>Figma 基础组件</td><td>直接用 shadcn/ui 的公开 Figma 组件库，不自己维护；只换成我们的变量，业务组件自己画</td><td>v0.11</td></tr>
+    <tr><td>Figma 基础组件（改）</td><td>不用公开组件库，照代码里的 shadcn/ui 组件画，全部绑变量；组件结构以代码为准，颜色等设计决定仍以 Figma 变量为准</td><td>v0.12</td></tr>
+    <tr><td>P1.5 排期</td><td>换组件库、定好并实现 Mac 端样式风格，做完才开始 P2</td><td>v0.11</td></tr>
+    <tr><td>Mac 端样式风格</td><td>「Mac 原生感」：正文 13px、紧凑、小圆角、系统灰；紫色只用在主按钮、开关、焦点圈和用户消息。没选「延续原来的大圆角胶囊风」和「shadcn 中性灰」</td><td>v0.13</td></tr>
+    <tr><td>Mac 窗口磨砂</td><td>窗口透明 + 系统 sidebar 材质，需要打开 macOS 私有 API（macOSPrivateApi），因此上不了 Mac App Store；分发走 dmg + 签名公证。以后要上架再换做法</td><td>v0.14</td></tr>
+    <tr><td>agent 置顶</td><td>任意 agent 都能置顶，可以多个，按置顶时间排；跟主 agent 指针分开。主 agent 默认不置顶，靠星标区分</td><td>v0.15</td></tr>
   </tbody>
 </table>
 </div>

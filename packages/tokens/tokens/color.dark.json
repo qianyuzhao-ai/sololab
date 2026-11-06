@@ -1,28 +1,153 @@
 {
-  "$description": "深色模式的颜色，从 Figma（SoloLab 文件的 Color 集合 · Dark 模式）同步。和 color.light.json 的 key 必须一一对应。",
+  "$description": "深色模式的颜色，从 Figma（SoloLab-UI-UX 文件的 Color 集合 · Dark 模式）同步。和 color.light.json 的 key 必须一一对应。 语义色按 shadcn/ui 的名字（v0.11）。",
   "color": {
     "$type": "color",
-    "bg": { "$value": "#121213" },
-    "bg-sidebar": { "$value": "#0e0e0f" },
-    "surface": { "$value": "#1b1b1d" },
-    "surface-2": { "$value": "#252527" },
-    "fg": { "$value": "#f2f2f3" },
-    "fg-muted": { "$value": "#909097" },
-    "border": { "$value": "#2c2c2f" },
-    "accent": { "$value": "#7c4ce6" },
-    "accent-soft": { "$value": "#2b1f4d" },
-    "on-accent": { "$value": "#ffffff" },
-    "danger": { "$value": "#d63a3a" },
-    "status-running": { "$value": "#8fb0ff" },
-    "status-waiting": { "$value": "#f3b35e" },
-    "status-done": { "$value": "#6fcf8f" },
-    "status-failed": { "$value": "#f58a8a" },
-    "on-agent": { "$value": "#0e0e0f" },
-    "agent-purple": { "$value": "#9259f5" },
-    "agent-blue": { "$value": "#2f7cf6" },
-    "agent-red": { "$value": "#f03a4b" },
-    "agent-orange": { "$value": "#f59a0b" },
-    "agent-green": { "$value": "#1fb85a" },
-    "agent-pink": { "$value": "#ec4c9a" }
+    "background": {
+      "$value": "#1e1e20"
+    },
+    "foreground": {
+      "$value": "#f5f5f7"
+    },
+    "card": {
+      "$value": "#2a2a2c"
+    },
+    "card-foreground": {
+      "$value": "#f5f5f7"
+    },
+    "popover": {
+      "$value": "#2c2c2e"
+    },
+    "popover-foreground": {
+      "$value": "#f5f5f7"
+    },
+    "primary": {
+      "$value": "#7c4ce6"
+    },
+    "primary-foreground": {
+      "$value": "#ffffff"
+    },
+    "primary-soft": {
+      "$value": "#2e2448"
+    },
+    "secondary": {
+      "$value": "#3a3a3c"
+    },
+    "secondary-foreground": {
+      "$value": "#f5f5f7"
+    },
+    "muted": {
+      "$value": "#2a2a2c"
+    },
+    "muted-foreground": {
+      "$value": "#98989d"
+    },
+    "accent": {
+      "$value": "#3a3a3c"
+    },
+    "accent-foreground": {
+      "$value": "#f5f5f7"
+    },
+    "destructive": {
+      "$value": "#d63a3a"
+    },
+    "destructive-foreground": {
+      "$value": "#ffffff"
+    },
+    "border": {
+      "$value": "#38383a"
+    },
+    "input": {
+      "$value": "#48484a"
+    },
+    "ring": {
+      "$value": "#7c4ce6"
+    },
+    "sidebar": {
+      "$value": "#262628"
+    },
+    "sidebar-foreground": {
+      "$value": "#f5f5f7"
+    },
+    "sidebar-primary": {
+      "$value": "#7c4ce6"
+    },
+    "sidebar-primary-foreground": {
+      "$value": "#ffffff"
+    },
+    "sidebar-accent": {
+      "$value": "#3a3a3c"
+    },
+    "sidebar-accent-foreground": {
+      "$value": "#f5f5f7"
+    },
+    "sidebar-border": {
+      "$value": "#38383a"
+    },
+    "sidebar-ring": {
+      "$value": "#7c4ce6"
+    },
+    "chart-1": {
+      "$value": "#9259f5"
+    },
+    "chart-2": {
+      "$value": "#2f7cf6"
+    },
+    "chart-3": {
+      "$value": "#1fb85a"
+    },
+    "chart-4": {
+      "$value": "#f59a0b"
+    },
+    "chart-5": {
+      "$value": "#ec4c9a"
+    },
+    "status-running": {
+      "$value": "#8fb0ff"
+    },
+    "status-waiting": {
+      "$value": "#f3b35e"
+    },
+    "status-done": {
+      "$value": "#6fcf8f"
+    },
+    "status-failed": {
+      "$value": "#f58a8a"
+    },
+    "on-agent": {
+      "$value": "#0e0e0f"
+    },
+    "agent-purple": {
+      "$value": "#9259f5"
+    },
+    "agent-blue": {
+      "$value": "#2f7cf6"
+    },
+    "agent-red": {
+      "$value": "#f03a4b"
+    },
+    "agent-orange": {
+      "$value": "#f59a0b"
+    },
+    "agent-green": {
+      "$value": "#1fb85a"
+    },
+    "agent-pink": {
+      "$value": "#ec4c9a"
+    },
+    "material-window": {
+      "$value": "#28282a99"
+    },
+    "material-window-highlight": {
+      "$value": "#ffffff1f"
+    },
+    "material-window-outline": {
+      "$value": "#00000099"
+    },
+    "material-window-shadow": {
+      "$value": "#00000080"
+    },
+    "material-panel-shadow": {
+      "$value": "#00000059"
+    }
   }
 }

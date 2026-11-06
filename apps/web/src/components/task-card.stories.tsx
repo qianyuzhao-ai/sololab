@@ -10,7 +10,7 @@ const meta = {
     title: "查一下 Durable Objects 的计费方式",
     status: "running",
     action: (
-      <a href="#task" className="inline-block py-2 text-accent hover:underline">
+      <a href="#task" className="inline-block py-2 text-primary hover:underline">
         查看执行过程 →
       </a>
     ),

@@ -1,6 +1,6 @@
 # SoloLab
 
-多 agent 个人工作台。一个主 agent 跟用户聊天，多个工作 agent 干活，服务端放在 Cloudflare 上，Web / macOS / iOS / iPadOS 多端同步。
+多 agent 个人工作台。一个主 agent 跟用户聊天，多个工作 agent 干活，服务端放在 Cloudflare 上，macOS / iOS / iPadOS 多端同步。不提供浏览器入口：`apps/web` 的 React 代码只给 Mac 端（Tauri）当界面，浏览器只在本地开发时用。
 
 ## 文档规范
 
@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0 已完成。现在在 P1 阶段（多 agent 协作），按 `docs/p1.md` 的功能块顺序往下做。
+- P0、P1、P1.5 已完成。Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过，staging 仅提供接口。执行记录见 `docs/p1.5.md`，架构见 `docs/architecture.html` v0.16。下一阶段是 P2，目前尚未开始。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -56,6 +56,9 @@
 - 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。
 
 - `pnpm dev`：同时启动服务端（http://localhost:8787）和网页前端（http://localhost:5173）。打开 5173 就行，接口请求会被 Vite 转给 8787
+- `pnpm dev:desktop`：在 `pnpm dev` 的基础上再开 Mac 客户端（Tauri），连本地服务端。别和 `pnpm dev` 同时开，端口会撞
+- `pnpm storybook`：启动组件展示页（http://localhost:6006）
+- `pnpm db:migrate`：把建表 SQL 用到本地 D1，等于在 `apps/server` 下跑同名命令
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
 
 在 `apps/server` 目录下：
@@ -69,13 +72,17 @@
 
 ### 样式规范
 
-- 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-surface`、`text-fg-muted`、`p-4`、`rounded-md`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
+- 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-muted`、`text-muted-foreground`、`p-4`、`rounded-md`。语义色按 shadcn/ui 的名字（`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`……），对照表见 `docs/p1.5.md` 第五节。注意 `accent` 是悬停、选中时的浅底，品牌紫是 `primary`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
 - 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
+- Mac App 启动时会挂 `data-platform="macos"`，统一用箭头光标、禁止选择界面标签，并使用系统滚动条。消息、任务结果等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
-- token 以 Figma 文件为准（https://www.figma.com/design/cvixf0HB9drSvVqK98CeDR/SoloLab ）。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
-- 字号 class（`text-body` 等）自带行高，一般不用再写 `leading-*`。
-- 按钮上的文字用 `text-on-accent`；删除这类危险按钮底色用 `bg-danger`，不要用 `status-failed`。
+- token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（https://www.figma.com/design/z6DcKZDOeYv4G9903GePSl/SoloLab-UI-UX ），变量按 shadcn 命名；旧稿（https://www.figma.com/design/cvixf0HB9drSvVqK98CeDR/SoloLab ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
+- Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/handoff-figma-components.md`。
+- 字号只有五级：`text-xs`（11）、`text-sm`（13）、`text-base`（14）、`text-lg`（16）、`text-2xl`（22），都自带行高，一般不用再写 `leading-*`。这是 P1.5 定的「Mac 原生感」风格，正文一般用 `text-sm`。
+- 紫底按钮上的文字用 `text-primary-foreground`；删除这类危险按钮底色用 `bg-destructive`、文字用 `text-destructive-foreground`，不要用 `status-failed`。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
+- `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，用 `@/` 别名、不带后缀，改的时候照 shadcn 原来的写法改，方便 `shadcn add xxx --diff` 对比上游。
+- 不要在仓库里跑 `shadcn init`（会改写 `styles.css`）。在 `apps/web` 下跑 `shadcn add` 可以，但跑完要把它新加的依赖改回满两周、写死的版本。
 
 ### 服务端注意事项
 
@@ -97,6 +104,7 @@
 
 部署（在 `apps/server` 目录下）：
 
-- `pnpm deploy:staging`：打包网页，部署到 staging（https://sololab-staging.sololab-server.workers.dev）。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
+- `pnpm deploy:staging`：只部署服务端到 staging（https://sololab-staging.sololab-server.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
+- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。其他 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
 - staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
 - 带登录的代码第一次上 staging 前，先设 `BETTER_AUTH_SECRET`、跑 `pnpm db:migrate:staging`，步骤见 `docs/p0.md` 第八节。

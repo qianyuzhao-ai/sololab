@@ -3,7 +3,7 @@
  *
  * 输出两个文件：
  * - tokens.css：所有 token 的 CSS 变量（--sl-*），带深浅色切换
- * - tailwind-theme.css：把 token 映射成 Tailwind 的主题变量，比如 bg-surface、text-muted
+ * - tailwind-theme.css：把 token 映射成 Tailwind 的主题变量，比如 bg-muted、text-muted-foreground
  */
 import { readFileSync } from "node:fs";
 import StyleDictionary from "style-dictionary";
@@ -101,10 +101,30 @@ export async function buildTokensCss(): Promise<{ tokensCss: string; tailwindCss
     "/* 深色：用户手动选了深色 */",
     darkManual.css,
     "",
+    buildShadcnAliases(light.tokens),
+    "",
   ].join("\n");
 
   const tailwindCss = [HEADER, buildTailwindTheme(light.tokens), ""].join("\n");
   return { tokensCss, tailwindCss };
+}
+
+/**
+ * shadcn/ui 的组件代码里有少数地方直接写 var(--primary)、var(--radius) 这种原始变量名，
+ * 不走 Tailwind class。这里给每个颜色起一个同名别名，指向我们的 --sl-* 变量。
+ * --radius 是 shadcn 的圆角基准，对应我们的 lg。
+ */
+function buildShadcnAliases(tokens: TokenInfo[]): string {
+  const lines = tokens
+    .filter((t) => t.path[0] === "color")
+    .map((t) => `  --${t.path.slice(1).join("-")}: var(--${t.name});`);
+  return [
+    "/* shadcn/ui 的原始变量名（var(--primary) 这种），指向上面的 token */",
+    ":root {",
+    ...lines,
+    "  --radius: var(--sl-radius-lg);",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -120,7 +140,7 @@ function buildTailwindTheme(tokens: TokenInfo[]): string {
     }
   };
 
-  lines.push("  /* 颜色：bg-surface、text-fg-muted、border-border …… */");
+  lines.push("  /* 颜色：bg-muted、text-muted-foreground、border-border …… */");
   lines.push("  --color-*: initial;");
   lines.push("  --color-transparent: transparent;");
   lines.push("  --color-current: currentColor;");
@@ -130,7 +150,7 @@ function buildTailwindTheme(tokens: TokenInfo[]): string {
   lines.push("  --font-*: initial;");
   add("font", "font");
 
-  lines.push("", "  /* 字号：text-body、text-caption …… 每级自动带上 leading 里的行高 */");
+  lines.push("", "  /* 字号：text-base、text-xs …… 每级自动带上 leading 里的行高 */");
   lines.push("  --text-*: initial;");
   for (const t of tokens.filter((t) => t.path[0] === "text")) {
     const key = t.path.slice(1).join("-");

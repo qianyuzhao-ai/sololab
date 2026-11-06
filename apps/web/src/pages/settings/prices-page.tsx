@@ -2,9 +2,10 @@ import { Currency, type ModelPrice, SaveModelPrice } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { providersApi, usageApi } from "../../lib/api.ts";
 
 export function PricesPage({ providerId }: { providerId: string }) {
@@ -31,14 +32,12 @@ export function PricesPage({ providerId }: { providerId: string }) {
   ].sort();
   return (
     <div className="flex flex-col gap-5">
-      <Link to="/settings/providers" className="self-start text-footnote text-accent">
+      <Link to="/settings/providers" className="self-start text-sm text-primary">
         ← 模型 Provider
       </Link>
       <header>
-        <h1 className="m-0 text-headline font-semibold">
-          {provider?.name ?? "Provider"} · 模型单价
-        </h1>
-        <p className="mt-2 mb-0 text-fg-muted">
+        <h1 className="m-0 text-2xl font-semibold">{provider?.name ?? "Provider"} · 模型单价</h1>
+        <p className="mt-2 mb-0 text-muted-foreground">
           每百万 token 的价格。修改只影响后续调用，已记录的费用保持原价。
         </p>
       </header>
@@ -46,7 +45,7 @@ export function PricesPage({ providerId }: { providerId: string }) {
       {query.error && (
         <div role="alert">
           {query.error.message}{" "}
-          <Button variant="secondary" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()} type="button">
             重试
           </Button>
         </div>
@@ -100,17 +99,20 @@ export function PricesPage({ providerId }: { providerId: string }) {
             </p>
           )}
           <section className="flex flex-col gap-3" aria-label="当前模型价格">
-            <h2 className="m-0 text-title font-semibold">当前价格</h2>
+            <h2 className="m-0 text-lg font-semibold">当前价格</h2>
             {query.data.prices.length === 0 ? (
-              <p className="m-0 text-fg-muted">还没有单价。用量照常统计，费用显示未计价。</p>
+              <p className="m-0 text-muted-foreground">
+                还没有单价。用量照常统计，费用显示未计价。
+              </p>
             ) : (
               query.data.prices.map((p) => (
-                <div key={p.model} className="flex flex-col gap-2 rounded-lg bg-surface p-4">
+                <div key={p.model} className="flex flex-col gap-2 rounded-lg bg-muted p-4">
                   <div className="flex items-start justify-between gap-3">
                     <span className="break-all font-semibold">{p.model}</span>
-                    <button
+                    <Button
                       type="button"
-                      className="shrink-0 text-footnote text-accent hover:underline"
+                      variant="link"
+                      className="h-auto shrink-0 p-0"
                       onClick={() => {
                         setModel(p.model);
                         save.reset();
@@ -118,18 +120,18 @@ export function PricesPage({ providerId }: { providerId: string }) {
                       }}
                     >
                       编辑单价
-                    </button>
+                    </Button>
                   </div>
-                  <p className="m-0 text-footnote tabular-nums">
+                  <p className="m-0 text-sm tabular-nums">
                     {p.currency} / 百万 token · 输入 {p.input} · 输出 {p.output} · 缓存读取{" "}
                     {p.cacheRead ?? "按输入价"} · 缓存写入 {p.cacheWrite ?? "按输入价"}
                   </p>
-                  <p className="m-0 text-caption text-fg-muted">
+                  <p className="m-0 text-xs text-muted-foreground">
                     {p.note}{" "}
                     {p.source === "manual" ? (
                       "自定义"
                     ) : (
-                      <a href={p.source} target="_blank" rel="noreferrer" className="text-accent">
+                      <a href={p.source} target="_blank" rel="noreferrer" className="text-primary">
                         官方来源
                       </a>
                     )}{" "}
@@ -145,7 +147,7 @@ export function PricesPage({ providerId }: { providerId: string }) {
   );
 }
 
-function PriceForm({
+export function PriceForm({
   model,
   price,
   saving,
@@ -228,7 +230,7 @@ function PriceForm({
         ))}
       </fieldset>
       {price?.longContext && (
-        <p className="m-0 text-caption text-fg-muted">
+        <p className="m-0 text-xs text-muted-foreground">
           保存自定义单价后，将使用统一价格替代官方长上下文分档。
         </p>
       )}
@@ -238,11 +240,12 @@ function PriceForm({
         </p>
       )}
       <div className="flex gap-3">
-        <Button type="submit" loading={saving}>
+        <Button type="submit" disabled={saving}>
+          {saving && <Spinner data-icon="inline-start" />}
           保存单价
         </Button>
         {price?.source === "manual" && (
-          <Button variant="secondary" disabled={saving} onClick={onReset}>
+          <Button variant="outline" onClick={onReset} disabled={saving} type="button">
             恢复默认
           </Button>
         )}

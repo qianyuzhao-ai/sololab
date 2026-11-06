@@ -1,11 +1,13 @@
-import type { ProviderView } from "@sololab/protocol";
+import type { ProviderKind, ProviderView } from "@sololab/protocol";
 import type { FormEvent } from "react";
-import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { ProviderFields, useProviderForm } from "./provider-form.tsx";
 
 export interface ProviderDialogProps {
   open: boolean;
+  initialKind?: ProviderKind;
   onOpenChange: (open: boolean) => void;
   /** 传了就是编辑，没传就是新加。 */
   provider?: ProviderView;
@@ -14,8 +16,14 @@ export interface ProviderDialogProps {
 }
 
 /** 添加 / 编辑 Provider 的弹窗。表单本身和引导页共用，见 provider-form.tsx。 */
-export function ProviderDialog({ open, onOpenChange, provider, onDelete }: ProviderDialogProps) {
-  const form = useProviderForm({ provider, resetKey: open });
+export function ProviderDialog({
+  open,
+  onOpenChange,
+  provider,
+  onDelete,
+  initialKind,
+}: ProviderDialogProps) {
+  const form = useProviderForm({ provider, resetKey: open, initialKind });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -37,26 +45,29 @@ export function ProviderDialog({ open, onOpenChange, provider, onDelete }: Provi
 
       <div className="flex items-center gap-3 pt-2">
         {provider && onDelete ? (
-          <button
+          <Button
             type="button"
+            variant="link"
             onClick={() => onDelete(provider)}
-            className="mr-auto text-body text-status-failed hover:underline"
+            className="mr-auto h-auto p-0 text-destructive"
           >
             删除这个 Provider
-          </button>
+          </Button>
         ) : (
           <span className="mr-auto" />
         )}
         <Button
-          variant="secondary"
+          variant="outline"
           onClick={form.runTest}
-          loading={form.testing}
-          disabled={!form.canTest}
           title={form.testHint}
+          disabled={form.testing || !form.canTest}
+          type="button"
         >
+          {form.testing && <Spinner data-icon="inline-start" />}
           测试连接
         </Button>
-        <Button type="submit" form="provider-form" loading={form.saving} disabled={!form.canSave}>
+        <Button type="submit" form="provider-form" disabled={form.saving || !form.canSave}>
+          {form.saving && <Spinner data-icon="inline-start" />}
           保存
         </Button>
       </div>

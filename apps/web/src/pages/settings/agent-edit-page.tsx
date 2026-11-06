@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { ColorPicker } from "../../components/color-picker.tsx";
 import { Dialog } from "../../components/dialog.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import {
   type AgentForm,
   formFromDetail,
@@ -104,21 +105,21 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
   if (isError) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-title">找不到这个 agent</p>
-        <Link to="/settings/agents" className="text-accent">
+        <p className="m-0 text-lg">找不到这个 agent</p>
+        <Link to="/settings/agents" className="text-primary">
           回到 Agent 列表
         </Link>
       </div>
     );
   }
-  if (!loaded) return <p className="text-fg-muted">正在加载…</p>;
+  if (!loaded) return <p className="text-muted-foreground">正在加载…</p>;
 
   const role = detail?.isPrimary ? "主 agent" : "工作 agent";
   return (
     <form onSubmit={submit} className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-headline font-semibold">{isNew ? "新建 agent" : "编辑 agent"}</h1>
-        <p className="m-0 text-fg-muted">
+        <h1 className="m-0 text-2xl font-semibold">{isNew ? "新建 agent" : "编辑 agent"}</h1>
+        <p className="m-0 text-muted-foreground">
           {isNew
             ? "工作 agent 可以直接跟你聊，以后也会接主 agent 派的活。"
             : `${detail?.name} · ${role}。改完点保存，下一条消息开始生效。`}
@@ -157,17 +158,17 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
       <hr className="m-0 border-0 border-border border-t" />
       <div className="flex items-center gap-4">
         <div className="flex flex-1 flex-col gap-0.5">
-          <span id="override-label" className="text-body">
+          <span id="override-label" className="text-base">
             单独写给它的「关于你」
           </span>
-          <span className="text-footnote text-fg-muted">
-            关掉时用设置里的「关于你」。打开后只用这份，不跟默认的合并。
+          <span className="text-sm text-muted-foreground">
+            关掉时用偏好设置里的「关于你」。打开后只用这份，不跟默认的合并。
           </span>
         </div>
-        <Toggle
+        <Switch
           checked={form.overrideOn}
-          onChange={(on) => set("overrideOn", on)}
-          label="单独写给它的「关于你」"
+          onCheckedChange={(on) => set("overrideOn", on)}
+          aria-label="单独写给它的「关于你」"
         />
       </div>
       {form.overrideOn && (
@@ -194,21 +195,22 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
       )}
 
       {error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {error}
         </p>
       )}
       <div className="flex items-center gap-3 pt-2">
         {!isNew && !detail?.isPrimary && (
-          <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+          <Button variant="destructive" onClick={() => setConfirmDelete(true)} type="button">
             删除这个 agent
           </Button>
         )}
         <span className="flex-1" />
-        <Button variant="ghost" onClick={() => navigate({ to: "/settings/agents" })}>
+        <Button variant="ghost" onClick={() => navigate({ to: "/settings/agents" })} type="button">
           取消
         </Button>
-        <Button type="submit" loading={saving} disabled={!request}>
+        <Button type="submit" disabled={saving || !request}>
+          {saving && <Spinner data-icon="inline-start" />}
           {isNew ? "创建" : "保存"}
         </Button>
       </div>
@@ -221,10 +223,11 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
         description="它的对话记录和设置会一起删掉，没法恢复。"
         footer={
           <div className="ml-auto flex gap-3">
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+            <Button variant="outline" onClick={() => setConfirmDelete(false)} type="button">
               取消
             </Button>
-            <Button variant="danger" loading={deleting} onClick={remove}>
+            <Button variant="destructive" onClick={remove} disabled={deleting} type="button">
+              {deleting && <Spinner data-icon="inline-start" />}
               删除
             </Button>
           </div>
@@ -253,49 +256,49 @@ function McpGrants({
     <section aria-labelledby="mcp-grants-title" className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 id="mcp-grants-title" className="m-0 text-body font-semibold">
+          <h2 id="mcp-grants-title" className="m-0 text-base font-semibold">
             能用的 MCP
           </h2>
-          <p className="mt-1 mb-0 text-footnote text-fg-muted">
-            勾上的这个 agent 才能用。连接在「设置 → 自定义」里统一添加。
+          <p className="mt-1 mb-0 text-sm text-muted-foreground">
+            勾上的这个 agent 才能用。连接在「偏好设置 → 自定义」里统一添加。
           </p>
         </div>
         <Link
           to="/settings/customize"
           search={{ tab: "mcp" }}
-          className="shrink-0 text-footnote text-accent hover:underline"
+          className="shrink-0 text-sm text-primary hover:underline"
         >
           去自定义里添加 →
         </Link>
       </div>
-      {query.isPending && <p className="m-0 text-footnote text-fg-muted">正在读取连接…</p>}
+      {query.isPending && <p className="m-0 text-sm text-muted-foreground">正在读取连接…</p>}
       {query.error && (
-        <p role="alert" className="m-0 text-footnote text-status-failed">
+        <p role="alert" className="m-0 text-sm text-status-failed">
           {query.error.message}
         </p>
       )}
       {query.data && connections.length === 0 && (
-        <p className="m-0 rounded-md bg-surface px-4 py-3 text-footnote text-fg-muted">
-          还没有 MCP 连接。先到「设置 → 自定义」里添加一个，再回来勾上。
+        <p className="m-0 rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
+          还没有 MCP 连接。先到「偏好设置 → 自定义」里添加一个，再回来勾上。
         </p>
       )}
       {connections.length > 0 && (
-        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-md bg-surface p-0">
+        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-md bg-muted p-0">
           {connections.map((c) => (
             <li
               key={c.id}
               className="flex items-center gap-3 border-border border-t px-4 py-3 first:border-t-0"
             >
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-body">{c.name}</span>
-                <span className="truncate text-caption text-fg-muted">
+                <span className="truncate text-base">{c.name}</span>
+                <span className="truncate text-xs text-muted-foreground">
                   {c.enabled ? `${c.tools.length} 个工具` : "已停用，勾了也暂时不生效"}
                 </span>
               </span>
-              <Toggle
-                label={`让这个 agent 使用 ${c.name}`}
+              <Switch
+                aria-label={`让这个 agent 使用 ${c.name}`}
                 checked={selected.includes(c.id)}
-                onChange={(on) => onChange(c.id, on)}
+                onCheckedChange={(on) => onChange(c.id, on)}
               />
             </li>
           ))}

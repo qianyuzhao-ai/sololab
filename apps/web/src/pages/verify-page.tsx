@@ -1,9 +1,9 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "../components/button.tsx";
 import { CodeInput } from "../components/code-input.tsx";
-import { IconButton } from "../components/icon-button.tsx";
-import { ChevronLeftIcon } from "../components/icons.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { Spinner } from "../components/ui/spinner.tsx";
 import { authClient } from "../lib/auth-client.ts";
 import {
   OTP_ALLOWED_ATTEMPTS,
@@ -78,15 +78,22 @@ export function VerifyPage({ email, redirect }: { email: string; redirect?: stri
   return (
     <CenteredPage>
       <div className="absolute top-6 left-6">
-        <IconButton label="返回" onClick={backToLogin}>
-          <ChevronLeftIcon />
-        </IconButton>
+        <Button
+          variant="ghost"
+          aria-label="返回"
+          title="返回"
+          onClick={backToLogin}
+          size="icon"
+          type="button"
+        >
+          <ChevronLeftIcon size={20} aria-hidden="true" />
+        </Button>
       </div>
 
       <div className="flex flex-col items-center gap-3">
-        <h1 className="m-0 text-headline font-semibold">输入验证码</h1>
-        <p className="m-0 text-fg-muted">
-          已发到 <span className="text-fg">{email}</span>，10 分钟内有效
+        <h1 className="m-0 text-2xl font-semibold">输入验证码</h1>
+        <p className="m-0 text-muted-foreground">
+          已发到 <span className="text-foreground">{email}</span>，10 分钟内有效
         </p>
 
         <div className="mt-4 mb-2">
@@ -107,26 +114,27 @@ export function VerifyPage({ email, redirect }: { email: string; redirect?: stri
         <div
           role="status"
           aria-live="polite"
-          className="flex min-h-12 flex-col items-center gap-3 text-footnote"
+          className="flex min-h-12 flex-col items-center gap-3 text-sm"
         >
-          {status === "verifying" && <span className="text-fg-muted">正在验证…</span>}
+          {status === "verifying" && <span className="text-muted-foreground">正在验证…</span>}
 
           {status === "error" && (
             <span className="flex items-center gap-2">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-status-failed" />
               <span className="text-status-failed">验证码不对，再检查一下</span>
-              <span className="text-fg-muted">· 还能试 {attemptsLeft} 次</span>
+              <span className="text-muted-foreground">· 还能试 {attemptsLeft} 次</span>
             </span>
           )}
 
           {dead && (
             <>
-              <span className="text-fg">
+              <span className="text-foreground">
                 {status === "expired"
                   ? "这个验证码过期了，重新发一个吧"
                   : "试太多次了，重新发一个吧"}
               </span>
-              <Button onClick={resend} loading={resending}>
+              <Button onClick={resend} disabled={resending} type="button">
+                {resending && <Spinner data-icon="inline-start" />}
                 重新发送
               </Button>
             </>
@@ -134,23 +142,20 @@ export function VerifyPage({ email, redirect }: { email: string; redirect?: stri
 
           {(status === "typing" || status === "error") &&
             (waitSeconds > 0 ? (
-              <span className="text-fg-muted">没收到？{waitSeconds} 秒后可以重新发送</span>
+              <span className="text-muted-foreground">没收到？{waitSeconds} 秒后可以重新发送</span>
             ) : (
-              <Button variant="ghost" onClick={resend} loading={resending}>
+              <Button variant="ghost" onClick={resend} disabled={resending} type="button">
+                {resending && <Spinner data-icon="inline-start" />}
                 没收到？重新发送
               </Button>
             ))}
 
-          {notice && <span className="text-fg-muted">{notice}</span>}
+          {notice && <span className="text-muted-foreground">{notice}</span>}
         </div>
 
-        <button
-          type="button"
-          onClick={backToLogin}
-          className="mt-4 text-footnote text-accent hover:underline"
-        >
+        <Button type="button" variant="link" onClick={backToLogin} className="mt-4 h-auto p-0">
           换个邮箱
-        </button>
+        </Button>
       </div>
     </CenteredPage>
   );

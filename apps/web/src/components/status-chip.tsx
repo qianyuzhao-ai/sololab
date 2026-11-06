@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Badge } from "./ui/badge.tsx";
 
 /**
  * 状态的语气。每种对应 token 里的一个状态色。
@@ -15,7 +16,7 @@ const toneClass: Record<StatusTone, string> = {
   waiting: "text-status-waiting",
   done: "text-status-done",
   failed: "text-status-failed",
-  neutral: "text-fg-muted",
+  neutral: "text-muted-foreground",
 };
 
 export interface StatusChipProps {
@@ -23,15 +24,12 @@ export interface StatusChipProps {
   children: ReactNode;
 }
 
-/** 状态标签：一个小圆点加一段文字。颜色全部来自 token。 */
+/** 状态标签：一个小圆点加一段文字。在 shadcn 的 Badge（outline）上搭，颜色全部来自 token 的状态色。 */
 export function StatusChip({ tone, children }: StatusChipProps) {
   return (
-    <span
-      data-tone={tone}
-      className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 text-footnote ${toneClass[tone]}`}
-    >
+    <Badge variant="outline" data-tone={tone} className={toneClass[tone]}>
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
       {children}
-    </span>
+    </Badge>
   );
 }
