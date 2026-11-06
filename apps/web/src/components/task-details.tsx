@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { TASK_STATUS } from "../lib/user-events.ts";
 import { Markdown } from "./markdown.tsx";
 import { StatusChip } from "./status-chip.tsx";
+import { Button } from "./ui/button.tsx";
+import { Card } from "./ui/card.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible.tsx";
 
 export interface TaskDetailsProps {
   task: TaskView;
@@ -14,9 +17,10 @@ export interface TaskDetailsProps {
 export function TaskDetails({ task, fromName, toName, usage }: TaskDetailsProps) {
   const status = TASK_STATUS[task.status];
   return (
-    <section
+    <Card
+      role="region"
       aria-label="任务详情"
-      className="flex flex-col gap-4 rounded-lg border border-border bg-muted p-4"
+      className="gap-4 rounded-lg border border-border bg-muted p-4 ring-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-base font-semibold">任务详情</h2>
@@ -53,19 +57,21 @@ export function TaskDetails({ task, fromName, toName, usage }: TaskDetailsProps)
         <p className="m-0 text-sm text-muted-foreground">任务已取消，下面保留已生成的内容。</p>
       )}
       {task.status === "done" && task.result && (
-        <details>
-          <summary className="cursor-pointer rounded-sm text-sm text-primary focus-visible:outline-2 focus-visible:outline-primary">
-            查看最终结果
-          </summary>
-          <div className="pt-3">
+        <Collapsible>
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="link" className="h-auto p-0">
+              查看最终结果
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-3">
             <Markdown text={task.result} />
-          </div>
-        </details>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {usage}
       <p className="m-0 text-xs text-muted-foreground">
         执行过程只读。下方输入框用于与 {toName} 单独聊天。
       </p>
-    </section>
+    </Card>
   );
 }

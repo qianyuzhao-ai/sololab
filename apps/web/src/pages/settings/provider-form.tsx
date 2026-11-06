@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { ProviderOption } from "../../components/provider-option.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { RadioGroup } from "../../components/ui/radio-group.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { ApiError, providersApi } from "../../lib/api.ts";
 import { KIND_OPTIONS, kindLabel } from "../../lib/provider-labels.ts";
@@ -177,7 +178,7 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
   return (
     <div className="flex flex-col gap-4">
       {!form.editing && (
-        <div role="radiogroup" aria-label="厂商" className="flex gap-3">
+        <RadioGroup value={form.kind} aria-label="厂商" className="flex gap-3">
           {KIND_OPTIONS.map((o) => (
             <ProviderOption
               key={o.kind}
@@ -187,7 +188,7 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
               onSelect={() => form.setKind(o.kind)}
             />
           ))}
-        </div>
+        </RadioGroup>
       )}
 
       {!compact && (

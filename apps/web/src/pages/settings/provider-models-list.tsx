@@ -6,6 +6,15 @@ import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../components/ui/table.tsx";
 import { usageApi } from "../../lib/api.ts";
 import { useProviderActions } from "../../lib/use-providers.ts";
 import { ProviderModelForm } from "./provider-model-form.tsx";
@@ -70,18 +79,22 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
         </p>
       )}
       <div className="overflow-x-auto rounded-lg bg-muted">
-        <table className="w-full min-w-180 border-collapse text-left">
-          <caption className="sr-only">模型参数与价格比较</caption>
-          <thead className="text-xs text-muted-foreground">
-            <tr>
+        <Table className="min-w-180 caption-top border-collapse text-left">
+          <TableCaption className="sr-only">模型参数与价格比较</TableCaption>
+          <TableHeader className="[&_tr]:border-b-0 text-xs text-muted-foreground">
+            <TableRow className="border-0 hover:bg-transparent">
               {["模型 / ID", "能力", "上下文", "最大输出", "价格 / 百万 token"].map((h) => (
-                <th key={h} className="px-4 py-3 font-normal">
+                <TableHead
+                  scope="col"
+                  key={h}
+                  className="h-auto whitespace-normal text-muted-foreground px-4 py-3 font-normal"
+                >
                   {h}
-                </th>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="[&_tr:last-child]:border-t">
             {visibleModels.map((id) => {
               const model = provider.modelDetails?.find((m) => m.id === id),
                 price = prices.data?.prices.find((p) => p.model === id);
@@ -93,8 +106,8 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <tr key={id} className="border-t border-border hover:bg-accent">
-                  <td className="max-w-64 px-4 py-4">
+                <TableRow key={id} className="border-t border-b-0 border-border hover:bg-accent">
+                  <TableCell className="whitespace-normal max-w-64 px-4 py-4">
                     <Link
                       to="/settings/providers/$providerId/models/$modelId"
                       params={{ providerId: provider.id, modelId: id }}
@@ -104,17 +117,17 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
                       <span className="break-words text-base">{model?.name || id}</span>
                       <span className="break-all text-xs text-muted-foreground">{id}</span>
                     </Link>
-                  </td>
-                  <td className="px-4 py-4 text-xs text-muted-foreground">
+                  </TableCell>
+                  <TableCell className="whitespace-normal px-4 py-4 text-xs text-muted-foreground">
                     {capabilities || "能力未知"}
-                  </td>
-                  <td className="px-4 py-4 text-sm tabular-nums">
+                  </TableCell>
+                  <TableCell className="whitespace-normal px-4 py-4 text-sm tabular-nums">
                     {formatTokens(model?.contextWindow)}
-                  </td>
-                  <td className="px-4 py-4 text-sm tabular-nums">
+                  </TableCell>
+                  <TableCell className="whitespace-normal px-4 py-4 text-sm tabular-nums">
                     {formatTokens(model?.maxOutputTokens)}
-                  </td>
-                  <td className="px-4 py-4 text-xs text-muted-foreground tabular-nums">
+                  </TableCell>
+                  <TableCell className="whitespace-normal px-4 py-4 text-xs text-muted-foreground tabular-nums">
                     {price ? (
                       <>
                         <div>
@@ -127,12 +140,12 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
                     ) : (
                       "价格未知"
                     )}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {!models.length && (
           <p role="status" className="m-0 p-6 text-center text-muted-foreground">
             {search

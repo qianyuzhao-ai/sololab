@@ -5,6 +5,15 @@ import { useState } from "react";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../components/ui/table.tsx";
 import { UsageTrend } from "../../components/usage-trend.tsx";
 import { accountApi, providersApi, usageApi } from "../../lib/api.ts";
 import { dailyTrend, formatCost, summarizeUsage, usageRange } from "../../lib/usage.ts";
@@ -180,44 +189,66 @@ export function UsagePage() {
           <UsageTrend days={t.calls ? dailyTrend(range.from, range.to, summary.days) : []} />
           {rows.length > 0 && (
             <div className="max-h-96 overflow-auto rounded-lg border border-border">
-              <table className="w-full border-collapse text-left text-sm">
-                <caption className="p-3 text-left font-semibold">每日明细</caption>
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="p-3 font-normal">日期</th>
-                    <th className="p-3 font-normal">Agent / 模型</th>
-                    <th className="p-3 text-right font-normal">已知 token</th>
-                    <th className="p-3 text-right font-normal">估算费用</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr
-                      key={[r.day, r.agentId, r.providerId, r.model, r.currency].join(":")}
-                      className="border-b border-border last:border-0"
+              <Table className="caption-top border-collapse text-left text-sm">
+                <TableCaption className="mt-0 p-3 text-left font-semibold text-foreground">
+                  每日明细
+                </TableCaption>
+                <TableHeader>
+                  <TableRow className="border-b border-border text-muted-foreground hover:bg-transparent">
+                    <TableHead
+                      scope="col"
+                      className="h-auto whitespace-normal text-muted-foreground p-3 font-normal"
                     >
-                      <td className="whitespace-nowrap p-3">{r.day}</td>
-                      <td className="p-3">
+                      日期
+                    </TableHead>
+                    <TableHead
+                      scope="col"
+                      className="h-auto whitespace-normal text-muted-foreground p-3 font-normal"
+                    >
+                      Agent / 模型
+                    </TableHead>
+                    <TableHead
+                      scope="col"
+                      className="h-auto whitespace-normal text-muted-foreground p-3 text-right font-normal"
+                    >
+                      已知 token
+                    </TableHead>
+                    <TableHead
+                      scope="col"
+                      className="h-auto whitespace-normal text-muted-foreground p-3 text-right font-normal"
+                    >
+                      估算费用
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((r) => (
+                    <TableRow
+                      key={[r.day, r.agentId, r.providerId, r.model, r.currency].join(":")}
+                      className="border-b border-border hover:bg-transparent last:border-0"
+                    >
+                      <TableCell className="whitespace-nowrap p-3">{r.day}</TableCell>
+                      <TableCell className="whitespace-normal p-3">
                         <span>{agentOptions.get(r.agentId) ?? r.agentName}</span>
                         <div className="text-xs text-muted-foreground">
                           {providerOptions.get(r.providerId) ?? r.providerName} · {r.model}
                         </div>
-                      </td>
-                      <td className="p-3 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="whitespace-normal p-3 text-right tabular-nums">
                         {r.totalTokens.toLocaleString("zh-CN")}
                         {r.missingUsage > 0 ? "（部分）" : ""}
                         {r.estimated > 0 ? "（含估算）" : ""}
-                      </td>
-                      <td className="whitespace-nowrap p-3 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap p-3 text-right tabular-nums">
                         {r.currency && r.calls > r.unpriced
                           ? formatCost(r.costNanos, r.currency)
                           : "未计价"}
                         {r.unpriced > 0 && r.calls > r.unpriced ? " + 未计价" : ""}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
           <p className="m-0 text-xs text-muted-foreground">

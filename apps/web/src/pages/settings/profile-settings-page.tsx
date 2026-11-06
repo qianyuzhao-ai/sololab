@@ -1,7 +1,7 @@
 import { EMPTY_PROFILE, type UserProfile } from "@sololab/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon } from "../../components/icons.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
 import { accountApi } from "../../lib/api.ts";
@@ -83,7 +83,13 @@ export function ProfileSettingsPage() {
         {state === "saving" && "正在保存…"}
         {state === "saved" && (
           <>
-            <CheckIcon width={16} height={16} className="text-status-done" />
+            <CheckIcon
+              size={20}
+              aria-hidden="true"
+              width={16}
+              height={16}
+              className="text-status-done"
+            />
             已保存
           </>
         )}

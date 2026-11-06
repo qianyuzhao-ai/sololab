@@ -4,6 +4,15 @@ import { useState } from "react";
 import { ProviderLogo } from "../../components/provider-logo.tsx";
 import { StatusChip } from "../../components/status-chip.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../components/ui/table.tsx";
 import { detailLine, kindLabel, statusLine } from "../../lib/provider-labels.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 import { ProviderDialog } from "./provider-dialog.tsx";
@@ -72,23 +81,51 @@ export function ProvidersPage() {
             ))}
           </fieldset>
           <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full min-w-180 border-collapse text-left">
-              <caption className="sr-only">模型服务商与连接状态</caption>
-              <thead className="bg-background text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-normal">服务商</th>
-                  <th className="px-3 py-3 font-normal">连接状态</th>
-                  <th className="px-3 py-3 font-normal">模型</th>
-                  <th className="px-3 py-3 font-normal">Agent</th>
-                  <th className="px-4 py-3 text-right font-normal">操作</th>
-                </tr>
-              </thead>
-              <tbody className="bg-muted">
+            <Table className="min-w-180 caption-top border-collapse text-left">
+              <TableCaption className="sr-only">模型服务商与连接状态</TableCaption>
+              <TableHeader className="[&_tr]:border-b-0 bg-background text-xs text-muted-foreground">
+                <TableRow className="border-0 hover:bg-transparent">
+                  <TableHead
+                    scope="col"
+                    className="h-auto whitespace-normal text-muted-foreground px-4 py-3 font-normal"
+                  >
+                    服务商
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    className="h-auto whitespace-normal text-muted-foreground px-3 py-3 font-normal"
+                  >
+                    连接状态
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    className="h-auto whitespace-normal text-muted-foreground px-3 py-3 font-normal"
+                  >
+                    模型
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    className="h-auto whitespace-normal text-muted-foreground px-3 py-3 font-normal"
+                  >
+                    Agent
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    className="h-auto whitespace-normal text-muted-foreground px-4 py-3 text-right font-normal"
+                  >
+                    操作
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="[&_tr:last-child]:border-t bg-muted">
                 {shown.map(({ kind, provider }) => {
                   const status = provider ? statusLine(provider) : null;
                   return (
-                    <tr key={provider?.id ?? kind} className="border-t border-border">
-                      <td className="px-4 py-3">
+                    <TableRow
+                      key={provider?.id ?? kind}
+                      className="border-t border-b-0 border-border hover:bg-transparent"
+                    >
+                      <TableCell className="whitespace-normal px-4 py-3">
                         <div className="flex items-center gap-3">
                           <ProviderLogo kind={kind} />
                           <div className="flex min-w-0 flex-col gap-1">
@@ -106,8 +143,8 @@ export function ProvidersPage() {
                             </span>
                           </div>
                         </div>
-                      </td>
-                      <td className="px-3 py-3">
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-3 py-3">
                         <StatusChip tone={status?.tone ?? "neutral"}>
                           {provider
                             ? provider.status === "ok"
@@ -117,14 +154,14 @@ export function ProvidersPage() {
                                 : "未验证"
                             : "待配置"}
                         </StatusChip>
-                      </td>
-                      <td className="px-3 py-3 text-sm tabular-nums">
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-3 py-3 text-sm tabular-nums">
                         {provider?.models.length ?? "—"}
-                      </td>
-                      <td className="px-3 py-3 text-sm tabular-nums">
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-3 py-3 text-sm tabular-nums">
                         {provider?.agentCount ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right">
+                      </TableCell>
+                      <TableCell className="whitespace-normal px-4 py-3 text-right">
                         <Button
                           variant={provider?.status === "failed" ? "outline" : "ghost"}
                           onClick={() =>
@@ -144,12 +181,12 @@ export function ProvidersPage() {
                               : "配置"
                             : "开始配置"}
                         </Button>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             {!shown.length && (
               <p className="m-0 bg-muted p-6 text-center text-muted-foreground">
                 没有符合条件的配置

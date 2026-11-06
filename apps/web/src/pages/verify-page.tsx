@@ -1,7 +1,7 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CodeInput } from "../components/code-input.tsx";
-import { ChevronLeftIcon } from "../components/icons.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Spinner } from "../components/ui/spinner.tsx";
 import { authClient } from "../lib/auth-client.ts";
@@ -86,7 +86,7 @@ export function VerifyPage({ email, redirect }: { email: string; redirect?: stri
           size="icon"
           type="button"
         >
-          <ChevronLeftIcon />
+          <ChevronLeftIcon size={20} aria-hidden="true" />
         </Button>
       </div>
 

@@ -1,7 +1,7 @@
 import type { ProviderKind } from "@sololab/protocol";
+import { SettingsIcon } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { ClaudeLogo, DeepSeekLogo, OpenAILogo } from "./brand-logos.tsx";
-import { SettingsIcon } from "./icons.tsx";
 
 const LOGOS: Partial<Record<ProviderKind, ComponentType<SVGProps<SVGSVGElement>>>> = {
   openai: OpenAILogo,
@@ -27,7 +27,7 @@ export function ProviderLogo({ kind, size = "md" }: ProviderLogoProps) {
         size === "lg" ? "size-10" : "size-9"
       }`}
     >
-      {Logo ? <Logo className="size-6" /> : <SettingsIcon />}
+      {Logo ? <Logo className="size-6" /> : <SettingsIcon size={20} aria-hidden="true" />}
     </span>
   );
 }
