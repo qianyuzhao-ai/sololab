@@ -27,6 +27,13 @@
 }
 
 @layer base {
+  /*
+   * Tailwind v4 的 border 默认是文字颜色。shadcn 初始化时会加这一行，
+   * 让没写颜色的 border 用 border 色、焦点外框用 ring 色。我们没跑 shadcn init，所以手动补上。
+   */
+  * {
+    @apply border-border outline-ring/50;
+  }
   :root {
     color-scheme: light dark;
   }
