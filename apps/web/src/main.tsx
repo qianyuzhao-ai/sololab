@@ -4,6 +4,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { router } from "./router.tsx";
 import "./styles.css";
+import "./lib/preferences.ts";
+import { isDesktop } from "./lib/platform.ts";
+
+if (isDesktop && navigator.platform.startsWith("Mac")) {
+  document.documentElement.dataset.platform = "macos";
+}
 
 /** 接口数据的缓存。窗口重新获得焦点时不自动重拉，免得编辑到一半列表跳动。 */
 const queryClient = new QueryClient({

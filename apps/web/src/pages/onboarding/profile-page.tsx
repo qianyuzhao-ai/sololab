@@ -2,9 +2,10 @@ import { EMPTY_PROFILE, type UserProfile } from "@sololab/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { ApiError, accountApi } from "../../lib/api.ts";
 import { OnboardingFrame, OnboardingHeading } from "./frame.tsx";
 
@@ -74,15 +75,16 @@ export function ProfileStepPage() {
           maxLength={2000}
         />
         {error && (
-          <p role="alert" className="m-0 text-footnote text-status-failed">
+          <p role="alert" className="m-0 text-sm text-status-failed">
             {error}
           </p>
         )}
         <div className="flex justify-end gap-3 pt-2">
-          <Button variant="ghost" onClick={next}>
+          <Button variant="ghost" onClick={next} type="button">
             跳过
           </Button>
-          <Button type="submit" loading={saving}>
+          <Button type="submit" disabled={saving}>
+            {saving && <Spinner data-icon="inline-start" />}
             下一步
           </Button>
         </div>

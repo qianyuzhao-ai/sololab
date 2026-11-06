@@ -4,6 +4,7 @@ export * from "./codec.ts";
 export * from "./mcp.ts";
 export * from "./messages.ts";
 export * from "./parts.ts";
+export * from "./provider-models.ts";
 export * from "./providers.ts";
 export * from "./tasks.ts";
 export * from "./usage.ts";

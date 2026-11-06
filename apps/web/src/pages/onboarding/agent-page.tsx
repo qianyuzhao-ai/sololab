@@ -2,11 +2,12 @@ import type { AgentColor } from "@sololab/protocol";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { Button } from "../../components/button.tsx";
 import { ColorPicker } from "../../components/color-picker.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { ApiError, accountApi } from "../../lib/api.ts";
 import { defaultModelChoice, modelChoices, parseModelChoice } from "../../lib/onboarding.ts";
 import { useProviders } from "../../lib/use-providers.ts";
@@ -54,14 +55,11 @@ export function AgentStepPage() {
 
   return (
     <OnboardingFrame step={4} back="/onboarding/profile">
-      <div
-        className="flex items-center gap-3.5 rounded-lg bg-surface px-4 py-3.5"
-        aria-live="polite"
-      >
+      <div className="flex items-center gap-3.5 rounded-lg bg-muted px-4 py-3.5" aria-live="polite">
         <AgentAvatar color={color} size="l" primary />
         <span className="flex flex-col">
-          <span className="text-body">{name.trim() || "还没起名字"}</span>
-          <span className="text-footnote text-fg-muted">
+          <span className="text-base">{name.trim() || "还没起名字"}</span>
+          <span className="text-sm text-muted-foreground">
             主 agent{picked ? ` · ${picked.model}` : ""}
           </span>
         </span>
@@ -96,21 +94,22 @@ export function AgentStepPage() {
           emptyText="还没有测试通过的 Provider"
         />
         {providers && choices.length === 0 && (
-          <p className="m-0 text-footnote text-fg-muted">
+          <p className="m-0 text-sm text-muted-foreground">
             先回上一步
-            <Link to="/onboarding/provider" className="mx-1 text-accent">
+            <Link to="/onboarding/provider" className="mx-1 text-primary">
               接一个模型
             </Link>
             并测试通过。
           </p>
         )}
         {error && (
-          <p role="alert" className="m-0 text-footnote text-status-failed">
+          <p role="alert" className="m-0 text-sm text-status-failed">
             {error}
           </p>
         )}
         <div className="flex justify-end pt-2">
-          <Button type="submit" loading={saving} disabled={!canCreate}>
+          <Button type="submit" disabled={saving || !canCreate}>
+            {saving && <Spinner data-icon="inline-start" />}
             创建
           </Button>
         </div>

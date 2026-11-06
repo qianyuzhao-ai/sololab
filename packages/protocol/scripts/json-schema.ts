@@ -5,6 +5,7 @@ import {
   AgentView,
   CreateAgentRequest,
   MeResponse,
+  PinAgentRequest,
   SocketTicketResponse,
   UserProfile,
 } from "../src/agents.ts";
@@ -16,6 +17,12 @@ import {
   UpdateMcpRequest,
 } from "../src/mcp.ts";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
+import {
+  ModelVerification,
+  ProviderModel,
+  SaveProviderModel,
+  VerifyProviderModel,
+} from "../src/provider-models.ts";
 import {
   CreateProviderRequest,
   ProviderListResponse,
@@ -47,6 +54,10 @@ export function buildJsonSchema(): string {
       // 这样 Swift 端照着生成的代码也能容忍新加的字段，跟 TS 端行为一致。
       ClientMessage: z.toJSONSchema(ClientMessage, { io: "input" }),
       ServerMessage: z.toJSONSchema(ServerMessage, { io: "input" }),
+      ProviderModel: z.toJSONSchema(ProviderModel, { io: "input" }),
+      SaveProviderModel: z.toJSONSchema(SaveProviderModel, { io: "input" }),
+      ModelVerification: z.toJSONSchema(ModelVerification, { io: "input" }),
+      VerifyProviderModel: z.toJSONSchema(VerifyProviderModel, { io: "input" }),
       // HTTP 接口
       ProviderView: z.toJSONSchema(ProviderView, { io: "input" }),
       ProviderListResponse: z.toJSONSchema(ProviderListResponse, { io: "input" }),
@@ -61,6 +72,7 @@ export function buildJsonSchema(): string {
       AgentListResponse: z.toJSONSchema(AgentListResponse, { io: "input" }),
       AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
       CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
+      PinAgentRequest: z.toJSONSchema(PinAgentRequest, { io: "input" }),
       TaskView: z.toJSONSchema(TaskView, { io: "input" }),
       CreateMcpRequest: z.toJSONSchema(CreateMcpRequest, { io: "input" }),
       UpdateMcpRequest: z.toJSONSchema(UpdateMcpRequest, { io: "input" }),

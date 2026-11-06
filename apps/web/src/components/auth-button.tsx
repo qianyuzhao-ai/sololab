@@ -1,4 +1,6 @@
-import type { ButtonHTMLAttributes } from "react";
+import { MailIcon } from "lucide-react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { AppleLogo, GoogleLogo } from "./brand-logos.tsx";
 
 export type AuthProvider = "apple" | "google" | "email";
 
@@ -8,6 +10,12 @@ const labels: Record<AuthProvider, string> = {
   email: "用邮箱继续",
 };
 
+const logos: Record<AuthProvider, ReactNode> = {
+  apple: <AppleLogo className="size-5" />,
+  google: <GoogleLogo className="size-5" />,
+  email: <MailIcon size={20} aria-hidden="true" />,
+};
+
 export interface AuthButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   provider: AuthProvider;
 }
@@ -15,7 +23,7 @@ export interface AuthButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 /**
  * 登录方式按钮，360×48 胶囊。
  * Apple 按官方规范用反色实心（深色模式白底黑字，浅色模式黑底白字），Google 和邮箱用描边。
- * 左边的标志是占位，接 Apple / Google 登录时换成官方提供的标志。
+ * 左边是官方标志：Apple 单色跟着文字颜色走，Google 用四色 G。
  */
 export function AuthButton({
   provider,
@@ -27,14 +35,14 @@ export function AuthButton({
   return (
     <button
       type={type}
-      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full text-body transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full text-base transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
         apple
-          ? "bg-fg text-bg hover:opacity-90"
-          : "border border-border bg-surface text-fg hover:bg-surface-2"
+          ? "bg-foreground text-background hover:opacity-90"
+          : "border border-border bg-muted text-foreground hover:bg-accent"
       } ${className}`}
       {...rest}
     >
-      <span aria-hidden="true" className="size-5 rounded-sm bg-current opacity-80" />
+      {logos[provider]}
       {labels[provider]}
     </button>
   );

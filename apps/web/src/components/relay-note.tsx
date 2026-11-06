@@ -1,7 +1,10 @@
 import type { AgentColor } from "@sololab/protocol";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 import { AgentAvatar } from "./agent-avatar.tsx";
-import { ChevronDownIcon, ChevronRightIcon } from "./icons.tsx";
+import { Button } from "./ui/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible.tsx";
+import { Marker } from "./ui/marker.tsx";
 
 export interface RelayNoteProps {
   /** 对方 agent */
@@ -34,34 +37,38 @@ export function RelayNote({
 }: RelayNoteProps) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="flex flex-col items-center gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 rounded-full px-2 py-1 text-footnote text-fg-muted hover:bg-surface"
-      >
-        {direction === "from" ? "消息来自" : "已发消息给"}
-        <AgentAvatar color={agentColor} size="s" />
-        <span>{agentName}</span>
-        {open ? (
-          <ChevronDownIcon width={14} height={14} />
-        ) : (
-          <ChevronRightIcon width={14} height={14} />
-        )}
-      </button>
-      {open && (
-        <div className="flex w-full max-w-[520px] flex-col gap-1 rounded-md bg-surface px-4 py-3">
-          <span className="text-caption text-fg-muted">{title}</span>
-          <p
-            className={`m-0 whitespace-pre-wrap break-words text-footnote ${
-              failed ? "text-status-failed" : "text-fg"
-            }`}
+    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col items-center gap-2">
+      <Marker className="justify-center">
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            type="button"
+            className="h-auto gap-1.5 rounded-full px-2 py-1 text-sm font-normal text-muted-foreground hover:bg-muted"
           >
-            {body}
-          </p>
-        </div>
-      )}
-    </div>
+            {direction === "from" ? "消息来自" : "已发消息给"}
+            <AgentAvatar color={agentColor} size="s" />
+            <span>{agentName}</span>
+            {open ? (
+              <ChevronDownIcon size={20} aria-hidden="true" width={14} height={14} />
+            ) : (
+              <ChevronRightIcon size={20} aria-hidden="true" width={14} height={14} />
+            )}
+          </Button>
+        </CollapsibleTrigger>
+      </Marker>
+      <CollapsibleContent
+        data-selectable
+        className="flex w-full max-w-130 flex-col gap-1 rounded-md bg-muted px-4 py-3"
+      >
+        <span className="text-xs text-muted-foreground">{title}</span>
+        <p
+          className={`m-0 whitespace-pre-wrap break-words text-sm ${
+            failed ? "text-status-failed" : "text-foreground"
+          }`}
+        >
+          {body}
+        </p>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

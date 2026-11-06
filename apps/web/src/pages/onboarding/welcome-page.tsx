@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { Button } from "../../components/button.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { OnboardingFrame } from "./frame.tsx";
 
 const STEPS = [
@@ -22,23 +22,28 @@ export function WelcomePage() {
         <AgentAvatar color="orange" size="m" />
       </div>
       <div className="flex flex-col items-center gap-1.5 text-center">
-        <h1 className="m-0 text-headline font-semibold">欢迎来到 SoloLab</h1>
-        <p className="m-0 text-fg-muted">先花两分钟设置一下，接下来三步：</p>
+        <h1 className="m-0 text-2xl font-semibold">欢迎来到 SoloLab</h1>
+        <p className="m-0 text-muted-foreground">先花两分钟设置一下，接下来三步：</p>
       </div>
       <ol className="m-0 mt-2 flex list-none flex-col gap-2.5 p-0">
         {STEPS.map(([title, detail], i) => (
-          <li key={title} className="flex items-center gap-3.5 rounded-lg bg-surface px-4 py-3.5">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-footnote">
+          <li key={title} className="flex items-center gap-3.5 rounded-lg bg-muted px-4 py-3.5">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm">
               {i + 1}
             </span>
             <span className="flex flex-col gap-0.5">
-              <span className="text-body">{title}</span>
-              <span className="text-footnote text-fg-muted">{detail}</span>
+              <span className="text-base">{title}</span>
+              <span className="text-sm text-muted-foreground">{detail}</span>
             </span>
           </li>
         ))}
       </ol>
-      <Button block className="mt-3" onClick={() => navigate({ to: "/onboarding/provider" })}>
+      <Button
+        onClick={() => navigate({ to: "/onboarding/provider" })}
+        size="lg"
+        className="mt-3 w-full"
+        type="button"
+      >
         开始设置
       </Button>
     </OnboardingFrame>
