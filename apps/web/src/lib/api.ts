@@ -16,6 +16,7 @@ import {
   MeResponse,
   ModelPrice,
   ModelVerification,
+  type PinAgentRequest,
   PriceListResponse,
   ProviderListResponse,
   ProviderView,
@@ -136,4 +137,7 @@ export const accountApi = {
   updateAgent: (id: string, body: UpdateAgentRequest) =>
     request("PUT", `/api/agents/${id}`, AgentDetail, body),
   deleteAgent: (id: string) => request("DELETE", `/api/agents/${id}`, null),
+  /** 置顶或取消置顶。可以置顶好几个。 */
+  pinAgent: (id: string, pinned: boolean) =>
+    request("PUT", `/api/agents/${id}/pin`, AgentView, { pinned } satisfies PinAgentRequest),
 };

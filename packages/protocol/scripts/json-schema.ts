@@ -5,6 +5,7 @@ import {
   AgentView,
   CreateAgentRequest,
   MeResponse,
+  PinAgentRequest,
   SocketTicketResponse,
   UserProfile,
 } from "../src/agents.ts";
@@ -71,6 +72,7 @@ export function buildJsonSchema(): string {
       AgentListResponse: z.toJSONSchema(AgentListResponse, { io: "input" }),
       AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
       CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
+      PinAgentRequest: z.toJSONSchema(PinAgentRequest, { io: "input" }),
       TaskView: z.toJSONSchema(TaskView, { io: "input" }),
       CreateMcpRequest: z.toJSONSchema(CreateMcpRequest, { io: "input" }),
       UpdateMcpRequest: z.toJSONSchema(UpdateMcpRequest, { io: "input" }),
