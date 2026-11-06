@@ -104,6 +104,7 @@
 
 部署（在 `apps/server` 目录下）：
 
-- `pnpm deploy:staging`：打包网页，部署到 staging（https://staging.example.workers.dev）。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
+- `pnpm deploy:staging`：只部署服务端到 staging（https://staging.example.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
+- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。其他 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
 - staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
 - 带登录的代码第一次上 staging 前，先设 `BETTER_AUTH_SECRET`、跑 `pnpm db:migrate:staging`，步骤见 `docs/p0.md` 第八节。

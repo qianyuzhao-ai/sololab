@@ -2,9 +2,12 @@
 
 多 agent 个人工作台
 
+Mac 客户端是产品入口。线上 Worker 只提供接口，不托管网页；浏览器仅用于本地开发和组件预览。
+
 - 架构方案：[docs/architecture.html](docs/architecture.html)（浏览器直接打开）
 - P0 执行文档：[docs/p0.md](docs/p0.md)
 - P1 执行文档：[docs/p1.md](docs/p1.md)
+- P1.5 执行文档：[docs/p1.5.md](docs/p1.5.md)
 - 文档规范：[CLAUDE.md](CLAUDE.md)
 
 ## 本地启动
@@ -47,14 +50,20 @@
 
 在仓库根目录执行：
 
-| 命令               | 干什么                                                                                                        |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`         | 同时启动服务端（http://localhost:8787）和网页（http://localhost:5173）。打开 5173 就行，接口请求会被转给 8787 |
-| `pnpm dev:desktop` | 在 `pnpm dev` 的基础上再开 Mac 客户端，连本地服务端。别和 `pnpm dev` 同时开，端口会撞                         |
-| `pnpm storybook`   | 启动组件展示页（http://localhost:6006）                                                                       |
-| `pnpm db:migrate`  | 把 `apps/server/migrations/` 里的建表 SQL 用到本地数据库                                                      |
+| 命令               | 干什么                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`         | 同时启动服务端（http://localhost:8787）和 Mac 界面的本地预览（http://localhost:5173）。接口请求会被转给 8787 |
+| `pnpm dev:desktop` | 在 `pnpm dev` 的基础上再开 Mac 客户端，连本地服务端。别和 `pnpm dev` 同时开，端口会撞                        |
+| `pnpm storybook`   | 启动组件展示页（http://localhost:6006）                                                                      |
+| `pnpm db:migrate`  | 把 `apps/server/migrations/` 里的建表 SQL 用到本地数据库                                                     |
 
 登录时验证码不会发邮件，直接打印在服务端的日志里，去终端里找。
+
+### 部署 staging
+
+在 `apps/server` 目录执行 `pnpm deploy:staging`，只发布接口，不构建网页。Mac 界面在打包客户端时构建，CI 也继续检查前端和 Storybook 构建。
+
+部署后 `/` 返回 404，`/api/health` 正常。其他 API 只接受 Mac 客户端来源，并继续校验会话。完整步骤和所需密钥见 [CLAUDE.md](CLAUDE.md)。
 
 ### 提交前
 
