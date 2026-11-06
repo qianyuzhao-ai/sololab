@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { ChevronLeftIcon } from "../../components/icons.tsx";
 import { StepIndicator } from "../../components/step-indicator.tsx";
 import { ONBOARDING_STEPS, type OnboardingPath } from "../../lib/onboarding.ts";
 
@@ -22,7 +22,7 @@ export function OnboardingFrame({ step, back, children }: OnboardingFrameProps) 
           aria-label="返回上一步"
           className="absolute top-6 left-6 flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <ChevronLeftIcon />
+          <ChevronLeftIcon size={20} aria-hidden="true" />
         </Link>
       )}
       {step && (

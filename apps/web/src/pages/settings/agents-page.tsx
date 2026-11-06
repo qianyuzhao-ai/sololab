@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRightIcon } from "lucide-react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { ChevronRightIcon } from "../../components/icons.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useProviders } from "../../lib/use-providers.ts";
@@ -79,7 +79,11 @@ export function AgentsPage() {
                     <span className="truncate text-sm text-muted-foreground">{model}</span>
                   </span>
                   {tag && <span className="shrink-0 text-xs text-muted-foreground">{tag}</span>}
-                  <ChevronRightIcon className="shrink-0 text-muted-foreground" />
+                  <ChevronRightIcon
+                    size={20}
+                    aria-hidden="true"
+                    className="shrink-0 text-muted-foreground"
+                  />
                 </Link>
               </li>
             );

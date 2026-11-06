@@ -8,12 +8,15 @@ import { Copy, RotateCw } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Markdown } from "./markdown.tsx";
 import { ToolCallCard } from "./tool-call-card.tsx";
+import { Bubble, BubbleContent } from "./ui/bubble.tsx";
+import { Button } from "./ui/button.tsx";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from "./ui/context-menu.tsx";
+import { Message, MessageContent } from "./ui/message.tsx";
 
 const ERROR_TEXT: Record<ChatErrorCode, string> = {
   unauthorized: "Key 不对或没有权限",
@@ -52,64 +55,74 @@ export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubb
 
   if (user) {
     return (
-      <div className="flex justify-end">
-        <BubbleMenu text={text}>
-          <div className="max-w-[520px] whitespace-pre-wrap break-words rounded-bubble bg-primary px-5 py-3 text-primary-foreground">
-            {text}
-          </div>
-        </BubbleMenu>
-      </div>
+      <Message align="end" className="text-base">
+        <MessageContent className="items-end">
+          <BubbleMenu text={text}>
+            <Bubble align="end" className="max-w-130">
+              <BubbleContent className="whitespace-pre-wrap rounded-bubble! border-0 px-5 py-3 text-base leading-normal">
+                {text}
+              </BubbleContent>
+            </Bubble>
+          </BubbleMenu>
+        </MessageContent>
+      </Message>
     );
   }
 
   return (
-    <div className="flex flex-col items-start gap-1.5">
-      {visible.map((p, i) =>
-        p.type === "tool" ? (
-          <div key={p.toolCallId} className="w-full">
-            {renderTool?.(p) ?? <ToolCallCard part={p} />}
-          </div>
-        ) : p.type === "text" ? (
-          // 片段只会追加、不会挪位置，用下标当 key 没问题。
-          // biome-ignore lint/suspicious/noArrayIndexKey: 片段只追加不重排
-          <BubbleMenu key={i} text={text} onRegenerate={streaming ? undefined : onRegenerate}>
-            <div className="max-w-[600px] rounded-bubble bg-muted px-5 py-3">
-              <Markdown text={p.text} />
-              {streaming && p === last && (
-                <span
-                  aria-hidden="true"
-                  className="ml-0.5 inline-block h-[1.1em] w-2 translate-y-[0.2em] animate-pulse rounded-sm bg-primary"
-                />
-              )}
+    <Message className="text-base">
+      <MessageContent className="items-start gap-1.5">
+        {visible.map((p, i) =>
+          p.type === "tool" ? (
+            <div key={p.toolCallId} className="w-full">
+              {renderTool?.(p) ?? <ToolCallCard part={p} />}
             </div>
-          </BubbleMenu>
-        ) : null,
-      )}
-      {streaming && (visible.length === 0 || last?.type === "tool") && (
-        <div className="rounded-bubble bg-muted px-5 py-3 text-muted-foreground">
-          <span className="animate-pulse">正在思考…</span>
-        </div>
-      )}
+          ) : p.type === "text" ? (
+            // 片段只会追加、不会挪位置，用下标当 key 没问题。
+            // biome-ignore lint/suspicious/noArrayIndexKey: 片段只追加不重排
+            <BubbleMenu key={i} text={text} onRegenerate={streaming ? undefined : onRegenerate}>
+              <Bubble variant="muted" className="max-w-150">
+                <BubbleContent className="rounded-bubble! border-0 px-5 py-3 text-base leading-normal">
+                  <Markdown text={p.text} />
+                  {streaming && p === last && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-0.5 inline-block h-[1.1em] w-2 translate-y-[0.2em] motion-safe:animate-pulse rounded-sm bg-primary"
+                    />
+                  )}
+                </BubbleContent>
+              </Bubble>
+            </BubbleMenu>
+          ) : null,
+        )}
+        {streaming && (visible.length === 0 || last?.type === "tool") && (
+          <Bubble variant="muted" className="max-w-full">
+            <BubbleContent className="rounded-bubble! border-0 px-5 py-3 text-muted-foreground">
+              <span className="motion-safe:animate-pulse">正在思考…</span>
+            </BubbleContent>
+          </Bubble>
+        )}
 
-      {message.status === "error" && (
-        <div className="flex items-center gap-2 pl-2 text-sm" role="alert">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-status-failed" />
-          <span className="text-status-failed">
-            {message.error
-              ? `${ERROR_TEXT[message.error.code]}：${message.error.detail}`
-              : "出错了"}
-          </span>
-          {onRegenerate && (
-            <button type="button" onClick={onRegenerate} className="text-primary hover:underline">
-              重试
-            </button>
-          )}
-        </div>
-      )}
-      {message.status === "stopped" && (
-        <span className="pl-2 text-xs text-muted-foreground">已停止</span>
-      )}
-    </div>
+        {message.status === "error" && (
+          <div className="flex items-center gap-2 pl-2 text-sm" role="alert">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-status-failed" />
+            <span className="text-status-failed">
+              {message.error
+                ? `${ERROR_TEXT[message.error.code]}：${message.error.detail}`
+                : "出错了"}
+            </span>
+            {onRegenerate && (
+              <Button type="button" variant="link" onClick={onRegenerate} className="h-auto p-0">
+                重试
+              </Button>
+            )}
+          </div>
+        )}
+        {message.status === "stopped" && (
+          <span className="pl-2 text-xs text-muted-foreground">已停止</span>
+        )}
+      </MessageContent>
+    </Message>
   );
 }
 

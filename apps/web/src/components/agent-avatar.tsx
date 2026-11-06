@@ -1,4 +1,6 @@
 import type { AgentColor } from "@sololab/protocol";
+import { Star } from "lucide-react";
+import { Avatar, AvatarFallback } from "./ui/avatar.tsx";
 
 const fillClass: Record<AgentColor, string> = {
   purple: "fill-agent-purple",
@@ -31,44 +33,41 @@ export interface AgentAvatarProps {
 export function AgentAvatar({ color, size = "m", primary = false, label }: AgentAvatarProps) {
   const s = sizeClass[size];
   return (
-    <span
-      className={`relative inline-block shrink-0 ${s.box}`}
+    <Avatar
+      className={`inline-block rounded-none after:hidden ${s.box}`}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >
-      <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
-        <path
-          className={fillClass[color]}
-          d="M50 8 C70 6 92 18 93 42 C94 58 86 66 88 78 C90 92 74 96 60 92 C48 89 40 95 28 92 C12 88 6 74 9 60 C11 50 6 42 9 32 C13 16 32 9 50 8 Z"
-        />
-        <ellipse
-          className="fill-on-agent"
-          cx="40"
-          cy="44"
-          rx="5.5"
-          ry="9"
-          transform="rotate(-12 40 44)"
-        />
-        <ellipse
-          className="fill-on-agent"
-          cx="62"
-          cy="42"
-          rx="5.5"
-          ry="9"
-          transform="rotate(-12 62 42)"
-        />
-      </svg>
+      <AvatarFallback className="rounded-none bg-transparent">
+        <svg viewBox="0 0 100 100" className="size-full" aria-hidden="true">
+          <path
+            className={fillClass[color]}
+            d="M50 8 C70 6 92 18 93 42 C94 58 86 66 88 78 C90 92 74 96 60 92 C48 89 40 95 28 92 C12 88 6 74 9 60 C11 50 6 42 9 32 C13 16 32 9 50 8 Z"
+          />
+          <ellipse
+            className="fill-on-agent"
+            cx="40"
+            cy="44"
+            rx="5.5"
+            ry="9"
+            transform="rotate(-12 40 44)"
+          />
+          <ellipse
+            className="fill-on-agent"
+            cx="62"
+            cy="42"
+            rx="5.5"
+            ry="9"
+            transform="rotate(-12 62 42)"
+          />
+        </svg>
+      </AvatarFallback>
       {primary && (
         <span
           className={`absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-agent-orange ring-2 ring-background ${s.badge}`}
         >
-          <svg viewBox="0 0 20 20" className="size-3/5" aria-hidden="true">
-            <path
-              className="fill-primary-foreground"
-              d="M10 1.8l2.5 5.2 5.7.8-4.1 4 1 5.7L10 14.8l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"
-            />
-          </svg>
+          <Star className="size-3/5 fill-current text-primary-foreground" aria-hidden="true" />
         </span>
       )}
-    </span>
+    </Avatar>
   );
 }

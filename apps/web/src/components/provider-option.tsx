@@ -1,5 +1,6 @@
 import type { ProviderKind } from "@sololab/protocol";
 import { ProviderLogo } from "./provider-logo.tsx";
+import { RadioGroupItem } from "./ui/radio-group.tsx";
 
 export interface ProviderOptionProps {
   name: string;
@@ -13,23 +14,19 @@ export interface ProviderOptionProps {
 /** 选厂商的卡片，四个一排。选中用 primary 描边加 primary-soft 底。 */
 export function ProviderOption({ name, kind, selected, onSelect, disabled }: ProviderOptionProps) {
   return (
-    // 卡片样式没法套在原生 radio 上；button 加 role="radio" 和 aria-checked，键盘和读屏一样能用。
-    // biome-ignore lint/a11y/useSemanticElements: 见上
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
+    <RadioGroupItem
+      value={kind}
       aria-label={name}
       disabled={disabled}
       onClick={onSelect}
-      className={`flex flex-1 flex-col items-center gap-2.5 rounded-lg border px-2 pt-4 pb-3.5 transition-colors duration-150 disabled:opacity-40 ${
+      className={`flex h-auto w-auto aspect-auto flex-1 flex-col items-center gap-2.5 rounded-lg border px-2 pt-4 pb-3.5 transition-colors duration-150 after:hidden disabled:opacity-40 ${
         selected
-          ? "border-primary bg-primary-soft ring-1 ring-primary"
-          : "border-border bg-muted hover:bg-accent"
+          ? "border-primary! bg-primary-soft! text-foreground ring-1 ring-primary"
+          : "border-border! bg-muted! text-foreground hover:bg-accent!"
       }`}
     >
       <ProviderLogo kind={kind} />
       <span className="text-sm text-foreground">{name}</span>
-    </button>
+    </RadioGroupItem>
   );
 }

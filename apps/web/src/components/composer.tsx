@@ -1,7 +1,7 @@
+import { ArrowUp, Square } from "lucide-react";
 import { type KeyboardEvent, useRef } from "react";
 import { shouldSendOnEnter, usePreferences } from "../lib/preferences.ts";
-import { SendIcon, StopIcon } from "./icons.tsx";
-import { Button } from "./ui/button.tsx";
+import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
 export interface ComposerProps {
   value: string;
@@ -39,12 +39,13 @@ export function Composer({
   }
 
   return (
-    <div
-      className={`flex items-end gap-2 rounded-bubble border border-border bg-muted py-1.5 pr-1.5 pl-5 ${
+    <InputGroup
+      aria-label="消息输入"
+      className={`h-auto items-end gap-2 rounded-bubble! border border-border bg-muted py-1.5 pr-1.5 pl-5 ${
         disabled ? "opacity-50" : ""
       }`}
     >
-      <textarea
+      <InputGroupTextarea
         ref={ref}
         rows={1}
         value={value}
@@ -56,19 +57,21 @@ export function Composer({
         className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
       {generating ? (
-        <Button
+        <InputGroupButton
+          variant="default"
           aria-label="停止"
           title="停止"
           onClick={onStop}
           disabled={disabled}
-          size="icon"
+          size="icon-sm"
           className="rounded-full"
           type="button"
         >
-          <StopIcon />
-        </Button>
+          <Square size={20} aria-hidden="true" fill="currentColor" />
+        </InputGroupButton>
       ) : (
-        <Button
+        <InputGroupButton
+          variant="default"
           aria-label="发送"
           title="发送"
           onClick={() => {
@@ -76,13 +79,13 @@ export function Composer({
             ref.current?.focus();
           }}
           disabled={!canSend}
-          size="icon"
+          size="icon-sm"
           className="rounded-full"
           type="button"
         >
-          <SendIcon />
-        </Button>
+          <ArrowUp size={20} aria-hidden="true" />
+        </InputGroupButton>
       )}
-    </div>
+    </InputGroup>
   );
 }

@@ -1,30 +1,34 @@
-import { useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-/** 代码块：等宽字体、accent 底，右上角语言名和复制按钮。代码高亮（Shiki）以后再加。 */
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
-  const [copied, setCopied] = useState(false);
+import { useHighlightedCode } from "../hooks/use-highlighted-code.ts";
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockLine,
+  CodeBlockTitle,
+} from "./ui/code-block.tsx";
+
+function MarkdownCodeBlock({ lang, code }: { lang: string; code: string }) {
+  const lines = useHighlightedCode(code, lang);
   return (
-    <div className="my-2 overflow-hidden rounded-md bg-accent">
-      <div className="flex items-center justify-between px-3.5 pt-2 text-xs text-muted-foreground">
-        <span>{lang || "代码"}</span>
-        <button
-          type="button"
-          className="hover:text-foreground"
-          onClick={async () => {
-            await navigator.clipboard.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? "已复制" : "复制"}
-        </button>
-      </div>
-      <pre className="m-0 overflow-x-auto px-3.5 pt-1.5 pb-3 font-mono text-sm">
-        <code>{code}</code>
-      </pre>
-    </div>
+    <CodeBlock className="my-2 bg-accent">
+      <CodeBlockHeader>
+        <CodeBlockTitle>{lang || "代码"}</CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton value={code} type="button" aria-label="复制代码" title="复制代码" />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      <CodeBlockContent className="m-0 text-sm">
+        {lines.map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: 代码行在流式生成时只追加，修改内容时复用行节点
+          <CodeBlockLine key={index}>{line}</CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+    </CodeBlock>
   );
 }
 
@@ -67,7 +71,7 @@ const components: Components = {
     const child = Array.isArray(children) ? children[0] : children;
     const props = (child as { props?: { className?: string; children?: unknown } })?.props ?? {};
     const lang = /language-([\w-]+)/.exec(props.className ?? "")?.[1] ?? "";
-    return <CodeBlock lang={lang} code={String(props.children ?? "").replace(/\n$/, "")} />;
+    return <MarkdownCodeBlock lang={lang} code={String(props.children ?? "").replace(/\n$/, "")} />;
   },
 };
 

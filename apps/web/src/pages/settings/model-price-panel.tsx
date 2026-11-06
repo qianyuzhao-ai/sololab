@@ -3,6 +3,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../components/ui/table.tsx";
 import { usageApi } from "../../lib/api.ts";
 import { PriceForm } from "./prices-page.tsx";
 import { DetailRow, panelClass } from "./provider-ui.tsx";
@@ -58,29 +67,53 @@ export function ModelPricePanel({
           {price?.currency ?? "币种未知"} / 百万 token
         </p>
         {official && price ? (
-          <table className="w-full text-left text-sm tabular-nums">
-            <caption className="sr-only">高峰与低谷价格</caption>
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="py-2 font-normal">计费项目</th>
-                <th className="py-2 font-normal">高峰</th>
-                <th className="py-2 font-normal">低谷</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="caption-top text-left text-sm tabular-nums">
+            <TableCaption className="sr-only">高峰与低谷价格</TableCaption>
+            <TableHeader className="[&_tr]:border-b-0 text-muted-foreground">
+              <TableRow className="border-0 hover:bg-transparent">
+                <TableHead
+                  scope="col"
+                  className="h-auto whitespace-normal px-0 text-muted-foreground py-2 font-normal"
+                >
+                  计费项目
+                </TableHead>
+                <TableHead
+                  scope="col"
+                  className="h-auto whitespace-normal px-0 text-muted-foreground py-2 font-normal"
+                >
+                  高峰
+                </TableHead>
+                <TableHead
+                  scope="col"
+                  className="h-auto whitespace-normal px-0 text-muted-foreground py-2 font-normal"
+                >
+                  低谷
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="[&_tr:last-child]:border-t">
               {[
                 ["输入 · 缓存未命中", price.input],
                 ["输入 · 缓存命中", price.cacheRead],
                 ["输出", price.output],
               ].map(([label, value]) => (
-                <tr key={label} className="border-t border-border">
-                  <th className="py-3 font-normal">{label}</th>
-                  <td className="py-3">{typeof value === "number" ? `$${value}` : "未提供"}</td>
-                  <td className="py-3">{typeof value === "number" ? `$${value / 2}` : "未提供"}</td>
-                </tr>
+                <TableRow
+                  key={label}
+                  className="border-t border-b-0 border-border hover:bg-transparent"
+                >
+                  <TableHead scope="row" className="h-auto whitespace-normal px-0 py-3 font-normal">
+                    {label}
+                  </TableHead>
+                  <TableCell className="whitespace-normal px-0 py-3">
+                    {typeof value === "number" ? `$${value}` : "未提供"}
+                  </TableCell>
+                  <TableCell className="whitespace-normal px-0 py-3">
+                    {typeof value === "number" ? `$${value / 2}` : "未提供"}
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         ) : (
           <dl className="m-0 divide-y divide-border">
             {[

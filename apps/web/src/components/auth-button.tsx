@@ -1,6 +1,6 @@
+import { MailIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { AppleLogo, GoogleLogo } from "./brand-logos.tsx";
-import { MailIcon } from "./icons.tsx";
 
 export type AuthProvider = "apple" | "google" | "email";
 
@@ -13,7 +13,7 @@ const labels: Record<AuthProvider, string> = {
 const logos: Record<AuthProvider, ReactNode> = {
   apple: <AppleLogo className="size-5" />,
   google: <GoogleLogo className="size-5" />,
-  email: <MailIcon />,
+  email: <MailIcon size={20} aria-hidden="true" />,
 };
 
 export interface AuthButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
