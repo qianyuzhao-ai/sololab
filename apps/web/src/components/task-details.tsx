@@ -19,6 +19,7 @@ export function TaskDetails({ task, fromName, toName, usage }: TaskDetailsProps)
   return (
     <Card
       role="region"
+      data-selectable
       aria-label="任务详情"
       className="gap-4 rounded-lg border border-border bg-muted p-4 ring-0"
     >

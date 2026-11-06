@@ -81,7 +81,7 @@ const components: Components = {
  */
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+    <div data-selectable className="break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>

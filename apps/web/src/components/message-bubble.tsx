@@ -55,7 +55,7 @@ export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubb
 
   if (user) {
     return (
-      <Message align="end" className="text-base">
+      <Message align="end" className="text-base" data-selectable>
         <MessageContent className="items-end">
           <BubbleMenu text={text}>
             <Bubble align="end" className="max-w-130">
@@ -70,7 +70,7 @@ export function MessageBubble({ message, onRegenerate, renderTool }: MessageBubb
   }
 
   return (
-    <Message className="text-base">
+    <Message className="text-base" data-selectable>
       <MessageContent className="items-start gap-1.5">
         {visible.map((p, i) =>
           p.type === "tool" ? (
