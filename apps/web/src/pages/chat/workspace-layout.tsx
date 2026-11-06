@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
+import { AppShell } from "./app-shell.tsx";
 import { ChatPage } from "./chat-page.tsx";
 
 const CloseSettingsContext = createContext<(() => void) | null>(null);
@@ -32,7 +33,11 @@ export function WorkspaceLayout({ primaryAgentId }: { primaryAgentId: string }) 
     <CloseSettingsContext
       value={() => void navigate({ href: background.current.href, replace: true })}
     >
-      {(inChat || inSettings) && <ChatPage key={agentId} agentId={agentId} taskId={taskId} />}
+      {(inChat || inSettings) && (
+        <AppShell>
+          <ChatPage key={agentId} agentId={agentId} taskId={taskId} />
+        </AppShell>
+      )}
       <Outlet />
     </CloseSettingsContext>
   );

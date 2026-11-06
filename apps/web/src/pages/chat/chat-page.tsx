@@ -14,6 +14,7 @@ import { TaskUsage } from "../../components/task-usage.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useChat } from "../../lib/use-chat.ts";
 import { useTasks } from "../../lib/use-user-events.tsx";
+import { useShell } from "./app-shell.tsx";
 import { ChatSidebar } from "./sidebar.tsx";
 import {
   TaskEventNote,
@@ -38,10 +39,11 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
     error,
     refetch,
   } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
+  const { sidebarOpen } = useShell();
   if (!agents)
     return (
       <main
-        className="flex h-dvh flex-col items-center justify-center gap-3 bg-background"
+        className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-background"
         role="status"
       >
         <p>{error ? "读取 agent 列表失败" : "正在加载…"}</p>
@@ -54,8 +56,8 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
     );
   if (agents && !agents.some((a) => a.id === agentId)) {
     return (
-      <div className="flex h-dvh">
-        <ChatSidebar agents={agents} currentId={agentId} />
+      <div className="flex min-w-0 flex-1">
+        {sidebarOpen && <ChatSidebar agents={agents} currentId={agentId} />}
         <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-background">
           <p className="m-0 text-lg">找不到这个 agent</p>
           <p className="m-0 text-muted-foreground">它可能已经被删掉了。</p>
@@ -72,6 +74,7 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
 /** 左侧栏 + 顶部 agent 名字和模型 + 消息 + 输入框。 */
 function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
   const { data: agents } = useQuery({ queryKey: ["agents"], queryFn: accountApi.agents });
+  const { sidebarOpen } = useShell();
   const { data: detail } = useQuery({
     queryKey: ["agent", agentId],
     queryFn: () => accountApi.agent(agentId),
@@ -150,8 +153,8 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
   }
 
   return (
-    <div className="flex h-dvh">
-      <ChatSidebar agents={agents ?? []} currentId={agentId} />
+    <div className="flex min-w-0 flex-1">
+      {sidebarOpen && <ChatSidebar agents={agents ?? []} currentId={agentId} />}
 
       <main className="relative flex min-w-0 flex-1 flex-col bg-background">
         <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2">

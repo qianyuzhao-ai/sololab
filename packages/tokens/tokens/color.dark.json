@@ -133,6 +133,21 @@
     },
     "agent-pink": {
       "$value": "#ec4c9a"
+    },
+    "material-window": {
+      "$value": "#28282a99"
+    },
+    "material-window-highlight": {
+      "$value": "#ffffff1f"
+    },
+    "material-window-outline": {
+      "$value": "#00000099"
+    },
+    "material-window-shadow": {
+      "$value": "#00000080"
+    },
+    "material-panel-shadow": {
+      "$value": "#00000059"
     }
   }
 }

@@ -164,6 +164,26 @@
     },
     "agent-pink": {
       "$value": "#ec4c9a"
+    },
+    "material-window": {
+      "$value": "#ececee9e",
+      "$description": "窗口外框的半透明底色（磨砂材质）。Mac App 里窗口下面是系统的 sidebar 材质，这个颜色只在浏览器开发时当替身"
+    },
+    "material-window-highlight": {
+      "$value": "#ffffff8c",
+      "$description": "窗口内侧 1px 高光边。Mac App 里由系统画，Figma 和浏览器预览用"
+    },
+    "material-window-outline": {
+      "$value": "#0000002e",
+      "$description": "窗口外侧 0.5px 轮廓线。Mac App 里由系统画，Figma 和浏览器预览用"
+    },
+    "material-window-shadow": {
+      "$value": "#00000047",
+      "$description": "窗口的大投影。Mac App 里由系统画，Figma 和浏览器预览用"
+    },
+    "material-panel-shadow": {
+      "$value": "#00000014",
+      "$description": "玻璃上不透明内容区的轻描边和阴影"
     }
   }
 }
