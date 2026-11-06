@@ -36,6 +36,7 @@ import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import type { z } from "zod";
 import { type Auth, type AuthSession, createAuth } from "./auth.ts";
+import { authTrustedOrigins, DESKTOP_ORIGIN, requireClientOrigin } from "./client-origin.ts";
 import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
 import { buildOtpEmail, sendWithResend } from "./email.ts";
 import { localOnly } from "./local-only.ts";
@@ -55,12 +56,9 @@ type AppEnv = {
 
 const app = new Hono<AppEnv>();
 
-/** 本地开发时网页跑在 Vite 上，跟 Worker 不是同一个端口。 */
-const LOCAL_WEB_ORIGIN = "http://localhost:5173";
-/** Mac App（Tauri）里页面的地址。App 跨源调接口，登录用 Bearer，不带 cookie。 */
-const DESKTOP_ORIGIN = "tauri://localhost";
-
-// 只给 App 放行跨源。网页是同源的，用不到 CORS。
+// 先校验来源，再处理 CORS，OPTIONS 预检也要遵守同一套规则。
+app.use("/api/dev/*", localOnly);
+app.use("/api/*", requireClientOrigin);
 app.use(
   "/api/*",
   cors({
@@ -83,7 +81,7 @@ const withAuth = createMiddleware<AppEnv>(async (c, next) => {
       database: c.env.DB,
       secret: c.env.BETTER_AUTH_SECRET,
       baseURL: origin,
-      trustedOrigins: local ? [origin, LOCAL_WEB_ORIGIN, DESKTOP_ORIGIN] : [origin, DESKTOP_ORIGIN],
+      trustedOrigins: authTrustedOrigins(c.env.ENVIRONMENT, origin),
       // 本地只打印到日志（冒烟脚本用的是 example.com 的假邮箱，真发会被退信）；线上走 Resend。
       sendOtp: local
         ? sendOtpToLog
@@ -417,7 +415,7 @@ app.post("/api/providers/:id/test", withAuth, requireSession, async (c) => {
 });
 
 /** 只在本地：冒烟脚本拿最近一次发出的验证码。 */
-app.get("/api/dev/last-otp", localOnly, (c) => {
+app.get("/api/dev/last-otp", (c) => {
   const otp = readLastOtp(c.req.query("email") ?? "");
   return otp ? c.json({ otp }) : c.json({ error: "not found" }, 404);
 });
