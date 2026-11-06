@@ -14,6 +14,7 @@ import { TaskUsage } from "../../components/task-usage.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useChat } from "../../lib/use-chat.ts";
 import { useTasks } from "../../lib/use-user-events.tsx";
+import { AgentIsland } from "./agent-island.tsx";
 import { useShell } from "./app-shell.tsx";
 import { ChatSidebar, ChatSplit } from "./sidebar.tsx";
 import {
@@ -166,20 +167,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
               退出任务定位
             </Link>
           )}
-          {agent && (
-            <Link
-              to="/settings/agents/$agentId"
-              params={{ agentId: agent.id }}
-              title="编辑这个 agent"
-              className="group flex items-center gap-2 rounded-full bg-background/70 py-1.5 pr-3 pl-1.5 text-foreground no-underline shadow-sm ring-1 ring-border backdrop-blur-md transition-[translate,scale,background-color,box-shadow] duration-(--sl-duration-normal) ease-spring hover:bg-accent hover:shadow-md motion-safe:hover:-translate-y-0.5 motion-safe:hover:scale-105 motion-safe:active:scale-95"
-            >
-              {/* hover 时头像晃一下、跳一下，像在打招呼 */}
-              <span className="inline-flex origin-bottom motion-safe:group-hover:animate-wiggle">
-                <AgentAvatar color={agent.color} size="s" primary={agent.isPrimary} />
-              </span>
-              <span className="text-base">{agent.name}</span>
-            </Link>
-          )}
+          {agent && <AgentIsland agent={agent} detail={detail} />}
         </header>
 
         <div className="pointer-events-none absolute inset-x-0 top-18 z-10 flex justify-center">
@@ -285,7 +273,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
 
         <div className="relative mx-auto w-full max-w-[760px] shrink-0 px-6 pb-5">
           {!atBottom && (
-            <div className="absolute -top-12 right-6">
+            <div className="absolute -top-12 left-1/2 -translate-x-1/2">
               <IconButton
                 variant="filled"
                 label="回到底部"
