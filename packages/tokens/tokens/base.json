@@ -22,31 +22,31 @@
     "$type": "dimension",
     "xs": {
       "$value": {
-        "value": 12,
+        "value": 11,
         "unit": "px"
       }
     },
     "sm": {
       "$value": {
-        "value": 14,
+        "value": 13,
         "unit": "px"
       }
     },
     "base": {
       "$value": {
-        "value": 16,
+        "value": 14,
         "unit": "px"
       }
     },
     "lg": {
       "$value": {
-        "value": 18,
+        "value": 16,
         "unit": "px"
       }
     },
     "2xl": {
       "$value": {
-        "value": 24,
+        "value": 22,
         "unit": "px"
       }
     }
@@ -56,31 +56,31 @@
     "$description": "每级字号对应的行高，key 跟 text 一一对应。Tailwind 里写 text-body 会自动带上。",
     "xs": {
       "$value": {
-        "value": 16,
+        "value": 14,
         "unit": "px"
       }
     },
     "sm": {
       "$value": {
-        "value": 20,
+        "value": 18,
         "unit": "px"
       }
     },
     "base": {
       "$value": {
-        "value": 24,
+        "value": 20,
         "unit": "px"
       }
     },
     "lg": {
       "$value": {
-        "value": 26,
+        "value": 22,
         "unit": "px"
       }
     },
     "2xl": {
       "$value": {
-        "value": 32,
+        "value": 28,
         "unit": "px"
       }
     }
@@ -99,35 +99,35 @@
     "$type": "dimension",
     "sm": {
       "$value": {
-        "value": 6,
+        "value": 4,
         "unit": "px"
       },
       "$description": "小标签、状态标签"
     },
     "md": {
       "$value": {
-        "value": 10,
+        "value": 6,
         "unit": "px"
       },
       "$description": "小按钮、输入框、菜单项"
     },
     "lg": {
       "$value": {
-        "value": 20,
+        "value": 8,
         "unit": "px"
       },
       "$description": "卡片、面板、对话框"
     },
     "xl": {
       "$value": {
-        "value": 20,
+        "value": 10,
         "unit": "px"
       },
-      "$description": "大卡片、大弹窗。shadcn 组件用得到，先跟 lg 一样，第 4 块定风格时再调"
+      "$description": "大卡片、大弹窗"
     },
     "bubble": {
       "$value": {
-        "value": 22,
+        "value": 16,
         "unit": "px"
       },
       "$description": "消息气泡"

@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.12 · 2026-11-06 · 状态：方案草案</div>
+  <div class="meta">版本 v0.13 · 2026-11-06 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.12 更新</strong>
+  <strong>v0.13 更新</strong>
+  <ul>
+    <li>Mac 端样式风格定为「Mac 原生感」：正文 13px、整体紧凑，小圆角，颜色贴近系统的灰；品牌紫只留给主按钮、开关和焦点圈，悬停和选中用灰（第 11 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.12 更新</strong>
   <ul>
     <li>Figma 里的基础组件改成照代码画，不再用公开组件库。看过的两套都不合用：一套是 2023 年的老版本，没有变量；另一套免费版的深色模式、聊天组件、侧栏都挪进了付费版（第 11、13 节）。</li>
   </ul>
@@ -678,7 +682,7 @@
   <li><strong>token 用 shadcn 的命名</strong>：shadcn 的组件代码里写死了 <code>bg-primary</code>、<code>text-muted-foreground</code> 这类 class。我们把语义色改成同一套名字（比如 <code>bg → background</code>、<code>fg → foreground</code>、<code>accent → primary</code>、<code>danger → destructive</code>），字号改成 <code>xs / sm / base / lg / 2xl</code>，数值都不变。这样复制进来的组件不用手改就能用上我们的颜色，以后升级也能直接对比差异。我们独有的状态色、agent 身份色保留原名。注意 shadcn 的 <code>accent</code> 指的是悬停时的浅底，不是品牌色，品牌紫改叫 <code>primary</code>。</li>
   <li><strong>交互底层用 Radix</strong>：shadcn 也支持 Base UI，但我们本来就在用 Radix，键盘操作、焦点、读屏这些行为已经摸熟了，不换。</li>
   <li><strong>Figma 组件照代码画</strong>：基础组件的结构以代码为准。照 <code>components/ui</code> 里的变体在 Figma 里画成组件，颜色、圆角、间距、字号全绑变量。这样 Figma 和真正上线的界面不会对不上。颜色、字号这些设计决定还是先改 Figma 变量，再同步到代码。</li>
-  <li><strong>外观</strong>：Mac 端的样式风格在 P1.5 里定下来。定好后先在 Figma 里调变量，再把胶囊按钮、圆角这类改动落到复制进来的组件代码里。</li>
+  <li><strong>外观</strong>：Mac 端走「Mac 原生感」，目标是用起来像系统自带的 App。比过三套方案（延续原来的大圆角胶囊风、Mac 原生感、shadcn 默认的中性灰），选了这套。具体是：正文 13px，字号整体小一号，更紧凑；圆角小，按钮是小圆角矩形，不是胶囊；底色、分割线、悬停都用贴近系统的灰；品牌紫只留给主按钮、开关、焦点圈和用户自己的消息。这些都只是 token 的值，组件代码不用改。侧栏毛玻璃用 Tauri 的窗口材质做。</li>
   <li><strong>Mac 手感</strong>：shadcn 默认是网页的感觉。Mac 端再加一层适配：按钮用默认箭头光标、界面框架上的文字不能选中、窗口可拖动、侧栏用系统毛玻璃。</li>
 </ul>
 
@@ -911,6 +915,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>Figma 基础组件</td><td>直接用 shadcn/ui 的公开 Figma 组件库，不自己维护；只换成我们的变量，业务组件自己画</td><td>v0.11</td></tr>
     <tr><td>Figma 基础组件（改）</td><td>不用公开组件库，照代码里的 shadcn/ui 组件画，全部绑变量；组件结构以代码为准，颜色等设计决定仍以 Figma 变量为准</td><td>v0.12</td></tr>
     <tr><td>P1.5 排期</td><td>换组件库、定好并实现 Mac 端样式风格，做完才开始 P2</td><td>v0.11</td></tr>
+    <tr><td>Mac 端样式风格</td><td>「Mac 原生感」：正文 13px、紧凑、小圆角、系统灰；紫色只用在主按钮、开关、焦点圈和用户消息。没选「延续原来的大圆角胶囊风」和「shadcn 中性灰」</td><td>v0.13</td></tr>
   </tbody>
 </table>
 </div>
