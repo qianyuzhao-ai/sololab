@@ -38,7 +38,7 @@ export const User: Story = {
   },
 };
 
-/** 悬停时出现复制、重新生成。 */
+/** 右键点气泡出菜单：复制（先选中文字就只复制选中的部分）、重新生成。 */
 export const Assistant: Story = {};
 
 export const Streaming: Story = {

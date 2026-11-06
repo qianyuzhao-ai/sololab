@@ -1,5 +1,4 @@
 import type { AgentView } from "@sololab/protocol";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Pencil, Pin, PinOff, Plus } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -18,7 +17,7 @@ import {
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
-import { accountApi } from "../../lib/api.ts";
+import { usePinAgent } from "../../lib/use-pin-agent.ts";
 import { useAgentActivity, useTasks } from "../../lib/use-user-events.tsx";
 import { hasActiveTask } from "../../lib/user-events.ts";
 
@@ -195,25 +194,15 @@ function AgentLink({ agent, ...props }: { agent: AgentView } & Omit<ComponentPro
   );
 }
 
-/** 右键菜单：置顶 / 取消置顶、编辑。改完先直接改本地的列表，服务端广播过来再以它为准。 */
+/** 右键菜单：置顶 / 取消置顶、编辑。 */
 function AgentMenu({ agent, children }: { agent: AgentView; children: ReactNode }) {
-  const queryClient = useQueryClient();
-  const pin = useMutation({
-    mutationFn: (pinned: boolean) => accountApi.pinAgent(agent.id, pinned),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<AgentView[]>(["agents"], (list) =>
-        list?.map((a) => (a.id === updated.id ? updated : a)),
-      );
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
-    },
-  });
-  const isPinned = agent.pinnedAt !== null;
+  const { isPinned, pending, toggle } = usePinAgent(agent);
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-44">
-        <ContextMenuItem disabled={pin.isPending} onSelect={() => pin.mutate(!isPinned)}>
+        <ContextMenuItem disabled={pending} onSelect={toggle}>
           {isPinned ? <PinOff /> : <Pin />}
           {isPinned ? "取消置顶" : "置顶"}
         </ContextMenuItem>
