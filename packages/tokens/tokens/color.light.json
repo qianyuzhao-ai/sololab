@@ -7,23 +7,23 @@
       "$description": "对话区底色"
     },
     "foreground": {
-      "$value": "#18181a",
+      "$value": "#1d1d1f",
       "$description": "主要文字"
     },
     "card": {
-      "$value": "#f1f1f3",
+      "$value": "#f5f5f7",
       "$description": "卡片底色"
     },
     "card-foreground": {
-      "$value": "#18181a",
+      "$value": "#1d1d1f",
       "$description": "卡片上的文字"
     },
     "popover": {
-      "$value": "#f1f1f3",
+      "$value": "#ffffff",
       "$description": "弹窗、菜单、浮层的底色"
     },
     "popover-foreground": {
-      "$value": "#18181a",
+      "$value": "#1d1d1f",
       "$description": "浮层上的文字"
     },
     "primary": {
@@ -35,31 +35,31 @@
       "$description": "primary / destructive 底上的文字和图标"
     },
     "primary-soft": {
-      "$value": "#f1ebff",
+      "$value": "#efeaf9",
       "$description": "品牌色的浅底：选中项、提及。shadcn 没有，我们自己加的"
     },
     "secondary": {
-      "$value": "#f1f1f3",
+      "$value": "#e8e8ed",
       "$description": "次要按钮的底色"
     },
     "secondary-foreground": {
-      "$value": "#18181a",
+      "$value": "#1d1d1f",
       "$description": "次要按钮上的文字"
     },
     "muted": {
-      "$value": "#f1f1f3",
+      "$value": "#f2f2f5",
       "$description": "浅灰底：agent 气泡、输入框"
     },
     "muted-foreground": {
-      "$value": "#6c6c73",
+      "$value": "#86868b",
       "$description": "次要文字"
     },
     "accent": {
-      "$value": "#e8e8eb",
+      "$value": "#e8e8ed",
       "$description": "悬停、选中时的浅底（选中行、字母键、加号按钮）。注意：不是品牌色，品牌色是 primary"
     },
     "accent-foreground": {
-      "$value": "#18181a",
+      "$value": "#1d1d1f",
       "$description": "accent 底上的文字"
     },
     "destructive": {
@@ -71,11 +71,11 @@
       "$description": "destructive 底上的文字。shadcn 默认写 text-white，我们的色板里没有白色"
     },
     "border": {
-      "$value": "#e3e3e6",
+      "$value": "#e3e3e8",
       "$description": "分割线、描边"
     },
     "input": {
-      "$value": "#e3e3e6",
+      "$value": "#d2d2d7",
       "$description": "输入框的边框"
     },
     "ring": {
@@ -83,11 +83,11 @@
       "$description": "键盘焦点圈"
     },
     "sidebar": {
-      "$value": "#f7f7f8",
+      "$value": "#efeff2",
       "$description": "侧栏底色，比对话区稍深（浅色下稍灰）"
     },
     "sidebar-foreground": {
-      "$value": "#18181a",
+      "$value": "#1d1d1f",
       "$description": "侧栏文字"
     },
     "sidebar-primary": {
@@ -98,14 +98,14 @@
       "$value": "#ffffff"
     },
     "sidebar-accent": {
-      "$value": "#e8e8eb",
+      "$value": "#dcdce1",
       "$description": "侧栏里悬停、选中的行"
     },
     "sidebar-accent-foreground": {
-      "$value": "#18181a"
+      "$value": "#1d1d1f"
     },
     "sidebar-border": {
-      "$value": "#e3e3e6"
+      "$value": "#dcdce1"
     },
     "sidebar-ring": {
       "$value": "#6b3ad6"

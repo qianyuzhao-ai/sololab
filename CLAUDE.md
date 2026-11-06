@@ -77,7 +77,7 @@
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
 - token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（<figma-design-url> ），变量按 shadcn 命名；旧稿（<figma-design-url> ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
 - Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/handoff-figma-components.md`。
-- 字号只有五级：`text-xs`（12）、`text-sm`（14）、`text-base`（16）、`text-lg`（18）、`text-2xl`（24），都自带行高，一般不用再写 `leading-*`。
+- 字号只有五级：`text-xs`（11）、`text-sm`（13）、`text-base`（14）、`text-lg`（16）、`text-2xl`（22），都自带行高，一般不用再写 `leading-*`。这是 P1.5 定的「Mac 原生感」风格，正文一般用 `text-sm`。
 - 紫底按钮上的文字用 `text-primary-foreground`；删除这类危险按钮底色用 `bg-destructive`、文字用 `text-destructive-foreground`，不要用 `status-failed`。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
 - `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，用 `@/` 别名、不带后缀，改的时候照 shadcn 原来的写法改，方便 `shadcn add xxx --diff` 对比上游。

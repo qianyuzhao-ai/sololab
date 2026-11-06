@@ -4,52 +4,52 @@
 :root {
   --sl-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Segoe UI', sans-serif;
   --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --sl-text-xs: 12px;
-  --sl-text-sm: 14px;
-  --sl-text-base: 16px;
-  --sl-text-lg: 18px;
-  --sl-text-2xl: 24px;
-  --sl-leading-xs: 16px;
-  --sl-leading-sm: 20px;
-  --sl-leading-base: 24px;
-  --sl-leading-lg: 26px;
-  --sl-leading-2xl: 32px;
+  --sl-text-xs: 11px;
+  --sl-text-sm: 13px;
+  --sl-text-base: 14px;
+  --sl-text-lg: 16px;
+  --sl-text-2xl: 22px;
+  --sl-leading-xs: 14px;
+  --sl-leading-sm: 18px;
+  --sl-leading-base: 20px;
+  --sl-leading-lg: 22px;
+  --sl-leading-2xl: 28px;
   --sl-space-unit: 4px; /** 4pt 网格的基本单位。所有间距都是它的整数倍。 */
-  --sl-radius-sm: 6px; /** 小标签、状态标签 */
-  --sl-radius-md: 10px; /** 小按钮、输入框、菜单项 */
-  --sl-radius-lg: 20px; /** 卡片、面板、对话框 */
-  --sl-radius-xl: 20px; /** 大卡片、大弹窗。shadcn 组件用得到，先跟 lg 一样，第 4 块定风格时再调 */
-  --sl-radius-bubble: 22px; /** 消息气泡 */
+  --sl-radius-sm: 4px; /** 小标签、状态标签 */
+  --sl-radius-md: 6px; /** 小按钮、输入框、菜单项 */
+  --sl-radius-lg: 8px; /** 卡片、面板、对话框 */
+  --sl-radius-xl: 10px; /** 大卡片、大弹窗 */
+  --sl-radius-bubble: 16px; /** 消息气泡 */
   --sl-radius-full: 999px; /** 头像、胶囊按钮、圆形图标按钮、输入框外壳 */
   --sl-duration-fast: 0.15s;
   --sl-duration-normal: 0.25s;
   --sl-color-background: #ffffff; /** 对话区底色 */
-  --sl-color-foreground: #18181a; /** 主要文字 */
-  --sl-color-card: #f1f1f3; /** 卡片底色 */
-  --sl-color-card-foreground: #18181a; /** 卡片上的文字 */
-  --sl-color-popover: #f1f1f3; /** 弹窗、菜单、浮层的底色 */
-  --sl-color-popover-foreground: #18181a; /** 浮层上的文字 */
+  --sl-color-foreground: #1d1d1f; /** 主要文字 */
+  --sl-color-card: #f5f5f7; /** 卡片底色 */
+  --sl-color-card-foreground: #1d1d1f; /** 卡片上的文字 */
+  --sl-color-popover: #ffffff; /** 弹窗、菜单、浮层的底色 */
+  --sl-color-popover-foreground: #1d1d1f; /** 浮层上的文字 */
   --sl-color-primary: #6b3ad6; /** 品牌色（紫）：用户消息气泡、主按钮、焦点 */
   --sl-color-primary-foreground: #ffffff; /** primary / destructive 底上的文字和图标 */
-  --sl-color-primary-soft: #f1ebff; /** 品牌色的浅底：选中项、提及。shadcn 没有，我们自己加的 */
-  --sl-color-secondary: #f1f1f3; /** 次要按钮的底色 */
-  --sl-color-secondary-foreground: #18181a; /** 次要按钮上的文字 */
-  --sl-color-muted: #f1f1f3; /** 浅灰底：agent 气泡、输入框 */
-  --sl-color-muted-foreground: #6c6c73; /** 次要文字 */
-  --sl-color-accent: #e8e8eb; /** 悬停、选中时的浅底（选中行、字母键、加号按钮）。注意：不是品牌色，品牌色是 primary */
-  --sl-color-accent-foreground: #18181a; /** accent 底上的文字 */
+  --sl-color-primary-soft: #efeaf9; /** 品牌色的浅底：选中项、提及。shadcn 没有，我们自己加的 */
+  --sl-color-secondary: #e8e8ed; /** 次要按钮的底色 */
+  --sl-color-secondary-foreground: #1d1d1f; /** 次要按钮上的文字 */
+  --sl-color-muted: #f2f2f5; /** 浅灰底：agent 气泡、输入框 */
+  --sl-color-muted-foreground: #86868b; /** 次要文字 */
+  --sl-color-accent: #e8e8ed; /** 悬停、选中时的浅底（选中行、字母键、加号按钮）。注意：不是品牌色，品牌色是 primary */
+  --sl-color-accent-foreground: #1d1d1f; /** accent 底上的文字 */
   --sl-color-destructive: #b91c1c; /** 危险操作按钮的底色（删除、解绑） */
   --sl-color-destructive-foreground: #ffffff; /** destructive 底上的文字。shadcn 默认写 text-white，我们的色板里没有白色 */
-  --sl-color-border: #e3e3e6; /** 分割线、描边 */
-  --sl-color-input: #e3e3e6; /** 输入框的边框 */
+  --sl-color-border: #e3e3e8; /** 分割线、描边 */
+  --sl-color-input: #d2d2d7; /** 输入框的边框 */
   --sl-color-ring: #6b3ad6; /** 键盘焦点圈 */
-  --sl-color-sidebar: #f7f7f8; /** 侧栏底色，比对话区稍深（浅色下稍灰） */
-  --sl-color-sidebar-foreground: #18181a; /** 侧栏文字 */
+  --sl-color-sidebar: #efeff2; /** 侧栏底色，比对话区稍深（浅色下稍灰） */
+  --sl-color-sidebar-foreground: #1d1d1f; /** 侧栏文字 */
   --sl-color-sidebar-primary: #6b3ad6; /** 侧栏里的强调色 */
   --sl-color-sidebar-primary-foreground: #ffffff;
-  --sl-color-sidebar-accent: #e8e8eb; /** 侧栏里悬停、选中的行 */
-  --sl-color-sidebar-accent-foreground: #18181a;
-  --sl-color-sidebar-border: #e3e3e6;
+  --sl-color-sidebar-accent: #dcdce1; /** 侧栏里悬停、选中的行 */
+  --sl-color-sidebar-accent-foreground: #1d1d1f;
+  --sl-color-sidebar-border: #dcdce1;
   --sl-color-sidebar-ring: #6b3ad6;
   --sl-color-chart-1: #9259f5; /** 图表配色，先用 agent 身份色 */
   --sl-color-chart-2: #2f7cf6;
@@ -72,33 +72,33 @@
 /* 深色：跟随系统设置。用户手动选了浅色（data-theme=light）时不生效。 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sl-color-background: #121213;
-    --sl-color-foreground: #f2f2f3;
-    --sl-color-card: #1b1b1d;
-    --sl-color-card-foreground: #f2f2f3;
-    --sl-color-popover: #1b1b1d;
-    --sl-color-popover-foreground: #f2f2f3;
+    --sl-color-background: #1e1e20;
+    --sl-color-foreground: #f5f5f7;
+    --sl-color-card: #2a2a2c;
+    --sl-color-card-foreground: #f5f5f7;
+    --sl-color-popover: #2c2c2e;
+    --sl-color-popover-foreground: #f5f5f7;
     --sl-color-primary: #7c4ce6;
     --sl-color-primary-foreground: #ffffff;
-    --sl-color-primary-soft: #2b1f4d;
-    --sl-color-secondary: #1b1b1d;
-    --sl-color-secondary-foreground: #f2f2f3;
-    --sl-color-muted: #1b1b1d;
-    --sl-color-muted-foreground: #909097;
-    --sl-color-accent: #252527;
-    --sl-color-accent-foreground: #f2f2f3;
+    --sl-color-primary-soft: #2e2448;
+    --sl-color-secondary: #3a3a3c;
+    --sl-color-secondary-foreground: #f5f5f7;
+    --sl-color-muted: #2a2a2c;
+    --sl-color-muted-foreground: #98989d;
+    --sl-color-accent: #3a3a3c;
+    --sl-color-accent-foreground: #f5f5f7;
     --sl-color-destructive: #d63a3a;
     --sl-color-destructive-foreground: #ffffff;
-    --sl-color-border: #2c2c2f;
-    --sl-color-input: #2c2c2f;
+    --sl-color-border: #38383a;
+    --sl-color-input: #48484a;
     --sl-color-ring: #7c4ce6;
-    --sl-color-sidebar: #0e0e0f;
-    --sl-color-sidebar-foreground: #f2f2f3;
+    --sl-color-sidebar: #262628;
+    --sl-color-sidebar-foreground: #f5f5f7;
     --sl-color-sidebar-primary: #7c4ce6;
     --sl-color-sidebar-primary-foreground: #ffffff;
-    --sl-color-sidebar-accent: #252527;
-    --sl-color-sidebar-accent-foreground: #f2f2f3;
-    --sl-color-sidebar-border: #2c2c2f;
+    --sl-color-sidebar-accent: #3a3a3c;
+    --sl-color-sidebar-accent-foreground: #f5f5f7;
+    --sl-color-sidebar-border: #38383a;
     --sl-color-sidebar-ring: #7c4ce6;
     --sl-color-chart-1: #9259f5;
     --sl-color-chart-2: #2f7cf6;
@@ -121,33 +121,33 @@
 
 /* 深色：用户手动选了深色 */
 :root[data-theme="dark"] {
-  --sl-color-background: #121213;
-  --sl-color-foreground: #f2f2f3;
-  --sl-color-card: #1b1b1d;
-  --sl-color-card-foreground: #f2f2f3;
-  --sl-color-popover: #1b1b1d;
-  --sl-color-popover-foreground: #f2f2f3;
+  --sl-color-background: #1e1e20;
+  --sl-color-foreground: #f5f5f7;
+  --sl-color-card: #2a2a2c;
+  --sl-color-card-foreground: #f5f5f7;
+  --sl-color-popover: #2c2c2e;
+  --sl-color-popover-foreground: #f5f5f7;
   --sl-color-primary: #7c4ce6;
   --sl-color-primary-foreground: #ffffff;
-  --sl-color-primary-soft: #2b1f4d;
-  --sl-color-secondary: #1b1b1d;
-  --sl-color-secondary-foreground: #f2f2f3;
-  --sl-color-muted: #1b1b1d;
-  --sl-color-muted-foreground: #909097;
-  --sl-color-accent: #252527;
-  --sl-color-accent-foreground: #f2f2f3;
+  --sl-color-primary-soft: #2e2448;
+  --sl-color-secondary: #3a3a3c;
+  --sl-color-secondary-foreground: #f5f5f7;
+  --sl-color-muted: #2a2a2c;
+  --sl-color-muted-foreground: #98989d;
+  --sl-color-accent: #3a3a3c;
+  --sl-color-accent-foreground: #f5f5f7;
   --sl-color-destructive: #d63a3a;
   --sl-color-destructive-foreground: #ffffff;
-  --sl-color-border: #2c2c2f;
-  --sl-color-input: #2c2c2f;
+  --sl-color-border: #38383a;
+  --sl-color-input: #48484a;
   --sl-color-ring: #7c4ce6;
-  --sl-color-sidebar: #0e0e0f;
-  --sl-color-sidebar-foreground: #f2f2f3;
+  --sl-color-sidebar: #262628;
+  --sl-color-sidebar-foreground: #f5f5f7;
   --sl-color-sidebar-primary: #7c4ce6;
   --sl-color-sidebar-primary-foreground: #ffffff;
-  --sl-color-sidebar-accent: #252527;
-  --sl-color-sidebar-accent-foreground: #f2f2f3;
-  --sl-color-sidebar-border: #2c2c2f;
+  --sl-color-sidebar-accent: #3a3a3c;
+  --sl-color-sidebar-accent-foreground: #f5f5f7;
+  --sl-color-sidebar-border: #38383a;
   --sl-color-sidebar-ring: #7c4ce6;
   --sl-color-chart-1: #9259f5;
   --sl-color-chart-2: #2f7cf6;

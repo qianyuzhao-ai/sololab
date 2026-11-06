@@ -3,22 +3,22 @@
   "color": {
     "$type": "color",
     "background": {
-      "$value": "#121213"
+      "$value": "#1e1e20"
     },
     "foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "card": {
-      "$value": "#1b1b1d"
+      "$value": "#2a2a2c"
     },
     "card-foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "popover": {
-      "$value": "#1b1b1d"
+      "$value": "#2c2c2e"
     },
     "popover-foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "primary": {
       "$value": "#7c4ce6"
@@ -27,25 +27,25 @@
       "$value": "#ffffff"
     },
     "primary-soft": {
-      "$value": "#2b1f4d"
+      "$value": "#2e2448"
     },
     "secondary": {
-      "$value": "#1b1b1d"
+      "$value": "#3a3a3c"
     },
     "secondary-foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "muted": {
-      "$value": "#1b1b1d"
+      "$value": "#2a2a2c"
     },
     "muted-foreground": {
-      "$value": "#909097"
+      "$value": "#98989d"
     },
     "accent": {
-      "$value": "#252527"
+      "$value": "#3a3a3c"
     },
     "accent-foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "destructive": {
       "$value": "#d63a3a"
@@ -54,19 +54,19 @@
       "$value": "#ffffff"
     },
     "border": {
-      "$value": "#2c2c2f"
+      "$value": "#38383a"
     },
     "input": {
-      "$value": "#2c2c2f"
+      "$value": "#48484a"
     },
     "ring": {
       "$value": "#7c4ce6"
     },
     "sidebar": {
-      "$value": "#0e0e0f"
+      "$value": "#262628"
     },
     "sidebar-foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "sidebar-primary": {
       "$value": "#7c4ce6"
@@ -75,13 +75,13 @@
       "$value": "#ffffff"
     },
     "sidebar-accent": {
-      "$value": "#252527"
+      "$value": "#3a3a3c"
     },
     "sidebar-accent-foreground": {
-      "$value": "#f2f2f3"
+      "$value": "#f5f5f7"
     },
     "sidebar-border": {
-      "$value": "#2c2c2f"
+      "$value": "#38383a"
     },
     "sidebar-ring": {
       "$value": "#7c4ce6"
