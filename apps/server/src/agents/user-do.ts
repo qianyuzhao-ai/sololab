@@ -349,6 +349,13 @@ export class UserDO extends Agent<Env> {
     return agent;
   }
 
+  /** 置顶或取消置顶。可以置顶好几个；改完通知这个用户的所有设备重新拉 agent 列表。 */
+  async setAgentPinned(id: string, pinned: boolean): Promise<AgentView | null> {
+    const agent = this.accounts().setPinned(id, pinned);
+    if (agent) this.changed("agents");
+    return agent;
+  }
+
   /** 从目录里删掉一个工作 agent。它自己的数据由 Worker 接着让 AgentDO 清掉。还有没做完的任务就不让删。 */
   async deleteAgent(id: string): Promise<"deleted" | "not_found" | "primary" | "busy"> {
     if (this.accounts().getAgent(id) && this.delegations().active(id).length > 0) return "busy";

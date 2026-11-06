@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.14 · 2026-11-06 · 状态：方案草案</div>
+  <div class="meta">版本 v0.15 · 2026-11-06 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.14 更新</strong>
+  <strong>v0.15 更新</strong>
+  <ul>
+    <li>agent 可以置顶，能置顶好几个，按置顶的先后排；置顶的在侧栏最上面显示成大卡片。主 agent 默认不置顶，跟其他 agent 一样是一行，靠头像上的星标区分（第 5 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.14 更新</strong>
   <ul>
     <li>Mac 端窗口外框用系统的磨砂材质：窗口透明，底下铺 macOS 的 sidebar 材质，标题栏透明、红绿灯浮在页面上。为此打开了 macOS 私有 API，代价是上不了 Mac App Store；现在走 dmg + 签名公证分发，不受影响（第 11 节）。</li>
   </ul>
@@ -484,7 +488,8 @@
   <li><strong>单一指针</strong>：谁是主 agent，只由 UserDO 里的 <code>primary_agent_id</code> 一个字段决定。AgentDO 自身不存"我是主 agent"这类标记，所有 agent 的数据结构完全相同。</li>
   <li><strong>工具按角色注入</strong>：每次调用模型前，AgentDO 先向 UserDO 查询自己当前的角色，再决定挂载哪组协作工具。主 agent 挂 <code>delegate</code> 等工具，工作 agent 挂 <code>ask_requester</code> 和 <code>complete_task</code>。</li>
   <li><strong>服务端校验跟随指针</strong>：拓扑约束检查的是"调用方是否等于当前的 <code>primary_agent_id</code>"，而不是某个写死的 ID。</li>
-  <li><strong>界面跟随指针</strong>：客户端的默认入口、侧边栏置顶位置、主 agent 标识都读取这个字段，不写死。</li>
+  <li><strong>界面跟随指针</strong>：客户端的默认入口、主 agent 标识（头像上的星标）都读取这个字段，不写死。侧栏的置顶跟主 agent 无关，是用户自己选的，见下面的「置顶」。</li>
+  <li><strong>置顶</strong>：用户可以把任意 agent 置顶，能置顶好几个，按置顶的先后排。置顶时间存在 UserDO 的 agent 目录里，多端同步。</li>
 </ul>
 <p>以后实现切换时需要额外处理的事项，先记录在这里：</p>
 <ul>
@@ -921,6 +926,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>P1.5 排期</td><td>换组件库、定好并实现 Mac 端样式风格，做完才开始 P2</td><td>v0.11</td></tr>
     <tr><td>Mac 端样式风格</td><td>「Mac 原生感」：正文 13px、紧凑、小圆角、系统灰；紫色只用在主按钮、开关、焦点圈和用户消息。没选「延续原来的大圆角胶囊风」和「shadcn 中性灰」</td><td>v0.13</td></tr>
     <tr><td>Mac 窗口磨砂</td><td>窗口透明 + 系统 sidebar 材质，需要打开 macOS 私有 API（macOSPrivateApi），因此上不了 Mac App Store；分发走 dmg + 签名公证。以后要上架再换做法</td><td>v0.14</td></tr>
+    <tr><td>agent 置顶</td><td>任意 agent 都能置顶，可以多个，按置顶时间排；跟主 agent 指针分开。主 agent 默认不置顶，靠星标区分</td><td>v0.15</td></tr>
   </tbody>
 </table>
 </div>

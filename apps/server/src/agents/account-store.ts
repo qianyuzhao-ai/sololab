@@ -18,6 +18,7 @@ interface AgentRow {
   id: string;
   name: string;
   color: AgentColor;
+  pinned_at: number | null;
   created_at: number;
 }
 
@@ -60,6 +61,9 @@ export class AccountStore {
       color TEXT NOT NULL,
       created_at INTEGER NOT NULL
     )`;
+    // 后加的列：置顶时间。老用户的表里没有，先看一眼再补。
+    const columns = this.sql<{ name: string }>`PRAGMA table_info(agents)`.map((c) => c.name);
+    if (!columns.includes("pinned_at")) this.sql`ALTER TABLE agents ADD COLUMN pinned_at INTEGER`;
     this.migrated = true;
   }
 
@@ -99,6 +103,7 @@ export class AccountStore {
       name: r.name,
       color: r.color,
       isPrimary: r.id === primary,
+      pinnedAt: r.pinned_at ?? null,
       createdAt: r.created_at,
     }));
   }
@@ -125,6 +130,20 @@ export class AccountStore {
     this.migrate();
     this
       .sql`UPDATE agents SET name = ${input.name.trim()}, color = ${input.color} WHERE id = ${id}`;
+    return this.getAgent(id);
+  }
+
+  /**
+   * 置顶或取消置顶。已经置顶的再置顶一次，保留原来的时间（先后顺序不变）。
+   * 没有这个 agent 返回 null。
+   */
+  setPinned(id: string, pinned: boolean): AgentView | null {
+    this.migrate();
+    if (pinned) {
+      this.sql`UPDATE agents SET pinned_at = COALESCE(pinned_at, ${this.now()}) WHERE id = ${id}`;
+    } else {
+      this.sql`UPDATE agents SET pinned_at = NULL WHERE id = ${id}`;
+    }
     return this.getAgent(id);
   }
 

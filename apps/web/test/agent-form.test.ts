@@ -13,6 +13,7 @@ const detail: AgentDetail = {
   name: "研究员",
   color: "blue",
   isPrimary: false,
+  pinnedAt: null,
   createdAt: 0,
   persona: "严谨",
   model: { providerId: "p1", model: "deepseek-chat" },

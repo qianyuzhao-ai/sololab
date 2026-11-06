@@ -2734,6 +2734,18 @@
         "isPrimary": {
           "type": "boolean"
         },
+        "pinnedAt": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "type": "integer",
           "minimum": -9007199254740991,
@@ -2745,6 +2757,7 @@
         "name",
         "color",
         "isPrimary",
+        "pinnedAt",
         "createdAt"
       ]
     },
@@ -2777,6 +2790,18 @@
               "isPrimary": {
                 "type": "boolean"
               },
+              "pinnedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "createdAt": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -2788,6 +2813,7 @@
               "name",
               "color",
               "isPrimary",
+              "pinnedAt",
               "createdAt"
             ]
           }
@@ -2820,6 +2846,18 @@
         },
         "isPrimary": {
           "type": "boolean"
+        },
+        "pinnedAt": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "createdAt": {
           "type": "integer",
@@ -2895,6 +2933,7 @@
         "name",
         "color",
         "isPrimary",
+        "pinnedAt",
         "createdAt",
         "persona",
         "model",
@@ -2988,6 +3027,18 @@
         "color",
         "persona",
         "model"
+      ]
+    },
+    "PinAgentRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pinned"
       ]
     },
     "TaskView": {

@@ -14,6 +14,7 @@ import {
   CreateMcpRequest,
   CreateProviderRequest,
   type MeResponse,
+  PinAgentRequest,
   type ProviderListResponse,
   type ProviderView,
   SaveModelPrice,
@@ -203,6 +204,15 @@ app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...(await agent.getConfig()),
     mcpIds: await (await userDo(c)).agentMcpIds(agentId),
   } satisfies AgentDetail);
+});
+
+/** 置顶或取消置顶（只改 UserDO 里的目录，不碰 AgentDO）。 */
+app.put("/api/agents/:agentId/pin", withAuth, requireSession, async (c) => {
+  const body = await readBody(c.req.raw, PinAgentRequest);
+  if (!body) return badRequest("请求格式不对");
+  const agent = await (await userDo(c)).setAgentPinned(c.req.param("agentId"), body.pinned);
+  if (!agent) return c.json({ error: "not found" }, 404);
+  return c.json(agent satisfies AgentView);
 });
 
 /** 删除工作 agent：先从目录里删掉（主 agent 会被拒绝），再清掉它 AgentDO 里的数据。 */
