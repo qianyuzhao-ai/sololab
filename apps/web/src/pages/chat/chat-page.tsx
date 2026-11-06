@@ -15,7 +15,7 @@ import { accountApi } from "../../lib/api.ts";
 import { useChat } from "../../lib/use-chat.ts";
 import { useTasks } from "../../lib/use-user-events.tsx";
 import { useShell } from "./app-shell.tsx";
-import { ChatSidebar } from "./sidebar.tsx";
+import { ChatSidebar, ChatSplit } from "./sidebar.tsx";
 import {
   TaskEventNote,
   TaskIncomingNote,
@@ -56,8 +56,7 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
     );
   if (agents && !agents.some((a) => a.id === agentId)) {
     return (
-      <div className="flex min-w-0 flex-1">
-        {sidebarOpen && <ChatSidebar agents={agents} currentId={agentId} />}
+      <ChatSplit sidebar={sidebarOpen && <ChatSidebar agents={agents} currentId={agentId} />}>
         <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-background">
           <p className="m-0 text-lg">找不到这个 agent</p>
           <p className="m-0 text-muted-foreground">它可能已经被删掉了。</p>
@@ -65,7 +64,7 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
             回到主 agent
           </Link>
         </main>
-      </div>
+      </ChatSplit>
     );
   }
   return <ChatView agentId={agentId} taskId={taskId} />;
@@ -153,11 +152,10 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-1">
-      {sidebarOpen && <ChatSidebar agents={agents ?? []} currentId={agentId} />}
-
+    <ChatSplit sidebar={sidebarOpen && <ChatSidebar agents={agents ?? []} currentId={agentId} />}>
       <main className="relative flex min-w-0 flex-1 flex-col bg-background">
-        <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2">
+        {/* 顶栏浮在消息上面，自己没有底色、不占高度：消息能一直滚到最上面，从 agent 胶囊后面穿过去 */}
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex min-h-16 flex-wrap items-center justify-center gap-3 px-4 py-2 *:pointer-events-auto">
           {taskId && (
             <Link
               to="/agents/$agentId"
@@ -173,13 +171,13 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
               to="/settings/agents/$agentId"
               params={{ agentId: agent.id }}
               title="编辑这个 agent"
-              className="flex items-center gap-2 rounded-full bg-muted py-1.5 pr-3 pl-1.5 text-foreground no-underline hover:bg-accent"
+              className="group flex items-center gap-2 rounded-full bg-background/70 py-1.5 pr-3 pl-1.5 text-foreground no-underline shadow-sm ring-1 ring-border backdrop-blur-md transition-[translate,scale,background-color,box-shadow] duration-(--sl-duration-normal) ease-spring hover:bg-accent hover:shadow-md motion-safe:hover:-translate-y-0.5 motion-safe:hover:scale-105 motion-safe:active:scale-95"
             >
-              <AgentAvatar color={agent.color} size="s" primary={agent.isPrimary} />
+              {/* hover 时头像晃一下、跳一下，像在打招呼 */}
+              <span className="inline-flex origin-bottom motion-safe:group-hover:animate-wiggle">
+                <AgentAvatar color={agent.color} size="s" primary={agent.isPrimary} />
+              </span>
               <span className="text-base">{agent.name}</span>
-              {detail?.model && (
-                <span className="text-xs text-muted-foreground">{detail.model.model}</span>
-              )}
             </Link>
           )}
         </header>
@@ -198,7 +196,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
           }}
           className="flex-1 overflow-y-auto"
         >
-          <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-4 px-6 pt-2 pb-6">
+          <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-4 px-6 pt-18 pb-6">
             {taskId && (
               <div className="flex flex-col gap-2 text-sm" role="status">
                 {taskQuery.error || chat.taskError ? (
@@ -314,7 +312,7 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
           />
         </div>
       </main>
-    </div>
+    </ChatSplit>
   );
 }
 
