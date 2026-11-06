@@ -1,8 +1,8 @@
 import type { ModelPrice, ProviderView, SaveModelPrice } from "@sololab/protocol";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { usageApi } from "../../lib/api.ts";
 import { PriceForm } from "./prices-page.tsx";
 import { DetailRow, panelClass } from "./provider-ui.tsx";
@@ -43,12 +43,13 @@ export function ModelPricePanel({
             {official ? "官方价格 · 高峰与低谷" : "输入与输出"}
           </h2>
           <Button
-            variant="secondary"
+            variant="outline"
             onClick={() => {
               save.reset();
               reset.reset();
               setEditing(true);
             }}
+            type="button"
           >
             编辑单价
           </Button>

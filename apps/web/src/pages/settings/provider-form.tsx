@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { ProviderOption } from "../../components/provider-option.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { ApiError, providersApi } from "../../lib/api.ts";
 import { KIND_OPTIONS, kindLabel } from "../../lib/provider-labels.ts";
 import { useProviderActions } from "../../lib/use-providers.ts";
@@ -238,10 +238,10 @@ export function ProviderFields({ form, compact = false }: ProviderFieldsProps) {
               <span className="text-base">设为默认 Provider</span>
               <span className="text-sm text-muted-foreground">新建 agent 时默认用它</span>
             </div>
-            <Toggle
-              label="设为默认 Provider"
+            <Switch
+              aria-label="设为默认 Provider"
               checked={form.makeDefault}
-              onChange={form.setMakeDefault}
+              onCheckedChange={form.setMakeDefault}
               disabled={form.provider?.isDefault}
             />
           </div>

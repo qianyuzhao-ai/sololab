@@ -2,9 +2,9 @@ import { UsageQuery } from "@sololab/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { UsageTrend } from "../../components/usage-trend.tsx";
 import { accountApi, providersApi, usageApi } from "../../lib/api.ts";
 import { dailyTrend, formatCost, summarizeUsage, usageRange } from "../../lib/usage.ts";
@@ -122,7 +122,7 @@ export function UsagePage() {
       {query.error && (
         <div role="alert">
           读取用量失败：{query.error.message}{" "}
-          <Button variant="secondary" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()} type="button">
             重试
           </Button>
         </div>

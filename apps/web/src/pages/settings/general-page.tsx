@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { IconButton } from "../../components/icon-button.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
+import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
 import { allowNotifications, changeAutostart, readAutostart } from "../../lib/app-settings.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
@@ -36,7 +37,14 @@ export function GeneralPage() {
         aria-label="外观"
       >
         <h2 className="m-0 text-lg font-medium">外观</h2>
-        <fieldset className="m-0 flex gap-2 border-0 p-0" aria-label="界面配色">
+        {/* 三选一，用 ToggleGroup：方向键能在三个之间移动，读屏念「已按下」 */}
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          aria-label="界面配色"
+          value={preferences.theme}
+          onValueChange={(theme) => theme && change({ theme: theme as Preferences["theme"] })}
+        >
           {(
             [
               ["system", "跟随系统"],
@@ -44,31 +52,20 @@ export function GeneralPage() {
               ["dark", "深色"],
             ] as const
           ).map(([theme, label]) => (
-            <IconButton
-              key={theme}
-              label={label}
-              variant={preferences.theme === theme ? "filled" : "ghost"}
-              aria-pressed={preferences.theme === theme}
-              onClick={() => change({ theme })}
-              className="relative before:absolute before:-inset-1 aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
-            >
+            <ToggleGroupItem key={theme} value={theme} aria-label={label} title={label}>
               <span
                 aria-hidden="true"
-                className={`size-5 bg-current [mask-size:contain] [mask-position:center] [mask-repeat:no-repeat] ${theme === "system" ? "[mask-image:url(/icons/theme-system.svg)]" : theme === "light" ? "[mask-image:url(/icons/theme-light.svg)]" : "[mask-image:url(/icons/theme-dark.svg)]"}`}
+                className={`size-4 bg-current [mask-size:contain] [mask-position:center] [mask-repeat:no-repeat] ${theme === "system" ? "[mask-image:url(/icons/theme-system.svg)]" : theme === "light" ? "[mask-image:url(/icons/theme-light.svg)]" : "[mask-image:url(/icons/theme-dark.svg)]"}`}
               />
-            </IconButton>
+            </ToggleGroupItem>
           ))}
-        </fieldset>
+        </ToggleGroup>
       </section>
       <section className="divide-y divide-border rounded-lg bg-muted px-5" aria-label="显示与输入">
         <SettingRow title="语言" description="应用界面的显示语言">
-          <select
-            aria-label="语言"
-            disabled
-            className="w-46 rounded-md border border-border bg-muted px-3 py-2 text-base text-muted-foreground"
-          >
-            <option>简体中文</option>
-          </select>
+          <NativeSelect aria-label="语言" disabled className="w-46">
+            <NativeSelectOption>简体中文</NativeSelectOption>
+          </NativeSelect>
         </SettingRow>
         <SettingRow
           title="发送消息"
@@ -76,26 +73,26 @@ export function GeneralPage() {
             preferences.sendMode === "enter" ? "使用 Shift + Enter 换行" : "使用 Enter 换行"
           }
         >
-          <select
+          <NativeSelect
             aria-label="发送消息"
+            className="w-46"
             value={preferences.sendMode}
             onChange={(e) =>
               change({ sendMode: e.target.value === "modifier-enter" ? "modifier-enter" : "enter" })
             }
-            className="w-46 rounded-md border border-border bg-muted px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <option value="enter">Enter 发送</option>
-            <option value="modifier-enter">⌘ / Ctrl + Enter 发送</option>
-          </select>
+            <NativeSelectOption value="enter">Enter 发送</NativeSelectOption>
+            <NativeSelectOption value="modifier-enter">⌘ / Ctrl + Enter 发送</NativeSelectOption>
+          </NativeSelect>
         </SettingRow>
       </section>
       <section className="divide-y divide-border rounded-lg bg-muted px-5" aria-label="启动与通知">
         <SettingRow title="登录时启动" description="登录电脑后自动打开 SoloLab（桌面端支持）">
-          <Toggle
-            label="登录时启动"
+          <Switch
+            aria-label="登录时启动"
             checked={startup === true}
             disabled={!isDesktop || startup === null || startupBusy}
-            onChange={async (enabled) => {
+            onCheckedChange={async (enabled) => {
               setStartupBusy(true);
               try {
                 setStartup(await changeAutostart(enabled));
@@ -109,11 +106,11 @@ export function GeneralPage() {
           />
         </SettingRow>
         <SettingRow title="任务完成通知" description="任务完成或需要你回复时提醒">
-          <Toggle
-            label="任务完成通知"
+          <Switch
+            aria-label="任务完成通知"
             checked={preferences.notifications}
             disabled={notificationBusy}
-            onChange={async (on) => {
+            onCheckedChange={async (on) => {
               setNotificationBusy(true);
               try {
                 if (on && !(await allowNotifications())) {

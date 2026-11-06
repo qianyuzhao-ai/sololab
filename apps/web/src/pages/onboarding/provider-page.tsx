@@ -1,7 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { ProviderLogo } from "../../components/provider-logo.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { detailLine, statusLine } from "../../lib/provider-labels.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 import { ProviderFields, useProviderForm } from "../settings/provider-form.tsx";
@@ -64,38 +65,41 @@ export function ProviderStepPage() {
           <ProviderFields form={form} compact />
           <div className="flex justify-end gap-3 pt-2">
             {adding && (
-              <Button variant="ghost" onClick={() => setAdding(false)}>
+              <Button variant="ghost" onClick={() => setAdding(false)} type="button">
                 取消
               </Button>
             )}
             <Button
-              variant="secondary"
+              variant="outline"
               onClick={form.runTest}
-              loading={form.testing}
-              disabled={!form.canTest}
               title={form.testHint}
+              disabled={form.testing || !form.canTest}
+              type="button"
             >
+              {form.testing && <Spinner data-icon="inline-start" />}
               测试连接
             </Button>
             <Button
               onClick={saveAndNext}
-              loading={saving}
-              disabled={!form.test?.ok}
               title={form.test?.ok ? undefined : "测试连接成功后才能继续"}
+              disabled={saving || !form.test?.ok}
+              type="button"
             >
+              {saving && <Spinner data-icon="inline-start" />}
               下一步
             </Button>
           </div>
         </>
       ) : (
         <div className="flex items-center gap-3 pt-2">
-          <Button variant="ghost" className="mr-auto" onClick={() => setAdding(true)}>
+          <Button variant="ghost" onClick={() => setAdding(true)} className="mr-auto" type="button">
             再加一个
           </Button>
           <Button
             onClick={next}
-            disabled={!usable}
             title={usable ? undefined : "至少要有一个测试通过的 Provider"}
+            disabled={!usable}
+            type="button"
           >
             下一步
           </Button>

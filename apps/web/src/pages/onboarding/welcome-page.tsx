@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { Button } from "../../components/button.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { OnboardingFrame } from "./frame.tsx";
 
 const STEPS = [
@@ -38,7 +38,12 @@ export function WelcomePage() {
           </li>
         ))}
       </ol>
-      <Button block className="mt-3" onClick={() => navigate({ to: "/onboarding/provider" })}>
+      <Button
+        onClick={() => navigate({ to: "/onboarding/provider" })}
+        size="lg"
+        className="mt-3 w-full"
+        type="button"
+      >
         开始设置
       </Button>
     </OnboardingFrame>

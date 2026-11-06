@@ -2,7 +2,8 @@ import type { ProviderModel } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { providersApi, usageApi } from "../../lib/api.ts";
 import { useProviderActions, useProviders } from "../../lib/use-providers.ts";
 import { ModelPricePanel } from "./model-price-panel.tsx";
@@ -132,7 +133,7 @@ export function ProviderModelPage({
         ) : prices.error ? (
           <p role="alert" className="text-status-failed">
             {prices.error.message}{" "}
-            <Button variant="secondary" onClick={() => prices.refetch()}>
+            <Button variant="outline" onClick={() => prices.refetch()} type="button">
               重试
             </Button>
           </p>
@@ -181,13 +182,15 @@ export function ProviderModelPage({
             </dl>
             <div className="flex flex-wrap gap-3">
               <Button
-                variant="secondary"
-                loading={test.isPending}
+                variant="outline"
                 onClick={() => test.mutate(providerId)}
+                disabled={test.isPending}
+                type="button"
               >
+                {test.isPending && <Spinner data-icon="inline-start" />}
                 刷新资料
               </Button>
-              <Button variant="ghost" onClick={() => setEditing(true)}>
+              <Button variant="ghost" onClick={() => setEditing(true)} type="button">
                 编辑资料
               </Button>
             </div>
@@ -206,11 +209,12 @@ export function ProviderModelPage({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="m-0 text-lg font-medium">当前渠道</h2>
               <Button
-                variant="secondary"
-                loading={verify.isPending}
+                variant="outline"
                 onClick={() => verify.mutate()}
-                disabled={!provider.models.includes(modelId)}
+                disabled={verify.isPending || !provider.models.includes(modelId)}
+                type="button"
               >
+                {verify.isPending && <Spinner data-icon="inline-start" />}
                 验证模型
               </Button>
             </div>

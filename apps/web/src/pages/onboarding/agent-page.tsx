@@ -2,11 +2,12 @@ import type { AgentColor } from "@sololab/protocol";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { Button } from "../../components/button.tsx";
 import { ColorPicker } from "../../components/color-picker.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { ApiError, accountApi } from "../../lib/api.ts";
 import { defaultModelChoice, modelChoices, parseModelChoice } from "../../lib/onboarding.ts";
 import { useProviders } from "../../lib/use-providers.ts";
@@ -107,7 +108,8 @@ export function AgentStepPage() {
           </p>
         )}
         <div className="flex justify-end pt-2">
-          <Button type="submit" loading={saving} disabled={!canCreate}>
+          <Button type="submit" disabled={saving || !canCreate}>
+            {saving && <Spinner data-icon="inline-start" />}
             创建
           </Button>
         </div>

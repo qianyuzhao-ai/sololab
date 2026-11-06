@@ -1,8 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AuthButton } from "../components/auth-button.tsx";
-import { Button } from "../components/button.tsx";
 import { TextField } from "../components/text-field.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { Spinner } from "../components/ui/spinner.tsx";
 import { authClient } from "../lib/auth-client.ts";
 import { isEmail, sendErrorMessage } from "../lib/login-flow.ts";
 
@@ -62,7 +63,8 @@ export function LoginPage({ redirect }: { redirect?: string }) {
             error={error}
             autoFocus
           />
-          <Button type="submit" block loading={sending}>
+          <Button type="submit" size="lg" className="w-full" disabled={sending}>
+            {sending && <Spinner data-icon="inline-start" />}
             发送验证码
           </Button>
         </form>

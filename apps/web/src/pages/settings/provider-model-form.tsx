@@ -1,10 +1,11 @@
 import { type ProviderModel, SaveProviderModel } from "@sololab/protocol";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { providersApi } from "../../lib/api.ts";
 
 export function ProviderModelForm({
@@ -136,10 +137,11 @@ export function ProviderModelForm({
             </p>
           )}
           <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
+            <Button variant="outline" onClick={onClose} disabled={save.isPending} type="button">
               取消
             </Button>
-            <Button type="submit" loading={save.isPending}>
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending && <Spinner data-icon="inline-start" />}
               保存资料
             </Button>
           </div>

@@ -1,9 +1,10 @@
 import { AgentBudget, type BudgetResponse, Currency } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { usageApi } from "../../lib/api.ts";
 import { formatCost } from "../../lib/usage.ts";
 
@@ -22,7 +23,7 @@ export function BudgetPanel({ agentId }: { agentId: string }) {
     return (
       <div role="alert">
         预算加载失败{" "}
-        <Button variant="secondary" onClick={() => query.refetch()}>
+        <Button variant="outline" onClick={() => query.refetch()} type="button">
           重试
         </Button>
       </div>
@@ -190,7 +191,8 @@ function BudgetForm({
           {error}
         </p>
       )}
-      <Button type="submit" loading={saving} className="self-start">
+      <Button type="submit" className="self-start" disabled={saving}>
+        {saving && <Spinner data-icon="inline-start" />}
         保存预算
       </Button>
     </form>

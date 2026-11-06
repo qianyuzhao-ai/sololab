@@ -2,9 +2,10 @@ import type { ProviderView } from "@sololab/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { usageApi } from "../../lib/api.ts";
 import { useProviderActions } from "../../lib/use-providers.ts";
 import { ProviderModelForm } from "./provider-model-form.tsx";
@@ -44,14 +45,18 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
           />
         </div>
         <Button
-          variant="secondary"
+          variant="outline"
           onClick={() => test.mutate(provider.id)}
-          loading={test.isPending}
+          disabled={test.isPending}
+          type="button"
         >
+          {test.isPending && <Spinner data-icon="inline-start" />}
           刷新列表
         </Button>
         {provider.kind === "openai_compatible" && (
-          <Button onClick={() => setAdding(true)}>添加模型</Button>
+          <Button onClick={() => setAdding(true)} type="button">
+            添加模型
+          </Button>
         )}
       </div>
       {test.error && (
@@ -144,16 +149,18 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
             第 {currentPage + 1} / {pages} 页 · {models.length} 个模型
           </span>
           <Button
-            variant="secondary"
-            disabled={currentPage === 0}
+            variant="outline"
             onClick={() => setPage(currentPage - 1)}
+            disabled={currentPage === 0}
+            type="button"
           >
             上一页
           </Button>
           <Button
-            variant="secondary"
-            disabled={currentPage === pages - 1}
+            variant="outline"
             onClick={() => setPage(currentPage + 1)}
+            disabled={currentPage === pages - 1}
+            type="button"
           >
             下一页
           </Button>
@@ -162,9 +169,14 @@ export function ProviderModelsList({ provider }: { provider: ProviderView }) {
       {prices.error && (
         <p role="alert" className="m-0 text-sm text-status-failed">
           价格加载失败：{prices.error.message}{" "}
-          <button type="button" className="text-primary" onClick={() => prices.refetch()}>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0"
+            onClick={() => prices.refetch()}
+          >
             重试
-          </button>
+          </Button>
         </p>
       )}
       <p className="m-0 text-sm text-muted-foreground">
