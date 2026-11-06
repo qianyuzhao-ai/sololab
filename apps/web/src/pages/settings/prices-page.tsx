@@ -2,9 +2,10 @@ import { Currency, type ModelPrice, SaveModelPrice } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextField } from "../../components/text-field.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
 import { providersApi, usageApi } from "../../lib/api.ts";
 
 export function PricesPage({ providerId }: { providerId: string }) {
@@ -44,7 +45,7 @@ export function PricesPage({ providerId }: { providerId: string }) {
       {query.error && (
         <div role="alert">
           {query.error.message}{" "}
-          <Button variant="secondary" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()} type="button">
             重试
           </Button>
         </div>
@@ -108,9 +109,10 @@ export function PricesPage({ providerId }: { providerId: string }) {
                 <div key={p.model} className="flex flex-col gap-2 rounded-lg bg-muted p-4">
                   <div className="flex items-start justify-between gap-3">
                     <span className="break-all font-semibold">{p.model}</span>
-                    <button
+                    <Button
                       type="button"
-                      className="shrink-0 text-sm text-primary hover:underline"
+                      variant="link"
+                      className="h-auto shrink-0 p-0"
                       onClick={() => {
                         setModel(p.model);
                         save.reset();
@@ -118,7 +120,7 @@ export function PricesPage({ providerId }: { providerId: string }) {
                       }}
                     >
                       编辑单价
-                    </button>
+                    </Button>
                   </div>
                   <p className="m-0 text-sm tabular-nums">
                     {p.currency} / 百万 token · 输入 {p.input} · 输出 {p.output} · 缓存读取{" "}
@@ -238,11 +240,12 @@ export function PriceForm({
         </p>
       )}
       <div className="flex gap-3">
-        <Button type="submit" loading={saving}>
+        <Button type="submit" disabled={saving}>
+          {saving && <Spinner data-icon="inline-start" />}
           保存单价
         </Button>
         {price?.source === "manual" && (
-          <Button variant="secondary" disabled={saving} onClick={onReset}>
+          <Button variant="outline" onClick={onReset} disabled={saving} type="button">
             恢复默认
           </Button>
         )}

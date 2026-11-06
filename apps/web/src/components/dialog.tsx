@@ -1,7 +1,12 @@
-import * as RadixDialog from "@radix-ui/react-dialog";
 import { type ReactNode, useRef } from "react";
-import { IconButton } from "./icon-button.tsx";
-import { CloseIcon } from "./icons.tsx";
+import {
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  Dialog as DialogRoot,
+  DialogTitle,
+} from "./ui/dialog.tsx";
 
 export interface DialogProps {
   open: boolean;
@@ -18,9 +23,13 @@ export interface DialogProps {
   footer?: ReactNode;
 }
 
+// 宽度用 4px 网格的倍数：s = 105 × 4 = 420，m = 130 × 4 = 520。
+const WIDTH = { s: "sm:max-w-105", m: "sm:max-w-130", l: "" } as const;
+
 /**
- * 对话框：编辑表单、删除确认这些。交互（焦点锁定、Esc 关闭、读屏）交给 Radix，样式按设计稿。
- * 遮罩用侧栏底色加模糊：深色模式下变暗，浅色模式下是磨砂白，只用现有 token。
+ * 我们自己的弹窗：编辑表单、删除确认、偏好设置。在 shadcn 的 Dialog 上搭，统一了几件事：
+ * 标题 + 说明 + 正文 + 底部按钮区的结构、三档宽度、带侧栏的大弹窗，
+ * 关掉以后焦点回到打开它的那个元素（不一定是 DialogTrigger，所以自己记）。
  */
 export function Dialog({
   open,
@@ -34,63 +43,41 @@ export function Dialog({
 }: DialogProps) {
   const trigger = useRef<HTMLElement | null>(null);
   return (
-    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
-      <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-sidebar/70 backdrop-blur-sm" />
-        <RadixDialog.Content
-          onOpenAutoFocus={() => {
-            trigger.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          }}
-          onCloseAutoFocus={(event) => {
-            if (trigger.current?.isConnected) {
-              event.preventDefault();
-              trigger.current.focus();
-            }
-          }}
-          className={`fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-var(--spacing)*8)] w-[calc(100vw-var(--spacing)*8)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border bg-muted shadow-2xl outline-none ${
-            size === "l"
-              ? "h-190 max-w-280 overflow-hidden"
-              : `gap-4 overflow-y-auto px-6 py-5 ${size === "m" ? "max-w-[520px]" : "max-w-[420px]"}`
-          }`}
-        >
-          <div className={sidebar ? "sr-only" : "flex items-start gap-3"}>
-            <div className="flex flex-1 flex-col gap-1">
-              <RadixDialog.Title className="m-0 text-lg font-semibold">{title}</RadixDialog.Title>
-              {description ? (
-                <RadixDialog.Description className="m-0 text-muted-foreground">
-                  {description}
-                </RadixDialog.Description>
-              ) : (
-                <RadixDialog.Description className="sr-only">{title}</RadixDialog.Description>
-              )}
-            </div>
-            {!sidebar && (
-              <RadixDialog.Close asChild>
-                <IconButton label="关闭" className="-mt-1 -mr-2">
-                  <CloseIcon />
-                </IconButton>
-              </RadixDialog.Close>
-            )}
+    <DialogRoot open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        onOpenAutoFocus={() => {
+          trigger.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (trigger.current?.isConnected) {
+            event.preventDefault();
+            trigger.current.focus();
+          }
+        }}
+        className={
+          sidebar
+            ? // 1120（280 × 4）和「窗口宽度减 2rem」取小的，窗口比 1120 窄时不会超出去
+              "flex h-190 flex-col max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-[min(calc(var(--spacing)*280),calc(100%-2rem))]"
+            : `max-h-[calc(100dvh-2rem)] overflow-y-auto ${WIDTH[size]}`
+        }
+      >
+        <DialogHeader className={sidebar ? "sr-only" : "pr-8"}>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className={description ? undefined : "sr-only"}>
+            {description ?? title}
+          </DialogDescription>
+        </DialogHeader>
+        {sidebar ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row">
+            {sidebar}
+            {children}
           </div>
-          {sidebar ? (
-            <>
-              <RadixDialog.Close asChild>
-                <IconButton label="关闭偏好设置" className="absolute top-4 right-4 size-11">
-                  <CloseIcon />
-                </IconButton>
-              </RadixDialog.Close>
-              <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-                {sidebar}
-                {children}
-              </div>
-            </>
-          ) : (
-            children
-          )}
-          {footer && <div className="flex items-center gap-3 pt-2">{footer}</div>}
-        </RadixDialog.Content>
-      </RadixDialog.Portal>
-    </RadixDialog.Root>
+        ) : (
+          children
+        )}
+        {footer && <DialogFooter>{footer}</DialogFooter>}
+      </DialogContent>
+    </DialogRoot>
   );
 }

@@ -1,10 +1,11 @@
 import type { McpView } from "@sololab/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
 import { StatusChip } from "../../components/status-chip.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { accountApi, mcpApi } from "../../lib/api.ts";
 import { McpDialog } from "./mcp-dialog.tsx";
 
@@ -52,8 +53,9 @@ export function McpSection() {
           </p>
         </div>
         <Button
-          disabled={!query.data || connections.length >= MAX_CONNECTIONS}
           onClick={() => setEditing("new")}
+          disabled={!query.data || connections.length >= MAX_CONNECTIONS}
+          type="button"
         >
           添加连接
         </Button>
@@ -66,7 +68,7 @@ export function McpSection() {
       {query.error && (
         <div role="alert" className="flex items-center gap-3">
           <span>{query.error.message}</span>
-          <Button variant="secondary" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()} type="button">
             重试
           </Button>
         </div>
@@ -92,11 +94,11 @@ export function McpSection() {
         >
           <div className="flex items-center justify-between gap-3">
             <h2 className="m-0 min-w-0 break-words text-lg font-semibold">{connection.name}</h2>
-            <Toggle
-              label={`${connection.name} 的启用状态`}
+            <Switch
+              aria-label={`${connection.name} 的启用状态`}
               checked={connection.enabled}
               disabled={toggle.isPending}
-              onChange={(enabled) => toggle.mutate({ id: connection.id, enabled })}
+              onCheckedChange={(enabled) => toggle.mutate({ id: connection.id, enabled })}
             />
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -135,14 +137,17 @@ export function McpSection() {
           )}
           <div className="flex flex-wrap gap-2">
             <Button
-              variant="secondary"
-              loading={test.isPending && test.variables === connection.id}
-              disabled={test.isPending}
+              variant="outline"
               onClick={() => test.mutate(connection.id)}
+              disabled={(test.isPending && test.variables === connection.id) || test.isPending}
+              type="button"
             >
+              {test.isPending && test.variables === connection.id && (
+                <Spinner data-icon="inline-start" />
+              )}
               测试连接
             </Button>
-            <Button variant="ghost" onClick={() => setEditing(connection)}>
+            <Button variant="ghost" onClick={() => setEditing(connection)} type="button">
               编辑连接
             </Button>
             <Button
@@ -151,6 +156,7 @@ export function McpSection() {
                 remove.reset();
                 setDeleting(connection);
               }}
+              type="button"
             >
               删除连接
             </Button>
@@ -214,19 +220,22 @@ export function McpSection() {
         footer={
           <div className="ml-auto flex gap-3">
             <Button
-              variant="secondary"
-              disabled={remove.isPending}
+              variant="outline"
               onClick={() => setDeleting(null)}
+              disabled={remove.isPending}
+              type="button"
             >
               取消
             </Button>
             <Button
-              variant="danger"
-              loading={remove.isPending}
+              variant="destructive"
               onClick={() => {
                 if (deleting) remove.mutate(deleting.id);
               }}
+              disabled={remove.isPending}
+              type="button"
             >
+              {remove.isPending && <Spinner data-icon="inline-start" />}
               删除连接
             </Button>
           </div>

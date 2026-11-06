@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useRef } from "react";
 import { shouldSendOnEnter, usePreferences } from "../lib/preferences.ts";
-import { IconButton } from "./icon-button.tsx";
 import { SendIcon, StopIcon } from "./icons.tsx";
+import { Button } from "./ui/button.tsx";
 
 export interface ComposerProps {
   value: string;
@@ -56,21 +56,32 @@ export function Composer({
         className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
       {generating ? (
-        <IconButton variant="accent" label="停止" onClick={onStop} disabled={disabled}>
+        <Button
+          aria-label="停止"
+          title="停止"
+          onClick={onStop}
+          disabled={disabled}
+          size="icon"
+          className="rounded-full"
+          type="button"
+        >
           <StopIcon />
-        </IconButton>
+        </Button>
       ) : (
-        <IconButton
-          variant="accent"
-          label="发送"
+        <Button
+          aria-label="发送"
+          title="发送"
           onClick={() => {
             onSend();
             ref.current?.focus();
           }}
           disabled={!canSend}
+          size="icon"
+          className="rounded-full"
+          type="button"
         >
           <SendIcon />
-        </IconButton>
+        </Button>
       )}
     </div>
   );

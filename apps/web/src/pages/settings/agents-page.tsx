@@ -1,8 +1,8 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
-import { Button } from "../../components/button.tsx";
 import { ChevronRightIcon } from "../../components/icons.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 
@@ -36,14 +36,16 @@ export function AgentsPage() {
             主 agent 跟你聊天，工作 agent 接它派的活。每个都有自己的性格和模型。
           </p>
         </div>
-        <Button onClick={() => navigate({ to: "/settings/agents/new" })}>新建 agent</Button>
+        <Button onClick={() => navigate({ to: "/settings/agents/new" })} type="button">
+          新建 agent
+        </Button>
       </header>
 
       {isPending && <p className="text-muted-foreground">正在加载…</p>}
       {isError && (
         <div className="flex items-center gap-3 rounded-lg bg-muted px-5 py-4">
           <span className="flex-1 text-status-failed">列表没加载出来</span>
-          <Button variant="secondary" onClick={() => refetch()}>
+          <Button variant="outline" onClick={() => refetch()} type="button">
             重试
           </Button>
         </div>

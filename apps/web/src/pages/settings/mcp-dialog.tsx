@@ -1,11 +1,12 @@
 import type { McpView } from "@sololab/protocol";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { mcpApi } from "../../lib/api.ts";
 import { type McpForm, mcpForm, mcpRequest } from "../../lib/mcp-form.ts";
 
@@ -128,10 +129,10 @@ export function McpDialog({
           )}
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm">启用此连接</span>
-            <Toggle
+            <Switch
               checked={form.enabled}
-              onChange={(value) => set("enabled", value)}
-              label="启用此连接"
+              onCheckedChange={(value) => set("enabled", value)}
+              aria-label="启用此连接"
             />
           </div>
         </fieldset>
@@ -141,10 +142,11 @@ export function McpDialog({
           </p>
         )}
         <div className="flex justify-end gap-3">
-          <Button variant="secondary" disabled={saving} onClick={onClose}>
+          <Button variant="outline" onClick={onClose} disabled={saving} type="button">
             取消
           </Button>
-          <Button type="submit" loading={saving}>
+          <Button type="submit" disabled={saving}>
+            {saving && <Spinner data-icon="inline-start" />}
             保存连接
           </Button>
         </div>

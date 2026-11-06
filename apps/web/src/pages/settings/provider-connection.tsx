@@ -1,10 +1,11 @@
 import type { ProviderView } from "@sololab/protocol";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { Dialog } from "../../components/dialog.tsx";
 import { TextField } from "../../components/text-field.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { statusLine } from "../../lib/provider-labels.ts";
 import { useProviderActions } from "../../lib/use-providers.ts";
 import { useProviderForm } from "./provider-form.tsx";
@@ -74,11 +75,12 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
                 )}
               </div>
               <Button
-                variant="secondary"
+                variant="outline"
                 onClick={() => {
                   if (changingKey) form.setApiKey("");
                   setChangingKey(!changingKey);
                 }}
+                type="button"
               >
                 {changingKey ? "取消更换" : "更换 Key"}
               </Button>
@@ -98,12 +100,13 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
                   : status.text}
               </span>
               <Button
-                variant="secondary"
+                variant="outline"
                 onClick={form.runTest}
-                loading={form.testing}
-                disabled={!form.canTest || form.saving}
                 title={form.testHint}
+                disabled={form.testing || !form.canTest || form.saving}
+                type="button"
               >
+                {form.testing && <Spinner data-icon="inline-start" />}
                 测试连接
               </Button>
             </div>
@@ -115,10 +118,10 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
                 新建 Agent 时优先使用，已有 Agent 不受影响。
               </span>
             </div>
-            <Toggle
-              label="设为默认配置"
+            <Switch
+              aria-label="设为默认配置"
               checked={form.makeDefault}
-              onChange={form.setMakeDefault}
+              onCheckedChange={form.setMakeDefault}
               disabled={provider.isDefault}
             />
           </section>
@@ -128,16 +131,21 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
             </p>
           )}
           <div className="sticky -bottom-6 z-10 flex flex-wrap items-center gap-3 border-t border-border bg-background py-4">
-            <Button variant="ghost" onClick={() => setDeleting(true)}>
+            <Button variant="ghost" onClick={() => setDeleting(true)} type="button">
               删除服务商
             </Button>
             <span className="mr-auto text-xs text-muted-foreground" role="status">
               {saved ? "配置已保存" : "更改仅在保存后生效"}
             </span>
-            <Button variant="secondary" onClick={() => navigate({ to: "/settings/providers" })}>
+            <Button
+              variant="outline"
+              onClick={() => navigate({ to: "/settings/providers" })}
+              type="button"
+            >
               取消
             </Button>
-            <Button type="submit" loading={form.saving} disabled={!form.canSave || form.testing}>
+            <Button type="submit" disabled={form.saving || !form.canSave || form.testing}>
+              {form.saving && <Spinner data-icon="inline-start" />}
               保存配置
             </Button>
           </div>
@@ -151,12 +159,11 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
         description="保存的 Key 和连接配置会删除，已有的对话记录会保留。"
         footer={
           <div className="ml-auto flex gap-3">
-            <Button variant="secondary" onClick={() => setDeleting(false)}>
+            <Button variant="outline" onClick={() => setDeleting(false)} type="button">
               取消
             </Button>
             <Button
-              variant="danger"
-              loading={remove.isPending}
+              variant="destructive"
               onClick={() =>
                 remove.mutate(provider.id, {
                   onSuccess: () => {
@@ -164,7 +171,10 @@ export function ProviderConnection({ provider }: { provider: ProviderView }) {
                   },
                 })
               }
+              disabled={remove.isPending}
+              type="button"
             >
+              {remove.isPending && <Spinner data-icon="inline-start" />}
               删除
             </Button>
           </div>

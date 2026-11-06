@@ -1,5 +1,5 @@
 import type { ConnectionStatus } from "../lib/agent-connection.ts";
-import { Button } from "./button.tsx";
+import { Button } from "./ui/button.tsx";
 
 /**
  * 浮在对话区顶部的胶囊提示：断线重连中、版本太老。连上了就不显示。
@@ -25,7 +25,9 @@ export function ConnectionBanner({ status }: { status: ConnectionStatus }) {
       >
         <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
         有新版本，当前版本已经不能继续收消息了
-        <Button onClick={() => window.location.reload()}>刷新</Button>
+        <Button onClick={() => window.location.reload()} type="button">
+          刷新
+        </Button>
       </div>
     );
   }

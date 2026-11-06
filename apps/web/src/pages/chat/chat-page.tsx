@@ -6,11 +6,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentAvatar } from "../../components/agent-avatar.tsx";
 import { Composer } from "../../components/composer.tsx";
 import { ConnectionBanner } from "../../components/connection-banner.tsx";
-import { IconButton } from "../../components/icon-button.tsx";
 import { ArrowDownIcon } from "../../components/icons.tsx";
 import { MessageBubble } from "../../components/message-bubble.tsx";
 import { TaskDetails } from "../../components/task-details.tsx";
 import { TaskUsage } from "../../components/task-usage.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { accountApi } from "../../lib/api.ts";
 import { useChat } from "../../lib/use-chat.ts";
 import { useTasks } from "../../lib/use-user-events.tsx";
@@ -49,9 +49,9 @@ export function ChatPage({ agentId, taskId }: { agentId: string; taskId?: string
       >
         <p>{error ? "读取 agent 列表失败" : "正在加载…"}</p>
         {error && (
-          <button type="button" className="text-primary" onClick={() => refetch()}>
+          <Button type="button" variant="link" className="h-auto p-0" onClick={() => refetch()}>
             重试
-          </button>
+          </Button>
         )}
       </main>
     );
@@ -192,16 +192,17 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
                     <p className="m-0 text-status-failed">
                       {taskQuery.error?.message ?? chat.taskError}
                     </p>
-                    <button
+                    <Button
                       type="button"
-                      className="self-start text-primary"
+                      variant="link"
+                      className="h-auto self-start p-0"
                       onClick={() => {
                         void taskQuery.refetch();
                         chat.retryTask();
                       }}
                     >
                       重新加载任务
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   (!task || !chat.taskSynced) && (
@@ -274,14 +275,17 @@ function ChatView({ agentId, taskId }: { agentId: string; taskId?: string }) {
         <div className="relative mx-auto w-full max-w-[760px] shrink-0 px-6 pb-5">
           {!atBottom && (
             <div className="absolute -top-12 left-1/2 -translate-x-1/2">
-              <IconButton
-                variant="filled"
-                label="回到底部"
+              <Button
+                variant="secondary"
+                aria-label="回到底部"
+                title="回到底部"
                 onClick={scrollToBottom}
-                className="shadow-lg"
+                size="icon"
+                className="rounded-full shadow-lg"
+                type="button"
               >
                 <ArrowDownIcon />
-              </IconButton>
+              </Button>
             </div>
           )}
           {notice && (
@@ -323,15 +327,17 @@ function EmptyState({
       {persona && <p className="m-0 max-w-[480px] text-muted-foreground">{persona}</p>}
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {SUGGESTIONS.map((s) => (
-          <button
+          <Button
             key={s}
             type="button"
+            variant="outline"
+            size="sm"
             disabled={disabled}
             onClick={() => onPick(s)}
-            className="rounded-full border border-border bg-muted px-3.5 py-2 text-sm hover:bg-accent disabled:opacity-40"
+            className="rounded-full"
           >
             {s}
-          </button>
+          </Button>
         ))}
       </div>
     </div>

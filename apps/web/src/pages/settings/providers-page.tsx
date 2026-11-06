@@ -1,9 +1,9 @@
 import type { ProviderKind, ProviderView } from "@sololab/protocol";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { ProviderLogo } from "../../components/provider-logo.tsx";
 import { StatusChip } from "../../components/status-chip.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { detailLine, kindLabel, statusLine } from "../../lib/provider-labels.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 import { ProviderDialog } from "./provider-dialog.tsx";
@@ -30,7 +30,11 @@ export function ProvidersPage() {
       <PageHeading
         title="模型配置"
         description="管理模型来源与连接状态，每个 Agent 可独立选择。"
-        action={<Button onClick={() => setAdding("deepseek")}>添加服务商</Button>}
+        action={
+          <Button onClick={() => setAdding("deepseek")} type="button">
+            添加服务商
+          </Button>
+        }
       />
       {query.isPending && (
         <p role="status" className="text-muted-foreground">
@@ -40,7 +44,7 @@ export function ProvidersPage() {
       {query.error && (
         <div role="alert" className="flex items-center gap-3">
           <span className="text-status-failed">{query.error.message}</span>
-          <Button variant="secondary" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()} type="button">
             重试
           </Button>
         </div>
@@ -58,9 +62,10 @@ export function ProvidersPage() {
             ).map(([value, label, count]) => (
               <Button
                 key={value}
-                variant={filter === value ? "secondary" : "ghost"}
+                variant={filter === value ? "outline" : "ghost"}
                 aria-pressed={filter === value}
                 onClick={() => setFilter(value)}
+                type="button"
               >
                 {label} {count}
               </Button>
@@ -121,7 +126,7 @@ export function ProvidersPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Button
-                          variant={provider?.status === "failed" ? "secondary" : "ghost"}
+                          variant={provider?.status === "failed" ? "outline" : "ghost"}
                           onClick={() =>
                             provider
                               ? navigate({
@@ -131,6 +136,7 @@ export function ProvidersPage() {
                                 })
                               : setAdding(kind)
                           }
+                          type="button"
                         >
                           {provider
                             ? provider.status === "failed"

@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { Button } from "../../components/button.tsx";
 import { ColorPicker } from "../../components/color-picker.tsx";
 import { Dialog } from "../../components/dialog.tsx";
 import { Select } from "../../components/select.tsx";
 import { TextArea } from "../../components/text-area.tsx";
 import { TextField } from "../../components/text-field.tsx";
-import { Toggle } from "../../components/toggle.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import {
   type AgentForm,
   formFromDetail,
@@ -164,10 +165,10 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
             关掉时用偏好设置里的「关于你」。打开后只用这份，不跟默认的合并。
           </span>
         </div>
-        <Toggle
+        <Switch
           checked={form.overrideOn}
-          onChange={(on) => set("overrideOn", on)}
-          label="单独写给它的「关于你」"
+          onCheckedChange={(on) => set("overrideOn", on)}
+          aria-label="单独写给它的「关于你」"
         />
       </div>
       {form.overrideOn && (
@@ -200,15 +201,16 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
       )}
       <div className="flex items-center gap-3 pt-2">
         {!isNew && !detail?.isPrimary && (
-          <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+          <Button variant="destructive" onClick={() => setConfirmDelete(true)} type="button">
             删除这个 agent
           </Button>
         )}
         <span className="flex-1" />
-        <Button variant="ghost" onClick={() => navigate({ to: "/settings/agents" })}>
+        <Button variant="ghost" onClick={() => navigate({ to: "/settings/agents" })} type="button">
           取消
         </Button>
-        <Button type="submit" loading={saving} disabled={!request}>
+        <Button type="submit" disabled={saving || !request}>
+          {saving && <Spinner data-icon="inline-start" />}
           {isNew ? "创建" : "保存"}
         </Button>
       </div>
@@ -221,10 +223,11 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
         description="它的对话记录和设置会一起删掉，没法恢复。"
         footer={
           <div className="ml-auto flex gap-3">
-            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+            <Button variant="outline" onClick={() => setConfirmDelete(false)} type="button">
               取消
             </Button>
-            <Button variant="danger" loading={deleting} onClick={remove}>
+            <Button variant="destructive" onClick={remove} disabled={deleting} type="button">
+              {deleting && <Spinner data-icon="inline-start" />}
               删除
             </Button>
           </div>
@@ -292,10 +295,10 @@ function McpGrants({
                   {c.enabled ? `${c.tools.length} 个工具` : "已停用，勾了也暂时不生效"}
                 </span>
               </span>
-              <Toggle
-                label={`让这个 agent 使用 ${c.name}`}
+              <Switch
+                aria-label={`让这个 agent 使用 ${c.name}`}
                 checked={selected.includes(c.id)}
-                onChange={(on) => onChange(c.id, on)}
+                onCheckedChange={(on) => onChange(c.id, on)}
               />
             </li>
           ))}
