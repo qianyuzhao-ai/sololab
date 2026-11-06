@@ -21,7 +21,7 @@ const sizeClass = {
 
 export interface AgentAvatarProps {
   color: AgentColor;
-  /** xl 用在侧栏顶部的主 agent 卡片、引导完成页。 */
+  /** xl 用在置顶卡片、引导页和空对话页。 */
   size?: keyof typeof sizeClass;
   /** 主 agent：右下角加一颗橙色星标。 */
   primary?: boolean;

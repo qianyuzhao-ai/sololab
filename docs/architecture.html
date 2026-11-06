@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.15 · 2026-11-06 · 状态：方案草案</div>
+  <div class="meta">版本 v0.16 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.15 更新</strong>
+  <strong>v0.16 更新</strong>
+  <ul>
+    <li>P1.5 已完成：Mac 组件与样式迁移、浏览器入口关闭及代码收尾均已落地；Mac 手感和连接 staging 的业务回归已由用户验收通过。下一阶段是 P2，尚未开始（第 13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.15 更新</strong>
   <ul>
     <li>agent 可以置顶，能置顶好几个，按置顶的先后排；置顶的在侧栏最上面显示成大卡片。主 agent 默认不置顶，跟其他 agent 一样是一行，靠头像上的星标区分（第 5 节）。</li>
   </ul>
@@ -857,7 +861,7 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     </ul>
   </div></div>
   <div class="phase"><div class="tag">P1.5</div><div>
-    <h4>Mac 端换 shadcn/ui，定好样式风格（当前阶段，做完才开始 P2）</h4>
+    <h4>Mac 端换 shadcn/ui，定好样式风格（已完成，2026-11-07 验收通过）</h4>
     <ul>
       <li>Figma 变量和 token 改成 shadcn 的命名，数值不变；Figma 的基础组件照代码画</li>
       <li>定下 Mac 端的样式风格（颜色、圆角、密度、层次），先在 Figma 里调好再落到代码</li>
