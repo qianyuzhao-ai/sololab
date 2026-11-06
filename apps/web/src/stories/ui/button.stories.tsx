@@ -15,7 +15,10 @@ const meta = {
       control: "inline-radio",
       options: ["default", "secondary", "outline", "ghost", "destructive", "link"],
     },
-    size: { control: "inline-radio", options: ["xs", "sm", "default", "lg"] },
+    size: {
+      control: "inline-radio",
+      options: ["xs", "sm", "default", "lg", "icon-xs", "icon-sm", "icon", "icon-lg"],
+    },
     disabled: { control: "boolean" },
   },
 } satisfies Meta<typeof Button>;
@@ -85,6 +88,35 @@ export const Disabled: Story = {
         <Button key={variant} variant={variant} disabled>
           按钮
         </Button>
+      ))}
+    </div>
+  ),
+};
+
+export const Invalid: Story = {
+  render: () => (
+    <div className="flex items-center gap-3">
+      {variants.map((variant) => (
+        <Button key={variant} variant={variant} aria-invalid>
+          按钮
+        </Button>
+      ))}
+    </div>
+  ),
+};
+
+export const IconSizes: Story = {
+  render: () => (
+    <div className="flex flex-col gap-4">
+      {variants.map((variant) => (
+        <div key={variant} className="flex items-center gap-3">
+          <span className="w-24 text-xs text-muted-foreground">{variant}</span>
+          {iconSizes.map((size) => (
+            <Button key={size} variant={variant} size={size} aria-label="新建">
+              <Plus />
+            </Button>
+          ))}
+        </div>
       ))}
     </div>
   ),
