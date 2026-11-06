@@ -188,11 +188,20 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.16 · 2026-11-07 · 状态：方案草案</div>
+  <div class="meta">版本 v0.17 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.16 更新</strong>
+  <strong>v0.17 更新</strong>
+  <ul>
+    <li>P2 的做法定下来了，执行计划在 <code>docs/p2.md</code>。顺序：技术验证 → 上下文压缩 → 长期记忆 → Prompt 型 Skill → 远程 MCP OAuth → Mac 本地 MCP 桥 → 脚本型 Skill（第 13 节）。</li>
+    <li>长期记忆只靠 agent 自己调 <code>recall</code> 查，不在每轮自动检索塞进上下文；嵌入用 Workers AI，费用不计入用户用量（第 8 节）。</li>
+    <li>Skill 兼容通用的 <code>SKILL.md</code> 写法（开头 YAML 写名字和描述），两段式加载：提示词里只列目录，要用时调 <code>load_skill</code> 拿正文（第 7 节）。</li>
+    <li>远程 MCP 的 OAuth 回调地址在 staging 上免 Origin 校验，只认服务端发的一次性 <code>state</code>（第 9 节）。</li>
+    <li>本地 MCP 环境变量里的密钥只存 Mac 钥匙串，不上传；本地桥复用 Mac 界面已有的 UserDO 连接，不在 Rust 另开（第 7 节）。</li>
+    <li>脚本型 Skill 先验证 Cloudflare Sandbox，验证不过就挪出 P2（第 13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.16 更新</strong>
   <ul>
     <li>P1.5 已完成：Mac 组件与样式迁移、浏览器入口关闭及代码收尾均已落地；Mac 手感和连接 staging 的业务回归已由用户验收通过。下一阶段是 P2，尚未开始（第 13 节）。</li>
   </ul>
@@ -553,10 +562,10 @@
 <table>
   <thead><tr><th>类型</th><th>运行位置</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td>远程 MCP（HTTP / SSE）</td><td>AgentDO 直连</td><td>GitHub、Notion 等 SaaS 提供的 MCP。凭证加密后存在 UserDO 里。P1 只支持 Token 认证，OAuth 授权在 P2。</td></tr>
-    <tr><td>本地 MCP（stdio）</td><td>Mac 客户端</td><td>文件系统、本地命令、浏览器自动化等。由 Tauri 的 Rust 端拉起进程，再通过 WebSocket 桥接到云端。Mac 离线时返回"设备离线"错误。</td></tr>
-    <tr><td>Prompt 型 Skill</td><td>注入上下文</td><td>纯说明文档，按需加载进 system prompt，几乎没有成本。</td></tr>
-    <tr><td>脚本型 Skill</td><td>Cloudflare Sandbox</td><td>说明文档加脚本，需要代码执行环境（P2）。</td></tr>
+    <tr><td>远程 MCP（HTTP / SSE）</td><td>AgentDO 直连</td><td>GitHub、Notion 等 SaaS 提供的 MCP。凭证加密后存在 UserDO 里。P1 只支持 Token 认证；P2 加 OAuth 授权（OAuth 2.1 + PKCE，access / refresh token 只存密文，过期自动续）。</td></tr>
+    <tr><td>本地 MCP（stdio）</td><td>Mac 客户端</td><td>文件系统、本地命令、浏览器自动化等。由 Tauri 的 Rust 端拉起进程并说 MCP，经 Mac 界面已有的 UserDO 连接桥接到云端。环境变量里的密钥只存 Mac 钥匙串。Mac 离线时返回"设备离线"错误。</td></tr>
+    <tr><td>Prompt 型 Skill</td><td>注入上下文</td><td>纯说明文档，兼容 <code>SKILL.md</code> 写法。提示词里只列名字和描述，agent 要用时调 <code>load_skill</code> 拿正文。</td></tr>
+    <tr><td>脚本型 Skill</td><td>Cloudflare Sandbox</td><td>说明文档加脚本，需要代码执行环境（P2，先验证 Sandbox 再排期）。</td></tr>
   </tbody>
 </table>
 </div>
@@ -601,7 +610,7 @@
 <h3>记忆与上下文</h3>
 <ul>
   <li><strong>短期记忆</strong>：当前会话的历史。接近模型的上下文窗口时自动压缩：早期消息生成摘要，最近的消息保留原文。</li>
-  <li><strong>长期记忆</strong>：agent 通过 <code>remember</code> 和 <code>recall</code> 工具读写。原文存在 AgentDO 的 SQLite 里，向量存在 Vectorize 中以 agent 为单位划分的 namespace 里。不同 agent 之间天然隔离，长期记忆不共享。</li>
+  <li><strong>长期记忆</strong>：agent 通过 <code>remember</code> 和 <code>recall</code> 工具读写。原文存在 AgentDO 的 SQLite 里，向量存在 Vectorize 中以 agent 为单位划分的 namespace 里。不同 agent 之间天然隔离，长期记忆不共享。不在每轮自动检索，由 agent 自己决定什么时候 <code>recall</code>。嵌入用 Workers AI，费用由平台承担，不计入用户用量。</li>
   <li><strong>人格</strong>：放在 system prompt 的固定部分，用户可以随时编辑。</li>
   <li><strong>任务会话</strong>：工作 agent 每接到一个委派，就新建一个会话。任务完成后，可以把关键结论沉淀到它自己的长期记忆里。</li>
 </ul>
@@ -633,6 +642,7 @@
   <li><strong>只进不出</strong>：密钥只在服务端调用模型的那一刻解密，接口永远不返回明文。界面上只显示 <code>sk-…abcd</code>。</li>
   <li><strong>日志脱敏</strong>：请求和错误日志中不出现 Authorization 头和密钥。</li>
   <li><strong>用量保护</strong>：每个 agent 和每个 Task 都有预算上限，防止委派失控、刷爆用户的 API 账单。</li>
+  <li><strong>OAuth 回调</strong>：远程 MCP 授权完，浏览器跳回 <code>/api/mcp/oauth/callback</code>。浏览器带不了 App 的 Origin，所以这一个地址免 Origin 校验，也不认登录态，只认服务端生成的 <code>state</code>：随机、10 分钟过期、只能用一次、绑定用户和连接。</li>
   <li><strong>本地桥授权</strong>：Mac 端暴露哪些本地工具，由用户逐项勾选。高危工具（写文件、执行命令）可以设置为每次调用前确认。</li>
 </ul>
 
@@ -813,11 +823,14 @@ usage_daily  (date, agent_id, provider_id, model, input_tokens, output_tokens,
               cached_tokens, reasoning_tokens, cost, currency)  -- 用量页的汇总数据
 model_prices (provider_id, model, input_price, output_price, cached_price,
               currency, source)                                 -- source: builtin | user
-devices   (id, platform, name, push_token, local_tools_json, last_seen_at)
+devices   (id, platform, name, push_token, protocol_version, last_seen_at)  -- push_token 留给 P3
+local_mcp_servers (id, device_id, name, command, args_json, enabled,
+                   tools_json, created_at)        -- 某台 Mac 上的 stdio MCP；环境变量的值只在 Mac 钥匙串
 mcp_connections (id, name, url, transport, enabled, auth_cipher, hint,
                  status, tools_json, version, created_at)        -- 整个应用一份，凭证只存密文
-skills    (id, name, kind, content_ref, enabled, created_at)    -- P2 开始用；kind: prompt | script
-capability_grants (agent_id, kind, ref_id, created_at)          -- agent 能用哪些能力；kind: mcp | skill</code></pre>
+skills    (id, name, description, kind, content, enabled, version,
+           created_at)                                   -- kind: prompt | script；脚本型的包放 R2
+capability_grants (agent_id, kind, ref_id, created_at)          -- agent 能用哪些能力；kind: mcp | skill | local_mcp</code></pre>
 
 <h3>AgentDO（SQLite）</h3>
 <pre><code>profile   (persona, profile_override, model_ref_json)  -- 单行；能用哪些 MCP / Skill 存在 UserDO 的 capability_grants
@@ -832,7 +845,8 @@ memories  (id, content, vector_id, source_session, created_at)</code></pre>
 user          (id, email, name, email_verified, created_at)
 account       (id, user_id, provider_id, account_id, created_at)  -- 每种登录方式一行；provider_id: apple | google | email
 session       (id, user_id, token, expires_at, ip_address, user_agent)  -- 每台设备一行
-verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存哈希</code></pre>
+verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存哈希
+mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回调时按 state 找到用户，用一次就删</code></pre>
 
 <!-- 13 -->
 <h2 id="roadmap"><span class="num">13</span>里程碑</h2>
@@ -873,9 +887,10 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
   <div class="phase"><div class="tag">P2</div><div>
     <h4>能力增强</h4>
     <ul>
-      <li>长期记忆（Vectorize）与上下文压缩</li>
-      <li>Skill（Prompt 型优先，脚本型基于 Sandbox），同样在 设置 → 自定义 里管理、按 agent 授权</li>
-      <li>Mac 本地 MCP 桥</li>
+      <li>上下文压缩：按模型窗口算 token，早期消息压成摘要</li>
+      <li>长期记忆（Vectorize），agent 用 <code>remember</code> / <code>recall</code> / <code>forget</code> 自己读写</li>
+      <li>Skill（Prompt 型优先，兼容 <code>SKILL.md</code>；脚本型基于 Sandbox，先验证再排期），同样在 设置 → 自定义 里管理、按 agent 授权</li>
+      <li>Mac 本地 MCP 桥：高危工具每次调用前在 Mac 上确认</li>
       <li>远程 MCP 的 OAuth 授权</li>
     </ul>
   </div></div>
@@ -931,6 +946,13 @@ verification  (id, identifier, value, expires_at)  -- 邮箱验证码，只存�
     <tr><td>Mac 端样式风格</td><td>「Mac 原生感」：正文 13px、紧凑、小圆角、系统灰；紫色只用在主按钮、开关、焦点圈和用户消息。没选「延续原来的大圆角胶囊风」和「shadcn 中性灰」</td><td>v0.13</td></tr>
     <tr><td>Mac 窗口磨砂</td><td>窗口透明 + 系统 sidebar 材质，需要打开 macOS 私有 API（macOSPrivateApi），因此上不了 Mac App Store；分发走 dmg + 签名公证。以后要上架再换做法</td><td>v0.14</td></tr>
     <tr><td>agent 置顶</td><td>任意 agent 都能置顶，可以多个，按置顶时间排；跟主 agent 指针分开。主 agent 默认不置顶，靠星标区分</td><td>v0.15</td></tr>
+    <tr><td>记忆进上下文</td><td>只靠 agent 调 <code>recall</code> 工具查，不每轮自动检索；先看效果再考虑自动检索</td><td>v0.17</td></tr>
+    <tr><td>嵌入费用</td><td>用 Workers AI 生成向量，走平台的 Cloudflare 账号，不计入用户用量</td><td>v0.17</td></tr>
+    <tr><td>Skill 格式</td><td>兼容 <code>SKILL.md</code>（YAML 头 + 正文）；两段式加载：提示词只列目录，<code>load_skill</code> 拿正文</td><td>v0.17</td></tr>
+    <tr><td>OAuth 回调</td><td><code>/api/mcp/oauth/callback</code> 在 staging 免 Origin 校验，只认一次性 <code>state</code>，别的 <code>/api/*</code> 照旧</td><td>v0.17</td></tr>
+    <tr><td>本地 MCP 密钥</td><td>环境变量的值只存 Mac 钥匙串，服务端只知道变量名</td><td>v0.17</td></tr>
+    <tr><td>本地桥连接</td><td>走 Mac 界面已有的 UserDO 连接，Rust 只管进程和 stdio；关窗口不退 App 时仍在线</td><td>v0.17</td></tr>
+    <tr><td>脚本型 Skill 排期</td><td>先验证 Cloudflare Sandbox（套餐、本地 Docker、能否关网络），不通过就挪出 P2</td><td>v0.17</td></tr>
   </tbody>
 </table>
 </div>
