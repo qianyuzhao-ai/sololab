@@ -102,6 +102,7 @@ function Section({ title, body, failed }: { title: string; body: string; failed?
     <div className="flex flex-col gap-1 rounded-sm bg-accent px-2.5 py-2">
       <span className="text-xs text-muted-foreground">{title}</span>
       <pre
+        data-selectable
         className={`m-0 max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-sm ${
           failed ? "text-status-failed" : "text-foreground"
         }`}

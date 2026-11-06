@@ -56,7 +56,10 @@ export function RelayNote({
           </Button>
         </CollapsibleTrigger>
       </Marker>
-      <CollapsibleContent className="flex w-full max-w-130 flex-col gap-1 rounded-md bg-muted px-4 py-3">
+      <CollapsibleContent
+        data-selectable
+        className="flex w-full max-w-130 flex-col gap-1 rounded-md bg-muted px-4 py-3"
+      >
         <span className="text-xs text-muted-foreground">{title}</span>
         <p
           className={`m-0 whitespace-pre-wrap break-words text-sm ${

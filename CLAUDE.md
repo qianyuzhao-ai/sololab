@@ -74,6 +74,7 @@
 
 - 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-muted`、`text-muted-foreground`、`p-4`、`rounded-md`。语义色按 shadcn/ui 的名字（`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`……），对照表见 `docs/p1.5.md` 第五节。注意 `accent` 是悬停、选中时的浅底，品牌紫是 `primary`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
 - 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
+- Mac App 启动时会挂 `data-platform="macos"`，统一用箭头光标、禁止选择界面标签，并使用系统滚动条。消息、任务结果等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
 - token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（https://www.figma.com/design/z6DcKZDOeYv4G9903GePSl/SoloLab-UI-UX ），变量按 shadcn 命名；旧稿（https://www.figma.com/design/cvixf0HB9drSvVqK98CeDR/SoloLab ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
 - Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/handoff-figma-components.md`。

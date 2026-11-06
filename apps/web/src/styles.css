@@ -114,3 +114,44 @@
     @apply bg-transparent;
   }
 }
+
+/* 只给 Mac App 用；放在 layer 外，覆盖组件自带的光标和滚动条工具类。 */
+:root[data-platform="macos"] body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-platform="macos"] * {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  scrollbar-gutter: auto;
+}
+
+:root[data-platform="macos"]
+  :is(
+    button,
+    a:not([target="_blank"]),
+    summary,
+    label[for],
+    input[type="checkbox"],
+    input[type="radio"],
+    input:disabled,
+    textarea:disabled,
+    [role="button"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"]
+  ) {
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-platform="macos"]
+  :is(input:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [data-selectable]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
