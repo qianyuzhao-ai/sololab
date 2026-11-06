@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1 已完成。现在在 P1.5：Mac 端换 shadcn/ui（交互底层用 Radix）、token 改用 shadcn 命名、定好并实现 Mac 端样式风格、去掉浏览器入口（见 `architecture.html` v0.11）。P1.5 做完才开始 P2。按 `docs/p1.5.md` 的功能块顺序往下做。
+- P0、P1、P1.5 已完成。Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过，staging 仅提供接口。执行记录见 `docs/p1.5.md`，架构见 `docs/architecture.html` v0.16。下一阶段是 P2，目前尚未开始。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
