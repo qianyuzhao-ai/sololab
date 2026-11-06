@@ -34,6 +34,33 @@
  */
 @custom-variant glass (&:where([data-glass], [data-glass] *));
 
+/*
+ * 动效：灵动一点的小动作。时长用 token 里的 --sl-duration-*。
+ * - ease-spring：带一点回弹的曲线，放大、抬起时会微微冲过头再落回来。
+ * - animate-wiggle：左右晃一下、往上跳一点，像在打招呼。头像 hover 时用。
+ * 用的时候配 motion-safe:，系统开了「减弱动态效果」就不动。
+ */
+@theme {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --animate-wiggle: wiggle calc(var(--sl-duration-normal) * 2) var(--ease-spring);
+
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(0) translateY(0);
+    }
+    25% {
+      transform: rotate(-18deg) translateY(-3px);
+    }
+    50% {
+      transform: rotate(14deg) translateY(-2px);
+    }
+    75% {
+      transform: rotate(-7deg) translateY(0);
+    }
+  }
+}
+
 @layer base {
   /*
    * Tailwind v4 的 border 默认是文字颜色。shadcn 初始化时会加这一行，

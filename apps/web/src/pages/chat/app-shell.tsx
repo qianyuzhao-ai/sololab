@@ -18,6 +18,7 @@ import {
   TooltipTrigger,
 } from "../../components/ui/tooltip.tsx";
 import { authClient, signOut } from "../../lib/auth-client.ts";
+import { useHistoryNav } from "../../lib/history-nav.ts";
 import { isDesktop } from "../../lib/platform.ts";
 
 type Shell = { sidebarOpen: boolean };
@@ -65,6 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 /**
  * 标题栏：高 52px，跟 Figma 一样。左边空出红绿灯的位置（tauri.conf.json 的 trafficLightPosition）。
+ * 全屏时系统把红绿灯藏起来了，按钮就往左顶过去，跟左边那列图标对齐。
  * 空白处可以拖动窗口（data-tauri-drag-region 只对元素本身生效，按钮上点击不会拖）。
  */
 function TitleBar({
@@ -75,10 +77,12 @@ function TitleBar({
   onToggleSidebar: () => void;
 }) {
   const router = useRouter();
+  const nav = useHistoryNav();
+  const fullscreen = useFullscreen();
   return (
     <header
       data-tauri-drag-region
-      className="flex h-13 shrink-0 items-center gap-1 pl-24 select-none"
+      className={`flex h-13 shrink-0 items-center gap-1 select-none ${fullscreen ? "pl-2.5" : "pl-24"}`}
     >
       <ShellButton
         label={sidebarOpen ? "收起 agent 列表" : "展开 agent 列表"}
@@ -86,14 +90,48 @@ function TitleBar({
       >
         <PanelLeft />
       </ShellButton>
-      <ShellButton label="后退" onClick={() => router.history.back()}>
+      <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft />
       </ShellButton>
-      <ShellButton label="前进" onClick={() => router.history.forward()}>
+      <ShellButton
+        label="前进"
+        disabled={!nav.canGoForward}
+        onClick={() => router.history.forward()}
+      >
         <ArrowRight />
       </ShellButton>
     </header>
   );
+}
+
+/**
+ * Mac App 是不是全屏。进出全屏都会触发窗口大小变化，每次变化时问一下窗口。
+ * 浏览器里永远是 false（浏览器的全屏跟红绿灯无关）。
+ */
+function useFullscreen(): boolean {
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!isDesktop) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void (async () => {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      const check = async () => {
+        const value = await win.isFullscreen();
+        if (!cancelled) setFullscreen(value);
+      };
+      await check();
+      const unlisten = await win.onResized(() => void check());
+      if (cancelled) unlisten();
+      else stop = unlisten;
+    })();
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
+  return fullscreen;
 }
 
 /** 左边一列：上面是功能入口，下面是设置和账号。 */
@@ -168,19 +206,28 @@ function Rail() {
 }
 
 /** 标题栏上的小图标按钮，带悬停提示。 */
+/** 没有可走的方向时（disabled）按钮变灰、点不了。 */
 function ShellButton({
   label,
   onClick,
+  disabled = false,
   children,
 }: {
   label: string;
   onClick: () => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label} onClick={onClick}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+        >
           {children}
         </Button>
       </TooltipTrigger>

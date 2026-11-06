@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
+import { trackHistory } from "./lib/history-nav.ts";
 import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
 import { UserEventsProvider } from "./lib/use-user-events.tsx";
@@ -314,6 +315,9 @@ export const router = createRouter({
 });
 
 // 让 Link 的 to 参数有类型检查
+// 标题栏的前进、后退按钮要知道还能不能走，从一开始就跟踪历史记录。
+trackHistory(router.history);
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
