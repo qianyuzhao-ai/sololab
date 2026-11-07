@@ -25,6 +25,7 @@
     "allow-codex-send",
     "allow-codex-stop",
     "allow-codex-stderr",
+    "allow-codex-export-recording",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

@@ -127,6 +127,30 @@ describe("CodexClient", () => {
     expect(fake.sent).toEqual([{ id: 7, result: { decision: "accept" } }]);
   });
 
+  it("录制通知与审批请求保持收包顺序，不影响审批回复", async () => {
+    const fake = fakeTransport();
+    const client = new CodexClient(fake.transport);
+    const events: unknown[] = [];
+    const offNotification = client.onAny((event) => events.push(event));
+    const offRequest = client.onServerRequest((event) => events.push(event));
+    client.handle("item/fileChange/requestApproval", () => ({ decision: "decline" }));
+
+    const started = { method: "turn/started", params: { threadId: "fixture" } };
+    const approval = { id: "approval", method: "item/fileChange/requestApproval", params: {} };
+    const resolved = { method: "serverRequest/resolved", params: { requestId: "approval" } };
+    fake.receive(started);
+    fake.receive(approval);
+    await tick();
+    fake.receive(resolved);
+    offNotification();
+    offRequest();
+    fake.receive(started);
+    fake.receive(approval);
+
+    expect(events).toEqual([started, approval, resolved]);
+    expect(fake.sent[0]).toEqual({ id: "approval", result: { decision: "decline" } });
+  });
+
   it("handler 抛错就回 error；没注册的方法回「方法不存在」，不让服务端干等", async () => {
     const fake = fakeTransport();
     const client = new CodexClient(fake.transport);

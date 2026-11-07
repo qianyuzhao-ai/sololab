@@ -1,5 +1,5 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, PanelLeft, Settings } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, CodeXml, PanelLeft, Settings } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "../../components/ui/avatar.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -37,7 +37,7 @@ export function useShell() {
  *   浏览器里没有系统材质，用 material-window 颜色当替身。
  * - 里面是一块白色的内容面板，页面（agent 列表 + 对话）放在里面。
  */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, coding = false }: { children: ReactNode; coding?: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Mac App 里打开工作台时，让页面背景透明，透出系统的磨砂材质。离开时（比如退出登录）还原。
@@ -51,9 +51,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     <ShellContext value={{ sidebarOpen }}>
       <TooltipProvider>
         <div className="flex h-dvh flex-col bg-material-window text-foreground glass:bg-transparent">
-          <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((o) => !o)} />
+          <TitleBar
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={coding ? undefined : () => setSidebarOpen((o) => !o)}
+          />
           <div className="flex min-h-0 flex-1">
-            <Rail />
+            <CodingRail coding={coding} />
             <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background shadow-xs ring-1 ring-material-panel-shadow">
               {children}
             </div>
@@ -74,7 +77,7 @@ function TitleBar({
   onToggleSidebar,
 }: {
   sidebarOpen: boolean;
-  onToggleSidebar: () => void;
+  onToggleSidebar?: () => void;
 }) {
   const router = useRouter();
   const nav = useHistoryNav();
@@ -84,12 +87,14 @@ function TitleBar({
       data-tauri-drag-region
       className={`flex h-13 shrink-0 items-center gap-1 select-none ${fullscreen ? "pl-2.5" : "pl-24"}`}
     >
-      <ShellButton
-        label={sidebarOpen ? "收起 agent 列表" : "展开 agent 列表"}
-        onClick={onToggleSidebar}
-      >
-        <PanelLeft />
-      </ShellButton>
+      {onToggleSidebar && (
+        <ShellButton
+          label={sidebarOpen ? "收起 agent 列表" : "展开 agent 列表"}
+          onClick={onToggleSidebar}
+        >
+          <PanelLeft />
+        </ShellButton>
+      )}
       <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft />
       </ShellButton>
@@ -135,7 +140,7 @@ function useFullscreen(): boolean {
 }
 
 /** 左边一列：上面是功能入口，下面是设置和账号。 */
-function Rail() {
+function CodingRail({ coding }: { coding: boolean }) {
   const router = useRouter();
   const session = authClient.useSession();
   const email = session.data?.user.email ?? "";
@@ -148,8 +153,8 @@ function Rail() {
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button size="icon" asChild>
-            <Link to="/" aria-label="对话">
+          <Button variant={coding ? "ghost" : "default"} size="icon" asChild>
+            <Link to="/" activeOptions={{ exact: true }} aria-label="对话">
               <Bot />
             </Link>
           </Button>
@@ -157,50 +162,65 @@ function Rail() {
         <TooltipContent side="right">对话</TooltipContent>
       </Tooltip>
 
-      <div className="mt-auto flex flex-col items-center gap-2">
+      {isDesktop && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" asChild>
-              <Link to="/settings/general" aria-label="偏好设置">
-                <Settings />
+            <Button variant={coding ? "default" : "ghost"} size="icon" asChild>
+              <Link to="/coding" aria-label="Coding 工作台">
+                <CodeXml />
               </Link>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right">偏好设置</TooltipContent>
+          <TooltipContent side="right">Coding 工作台</TooltipContent>
         </Tooltip>
+      )}
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="账号"
-              className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <Avatar>
-                <AvatarFallback className="text-xs uppercase">{email.slice(0, 2)}</AvatarFallback>
-              </Avatar>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="end" className="w-56">
-            <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
-              {email}
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => router.navigate({ to: "/debug/connection" })}>
-              连接调试
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={async () => {
-                await signOut();
-                await router.invalidate();
-              }}
-            >
-              退出登录
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {(!coding || session.data) && (
+        <div className="mt-auto flex flex-col items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" asChild>
+                <Link to="/settings/general" aria-label="偏好设置">
+                  <Settings />
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">偏好设置</TooltipContent>
+          </Tooltip>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="账号"
+                className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Avatar>
+                  <AvatarFallback className="text-xs uppercase">{email.slice(0, 2)}</AvatarFallback>
+                </Avatar>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="end" className="w-56">
+              <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
+                {email}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => router.navigate({ to: "/debug/connection" })}>
+                连接调试
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={async () => {
+                  await signOut();
+                  await router.invalidate();
+                }}
+              >
+                退出登录
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
     </nav>
   );
 }

@@ -254,6 +254,33 @@ pub fn codex_stderr(bridge: State<'_, Bridge>) -> Vec<String> {
         .collect()
 }
 
+#[tauri::command]
+pub async fn codex_export_recording(app: AppHandle, recording: String) -> Result<String, String> {
+    use std::{fs::OpenOptions, io::Write};
+    use tauri::Manager;
+
+    if !cfg!(debug_assertions) {
+        return Err("录制导出只在开发版可用".into());
+    }
+    // JS 端按 UTF-16 长度限制录制。这里给 UTF-8 和 JSON 分隔符留余量。
+    if recording.len() > 32 * 1024 * 1024 {
+        return Err("录制文件太大".into());
+    }
+    let downloads = app.path().download_dir().map_err(|e| e.to_string())?;
+    let filename = format!("codex-turn-{}.json", uuid::Uuid::new_v4());
+    tauri::async_runtime::spawn_blocking(move || {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(downloads.join(&filename))
+            .and_then(|mut file| file.write_all(recording.as_bytes()))
+            .map_err(|e| format!("无法保存录制：{e}"))?;
+        Ok(filename)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

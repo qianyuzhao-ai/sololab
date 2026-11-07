@@ -74,6 +74,7 @@ pub fn run() {
             codex::codex_send,
             codex::codex_stop,
             codex::codex_stderr,
+            codex::codex_export_recording,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())
