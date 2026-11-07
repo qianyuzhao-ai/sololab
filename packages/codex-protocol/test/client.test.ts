@@ -112,8 +112,9 @@ describe("CodexClient", () => {
   it("服务端的请求交给 handler，返回值原样回给服务端", async () => {
     const fake = fakeTransport();
     const client = new CodexClient(fake.transport);
-    client.handle("item/commandExecution/requestApproval", async (params) => {
+    client.handle("item/commandExecution/requestApproval", async (params, id) => {
       expect(params).toMatchObject({ command: "ls" });
+      expect(id).toBe(7);
       return { decision: "accept" };
     });
 

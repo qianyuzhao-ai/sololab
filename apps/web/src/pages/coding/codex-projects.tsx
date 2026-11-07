@@ -35,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/too
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { useShell } from "../chat/app-shell.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import {
   ProjectPicker,
   projectName,
@@ -91,6 +92,40 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
   const queryClient = useQueryClient();
+  const [questions, setQuestions] = useState<
+    {
+      id: string | number;
+      params: v2.ToolRequestUserInputParams;
+      answer: (response: v2.ToolRequestUserInputResponse) => boolean;
+    }[]
+  >([]);
+  useEffect(() => {
+    const pending = new Map<
+      string | number,
+      (response: v2.ToolRequestUserInputResponse) => boolean
+    >();
+    const unregister = client.handle("item/tool/requestUserInput", (params, id) => {
+      if (!params.questions.length) return { answers: {} };
+      return new Promise<v2.ToolRequestUserInputResponse>((resolve) => {
+        const answer = (response: v2.ToolRequestUserInputResponse) => {
+          if (!pending.delete(id)) return false;
+          setQuestions((current) => current.filter((request) => request.id !== id));
+          resolve(response);
+          return true;
+        };
+        pending.set(id, answer);
+        setQuestions((current) => [...current, { id, params, answer }]);
+      });
+    });
+    const unsubscribe = client.on("serverRequest/resolved", ({ requestId }) => {
+      pending.get(requestId)?.({ answers: {} });
+    });
+    return () => {
+      unregister();
+      unsubscribe();
+      for (const answer of pending.values()) answer({ answers: {} });
+    };
+  }, [client]);
   useLayoutEffect(() => {
     codingTitlebar?.style.setProperty("--coding-sidebar-width", `${sidebarWidth.current}px`);
   }, [codingTitlebar]);
@@ -102,6 +137,11 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   useEffect(
     () =>
       client.onAny((event) => {
+        if (event.method === "thread/tokenUsage/updated") {
+          const { threadId, tokenUsage } = event.params;
+          queryClient.setQueryData(["codex", "thread-token-usage", threadId], tokenUsage);
+          return;
+        }
         if (event.method === "thread/name/updated") {
           const { threadId, threadName } = event.params;
           setThreadNames((names) => ({ ...names, [threadId]: threadName?.trim() ?? "" }));
@@ -267,6 +307,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
   }
 
+  const activeQuestions = questions.filter(({ params }) => params.threadId === active?.id);
   const currentProject = active
     ? projectlessIds.has(active.id)
       ? undefined
@@ -538,6 +579,17 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                 const path = await pickProject();
                 if (path) await startThread(path);
               }, "无法新建会话，请检查项目目录。")
+            }
+            pendingQuestions={
+              activeQuestions.length
+                ? activeQuestions.map(({ id, params, answer }) => (
+                    <CodingQuestionnaire
+                      key={`${typeof id}:${id}`}
+                      questions={params.questions}
+                      onSubmit={answer}
+                    />
+                  ))
+                : undefined
             }
             thread={active}
             isNew={started.some((thread) => thread.id === active?.id)}

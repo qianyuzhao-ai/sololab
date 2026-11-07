@@ -1,6 +1,11 @@
 import type { ServerNotification, v2 } from "@sololab/codex-protocol";
 
-export type CodingTurn = Pick<v2.Turn, "id" | "items" | "status" | "error">;
+export type ReplyTiming = { startedAtMs?: number | null; completedAtMs?: number | null };
+
+export type CodingTurn = Pick<v2.Turn, "id" | "items" | "status" | "error"> & {
+  startedAt?: number | null;
+  replyTimings?: Record<string, ReplyTiming>;
+};
 
 function mergeItems(previous: v2.ThreadItem[], incoming: v2.ThreadItem[]) {
   return [...new Map([...previous, ...incoming].map((item) => [item.id, item])).values()];
@@ -15,9 +20,17 @@ export function mergeTurns(history: CodingTurn[], live: CodingTurn[]): CodingTur
       continue;
     }
     if (saved.status !== "inProgress" && turn.status === "inProgress") {
-      turns.set(turn.id, { ...saved, items: mergeItems(turn.items, saved.items) });
+      turns.set(turn.id, {
+        ...saved,
+        replyTimings: turn.replyTimings,
+        items: mergeItems(turn.items, saved.items),
+      });
     } else {
-      turns.set(turn.id, { ...turn, items: mergeItems(saved.items, turn.items) });
+      turns.set(turn.id, {
+        ...turn,
+        startedAt: turn.startedAt ?? saved.startedAt,
+        items: mergeItems(saved.items, turn.items),
+      });
     }
   }
   return [...turns.values()];
@@ -50,15 +63,27 @@ export function reduceThread(turns: CodingTurn[], event: ServerNotification): Co
         id: turn.id,
         status: turn.status,
         error: turn.error,
+        startedAt: turn.startedAt ?? previous.startedAt,
+        ...(previous.replyTimings && { replyTimings: previous.replyTimings }),
         items: mergeItems(previous.items, turn.items),
       }));
     }
     case "item/started":
     case "item/completed": {
       const { turnId, item } = event.params;
+      const timing =
+        event.method === "item/started"
+          ? { startedAtMs: event.params.startedAtMs }
+          : { completedAtMs: event.params.completedAtMs };
       return updateTurn(turns, turnId, (turn) => ({
         ...turn,
         items: mergeItems(turn.items, [item]),
+        ...(item.type === "agentMessage" && {
+          replyTimings: {
+            ...turn.replyTimings,
+            [item.id]: { ...turn.replyTimings?.[item.id], ...timing },
+          },
+        }),
       }));
     }
     case "item/agentMessage/delta":

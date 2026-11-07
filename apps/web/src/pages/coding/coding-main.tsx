@@ -12,7 +12,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
 import {
   AlertDialog,
@@ -25,6 +25,11 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from "../../components/ui/context-menu.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,7 +50,8 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
-import { type CodingTurn, mergeTurns } from "../../lib/coding/thread-reducer.ts";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 
@@ -104,6 +110,7 @@ type CodingMainProps = {
   thread?: v2.Thread;
   isNew: boolean;
   error?: string;
+  pendingQuestions?: ReactNode;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -123,6 +130,7 @@ function CodingMainContent({
   thread,
   isNew,
   error,
+  pendingQuestions,
 }: CodingMainProps) {
   const [draft, setDraft] = useState("");
   const [attachment, setAttachment] = useState<File>();
@@ -142,6 +150,20 @@ function CodingMainContent({
   const { scrollToEnd } = useMessageScroller();
   const liveKey = ["codex", "thread-live", thread?.id];
   const live = useQuery({ queryKey: liveKey, queryFn: () => EMPTY_TURNS, enabled: false });
+  const { data: tokenUsage } = useQuery<v2.ThreadTokenUsage>({
+    queryKey: ["codex", "thread-token-usage", thread?.id],
+    enabled: false,
+  });
+  const contextWindow = tokenUsage?.modelContextWindow;
+  const usedTokens = tokenUsage?.last.totalTokens;
+  const contextPercent =
+    contextWindow && contextWindow > 0 && usedTokens !== undefined
+      ? Math.min(100, Math.max(0, (usedTokens / contextWindow) * 100))
+      : undefined;
+  const contextLabel =
+    contextPercent === undefined
+      ? "上下文占用暂无数据"
+      : `上下文已占用 ${Math.round(contextPercent)}%`;
   const catalog = useQuery({
     queryKey: ["codex", "models"],
     queryFn: () => client.request<v2.ModelListResponse>("model/list", {}),
@@ -174,6 +196,33 @@ function CodingMainContent({
     refetchOnWindowFocus: true,
     retry: false,
   });
+  const replyHistory = useQuery({
+    queryKey: ["codex", "thread-reply-timings", thread?.id],
+    queryFn: async ({ signal }) => {
+      if (!thread) return {};
+      const timings: Record<string, ReplyTiming> = {};
+      let cursor: string | null = null;
+      do {
+        signal.throwIfAborted();
+        const page: v2.ThreadItemsListResponse = await client.request("thread/items/list", {
+          threadId: thread.id,
+          cursor,
+        });
+        for (const entry of page.data) {
+          if (entry.item.type !== "agentMessage") continue;
+          timings[entry.item.id] = {
+            startedAtMs: entry.startedAtMs,
+            completedAtMs: entry.completedAtMs,
+          };
+        }
+        cursor = page.nextCursor;
+      } while (cursor);
+      return timings;
+    },
+    enabled: Boolean(thread) && !isNew && history.isSuccess,
+    staleTime: 60_000,
+    retry: false,
+  });
   const turns = thread
     ? mergeTurns(history.data ?? EMPTY_TURNS, live.data ?? EMPTY_TURNS)
     : EMPTY_TURNS;
@@ -182,15 +231,24 @@ function CodingMainContent({
   const loadError = history.isError && !history.data && Boolean(thread && !isNew);
   const settingsDisabled = sending || Boolean(activeTurn) || loading || loadError;
 
-  async function send() {
+  async function send(editedInput?: v2.UserInput[]) {
     const text = draft.trim();
-    if ((!text && !attachment) || !thread || loading || loadError || sendLock.current) return;
+    if (
+      (!editedInput && !text && !attachment) ||
+      !thread ||
+      loading ||
+      loadError ||
+      sendLock.current ||
+      (editedInput && activeTurn)
+    )
+      return false;
     sendLock.current = true;
     setSending(true);
     setActionError(undefined);
     try {
-      const input: v2.UserInput[] = text ? [{ type: "text", text, text_elements: [] }] : [];
-      if (attachment) {
+      const input: v2.UserInput[] =
+        editedInput ?? (text ? [{ type: "text", text, text_elements: [] }] : []);
+      if (!editedInput && attachment) {
         const url = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => {
@@ -222,11 +280,15 @@ function CodingMainContent({
           previous.some((entry) => entry.id === turn.id) ? previous : [...previous, turn],
         );
       }
-      setDraft((value) => (value === draft ? "" : value));
-      setAttachment((current) => (current === attachment ? undefined : current));
+      if (!editedInput) {
+        setDraft((value) => (value === draft ? "" : value));
+        setAttachment((current) => (current === attachment ? undefined : current));
+      }
       scrollToEnd({ behavior: "auto" });
+      return true;
     } catch {
       setActionError(activeTurn ? "无法插话，请确认本轮仍在运行。" : "发送失败，请重试。");
+      return false;
     } finally {
       sendLock.current = false;
       setSending(false);
@@ -272,7 +334,15 @@ function CodingMainContent({
             ) : turns.length ? (
               turns.map((turn) => (
                 <MessageScrollerItem key={turn.id}>
-                  <CodingTimeline items={turn.items} />
+                  <CodingTimeline
+                    items={turn.items}
+                    startedAt={turn.startedAt}
+                    replyHistory={replyHistory.data}
+                    liveReplyTimings={turn.replyTimings}
+                    onResend={send}
+                    resendDisabled={settingsDisabled}
+                    answerable={turn === turns.at(-1) && !pendingQuestions}
+                  />
                   {turn.status === "interrupted" && (
                     <p className="mt-2 text-xs text-muted-foreground">已停止</p>
                   )}
@@ -300,6 +370,7 @@ function CodingMainContent({
                 </p>
               </div>
             )}
+            {pendingQuestions}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton aria-label="回到最新消息" />
@@ -314,8 +385,9 @@ function CodingMainContent({
               </p>
             )}
             {activeTurn && (
-              <p role="status" className="text-xs text-muted-foreground">
-                Codex 正在处理…
+              <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Spinner aria-hidden="true" className="size-3 motion-reduce:animate-none" />
+                模型回复中
               </p>
             )}
             <input
@@ -425,6 +497,56 @@ function CodingMainContent({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              <ContextMenu>
+                <ContextMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={contextLabel}
+                    title={contextLabel}
+                    aria-haspopup="menu"
+                    onClick={({ currentTarget }) => {
+                      const { left, bottom } = currentTarget.getBoundingClientRect();
+                      currentTarget.dispatchEvent(
+                        new MouseEvent("contextmenu", {
+                          bubbles: true,
+                          cancelable: true,
+                          clientX: left,
+                          clientY: bottom,
+                        }),
+                      );
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      className="size-4 -rotate-90"
+                      fill="none"
+                      strokeWidth="2"
+                    >
+                      <circle cx="10" cy="10" r="8" className="stroke-muted-foreground/40" />
+                      {contextPercent !== undefined && contextPercent > 0 && (
+                        <circle
+                          cx="10"
+                          cy="10"
+                          r="8"
+                          pathLength="100"
+                          strokeDasharray={`${contextPercent} 100`}
+                          className="stroke-primary"
+                        />
+                      )}
+                    </svg>
+                  </Button>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-max space-y-1 px-3 py-2">
+                  <p className="text-sm font-medium">{contextLabel}</p>
+                  {contextPercent !== undefined && (
+                    <p className="text-xs text-muted-foreground">
+                      {usedTokens?.toLocaleString()} / {contextWindow?.toLocaleString()} tokens
+                    </p>
+                  )}
+                </ContextMenuContent>
+              </ContextMenu>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button

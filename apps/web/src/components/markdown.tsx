@@ -12,6 +12,8 @@ import {
   CodeBlockTitle,
 } from "./ui/code-block.tsx";
 
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
+
 function MarkdownCodeBlock({ lang, code }: { lang: string; code: string }) {
   const lines = useHighlightedCode(code, lang);
   return (
@@ -54,14 +56,16 @@ const components: Components = {
       {children}
     </blockquote>
   ),
-  table: ({ children }) => (
-    <div className="my-2 overflow-x-auto rounded-md border border-border">
-      <table className="w-full border-collapse text-sm">{children}</table>
-    </div>
+  table: ({ children }) => <Table className="my-2">{children}</Table>,
+  thead: ({ children }) => <TableHeader>{children}</TableHeader>,
+  tbody: ({ children }) => <TableBody>{children}</TableBody>,
+  tr: ({ children }) => <TableRow>{children}</TableRow>,
+  th: ({ children, style }) => <TableHead style={style}>{children}</TableHead>,
+  td: ({ children, style }) => (
+    <TableCell className="whitespace-normal" style={style}>
+      {children}
+    </TableCell>
   ),
-  thead: ({ children }) => <thead className="bg-accent text-muted-foreground">{children}</thead>,
-  th: ({ children }) => <th className="px-3 py-2 text-left font-normal">{children}</th>,
-  td: ({ children }) => <td className="border-border border-t px-3 py-2">{children}</td>,
   hr: () => <hr className="my-3 border-border" />,
   // 行内代码。代码块在 pre 里单独处理。
   code: ({ children }) => (
