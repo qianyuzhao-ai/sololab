@@ -26,6 +26,7 @@
     "allow-codex-stop",
     "allow-codex-stderr",
     "allow-codex-export-recording",
+    "allow-codex-pick-project",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

@@ -52,6 +52,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(codex::Bridge::default())
         .manage(local_mcp::Bridge::default())
         .on_window_event(|window, event| {
@@ -75,6 +76,7 @@ pub fn run() {
             codex::codex_stop,
             codex::codex_stderr,
             codex::codex_export_recording,
+            codex::codex_pick_project,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())

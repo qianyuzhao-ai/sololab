@@ -281,6 +281,26 @@ pub async fn codex_export_recording(app: AppHandle, recording: String) -> Result
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn codex_pick_project(window: tauri::WebviewWindow) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (selected, result) = oneshot::channel();
+    window
+        .dialog()
+        .file()
+        .set_title("选择 Coding 项目目录")
+        .set_parent(&window)
+        .pick_folder(move |folder| {
+            let _ = selected.send(folder);
+        });
+    result
+        .await
+        .map_err(|_| "未能打开目录选择器".to_owned())?
+        .map(|folder| folder.into_path().map_err(|e| e.to_string()))
+        .transpose()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
