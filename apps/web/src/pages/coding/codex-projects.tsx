@@ -96,6 +96,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
+  const threadSelection = useRef(0);
   const queryClient = useQueryClient();
   const [questions, setQuestions] = useState<
     {
@@ -226,6 +227,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
 
   async function run(action: () => Promise<void>, failure: string) {
     if (inFlight.current) return;
+    threadSelection.current += 1;
     inFlight.current = true;
     setBusy(true);
     setError(undefined);
@@ -239,23 +241,30 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     }
   }
 
-  function openThread(thread: v2.Thread, isNew = false) {
-    if (!projectlessIds.has(thread.id)) setProject(thread.cwd);
+  async function openThread(thread: v2.Thread, isNew = false) {
+    if (inFlight.current) return;
+    const selection = ++threadSelection.current;
     if (thread.id === active?.id) return;
-    if (isNew) {
-      setActive(thread);
-      return;
+    const project = projectlessIds.has(thread.id) ? undefined : thread.cwd;
+    setError(undefined);
+    try {
+      const mode = readProjectSafetyMode(project);
+      const selected = isNew
+        ? thread
+        : (
+            await client.request<v2.ThreadResumeResponse>("thread/resume", {
+              threadId: thread.id,
+              excludeTurns: true,
+              approvalPolicy: mode === "readOnly" ? "never" : "on-request",
+              sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
+            })
+          ).thread;
+      if (selection !== threadSelection.current) return;
+      if (project) setProject(selected.cwd);
+      setActive(selected);
+    } catch {
+      if (selection === threadSelection.current) setError("无法打开会话。");
     }
-    void run(async () => {
-      const mode = readProjectSafetyMode(projectlessIds.has(thread.id) ? undefined : thread.cwd);
-      const response = await client.request<v2.ThreadResumeResponse>("thread/resume", {
-        threadId: thread.id,
-        excludeTurns: true,
-        approvalPolicy: mode === "readOnly" ? "never" : "on-request",
-        sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
-      });
-      setActive(response.thread);
-    }, "无法打开会话。");
   }
 
   async function changeThread(
