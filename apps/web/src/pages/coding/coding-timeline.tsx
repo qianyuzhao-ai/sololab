@@ -251,8 +251,12 @@ function UserMessage({
         <MessageContent className="group/user-message w-fit max-w-4/5 gap-1">
           {edit === undefined ? (
             <Bubble align="end" variant="muted" className="max-w-full">
-              <BubbleContent className="whitespace-pre-wrap rounded-bubble! border-0">
-                {content.map((part) => (part.type === "text" ? part.text : "［附件］")).join("\n")}
+              <BubbleContent className="rounded-bubble! border-0 [&_p]:whitespace-pre-line">
+                <Markdown
+                  text={content
+                    .map((part) => (part.type === "text" ? part.text : "［附件］"))
+                    .join("\n")}
+                />
               </BubbleContent>
             </Bubble>
           ) : (
