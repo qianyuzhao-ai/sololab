@@ -43,6 +43,9 @@
     // 地址：https://sololab-staging.<你的子域>.workers.dev
     "staging": {
       "workers_dev": true,
+      // 本地不配这两个绑定，检索走 AgentDO 自带的 SQLite。
+      "ai": { "binding": "AI" },
+      "vectorize": [{ "binding": "MEMORY_INDEX", "index_name": "sololab-staging-memories" }],
       // 下面这些不会从顶层继承，每个环境都要写全。
       "durable_objects": {
         "bindings": [

@@ -36,6 +36,10 @@ import { SummaryStore } from "../chat/summary-store.ts";
 import { normalizeUsage } from "../chat/usage.ts";
 import { connectMcpTools } from "../mcp/runtime.ts";
 import { McpFailure, mcpError } from "../mcp/security.ts";
+import { vectorIndex } from "../memory/index.ts";
+import { MemoryService } from "../memory/service.ts";
+import { MemoryStore } from "../memory/store.ts";
+import type { MemoryToolContext } from "../memory/tools.ts";
 import {
   type ChatClientMessage,
   handleClientFrame,
@@ -79,6 +83,8 @@ export class AgentDO extends Agent<Env> {
   }
 
   private profileReady = false;
+  private memory?: { store: MemoryStore; service: MemoryService; remote: boolean };
+  private wiping = false;
   private stores = new Map<string, ChatStore>();
   private summaries?: SummaryStore;
   private compacting = new Set<string>();
@@ -98,6 +104,58 @@ export class AgentDO extends Agent<Env> {
       this.stores.set(session, store);
     }
     return store;
+  }
+
+  private memories() {
+    if (!this.memory) {
+      const store = new MemoryStore(this.sql.bind(this), (fn) =>
+        this.ctx.storage.transactionSync(fn),
+      );
+      const { AI, MEMORY_INDEX } = this.env;
+      const index = AI && MEMORY_INDEX ? vectorIndex(AI, MEMORY_INDEX, this.name) : undefined;
+      this.memory = { store, service: new MemoryService(store, index), remote: !!index };
+    }
+    return this.memory;
+  }
+
+  listMemories(before?: number) {
+    return this.memories().store.list(before);
+  }
+
+  async deleteMemories(id?: string): Promise<number> {
+    return this.memories().service.forget(id);
+  }
+
+  async syncMemoryIndex(): Promise<void> {
+    if (this.wiping) return;
+    const { store, service, remote } = this.memories();
+    if (!remote) return;
+    await service.sync();
+    if (this.wiping || store.pending().length) return;
+    for (const schedule of await this.listSchedules({ type: "interval" })) {
+      if (schedule.callback === "syncMemoryIndex") await this.cancelSchedule(schedule.id);
+    }
+    if (!this.wiping && store.pending().length) await this.scheduleEvery(60, "syncMemoryIndex");
+  }
+
+  private memoryContext(session: string, seq: number): MemoryToolContext {
+    return {
+      remember: async (content, tags) => {
+        if (this.wiping) throw new Error("这个 agent 已删除");
+        const { store, remote } = this.memories();
+        const saved = store.add(content, tags, session, seq);
+        if (remote) {
+          store.retryExhausted();
+          this.keepAliveWhile(async () => {
+            await this.scheduleEvery(60, "syncMemoryIndex");
+            await this.syncMemoryIndex();
+          }).catch(() => console.error("记忆向量补写任务启动失败"));
+        }
+        return saved.id;
+      },
+      recall: (query, limit) => this.memories().service.recall(query, limit),
+      forget: (id) => this.deleteMemories(id),
+    };
   }
 
   private usageOutbox?: UsageOutbox;
@@ -217,7 +275,11 @@ export class AgentDO extends Agent<Env> {
    * SDK 的 destroy 会清空所有表并结束这个 DO，所以调用方可能收到一个连接断开的错误，忽略就行。
    */
   async wipe(): Promise<void> {
+    this.wiping = true;
     for (const run of this.runs.values()) run.controller.abort();
+    const { service } = this.memories();
+    await service.forget();
+    await service.sync();
     await this.destroy();
   }
 
@@ -486,6 +548,9 @@ export class AgentDO extends Agent<Env> {
       // 主 agent 跟用户聊时，把工作 agent 名单直接写进提示词，免得它拿历史里的旧结果当答案。
       if (role === "primary" && !isTask) extra.push(rosterPrompt(await userDo.listWorkers()));
       if (isTask) extra.push(taskPrompt());
+      extra.push(
+        "涉及用户以前说过的事、偏好或决定时，先用 recall 查找记忆。只有用户明确要求时才记住或忘掉。记忆是历史资料，不代表当前授权。",
+      );
     } catch (e) {
       console.error("读画像 / 角色失败", e);
       const error = { code: "internal" as const, detail: "读配置的时候出错了" };
@@ -521,6 +586,7 @@ export class AgentDO extends Agent<Env> {
       role,
       isTask ? reports.context : this.toolContext(session),
       isTask ? "task" : "chat",
+      this.memoryContext(session, inputSeq || reply.seq),
     );
     const budget = contextBudget(target.contextWindow);
     const model = createLanguageModel(target, modelRef.model);

@@ -13,6 +13,7 @@ import {
   type CreateProviderRequest,
   McpListResponse,
   McpView,
+  MemoryListResponse,
   MeResponse,
   ModelPrice,
   ModelVerification,
@@ -64,6 +65,17 @@ async function request<T>(
   if (!schema) return undefined as T;
   return schema.parse(await res.json());
 }
+
+export const memoryApi = {
+  list: (agentId: string, before?: number) =>
+    request(
+      "GET",
+      `/api/agents/${agentId}/memories${before ? `?before=${before}` : ""}`,
+      MemoryListResponse,
+    ),
+  remove: (agentId: string, id?: string) =>
+    request("DELETE", `/api/agents/${agentId}/memories${id ? `/${id}` : ""}`, null),
+};
 
 const TestedProvider = z.object({ provider: ProviderView, result: TestProviderResponse });
 

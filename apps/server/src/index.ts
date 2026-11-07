@@ -13,6 +13,8 @@ import {
   CreateAgentRequest,
   CreateMcpRequest,
   CreateProviderRequest,
+  MemoryId,
+  MemoryListQuery,
   type MeResponse,
   PinAgentRequest,
   type ProviderListResponse,
@@ -227,6 +229,28 @@ app.delete("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   // destroy 会结束那个 DO，RPC 这边可能报连接断开，不影响结果。
   await agent.wipe().catch(() => {});
   return c.body(null, 204);
+});
+
+app.get("/api/agents/:agentId/memories", withAuth, requireSession, async (c) => {
+  const query = MemoryListQuery.safeParse(c.req.query());
+  if (!query.success) return badRequest("分页参数不正确");
+  const result = await (await userDo(c)).listAgentMemories(
+    c.req.param("agentId"),
+    query.data.before,
+  );
+  return result ? c.json(result) : c.json({ message: "找不到这个 agent" }, 404);
+});
+
+app.delete("/api/agents/:agentId/memories/:memoryId", withAuth, requireSession, async (c) => {
+  const id = MemoryId.safeParse(c.req.param("memoryId"));
+  if (!id.success) return badRequest("记忆 ID 不正确");
+  const removed = await (await userDo(c)).deleteAgentMemories(c.req.param("agentId"), id.data);
+  return removed ? c.body(null, 204) : c.json({ message: "找不到这条记忆" }, 404);
+});
+
+app.delete("/api/agents/:agentId/memories", withAuth, requireSession, async (c) => {
+  const removed = await (await userDo(c)).deleteAgentMemories(c.req.param("agentId"));
+  return removed === null ? c.json({ message: "找不到这个 agent" }, 404) : c.body(null, 204);
 });
 
 app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {

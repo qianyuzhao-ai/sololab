@@ -371,6 +371,16 @@ export class UserDO extends Agent<Env> {
     return result;
   }
 
+  async listAgentMemories(id: string, before?: number) {
+    if (!this.accounts().getAgent(id)) return null;
+    return (await this.agentStub(id)).listMemories(before);
+  }
+
+  async deleteAgentMemories(id: string, memoryId?: string): Promise<number | null> {
+    if (!this.accounts().getAgent(id)) return null;
+    return (await this.agentStub(id)).deleteMemories(memoryId);
+  }
+
   /** 这个 agent 现在是什么角色。AgentDO 每轮生成前问一次，按角色挂工具。 */
   async roleOf(agentId: string): Promise<AgentRole> {
     return this.accounts().primaryAgentId() === agentId ? "primary" : "worker";

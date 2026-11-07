@@ -2,6 +2,7 @@ export * from "./agents.ts";
 export * from "./chat.ts";
 export * from "./codec.ts";
 export * from "./mcp.ts";
+export * from "./memory.ts";
 export * from "./messages.ts";
 export * from "./parts.ts";
 export * from "./provider-models.ts";
