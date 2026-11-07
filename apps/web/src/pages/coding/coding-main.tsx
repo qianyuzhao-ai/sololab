@@ -1,6 +1,7 @@
 import type { CodexClient, ReasoningEffort, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CornerDownLeft,
   Folder,
   FolderOpen,
   Hand,
@@ -53,6 +54,7 @@ import {
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { readProjectSafetyMode, saveProjectSafetyMode } from "../../lib/coding/project-safety.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
+import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
 import { ApprovalCard, type PendingApproval } from "./coding-approval.tsx";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
@@ -114,6 +116,10 @@ type CodingMainProps = {
   error?: string;
   pendingQuestions?: ReactNode;
   approvals: PendingApproval[];
+  queuedTurns: QueuedTurn[];
+  onQueueTurn: (entry: Omit<QueuedTurn, "status">) => void;
+  onRemoveQueuedTurn: (id: string) => void;
+  onRetryQueuedTurn: (id: string) => void;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -135,6 +141,10 @@ function CodingMainContent({
   error,
   pendingQuestions,
   approvals,
+  queuedTurns,
+  onQueueTurn,
+  onRemoveQueuedTurn,
+  onRetryQueuedTurn,
 }: CodingMainProps) {
   const [draft, setDraft] = useState("");
   const [attachment, setAttachment] = useState<File>();
@@ -233,12 +243,12 @@ function CodingMainContent({
   const turns = thread
     ? mergeTurns(history.data ?? EMPTY_TURNS, live.data ?? EMPTY_TURNS)
     : EMPTY_TURNS;
-  const activeTurn = turns.find((turn) => turn.status === "inProgress");
+  const activeTurn = turns.filter((turn) => turn.status === "inProgress").at(-1);
   const loading = Boolean(thread && !isNew) && history.isPending;
   const loadError = history.isError && !history.data && Boolean(thread && !isNew);
   const settingsDisabled = sending || Boolean(activeTurn) || loading || loadError;
 
-  async function send(editedInput?: v2.UserInput[]) {
+  async function send(editedInput?: v2.UserInput[], mode: "steer" | "queue" = "steer") {
     const text = draft.trim();
     if (
       (!editedInput && !text && !attachment) ||
@@ -246,6 +256,7 @@ function CodingMainContent({
       loading ||
       loadError ||
       sendLock.current ||
+      (!activeTurn && queuedTurns.length > 0) ||
       (editedInput && activeTurn)
     )
       return false;
@@ -267,22 +278,41 @@ function CodingMainContent({
         });
         input.push({ type: "image", url });
       }
-      if (activeTurn) {
+      const { approvalPolicy, sandboxPolicy } = safetyModes[activeSafetyMode];
+      const params: v2.TurnStartParams = {
+        threadId: thread.id,
+        input,
+        model: selectedModel?.model,
+        effort: selectedEffort,
+        approvalPolicy,
+        sandboxPolicy,
+      };
+      if (activeTurn && mode === "queue") {
+        const id = crypto.randomUUID();
+        onQueueTurn({
+          id,
+          afterTurnId: activeTurn.id,
+          label: text || attachment?.name || "附件",
+          params: { ...params, clientUserMessageId: id },
+        });
+      } else if (activeTurn) {
+        const current = mergeTurns(
+          history.data ?? EMPTY_TURNS,
+          queryClient.getQueryData<CodingTurn[]>(liveKey) ?? EMPTY_TURNS,
+        )
+          .filter((turn) => turn.status === "inProgress")
+          .at(-1);
+        if (!current || current.id !== activeTurn.id) {
+          setActionError("上一轮已结束，补充内容已保留，可直接发送。");
+          return false;
+        }
         await client.request("turn/steer", {
           threadId: thread.id,
-          expectedTurnId: activeTurn.id,
+          expectedTurnId: current.id,
           input,
         });
       } else {
-        const { approvalPolicy, sandboxPolicy } = safetyModes[activeSafetyMode];
-        const { turn } = await client.request<v2.TurnStartResponse>("turn/start", {
-          threadId: thread.id,
-          input,
-          model: selectedModel?.model,
-          effort: selectedEffort,
-          approvalPolicy,
-          sandboxPolicy,
-        });
+        const { turn } = await client.request<v2.TurnStartResponse>("turn/start", params);
         queryClient.setQueryData<CodingTurn[]>(liveKey, (previous = []) =>
           previous.some((entry) => entry.id === turn.id) ? previous : [...previous, turn],
         );
@@ -294,7 +324,9 @@ function CodingMainContent({
       scrollToEnd({ behavior: "auto" });
       return true;
     } catch {
-      setActionError(activeTurn ? "无法插话，请确认本轮仍在运行。" : "发送失败，请重试。");
+      setActionError(
+        activeTurn ? "本轮暂时无法引导，补充内容已保留，可以改为排队。" : "发送失败，请重试。",
+      );
       return false;
     } finally {
       sendLock.current = false;
@@ -449,6 +481,47 @@ function CodingMainContent({
                 在输入框中按 macOS 的听写快捷键。可在「系统设置 → 键盘 → 听写」查看或启用。
               </p>
             )}
+            {queuedTurns.length > 0 && (
+              <ul aria-label="排队消息" className="max-h-32 overflow-y-auto">
+                {queuedTurns.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
+                  >
+                    <span className="shrink-0">
+                      {entry.status === "failed"
+                        ? "发送失败"
+                        : entry.status === "sending"
+                          ? "发送中"
+                          : "排队中"}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate" title={entry.label}>
+                      {entry.label}
+                    </span>
+                    {entry.status === "failed" && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => onRetryQueuedTurn(entry.id)}
+                      >
+                        重试
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="移出队列"
+                      disabled={entry.status === "sending"}
+                      onClick={() => onRemoveQueuedTurn(entry.id)}
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <Composer
               value={draft}
               onChange={setDraft}
@@ -456,7 +529,33 @@ function CodingMainContent({
               onStop={() => void stop()}
               generating={Boolean(activeTurn)}
               allowSteer
-              sendPending={sending}
+              sendPending={sending || (!activeTurn && queuedTurns.length > 0)}
+              renderSendAction={
+                activeTurn
+                  ? (canSend) => (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <InputGroupButton
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={!canSend}
+                            aria-label="回复中发送选项"
+                            title="引导对话或排队"
+                          >
+                            <CornerDownLeft aria-hidden="true" />
+                          </InputGroupButton>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent side="top" align="end" className="w-max">
+                          <DropdownMenuItem onSelect={() => void send()}>引导对话</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void send(undefined, "queue")}>
+                            排队
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )
+                  : undefined
+              }
               disabled={loading || loadError}
               variant="coding"
               hasAttachments={Boolean(attachment)}

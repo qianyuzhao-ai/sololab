@@ -198,15 +198,15 @@ export function CodingTimeline({
               forceOpen={activity.some((entry) =>
                 approvals.some(({ request }) => request.itemId === entry.id),
               )}
-              status={running ? "inProgress" : failures ? "failed" : undefined}
-              detail={failures ? `${failures} 项失败` : undefined}
+              status={running ? "inProgress" : undefined}
+              detail={failures > 0 && <span className="text-destructive">{failures} 项失败</span>}
             >
               <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
                 {activityItems}
               </ol>
             </Step>
             {beforeReply && (
-              <li aria-hidden="true">
+              <li aria-hidden="true" className="-mt-2">
                 <Separator />
               </li>
             )}
@@ -699,7 +699,7 @@ function Step({
 }: {
   title: string;
   icon?: ReactNode;
-  detail?: string;
+  detail?: ReactNode;
   forceOpen?: boolean;
   status?: string;
   children?: ReactNode;

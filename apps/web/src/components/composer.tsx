@@ -19,6 +19,7 @@ export interface ComposerProps {
   leadingAction?: ReactNode;
   trailingAction?: (focusInput: () => void) => ReactNode;
   hasAttachments?: boolean;
+  renderSendAction?: (canSend: boolean) => ReactNode;
 }
 
 /**
@@ -39,6 +40,7 @@ export function Composer({
   leadingAction,
   trailingAction,
   hasAttachments = false,
+  renderSendAction,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -47,7 +49,17 @@ export function Composer({
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!shouldSendOnEnter(sendMode, { ...e, isComposing: e.nativeEvent.isComposing })) return;
+    const { key, shiftKey, metaKey, ctrlKey, nativeEvent } = e;
+    if (
+      !shouldSendOnEnter(sendMode, {
+        key,
+        shiftKey,
+        metaKey,
+        ctrlKey,
+        isComposing: nativeEvent.isComposing,
+      })
+    )
+      return;
     e.preventDefault();
     if (canSend) onSend();
   }
@@ -85,27 +97,31 @@ export function Composer({
           <Square size={20} aria-hidden="true" fill="currentColor" />
         </InputGroupButton>
       )}
-      {(!generating || allowSteer) && (!coding || hasContent) && (
-        <InputGroupButton
-          variant={coding ? "ghost" : "default"}
-          aria-label={generating ? "插话" : "发送"}
-          title={generating ? "插话" : "发送"}
-          onClick={() => {
-            onSend();
-            ref.current?.focus();
-          }}
-          disabled={!canSend}
-          size="icon-sm"
-          className="rounded-full"
-          type="button"
-        >
-          {coding ? (
-            <CornerDownLeft aria-hidden="true" />
-          ) : (
-            <ArrowUp size={20} aria-hidden="true" />
-          )}
-        </InputGroupButton>
-      )}
+      {(!generating || allowSteer) &&
+        (!coding || hasContent) &&
+        (renderSendAction ? (
+          renderSendAction(canSend)
+        ) : (
+          <InputGroupButton
+            variant={coding ? "ghost" : "default"}
+            aria-label={generating ? "插话" : "发送"}
+            title={generating ? "插话" : "发送"}
+            onClick={() => {
+              onSend();
+              ref.current?.focus();
+            }}
+            disabled={!canSend}
+            size="icon-sm"
+            className="rounded-full"
+            type="button"
+          >
+            {coding ? (
+              <CornerDownLeft aria-hidden="true" />
+            ) : (
+              <ArrowUp size={20} aria-hidden="true" />
+            )}
+          </InputGroupButton>
+        ))}
       {trailingAction?.(() => ref.current?.focus())}
     </InputGroup>
   );

@@ -34,6 +34,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { readProjectSafetyMode } from "../../lib/coding/project-safety.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
+import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import { useShell } from "../chat/app-shell.tsx";
 import { useCodingApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -83,6 +84,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   );
   const [active, setActive] = useState<v2.Thread>();
   const approvals = useCodingApprovals(client, active?.id);
+  const turnQueue = useTurnQueue(client);
   const [threadNames, setThreadNames] = useState<Record<string, string>>({});
   const [started, setStarted] = useState<v2.Thread[]>([]);
   const [localProjectlessIds, setLocalProjectlessIds] = useState(readProjectlessIds);
@@ -586,6 +588,10 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
               }, "无法新建会话，请检查项目目录。")
             }
             approvals={approvals}
+            queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
+            onQueueTurn={turnQueue.enqueue}
+            onRemoveQueuedTurn={turnQueue.remove}
+            onRetryQueuedTurn={turnQueue.retry}
             pendingQuestions={
               activeQuestions.length
                 ? activeQuestions.map(({ id, params, answer }) => (
