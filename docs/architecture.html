@@ -188,11 +188,17 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.18 · 2026-11-07 · 状态：方案草案</div>
+  <div class="meta">版本 v0.19 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.18 更新</strong>
+  <strong>v0.19 更新</strong>
+  <ul>
+    <li>P2 和 P3 之间加一个 P2.5，做两件事：视觉换新、Coding 工作台（第 1、13 节）。</li>
+    <li>视觉换新：在现在「Mac 原生感」的基础上打磨，不换风格。重点是各种信息卡片怎么展示。前几期的样式都是为了快点把功能做出来，没认真打磨过。放在 iOS 之前做，iOS 开工时直接用新样式。</li>
+    <li>Coding 工作台：一个独立的功能，从 Mac 左侧的功能栏切换进去，主要给人自己写代码用，体验跟 Codex 桌面端、Claude 桌面端一致。coding agent 直接接 Codex SDK，不自己写。先不考虑跟多 agent 联动；iOS 上没有这个入口。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.18 更新</strong>
   <ul>
     <li>脚本型 Skill 挪出 P2，放进「以后」。账号用的是 Workers 免费套餐，Containers 和 Dynamic Workers 都要付费套餐才能用。P2 剩下的部分全部能在免费套餐上做完（第 13 节）。</li>
     <li>Skill 在 P2 只做 Prompt 型。导入带脚本的 Skill 时只收说明部分，界面提示"脚本暂不支持执行"。需要跑代码的能力走 MCP 工具（第 7 节）。</li>
@@ -304,6 +310,7 @@
 <!-- 1 -->
 <h2 id="scope"><span class="num">01</span>目标与范围</h2>
 <h3>核心流程</h3>
+<p>下面是多 agent 协作这条主线。P2.5 起 Mac 端还会有第二个功能入口：Coding 工作台，给人自己写代码用，跟这条主线分开（第 13 节）。</p>
 <ol>
   <li><strong>首次引导</strong>：登录后配置至少一个模型 Provider，填写默认用户画像，然后创建第一个 agent。这个 agent 默认就是<strong>主 agent</strong>，之后的大多数对话都发生在它这里。</li>
   <li><strong>创建工作 agent</strong>：每个工作 agent 有自己的身份标签、性格、模型，以及允许它用的 MCP 和 Skill。记忆与上下文完全独立。</li>
@@ -900,6 +907,18 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
       <li>远程 MCP 的 OAuth 授权</li>
     </ul>
   </div></div>
+  <div class="phase"><div class="tag">P2.5</div><div>
+    <h4>视觉换新 + Coding 工作台</h4>
+    <ul>
+      <li>视觉换新：在现在「Mac 原生感」（v0.13）的基础上打磨，不换风格。重点是各种信息卡片的展示：消息、工具调用、任务、记忆、MCP / Skill 列表这些。前几期的样式都是为了快点把功能做出来，没认真打磨过。先在 Figma 里定稿，再照第 11 节的流程同步到 token 和代码。iOS 在 P3 直接用打磨后的样式</li>
+      <li>Mac 窗口最左边那列图标做功能切换：机器人图标是「多 agent 协作」（现在的整套界面），<code>&lt;/&gt;</code> 图标是「Coding 工作台」</li>
+      <li>Coding 工作台：给人自己用的写代码工具，体验跟 Codex 桌面端、Claude 桌面端的写代码体验一致。打开一个本地项目，跟 coding agent 对话，看它每一步做了什么、改了哪些文件（diff）、命令输出了什么；人随时插话、打断、批准</li>
+      <li>coding agent 直接接 Codex SDK（OpenAI 官方提供的、让程序调用 Codex 的开发包），不自己写编程 agent。对话循环、读写文件、跑命令都由本机的 Codex 来做，SoloLab 只做界面、会话列表和审批。批准规则用 Codex 自带的沙箱和审批机制，界面负责把它要批准的事展示出来</li>
+      <li>账号：Codex 用它自己的登录（ChatGPT 账号或 OpenAI API Key），跟 SoloLab 的 Provider 分开，SoloLab 不存也不转发这份凭证，用量也不算进「设置 → 用量」。这跟第 1 节「不做 ChatGPT OAuth」不冲突：那条说的是我们的服务器替用户调模型，这里是用户自己的 Mac 跑官方的 Codex</li>
+      <li>完全独立：只在 Mac 上，不经过云端的 DO，不进主 agent、委派和 Task 那一套。先不考虑怎么跟多 agent 联动，现在也不为联动预留设计</li>
+      <li>iOS / iPadOS 上没有这个入口</li>
+    </ul>
+  </div></div>
   <div class="phase"><div class="tag">P3</div><div>
     <h4>iOS / iPadOS（SwiftUI）</h4>
     <ul>
@@ -913,6 +932,7 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <h4>暂不排期</h4>
     <ul>
       <li>切换主 agent（数据结构和机制已在 P0 预留，见第 5 节）</li>
+      <li>Coding 工作台：iOS 上加一个单独的入口，在 Mac 在线时远程控制 Mac 上的 coding agent（可能做）；跟多 agent 怎么联动，到时候再说</li>
       <li>脚本型 Skill：在 Cloudflare Sandbox 或 Dynamic Workers 里跑 Skill 带的脚本，要先升 Workers Paid</li>
     </ul>
   </div></div>
@@ -961,6 +981,13 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <tr><td>本地桥连接</td><td>走 Mac 界面已有的 UserDO 连接，Rust 只管进程和 stdio；关窗口不退 App 时仍在线</td><td>v0.17</td></tr>
     <tr><td>脚本型 Skill 排期</td><td>先验证 Cloudflare Sandbox（套餐、本地 Docker、能否关网络），不通过就挪出 P2</td><td>v0.17</td></tr>
     <tr><td>脚本型 Skill 排期（改）</td><td>挪出 P2，放进「以后」。免费套餐用不了 Containers 和 Dynamic Workers，暂不为它升级；需要跑代码的能力先走 MCP 工具</td><td>v0.18</td></tr>
+    <tr><td>P2.5 排期</td><td>P2 和 P3 之间加 P2.5：视觉换新 + Coding 工作台。视觉放在 iOS 之前，免得 iOS 做两遍</td><td>v0.19</td></tr>
+    <tr><td>视觉换新范围</td><td>在「Mac 原生感」的基础上打磨，不换风格；重点是各种信息卡片的展示</td><td>v0.19</td></tr>
+    <tr><td>Coding 工作台定位</td><td>给人自己用的写代码工具，体验跟 Codex 桌面端 / Claude 桌面端的写代码体验一致；跟多 agent 协作分开，从 Mac 左侧功能栏切换进入</td><td>v0.19</td></tr>
+    <tr><td>Coding 工作台和多 agent</td><td>完全独立，先不考虑联动，也不为联动预留设计</td><td>v0.19</td></tr>
+    <tr><td>coding agent</td><td>直接接 Codex SDK，不自己写编程 agent；用 Codex 自己的登录和审批机制，SoloLab 只做界面和会话管理</td><td>v0.19</td></tr>
+    <tr><td>Coding 工作台和 iOS</td><td>iOS 上没有入口；以后可能做一个单独入口，Mac 在线时远程控制</td><td>v0.19</td></tr>
+    <tr><td>Coding 工作台的运行位置</td><td>只在 Mac 本地跑，不经过云端，不用 Containers，免费套餐可用</td><td>v0.19</td></tr>
     <tr><td>Vectorize 兜底</td><td>写入失败时记忆仍存 SQLite，<code>recall</code> 退回 FTS5 全文搜索，agent 不报错</td><td>v0.18</td></tr>
   </tbody>
 </table>
