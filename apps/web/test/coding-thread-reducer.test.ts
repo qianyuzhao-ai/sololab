@@ -1,5 +1,6 @@
 import type { ServerNotification } from "@sololab/codex-protocol";
 import { describe, expect, it } from "vitest";
+import { latestTurnDiff, splitUnifiedDiff } from "../src/lib/coding/diff.ts";
 import { type CodingTurn, mergeTurns, reduceThread } from "../src/lib/coding/thread-reducer.ts";
 import answer from "./fixtures/codex/answer.json";
 import fileAndCommand from "./fixtures/codex/file-and-command.json";
@@ -13,6 +14,17 @@ function replay(events: typeof answer | typeof fileAndCommand | typeof interrupt
 }
 
 describe("Coding 对话流", () => {
+  it("回合结束后保留汇总 diff，并按改动文件分组", () => {
+    const files = latestTurnDiff(replay(fileAndCommand));
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatchObject({ path: "hello.txt", patch: expect.stringContaining("+hi") });
+    expect(
+      splitUnifiedDiff(
+        "diff --git a/旧 文件.ts b/旧 文件.ts\n--- a/旧 文件.ts\t\n+++ /dev/null\n@@ -1 +0,0 @@\n-旧内容\n" +
+          "diff --git a/old.ts b/a/new.ts\nrename from old.ts\nrename to a/new.ts\n",
+      ).map(({ path }) => path),
+    ).toEqual(["旧 文件.ts", "a/new.ts"]);
+  });
   it("先显示增量回复，完成时按 ID 合并，不重复插入消息", () => {
     const deltaIndex = answer.findIndex((event) => event.method === "item/agentMessage/delta");
     const [streaming] = replay(answer.slice(0, deltaIndex + 1));

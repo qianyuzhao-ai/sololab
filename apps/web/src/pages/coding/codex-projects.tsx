@@ -1,7 +1,16 @@
 import type { CodexClient, v2 } from "@sololab/codex-protocol";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { Archive, Ellipsis, Folder, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Ellipsis,
+  FileDiff,
+  Folder,
+  Plus,
+  RefreshCw,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -37,6 +46,7 @@ import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.t
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import { useShell } from "../chat/app-shell.tsx";
 import { useCodingApprovals } from "./coding-approval.tsx";
+import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import {
@@ -82,6 +92,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   const [expandedProjects, setExpandedProjects] = useState(
     () => new Set(recentProjects.slice(0, 1)),
   );
+  const [diffOpen, setDiffOpen] = useState(false);
   const [active, setActive] = useState<v2.Thread>();
   const approvals = useCodingApprovals(client, active?.id);
   const turnQueue = useTurnQueue(client);
@@ -395,6 +406,22 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                 </span>
               </>
             )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto shrink-0 hover:bg-foreground/20!"
+                  aria-label={diffOpen ? "收起改动面板" : "展开改动面板"}
+                  aria-expanded={diffOpen}
+                  aria-controls={diffOpen ? "coding-diff" : undefined}
+                  onClick={() => setDiffOpen((open) => !open)}
+                >
+                  <FileDiff />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{diffOpen ? "收起改动面板" : "展开改动面板"}</TooltipContent>
+            </Tooltip>
           </div>,
           codingTitlebar,
         )}
@@ -617,6 +644,25 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
             error={error}
           />
         </ResizablePanel>
+        {diffOpen && (
+          <>
+            <ResizableHandle aria-label="调整改动面板宽度" className="hover:bg-ring" />
+            <ResizablePanel
+              id="coding-diff-panel"
+              defaultSize="360px"
+              minSize="240px"
+              maxSize="600px"
+              groupResizeBehavior="preserve-pixel-size"
+            >
+              <CodingDiffPanel
+                key={active?.id ?? currentProject}
+                client={client}
+                threadId={active?.id}
+                project={currentProject}
+              />
+            </ResizablePanel>
+          </>
+        )}
       </ResizablePanelGroup>
       <AlertDialog
         open={Boolean(deleteTarget)}

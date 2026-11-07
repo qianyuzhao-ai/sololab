@@ -5,6 +5,7 @@ export type ReplyTiming = { startedAtMs?: number | null; completedAtMs?: number 
 export type CodingTurn = Pick<v2.Turn, "id" | "items" | "status" | "error"> & {
   startedAt?: number | null;
   durationMs?: number | null;
+  diff?: string;
   replyTimings?: Record<string, ReplyTiming>;
 };
 
@@ -23,6 +24,7 @@ export function mergeTurns(history: CodingTurn[], live: CodingTurn[]): CodingTur
     if (saved.status !== "inProgress" && turn.status === "inProgress") {
       turns.set(turn.id, {
         ...saved,
+        diff: turn.diff ?? saved.diff,
         replyTimings: turn.replyTimings,
         items: mergeItems(turn.items, saved.items),
       });
@@ -31,6 +33,7 @@ export function mergeTurns(history: CodingTurn[], live: CodingTurn[]): CodingTur
         ...turn,
         startedAt: turn.startedAt ?? saved.startedAt,
         durationMs: turn.durationMs ?? saved.durationMs,
+        diff: turn.diff ?? saved.diff,
         items: mergeItems(saved.items, turn.items),
       });
     }
@@ -58,6 +61,11 @@ function updateItem(
 
 export function reduceThread(turns: CodingTurn[], event: ServerNotification): CodingTurn[] {
   switch (event.method) {
+    case "turn/diff/updated":
+      return updateTurn(turns, event.params.turnId, (turn) => ({
+        ...turn,
+        diff: event.params.diff,
+      }));
     case "turn/started":
     case "turn/completed": {
       const { turn } = event.params;
@@ -67,6 +75,7 @@ export function reduceThread(turns: CodingTurn[], event: ServerNotification): Co
         error: turn.error,
         startedAt: turn.startedAt ?? previous.startedAt,
         durationMs: turn.durationMs ?? previous.durationMs,
+        ...(previous.diff !== undefined && { diff: previous.diff }),
         ...(previous.replyTimings && { replyTimings: previous.replyTimings }),
         items: mergeItems(previous.items, turn.items),
       }));
