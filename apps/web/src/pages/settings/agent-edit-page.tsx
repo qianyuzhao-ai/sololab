@@ -17,7 +17,7 @@ import {
   NEW_AGENT_FORM,
   toggleMcpId,
 } from "../../lib/agent-form.ts";
-import { ApiError, accountApi, mcpApi, skillApi } from "../../lib/api.ts";
+import { ApiError, accountApi, localMcpApi, mcpApi, skillApi } from "../../lib/api.ts";
 import { defaultModelChoice } from "../../lib/onboarding.ts";
 import { useProviders } from "../../lib/use-providers.ts";
 import { AgentMemories } from "./agent-memories.tsx";
@@ -155,6 +155,11 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
       <McpGrants
         selected={form.mcpIds}
         onChange={(id, on) => set("mcpIds", toggleMcpId(form.mcpIds, id, on))}
+      />
+      <hr className="m-0 border-0 border-border border-t" />
+      <LocalMcpGrants
+        selected={form.localMcpIds}
+        onChange={(id, on) => set("localMcpIds", toggleMcpId(form.localMcpIds, id, on))}
       />
       <hr className="m-0 border-0 border-border border-t" />
       <SkillGrants
@@ -386,6 +391,55 @@ function SkillGrants({
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function LocalMcpGrants({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (id: string, on: boolean) => void;
+}) {
+  const query = useQuery({ queryKey: ["local-mcp"], queryFn: localMcpApi.list });
+  return (
+    <section aria-labelledby="local-mcp-grants-title" className="flex flex-col gap-2">
+      <h2 id="local-mcp-grants-title" className="m-0 text-base font-semibold">
+        能用的本机 MCP
+      </h2>
+      {query.isPending && (
+        <p role="status" className="m-0 text-sm text-muted-foreground">
+          正在读取本机连接…
+        </p>
+      )}
+      {query.error && (
+        <p role="alert" className="m-0 text-sm text-status-failed">
+          {query.error.message}
+        </p>
+      )}
+      {query.data && !query.data.servers.length && (
+        <p className="m-0 text-sm text-muted-foreground">还没有本机 MCP 连接。</p>
+      )}
+      {query.data?.servers.map((server) => (
+        <div
+          key={server.id}
+          className="flex items-center justify-between gap-3 rounded-md bg-muted px-4 py-2"
+        >
+          <div className="min-w-0">
+            <p className="m-0 break-words text-sm">{server.name}</p>
+            <p className="m-0 text-xs text-muted-foreground">
+              {server.deviceName} · {server.online ? "在线" : "离线"}
+              {server.enabled ? "" : " · 已停用"}
+            </p>
+          </div>
+          <Switch
+            aria-label={`让这个 agent 使用本机 MCP ${server.name}`}
+            checked={selected.includes(server.id)}
+            onCheckedChange={(on) => onChange(server.id, on)}
+          />
+        </div>
+      ))}
     </section>
   );
 }

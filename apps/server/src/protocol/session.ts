@@ -16,12 +16,13 @@ import {
 
 /** 一条连接的会话状态，存在连接上，DO 休眠后醒来也还在。 */
 export type SessionState =
-  | { phase: "awaiting_hello" }
+  | { phase: "awaiting_hello"; desktop?: boolean }
   | {
       phase: "ready";
       protocol: number;
       app: ClientApp;
       appVersion: string;
+      desktop?: boolean;
       deviceId?: string;
       deviceSynced?: boolean;
     };
@@ -118,7 +119,13 @@ export function handleClientFrame(
       // 正常发布顺序是先部署服务端再发 App，这种情况只会短暂出现。
       const protocol = Math.min(message.protocol, policy.current);
       return reply(
-        { phase: "ready", protocol, app: message.app, appVersion: message.appVersion },
+        {
+          phase: "ready",
+          protocol,
+          app: message.app,
+          appVersion: message.appVersion,
+          ...(state.desktop ? { desktop: true } : {}),
+        },
         { type: "hello_ok", protocol, serverTime: now },
       );
     }

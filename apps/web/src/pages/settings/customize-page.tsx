@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { LocalMcpSection } from "./local-mcp-section.tsx";
 import { McpSection } from "./mcp-section.tsx";
 import { SkillSection } from "./skill-section.tsx";
 
@@ -25,7 +26,14 @@ export function CustomizePage({ tab }: { tab: CustomizeTab }) {
           MCP
         </TabLink>
       </nav>
-      {tab === "mcp" ? <McpSection /> : <SkillSection />}
+      {tab === "mcp" ? (
+        <>
+          <McpSection />
+          <LocalMcpSection />
+        </>
+      ) : (
+        <SkillSection />
+      )}
     </div>
   );
 }

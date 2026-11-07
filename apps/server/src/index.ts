@@ -290,6 +290,9 @@ app.get("/api/agents/:agentId/tasks/:taskId", withAuth, requireSession, async (c
 
 /** App 连 WebSocket 前先换一张票据，60 秒内有效。 */
 app.post("/api/ws-ticket", withAuth, requireSession, async (c) => {
+  if (!c.req.header("Authorization")?.startsWith("Bearer ")) {
+    return c.json({ error: "forbidden", message: "WebSocket 票据只供桌面客户端使用" }, 403);
+  }
   return c.json(
     (await issueTicket(c.env.BETTER_AUTH_SECRET, c.var.userId)) satisfies SocketTicketResponse,
   );

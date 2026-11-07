@@ -48,6 +48,7 @@ describe("agent 表单", () => {
       profileOverride: null,
       mcpIds: ["m1"],
       skillIds: [],
+      localMcpIds: [],
     });
   });
 

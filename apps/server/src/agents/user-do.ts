@@ -45,11 +45,13 @@ import {
   Agent,
   type AgentStaticOptions,
   type Connection,
+  type ConnectionContext,
   getAgentByName,
   type WSMessage,
 } from "agents";
 import { generateText } from "ai";
 import { createLanguageModel } from "../chat/model.ts";
+import { DESKTOP_ORIGIN } from "../client-origin.ts";
 import { importMasterKey } from "../crypto/envelope.ts";
 import { LOCAL_OFFLINE, LocalBridge } from "../local-mcp/bridge.ts";
 import { LocalMcpStore } from "../local-mcp/store.ts";
@@ -158,6 +160,7 @@ export class UserDO extends Agent<Env> {
   private localConnection(deviceId: string) {
     return [...this.getConnections<SessionState>()].find(
       (connection) =>
+        connection.readyState === 1 &&
         connection.state?.phase === "ready" &&
         connection.state.deviceId === deviceId &&
         connection.state.deviceSynced,
@@ -972,8 +975,14 @@ export class UserDO extends Agent<Env> {
   // 全局事件的连接
   // ---------------------------------------------------------------------------
 
-  override onConnect(connection: Connection<SessionState>): void {
-    connection.setState(INITIAL_SESSION);
+  override onConnect(connection: Connection<SessionState>, context: ConnectionContext): void {
+    const request = context.request;
+    const origin = request.headers.get("Origin");
+    const desktop =
+      new URL(request.url).searchParams.has("ticket") &&
+      (origin === DESKTOP_ORIGIN ||
+        (this.env.ENVIRONMENT === "local" && origin === "http://localhost:5173"));
+    connection.setState({ ...INITIAL_SESSION, desktop });
   }
 
   /** 握手、心跳跟 AgentDO 一样；握手后只认 user.sync，回当前所有 agent 的状态。 */
@@ -1004,7 +1013,7 @@ export class UserDO extends Agent<Env> {
     }
     const event = result.forward;
     const state = result.state;
-    if (state.phase === "ready" && state.app === "macos" && state.protocol >= 6) {
+    if (state.phase === "ready" && state.desktop && state.app === "macos" && state.protocol >= 6) {
       if (event?.type === "device.hello") {
         if (state.deviceId) return;
         for (const old of this.getConnections<SessionState>()) {
@@ -1014,8 +1023,7 @@ export class UserDO extends Agent<Env> {
             old.state.deviceId === event.deviceId
           ) {
             this.localBridge.disconnect(old.id);
-            old.setState(INITIAL_SESSION);
-            old.close(1000, "device replaced");
+            old.setState({ ...old.state, deviceId: undefined, deviceSynced: false });
           }
         }
         this.localMcp().register(event, state.protocol);
@@ -1053,7 +1061,6 @@ export class UserDO extends Agent<Env> {
   override onClose(connection: Connection<SessionState>): void {
     this.localBridge.disconnect(connection.id);
     if (connection.state?.phase === "ready" && connection.state.deviceId) {
-      connection.setState(INITIAL_SESSION);
       this.changed("mcp");
     }
   }
