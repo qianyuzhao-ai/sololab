@@ -52,9 +52,14 @@ import {
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
-import { readProjectSafetyMode, saveProjectSafetyMode } from "../../lib/coding/project-safety.ts";
+import {
+  readProjectSafetyMode,
+  saveProjectSafetyMode,
+  useDefaultCodingSafetyMode,
+} from "../../lib/coding/project-safety.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
+import { usePreferences } from "../../lib/preferences.ts";
 import { ApprovalCard, type PendingApproval } from "./coding-approval.tsx";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
@@ -146,6 +151,7 @@ function CodingMainContent({
   onRemoveQueuedTurn,
   onRetryQueuedTurn,
 }: CodingMainProps) {
+  const { codingFollowUp } = usePreferences();
   const [draft, setDraft] = useState("");
   const [attachment, setAttachment] = useState<File>();
   const [showDictationHint, setShowDictationHint] = useState(false);
@@ -153,7 +159,11 @@ function CodingMainContent({
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<ReasoningEffort>();
   const [safetyMode, setSafetyMode] = useState<keyof typeof safetyModes>();
-  const projectSafetyMode = useMemo(() => readProjectSafetyMode(project), [project]);
+  const defaultSafetyMode = useDefaultCodingSafetyMode();
+  const projectSafetyMode = useMemo(
+    () => readProjectSafetyMode(project, defaultSafetyMode),
+    [project, defaultSafetyMode],
+  );
   const selectedSafetyMode = safetyMode ?? projectSafetyMode;
   const activeSafetyMode =
     !project && selectedSafetyMode === "automatic" ? "readOnly" : selectedSafetyMode;
@@ -525,7 +535,12 @@ function CodingMainContent({
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={() => void send()}
+              onSend={() => void send(undefined, codingFollowUp)}
+              onAlternateSend={
+                activeTurn
+                  ? () => void send(undefined, codingFollowUp === "queue" ? "steer" : "queue")
+                  : undefined
+              }
               onStop={() => void stop()}
               generating={Boolean(activeTurn)}
               allowSteer

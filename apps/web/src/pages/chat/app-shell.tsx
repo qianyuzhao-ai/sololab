@@ -184,7 +184,11 @@ function CodingRail({ coding }: { coding: boolean }) {
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon" asChild>
-                <Link to="/settings/general" aria-label="偏好设置">
+                <Link
+                  to={coding ? "/settings/coding/editor" : "/settings/general"}
+                  state={coding ? { settingsFromCoding: true } : undefined}
+                  aria-label="偏好设置"
+                >
                   <Settings />
                 </Link>
               </Button>

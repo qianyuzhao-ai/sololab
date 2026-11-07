@@ -5,7 +5,9 @@ import {
   Link,
   Outlet,
   redirect,
+  useLocation,
 } from "@tanstack/react-router";
+import { useLayoutEffect, useRef } from "react";
 import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { trackHistory } from "./lib/history-nav.ts";
@@ -23,6 +25,7 @@ import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
 import { AgentsPage } from "./pages/settings/agents-page.tsx";
+import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { CustomizePage, type CustomizeTab } from "./pages/settings/customize-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { PricesPage } from "./pages/settings/prices-page.tsx";
@@ -34,11 +37,36 @@ import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { UsagePage } from "./pages/settings/usage-page.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
 
-const rootRoute = createRootRoute({ component: Outlet });
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    settingsFromCoding?: boolean;
+  }
+}
+
+function RootLayout() {
+  const location = useLocation();
+  const inCoding = location.pathname === "/coding" || location.pathname === "/coding/";
+  const inSettings = location.pathname.startsWith("/settings");
+  const codingBackground = useRef(false);
+  const showCoding =
+    inCoding || (inSettings && (codingBackground.current || location.state.settingsFromCoding));
+  useLayoutEffect(() => {
+    codingBackground.current = Boolean(showCoding);
+  }, [showCoding]);
+
+  return (
+    <>
+      {showCoding && <CodingPage />}
+      <Outlet />
+    </>
+  );
+}
+
+const rootRoute = createRootRoute({ component: RootLayout });
 const codingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/coding",
-  component: CodingPage,
+  component: () => null,
 });
 
 /** 登录页的地址参数：登录后要回到哪里。 */
@@ -167,6 +195,20 @@ const generalRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/general",
   component: GeneralPage,
+});
+
+const codingSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/coding/editor" });
+  },
+});
+
+const codingEditorSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding/editor",
+  component: CodingEditorSettingsPage,
 });
 
 const providersRoute = createRoute({
@@ -307,6 +349,8 @@ export const router = createRouter({
         settingsRoute.addChildren([
           settingsIndexRoute,
           generalRoute,
+          codingSettingsRoute,
+          codingEditorSettingsRoute,
           providersRoute,
           providerDetailRoute,
           providerModelRoute,

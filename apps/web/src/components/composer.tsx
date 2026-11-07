@@ -1,12 +1,13 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
-import { shouldSendOnEnter, usePreferences } from "../lib/preferences.ts";
+import { shouldSendOnEnter } from "../lib/preferences.ts";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
 export interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  onAlternateSend?: () => void;
   onStop: () => void;
   /** agent 正在回复：主按钮变成停止。 */
   generating: boolean;
@@ -30,6 +31,7 @@ export function Composer({
   value,
   onChange,
   onSend,
+  onAlternateSend,
   onStop,
   generating,
   allowSteer = false,
@@ -44,24 +46,24 @@ export function Composer({
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
-  const { sendMode } = usePreferences();
   const hasContent = Boolean(value.trim()) || hasAttachments;
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    const { key, shiftKey, metaKey, ctrlKey, nativeEvent } = e;
+    const { key, shiftKey, nativeEvent } = e;
     if (
-      !shouldSendOnEnter(sendMode, {
+      !shouldSendOnEnter({
         key,
         shiftKey,
-        metaKey,
-        ctrlKey,
         isComposing: nativeEvent.isComposing,
       })
     )
       return;
     e.preventDefault();
-    if (canSend) onSend();
+    if (canSend) {
+      if (e.metaKey && onAlternateSend) onAlternateSend();
+      else onSend();
+    }
   }
 
   return (

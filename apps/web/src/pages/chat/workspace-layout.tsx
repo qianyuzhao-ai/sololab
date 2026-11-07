@@ -20,7 +20,7 @@ export function WorkspaceLayout({ primaryAgentId }: { primaryAgentId: string }) 
   const inChat = location.pathname === "/" || location.pathname.startsWith("/agents/");
   const background = useRef<{ agentId: string; taskId?: string; href: string }>({
     agentId: primaryAgentId,
-    href: "/",
+    href: location.state.settingsFromCoding ? "/coding" : "/",
   });
   const agentId = inSettings ? background.current.agentId : (params.agentId ?? primaryAgentId);
   const taskId = inSettings ? background.current.taskId : location.search.task;
@@ -33,7 +33,7 @@ export function WorkspaceLayout({ primaryAgentId }: { primaryAgentId: string }) 
     <CloseSettingsContext
       value={() => void navigate({ href: background.current.href, replace: true })}
     >
-      {(inChat || inSettings) && (
+      {(inChat || (inSettings && background.current.href !== "/coding")) && (
         <AppShell>
           <ChatPage key={agentId} agentId={agentId} taskId={taskId} />
         </AppShell>
