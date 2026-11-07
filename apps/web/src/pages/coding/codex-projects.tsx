@@ -1,8 +1,9 @@
 import type { CodexClient, v2 } from "@sololab/codex-protocol";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { Archive, Ellipsis, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { Archive, Ellipsis, Folder, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +31,8 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
+import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { useShell } from "../chat/app-shell.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import {
@@ -57,13 +60,16 @@ function threadTitle(thread: v2.Thread) {
 }
 
 export function CodexProjects({ client, account }: { client: CodexClient; account: ReactNode }) {
-  const { sidebarOpen } = useShell();
+  const { sidebarOpen, codingTitlebar } = useShell();
+  const [initialSidebarWidth] = useState(readSidebarWidth);
+  const sidebarWidth = useRef(initialSidebarWidth);
   const [recentProjects, setRecentProjects] = useState(readRecentProjects);
   const [project, setProject] = useState(recentProjects[0]);
   const [expandedProjects, setExpandedProjects] = useState(
     () => new Set(recentProjects.slice(0, 1)),
   );
   const [active, setActive] = useState<v2.Thread>();
+  const [threadNames, setThreadNames] = useState<Record<string, string>>({});
   const [started, setStarted] = useState<v2.Thread[]>([]);
   const [archived, setArchived] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(true);
@@ -74,6 +80,38 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
   const queryClient = useQueryClient();
+  useLayoutEffect(() => {
+    codingTitlebar?.style.setProperty("--coding-sidebar-width", `${sidebarWidth.current}px`);
+  }, [codingTitlebar]);
+
+  function syncSidebarWidth(width: number) {
+    sidebarWidth.current = width;
+    codingTitlebar?.style.setProperty("--coding-sidebar-width", `${width}px`);
+  }
+  useEffect(
+    () =>
+      client.onAny((event) => {
+        if (event.method === "thread/name/updated") {
+          const { threadId, threadName } = event.params;
+          setThreadNames((names) => ({ ...names, [threadId]: threadName?.trim() ?? "" }));
+          return;
+        }
+        const params = event.params;
+        if (!params || !("threadId" in params) || typeof params.threadId !== "string") return;
+        const { threadId } = params;
+        queryClient.setQueryData<CodingTurn[]>(["codex", "thread-live", threadId], (previous) => {
+          const base = previous ?? [];
+          const next = reduceThread(base, event);
+          return next === base ? previous : next;
+        });
+        if (event.method === "turn/completed") {
+          setStarted((threads) => threads.filter((thread) => thread.id !== threadId));
+          void queryClient.invalidateQueries({ queryKey: ["codex", "threads"] });
+          void queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] });
+        }
+      }),
+    [client, queryClient],
+  );
   const discovery = useInfiniteQuery({
     queryKey: ["codex", "project-discovery"],
     initialPageParam: null as string | null,
@@ -209,25 +247,82 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
   }
 
+  const currentProject = active
+    ? projectlessIds.has(active.id)
+      ? undefined
+      : active.cwd
+    : project;
+  const activeTitle = active
+    ? (
+        threadNames[active.id] ??
+        discovered.find((thread) => thread.id === active.id)?.name ??
+        active.name
+      )?.trim()
+    : undefined;
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      {codingTitlebar &&
+        createPortal(
+          <div
+            className={`flex h-full min-w-0 items-center gap-2 pr-3 ${sidebarOpen ? "absolute inset-y-0 right-0" : "flex-1"}`}
+            style={
+              sidebarOpen
+                ? {
+                    left: "calc(var(--sl-space-unit) * 10.75 + var(--coding-sidebar-width))",
+                  }
+                : undefined
+            }
+            data-tauri-drag-region
+          >
+            {!sidebarOpen && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="新聊天"
+                    disabled={busy || !currentProject}
+                    onClick={() =>
+                      void run(() => startThread(currentProject), "无法新建会话，请检查项目目录。")
+                    }
+                  >
+                    <SquarePen />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>新聊天</TooltipContent>
+              </Tooltip>
+            )}
+            {activeTitle && (
+              <>
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                {currentProject && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="flex size-7 shrink-0 items-center justify-center"
+                        role="img"
+                        aria-label={projectName(currentProject)}
+                      >
+                        <Folder aria-hidden="true" className="size-4" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{projectName(currentProject)}</TooltipContent>
+                  </Tooltip>
+                )}
+                <span className="truncate text-sm font-medium" data-tauri-drag-region>
+                  {activeTitle}
+                </span>
+              </>
+            )}
+          </div>,
+          codingTitlebar,
+        )}
       <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
         {sidebarOpen && (
-          <ResizablePanel
-            id="coding-sidebar"
-            defaultSize={`${readSidebarWidth()}px`}
-            minSize={`${SIDEBAR_WIDTH.min}px`}
-            maxSize={`${SIDEBAR_WIDTH.max}px`}
-            groupResizeBehavior="preserve-pixel-size"
-            onResize={({ inPixels }) => {
-              const width = Math.round(inPixels);
-              if (width < SIDEBAR_WIDTH.min || width > SIDEBAR_WIDTH.max) return;
-              try {
-                localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
-              } catch {
-                // 存储不可用时仍然可以拖动。
-              }
-            }}
+          <CodingSidebarPanel
+            getWidth={() => sidebarWidth.current}
+            onWidthChange={syncSidebarWidth}
           >
             <aside aria-label="项目和会话" className="flex h-full min-h-0 flex-col bg-sidebar">
               <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-3 py-4">
@@ -398,7 +493,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                 )}
               </div>
             </aside>
-          </ResizablePanel>
+          </CodingSidebarPanel>
         )}
         {sidebarOpen && (
           <ResizableHandle aria-label="调整 Coding 左栏宽度" className="hover:bg-ring" />
@@ -407,9 +502,8 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
           <CodingMain
             key={active?.id ?? project}
             client={client}
-            project={active ? (projectlessIds.has(active.id) ? undefined : active.cwd) : project}
+            project={currentProject}
             thread={active}
-            title={active ? threadTitle(active) : project ? projectName(project) : "Coding 会话"}
             isNew={started.some((thread) => thread.id === active?.id)}
             error={error}
           />
@@ -443,6 +537,40 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function CodingSidebarPanel({
+  children,
+  getWidth,
+  onWidthChange,
+}: {
+  children: ReactNode;
+  getWidth: () => number;
+  onWidthChange: (width: number) => void;
+}) {
+  // defaultSize 变化会让拖动库重新注册面板，所以只在挂载时读取。
+  const [initialWidth] = useState(getWidth);
+  return (
+    <ResizablePanel
+      id="coding-sidebar"
+      defaultSize={`${initialWidth}px`}
+      minSize={`${SIDEBAR_WIDTH.min}px`}
+      maxSize={`${SIDEBAR_WIDTH.max}px`}
+      groupResizeBehavior="preserve-pixel-size"
+      onResize={({ inPixels }) => {
+        const width = Math.round(inPixels);
+        if (width < SIDEBAR_WIDTH.min || width > SIDEBAR_WIDTH.max) return;
+        onWidthChange(width);
+        try {
+          localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
+        } catch {
+          // 存储不可用时仍然可以拖动。
+        }
+      }}
+    >
+      {children}
+    </ResizablePanel>
   );
 }
 
