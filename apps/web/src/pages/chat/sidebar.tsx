@@ -16,7 +16,6 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { usePinAgent } from "../../lib/use-pin-agent.ts";
 import { useAgentActivity, useTasks } from "../../lib/use-user-events.tsx";
 import { hasActiveTask } from "../../lib/user-events.ts";
@@ -86,21 +85,21 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
     hasActiveTask(tasks, id) ? "进行中" : activity[id]?.busy ? "正在回复" : null;
 
   return (
-    <div className="relative h-full w-full bg-sidebar">
+    <div className="h-full w-full bg-sidebar">
       <nav
         aria-label="agent"
-        className="flex h-full w-full flex-col gap-1 overflow-y-auto px-3 pt-4 pb-16"
+        className="flex h-full w-full flex-col gap-1 overflow-y-auto px-3 pt-4 pb-3"
       >
         {pinned.length > 0 && (
           <div
-            className={`pb-3 ${pinned.length === 1 ? "flex justify-center" : "grid grid-cols-2 gap-2"}`}
+            className={`pb-4 ${pinned.length === 1 ? "flex justify-center" : "grid grid-cols-2 gap-2"}`}
           >
             {pinned.map((a) => (
               <AgentMenu key={a.id} agent={a}>
                 <AgentLink
                   agent={a}
                   className={`flex flex-col items-center gap-2 rounded-lg pt-5 pb-3.5 no-underline ${
-                    pinned.length === 1 ? "w-40" : "w-full"
+                    pinned.length === 1 ? "w-39" : "w-full"
                   } ${currentId === a.id ? "bg-accent" : "hover:bg-muted"}`}
                 >
                   <AgentAvatar color={a.color} size="xl" primary={a.isPrimary} />
@@ -156,27 +155,17 @@ export function ChatSidebar({ agents, currentId }: { agents: AgentView[]; curren
 
         {!hasWorker && (
           <span className="px-3 py-2 text-sm text-muted-foreground">
-            还没有工作 agent。点右下角的「+」建一个，比如「研究员」。
+            还没有工作 agent。点「添加」建一个，比如「研究员」。
           </span>
         )}
-      </nav>
-
-      {/* 新建工作 agent：浮在列表右下角，列表底下留了 pb-16 的空，最后一行不会被挡住 */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="outline"
-            size="icon"
-            asChild
-            className="absolute right-3 bottom-3 rounded-full"
-          >
-            <Link to="/settings/agents/new" aria-label="新建工作 agent">
-              <Plus />
+        <div className="shrink-0 px-3 pt-2">
+          <Button variant="outline" size="lg" asChild className="w-full">
+            <Link to="/settings/agents/new" aria-label="添加工作 agent">
+              <Plus /> 添加
             </Link>
           </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">新建工作 agent</TooltipContent>
-      </Tooltip>
+        </div>
+      </nav>
     </div>
   );
 }

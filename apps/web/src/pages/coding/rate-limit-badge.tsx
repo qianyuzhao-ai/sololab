@@ -1,13 +1,18 @@
 import type { v2 } from "@sololab/codex-protocol";
 import { Badge } from "../../components/ui/badge.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 
-function durationLabel(minutes: number | null, fallback: string) {
-  if (!minutes) return fallback;
-  if (minutes % 1440 === 0) return `${minutes / 1440} 天`;
-  if (minutes % 60 === 0) return `${minutes / 60} 小时`;
-  return `${minutes} 分钟`;
-}
+const quotaWindows = [
+  { minutes: 5 * 60, label: "5 小时剩余额度" },
+  { minutes: 7 * 24 * 60, label: "本周剩余额度" },
+];
+
+const resetFormat = new Intl.DateTimeFormat("zh-CN", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 export function RateLimitBadge({
   primary,
@@ -16,34 +21,43 @@ export function RateLimitBadge({
   primary?: v2.RateLimitWindow | null;
   secondary?: v2.RateLimitWindow | null;
 }) {
-  const windows = [
-    { name: "主要额度", window: primary },
-    { name: "次要额度", window: secondary },
-  ];
+  const windows = quotaWindows.flatMap(({ minutes, label }) => {
+    const window = [primary, secondary].find((entry) => entry?.windowDurationMins === minutes);
+    return window ? [{ label, window }] : [];
+  });
+
+  if (!windows.length)
+    return (
+      <p className="w-full border-t border-border py-2 text-xs text-muted-foreground">
+        额度暂不可用
+      </p>
+    );
+
   return (
-    <>
-      {windows.map(({ name, window }) => {
-        if (!window) return null;
-        const label = durationLabel(window.windowDurationMins, name);
-        const reset =
-          window.resetsAt === null
-            ? "重置时间未知"
-            : `重置于 ${new Date(window.resetsAt * 1000).toLocaleString()}`;
+    <dl className="flex w-full flex-col divide-y divide-border border-t border-border">
+      {windows.map(({ label, window }) => {
+        const remaining = Math.round(Math.min(100, Math.max(0, 100 - window.usedPercent)));
+        const reset = window.resetsAt === null ? null : new Date(window.resetsAt * 1000);
         return (
-          <Tooltip key={name}>
-            <TooltipTrigger asChild>
-              <Badge
-                variant="secondary"
-                tabIndex={0}
-                aria-label={`${label}额度已用 ${window.usedPercent}%，${reset}`}
-              >
-                {label}已用 {window.usedPercent}%
+          <div key={label} className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 py-2">
+            <dt className="text-sm">{label}</dt>
+            <dd>
+              <Badge variant="secondary" className="tabular-nums">
+                {remaining}%
               </Badge>
-            </TooltipTrigger>
-            <TooltipContent>{reset}</TooltipContent>
-          </Tooltip>
+            </dd>
+            <dd className="col-span-2 text-xs text-muted-foreground">
+              {reset ? (
+                <>
+                  重置于 <time dateTime={reset.toISOString()}>{resetFormat.format(reset)}</time>
+                </>
+              ) : (
+                "重置时间未知"
+              )}
+            </dd>
+          </div>
         );
       })}
-    </>
+    </dl>
   );
 }

@@ -161,8 +161,7 @@ function ChatViewContent({ agentId, taskId }: { agentId: string; taskId?: string
   return (
     <ChatSplit sidebar={sidebarOpen && <ChatSidebar agents={agents ?? []} currentId={agentId} />}>
       <main className="relative flex min-w-0 flex-1 flex-col bg-background">
-        {/* 顶栏浮在消息上面，自己没有底色、不占高度：消息能一直滚到最上面，从 agent 胶囊后面穿过去 */}
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex min-h-16 flex-wrap items-center justify-center gap-3 px-4 py-2 *:pointer-events-auto">
+        <header className="z-10 flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2">
           {taskId && (
             <Link
               to="/agents/$agentId"
@@ -184,7 +183,7 @@ function ChatViewContent({ agentId, taskId }: { agentId: string; taskId?: string
 
         <MessageScroller className="size-auto min-h-0 w-full flex-1">
           <MessageScrollerViewport aria-label="消息列表" className="mask-none">
-            <MessageScrollerContent className="mx-auto w-full max-w-190 gap-4 px-6 pt-18 pb-6">
+            <MessageScrollerContent className="mx-auto w-full max-w-202 gap-4 px-6 pt-2 pb-4">
               {taskId && (
                 <div className="flex flex-col gap-2 text-sm" role="status">
                   {taskQuery.error || chat.taskError ? (
@@ -287,7 +286,7 @@ function ChatViewContent({ agentId, taskId }: { agentId: string; taskId?: string
           />
         </MessageScroller>
 
-        <div className="relative mx-auto w-full max-w-[760px] shrink-0 px-6 pb-5">
+        <div className="relative mx-auto w-full max-w-202 shrink-0 px-6 pb-5">
           {notice && (
             <p role="status" className="m-0 mb-2 text-center text-sm text-muted-foreground">
               {notice}
