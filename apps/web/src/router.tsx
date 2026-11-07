@@ -85,11 +85,14 @@ const appRoute = createRoute({
     return { session: data };
   },
   // 登录后的页面共用一条到 UserDO 的事件连接。
-  component: () => (
-    <UserEventsProvider>
-      <Outlet />
-    </UserEventsProvider>
-  ),
+  component: () => {
+    const { session } = appRoute.useRouteContext();
+    return (
+      <UserEventsProvider owner={session.user.id}>
+        <Outlet />
+      </UserEventsProvider>
+    );
+  },
 });
 
 /** 引导做完以后才能进的页面（对话、调试）。没做完（还没有主 agent）先去引导页缺的那一步。 */

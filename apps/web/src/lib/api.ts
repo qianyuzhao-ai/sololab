@@ -11,6 +11,7 @@ import {
   type CreateAgentRequest,
   type CreateMcpRequest,
   type CreateProviderRequest,
+  LocalMcpListResponse,
   McpListResponse,
   McpOAuthStartResponse,
   McpView,
@@ -68,6 +69,10 @@ async function request<T>(
   if (!schema) return undefined as T;
   return schema.parse(await res.json());
 }
+
+export const localMcpApi = {
+  list: () => request("GET", "/api/local-mcp", LocalMcpListResponse),
+};
 
 export const skillApi = {
   list: () => request("GET", "/api/skills", SkillListResponse),
