@@ -1,6 +1,12 @@
 import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { runtimeDir } from "../../../packages/codex-protocol/scripts/runtime.ts";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const root = new URL("../../../", import.meta.url);
+const { version, target } = JSON.parse(
+  readFileSync(new URL("packages/codex-protocol/codex.json", root), "utf8"),
+);
+const codexBin = fileURLToPath(new URL(`.codex-runtime/${version}/${target}/bin/codex`, root));
 
 const child = spawn(
   "tauri",
@@ -8,12 +14,12 @@ const child = spawn(
   {
     env: {
       ...process.env,
-      SOLOLAB_CODEX_BIN: process.env.SOLOLAB_CODEX_BIN ?? join(runtimeDir, "bin", "codex"),
+      SOLOLAB_CODEX_BIN: process.env.SOLOLAB_CODEX_BIN ?? codexBin,
     },
     stdio: "inherit",
   },
 );
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => child.kill(signal));
 }
 child.on("error", (error) => {
