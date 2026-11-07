@@ -6,6 +6,9 @@
 const NAMES: Record<string, string> = {
   current_time: "查时间",
   list_agents: "查看工作 agent",
+  remember: "保存记忆",
+  recall: "查找记忆",
+  forget: "删除记忆",
 };
 
 export function toolLabel(toolName: string): string {

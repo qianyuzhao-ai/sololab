@@ -20,6 +20,7 @@ import {
 import { ApiError, accountApi, mcpApi } from "../../lib/api.ts";
 import { defaultModelChoice } from "../../lib/onboarding.ts";
 import { useProviders } from "../../lib/use-providers.ts";
+import { AgentMemories } from "./agent-memories.tsx";
 
 /**
  * 新建 / 编辑 agent。按 Figma「设置 · 编辑 agent」。
@@ -191,6 +192,13 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
             onChange={(e) => setOverride("preferences", e.target.value)}
             maxLength={2000}
           />
+        </>
+      )}
+
+      {agentId && (
+        <>
+          <hr className="m-0 border-0 border-border border-t" />
+          <AgentMemories key={agentId} agentId={agentId} />
         </>
       )}
 

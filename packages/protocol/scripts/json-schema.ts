@@ -16,6 +16,7 @@ import {
   ToggleMcpRequest,
   UpdateMcpRequest,
 } from "../src/mcp.ts";
+import { MemoryId, MemoryListQuery, MemoryListResponse, MemoryView } from "../src/memory.ts";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
 import {
   ModelVerification,
@@ -79,6 +80,10 @@ export function buildJsonSchema(): string {
       ToggleMcpRequest: z.toJSONSchema(ToggleMcpRequest, { io: "input" }),
       McpView: z.toJSONSchema(McpView, { io: "input" }),
       McpListResponse: z.toJSONSchema(McpListResponse, { io: "input" }),
+      MemoryId: z.toJSONSchema(MemoryId, { io: "input" }),
+      MemoryListQuery: z.toJSONSchema(MemoryListQuery, { io: "input" }),
+      MemoryView: z.toJSONSchema(MemoryView, { io: "input" }),
+      MemoryListResponse: z.toJSONSchema(MemoryListResponse, { io: "input" }),
       AgentBudget: z.toJSONSchema(AgentBudget, { io: "input" }),
       BudgetResponse: z.toJSONSchema(BudgetResponse, { io: "input" }),
       PriceListResponse: z.toJSONSchema(PriceListResponse, { io: "input" }),
