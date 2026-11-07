@@ -1,5 +1,5 @@
-import { ArrowUp, Square } from "lucide-react";
-import { type KeyboardEvent, useRef } from "react";
+import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { shouldSendOnEnter, usePreferences } from "../lib/preferences.ts";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
@@ -15,6 +15,10 @@ export interface ComposerProps {
   /** 没连上、版本太老时整个禁用。 */
   disabled?: boolean;
   placeholder?: string;
+  variant?: "default" | "coding";
+  leadingAction?: ReactNode;
+  trailingAction?: (focusInput: () => void) => ReactNode;
+  hasAttachments?: boolean;
 }
 
 /**
@@ -31,11 +35,16 @@ export function Composer({
   sendPending = false,
   disabled = false,
   placeholder = "发消息",
+  variant = "default",
+  leadingAction,
+  trailingAction,
+  hasAttachments = false,
 }: ComposerProps) {
+  const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
   const { sendMode } = usePreferences();
-  const canSend =
-    value.trim().length > 0 && !disabled && !sendPending && (!generating || allowSteer);
+  const hasContent = Boolean(value.trim()) || hasAttachments;
+  const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (!shouldSendOnEnter(sendMode, { ...e, isComposing: e.nativeEvent.isComposing })) return;
@@ -46,10 +55,11 @@ export function Composer({
   return (
     <InputGroup
       aria-label="消息输入"
-      className={`h-auto items-end gap-2 rounded-bubble! border border-border bg-muted py-1.5 pr-1.5 pl-5 ${
-        disabled ? "opacity-50" : ""
-      }`}
+      className={`h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 ${
+        coding ? "rounded-xl! pl-1.5" : "rounded-bubble! pl-5"
+      } ${disabled ? "opacity-50" : ""}`}
     >
+      {leadingAction}
       <InputGroupTextarea
         ref={ref}
         rows={1}
@@ -59,7 +69,7 @@ export function Composer({
         aria-label="消息"
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
-        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+        className={`field-sizing-content max-h-48 flex-1 resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${coding ? "min-h-8 px-0 py-1.5 leading-5" : "min-h-9 py-1.5"}`}
       />
       {generating && (
         <InputGroupButton
@@ -75,9 +85,9 @@ export function Composer({
           <Square size={20} aria-hidden="true" fill="currentColor" />
         </InputGroupButton>
       )}
-      {(!generating || allowSteer) && (
+      {(!generating || allowSteer) && (!coding || hasContent) && (
         <InputGroupButton
-          variant="default"
+          variant={coding ? "ghost" : "default"}
           aria-label={generating ? "插话" : "发送"}
           title={generating ? "插话" : "发送"}
           onClick={() => {
@@ -89,9 +99,14 @@ export function Composer({
           className="rounded-full"
           type="button"
         >
-          <ArrowUp size={20} aria-hidden="true" />
+          {coding ? (
+            <CornerDownLeft aria-hidden="true" />
+          ) : (
+            <ArrowUp size={20} aria-hidden="true" />
+          )}
         </InputGroupButton>
       )}
+      {trailingAction?.(() => ref.current?.focus())}
     </InputGroup>
   );
 }

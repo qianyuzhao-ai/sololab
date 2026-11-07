@@ -1,9 +1,41 @@
 import type { CodexClient, ReasoningEffort, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquare, Terminal } from "lucide-react";
+import {
+  Folder,
+  FolderOpen,
+  Hand,
+  MessageSquare,
+  Mic,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+  X,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
+import { InputGroupButton } from "../../components/ui/input-group.tsx";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -13,22 +45,52 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../../components/ui/select.tsx";
 import { type CodingTurn, mergeTurns } from "../../lib/coding/thread-reducer.ts";
 import { CodingTimeline } from "./coding-timeline.tsx";
+import { projectName } from "./project-picker.tsx";
 
 const EMPTY_TURNS: CodingTurn[] = [];
+const safetyModes = {
+  readOnly: {
+    icon: Hand,
+    label: "只读",
+    description: "可以查看文件，禁止写入和联网。",
+    approvalPolicy: "never",
+    sandboxPolicy: { type: "readOnly", networkAccess: false },
+  },
+  automatic: {
+    icon: ShieldCheck,
+    label: "自动",
+    description: "可在工作区内编辑和执行，越界需审批。",
+    approvalPolicy: "on-request",
+    sandboxPolicy: {
+      type: "workspaceWrite",
+      writableRoots: [],
+      networkAccess: false,
+      excludeTmpdirEnvVar: true,
+      excludeSlashTmp: true,
+    },
+  },
+  fullAccess: {
+    icon: ShieldAlert,
+    label: "完全访问权限",
+    description: "可联网并访问本机任意文件，无沙箱限制。",
+    approvalPolicy: "never",
+    sandboxPolicy: { type: "dangerFullAccess" },
+  },
+} satisfies Record<
+  string,
+  { icon: typeof Hand; label: string; description: string } & Pick<
+    v2.TurnStartParams,
+    "approvalPolicy" | "sandboxPolicy"
+  >
+>;
+
 const effortLabel: Record<ReasoningEffort, string> = {
   none: "无",
   minimal: "极低",
   low: "低",
-  medium: "中",
+  medium: "中等",
   high: "高",
   xhigh: "极高",
 };
@@ -36,6 +98,9 @@ const effortLabel: Record<ReasoningEffort, string> = {
 type CodingMainProps = {
   client: CodexClient;
   project?: string;
+  projectMenuDisabled: boolean;
+  onStartProjectless: () => void;
+  onChooseProject: () => void;
   thread?: v2.Thread;
   isNew: boolean;
   error?: string;
@@ -49,10 +114,26 @@ export function CodingMain(props: CodingMainProps) {
   );
 }
 
-function CodingMainContent({ client, project, thread, isNew, error }: CodingMainProps) {
+function CodingMainContent({
+  client,
+  project,
+  projectMenuDisabled,
+  onStartProjectless,
+  onChooseProject,
+  thread,
+  isNew,
+  error,
+}: CodingMainProps) {
   const [draft, setDraft] = useState("");
+  const [attachment, setAttachment] = useState<File>();
+  const [showDictationHint, setShowDictationHint] = useState(false);
+  const attachmentPicker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<ReasoningEffort>();
+  const [safetyMode, setSafetyMode] = useState<keyof typeof safetyModes>("automatic");
+  const activeSafetyMode = !project && safetyMode === "automatic" ? "readOnly" : safetyMode;
+  const [confirmFullAccess, setConfirmFullAccess] = useState(false);
+  const safetyTrigger = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const sendLock = useRef(false);
@@ -99,15 +180,28 @@ function CodingMainContent({ client, project, thread, isNew, error }: CodingMain
   const activeTurn = turns.find((turn) => turn.status === "inProgress");
   const loading = Boolean(thread && !isNew) && history.isPending;
   const loadError = history.isError && !history.data && Boolean(thread && !isNew);
+  const settingsDisabled = sending || Boolean(activeTurn) || loading || loadError;
 
   async function send() {
     const text = draft.trim();
-    if (!text || !thread || loading || loadError || sendLock.current) return;
+    if ((!text && !attachment) || !thread || loading || loadError || sendLock.current) return;
     sendLock.current = true;
     setSending(true);
     setActionError(undefined);
-    const input: v2.UserInput[] = [{ type: "text", text, text_elements: [] }];
     try {
+      const input: v2.UserInput[] = text ? [{ type: "text", text, text_elements: [] }] : [];
+      if (attachment) {
+        const url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === "string") resolve(reader.result);
+            else reject(new Error("无法读取图片"));
+          };
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(attachment);
+        });
+        input.push({ type: "image", url });
+      }
       if (activeTurn) {
         await client.request("turn/steer", {
           threadId: thread.id,
@@ -115,19 +209,21 @@ function CodingMainContent({ client, project, thread, isNew, error }: CodingMain
           input,
         });
       } else {
+        const { approvalPolicy, sandboxPolicy } = safetyModes[activeSafetyMode];
         const { turn } = await client.request<v2.TurnStartResponse>("turn/start", {
           threadId: thread.id,
           input,
           model: selectedModel?.model,
           effort: selectedEffort,
-          approvalPolicy: "never",
-          sandboxPolicy: { type: "readOnly", networkAccess: false },
+          approvalPolicy,
+          sandboxPolicy,
         });
         queryClient.setQueryData<CodingTurn[]>(liveKey, (previous = []) =>
           previous.some((entry) => entry.id === turn.id) ? previous : [...previous, turn],
         );
       }
       setDraft((value) => (value === draft ? "" : value));
+      setAttachment((current) => (current === attachment ? undefined : current));
       scrollToEnd({ behavior: "auto" });
     } catch {
       setActionError(activeTurn ? "无法插话，请确认本轮仍在运行。" : "发送失败，请重试。");
@@ -222,6 +318,44 @@ function CodingMainContent({ client, project, thread, isNew, error }: CodingMain
                 Codex 正在处理…
               </p>
             )}
+            <input
+              ref={attachmentPicker}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              hidden
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (!file) return;
+                if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) {
+                  setActionError("请选择 PNG、JPEG、WebP 或 GIF 图片。");
+                } else if (file.size > 5 * 1024 * 1024) {
+                  setActionError("请选择不超过 5 MB 的图片。");
+                } else {
+                  setActionError(undefined);
+                  setAttachment(file);
+                }
+              }}
+            />
+            {attachment && (
+              <div className="flex max-w-full items-center gap-1 self-start rounded-md bg-muted px-2 text-xs">
+                <span className="truncate">{attachment.name}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="移除图片"
+                  disabled={sending}
+                  onClick={() => setAttachment(undefined)}
+                >
+                  <X />
+                </Button>
+              </div>
+            )}
+            {showDictationHint && (
+              <p role="status" className="text-xs text-muted-foreground">
+                在输入框中按 macOS 的听写快捷键。可在「系统设置 → 键盘 → 听写」查看或启用。
+              </p>
+            )}
             <Composer
               value={draft}
               onChange={setDraft}
@@ -231,57 +365,216 @@ function CodingMainContent({ client, project, thread, isNew, error }: CodingMain
               allowSteer
               sendPending={sending}
               disabled={loading || loadError}
-              placeholder={activeTurn ? "补充指令" : "描述你想完成的任务"}
+              variant="coding"
+              hasAttachments={Boolean(attachment)}
+              leadingAction={
+                <InputGroupButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="添加本地图片"
+                  title="添加本地图片"
+                  disabled={sending || loading || loadError}
+                  onClick={() => attachmentPicker.current?.click()}
+                >
+                  <Plus />
+                </InputGroupButton>
+              }
+              trailingAction={(focusInput) => (
+                <InputGroupButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="语音转文字"
+                  title="使用 macOS 听写"
+                  aria-pressed={showDictationHint}
+                  disabled={loading || loadError}
+                  onClick={() => {
+                    setShowDictationHint((shown) => !shown);
+                    focusInput();
+                  }}
+                >
+                  <Mic />
+                </InputGroupButton>
+              )}
+              placeholder={activeTurn ? "补充指令" : "描述任务或提出问题"}
             />
-            <div className="flex flex-wrap items-center gap-2">
-              {models.length > 0 && (
-                <Select
-                  value={selectedModel?.model ?? ""}
-                  disabled={sending || Boolean(activeTurn)}
-                  onValueChange={(value) => {
-                    setModel(value);
-                    setEffort(undefined);
-                  }}
-                >
-                  <SelectTrigger aria-label="模型" size="sm">
-                    <SelectValue placeholder="模型" />
-                  </SelectTrigger>
-                  <SelectContent>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 px-1">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mr-auto min-w-0 max-w-full"
+                    disabled={projectMenuDisabled || sending}
+                    title={project}
+                    aria-label={`聊天项目，${project ? projectName(project) : "无项目"}`}
+                  >
+                    <Folder aria-hidden="true" />
+                    <span className="truncate">{project ? projectName(project) : "无项目"}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" className="w-max">
+                  <DropdownMenuItem disabled={!project} onSelect={onStartProjectless}>
+                    <MessageSquare aria-hidden="true" />
+                    不在项目中聊天
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onChooseProject}>
+                    <FolderOpen aria-hidden="true" />
+                    选择新项目
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={settingsDisabled || !selectedModel}
+                    aria-label={`模型和思考等级，${selectedModel?.displayName ?? "模型"}${selectedEffort ? `，${effortLabel[selectedEffort]}` : ""}`}
+                  >
+                    {selectedModel?.displayName ?? "模型"}
+                    {selectedEffort && (
+                      <span className="text-muted-foreground">{effortLabel[selectedEffort]}</span>
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="end" className="max-h-72 overflow-y-auto">
+                  <DropdownMenuLabel>模型</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={selectedModel?.model}
+                    onValueChange={(value) => {
+                      if (value === selectedModel?.model) return;
+                      setModel(value);
+                      setEffort(undefined);
+                    }}
+                  >
                     {models.map((entry) => (
-                      <SelectItem key={entry.id} value={entry.model}>
+                      <DropdownMenuRadioItem
+                        key={entry.id}
+                        value={entry.model}
+                        onSelect={(event) => event.preventDefault()}
+                      >
                         {entry.displayName}
-                      </SelectItem>
+                      </DropdownMenuRadioItem>
                     ))}
-                  </SelectContent>
-                </Select>
-              )}
-              {efforts.length > 0 && (
-                <Select
-                  value={
-                    efforts.some((entry) => entry.reasoningEffort === selectedEffort)
-                      ? selectedEffort
-                      : undefined
-                  }
-                  disabled={sending || Boolean(activeTurn)}
-                  onValueChange={(value) => {
-                    const option = efforts.find((entry) => entry.reasoningEffort === value);
-                    if (option) setEffort(option.reasoningEffort);
-                  }}
+                  </DropdownMenuRadioGroup>
+                  {efforts.length > 0 && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>思考等级</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={selectedEffort}
+                        onValueChange={(value) => {
+                          const option = efforts.find((entry) => entry.reasoningEffort === value);
+                          if (option) setEffort(option.reasoningEffort);
+                        }}
+                      >
+                        {efforts.map(({ reasoningEffort }) => (
+                          <DropdownMenuRadioItem key={reasoningEffort} value={reasoningEffort}>
+                            {effortLabel[reasoningEffort]}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    ref={safetyTrigger}
+                    variant="ghost"
+                    size="sm"
+                    disabled={settingsDisabled}
+                    aria-label={`安全选项，${safetyModes[activeSafetyMode].label}`}
+                  >
+                    {safetyModes[activeSafetyMode].label}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  side="top"
+                  align="end"
+                  className="w-80 min-w-0 max-w-(--radix-dropdown-menu-content-available-width) p-1.5"
                 >
-                  <SelectTrigger aria-label="推理强度" size="sm">
-                    <SelectValue placeholder="推理强度" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {efforts.map(({ reasoningEffort }) => (
-                      <SelectItem key={reasoningEffort} value={reasoningEffort}>
-                        {effortLabel[reasoningEffort] ?? reasoningEffort}
-                      </SelectItem>
+                  <DropdownMenuLabel className="px-2 text-muted-foreground">
+                    Codex 操作如何审批？
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={activeSafetyMode}>
+                    {Object.entries(safetyModes).map(([mode, option]) => (
+                      <DropdownMenuRadioItem
+                        key={mode}
+                        value={mode}
+                        disabled={!project && mode === "automatic"}
+                        className="gap-2 px-2 py-1.5 pr-8"
+                        onSelect={() => {
+                          if (mode === "fullAccess") {
+                            if (activeSafetyMode !== "fullAccess") setConfirmFullAccess(true);
+                          } else {
+                            setSafetyMode(mode === "readOnly" ? "readOnly" : "automatic");
+                          }
+                        }}
+                      >
+                        <option.icon
+                          aria-hidden="true"
+                          className={
+                            mode === "fullAccess" ? "text-status-waiting!" : "text-muted-foreground"
+                          }
+                        />
+                        <span className="flex min-w-0 flex-col">
+                          <span
+                            className={
+                              mode === "fullAccess"
+                                ? "font-medium text-status-waiting!"
+                                : "font-medium"
+                            }
+                          >
+                            {option.label}
+                          </span>
+                          <span
+                            className={
+                              mode === "fullAccess"
+                                ? "text-balance text-xs text-status-waiting!"
+                                : "text-balance text-xs text-muted-foreground"
+                            }
+                          >
+                            {option.description}
+                          </span>
+                        </span>
+                      </DropdownMenuRadioItem>
                     ))}
-                  </SelectContent>
-                </Select>
-              )}
-              <span className="text-xs text-muted-foreground">只读模式</span>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
+            <AlertDialog open={confirmFullAccess} onOpenChange={setConfirmFullAccess}>
+              <AlertDialogContent
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  safetyTrigger.current?.focus();
+                }}
+              >
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="flex items-center gap-2 text-status-waiting">
+                    <ShieldAlert aria-hidden="true" className="size-4" />
+                    允许完全访问权限？
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {safetyModes.fullAccess.description}
+                    执行操作无需审批。此设置仅适用于当前打开的会话。
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    onClick={() => setSafetyMode("fullAccess")}
+                  >
+                    允许完全访问
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </footer>
       )}

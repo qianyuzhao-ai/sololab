@@ -64,7 +64,7 @@ export function ProjectPicker({
         <li key={path} className="min-w-0">
           <div className="group/project flex min-w-0 items-center rounded-lg hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20">
             <Button
-              className="min-w-0 flex-1 justify-start gap-2 enabled:hover:cursor-pointer! hover:bg-transparent! aria-expanded:bg-transparent!"
+              className="min-w-0 flex-1 justify-start gap-2 hover:bg-transparent! aria-expanded:bg-transparent!"
               variant="ghost"
               aria-expanded={expandedProjects.has(path)}
               title={path}

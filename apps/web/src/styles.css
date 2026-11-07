@@ -115,7 +115,7 @@
   }
 }
 
-/* 只给 Mac App 用；放在 layer 外，覆盖组件自带的光标和滚动条工具类。 */
+/* 只给 Mac App 用；放在 layer 外，覆盖组件自带的选择和滚动条工具类。 */
 :root[data-platform="macos"] body {
   -webkit-user-select: none;
   user-select: none;
@@ -148,6 +148,23 @@
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* 放在 layer 外，统一原生按钮和组件的交互光标。 */
+:root
+  :is(
+    button,
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    [data-slot="button"],
+    [role="button"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="tab"]
+  ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+  cursor: pointer;
 }
 
 :root[data-platform="macos"]
