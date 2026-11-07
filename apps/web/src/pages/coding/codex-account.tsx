@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { CodexLoginPanel } from "./codex-login-panel.tsx";
+import { CodexProjects } from "./codex-projects.tsx";
 import { CodexRecorder } from "./codex-recorder.tsx";
 import { RateLimitBadge } from "./rate-limit-badge.tsx";
 
@@ -106,29 +107,32 @@ export function CodexAccount({ client }: { client: CodexClient }) {
         </p>
       )}
       {identity ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm">
-            {identity.type === "chatgpt"
-              ? "已通过 ChatGPT 登录"
-              : identity.type === "apiKey"
-                ? "已通过 API Key 登录"
-                : "已通过 Amazon Bedrock 登录"}
-          </span>
-          {identity.type === "chatgpt" && <AccountRateLimits client={client} />}
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await client.request("account/logout", undefined);
-                await refetch();
-              }, "无法退出 Codex，请重试。")
-            }
-          >
-            退出 Codex
-          </Button>
-          {import.meta.env.DEV && <CodexRecorder client={client} />}
-        </div>
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm">
+              {identity.type === "chatgpt"
+                ? "已通过 ChatGPT 登录"
+                : identity.type === "apiKey"
+                  ? "已通过 API Key 登录"
+                  : "已通过 Amazon Bedrock 登录"}
+            </span>
+            {identity.type === "chatgpt" && <AccountRateLimits client={client} />}
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await client.request("account/logout", undefined);
+                  await refetch();
+                }, "无法退出 Codex，请重试。")
+              }
+            >
+              退出 Codex
+            </Button>
+            {import.meta.env.DEV && <CodexRecorder client={client} />}
+          </div>
+          <CodexProjects client={client} />
+        </>
       ) : (
         <CodexLoginPanel
           busy={busy}
