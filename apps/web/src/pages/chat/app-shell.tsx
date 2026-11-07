@@ -21,8 +21,8 @@ import { authClient, signOut } from "../../lib/auth-client.ts";
 import { useHistoryNav } from "../../lib/history-nav.ts";
 import { isDesktop } from "../../lib/platform.ts";
 
-type Shell = { sidebarOpen: boolean };
-const ShellContext = createContext<Shell>({ sidebarOpen: true });
+type Shell = { sidebarOpen: boolean; codingTitlebar: HTMLDivElement | null };
+const ShellContext = createContext<Shell>({ sidebarOpen: true, codingTitlebar: null });
 
 /** 工作台里的页面用它读外框的状态，比如 agent 列表现在是不是收起来了。 */
 export function useShell() {
@@ -39,6 +39,7 @@ export function useShell() {
  */
 export function AppShell({ children, coding = false }: { children: ReactNode; coding?: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
 
   // Mac App 里打开工作台时，让页面背景透明，透出系统的磨砂材质。离开时（比如退出登录）还原。
   useEffect(() => {
@@ -48,12 +49,13 @@ export function AppShell({ children, coding = false }: { children: ReactNode; co
   }, []);
 
   return (
-    <ShellContext value={{ sidebarOpen }}>
+    <ShellContext value={{ sidebarOpen, codingTitlebar }}>
       <TooltipProvider>
         <div className="flex h-dvh flex-col bg-material-window text-foreground glass:bg-transparent">
           <TitleBar
             sidebarOpen={sidebarOpen}
             coding={coding}
+            onCodingTitlebar={setCodingTitlebar}
             onToggleSidebar={() => setSidebarOpen((open) => !open)}
           />
           <div className="flex min-h-0 flex-1">
@@ -76,32 +78,37 @@ function TitleBar({
   coding,
   sidebarOpen,
   onToggleSidebar,
+  onCodingTitlebar,
 }: {
   coding: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  onCodingTitlebar: (node: HTMLDivElement | null) => void;
 }) {
   const router = useRouter();
   const nav = useHistoryNav();
+  const sidebarToggle = (
+    <ShellButton
+      label={
+        sidebarOpen
+          ? coding
+            ? "收起左栏"
+            : "收起 agent 列表"
+          : coding
+            ? "展开左栏"
+            : "展开 agent 列表"
+      }
+      onClick={onToggleSidebar}
+    >
+      <PanelLeft />
+    </ShellButton>
+  );
   return (
     <header
       data-tauri-drag-region
-      className={`flex h-10.75 shrink-0 items-center select-none ${coding ? `gap-1 [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}` : "justify-end gap-2.5 pr-1.5"}`}
+      className={`relative flex h-10.75 shrink-0 items-center select-none ${coding ? `gap-1 [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}` : "justify-end gap-2.5 pr-1.5"}`}
     >
-      <ShellButton
-        label={
-          sidebarOpen
-            ? coding
-              ? "收起左栏"
-              : "收起 agent 列表"
-            : coding
-              ? "展开左栏"
-              : "展开 agent 列表"
-        }
-        onClick={onToggleSidebar}
-      >
-        <PanelLeft />
-      </ShellButton>
+      {!coding && sidebarToggle}
       <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft />
       </ShellButton>
@@ -112,6 +119,16 @@ function TitleBar({
       >
         <ArrowRight />
       </ShellButton>
+      {coding && (
+        <>
+          {sidebarToggle}
+          <div
+            ref={onCodingTitlebar}
+            className="flex h-full min-w-0 flex-1 items-center"
+            data-tauri-drag-region
+          />
+        </>
+      )}
     </header>
   );
 }

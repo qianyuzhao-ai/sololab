@@ -1,0 +1,99 @@
+import type { ServerNotification, v2 } from "@sololab/codex-protocol";
+
+export type CodingTurn = Pick<v2.Turn, "id" | "items" | "status" | "error">;
+
+function mergeItems(previous: v2.ThreadItem[], incoming: v2.ThreadItem[]) {
+  return [...new Map([...previous, ...incoming].map((item) => [item.id, item])).values()];
+}
+
+export function mergeTurns(history: CodingTurn[], live: CodingTurn[]): CodingTurn[] {
+  const turns = new Map(history.map((turn) => [turn.id, turn]));
+  for (const turn of live) {
+    const saved = turns.get(turn.id);
+    if (!saved) {
+      turns.set(turn.id, turn);
+      continue;
+    }
+    if (saved.status !== "inProgress" && turn.status === "inProgress") {
+      turns.set(turn.id, { ...saved, items: mergeItems(turn.items, saved.items) });
+    } else {
+      turns.set(turn.id, { ...turn, items: mergeItems(saved.items, turn.items) });
+    }
+  }
+  return [...turns.values()];
+}
+
+function updateTurn(turns: CodingTurn[], id: string, update: (turn: CodingTurn) => CodingTurn) {
+  const current = turns.find((turn) => turn.id === id);
+  const next = update(current ?? { id, status: "inProgress", error: null, items: [] });
+  return current ? turns.map((turn) => (turn.id === id ? next : turn)) : [...turns, next];
+}
+
+function updateItem(
+  turns: CodingTurn[],
+  turnId: string,
+  itemId: string,
+  update: (item: v2.ThreadItem) => v2.ThreadItem,
+) {
+  return updateTurn(turns, turnId, (turn) => ({
+    ...turn,
+    items: turn.items.map((item) => (item.id === itemId ? update(item) : item)),
+  }));
+}
+
+export function reduceThread(turns: CodingTurn[], event: ServerNotification): CodingTurn[] {
+  switch (event.method) {
+    case "turn/started":
+    case "turn/completed": {
+      const { turn } = event.params;
+      return updateTurn(turns, turn.id, (previous) => ({
+        id: turn.id,
+        status: turn.status,
+        error: turn.error,
+        items: mergeItems(previous.items, turn.items),
+      }));
+    }
+    case "item/started":
+    case "item/completed": {
+      const { turnId, item } = event.params;
+      return updateTurn(turns, turnId, (turn) => ({
+        ...turn,
+        items: mergeItems(turn.items, [item]),
+      }));
+    }
+    case "item/agentMessage/delta":
+    case "item/plan/delta": {
+      const { turnId, itemId, delta } = event.params;
+      return updateItem(turns, turnId, itemId, (item) =>
+        item.type === "agentMessage" || item.type === "plan"
+          ? { ...item, text: item.text + delta }
+          : item,
+      );
+    }
+    case "item/commandExecution/outputDelta": {
+      const { turnId, itemId, delta } = event.params;
+      return updateItem(turns, turnId, itemId, (item) =>
+        item.type === "commandExecution"
+          ? { ...item, aggregatedOutput: (item.aggregatedOutput ?? "") + delta }
+          : item,
+      );
+    }
+    case "item/fileChange/patchUpdated": {
+      const { turnId, itemId, changes } = event.params;
+      return updateItem(turns, turnId, itemId, (item) =>
+        item.type === "fileChange" ? { ...item, changes } : item,
+      );
+    }
+    case "item/reasoning/summaryTextDelta": {
+      const { turnId, itemId, delta, summaryIndex } = event.params;
+      return updateItem(turns, turnId, itemId, (item) => {
+        if (item.type !== "reasoning") return item;
+        const summary = [...item.summary];
+        summary[summaryIndex] = (summary[summaryIndex] ?? "") + delta;
+        return { ...item, summary };
+      });
+    }
+    default:
+      return turns;
+  }
+}

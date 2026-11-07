@@ -10,6 +10,8 @@ export interface ComposerProps {
   onStop: () => void;
   /** agent 正在回复：主按钮变成停止。 */
   generating: boolean;
+  allowSteer?: boolean;
+  sendPending?: boolean;
   /** 没连上、版本太老时整个禁用。 */
   disabled?: boolean;
   placeholder?: string;
@@ -25,12 +27,15 @@ export function Composer({
   onSend,
   onStop,
   generating,
+  allowSteer = false,
+  sendPending = false,
   disabled = false,
   placeholder = "发消息",
 }: ComposerProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const { sendMode } = usePreferences();
-  const canSend = value.trim().length > 0 && !disabled && !generating;
+  const canSend =
+    value.trim().length > 0 && !disabled && !sendPending && (!generating || allowSteer);
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (!shouldSendOnEnter(sendMode, { ...e, isComposing: e.nativeEvent.isComposing })) return;
@@ -56,7 +61,7 @@ export function Composer({
         onKeyDown={onKeyDown}
         className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
-      {generating ? (
+      {generating && (
         <InputGroupButton
           variant="default"
           aria-label="停止"
@@ -69,11 +74,12 @@ export function Composer({
         >
           <Square size={20} aria-hidden="true" fill="currentColor" />
         </InputGroupButton>
-      ) : (
+      )}
+      {(!generating || allowSteer) && (
         <InputGroupButton
           variant="default"
-          aria-label="发送"
-          title="发送"
+          aria-label={generating ? "插话" : "发送"}
+          title={generating ? "插话" : "发送"}
           onClick={() => {
             onSend();
             ref.current?.focus();

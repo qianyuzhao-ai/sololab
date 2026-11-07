@@ -2,6 +2,12 @@ import type { v2 } from "@sololab/codex-protocol";
 import { ChevronRight, FileCode2, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { Markdown } from "../../components/markdown.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../../components/ui/collapsible.tsx";
 
 export function CodingTimeline({ items }: { items: v2.ThreadItem[] }) {
   return (
@@ -89,15 +95,22 @@ function Step({
 }) {
   return (
     <li className="min-w-0">
-      <details className="group overflow-hidden rounded-lg border border-border">
-        <summary className="flex list-none items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-foreground/20 [&::-webkit-details-marker]:hidden">
-          <ChevronRight className="size-3.5 shrink-0 group-open:rotate-90" />
-          {icon}
-          {title}
-          {detail && <span className="ml-auto shrink-0 text-xs">{detail}</span>}
-        </summary>
-        <div className="border-t border-border bg-muted px-3 py-2 text-sm">{children}</div>
-      </details>
+      <Collapsible className="overflow-hidden rounded-lg border border-border">
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            className="group/step w-full justify-start rounded-none px-3 text-muted-foreground hover:bg-foreground/20!"
+          >
+            <ChevronRight className="size-3.5 shrink-0 group-aria-expanded/step:rotate-90" />
+            {icon}
+            {title}
+            {detail && <span className="ml-auto shrink-0 text-xs">{detail}</span>}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t border-border bg-muted px-3 py-2 text-sm">
+          {children}
+        </CollapsibleContent>
+      </Collapsible>
     </li>
   );
 }
