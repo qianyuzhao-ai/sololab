@@ -11,6 +11,16 @@
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
     "notification:default",
+    "allow-auth-token-get",
+    "allow-auth-token-set",
+    "allow-auth-token-clear",
+    "allow-local-mcp-device",
+    "allow-local-mcp-list",
+    "allow-local-mcp-save",
+    "allow-local-mcp-remove",
+    "allow-local-mcp-call",
+    "allow-local-mcp-cancel",
+    "allow-local-mcp-stop-all",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

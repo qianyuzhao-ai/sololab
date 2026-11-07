@@ -3,7 +3,10 @@
 //! Rust 负责会话钥匙串、登录启动和系统通知。
 //! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
 
+mod local_mcp;
+
 use keyring::Entry;
+use tauri::Manager;
 
 /// 钥匙串里的条目：服务名用 App 的 identifier，账户名固定。
 const SERVICE: &str = "app.sololab.desktop";
@@ -48,11 +51,45 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(local_mcp::Bridge::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             auth_token_get,
             auth_token_set,
-            auth_token_clear
+            auth_token_clear,
+            local_mcp::local_mcp_device,
+            local_mcp::local_mcp_list,
+            local_mcp::local_mcp_save,
+            local_mcp::local_mcp_remove,
+            local_mcp::local_mcp_call,
+            local_mcp::local_mcp_cancel,
+            local_mcp::local_mcp_stop_all
         ])
-        .run(tauri::generate_context!())
-        .expect("启动 SoloLab 失败");
+        .build(tauri::generate_context!())
+        .expect("启动 SoloLab 失败")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+            {
+                api.prevent_exit();
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    handle.state::<local_mcp::Bridge>().shutdown().await;
+                    handle.exit(0);
+                });
+            }
+        });
 }
