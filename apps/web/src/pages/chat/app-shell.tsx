@@ -183,7 +183,7 @@ function CodingRail({ coding }: { coding: boolean }) {
         <div className="mt-auto flex flex-col items-center gap-2.5">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" asChild>
+              <Button variant="ghost" size="icon" className="hover:bg-foreground/20!" asChild>
                 <Link
                   to={coding ? "/settings/coding/editor" : "/settings/general"}
                   state={coding ? { settingsFromCoding: true } : undefined}

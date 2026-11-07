@@ -155,7 +155,7 @@
   user-select: none;
 }
 
-/* 放在 layer 外，统一原生按钮和组件的交互光标。 */
+/* Tooltip 等触发器会替换 data-slot，用 Button 的组类名识别套了触发器的链接。 */
 :root
   :is(
     button,
@@ -163,6 +163,7 @@
     input[type="submit"],
     input[type="reset"],
     [data-slot="button"],
+    a[class~="group/button"],
     [role="button"],
     [role="menuitem"],
     [role="menuitemcheckbox"],
