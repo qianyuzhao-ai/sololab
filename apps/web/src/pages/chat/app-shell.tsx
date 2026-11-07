@@ -1,5 +1,14 @@
-import { Link, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, CodeXml, PanelLeft, Settings } from "lucide-react";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  CodeXml,
+  LogOut,
+  PanelLeft,
+  Settings,
+  Unplug,
+} from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "../../components/ui/avatar.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -136,6 +145,7 @@ function TitleBar({
 /** 左边一列：上面是功能入口，下面是设置和账号。 */
 function CodingRail({ coding }: { coding: boolean }) {
   const router = useRouter();
+  const href = useLocation({ select: (location) => location.href });
   const session = authClient.useSession();
   const email = session.data?.user.email ?? "";
 
@@ -181,21 +191,6 @@ function CodingRail({ coding }: { coding: boolean }) {
 
       {(!coding || session.data) && (
         <div className="mt-auto flex flex-col items-center gap-2.5">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" className="hover:bg-foreground/20!" asChild>
-                <Link
-                  to={coding ? "/settings/coding/editor" : "/settings/general"}
-                  state={coding ? { settingsFromCoding: true } : undefined}
-                  aria-label="偏好设置"
-                >
-                  <Settings />
-                </Link>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">偏好设置</TooltipContent>
-          </Tooltip>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -213,7 +208,17 @@ function CodingRail({ coding }: { coding: boolean }) {
                 {email}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link
+                  to={coding ? "/settings/coding/editor" : "/settings/general"}
+                  state={{ settingsReturnTo: href }}
+                >
+                  <Settings aria-hidden="true" />
+                  偏好设置
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => router.navigate({ to: "/debug/connection" })}>
+                <Unplug aria-hidden="true" />
                 连接调试
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -223,6 +228,7 @@ function CodingRail({ coding }: { coding: boolean }) {
                   await router.invalidate();
                 }}
               >
+                <LogOut aria-hidden="true" />
                 退出登录
               </DropdownMenuItem>
             </DropdownMenuContent>

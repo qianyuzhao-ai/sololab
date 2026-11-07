@@ -9,9 +9,18 @@ import {
   Plus,
   RefreshCw,
   SquarePen,
+  Terminal,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   AlertDialog,
@@ -56,6 +65,8 @@ import {
   rememberProject,
 } from "./project-picker.tsx";
 
+const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
+
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const PROJECTLESS_KEY = "sololab.coding.projectlessThreadIds";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
@@ -93,6 +104,8 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     () => new Set(recentProjects.slice(0, 1)),
   );
   const [diffOpen, setDiffOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [rightFullscreen, setRightFullscreen] = useState(false);
   const [active, setActive] = useState<v2.Thread>();
   const approvals = useCodingApprovals(client, active?.id);
   const turnQueue = useTurnQueue(client);
@@ -340,6 +353,14 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
       ? undefined
       : active.cwd
     : project;
+  const terminalProject = terminalOpen ? currentProject : undefined;
+  const showRightPanel = diffOpen || Boolean(terminalProject);
+  useEffect(() => {
+    if (!showRightPanel) setRightFullscreen(false);
+  }, [showRightPanel]);
+  const rightExpanded = showRightPanel && rightFullscreen;
+  const toggleRightFullscreen = () => setRightFullscreen((expanded) => !expanded);
+
   const activeTitle = active
     ? (
         threadNames[active.id] ??
@@ -349,7 +370,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     : undefined;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       {codingTitlebar &&
         createPortal(
           <div
@@ -422,6 +443,25 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
               </TooltipTrigger>
               <TooltipContent>{diffOpen ? "收起改动面板" : "展开改动面板"}</TooltipContent>
             </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 hover:bg-foreground/20!"
+                  aria-label={terminalOpen && currentProject ? "关闭终端" : "打开终端"}
+                  aria-expanded={terminalOpen && Boolean(currentProject)}
+                  aria-controls={terminalOpen && currentProject ? "coding-terminal" : undefined}
+                  disabled={!currentProject}
+                  onClick={() => setTerminalOpen((open) => !open)}
+                >
+                  <Terminal />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {terminalOpen && currentProject ? "关闭终端" : "打开终端"}
+              </TooltipContent>
+            </Tooltip>
           </div>,
           codingTitlebar,
         )}
@@ -431,7 +471,11 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
             getWidth={() => sidebarWidth.current}
             onWidthChange={syncSidebarWidth}
           >
-            <aside aria-label="项目和会话" className="flex h-full min-h-0 flex-col bg-sidebar">
+            <aside
+              inert={rightExpanded}
+              aria-label="项目和会话"
+              className="flex h-full min-h-0 flex-col bg-sidebar"
+            >
               <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
                 <header className="flex flex-col gap-3">
                   {account}
@@ -608,9 +652,13 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
           </CodingSidebarPanel>
         )}
         {sidebarOpen && (
-          <ResizableHandle aria-label="调整 Coding 左栏宽度" className="hover:bg-ring" />
+          <ResizableHandle
+            aria-label="调整 Coding 左栏宽度"
+            disabled={rightExpanded}
+            className="hover:bg-ring"
+          />
         )}
-        <ResizablePanel id="coding-main" className="flex min-w-0">
+        <ResizablePanel id="coding-main" inert={rightExpanded} className="flex min-w-0">
           <CodingMain
             key={active?.id ?? project}
             client={client}
@@ -644,22 +692,59 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
             error={error}
           />
         </ResizablePanel>
-        {diffOpen && (
+        {showRightPanel && (
           <>
-            <ResizableHandle aria-label="调整改动面板宽度" className="hover:bg-ring" />
+            <ResizableHandle
+              aria-label="调整 Coding 右栏宽度"
+              disabled={rightExpanded}
+              className="hover:bg-ring"
+            />
             <ResizablePanel
-              id="coding-diff-panel"
+              id="coding-right-sidebar"
+              className={rightExpanded ? "absolute inset-0 z-10 bg-background" : undefined}
+              style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
               defaultSize="360px"
               minSize="240px"
               maxSize="600px"
               groupResizeBehavior="preserve-pixel-size"
             >
-              <CodingDiffPanel
-                key={active?.id ?? currentProject}
-                client={client}
-                threadId={active?.id}
-                project={currentProject}
-              />
+              <ResizablePanelGroup orientation="vertical" className="min-h-0 min-w-0">
+                {diffOpen && (
+                  <ResizablePanel id="coding-diff-panel">
+                    <CodingDiffPanel
+                      key={active?.id ?? currentProject}
+                      client={client}
+                      threadId={active?.id}
+                      project={currentProject}
+                      expanded={rightExpanded}
+                      onToggleExpand={toggleRightFullscreen}
+                      onClose={() => setDiffOpen(false)}
+                    />
+                  </ResizablePanel>
+                )}
+                {diffOpen && terminalProject && (
+                  <ResizableHandle aria-label="调整终端高度" className="hover:bg-ring" />
+                )}
+                {terminalProject && (
+                  <ResizablePanel id="coding-terminal-panel" defaultSize="50%" minSize="15%">
+                    <Suspense
+                      fallback={
+                        <p role="status" className="p-3 text-sm text-muted-foreground">
+                          正在加载终端…
+                        </p>
+                      }
+                    >
+                      <CodingTerminal
+                        key={terminalProject}
+                        project={terminalProject}
+                        expanded={rightExpanded}
+                        onToggleExpand={toggleRightFullscreen}
+                        onClose={() => setTerminalOpen(false)}
+                      />
+                    </Suspense>
+                  </ResizablePanel>
+                )}
+              </ResizablePanelGroup>
             </ResizablePanel>
           </>
         )}

@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
+import { safeRedirect } from "../../lib/login-flow.ts";
 import { AppShell } from "./app-shell.tsx";
 import { ChatPage } from "./chat-page.tsx";
 
@@ -20,20 +21,24 @@ export function WorkspaceLayout({ primaryAgentId }: { primaryAgentId: string }) 
   const inChat = location.pathname === "/" || location.pathname.startsWith("/agents/");
   const background = useRef<{ agentId: string; taskId?: string; href: string }>({
     agentId: primaryAgentId,
-    href: location.state.settingsFromCoding ? "/coding" : "/",
+    href: safeRedirect(location.state.settingsReturnTo),
   });
+  const returnTo =
+    inSettings && location.state.settingsReturnTo
+      ? safeRedirect(location.state.settingsReturnTo)
+      : background.current.href;
+  const returnToCoding = /^\/coding\/?(?:[?#]|$)/.test(returnTo);
   const agentId = inSettings ? background.current.agentId : (params.agentId ?? primaryAgentId);
   const taskId = inSettings ? background.current.taskId : location.search.task;
 
   useLayoutEffect(() => {
     if (inChat) background.current = { agentId, taskId, href: location.href };
-  }, [inChat, agentId, taskId, location.href]);
+    else if (inSettings) background.current.href = returnTo;
+  }, [inChat, inSettings, agentId, taskId, location.href, returnTo]);
 
   return (
-    <CloseSettingsContext
-      value={() => void navigate({ href: background.current.href, replace: true })}
-    >
-      {(inChat || (inSettings && background.current.href !== "/coding")) && (
+    <CloseSettingsContext value={() => void navigate({ href: returnTo, replace: true })}>
+      {(inChat || (inSettings && !returnToCoding)) && (
         <AppShell>
           <ChatPage key={agentId} agentId={agentId} taskId={taskId} />
         </AppShell>

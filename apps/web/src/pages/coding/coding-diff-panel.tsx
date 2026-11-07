@@ -7,7 +7,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "../../components/ui/accordion.tsx";
-import { Button } from "../../components/ui/button.tsx";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -16,9 +15,13 @@ import {
   CodeBlockHeader,
   CodeBlockLine,
 } from "../../components/ui/code-block.tsx";
+import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { useHighlightedCode } from "../../hooks/use-highlighted-code.ts";
 import { latestTurnDiff, splitUnifiedDiff } from "../../lib/coding/diff.ts";
 import { type CodingTurn, mergeTurns } from "../../lib/coding/thread-reducer.ts";
+
+import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 const WORKSPACE_DIFF_LIMIT = 512 * 1024;
 
@@ -26,11 +29,12 @@ export function CodingDiffPanel({
   client,
   threadId,
   project,
+  ...controls
 }: {
   client: CodexClient;
   threadId?: string;
   project?: string;
-}) {
+} & CodingPanelControls) {
   const [source, setSource] = useState<"codex" | "git">("codex");
   const history = useQuery<CodingTurn[]>({
     queryKey: ["codex", "thread-preview", threadId],
@@ -74,77 +78,82 @@ export function CodingDiffPanel({
       : latestTurnDiff(mergeTurns(history.data ?? [], live.data ?? []));
 
   return (
-    <aside id="coding-diff" aria-label="改动" className="flex h-full min-h-0 flex-col bg-sidebar">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold">改动</h2>
-        <div className="flex gap-1">
-          <Button
-            type="button"
-            size="xs"
-            variant={source === "codex" ? "secondary" : "ghost"}
-            aria-pressed={source === "codex"}
-            onClick={() => setSource("codex")}
-          >
-            会话
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant={source === "git" ? "secondary" : "ghost"}
-            aria-pressed={source === "git"}
-            disabled={!project || workspace.isFetching}
-            onClick={() => {
-              setSource("git");
-              void workspace.refetch();
-            }}
-          >
-            工作区
-          </Button>
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-3">
-        {source === "git" && (
-          <p className="mb-2 text-xs text-muted-foreground">
-            显示已跟踪文件相对 HEAD 的改动，最多 512 KB。再次点击「工作区」刷新。
-          </p>
-        )}
-        {source === "git" && workspace.isFetching ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            正在读取工作区改动…
-          </p>
-        ) : source === "git" && workspace.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            无法读取工作区改动。请确认项目是已有提交的 Git 仓库。
-          </p>
-        ) : files.length ? (
-          <Accordion type="multiple">
-            {files.map(({ path, patch }) => (
-              <AccordionItem key={path} value={path}>
-                <AccordionTrigger className="min-w-0 gap-2">
-                  <span className="min-w-0 truncate font-mono" title={path}>
-                    {path}
-                  </span>
-                </AccordionTrigger>
-                <AccordionContent>
-                  {patch ? (
-                    <DiffCode patch={patch} />
-                  ) : (
-                    <p className="text-muted-foreground">暂无改动内容。</p>
-                  )}
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {source === "git"
-              ? "工作区暂无改动。"
-              : threadId
-                ? "此会话暂无改动记录。"
-                : "打开会话后可查看改动。"}
-          </p>
-        )}
-      </div>
+    <aside id="coding-diff" aria-label="改动" className="h-full min-h-0 bg-background">
+      <Tabs
+        value={source}
+        onValueChange={(value) => {
+          setSource(value === "git" ? "git" : "codex");
+          if (value === "git") void workspace.refetch();
+        }}
+        className="h-full min-h-0 gap-0"
+      >
+        <CodingPanelHeader
+          title="改动"
+          {...controls}
+          tabs={
+            <TabsList aria-label="改动来源">
+              <TabsTrigger value="codex">会话</TabsTrigger>
+              <TabsTrigger value="git" disabled={!project}>
+                工作区
+              </TabsTrigger>
+            </TabsList>
+          }
+          menu={
+            <DropdownMenuItem
+              disabled={!project || workspace.isFetching}
+              onSelect={() => {
+                setSource("git");
+                void workspace.refetch();
+              }}
+            >
+              刷新工作区改动
+            </DropdownMenuItem>
+          }
+        />
+        <TabsContent value={source} className="min-h-0 overflow-auto overscroll-contain px-4 py-3">
+          {source === "git" && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              显示已跟踪文件相对 HEAD 的改动，最多 512 KB。可从更多菜单刷新。
+            </p>
+          )}
+          {source === "git" && workspace.isFetching ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              正在读取工作区改动…
+            </p>
+          ) : source === "git" && workspace.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              无法读取工作区改动。请确认项目是已有提交的 Git 仓库。
+            </p>
+          ) : files.length ? (
+            <Accordion type="multiple">
+              {files.map(({ path, patch }) => (
+                <AccordionItem key={path} value={path}>
+                  <AccordionTrigger className="min-w-0 gap-2">
+                    <span className="min-w-0 truncate font-mono" title={path}>
+                      {path}
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent>
+                    {patch ? (
+                      <DiffCode patch={patch} />
+                    ) : (
+                      <p className="text-muted-foreground">暂无改动内容。</p>
+                    )}
+                  </AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {source === "git"
+                ? "工作区暂无改动。"
+                : threadId
+                  ? "此会话暂无改动记录。"
+                  : "打开会话后可查看改动。"}
+            </p>
+          )}
+        </TabsContent>
+      </Tabs>
     </aside>
   );
 }
