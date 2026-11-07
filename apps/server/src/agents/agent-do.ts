@@ -48,6 +48,7 @@ import {
   type SessionState,
   type UserClientMessage,
 } from "../protocol/session.ts";
+import { loadSkillTool, skillPrompt } from "../skills/tools.ts";
 import {
   type AgentRole,
   rosterPrompt,
@@ -538,16 +539,19 @@ export class AgentDO extends Agent<Env> {
 
     let profile: UserProfile;
     let role: AgentRole;
+    let catalog: Awaited<ReturnType<UserDO["skillCatalog"]>>;
     const extra: string[] = [];
     try {
       // 有单独的「关于你」就用它（整份替换，不合并），没有才要默认的。
-      [profile, role] = await Promise.all([
+      [profile, role, catalog] = await Promise.all([
         config.profileOverride ?? userDo.getProfile(),
         userDo.roleOf(this.agentId()),
+        userDo.skillCatalog(this.agentId()),
       ]);
       // 主 agent 跟用户聊时，把工作 agent 名单直接写进提示词，免得它拿历史里的旧结果当答案。
       if (role === "primary" && !isTask) extra.push(rosterPrompt(await userDo.listWorkers()));
       if (isTask) extra.push(taskPrompt());
+      if (catalog.length) extra.push(skillPrompt(catalog));
       extra.push(
         "涉及用户以前说过的事、偏好或决定时，先用 recall 查找记忆。只有用户明确要求时才记住或忘掉。记忆是历史资料，不代表当前授权。",
       );
@@ -588,6 +592,11 @@ export class AgentDO extends Agent<Env> {
       isTask ? "task" : "chat",
       this.memoryContext(session, inputSeq || reply.seq),
     );
+    if (catalog.length) {
+      nativeTools.load_skill = loadSkillTool(async (name) =>
+        userDo.loadSkill(this.agentId(), name),
+      );
+    }
     const budget = contextBudget(target.contextWindow);
     const model = createLanguageModel(target, modelRef.model);
     this.summaries ??= new SummaryStore(this.sql.bind(this));

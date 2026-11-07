@@ -23,6 +23,8 @@ import {
   ProviderView,
   type SaveModelPrice,
   type SaveProviderModel,
+  SkillDetail,
+  SkillListResponse,
   TaskView,
   type TestProviderRequest,
   TestProviderResponse,
@@ -65,6 +67,18 @@ async function request<T>(
   if (!schema) return undefined as T;
   return schema.parse(await res.json());
 }
+
+export const skillApi = {
+  list: () => request("GET", "/api/skills", SkillListResponse),
+  get: (id: string) => request("GET", `/api/skills/${id}`, SkillDetail),
+  save: (markdown: string, id?: string) =>
+    request(id ? "PUT" : "POST", id ? `/api/skills/${id}` : "/api/skills", SkillDetail, {
+      markdown,
+    }),
+  toggle: (id: string, enabled: boolean) =>
+    request("PATCH", `/api/skills/${id}`, SkillDetail, { enabled }),
+  remove: (id: string) => request("DELETE", `/api/skills/${id}`, null),
+};
 
 export const memoryApi = {
   list: (agentId: string, before?: number) =>

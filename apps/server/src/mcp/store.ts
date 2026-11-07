@@ -5,6 +5,7 @@ import {
   type McpView,
   type UpdateMcpRequest,
 } from "@sololab/protocol";
+import { initCapabilityGrants } from "../capability-grants.ts";
 import { decryptSecret, encryptSecret } from "../crypto/envelope.ts";
 import type { Sql } from "../providers/store.ts";
 import { McpInputError, normalizeMcpUrl } from "./url.ts";
@@ -64,9 +65,7 @@ export class McpStore {
     sql`CREATE TABLE IF NOT EXISTS mcp_connections(id TEXT PRIMARY KEY,name TEXT NOT NULL,url TEXT NOT NULL,
       transport TEXT NOT NULL,enabled INTEGER NOT NULL,auth_type TEXT NOT NULL,auth_cipher TEXT NOT NULL,hint TEXT NOT NULL,
       version INTEGER NOT NULL,status TEXT NOT NULL,tools_json TEXT NOT NULL DEFAULT '[]',error TEXT,checked_at INTEGER)`;
-    sql`CREATE TABLE IF NOT EXISTS capability_grants(agent_id TEXT NOT NULL,kind TEXT NOT NULL,ref_id TEXT NOT NULL,
-      created_at INTEGER NOT NULL,PRIMARY KEY(agent_id,kind,ref_id))`;
-    sql`CREATE INDEX IF NOT EXISTS capability_grants_ref ON capability_grants(kind,ref_id)`;
+    initCapabilityGrants(sql);
     this.migrateFromPerAgent();
   }
 

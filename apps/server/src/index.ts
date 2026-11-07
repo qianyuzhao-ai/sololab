@@ -21,10 +21,12 @@ import {
   type ProviderView,
   SaveModelPrice,
   SaveProviderModel,
+  SaveSkillRequest,
   type SocketTicketResponse,
   TestProviderRequest,
   type TestProviderResponse,
   ToggleMcpRequest,
+  ToggleSkillRequest,
   UpdateAgentRequest,
   UpdateMcpRequest,
   UpdateProviderRequest,
@@ -203,6 +205,7 @@ app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...updated,
     ...(await agent.getConfig()),
     mcpIds: await (await userDo(c)).agentMcpIds(agentId),
+    skillIds: await (await userDo(c)).agentSkillIds(agentId),
   } satisfies AgentDetail);
 });
 
@@ -266,6 +269,7 @@ app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...view,
     ...(await agent.getConfig()),
     mcpIds: await user.agentMcpIds(agentId),
+    skillIds: await user.agentSkillIds(agentId),
   } satisfies AgentDetail);
 });
 
@@ -309,6 +313,43 @@ app.get("/api/usage", withAuth, requireSession, async (c) => {
   const parsed = UsageQuery.safeParse(c.req.query());
   if (!parsed.success) return badRequest("日期范围不正确，最多查询一年");
   return c.json(await (await userDo(c)).usageReport(parsed.data));
+});
+
+app.get("/api/skills", withAuth, requireSession, async (c) =>
+  c.json({ skills: await (await userDo(c)).listSkills() }),
+);
+
+app.get("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const skill = await (await userDo(c)).getSkill(c.req.param("id"));
+  return skill ? c.json(skill) : c.json({ message: "找不到这份 Skill" }, 404);
+});
+
+app.post("/api/skills", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, SaveSkillRequest);
+  if (!input) return badRequest("请提供有效的 Skill 文档");
+  const result = await (await userDo(c)).saveSkill(input.markdown);
+  if (!result) return c.json({ message: "Skill 保存失败" }, 500);
+  return "inputError" in result ? badRequest(result.inputError) : c.json(result, 201);
+});
+
+app.put("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, SaveSkillRequest);
+  if (!input) return badRequest("请提供有效的 Skill 文档");
+  const result = await (await userDo(c)).saveSkill(input.markdown, c.req.param("id"));
+  if (!result) return c.json({ message: "找不到这份 Skill" }, 404);
+  return "inputError" in result ? badRequest(result.inputError) : c.json(result);
+});
+
+app.patch("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, ToggleSkillRequest);
+  if (!input) return badRequest("启停设置不正确");
+  const result = await (await userDo(c)).toggleSkill(c.req.param("id"), input.enabled);
+  return result ? c.json(result) : c.json({ message: "找不到这份 Skill" }, 404);
+});
+
+app.delete("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const removed = await (await userDo(c)).removeSkill(c.req.param("id"));
+  return removed ? c.body(null, 204) : c.json({ message: "找不到这份 Skill" }, 404);
 });
 
 // ---- MCP 连接：归整个应用（设置 → 自定义），agent 的使用权限跟着 agent 保存（mcpIds） ----

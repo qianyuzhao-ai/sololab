@@ -7,6 +7,7 @@ export * from "./messages.ts";
 export * from "./parts.ts";
 export * from "./provider-models.ts";
 export * from "./providers.ts";
+export * from "./skills.ts";
 export * from "./tasks.ts";
 export * from "./usage.ts";
 export * from "./user-events.ts";

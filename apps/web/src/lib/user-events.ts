@@ -72,7 +72,7 @@ export const TASK_STATUS: Record<
 export function queryKeysFor(topic: ChangeTopic): string[][] {
   switch (topic) {
     case "agents":
-      return [["agents"], ["agent"]];
+      return [["agents"], ["agent"], ["skills"]];
     case "providers":
       return [["providers"]];
     case "profile":

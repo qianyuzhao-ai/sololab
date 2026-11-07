@@ -63,6 +63,8 @@ import {
 } from "../protocol/session.ts";
 import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
+import { parseSkill } from "../skills/parse.ts";
+import { SkillStore } from "../skills/store.ts";
 import { type TaskResult, TaskStore } from "../tasks/store.ts";
 import type { AgentRole, AgentSummary } from "../tools/index.ts";
 import { budgetReason } from "../usage/budget.ts";
@@ -85,6 +87,61 @@ export class UserDO extends Agent<Env> {
   private taskStore?: TaskStore;
   private usageStore?: UsageStore;
   private mcpStore?: McpStore;
+
+  private skillStore?: SkillStore;
+
+  private skills(): SkillStore {
+    this.skillStore ??= new SkillStore(this.sql.bind(this));
+    return this.skillStore;
+  }
+
+  listSkills() {
+    return this.skills().list();
+  }
+
+  getSkill(id: string) {
+    return this.skills().get(id);
+  }
+
+  saveSkill(markdown: string, id?: string) {
+    let draft: ReturnType<typeof parseSkill>;
+    try {
+      draft = parseSkill(markdown);
+    } catch (error) {
+      return { inputError: error instanceof Error ? error.message : "Skill 格式不正确" };
+    }
+    const saved = this.skills().save(draft, id);
+    if (saved && !("inputError" in saved)) this.changed("agents");
+    return saved;
+  }
+
+  toggleSkill(id: string, enabled: boolean) {
+    const result = this.skills().toggle(id, enabled);
+    if (result) this.changed("agents");
+    return result;
+  }
+
+  removeSkill(id: string): boolean {
+    const result = this.ctx.storage.transactionSync(() => this.skills().remove(id));
+    if (result) this.changed("agents");
+    return result;
+  }
+
+  agentSkillIds(agentId: string) {
+    return this.skills().idsFor(agentId);
+  }
+
+  skillCatalog(agentId: string) {
+    return this.skills().catalog(agentId);
+  }
+
+  loadSkill(agentId: string, name: string) {
+    return this.skills().load(agentId, name);
+  }
+
+  private checkSkillIds(ids?: string[]): InputError | undefined {
+    if (ids?.some((id) => !this.skills().get(id))) return { inputError: "选的 Skill 不存在" };
+  }
 
   private mcpConfigs(): McpStore {
     this.mcpStore ??= new McpStore(
@@ -324,9 +381,10 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
-    const bad = this.checkMcpIds(input.mcpIds);
+    const bad = this.checkMcpIds(input.mcpIds) ?? this.checkSkillIds(input.skillIds);
     if (bad) return bad;
     const agent = this.accounts().createAgent({ name: input.name, color: input.color });
+    if (input.skillIds?.length) this.skills().setGrants(agent.id, input.skillIds);
     if (input.mcpIds?.length) {
       this.mcpConfigs().setGrants(agent.id, input.mcpIds);
       this.changed("mcp");
@@ -340,11 +398,12 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
-    const bad = this.checkMcpIds(input.mcpIds);
+    const bad = this.checkMcpIds(input.mcpIds) ?? this.checkSkillIds(input.skillIds);
     if (bad) return bad;
     const agent = this.accounts().updateAgent(id, { name: input.name, color: input.color });
     if (agent) {
       this.mcpConfigs().setGrants(id, input.mcpIds);
+      if (input.skillIds) this.skills().setGrants(id, input.skillIds);
       this.changed("agents");
       // 连接卡片上「哪些 agent 能用」也变了
       this.changed("mcp");

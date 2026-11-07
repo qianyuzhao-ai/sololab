@@ -22,6 +22,7 @@ export interface AgentForm {
   override: UserProfile;
   /** 勾上的 MCP 连接：这个 agent 能用哪些。 */
   mcpIds: string[];
+  skillIds: string[];
 }
 
 export const NEW_AGENT_FORM: AgentForm = {
@@ -33,6 +34,7 @@ export const NEW_AGENT_FORM: AgentForm = {
   override: EMPTY_PROFILE,
   // 默认一个都不给
   mcpIds: [],
+  skillIds: [],
 };
 
 export function formFromDetail(d: AgentDetail): AgentForm {
@@ -44,6 +46,7 @@ export function formFromDetail(d: AgentDetail): AgentForm {
     overrideOn: d.profileOverride !== null,
     override: d.profileOverride ?? EMPTY_PROFILE,
     mcpIds: d.mcpIds,
+    skillIds: d.skillIds ?? [],
   };
 }
 
@@ -66,6 +69,7 @@ export function formToRequest(f: AgentForm): UpdateAgentRequest | null {
         }
       : null,
     mcpIds: f.mcpIds,
+    skillIds: f.skillIds,
   };
 }
 
