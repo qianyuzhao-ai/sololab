@@ -53,11 +53,12 @@ export function AppShell({ children, coding = false }: { children: ReactNode; co
         <div className="flex h-dvh flex-col bg-material-window text-foreground glass:bg-transparent">
           <TitleBar
             sidebarOpen={sidebarOpen}
-            onToggleSidebar={coding ? undefined : () => setSidebarOpen((o) => !o)}
+            coding={coding}
+            onToggleSidebar={() => setSidebarOpen((open) => !open)}
           />
           <div className="flex min-h-0 flex-1">
             <CodingRail coding={coding} />
-            <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background shadow-xs ring-1 ring-material-panel-shadow">
+            <div className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-bubble bg-background shadow-xs ring-1 ring-material-panel-shadow">
               {children}
             </div>
           </div>
@@ -68,33 +69,39 @@ export function AppShell({ children, coding = false }: { children: ReactNode; co
 }
 
 /**
- * 标题栏：高 52px，跟 Figma 一样。左边空出红绿灯的位置（tauri.conf.json 的 trafficLightPosition）。
- * 全屏时系统把红绿灯藏起来了，按钮就往左顶过去，跟左边那列图标对齐。
+ * Coding 的导航操作紧跟 macOS 窗口控制按钮，对话页的操作靠右。
  * 空白处可以拖动窗口（data-tauri-drag-region 只对元素本身生效，按钮上点击不会拖）。
  */
 function TitleBar({
+  coding,
   sidebarOpen,
   onToggleSidebar,
 }: {
+  coding: boolean;
   sidebarOpen: boolean;
-  onToggleSidebar?: () => void;
+  onToggleSidebar: () => void;
 }) {
   const router = useRouter();
   const nav = useHistoryNav();
-  const fullscreen = useFullscreen();
   return (
     <header
       data-tauri-drag-region
-      className={`flex h-13 shrink-0 items-center gap-1 select-none ${fullscreen ? "pl-2.5" : "pl-24"}`}
+      className={`flex h-10.75 shrink-0 items-center select-none ${coding ? `gap-1 [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}` : "justify-end gap-2.5 pr-1.5"}`}
     >
-      {onToggleSidebar && (
-        <ShellButton
-          label={sidebarOpen ? "收起 agent 列表" : "展开 agent 列表"}
-          onClick={onToggleSidebar}
-        >
-          <PanelLeft />
-        </ShellButton>
-      )}
+      <ShellButton
+        label={
+          sidebarOpen
+            ? coding
+              ? "收起左栏"
+              : "收起 agent 列表"
+            : coding
+              ? "展开左栏"
+              : "展开 agent 列表"
+        }
+        onClick={onToggleSidebar}
+      >
+        <PanelLeft />
+      </ShellButton>
       <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft />
       </ShellButton>
@@ -109,36 +116,6 @@ function TitleBar({
   );
 }
 
-/**
- * Mac App 是不是全屏。进出全屏都会触发窗口大小变化，每次变化时问一下窗口。
- * 浏览器里永远是 false（浏览器的全屏跟红绿灯无关）。
- */
-function useFullscreen(): boolean {
-  const [fullscreen, setFullscreen] = useState(false);
-  useEffect(() => {
-    if (!isDesktop) return;
-    let stop: (() => void) | undefined;
-    let cancelled = false;
-    void (async () => {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const win = getCurrentWindow();
-      const check = async () => {
-        const value = await win.isFullscreen();
-        if (!cancelled) setFullscreen(value);
-      };
-      await check();
-      const unlisten = await win.onResized(() => void check());
-      if (cancelled) unlisten();
-      else stop = unlisten;
-    })();
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, []);
-  return fullscreen;
-}
-
 /** 左边一列：上面是功能入口，下面是设置和账号。 */
 function CodingRail({ coding }: { coding: boolean }) {
   const router = useRouter();
@@ -149,11 +126,16 @@ function CodingRail({ coding }: { coding: boolean }) {
     <nav
       aria-label="功能"
       data-tauri-drag-region
-      className="flex w-13 shrink-0 flex-col items-center gap-2 pt-2.5 pb-2 select-none"
+      className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant={coding ? "ghost" : "default"} size="icon" asChild>
+          <Button
+            variant={coding ? "ghost" : "default"}
+            className={coding ? "hover:bg-foreground/20!" : undefined}
+            size="icon"
+            asChild
+          >
             <Link to="/" activeOptions={{ exact: true }} aria-label="对话">
               <Bot />
             </Link>
@@ -165,7 +147,12 @@ function CodingRail({ coding }: { coding: boolean }) {
       {isDesktop && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant={coding ? "default" : "ghost"} size="icon" asChild>
+            <Button
+              variant={coding ? "default" : "ghost"}
+              className={coding ? undefined : "hover:bg-foreground/20!"}
+              size="icon"
+              asChild
+            >
               <Link to="/coding" aria-label="Coding 工作台">
                 <CodeXml />
               </Link>
@@ -176,7 +163,7 @@ function CodingRail({ coding }: { coding: boolean }) {
       )}
 
       {(!coding || session.data) && (
-        <div className="mt-auto flex flex-col items-center gap-2">
+        <div className="mt-auto flex flex-col items-center gap-2.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon" asChild>

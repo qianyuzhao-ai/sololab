@@ -25,8 +25,8 @@
     "allow-codex-send",
     "allow-codex-stop",
     "allow-codex-stderr",
-    "allow-codex-export-recording",
     "allow-codex-pick-project",
+    "allow-codex-list-projectless-threads",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

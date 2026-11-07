@@ -1,8 +1,8 @@
 import type { CodexClient, v2 } from "@sololab/codex-protocol";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { Archive, Ellipsis, Plus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Archive, Ellipsis, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,11 +15,23 @@ import {
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../../components/ui/collapsible.tsx";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "../../components/ui/resizable.tsx";
+import { useShell } from "../chat/app-shell.tsx";
+import { CodingMain } from "./coding-main.tsx";
 import {
   ProjectPicker,
   projectName,
@@ -27,50 +39,95 @@ import {
   rememberProject,
 } from "./project-picker.tsx";
 
+const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
+const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
+
+function readSidebarWidth() {
+  try {
+    const width = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+    if (width >= SIDEBAR_WIDTH.min && width <= SIDEBAR_WIDTH.max) return width;
+  } catch {
+    // 存储不可用时用默认宽度。
+  }
+  return SIDEBAR_WIDTH.default;
+}
+
 function threadTitle(thread: v2.Thread) {
   return thread.name?.trim() || thread.preview.trim() || "新会话";
 }
 
-export function CodexProjects({ client }: { client: CodexClient }) {
-  const [projects, setProjects] = useState(readRecentProjects);
+export function CodexProjects({ client, account }: { client: CodexClient; account: ReactNode }) {
+  const { sidebarOpen } = useShell();
+  const [recentProjects, setRecentProjects] = useState(readRecentProjects);
+  const [project, setProject] = useState(recentProjects[0]);
+  const [expandedProjects, setExpandedProjects] = useState(
+    () => new Set(recentProjects.slice(0, 1)),
+  );
   const [active, setActive] = useState<v2.Thread>();
   const [started, setStarted] = useState<v2.Thread[]>([]);
   const [archived, setArchived] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(true);
+  const [recentOpen, setRecentOpen] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<v2.Thread>();
   const [busy, setBusy] = useState(false);
+  const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
   const queryClient = useQueryClient();
-  const project = projects[0];
-  const list = useInfiniteQuery({
-    queryKey: ["codex", "threads", project, archived],
+  const discovery = useInfiniteQuery({
+    queryKey: ["codex", "project-discovery"],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) =>
       client.request<v2.ThreadListResponse>("thread/list", {
-        cwd: project,
-        archived,
-        limit: 30,
+        limit: 100,
         sortKey: "updated_at",
         cursor: pageParam,
       }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: Boolean(project),
+    refetchOnWindowFocus: true,
+    staleTime: 30_000,
     retry: false,
   });
-  const listed = list.data?.pages.flatMap((page) => page.data) ?? [];
-  const local = archived
-    ? []
-    : started.filter(
-        (thread) => thread.cwd === project && !listed.some((item) => item.id === thread.id),
-      );
-  const threads = [...new Map([...local, ...listed].map((thread) => [thread.id, thread])).values()];
+  const projectless = useQuery({
+    queryKey: ["codex", "projectless-thread-ids"],
+    queryFn: () => invoke<string[]>("codex_list_projectless_threads"),
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const projectlessIds = new Set(projectless.data);
+  const discovered = discovery.data?.pages.flatMap((page) => page.data) ?? [];
+  const recentThreads = [
+    ...new Map(
+      discovered
+        .filter((thread) => projectlessIds.has(thread.id))
+        .map((thread) => [thread.id, thread]),
+    ).values(),
+  ];
+  const projects = [
+    ...new Set([
+      ...recentProjects,
+      ...(projectless.isPending
+        ? []
+        : discovered
+            .filter((thread) => !projectlessIds.has(thread.id) && thread.cwd.startsWith("/"))
+            .map((thread) => thread.cwd)),
+    ]),
+  ];
+  function expandProject(path: string) {
+    setProject(path);
+    setExpandedProjects((paths) => new Set([...paths, path]));
+  }
 
-  function selectProject(path: string) {
-    if (path === project) return;
-    setProjects(rememberProject(projects, path));
-    setArchived(false);
-    setActive(undefined);
-    setError(undefined);
+  function toggleProject(path: string) {
+    if (!expandedProjects.has(path)) {
+      expandProject(path);
+      return;
+    }
+    setExpandedProjects((paths) => {
+      const next = new Set(paths);
+      next.delete(path);
+      return next;
+    });
   }
 
   async function run(action: () => Promise<void>, failure: string) {
@@ -88,6 +145,24 @@ export function CodexProjects({ client }: { client: CodexClient }) {
     }
   }
 
+  function openThread(thread: v2.Thread, isNew = false) {
+    if (!projectlessIds.has(thread.id)) setProject(thread.cwd);
+    if (thread.id === active?.id) return;
+    if (isNew) {
+      setActive(thread);
+      return;
+    }
+    void run(async () => {
+      const response = await client.request<v2.ThreadResumeResponse>("thread/resume", {
+        threadId: thread.id,
+        excludeTurns: true,
+        approvalPolicy: "on-request",
+        sandbox: "workspace-write",
+      });
+      setActive(response.thread);
+    }, "无法打开会话。");
+  }
+
   async function changeThread(
     thread: v2.Thread,
     method: "thread/archive" | "thread/unarchive" | "thread/delete",
@@ -95,141 +170,176 @@ export function CodexProjects({ client }: { client: CodexClient }) {
     await client.request(method, { threadId: thread.id });
     setStarted((items) => items.filter((item) => item.id !== thread.id));
     setActive((item) => (item?.id === thread.id ? undefined : item));
-    queryClient.setQueriesData<typeof list.data>(
-      { queryKey: ["codex", "threads", project] },
-      (data) =>
-        data && {
-          ...data,
-          pages: data.pages.map((page) => ({
-            ...page,
-            data: page.data.filter((item) => item.id !== thread.id),
-          })),
-        },
-    );
-    await queryClient.invalidateQueries({ queryKey: ["codex", "threads", project] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] }),
+      queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] }),
+    ]);
+  }
+
+  async function pickProject() {
+    setPickingProject(true);
+    try {
+      const path = await invoke<string | null>("codex_pick_project");
+      if (path) {
+        setRecentProjects((recent) => rememberProject(recent, path));
+        expandProject(path);
+        setArchived(false);
+      }
+      return path;
+    } finally {
+      setPickingProject(false);
+    }
+  }
+
+  async function startThread(path = project) {
+    const cwd = path ?? (await pickProject());
+    if (!cwd) return;
+    const { thread } = await client.request<v2.ThreadStartResponse>("thread/start", {
+      cwd,
+      approvalPolicy: "on-request",
+      sandbox: "workspace-write",
+    });
+    if (thread.cwd !== cwd) {
+      setRecentProjects((recent) => rememberProject(recent, thread.cwd));
+    }
+    expandProject(thread.cwd);
+    setArchived(false);
+    setStarted((items) => [thread, ...items]);
+    setActive(thread);
+    await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
   }
 
   return (
-    <div className="flex min-h-64 min-w-0 flex-1 overflow-hidden rounded-xl border">
-      <aside
-        aria-label="项目和会话"
-        className="flex w-64 shrink-0 flex-col gap-3 overflow-auto border-r p-3"
-      >
-        <ProjectPicker
-          projects={projects}
-          project={project}
-          disabled={busy}
-          onSelect={selectProject}
-          onPick={() =>
-            void run(async () => {
-              const path = await invoke<string | null>("codex_pick_project");
-              if (path) selectProject(path);
-            }, "无法选择项目目录。")
-          }
-        />
-        {project && (
-          <>
-            <div className="flex flex-wrap gap-2 border-t pt-3">
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const { thread } = await client.request<v2.ThreadStartResponse>(
-                      "thread/start",
-                      {
-                        cwd: project,
-                        approvalPolicy: "on-request",
-                        sandbox: "workspace-write",
-                      },
-                    );
-                    if (thread.cwd !== project) selectProject(thread.cwd);
-                    setArchived(false);
-                    setStarted((items) => [thread, ...items]);
-                    setActive(thread);
-                    await queryClient.invalidateQueries({
-                      queryKey: ["codex", "threads", project],
-                    });
-                  }, "无法新建会话，请检查项目目录。")
-                }
-              >
-                <Plus /> 新建会话
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                aria-pressed={archived}
-                onClick={() => setArchived((value) => !value)}
-              >
-                已归档
-              </Button>
-            </div>
-            {list.isPending && (
-              <p role="status" className="text-sm text-muted-foreground">
-                正在读取会话…
-              </p>
-            )}
-            {list.isError && (
-              <div className="flex flex-col items-start gap-1">
-                <p role="alert" className="text-sm text-destructive">
-                  无法读取会话。
-                </p>
-                <Button size="sm" variant="outline" onClick={() => void list.refetch()}>
-                  重试
-                </Button>
-              </div>
-            )}
-            {list.isSuccess && !threads.length && (
-              <p className="text-sm text-muted-foreground">
-                {archived ? "没有归档会话" : "此项目还没有会话"}
-              </p>
-            )}
-            <ul aria-label={archived ? "归档会话" : "项目会话"} className="flex flex-col gap-1">
-              {threads.map((thread) => (
-                <li key={thread.id} className="flex min-w-0 items-center">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
+        {sidebarOpen && (
+          <ResizablePanel
+            id="coding-sidebar"
+            defaultSize={`${readSidebarWidth()}px`}
+            minSize={`${SIDEBAR_WIDTH.min}px`}
+            maxSize={`${SIDEBAR_WIDTH.max}px`}
+            groupResizeBehavior="preserve-pixel-size"
+            onResize={({ inPixels }) => {
+              const width = Math.round(inPixels);
+              if (width < SIDEBAR_WIDTH.min || width > SIDEBAR_WIDTH.max) return;
+              try {
+                localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
+              } catch {
+                // 存储不可用时仍然可以拖动。
+              }
+            }}
+          >
+            <aside aria-label="项目和会话" className="flex h-full min-h-0 flex-col bg-sidebar">
+              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-3 py-4">
+                <header className="flex flex-col gap-3">
+                  {account}
                   <Button
-                    variant={active?.id === thread.id ? "secondary" : "ghost"}
-                    className="min-w-0 flex-1 justify-start"
-                    aria-pressed={active?.id === thread.id}
-                    title={threadTitle(thread)}
-                    disabled={busy || archived}
-                    onClick={() => {
-                      if (thread.id === active?.id) return;
-                      if (local.some((item) => item.id === thread.id)) {
-                        setActive(thread);
-                        return;
-                      }
-                      void run(async () => {
-                        const response = await client.request<v2.ThreadResumeResponse>(
-                          "thread/resume",
-                          {
-                            threadId: thread.id,
-                            excludeTurns: true,
-                            approvalPolicy: "on-request",
-                            sandbox: "workspace-write",
-                          },
-                        );
-                        setActive(response.thread);
-                      }, "无法打开会话。");
-                    }}
+                    variant="ghost"
+                    className="w-full justify-start gap-2 hover:bg-foreground/20!"
+                    disabled={busy}
+                    onClick={() => void run(startThread, "无法新建会话，请检查项目目录。")}
                   >
-                    <span className="truncate">{threadTitle(thread)}</span>
+                    <SquarePen /> 新聊天
                   </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                </header>
+                <SidebarSection
+                  label={archived ? "已归档" : "项目"}
+                  open={projectsOpen}
+                  onOpenChange={setProjectsOpen}
+                  actions={
+                    <>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            className="hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
+                            aria-label="项目会话选项"
+                            disabled={busy}
+                          >
+                            <Ellipsis />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-max! whitespace-nowrap">
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              void discovery.refetch();
+                              void projectless.refetch();
+                              void queryClient.invalidateQueries({
+                                queryKey: ["codex", "threads"],
+                              });
+                              if (active)
+                                void queryClient.invalidateQueries({
+                                  queryKey: ["codex", "thread-preview", active.id],
+                                });
+                            }}
+                          >
+                            <RefreshCw /> 刷新本机项目与会话
+                          </DropdownMenuItem>
+                          {project && (
+                            <DropdownMenuItem onSelect={() => setArchived((value) => !value)}>
+                              <Archive /> {archived ? "查看项目会话" : "查看归档会话"}
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                       <Button
                         variant="ghost"
-                        size="icon-sm"
-                        disabled={busy || local.some((item) => item.id === thread.id)}
-                        aria-label={`${threadTitle(thread)}的操作`}
+                        size="icon-xs"
+                        className="hover:bg-foreground/20! data-[state=open]:bg-foreground/20! data-[state=open]:opacity-100!"
+                        data-state={pickingProject ? "open" : undefined}
+                        disabled={busy}
+                        aria-label="选择目录"
+                        title="添加项目目录"
+                        onClick={() =>
+                          void run(async () => {
+                            await pickProject();
+                          }, "无法选择项目目录。")
+                        }
                       >
-                        <Ellipsis />
+                        <Plus />
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() =>
+                    </>
+                  }
+                >
+                  {(discovery.isPending || projectless.isPending) && !projects.length && (
+                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                      正在读取本机项目…
+                    </p>
+                  )}
+                  {discovery.isError && (
+                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                      暂时无法读取本机项目。
+                    </p>
+                  )}
+                  {discovery.isSuccess && !projectless.isPending && !projects.length && (
+                    <p className="px-2.5 py-1 text-sm text-muted-foreground">还没有项目</p>
+                  )}
+                  <ProjectPicker
+                    projects={projects}
+                    expandedProjects={expandedProjects}
+                    disabled={busy}
+                    onToggle={toggleProject}
+                    onNewThread={(path) =>
+                      void run(() => startThread(path), "无法新建会话，请检查项目目录。")
+                    }
+                    onRefresh={(path) =>
+                      void queryClient.invalidateQueries({ queryKey: ["codex", "threads", path] })
+                    }
+                    onCopyPath={(path) =>
+                      void run(() => navigator.clipboard.writeText(path), "无法复制项目路径。")
+                    }
+                    renderThreads={(path) => (
+                      <ProjectThreads
+                        client={client}
+                        project={path}
+                        archived={archived}
+                        projectlessIds={projectlessIds}
+                        started={started}
+                        activeId={active?.id}
+                        busy={busy}
+                        onOpen={openThread}
+                        onArchive={(thread) =>
                           void run(
                             () =>
                               changeThread(
@@ -239,58 +349,72 @@ export function CodexProjects({ client }: { client: CodexClient }) {
                             archived ? "无法恢复会话。" : "无法归档会话。",
                           )
                         }
-                      >
-                        <Archive /> {archived ? "恢复会话" : "归档"}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => setDeleteTarget(thread)}
-                      >
-                        <Trash2 /> 删除
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </li>
-              ))}
-            </ul>
-            {list.hasNextPage && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy || list.isFetchingNextPage}
-                onClick={() => void list.fetchNextPage()}
-              >
-                {list.isFetchingNextPage ? "正在加载…" : "加载更多"}
-              </Button>
-            )}
-          </>
+                        onDelete={setDeleteTarget}
+                      />
+                    )}
+                  />
+                </SidebarSection>
+                <SidebarSection label="最近" open={recentOpen} onOpenChange={setRecentOpen}>
+                  {discovery.isPending || projectless.isPending ? (
+                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                      正在读取会话…
+                    </p>
+                  ) : discovery.isError || projectless.isError ? (
+                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                      暂时无法读取最近会话。
+                    </p>
+                  ) : !recentThreads.length ? (
+                    <p className="px-2.5 py-1 text-sm text-muted-foreground">
+                      暂无未归属项目的对话
+                    </p>
+                  ) : (
+                    <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
+                      {recentThreads.map((thread) => (
+                        <li key={thread.id} className="min-w-0">
+                          <Button
+                            variant={active?.id === thread.id ? "secondary" : "ghost"}
+                            className="w-full justify-start hover:bg-foreground/20!"
+                            aria-pressed={active?.id === thread.id}
+                            title={threadTitle(thread)}
+                            disabled={busy}
+                            onClick={() => openThread(thread)}
+                          >
+                            <span className="truncate">{threadTitle(thread)}</span>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </SidebarSection>
+                {discovery.hasNextPage && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={discovery.isFetching}
+                    onClick={() => void discovery.fetchNextPage()}
+                  >
+                    {discovery.isFetchingNextPage ? "正在读取…" : "加载更多本机会话"}
+                  </Button>
+                )}
+              </div>
+            </aside>
+          </ResizablePanel>
         )}
-      </aside>
-      <section
-        aria-label="当前会话"
-        className="flex min-w-0 flex-1 flex-col gap-2 overflow-auto p-4"
-      >
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+        {sidebarOpen && (
+          <ResizableHandle aria-label="调整 Coding 左栏宽度" className="hover:bg-ring" />
         )}
-        <h2 className="break-all text-lg font-semibold">
-          {active ? threadTitle(active) : project ? projectName(project) : "打开项目"}
-        </h2>
-        <p className="break-all text-sm text-muted-foreground" data-selectable>
-          {project ?? "选择本地目录后即可查看或创建会话。"}
-        </p>
-        {project && (
-          <p className="text-sm text-muted-foreground">
-            {active
-              ? local.some((thread) => thread.id === active.id)
-                ? "新会话会在发送第一条消息后写入历史。"
-                : "会话已打开"
-              : "选择已有会话，或新建会话。"}
-          </p>
-        )}
-      </section>
+        <ResizablePanel id="coding-main" className="flex min-w-0">
+          <CodingMain
+            key={active?.id ?? project}
+            client={client}
+            project={active ? (projectlessIds.has(active.id) ? undefined : active.cwd) : project}
+            thread={active}
+            title={active ? threadTitle(active) : project ? projectName(project) : "Coding 会话"}
+            isNew={started.some((thread) => thread.id === active?.id)}
+            error={error}
+          />
+        </ResizablePanel>
+      </ResizablePanelGroup>
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
@@ -319,5 +443,173 @@ export function CodexProjects({ client }: { client: CodexClient }) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function SidebarSection({
+  label,
+  open,
+  onOpenChange,
+  actions,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange} className="flex min-w-0 flex-col gap-1">
+      <div className="group/section flex items-center gap-2">
+        <h2 className="min-w-0 flex-1">
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start px-2.5! text-xs text-muted-foreground hover:cursor-pointer! hover:bg-transparent! hover:text-muted-foreground! aria-expanded:bg-transparent! aria-expanded:text-muted-foreground!"
+            >
+              {label}
+            </Button>
+          </CollapsibleTrigger>
+        </h2>
+        {actions && (
+          <div className="pointer-events-none flex items-center opacity-0 group-hover/section:pointer-events-auto group-hover/section:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100">
+            {actions}
+          </div>
+        )}
+      </div>
+      <CollapsibleContent className="flex min-w-0 flex-col gap-1">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function ProjectThreads({
+  client,
+  project,
+  archived,
+  projectlessIds,
+  started,
+  activeId,
+  busy,
+  onOpen,
+  onArchive,
+  onDelete,
+}: {
+  client: CodexClient;
+  project: string;
+  archived: boolean;
+  projectlessIds: ReadonlySet<string>;
+  started: v2.Thread[];
+  activeId?: string;
+  busy: boolean;
+  onOpen: (thread: v2.Thread, isNew: boolean) => void;
+  onArchive: (thread: v2.Thread) => void;
+  onDelete: (thread: v2.Thread) => void;
+}) {
+  const list = useInfiniteQuery({
+    queryKey: ["codex", "threads", project, archived],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      client.request<v2.ThreadListResponse>("thread/list", {
+        cwd: project,
+        archived,
+        limit: 30,
+        sortKey: "updated_at",
+        cursor: pageParam,
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const listed =
+    list.data?.pages.flatMap((page) =>
+      page.data.filter((thread) => archived || !projectlessIds.has(thread.id)),
+    ) ?? [];
+  const local = archived
+    ? []
+    : started.filter(
+        (thread) => thread.cwd === project && !listed.some((item) => item.id === thread.id),
+      );
+  const threads = [...new Map([...local, ...listed].map((thread) => [thread.id, thread])).values()];
+
+  return (
+    <>
+      {list.isPending && (
+        <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+          正在读取会话…
+        </p>
+      )}
+      {list.isError && (
+        <div className="flex flex-col items-start gap-1">
+          <p role="alert" className="text-sm text-destructive">
+            无法读取会话。
+          </p>
+          <Button size="sm" variant="outline" onClick={() => void list.refetch()}>
+            重试
+          </Button>
+        </div>
+      )}
+      {list.isSuccess && !threads.length && (
+        <p className="px-2.5 py-1 text-sm text-muted-foreground">
+          {archived ? "没有归档会话" : "此项目还没有会话"}
+        </p>
+      )}
+      <ul aria-label={archived ? "归档会话" : "项目会话"} className="flex flex-col gap-1">
+        {threads.map((thread) => (
+          <li
+            key={thread.id}
+            className={`group/thread flex min-w-0 items-center rounded-lg ${activeId === thread.id ? "bg-accent hover:bg-foreground/25" : "hover:bg-foreground/20"}`}
+          >
+            <Button
+              variant="ghost"
+              className="min-w-0 flex-1 justify-start pl-8.5! hover:bg-transparent!"
+              aria-pressed={activeId === thread.id}
+              title={threadTitle(thread)}
+              disabled={busy || archived}
+              onClick={() =>
+                onOpen(
+                  thread,
+                  local.some((item) => item.id === thread.id),
+                )
+              }
+            >
+              <span className="truncate">{threadTitle(thread)}</span>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="opacity-0 hover:bg-foreground/20! focus-visible:opacity-100 aria-expanded:bg-foreground/20! aria-expanded:opacity-100 group-hover/thread:opacity-100"
+                  disabled={busy || local.some((item) => item.id === thread.id)}
+                  aria-label={`${threadTitle(thread)}的操作`}
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => onArchive(thread)}>
+                  <Archive /> {archived ? "恢复会话" : "归档"}
+                </DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onSelect={() => onDelete(thread)}>
+                  <Trash2 /> 删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </li>
+        ))}
+      </ul>
+      {list.hasNextPage && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy || list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {list.isFetchingNextPage ? "正在加载…" : "加载更多"}
+        </Button>
+      )}
+    </>
   );
 }

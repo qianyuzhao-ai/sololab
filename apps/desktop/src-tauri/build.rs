@@ -14,8 +14,8 @@ fn main() {
         "codex_send",
         "codex_stop",
         "codex_stderr",
-        "codex_export_recording",
         "codex_pick_project",
+        "codex_list_projectless_threads",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("生成桌面权限失败");

@@ -255,33 +255,6 @@ pub fn codex_stderr(bridge: State<'_, Bridge>) -> Vec<String> {
 }
 
 #[tauri::command]
-pub async fn codex_export_recording(app: AppHandle, recording: String) -> Result<String, String> {
-    use std::{fs::OpenOptions, io::Write};
-    use tauri::Manager;
-
-    if !cfg!(debug_assertions) {
-        return Err("录制导出只在开发版可用".into());
-    }
-    // JS 端按 UTF-16 长度限制录制。这里给 UTF-8 和 JSON 分隔符留余量。
-    if recording.len() > 32 * 1024 * 1024 {
-        return Err("录制文件太大".into());
-    }
-    let downloads = app.path().download_dir().map_err(|e| e.to_string())?;
-    let filename = format!("codex-turn-{}.json", uuid::Uuid::new_v4());
-    tauri::async_runtime::spawn_blocking(move || {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(downloads.join(&filename))
-            .and_then(|mut file| file.write_all(recording.as_bytes()))
-            .map_err(|e| format!("无法保存录制：{e}"))?;
-        Ok(filename)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
 pub async fn codex_pick_project(window: tauri::WebviewWindow) -> Result<Option<PathBuf>, String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -299,6 +272,36 @@ pub async fn codex_pick_project(window: tauri::WebviewWindow) -> Result<Option<P
         .map_err(|_| "未能打开目录选择器".to_owned())?
         .map(|folder| folder.into_path().map_err(|e| e.to_string()))
         .transpose()
+}
+
+#[tauri::command]
+pub async fn codex_list_projectless_threads(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri::Manager;
+
+    #[derive(serde::Deserialize)]
+    struct DesktopState {
+        #[serde(default, rename = "projectless-thread-ids")]
+        projectless_thread_ids: Vec<String>,
+    }
+
+    let path = app
+        .path()
+        .home_dir()
+        .map_err(|e| e.to_string())?
+        .join(".codex/.codex-global-state.json");
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = match std::fs::read(path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return Err("无法读取本机 Codex 会话归属".to_owned()),
+        };
+        serde_json::from_slice::<DesktopState>(&raw)
+            .map(|state| state.projectless_thread_ids)
+            .map_err(|_| "无法解析本机 Codex 会话归属".to_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
