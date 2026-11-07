@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
+import { LocalMcpSection } from "./local-mcp-section.tsx";
 import { McpSection } from "./mcp-section.tsx";
+import { SkillSection } from "./skill-section.tsx";
 
 export type CustomizeTab = "mcp" | "skill";
 
@@ -25,14 +27,12 @@ export function CustomizePage({ tab }: { tab: CustomizeTab }) {
         </TabLink>
       </nav>
       {tab === "mcp" ? (
-        <McpSection />
+        <>
+          <McpSection />
+          <LocalMcpSection />
+        </>
       ) : (
-        <div className="rounded-lg bg-muted p-6 text-center">
-          <p className="m-0 text-lg">Skill（即将支持）</p>
-          <p className="mt-2 mb-0 text-muted-foreground">
-            Skill 是一份写好的做事说明，按需交给 agent。做好以后也在这里统一管理，按 agent 授权。
-          </p>
-        </div>
+        <SkillSection />
       )}
     </div>
   );

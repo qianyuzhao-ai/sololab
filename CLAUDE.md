@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过，staging 仅提供接口。执行记录见 `docs/p1.5.md`，架构见 `docs/architecture.html` v0.16。下一阶段是 P2，目前尚未开始。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.21，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉换新等用户的 Figma 定稿。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -60,6 +60,13 @@
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm db:migrate`：把建表 SQL 用到本地 D1，等于在 `apps/server` 下跑同名命令
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
+
+在 `packages/codex-protocol` 目录下（Coding 工作台接的 Codex app-server）：
+
+- `pnpm codex:download`：把 `codex.json` 里固定版本的 Codex 下到仓库根目录的 `.codex-runtime/`（不提交），校验 sha512
+- `pnpm codex:generate`：用固定版本重新生成协议类型到 `generated/`。升级 Codex 后跑，生成的文件一起提交
+- `pnpm codex:spike`：连真的 app-server 走一遍验证。会花用户 Codex 账号的额度，跑之前先问
+- Codex 版本只写在 `codex.json`，别追最新版，升级流程见 `docs/p2.5.md` 第十一节
 
 在 `apps/server` 目录下：
 
@@ -105,6 +112,6 @@
 部署（在 `apps/server` 目录下）：
 
 - `pnpm deploy:staging`：只部署服务端到 staging（https://staging.example.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
-- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。其他 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
-- staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
-- 带登录的代码第一次上 staging 前，先设 `BETTER_AUTH_SECRET`、跑 `pnpm db:migrate:staging`，步骤见 `docs/p0.md` 第八节。
+- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。OAuth 的 GET 回调 `/api/mcp/oauth/callback` 公开，使用一次性 state。其余业务 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
+- staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署后检查 `/api/health` 的协议和 D1 状态，再用同版本的 Mac 客户端验证。
+- 部署 P2 前先准备 Vectorize 索引并应用 D1 迁移。现有 staging 密钥沿用原值，首次配置见 `docs/p0.md` 第八节。

@@ -6,12 +6,14 @@
  *
  * 服务端至少同时支持当前版本和上一个版本，详见 docs/p0.md 第四节。
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 6;
 
 /*
  * 版本历史：
  * 1：P0，消息是一段文字。
  * 2：P1 第 1 块，消息改成一串片段（parts），加了工具调用。
  * 3：P1 第 3 块，加了 event 角色（任务通知）、task 片段、user.task。
+ * 6：P2 第 5 块，加入 Mac 本机 MCP 设备和工具调用。
+ * 5：P2 第 4 块，MCP 连接的认证类型增加 OAuth。
  * 4：P1 第 5 块，加了预算错误 budget_exceeded 和用量更新通知。
  */

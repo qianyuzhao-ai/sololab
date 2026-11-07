@@ -17,9 +17,10 @@ import {
   NEW_AGENT_FORM,
   toggleMcpId,
 } from "../../lib/agent-form.ts";
-import { ApiError, accountApi, mcpApi } from "../../lib/api.ts";
+import { ApiError, accountApi, localMcpApi, mcpApi, skillApi } from "../../lib/api.ts";
 import { defaultModelChoice } from "../../lib/onboarding.ts";
 import { useProviders } from "../../lib/use-providers.ts";
+import { AgentMemories } from "./agent-memories.tsx";
 
 /**
  * 新建 / 编辑 agent。按 Figma「设置 · 编辑 agent」。
@@ -156,6 +157,16 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
         onChange={(id, on) => set("mcpIds", toggleMcpId(form.mcpIds, id, on))}
       />
       <hr className="m-0 border-0 border-border border-t" />
+      <LocalMcpGrants
+        selected={form.localMcpIds}
+        onChange={(id, on) => set("localMcpIds", toggleMcpId(form.localMcpIds, id, on))}
+      />
+      <hr className="m-0 border-0 border-border border-t" />
+      <SkillGrants
+        selected={form.skillIds}
+        onChange={(id, on) => set("skillIds", toggleMcpId(form.skillIds, id, on))}
+      />
+      <hr className="m-0 border-0 border-border border-t" />
       <div className="flex items-center gap-4">
         <div className="flex flex-1 flex-col gap-0.5">
           <span id="override-label" className="text-base">
@@ -191,6 +202,13 @@ export function AgentEditPage({ agentId }: { agentId?: string }) {
             onChange={(e) => setOverride("preferences", e.target.value)}
             maxLength={2000}
           />
+        </>
+      )}
+
+      {agentId && (
+        <>
+          <hr className="m-0 border-0 border-border border-t" />
+          <AgentMemories key={agentId} agentId={agentId} />
         </>
       )}
 
@@ -304,6 +322,124 @@ function McpGrants({
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function SkillGrants({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (id: string, on: boolean) => void;
+}) {
+  const query = useQuery({ queryKey: ["skills"], queryFn: skillApi.list });
+  const skills = query.data?.skills ?? [];
+  return (
+    <section aria-labelledby="skill-grants-title" className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="skill-grants-title" className="m-0 font-semibold text-base">
+            能用的 Skill
+          </h2>
+          <p className="mt-1 mb-0 text-muted-foreground text-sm">
+            勾选后点保存，这个 agent 就能按需加载。
+          </p>
+        </div>
+        <Link
+          to="/settings/customize"
+          search={{ tab: "skill" }}
+          className="shrink-0 text-primary text-sm hover:underline"
+        >
+          管理 Skill →
+        </Link>
+      </div>
+      {query.isPending && (
+        <p className="m-0 text-muted-foreground text-sm" role="status">
+          正在读取 Skill…
+        </p>
+      )}
+      {query.error && (
+        <p className="m-0 text-sm text-status-failed" role="alert">
+          {query.error.message}
+        </p>
+      )}
+      {query.data && skills.length === 0 && (
+        <p className="m-0 rounded-md bg-muted px-4 py-3 text-muted-foreground text-sm">
+          还没有 Skill。先到自定义里添加一份。
+        </p>
+      )}
+      {skills.length > 0 && (
+        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-md bg-muted p-0">
+          {skills.map((skill) => (
+            <li
+              key={skill.id}
+              className="flex items-center gap-3 border-border border-t px-4 py-3 first:border-t-0"
+            >
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-base">{skill.name}</span>
+                <span className="truncate text-muted-foreground text-xs">
+                  {skill.enabled ? skill.description : "已停用"}
+                </span>
+              </div>
+              <Switch
+                aria-label={`让这个 agent 使用 ${skill.name}`}
+                checked={selected.includes(skill.id)}
+                onCheckedChange={(on) => onChange(skill.id, on)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function LocalMcpGrants({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (id: string, on: boolean) => void;
+}) {
+  const query = useQuery({ queryKey: ["local-mcp"], queryFn: localMcpApi.list });
+  return (
+    <section aria-labelledby="local-mcp-grants-title" className="flex flex-col gap-2">
+      <h2 id="local-mcp-grants-title" className="m-0 text-base font-semibold">
+        能用的本机 MCP
+      </h2>
+      {query.isPending && (
+        <p role="status" className="m-0 text-sm text-muted-foreground">
+          正在读取本机连接…
+        </p>
+      )}
+      {query.error && (
+        <p role="alert" className="m-0 text-sm text-status-failed">
+          {query.error.message}
+        </p>
+      )}
+      {query.data && !query.data.servers.length && (
+        <p className="m-0 text-sm text-muted-foreground">还没有本机 MCP 连接。</p>
+      )}
+      {query.data?.servers.map((server) => (
+        <div
+          key={server.id}
+          className="flex items-center justify-between gap-3 rounded-md bg-muted px-4 py-2"
+        >
+          <div className="min-w-0">
+            <p className="m-0 break-words text-sm">{server.name}</p>
+            <p className="m-0 text-xs text-muted-foreground">
+              {server.deviceName} · {server.online ? "在线" : "离线"}
+              {server.enabled ? "" : " · 已停用"}
+            </p>
+          </div>
+          <Switch
+            aria-label={`让这个 agent 使用本机 MCP ${server.name}`}
+            checked={selected.includes(server.id)}
+            onCheckedChange={(on) => onChange(server.id, on)}
+          />
+        </div>
+      ))}
     </section>
   );
 }

@@ -7,15 +7,19 @@ import {
   MeResponse,
   PinAgentRequest,
   SocketTicketResponse,
+  UpdateAgentRequest,
   UserProfile,
 } from "../src/agents.ts";
+import { LocalMcpListResponse } from "../src/devices.ts";
 import {
   CreateMcpRequest,
   McpListResponse,
+  McpOAuthStartResponse,
   McpView,
   ToggleMcpRequest,
   UpdateMcpRequest,
 } from "../src/mcp.ts";
+import { MemoryId, MemoryListQuery, MemoryListResponse, MemoryView } from "../src/memory.ts";
 import { ClientMessage, ServerMessage } from "../src/messages.ts";
 import {
   ModelVerification,
@@ -31,6 +35,13 @@ import {
   TestProviderResponse,
   UpdateProviderRequest,
 } from "../src/providers.ts";
+import {
+  SaveSkillRequest,
+  SkillDetail,
+  SkillListResponse,
+  SkillView,
+  ToggleSkillRequest,
+} from "../src/skills.ts";
 import { TaskView } from "../src/tasks.ts";
 import {
   AgentBudget,
@@ -73,12 +84,24 @@ export function buildJsonSchema(): string {
       AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
       CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
       PinAgentRequest: z.toJSONSchema(PinAgentRequest, { io: "input" }),
+      UpdateAgentRequest: z.toJSONSchema(UpdateAgentRequest, { io: "input" }),
+      SaveSkillRequest: z.toJSONSchema(SaveSkillRequest, { io: "input" }),
+      ToggleSkillRequest: z.toJSONSchema(ToggleSkillRequest, { io: "input" }),
+      SkillDetail: z.toJSONSchema(SkillDetail, { io: "input" }),
+      SkillListResponse: z.toJSONSchema(SkillListResponse, { io: "input" }),
+      SkillView: z.toJSONSchema(SkillView, { io: "input" }),
       TaskView: z.toJSONSchema(TaskView, { io: "input" }),
       CreateMcpRequest: z.toJSONSchema(CreateMcpRequest, { io: "input" }),
       UpdateMcpRequest: z.toJSONSchema(UpdateMcpRequest, { io: "input" }),
       ToggleMcpRequest: z.toJSONSchema(ToggleMcpRequest, { io: "input" }),
       McpView: z.toJSONSchema(McpView, { io: "input" }),
       McpListResponse: z.toJSONSchema(McpListResponse, { io: "input" }),
+      LocalMcpListResponse: z.toJSONSchema(LocalMcpListResponse, { io: "input" }),
+      McpOAuthStartResponse: z.toJSONSchema(McpOAuthStartResponse, { io: "input" }),
+      MemoryId: z.toJSONSchema(MemoryId, { io: "input" }),
+      MemoryListQuery: z.toJSONSchema(MemoryListQuery, { io: "input" }),
+      MemoryView: z.toJSONSchema(MemoryView, { io: "input" }),
+      MemoryListResponse: z.toJSONSchema(MemoryListResponse, { io: "input" }),
       AgentBudget: z.toJSONSchema(AgentBudget, { io: "input" }),
       BudgetResponse: z.toJSONSchema(BudgetResponse, { io: "input" }),
       PriceListResponse: z.toJSONSchema(PriceListResponse, { io: "input" }),

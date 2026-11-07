@@ -38,7 +38,7 @@ describe("agent 状态", () => {
 
 describe("数据变了要刷新哪些", () => {
   it("agent 变了：列表和详情都刷新", () => {
-    expect(queryKeysFor("agents")).toEqual([["agents"], ["agent"]]);
+    expect(queryKeysFor("agents")).toEqual([["agents"], ["agent"], ["skills"]]);
     expect(queryKeysFor("providers")).toEqual([["providers"]]);
   });
 });

@@ -8,6 +8,9 @@ export interface McpForm {
   authType: McpAuth["type"];
   token: string;
   headers: string;
+  clientId: string;
+  clientSecret: string;
+  issuer: string;
 }
 export function mcpForm(existing?: McpView): McpForm {
   return {
@@ -18,6 +21,9 @@ export function mcpForm(existing?: McpView): McpForm {
     authType: existing?.authType ?? "bearer",
     token: "",
     headers: "",
+    clientId: "",
+    clientSecret: "",
+    issuer: "",
   };
 }
 type Result =
@@ -46,6 +52,21 @@ export function mcpRequest(form: McpForm, existing?: McpView): Result {
     } catch {
       return { ok: false, error: "请求头 JSON 格式不正确" };
     }
+  }
+  if (
+    form.authType === "oauth" &&
+    (existing?.authType !== "oauth" ||
+      form.clientId.trim() ||
+      form.clientSecret ||
+      form.issuer.trim() ||
+      form.url.trim() !== existing.url)
+  ) {
+    auth = {
+      type: "oauth",
+      clientId: form.clientId.trim() || undefined,
+      clientSecret: form.clientSecret || undefined,
+      issuer: form.issuer.trim() || undefined,
+    };
   }
   if (!auth && (!existing || existing.authType !== form.authType))
     return { ok: false, error: "请输入 Token 或请求头，或选择无需认证" };

@@ -13,6 +13,14 @@ import {
   ServerChatTool,
 } from "./chat.ts";
 import {
+  DeviceHello,
+  DeviceTools,
+  LocalCall,
+  LocalCancel,
+  LocalConfirm,
+  LocalResult,
+} from "./devices.ts";
+import {
   ClientUserSync,
   ServerUserActivity,
   ServerUserChanged,
@@ -68,6 +76,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ClientChatStop,
   ClientChatRetry,
   ClientUserSync,
+  DeviceHello,
+  DeviceTools,
+  LocalConfirm,
+  LocalResult,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -140,5 +152,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerUserActivity,
   ServerUserChanged,
   ServerUserTask,
+  LocalCall,
+  LocalCancel,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
