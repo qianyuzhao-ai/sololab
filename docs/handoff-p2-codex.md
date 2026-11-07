@@ -97,7 +97,7 @@ pnpm test
 - `chat/context.ts` 的 `buildContext` 加一个可选的摘要参数。
 - 测试：`apps/server/test/context-budget.test.ts`、`compact.test.ts`。
 
-顺序：纯函数 + 测试 → 摘要表 → 压缩调用（假模型测试）→ 接进 `agent-do.ts` → 在 Mac 上找一段长对话手动看效果。
+顺序：纯函数 + 测试 → 摘要表 → 压缩调用（假模型测试）→ 接进 `agent-do.ts` → 在内置浏览器打开 `http://localhost:5173/`，用长对话检查效果。
 
 做完的标志：`p2.md` 第三节表格里第 1 块的那句话。
 
@@ -182,7 +182,7 @@ pnpm test
 ### 第 7 块：收尾（`p2.md` 第十二节）
 
 - 你负责：`p2.md` 状态全部更新、踩坑记录写全；`CLAUDE.md` 的「代码相关」更新；`architecture.html` 再升一版（顶部版本号、更新框、第 13 节标完成、施工中新定的决策）。
-- 用户负责（你列好步骤）：建线上资源、部署 staging、更新分享网页、Mac 上验收。
+- 用户负责（你列好步骤）：建线上资源、部署 staging、更新分享网页、在 Mac 上验收本地 MCP 桥。普通网页功能以内置浏览器验收为准。
 
 ---
 
