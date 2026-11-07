@@ -7,7 +7,7 @@ import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
-import { CodexLoginPanel } from "./codex-login-panel.tsx";
+import { CodexLoginFrame, CodexLoginPanel } from "./codex-login-panel.tsx";
 import { CodexProjects } from "./codex-projects.tsx";
 import { RateLimitBadge } from "./rate-limit-badge.tsx";
 
@@ -34,7 +34,17 @@ const planLabels: Record<PlanType, string | null> = {
   unknown: null,
 };
 
-export function CodexAccount({ client }: { client: CodexClient }) {
+export function CodexAccount({
+  client,
+  checkingLocalLogin,
+  onReuseLocalLogin,
+  onDismissLocalLoginResult,
+}: {
+  client: CodexClient;
+  checkingLocalLogin: boolean;
+  onReuseLocalLogin: () => void;
+  onDismissLocalLoginResult: () => void;
+}) {
   const queryClient = useQueryClient();
   // 账号可能在 SoloLab 之外变化。每次进入工作台都重新读。
   const account = useQuery({
@@ -83,6 +93,7 @@ export function CodexAccount({ client }: { client: CodexClient }) {
   async function run(action: () => Promise<void>, failure: string) {
     if (operation.current) return;
     operation.current = true;
+    onDismissLocalLoginResult();
     setBusy(true);
     setError(undefined);
     try {
@@ -122,18 +133,22 @@ export function CodexAccount({ client }: { client: CodexClient }) {
 
   if (account.isPending)
     return (
-      <p role="status" className="p-6">
-        正在读取 Codex 账号…
-      </p>
+      <CodexLoginFrame>
+        <p role="status" className="text-center text-sm text-muted-foreground">
+          {checkingLocalLogin ? "正在检测本机 Codex 登录…" : "正在读取 Codex 账号…"}
+        </p>
+      </CodexLoginFrame>
     );
   if (account.isError) {
     return (
-      <div className="flex flex-col items-start gap-2 p-6">
-        <p role="alert">无法读取 Codex 账号。</p>
+      <CodexLoginFrame>
+        <p role="alert" className="text-center text-sm text-destructive">
+          无法读取 Codex 账号。
+        </p>
         <Button variant="outline" onClick={() => void refetch()}>
           重试
         </Button>
-      </div>
+      </CodexLoginFrame>
     );
   }
 
@@ -210,34 +225,33 @@ export function CodexAccount({ client }: { client: CodexClient }) {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-6">
-      <h1 className="text-2xl font-semibold">Coding 工作台</h1>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <CodexLoginPanel
-        busy={busy}
-        waiting={loginId !== undefined}
-        onChatgpt={() => void run(loginWithChatgpt, "无法打开 ChatGPT 登录，请重试。")}
-        onCancel={() =>
-          void run(async () => {
-            if (!loginId) return;
-            await client.request("account/login/cancel", { loginId });
-            pending.current = undefined;
-            setLoginId(undefined);
-            await refetch();
-          }, "无法取消 ChatGPT 登录，请重试。")
-        }
-        onApiKey={(apiKey) =>
-          void run(async () => {
-            await client.request("account/login/start", { type: "apiKey", apiKey });
-            await refetch();
-          }, "API Key 登录失败，请检查密钥后重试。")
-        }
-      />
-    </div>
+    <CodexLoginPanel
+      onReuseLocalLogin={onReuseLocalLogin}
+      localLoginStatus={
+        checkingLocalLogin
+          ? "未检测到本机 Codex 登录。可以先在 Codex CLI 或桌面端登录，再回来重试。"
+          : undefined
+      }
+      busy={busy}
+      error={error}
+      waiting={loginId !== undefined}
+      onChatgpt={() => void run(loginWithChatgpt, "无法打开 ChatGPT 登录，请重试。")}
+      onCancel={() =>
+        void run(async () => {
+          if (!loginId) return;
+          await client.request("account/login/cancel", { loginId });
+          pending.current = undefined;
+          setLoginId(undefined);
+          await refetch();
+        }, "无法取消 ChatGPT 登录，请重试。")
+      }
+      onApiKey={(apiKey) =>
+        void run(async () => {
+          await client.request("account/login/start", { type: "apiKey", apiKey });
+          await refetch();
+        }, "API Key 登录失败，请检查密钥后重试。")
+      }
+    />
   );
 }
 
