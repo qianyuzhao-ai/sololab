@@ -34,11 +34,14 @@ export type ChatServerMessage = Extract<ServerMessage, { type: `chat.${string}` 
 /** 用户级事件（UserDO 推的）。 */
 export type UserServerMessage = Extract<ServerMessage, { type: `user.${string}` }>;
 /** 握手、心跳以外的业务消息：这一层不处理，交给上层。 */
-export type AppServerMessage = ChatServerMessage | UserServerMessage;
+export type AppServerMessage =
+  | ChatServerMessage
+  | UserServerMessage
+  | Extract<ServerMessage, { type: `local.${string}` }>;
 /** 上层发的业务消息。 */
 export type AppClientMessage = Extract<
   ClientMessage,
-  { type: `chat.${string}` | `user.${string}` }
+  { type: `chat.${string}` | `user.${string}` | `device.${string}` | `local.${string}` }
 >;
 
 export interface ConnectionSnapshot {
@@ -227,7 +230,11 @@ export class AgentConnection {
     // 流式回复的每一小段不进调试日志，不然一条回复就把日志刷满了。
     if (message.type !== "chat.delta") this.log("in", raw);
 
-    if (message.type.startsWith("chat.") || message.type.startsWith("user.")) {
+    if (
+      message.type.startsWith("chat.") ||
+      message.type.startsWith("user.") ||
+      message.type.startsWith("local.")
+    ) {
       for (const listener of this.eventListeners) listener(message as AppServerMessage);
       return;
     }

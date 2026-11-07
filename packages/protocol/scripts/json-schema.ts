@@ -10,6 +10,7 @@ import {
   UpdateAgentRequest,
   UserProfile,
 } from "../src/agents.ts";
+import { LocalMcpListResponse } from "../src/devices.ts";
 import {
   CreateMcpRequest,
   McpListResponse,
@@ -95,6 +96,7 @@ export function buildJsonSchema(): string {
       ToggleMcpRequest: z.toJSONSchema(ToggleMcpRequest, { io: "input" }),
       McpView: z.toJSONSchema(McpView, { io: "input" }),
       McpListResponse: z.toJSONSchema(McpListResponse, { io: "input" }),
+      LocalMcpListResponse: z.toJSONSchema(LocalMcpListResponse, { io: "input" }),
       McpOAuthStartResponse: z.toJSONSchema(McpOAuthStartResponse, { io: "input" }),
       MemoryId: z.toJSONSchema(MemoryId, { io: "input" }),
       MemoryListQuery: z.toJSONSchema(MemoryListQuery, { io: "input" }),
