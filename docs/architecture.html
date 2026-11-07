@@ -188,11 +188,17 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.20 · 2026-11-07 · 状态：方案草案</div>
+  <div class="meta">版本 v0.21 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.20 更新</strong>
+  <strong>v0.21 更新</strong>
+  <ul>
+    <li>Coding 工作台改接 Codex app-server，不接 Codex SDK。SDK 每轮拉起一次命令行、跑完就退，中途不能弹审批，也不能插话；app-server 是常驻进程，审批、插话、打断、实时 diff、登录、会话列表都有，Codex 自家的 VS Code 插件也用它（第 13 节）。</li>
+    <li>Codex 的登录走 app-server 自己的登录，跟 SoloLab 的账号和 Provider 完全分开（第 13 节）。</li>
+    <li>已用固定版本的 Codex 实测走通：握手、登录状态、开会话、改文件和跑命令的审批、实时 diff、打断。接入方案在 <code>docs/p2.5.md</code>。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.20 更新</strong>
   <ul>
     <li>P2 开发和本地验收完成，协议升到 6。staging 和官方 filesystem 服务的实机验收按 <code>docs/p2.md</code> 第十二节执行。</li>
     <li>本机 MCP 由已登录的 Mac 连接登记。服务端按设备、配置版本和 agent 授权转发调用，确认和执行分别计时。</li>
@@ -918,8 +924,8 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
       <li>视觉换新：在现在「Mac 原生感」（v0.13）的基础上打磨，不换风格。重点是各种信息卡片的展示：消息、工具调用、任务、记忆、MCP / Skill 列表这些。前几期的样式都是为了快点把功能做出来，没认真打磨过。先在 Figma 里定稿，再照第 11 节的流程同步到 token 和代码。iOS 在 P3 直接用打磨后的样式</li>
       <li>Mac 窗口最左边那列图标做功能切换：机器人图标是「多 agent 协作」（现在的整套界面），<code>&lt;/&gt;</code> 图标是「Coding 工作台」</li>
       <li>Coding 工作台：给人自己用的写代码工具，体验跟 Codex 桌面端、Claude 桌面端的写代码体验一致。打开一个本地项目，跟 coding agent 对话，看它每一步做了什么、改了哪些文件（diff）、命令输出了什么；人随时插话、打断、批准</li>
-      <li>coding agent 直接接 Codex SDK（OpenAI 官方提供的、让程序调用 Codex 的开发包），不自己写编程 agent。对话循环、读写文件、跑命令都由本机的 Codex 来做，SoloLab 只做界面、会话列表和审批。批准规则用 Codex 自带的沙箱和审批机制，界面负责把它要批准的事展示出来</li>
-      <li>账号：Codex 用它自己的登录（ChatGPT 账号或 OpenAI API Key），跟 SoloLab 的 Provider 分开，SoloLab 不存也不转发这份凭证，用量也不算进「设置 → 用量」。这跟第 1 节「不做 ChatGPT OAuth」不冲突：那条说的是我们的服务器替用户调模型，这里是用户自己的 Mac 跑官方的 Codex</li>
+      <li>coding agent 接 Codex app-server（Codex 官方给自定义客户端用的常驻进程，一问一答走 JSON-RPC），不自己写编程 agent。Mac 端的 Rust 拉起一份固定版本的 Codex，界面通过它收发消息。对话循环、读写文件、跑命令都由本机的 Codex 来做，SoloLab 只做界面、会话列表和审批。批准规则用 Codex 自带的沙箱和审批机制，界面负责把它要批准的事展示出来</li>
+      <li>账号：走 app-server 自己的登录（ChatGPT 账号或 OpenAI API Key），跟 SoloLab 的账号和 Provider 完全分开，SoloLab 不存也不转发这份凭证，用量也不算进「设置 → 用量」。这跟第 1 节「不做 ChatGPT OAuth」不冲突：那条说的是我们的服务器替用户调模型，这里是用户自己的 Mac 跑官方的 Codex</li>
       <li>完全独立：只在 Mac 上，不经过云端的 DO，不进主 agent、委派和 Task 那一套。先不考虑怎么跟多 agent 联动，现在也不为联动预留设计</li>
       <li>iOS / iPadOS 上没有这个入口</li>
     </ul>
@@ -993,6 +999,8 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <tr><td>Coding 工作台定位</td><td>给人自己用的写代码工具，体验跟 Codex 桌面端 / Claude 桌面端的写代码体验一致；跟多 agent 协作分开，从 Mac 左侧功能栏切换进入</td><td>v0.19</td></tr>
     <tr><td>Coding 工作台和多 agent</td><td>完全独立，先不考虑联动，也不为联动预留设计</td><td>v0.19</td></tr>
     <tr><td>coding agent</td><td>直接接 Codex SDK，不自己写编程 agent；用 Codex 自己的登录和审批机制，SoloLab 只做界面和会话管理</td><td>v0.19</td></tr>
+    <tr><td>coding agent（改）</td><td>改接 Codex app-server：审批、插话、打断、实时 diff 都要它；SDK 只适合自动化。Codex 用固定版本，不依赖用户自己装的</td><td>v0.21</td></tr>
+    <tr><td>Codex 登录</td><td>走 app-server 自己的登录，跟 SoloLab 的账号和 Provider 分开</td><td>v0.21</td></tr>
     <tr><td>Coding 工作台和 iOS</td><td>iOS 上没有入口；以后可能做一个单独入口，Mac 在线时远程控制</td><td>v0.19</td></tr>
     <tr><td>Coding 工作台的运行位置</td><td>只在 Mac 本地跑，不经过云端，不用 Containers，免费套餐可用</td><td>v0.19</td></tr>
     <tr><td>Vectorize 兜底</td><td>写入失败时记忆仍存 SQLite，<code>recall</code> 退回 FTS5 全文搜索，agent 不报错</td><td>v0.18</td></tr>
