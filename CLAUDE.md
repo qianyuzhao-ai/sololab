@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过，staging 仅提供接口。执行记录见 `docs/p1.5.md`，架构见 `docs/architecture.html` v0.18。下一阶段是 P2：计划已定（`docs/p2.md`，交接 Codex 的施工说明在 `docs/handoff-p2-codex.md`），尚未开工。
+- P0、P1、P1.5 已完成。Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过，staging 仅提供接口。执行记录见 `docs/p1.5.md`，架构见 `docs/architecture.html` v0.19。下一阶段是 P2：计划已定（`docs/p2.md`，交接 Codex 的施工说明在 `docs/handoff-p2-codex.md`），尚未开工。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
