@@ -92,6 +92,7 @@ export class CodexClient {
   readonly #pending = new Map<RequestId, Pending>();
   readonly #listeners = new Map<string, Set<NotificationListener>>();
   readonly #anyListeners = new Set<AnyNotificationListener>();
+  readonly #requestListeners = new Set<(request: ServerRequest) => void>();
   readonly #handlers = new Map<string, ServerRequestHandler>();
   readonly #unsubscribe: (() => void)[];
   #nextId = 1;
@@ -170,6 +171,12 @@ export class CodexClient {
     return () => this.#anyListeners.delete(listener);
   }
 
+  /** 观察服务端请求，不接管审批或回复。 */
+  onServerRequest(listener: (request: ServerRequest) => void): () => void {
+    this.#requestListeners.add(listener);
+    return () => this.#requestListeners.delete(listener);
+  }
+
   /**
    * 处理服务端发来的请求，比如 item/commandExecution/requestApproval。
    * handler 的返回值就是回给服务端的 result；抛错就回 error。
@@ -215,6 +222,8 @@ export class CodexClient {
     const method = typeof message.method === "string" ? message.method : undefined;
 
     if (method !== undefined && id !== undefined) {
+      const request = { id, method, params: message.params } as ServerRequest;
+      for (const listener of this.#requestListeners) listener(request);
       void this.#answer(id, method, message.params);
     } else if (method !== undefined) {
       this.#dispatch({ method, params: message.params } as ServerNotification);
@@ -275,5 +284,6 @@ export class CodexClient {
       pending.reject(new CodexDisconnectedError(`${pending.method} 未完成：${reason}`));
     }
     this.#pending.clear();
+    this.#requestListeners.clear();
   }
 }

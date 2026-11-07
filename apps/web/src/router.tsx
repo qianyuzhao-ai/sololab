@@ -13,6 +13,7 @@ import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
 import { UserEventsProvider } from "./lib/use-user-events.tsx";
 import { WorkspaceLayout } from "./pages/chat/workspace-layout.tsx";
+import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
 import { LoginPage } from "./pages/login-page.tsx";
 import { AgentStepPage } from "./pages/onboarding/agent-page.tsx";
@@ -34,6 +35,11 @@ import { UsagePage } from "./pages/settings/usage-page.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
 
 const rootRoute = createRootRoute({ component: Outlet });
+const codingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/coding",
+  component: CodingPage,
+});
 
 /** 登录页的地址参数：登录后要回到哪里。 */
 type LoginSearch = { redirect?: string };
@@ -292,6 +298,7 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     loginRoute,
     verifyRoute,
+    codingRoute,
     appRoute.addChildren([
       mainRoute.addChildren([
         indexRoute,
