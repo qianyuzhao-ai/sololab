@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { accountApi, mcpApi } from "../../lib/api.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { McpDialog } from "./mcp-dialog.tsx";
 
 /** 整个应用最多几个 MCP 连接（跟服务端 MAX_MCP_CONNECTIONS 一致，服务端会再校验一次）。 */
@@ -42,7 +43,38 @@ export function McpSection() {
   const [editing, setEditing] = useState<McpView | "new" | null>(null),
     [deleting, setDeleting] = useState<McpView | null>(null);
   const connections = query.data?.connections ?? [];
-  const mutationError = test.error ?? toggle.error;
+  const [oauthLink, setOauthLink] = useState<string>();
+  const authorize = useMutation({
+    mutationFn: async ({ id, popup }: { id: string; popup: Window | null }) => {
+      try {
+        const { authorizationUrl } = await mcpApi.startOAuth(id);
+        const target = new URL(authorizationUrl);
+        const local =
+          import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
+        if (target.protocol !== "https:" && !(local && target.protocol === "http:")) {
+          throw new Error("授权地址必须使用 HTTPS");
+        }
+        if (isDesktop) {
+          const { invoke } = await import("@tauri-apps/api/core");
+          await invoke("plugin:opener|open_url", { url: target.href });
+        } else if (popup && !popup.closed) {
+          popup.location.replace(target.href);
+        } else {
+          setOauthLink(target.href);
+        }
+      } catch (error) {
+        popup?.close();
+        throw error;
+      }
+    },
+  });
+  const beginAuthorization = (id: string) => {
+    setOauthLink(undefined);
+    const popup = isDesktop ? null : window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    authorize.mutate({ id, popup });
+  };
+  const mutationError = test.error ?? toggle.error ?? authorize.error;
   return (
     <div className="flex flex-col gap-5">
       <header className="flex items-start justify-between gap-4">
@@ -61,8 +93,7 @@ export function McpSection() {
         </Button>
       </header>
       <p className="m-0 text-sm text-muted-foreground">
-        支持 Token 和自定义请求头，暂不支持 OAuth 登录。最多 {MAX_CONNECTIONS}{" "}
-        个连接；工具自身的服务费用另计。
+        支持 OAuth、Token 和自定义请求头。最多 {MAX_CONNECTIONS} 个连接；工具自身的服务费用另计。
       </p>
       {query.isPending && <p role="status">正在读取连接…</p>}
       {query.error && (
@@ -77,6 +108,16 @@ export function McpSection() {
         <p role="alert" className="m-0 text-status-failed">
           {mutationError.message}
         </p>
+      )}
+      {oauthLink && (
+        <a
+          href={oauthLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-sm text-primary"
+        >
+          在新标签页继续 OAuth 授权
+        </a>
       )}
       {query.data && connections.length === 0 && (
         <div className="rounded-lg bg-muted p-6 text-center">
@@ -118,6 +159,15 @@ export function McpSection() {
                   ? "连接失败"
                   : "未测试"}
             </StatusChip>
+            {connection.oauth && (
+              <StatusChip tone={connection.oauth.status === "authorized" ? "done" : "neutral"}>
+                {connection.oauth.status === "authorized"
+                  ? "已授权"
+                  : connection.oauth.status === "reauthorize"
+                    ? "需要重新授权"
+                    : "未授权"}
+              </StatusChip>
+            )}
             <span>
               {connection.transport === "http" ? "Streamable HTTP" : "SSE"} ·{" "}
               {connection.credentialHint}
@@ -136,10 +186,21 @@ export function McpSection() {
             </p>
           )}
           <div className="flex flex-wrap gap-2">
+            {connection.oauth && (
+              <Button
+                type="button"
+                onClick={() => beginAuthorization(connection.id)}
+                disabled={authorize.isPending}
+              >
+                {connection.oauth.status === "unauthorized" ? "授权" : "重新授权"}
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => test.mutate(connection.id)}
-              disabled={(test.isPending && test.variables === connection.id) || test.isPending}
+              disabled={
+                test.isPending || (!!connection.oauth && connection.oauth.status !== "authorized")
+              }
               type="button"
             >
               {test.isPending && test.variables === connection.id && (

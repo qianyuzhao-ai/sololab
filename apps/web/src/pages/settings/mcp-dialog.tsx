@@ -90,11 +90,42 @@ export function McpDialog({
             value={form.authType}
             onChange={(e) => set("authType", e.target.value as McpForm["authType"])}
             options={[
+              { value: "oauth", label: "OAuth" },
               { value: "bearer", label: "Bearer Token" },
               { value: "headers", label: "自定义请求头" },
               { value: "none", label: "无需认证" },
             ]}
           />
+          {form.authType === "oauth" && (
+            <details>
+              <summary className="cursor-pointer text-sm text-primary">
+                手动配置 OAuth 客户端
+              </summary>
+              <div className="flex flex-col gap-3 pt-3">
+                <TextField
+                  label="Client ID"
+                  value={form.clientId}
+                  maxLength={512}
+                  onChange={(event) => set("clientId", event.target.value)}
+                  helper="服务无法自动注册时填写。编辑时留空保留原配置。"
+                />
+                <TextField
+                  label="Client Secret"
+                  type="password"
+                  autoComplete="off"
+                  value={form.clientSecret}
+                  onChange={(event) => set("clientSecret", event.target.value)}
+                />
+                <TextField
+                  label="授权服务器 Issuer"
+                  type="url"
+                  value={form.issuer}
+                  onChange={(event) => set("issuer", event.target.value)}
+                  helper="使用 Client Secret 时，填写服务方提供的 Issuer 地址。"
+                />
+              </div>
+            </details>
+          )}
           {form.authType === "bearer" && (
             <TextField
               label="Token"

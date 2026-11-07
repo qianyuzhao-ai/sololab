@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SoloLab Protocol",
   "description": "由 packages/protocol 自动生成，不要手改。",
-  "x-protocol-version": 4,
+  "x-protocol-version": 5,
   "$defs": {
     "ClientMessage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3449,6 +3449,33 @@
               "properties": {
                 "type": {
                   "type": "string",
+                  "const": "oauth"
+                },
+                "clientId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "clientSecret": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192
+                },
+                "issuer": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "format": "uri"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
                   "const": "bearer"
                 },
                 "token": {
@@ -3544,6 +3571,33 @@
                 "type": {
                   "type": "string",
                   "const": "none"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "oauth"
+                },
+                "clientId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "clientSecret": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8192
+                },
+                "issuer": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "format": "uri"
                 }
               },
               "required": [
@@ -3667,11 +3721,41 @@
           "enum": [
             "none",
             "bearer",
-            "headers"
+            "headers",
+            "oauth"
           ]
         },
         "credentialHint": {
           "type": "string"
+        },
+        "oauth": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "unauthorized",
+                "authorized",
+                "reauthorize"
+              ]
+            },
+            "expiresAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "expiresAt"
+          ]
         },
         "status": {
           "type": "string",
@@ -3784,11 +3868,41 @@
                 "enum": [
                   "none",
                   "bearer",
-                  "headers"
+                  "headers",
+                  "oauth"
                 ]
               },
               "credentialHint": {
                 "type": "string"
+              },
+              "oauth": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "unauthorized",
+                      "authorized",
+                      "reauthorize"
+                    ]
+                  },
+                  "expiresAt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "expiresAt"
+                ]
               },
               "status": {
                 "type": "string",
@@ -3862,6 +3976,19 @@
       },
       "required": [
         "connections"
+      ]
+    },
+    "McpOAuthStartResponse": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "authorizationUrl": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "authorizationUrl"
       ]
     },
     "MemoryId": {
