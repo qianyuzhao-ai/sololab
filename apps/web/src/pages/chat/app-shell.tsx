@@ -153,12 +153,12 @@ function CodingRail({ coding }: { coding: boolean }) {
             size="icon"
             asChild
           >
-            <Link to="/" activeOptions={{ exact: true }} aria-label="对话">
+            <Link to="/" activeOptions={{ exact: true }} aria-label="Bots">
               <Bot />
             </Link>
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="right">对话</TooltipContent>
+        <TooltipContent side="right">Bots</TooltipContent>
       </Tooltip>
 
       {isDesktop && (
