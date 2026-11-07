@@ -348,7 +348,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
             onWidthChange={syncSidebarWidth}
           >
             <aside aria-label="项目和会话" className="flex h-full min-h-0 flex-col bg-sidebar">
-              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-3 py-4">
+              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
                 <header className="flex flex-col gap-3">
                   {account}
                   <Button
