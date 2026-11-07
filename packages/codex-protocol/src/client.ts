@@ -78,7 +78,7 @@ type Pending = {
   timer: ReturnType<typeof setTimeout> | undefined;
 };
 
-type ServerRequestHandler = (params: unknown) => unknown | Promise<unknown>;
+type ServerRequestHandler = (params: unknown, id: RequestId) => unknown | Promise<unknown>;
 type NotificationListener = (params: unknown) => void;
 type AnyNotificationListener = (notification: ServerNotification) => void;
 
@@ -184,7 +184,7 @@ export class CodexClient {
    */
   handle<M extends ServerRequestMethod>(
     method: M,
-    handler: (params: ServerRequestParams<M>) => unknown | Promise<unknown>,
+    handler: (params: ServerRequestParams<M>, id: RequestId) => unknown | Promise<unknown>,
   ): () => void {
     this.#handlers.set(method, handler as ServerRequestHandler);
     return () => {
@@ -263,7 +263,7 @@ export class CodexClient {
       return;
     }
     try {
-      const result = await handler(params);
+      const result = await handler(params, id);
       this.#reply(id, { result: result ?? {} });
     } catch (error) {
       this.#reply(id, { error: { code: INTERNAL_ERROR, message: (error as Error).message } });
