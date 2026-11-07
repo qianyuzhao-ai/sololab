@@ -28,7 +28,7 @@
 
   "vars": {
     // 服务端最低支持的协议版本。比它老的客户端会收到 upgrade_required。
-    "MIN_PROTOCOL_VERSION": "4",
+    "MIN_PROTOCOL_VERSION": "5",
     // 运行环境。不是 local 时，还没加登录校验的临时接口一律 404（见 src/local-only.ts）。
     "ENVIRONMENT": "local",
     // 验证码邮件的发件人。本地不发邮件，这个值用不上，只是让类型跟 staging 对齐。
@@ -61,7 +61,7 @@
         }
       ],
       "vars": {
-        "MIN_PROTOCOL_VERSION": "4",
+        "MIN_PROTOCOL_VERSION": "5",
         "ENVIRONMENT": "staging",
         // 发件域名 sololab.win 在 Resend 后台验证过，能发给任何邮箱。
         "EMAIL_FROM": "SoloLab <noreply@sololab.win>"

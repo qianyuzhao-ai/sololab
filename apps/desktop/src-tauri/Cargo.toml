@@ -18,3 +18,4 @@ keyring = { version = "=3.6.3", features = ["apple-native"] }
 
 tauri-plugin-autostart = "=2.7.0"
 tauri-plugin-notification = "=2.7.0"
+tauri-plugin-opener = "=2.5.3"

@@ -149,7 +149,7 @@ pnpm test
 
 **5a 服务端 + 协议**
 
-- 协议：`packages/protocol/src/devices.ts`（新）：`device.hello`、`device.tools`、`local.call`、`local.result`、`local.confirm`。升 `PROTOCOL_VERSION` 到 5，在 `version.ts` 写版本历史；`wrangler.jsonc` 两处的 `MIN_PROTOCOL_VERSION` 一起改。跑 `pnpm schema`。
+- 协议：`packages/protocol/src/devices.ts`（新）：`device.hello`、`device.tools`、`local.call`、`local.result`、`local.confirm`。升 `PROTOCOL_VERSION` 到 6，在 `version.ts` 写版本历史；`wrangler.jsonc` 两处的 `MIN_PROTOCOL_VERSION` 一起改。跑 `pnpm schema`。
 - UserDO：`devices`、`local_mcp_servers` 两张表；设备连接的登记、下线；`callLocalTool` RPC（等结果、超时、离线报错）。
 - AgentDO：把被授权的本地 MCP 工具挂进工具集，调用走 UserDO。
 - 测试：用假的设备连接测转发、超时、离线。

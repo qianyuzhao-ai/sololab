@@ -12,6 +12,7 @@ import {
   type CreateMcpRequest,
   type CreateProviderRequest,
   McpListResponse,
+  McpOAuthStartResponse,
   McpView,
   MemoryListResponse,
   MeResponse,
@@ -102,6 +103,7 @@ export const mcpApi = {
   toggle: (id: string, enabled: boolean) => request("PATCH", mcpPath(id), McpView, { enabled }),
   remove: (id: string) => request("DELETE", mcpPath(id), null),
   test: (id: string) => request("POST", `${mcpPath(id)}/test`, McpView, {}),
+  startOAuth: (id: string) => request("POST", `${mcpPath(id)}/oauth/start`, McpOAuthStartResponse),
 };
 
 export const usageApi = {

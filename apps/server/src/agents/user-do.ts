@@ -51,6 +51,7 @@ import { generateText } from "ai";
 import { createLanguageModel } from "../chat/model.ts";
 import { importMasterKey } from "../crypto/envelope.ts";
 import { openMcp } from "../mcp/client.ts";
+import { AUTHORIZE_FIRST, REAUTHORIZE, runOAuth } from "../mcp/oauth.ts";
 import { mcpError } from "../mcp/security.ts";
 import { McpStore, type McpTarget } from "../mcp/store.ts";
 import { McpInputError } from "../mcp/url.ts";
@@ -184,11 +185,143 @@ export class UserDO extends Agent<Env> {
     }
     return removed;
   }
+  async startMcpOAuth(id: string, state: string, redirectUri: string) {
+    const store = this.mcpConfigs();
+    const current = await store.oauthData(id);
+    if (!current) return { inputError: "找不到这个 OAuth 连接" };
+    try {
+      const data = {
+        redirectUri,
+        client: current.data?.client,
+        authorizationServer: current.data?.authorizationServer,
+      };
+      const result = await runOAuth({
+        url: current.view.url,
+        config: current.config,
+        data,
+        state,
+        local: this.env.ENVIRONMENT === "local",
+      });
+      if (
+        !result.authorizationUrl ||
+        !(await store.saveOAuthPending(id, current.view.version, state, data))
+      ) {
+        return { inputError: "连接已更新，请重新授权" };
+      }
+      return { authorizationUrl: result.authorizationUrl };
+    } catch (error) {
+      return { inputError: mcpError(error) };
+    }
+  }
+
+  async completeMcpOAuth(
+    id: string,
+    state: string,
+    code: string,
+    issuer?: string,
+  ): Promise<boolean> {
+    const store = this.mcpConfigs();
+    const current = await store.oauthData(id, state);
+    if (!current?.data) return false;
+    const result = await runOAuth({
+      url: current.view.url,
+      config: current.config,
+      data: current.data,
+      state,
+      code,
+      issuer,
+      local: this.env.ENVIRONMENT === "local",
+    });
+    if (
+      !result.authorized ||
+      !(await store.finishOAuth(id, current.view.version, state, current.data))
+    )
+      return false;
+    this.changed("mcp");
+    return true;
+  }
+
+  private oauthRefreshes = new Map<string, Promise<void>>();
+
+  async mcpAccessToken(
+    id: string,
+    version: number,
+    rejected?: string,
+    agentId?: string,
+    final = false,
+  ): Promise<{ token: string } | { error: string }> {
+    const store = this.mcpConfigs();
+    const allowed = () =>
+      agentId
+        ? this.mcpAllowed(agentId, id, version)
+        : Promise.resolve(store.get(id)?.version === version);
+    if (!(await allowed())) return { error: "MCP 连接已更新，请重新发起请求" };
+    let current = await store.oauthData(id);
+    if (current?.view.oauth?.status !== "authorized" || !current.data?.tokens) {
+      return {
+        error: current?.view.oauth?.status === "reauthorize" ? REAUTHORIZE : AUTHORIZE_FIRST,
+      };
+    }
+    if (final) {
+      if (
+        rejected === current.data.tokens.access_token &&
+        current.cipher &&
+        (await store.refreshOAuth(id, version, current.cipher, null))
+      )
+        this.changed("mcp");
+      return { error: REAUTHORIZE };
+    }
+    const expiresAt = current.data.expiresAt;
+    if (
+      rejected === current.data.tokens.access_token ||
+      (expiresAt != null && expiresAt <= Date.now() + 30_000)
+    ) {
+      const refreshKey = current.cipher;
+      if (!refreshKey) return { error: REAUTHORIZE };
+      let refresh = this.oauthRefreshes.get(refreshKey);
+      if (!refresh) {
+        const { data, view, config } = current;
+        refresh = (async () => {
+          let refreshed = false;
+          try {
+            if (data.tokens?.refresh_token) {
+              refreshed = !!(
+                await runOAuth({
+                  url: view.url,
+                  config,
+                  data,
+                  local: this.env.ENVIRONMENT === "local",
+                })
+              ).authorized;
+            }
+          } catch {
+            // SDK 拒绝刷新后，要求用户重新授权。
+          }
+          if (await store.refreshOAuth(id, version, refreshKey, refreshed ? data : null))
+            this.changed("mcp");
+        })().finally(() => this.oauthRefreshes.delete(refreshKey));
+        this.oauthRefreshes.set(refreshKey, refresh);
+      }
+      await refresh;
+      current = await store.oauthData(id);
+    }
+    if (!(await allowed()) || current?.view.version !== version)
+      return { error: "MCP 连接已更新，请重新发起请求" };
+    const token = current.data?.tokens?.access_token;
+    return current.view.oauth?.status === "authorized" && token
+      ? { token }
+      : { error: REAUTHORIZE };
+  }
+
   async testMcp(id: string): Promise<McpView | null> {
     const target = await this.mcpConfigs().target(id);
     if (!target) return null;
     try {
-      const session = await openMcp(target, { local: this.env.ENVIRONMENT === "local" });
+      const session = await openMcp(target, {
+        local: this.env.ENVIRONMENT === "local",
+        oauthToken: (rejected, final) =>
+          this.mcpAccessToken(id, target.view.version, rejected, undefined, final),
+      });
       try {
         return await this.recordMcpCheck(id, target.view.version, session.catalog, null);
       } finally {

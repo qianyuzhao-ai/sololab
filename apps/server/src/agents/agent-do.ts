@@ -633,6 +633,8 @@ export class AgentDO extends Agent<Env> {
       remote = await connectMcpTools(mcpTargets, {
         local: this.env.ENVIRONMENT === "local",
         signal: controller.signal,
+        oauthToken: (id, version, rejected, final) =>
+          userDo.mcpAccessToken(id, version, rejected, this.agentId(), final),
         allowed: (id, version) => userDo.mcpAllowed(this.agentId(), id, version),
         checked: (id, version, tools, error) => userDo.recordMcpCheck(id, version, tools, error),
       });

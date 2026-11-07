@@ -1,4 +1,5 @@
 import { createMiddleware } from "hono/factory";
+import { MCP_OAUTH_CALLBACK } from "./mcp/oauth-state.ts";
 
 /** Mac WebView 跨源请求和 WebSocket 握手使用这个 Origin。 */
 export const DESKTOP_ORIGIN = "tauri://localhost";
@@ -16,6 +17,7 @@ export const requireClientOrigin = createMiddleware<{ Bindings: { ENVIRONMENT: s
     if (
       c.env.ENVIRONMENT !== "local" &&
       c.req.path !== "/api/health" &&
+      !(c.req.method === "GET" && c.req.path === MCP_OAUTH_CALLBACK) &&
       c.req.header("Origin") !== DESKTOP_ORIGIN
     ) {
       return c.json({ error: "forbidden", message: "请使用 SoloLab 客户端访问" }, 403);

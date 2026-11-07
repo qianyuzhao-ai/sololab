@@ -13,6 +13,7 @@ import {
 import {
   CreateMcpRequest,
   McpListResponse,
+  McpOAuthStartResponse,
   McpView,
   ToggleMcpRequest,
   UpdateMcpRequest,
@@ -94,6 +95,7 @@ export function buildJsonSchema(): string {
       ToggleMcpRequest: z.toJSONSchema(ToggleMcpRequest, { io: "input" }),
       McpView: z.toJSONSchema(McpView, { io: "input" }),
       McpListResponse: z.toJSONSchema(McpListResponse, { io: "input" }),
+      McpOAuthStartResponse: z.toJSONSchema(McpOAuthStartResponse, { io: "input" }),
       MemoryId: z.toJSONSchema(MemoryId, { io: "input" }),
       MemoryListQuery: z.toJSONSchema(MemoryListQuery, { io: "input" }),
       MemoryView: z.toJSONSchema(MemoryView, { io: "input" }),

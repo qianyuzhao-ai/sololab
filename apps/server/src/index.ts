@@ -44,6 +44,12 @@ import { authTrustedOrigins, DESKTOP_ORIGIN, requireClientOrigin } from "./clien
 import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
 import { buildOtpEmail, sendWithResend } from "./email.ts";
 import { localOnly } from "./local-only.ts";
+import {
+  MCP_OAUTH_CALLBACK,
+  newOAuthState,
+  saveOAuthState,
+  takeOAuthState,
+} from "./mcp/oauth-state.ts";
 import { AGENT_ID_PATTERN, agentObjectName } from "./names.ts";
 import { readProtocolPolicy } from "./protocol/session.ts";
 import { checkProvider } from "./providers/check.ts";
@@ -353,6 +359,48 @@ app.delete("/api/skills/:id", withAuth, requireSession, async (c) => {
 });
 
 // ---- MCP 连接：归整个应用（设置 → 自定义），agent 的使用权限跟着 agent 保存（mcpIds） ----
+
+app.post("/api/mcp/:id/oauth/start", withAuth, requireSession, async (c) => {
+  const id = c.req.param("id");
+  const state = newOAuthState();
+  const origin =
+    c.env.ENVIRONMENT === "local"
+      ? "http://localhost:5173"
+      : "https://sololab-staging.sololab-server.workers.dev";
+  const result = await (await userDo(c)).startMcpOAuth(id, state, origin + MCP_OAUTH_CALLBACK);
+  if (!result.authorizationUrl) return badRequest(result.inputError ?? "无法开始 OAuth 授权");
+  await saveOAuthState(c.env.DB, state, c.var.session.user.id, id);
+  return c.json({ authorizationUrl: result.authorizationUrl });
+});
+
+app.get(MCP_OAUTH_CALLBACK, async (c) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+  const state = c.req.query("state") ?? "";
+  const code = c.req.query("code");
+  let complete = false;
+  try {
+    const pending = await takeOAuthState(c.env.DB, state);
+    if (pending && code && code.length <= 8192 && !c.req.query("error")) {
+      const owner = await getAgentByName(c.env.USER_DO, pending.user_id);
+      complete = await owner.completeMcpOAuth(
+        pending.connection_id,
+        state,
+        code,
+        c.req.query("iss"),
+      );
+    }
+  } catch {
+    // 回调不回显远端错误或查询参数。
+  }
+  const title = complete ? "授权完成" : "授权未完成";
+  const detail = complete ? "可以关闭这个页面并返回 SoloLab。" : "请返回 SoloLab 重新发起授权。";
+  return c.html(
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${title}</title><h1>${title}</h1><p>${detail}</p></html>`,
+    complete ? 200 : 400,
+  );
+});
 
 app.get("/api/mcp", withAuth, requireSession, async (c) => {
   return c.json({ connections: await (await userDo(c)).listMcp() });

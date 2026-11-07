@@ -7,6 +7,7 @@ import {
   guardedFetch,
   McpFailure,
   mcpError,
+  type OAuthTokenLoader,
   redact,
   redactValue,
   withSignal,
@@ -27,6 +28,7 @@ export async function openMcp(
     local?: boolean;
     signal?: AbortSignal;
     fetch?: typeof fetch;
+    oauthToken?: OAuthTokenLoader;
     allowed?: () => Promise<boolean>;
     connectTimeout?: number;
     toolTimeout?: number;
@@ -41,6 +43,7 @@ export async function openMcp(
     AbortSignal.timeout(options.connectTimeout ?? MCP_CONNECT_TIMEOUT),
   ]);
   let client: MCPClient | undefined;
+  const seen = new Set<string>();
   const close = async () => {
     const timer = setTimeout(() => lifetime.abort(), 1000);
     try {
@@ -59,7 +62,14 @@ export async function openMcp(
         type: target.view.transport,
         url: target.view.url,
         headers: authHeaders(target.auth),
-        fetch: guardedFetch(target.view.url, target.auth, signal, options.local, options.fetch),
+        fetch: guardedFetch(
+          target.view.url,
+          target.auth,
+          signal,
+          options.local,
+          options.fetch,
+          options.oauthToken ? { token: options.oauthToken, seen } : undefined,
+        ),
       },
       initializationOptions: {
         timeout: options.connectTimeout ?? MCP_CONNECT_TIMEOUT,
@@ -102,13 +112,13 @@ export async function openMcp(
         .join("")
         .slice(0, 24);
       const alias = `mcp_${target.view.id.replace(/-/g, "")}_${hash}`;
-      const safe = redactValue(definition, target.auth);
+      const safe = redactValue(definition, target.auth, seen);
       const baseTool = client.toolsFromDefinitions({ tools: [{ ...safe, name: alias }] })[alias];
       if (!baseTool) throw new McpFailure("MCP 工具的参数格式不受支持");
-      const name = redact(definition.name, target.auth).slice(0, 256);
+      const name = redact(definition.name, target.auth, seen).slice(0, 256);
       catalog.push({
         name,
-        description: redact(definition.description ?? "", target.auth).slice(0, 1000),
+        description: redact(definition.description ?? "", target.auth, seen).slice(0, 1000),
       });
       labels[alias] = `${target.view.name} / ${name}`.slice(0, 180);
       const activeClient = client;
@@ -130,7 +140,7 @@ export async function openMcp(
               arguments: args as Record<string, unknown>,
               options: { timeout: options.toolTimeout ?? MCP_TOOL_TIMEOUT, signal: requestSignal },
             });
-            const safeResult = redactValue(result, target.auth);
+            const safeResult = redactValue(result, target.auth, seen);
             if (result.isError)
               throw new McpFailure(
                 `远端工具执行失败：${JSON.stringify(limitOutput(safeResult)).slice(0, 1000)}`,
