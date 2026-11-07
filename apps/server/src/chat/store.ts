@@ -141,9 +141,20 @@ export class ChatStore {
     return { messages: rows.slice(0, limit).map(toMessage), hasMore: rows.length > limit };
   }
 
-  /** 最近 limit 条消息，给模型当上下文。 */
-  recent(limit: number): ChatMessage[] {
-    return this.after(0, limit);
+  /** 按索引从新到旧分批读，避免为一次回复读取整个会话。 */
+  *newest(afterSeq: number, beforeSeq: number): Iterable<ChatMessage> {
+    this.migrate();
+    let cursor = beforeSeq;
+    while (cursor > afterSeq) {
+      const rows = this.sql<MessageRow>`SELECT * FROM messages
+        WHERE session_id = ${this.session} AND seq > ${afterSeq} AND seq < ${cursor}
+        ORDER BY seq DESC LIMIT 32`;
+      for (const row of rows) {
+        cursor = row.seq;
+        yield toMessage(row);
+      }
+      if (rows.length < 32) break;
+    }
   }
 
   last(): ChatMessage | null {

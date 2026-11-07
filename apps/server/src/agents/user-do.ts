@@ -220,6 +220,7 @@ export class UserDO extends Agent<Env> {
     providerId: string,
     model: string,
     taskId: string | null,
+    purpose: "reply" | "summary" = "reply",
   ): Promise<UsagePermit> {
     const agent = this.accounts().getAgent(agentId),
       provider = this.providers().get(providerId);
@@ -230,7 +231,9 @@ export class UserDO extends Agent<Env> {
       if (
         !task ||
         task.toAgentId !== agentId ||
-        (task.status !== "running" && task.status !== "pending")
+        (task.status !== "running" &&
+          task.status !== "pending" &&
+          !(purpose === "summary" && task.status === "needs_input"))
       )
         return {
           allowed: false,
@@ -569,8 +572,15 @@ export class UserDO extends Agent<Env> {
    * 给 AgentDO 调模型用：解密出 Key。只在服务端两个 DO 之间传，不会返回给客户端。
    * Provider 已经删了就返回 null。
    */
-  async resolveModel(providerId: string): Promise<ProviderTarget | null> {
-    return this.providers().target(providerId);
+  async resolveModel(
+    providerId: string,
+    model: string,
+  ): Promise<(ProviderTarget & { contextWindow: number | null }) | null> {
+    const store = this.providers();
+    const target = await store.target(providerId);
+    if (!target) return null;
+    const details = store.get(providerId)?.modelDetails?.find((entry) => entry.id === model);
+    return { ...target, contextWindow: details?.contextWindow ?? null };
   }
 
   async listProviders(): Promise<ProviderView[]> {

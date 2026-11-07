@@ -26,16 +26,13 @@ import {
   getAgentByName,
   type WSMessage,
 } from "agents";
-import {
-  buildContext,
-  buildSystemPrompt,
-  CONTEXT_LIMIT,
-  toPreview,
-  withLiveParts,
-} from "../chat/context.ts";
+import { budgetContext, contextBudget } from "../chat/budget-context.ts";
+import { compactSession } from "../chat/compact.ts";
+import { buildSystemPrompt, toPreview, withLiveParts } from "../chat/context.ts";
 import { createLanguageModel } from "../chat/model.ts";
 import { MAX_STEPS, runReply, TASK_MAX_STEPS } from "../chat/run-reply.ts";
 import { ChatStore, MAIN_SESSION } from "../chat/store.ts";
+import { SummaryStore } from "../chat/summary-store.ts";
 import { normalizeUsage } from "../chat/usage.ts";
 import { connectMcpTools } from "../mcp/runtime.ts";
 import { McpFailure, mcpError } from "../mcp/security.ts";
@@ -83,6 +80,8 @@ export class AgentDO extends Agent<Env> {
 
   private profileReady = false;
   private stores = new Map<string, ChatStore>();
+  private summaries?: SummaryStore;
+  private compacting = new Set<string>();
   /**
    * 正在生成的回复，每个会话最多一条（主对话一条，每个任务一条，可以同时跑）。
    * parts 是到目前为止的全部片段（比库里的新）。
@@ -440,10 +439,12 @@ export class AgentDO extends Agent<Env> {
   private async generate(session: string, controller: AbortController): Promise<void> {
     const isTask = session !== MAIN_SESSION;
     const store = this.chats(session);
-    const history = store.recent(CONTEXT_LIMIT);
+    const inputSeq = store.last()?.seq ?? 0;
     const config = await this.getConfig();
     const userDo = await this.userDo();
-    const target = config.model ? await userDo.resolveModel(config.model.providerId) : null;
+    const target = config.model
+      ? await userDo.resolveModel(config.model.providerId, config.model.model)
+      : null;
     const push = (message: ServerMessage) => this.broadcastChat(message);
 
     const reply = store.startAssistant(config.model?.model ?? null);
@@ -494,29 +495,42 @@ export class AgentDO extends Agent<Env> {
     }
 
     const modelRef = config.model;
-    const meter = createUsageMeter({
-      agentId: this.agentId(),
-      providerId: config.model.providerId,
-      model: config.model.model,
-      taskId: isTask ? session : null,
-      messageId: reply.id,
-      outbox: this.outbox(),
-      permit: () =>
-        userDo.usagePermit(
-          this.agentId(),
-          modelRef.providerId,
-          modelRef.model,
-          isTask ? session : null,
-        ),
-      report: (record) => userDo.reportUsage(record),
-      check: (price) =>
-        userDo.checkUsageBudget(this.agentId(), isTask ? session : null, price, true),
-    });
+    const createMeter = (messageId: string, purpose: "reply" | "summary") =>
+      createUsageMeter({
+        agentId: this.agentId(),
+        providerId: modelRef.providerId,
+        model: modelRef.model,
+        taskId: isTask ? session : null,
+        messageId,
+        outbox: this.outbox(),
+        permit: () =>
+          userDo.usagePermit(
+            this.agentId(),
+            modelRef.providerId,
+            modelRef.model,
+            isTask ? session : null,
+            purpose,
+          ),
+        report: (record) => userDo.reportUsage(record),
+        check: (price) =>
+          userDo.checkUsageBudget(this.agentId(), isTask ? session : null, price, true),
+      });
+    const meter = createMeter(reply.id, "reply");
     const reports = deferTaskReport(this.toolContext(session));
     const nativeTools = toolsFor(
       role,
       isTask ? reports.context : this.toolContext(session),
       isTask ? "task" : "chat",
+    );
+    const budget = contextBudget(target.contextWindow);
+    const model = createLanguageModel(target, modelRef.model);
+    this.summaries ??= new SummaryStore(this.sql.bind(this));
+    const summaries = this.summaries;
+    const summary = summaries.latest(session);
+    const { messages } = budgetContext(
+      store.newest(summary?.upto_seq ?? 0, inputSeq + 1),
+      budget,
+      summary?.summary,
     );
     let remote: Awaited<ReturnType<typeof connectMcpTools>>;
     try {
@@ -571,9 +585,9 @@ export class AgentDO extends Agent<Env> {
     let result: Awaited<ReturnType<typeof runReply>>;
     try {
       result = await runReply({
-        model: createLanguageModel(target, config.model.model),
+        model,
         system: buildSystemPrompt(config.persona, profile, extra),
-        messages: buildContext(history),
+        messages,
         tools: { ...nativeTools, ...remote.tools },
         toolLabels: remote.labels,
         beforeStep: meter.beforeStep,
@@ -634,6 +648,23 @@ export class AgentDO extends Agent<Env> {
       result.usage,
     );
     if (isTask) await this.settleTask(session, result.parts, finalError, aborted);
+    if (status === "done" && !this.compacting.has(session)) {
+      this.compacting.add(session);
+      this.keepAliveWhile(() =>
+        compactSession({
+          store,
+          summaries,
+          budget,
+          replySeq: reply.seq,
+          inputSeq,
+          model,
+          modelId: modelRef.model,
+          createMeter: () => createMeter(crypto.randomUUID(), "summary"),
+        }),
+      )
+        .catch(() => console.error("上下文压缩失败，下轮回复后重试"))
+        .finally(() => this.compacting.delete(session));
+    }
   }
 
   /**
