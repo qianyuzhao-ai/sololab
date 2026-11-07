@@ -11,8 +11,11 @@ import {
   type CreateAgentRequest,
   type CreateMcpRequest,
   type CreateProviderRequest,
+  LocalMcpListResponse,
   McpListResponse,
+  McpOAuthStartResponse,
   McpView,
+  MemoryListResponse,
   MeResponse,
   ModelPrice,
   ModelVerification,
@@ -22,6 +25,8 @@ import {
   ProviderView,
   type SaveModelPrice,
   type SaveProviderModel,
+  SkillDetail,
+  SkillListResponse,
   TaskView,
   type TestProviderRequest,
   TestProviderResponse,
@@ -65,6 +70,33 @@ async function request<T>(
   return schema.parse(await res.json());
 }
 
+export const localMcpApi = {
+  list: () => request("GET", "/api/local-mcp", LocalMcpListResponse),
+};
+
+export const skillApi = {
+  list: () => request("GET", "/api/skills", SkillListResponse),
+  get: (id: string) => request("GET", `/api/skills/${id}`, SkillDetail),
+  save: (markdown: string, id?: string) =>
+    request(id ? "PUT" : "POST", id ? `/api/skills/${id}` : "/api/skills", SkillDetail, {
+      markdown,
+    }),
+  toggle: (id: string, enabled: boolean) =>
+    request("PATCH", `/api/skills/${id}`, SkillDetail, { enabled }),
+  remove: (id: string) => request("DELETE", `/api/skills/${id}`, null),
+};
+
+export const memoryApi = {
+  list: (agentId: string, before?: number) =>
+    request(
+      "GET",
+      `/api/agents/${agentId}/memories${before ? `?before=${before}` : ""}`,
+      MemoryListResponse,
+    ),
+  remove: (agentId: string, id?: string) =>
+    request("DELETE", `/api/agents/${agentId}/memories${id ? `/${id}` : ""}`, null),
+};
+
 const TestedProvider = z.object({ provider: ProviderView, result: TestProviderResponse });
 
 /** MCP 连接归整个应用（设置 → 自定义）。agent 能用哪些，跟着 agent 保存（mcpIds）。 */
@@ -76,6 +108,7 @@ export const mcpApi = {
   toggle: (id: string, enabled: boolean) => request("PATCH", mcpPath(id), McpView, { enabled }),
   remove: (id: string) => request("DELETE", mcpPath(id), null),
   test: (id: string) => request("POST", `${mcpPath(id)}/test`, McpView, {}),
+  startOAuth: (id: string) => request("POST", `${mcpPath(id)}/oauth/start`, McpOAuthStartResponse),
 };
 
 export const usageApi = {

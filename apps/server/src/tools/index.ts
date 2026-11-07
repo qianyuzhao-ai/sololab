@@ -7,6 +7,7 @@
 import type { TaskView } from "@sololab/protocol";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
+import { type MemoryToolContext, memoryTools } from "../memory/tools.ts";
 
 export type AgentRole = "primary" | "worker";
 
@@ -212,8 +213,13 @@ function withOutputLimit(tools: ToolSet): ToolSet {
  * - 工作 agent 做任务时：ask_requester、complete_task。跟用户直接聊天时不挂。
  * - 都有：current_time。
  */
-export function toolsFor(role: AgentRole, ctx: ToolContext, mode: RunMode = "chat"): ToolSet {
-  const common = { current_time: currentTime(ctx) };
+export function toolsFor(
+  role: AgentRole,
+  ctx: ToolContext,
+  mode: RunMode = "chat",
+  memory?: MemoryToolContext,
+): ToolSet {
+  const common = { current_time: currentTime(ctx), ...(memory && memoryTools(memory)) };
   if (role === "primary") {
     return withOutputLimit({
       ...common,

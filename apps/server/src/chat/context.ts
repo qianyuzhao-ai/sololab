@@ -13,9 +13,6 @@ import {
 } from "@sololab/protocol";
 import type { AssistantModelMessage, ModelMessage, ToolModelMessage } from "ai";
 
-/** 上下文最多带几条消息。 */
-export const CONTEXT_LIMIT = 40;
-
 /** 系统提示词 = 人格描述 + 「关于你」+ 额外的几段（工作 agent 名单、任务说明）。空的部分不写进去。 */
 export function buildSystemPrompt(
   persona: string,

@@ -19,6 +19,7 @@ import {
 import { AgentConnection, type UserServerMessage } from "./agent-connection.ts";
 import { notifyTask } from "./app-settings.ts";
 import { clientApp, socketUrl } from "./platform.ts";
+import { LocalMcpProvider } from "./use-local-mcp.tsx";
 import {
   type ActivityMap,
   applyActivityEvent,
@@ -30,7 +31,7 @@ import {
 const ActivityContext = createContext<ActivityMap>({});
 const TaskContext = createContext<TaskMap>({});
 
-export function UserEventsProvider({ children }: { children: ReactNode }) {
+export function UserEventsProvider({ children, owner }: { children: ReactNode; owner: string }) {
   const queryClient = useQueryClient();
   const connection = useMemo(
     () =>
@@ -79,7 +80,7 @@ export function UserEventsProvider({ children }: { children: ReactNode }) {
     const offReady = connection.onReady(() => {
       connection.sendEvent({ type: "user.sync" });
       for (const queryKey of queryKeysFor("usage")) queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["mcp"] });
+      for (const queryKey of queryKeysFor("mcp")) queryClient.invalidateQueries({ queryKey });
     });
     connection.start();
     return () => {
@@ -91,7 +92,11 @@ export function UserEventsProvider({ children }: { children: ReactNode }) {
 
   return (
     <ActivityContext value={activities}>
-      <TaskContext value={tasks}>{children}</TaskContext>
+      <TaskContext value={tasks}>
+        <LocalMcpProvider owner={owner} connection={connection}>
+          {children}
+        </LocalMcpProvider>
+      </TaskContext>
     </ActivityContext>
   );
 }

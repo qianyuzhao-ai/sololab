@@ -1,3 +1,4 @@
+import type { LocalCall } from "@sololab/protocol";
 /**
  * UserDO：每个用户一个 Durable Object，名字就是用户 id。
  *
@@ -44,13 +45,18 @@ import {
   Agent,
   type AgentStaticOptions,
   type Connection,
+  type ConnectionContext,
   getAgentByName,
   type WSMessage,
 } from "agents";
 import { generateText } from "ai";
 import { createLanguageModel } from "../chat/model.ts";
+import { DESKTOP_ORIGIN } from "../client-origin.ts";
 import { importMasterKey } from "../crypto/envelope.ts";
+import { LOCAL_OFFLINE, LocalBridge } from "../local-mcp/bridge.ts";
+import { LocalMcpStore } from "../local-mcp/store.ts";
 import { openMcp } from "../mcp/client.ts";
+import { AUTHORIZE_FIRST, REAUTHORIZE, runOAuth } from "../mcp/oauth.ts";
 import { mcpError } from "../mcp/security.ts";
 import { McpStore, type McpTarget } from "../mcp/store.ts";
 import { McpInputError } from "../mcp/url.ts";
@@ -63,6 +69,8 @@ import {
 } from "../protocol/session.ts";
 import { checkProvider, type ProviderTarget } from "../providers/check.ts";
 import { ProviderInputError, ProviderStore } from "../providers/store.ts";
+import { parseSkill } from "../skills/parse.ts";
+import { SkillStore } from "../skills/store.ts";
 import { type TaskResult, TaskStore } from "../tasks/store.ts";
 import type { AgentRole, AgentSummary } from "../tools/index.ts";
 import { budgetReason } from "../usage/budget.ts";
@@ -85,6 +93,122 @@ export class UserDO extends Agent<Env> {
   private taskStore?: TaskStore;
   private usageStore?: UsageStore;
   private mcpStore?: McpStore;
+
+  private skillStore?: SkillStore;
+
+  private skills(): SkillStore {
+    this.skillStore ??= new SkillStore(this.sql.bind(this));
+    return this.skillStore;
+  }
+
+  listSkills() {
+    return this.skills().list();
+  }
+
+  getSkill(id: string) {
+    return this.skills().get(id);
+  }
+
+  saveSkill(markdown: string, id?: string) {
+    let draft: ReturnType<typeof parseSkill>;
+    try {
+      draft = parseSkill(markdown);
+    } catch (error) {
+      return { inputError: error instanceof Error ? error.message : "Skill 格式不正确" };
+    }
+    const saved = this.skills().save(draft, id);
+    if (saved && !("inputError" in saved)) this.changed("agents");
+    return saved;
+  }
+
+  toggleSkill(id: string, enabled: boolean) {
+    const result = this.skills().toggle(id, enabled);
+    if (result) this.changed("agents");
+    return result;
+  }
+
+  removeSkill(id: string): boolean {
+    const result = this.ctx.storage.transactionSync(() => this.skills().remove(id));
+    if (result) this.changed("agents");
+    return result;
+  }
+
+  agentSkillIds(agentId: string) {
+    return this.skills().idsFor(agentId);
+  }
+
+  skillCatalog(agentId: string) {
+    return this.skills().catalog(agentId);
+  }
+
+  loadSkill(agentId: string, name: string) {
+    return this.skills().load(agentId, name);
+  }
+
+  private checkSkillIds(ids?: string[]): InputError | undefined {
+    if (ids?.some((id) => !this.skills().get(id))) return { inputError: "选的 Skill 不存在" };
+  }
+
+  private localStore?: LocalMcpStore;
+  private localBridge = new LocalBridge();
+
+  private localMcp(): LocalMcpStore {
+    this.localStore ??= new LocalMcpStore(this.sql.bind(this));
+    return this.localStore;
+  }
+
+  private localConnection(deviceId: string) {
+    return [...this.getConnections<SessionState>()].find(
+      (connection) =>
+        connection.readyState === 1 &&
+        connection.state?.phase === "ready" &&
+        connection.state.deviceId === deviceId &&
+        connection.state.deviceSynced,
+    );
+  }
+
+  listLocalMcp() {
+    return this.localMcp()
+      .list()
+      .map((server) => ({ ...server, online: !!this.localConnection(server.deviceId) }));
+  }
+
+  agentLocalMcpIds(agentId: string) {
+    return this.localMcp().idsFor(agentId);
+  }
+
+  localMcpTargets(agentId: string) {
+    return this.accounts().getAgent(agentId) ? this.localMcp().targets(agentId) : [];
+  }
+
+  async callLocalTool(
+    agentId: string,
+    input: Pick<LocalCall, "callId" | "serverId" | "revision" | "tool" | "args">,
+  ) {
+    const agent = this.accounts().getAgent(agentId);
+    const target = this.localMcp()
+      .targets(agentId)
+      .find((server) => server.id === input.serverId && server.revision === input.revision);
+    const tool = target?.tools.find((candidate) => candidate.name === input.tool);
+    if (!agent || !target || !tool)
+      return { ok: false as const, error: "本机 MCP 工具已停用、更新或未授权" };
+    const connection = this.localConnection(target.deviceId);
+    if (!connection) return { ok: false as const, error: LOCAL_OFFLINE };
+    if (JSON.stringify(input.args).length > 65_536)
+      return { ok: false as const, error: "本机工具参数过长" };
+    return this.keepAliveWhile(() =>
+      this.localBridge.call(connection.id, (message) => connection.send(encodeMessage(message)), {
+        ...input,
+        type: "local.call",
+        agentName: agent.name,
+        confirm: tool.confirm,
+      }),
+    );
+  }
+
+  cancelLocalTool(callId: string): void {
+    this.localBridge.cancel(callId);
+  }
 
   private mcpConfigs(): McpStore {
     this.mcpStore ??= new McpStore(
@@ -127,11 +251,143 @@ export class UserDO extends Agent<Env> {
     }
     return removed;
   }
+  async startMcpOAuth(id: string, state: string, redirectUri: string) {
+    const store = this.mcpConfigs();
+    const current = await store.oauthData(id);
+    if (!current) return { inputError: "找不到这个 OAuth 连接" };
+    try {
+      const data = {
+        redirectUri,
+        client: current.data?.client,
+        authorizationServer: current.data?.authorizationServer,
+      };
+      const result = await runOAuth({
+        url: current.view.url,
+        config: current.config,
+        data,
+        state,
+        local: this.env.ENVIRONMENT === "local",
+      });
+      if (
+        !result.authorizationUrl ||
+        !(await store.saveOAuthPending(id, current.view.version, state, data))
+      ) {
+        return { inputError: "连接已更新，请重新授权" };
+      }
+      return { authorizationUrl: result.authorizationUrl };
+    } catch (error) {
+      return { inputError: mcpError(error) };
+    }
+  }
+
+  async completeMcpOAuth(
+    id: string,
+    state: string,
+    code: string,
+    issuer?: string,
+  ): Promise<boolean> {
+    const store = this.mcpConfigs();
+    const current = await store.oauthData(id, state);
+    if (!current?.data) return false;
+    const result = await runOAuth({
+      url: current.view.url,
+      config: current.config,
+      data: current.data,
+      state,
+      code,
+      issuer,
+      local: this.env.ENVIRONMENT === "local",
+    });
+    if (
+      !result.authorized ||
+      !(await store.finishOAuth(id, current.view.version, state, current.data))
+    )
+      return false;
+    this.changed("mcp");
+    return true;
+  }
+
+  private oauthRefreshes = new Map<string, Promise<void>>();
+
+  async mcpAccessToken(
+    id: string,
+    version: number,
+    rejected?: string,
+    agentId?: string,
+    final = false,
+  ): Promise<{ token: string } | { error: string }> {
+    const store = this.mcpConfigs();
+    const allowed = () =>
+      agentId
+        ? this.mcpAllowed(agentId, id, version)
+        : Promise.resolve(store.get(id)?.version === version);
+    if (!(await allowed())) return { error: "MCP 连接已更新，请重新发起请求" };
+    let current = await store.oauthData(id);
+    if (current?.view.oauth?.status !== "authorized" || !current.data?.tokens) {
+      return {
+        error: current?.view.oauth?.status === "reauthorize" ? REAUTHORIZE : AUTHORIZE_FIRST,
+      };
+    }
+    if (final) {
+      if (
+        rejected === current.data.tokens.access_token &&
+        current.cipher &&
+        (await store.refreshOAuth(id, version, current.cipher, null))
+      )
+        this.changed("mcp");
+      return { error: REAUTHORIZE };
+    }
+    const expiresAt = current.data.expiresAt;
+    if (
+      rejected === current.data.tokens.access_token ||
+      (expiresAt != null && expiresAt <= Date.now() + 30_000)
+    ) {
+      const refreshKey = current.cipher;
+      if (!refreshKey) return { error: REAUTHORIZE };
+      let refresh = this.oauthRefreshes.get(refreshKey);
+      if (!refresh) {
+        const { data, view, config } = current;
+        refresh = (async () => {
+          let refreshed = false;
+          try {
+            if (data.tokens?.refresh_token) {
+              refreshed = !!(
+                await runOAuth({
+                  url: view.url,
+                  config,
+                  data,
+                  local: this.env.ENVIRONMENT === "local",
+                })
+              ).authorized;
+            }
+          } catch {
+            // SDK 拒绝刷新后，要求用户重新授权。
+          }
+          if (await store.refreshOAuth(id, version, refreshKey, refreshed ? data : null))
+            this.changed("mcp");
+        })().finally(() => this.oauthRefreshes.delete(refreshKey));
+        this.oauthRefreshes.set(refreshKey, refresh);
+      }
+      await refresh;
+      current = await store.oauthData(id);
+    }
+    if (!(await allowed()) || current?.view.version !== version)
+      return { error: "MCP 连接已更新，请重新发起请求" };
+    const token = current.data?.tokens?.access_token;
+    return current.view.oauth?.status === "authorized" && token
+      ? { token }
+      : { error: REAUTHORIZE };
+  }
+
   async testMcp(id: string): Promise<McpView | null> {
     const target = await this.mcpConfigs().target(id);
     if (!target) return null;
     try {
-      const session = await openMcp(target, { local: this.env.ENVIRONMENT === "local" });
+      const session = await openMcp(target, {
+        local: this.env.ENVIRONMENT === "local",
+        oauthToken: (rejected, final) =>
+          this.mcpAccessToken(id, target.view.version, rejected, undefined, final),
+      });
       try {
         return await this.recordMcpCheck(id, target.view.version, session.catalog, null);
       } finally {
@@ -220,6 +476,7 @@ export class UserDO extends Agent<Env> {
     providerId: string,
     model: string,
     taskId: string | null,
+    purpose: "reply" | "summary" = "reply",
   ): Promise<UsagePermit> {
     const agent = this.accounts().getAgent(agentId),
       provider = this.providers().get(providerId);
@@ -230,7 +487,9 @@ export class UserDO extends Agent<Env> {
       if (
         !task ||
         task.toAgentId !== agentId ||
-        (task.status !== "running" && task.status !== "pending")
+        (task.status !== "running" &&
+          task.status !== "pending" &&
+          !(purpose === "summary" && task.status === "needs_input"))
       )
         return {
           allowed: false,
@@ -321,9 +580,16 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
-    const bad = this.checkMcpIds(input.mcpIds);
+    const bad =
+      this.checkMcpIds(input.mcpIds) ??
+      this.checkSkillIds(input.skillIds) ??
+      (input.localMcpIds?.some((id) => !this.localMcp().has(id))
+        ? { inputError: "选的本机 MCP 不存在" }
+        : null);
     if (bad) return bad;
     const agent = this.accounts().createAgent({ name: input.name, color: input.color });
+    if (input.skillIds?.length) this.skills().setGrants(agent.id, input.skillIds);
+    if (input.localMcpIds?.length) this.localMcp().setGrants(agent.id, input.localMcpIds);
     if (input.mcpIds?.length) {
       this.mcpConfigs().setGrants(agent.id, input.mcpIds);
       this.changed("mcp");
@@ -337,11 +603,18 @@ export class UserDO extends Agent<Env> {
     if (!this.providers().get(input.model.providerId)) {
       return { inputError: "选的 Provider 不存在" };
     }
-    const bad = this.checkMcpIds(input.mcpIds);
+    const bad =
+      this.checkMcpIds(input.mcpIds) ??
+      this.checkSkillIds(input.skillIds) ??
+      (input.localMcpIds?.some((id) => !this.localMcp().has(id))
+        ? { inputError: "选的本机 MCP 不存在" }
+        : null);
     if (bad) return bad;
     const agent = this.accounts().updateAgent(id, { name: input.name, color: input.color });
     if (agent) {
       this.mcpConfigs().setGrants(id, input.mcpIds);
+      if (input.skillIds) this.skills().setGrants(id, input.skillIds);
+      if (input.localMcpIds) this.localMcp().setGrants(id, input.localMcpIds);
       this.changed("agents");
       // 连接卡片上「哪些 agent 能用」也变了
       this.changed("mcp");
@@ -366,6 +639,16 @@ export class UserDO extends Agent<Env> {
       this.changed("mcp");
     }
     return result;
+  }
+
+  async listAgentMemories(id: string, before?: number) {
+    if (!this.accounts().getAgent(id)) return null;
+    return (await this.agentStub(id)).listMemories(before);
+  }
+
+  async deleteAgentMemories(id: string, memoryId?: string): Promise<number | null> {
+    if (!this.accounts().getAgent(id)) return null;
+    return (await this.agentStub(id)).deleteMemories(memoryId);
   }
 
   /** 这个 agent 现在是什么角色。AgentDO 每轮生成前问一次，按角色挂工具。 */
@@ -569,8 +852,15 @@ export class UserDO extends Agent<Env> {
    * 给 AgentDO 调模型用：解密出 Key。只在服务端两个 DO 之间传，不会返回给客户端。
    * Provider 已经删了就返回 null。
    */
-  async resolveModel(providerId: string): Promise<ProviderTarget | null> {
-    return this.providers().target(providerId);
+  async resolveModel(
+    providerId: string,
+    model: string,
+  ): Promise<(ProviderTarget & { contextWindow: number | null }) | null> {
+    const store = this.providers();
+    const target = await store.target(providerId);
+    if (!target) return null;
+    const details = store.get(providerId)?.modelDetails?.find((entry) => entry.id === model);
+    return { ...target, contextWindow: details?.contextWindow ?? null };
   }
 
   async listProviders(): Promise<ProviderView[]> {
@@ -685,23 +975,77 @@ export class UserDO extends Agent<Env> {
   // 全局事件的连接
   // ---------------------------------------------------------------------------
 
-  override onConnect(connection: Connection<SessionState>): void {
-    connection.setState(INITIAL_SESSION);
+  override onConnect(connection: Connection<SessionState>, context: ConnectionContext): void {
+    const request = context.request;
+    const origin = request.headers.get("Origin");
+    const desktop =
+      new URL(request.url).searchParams.has("ticket") &&
+      (origin === DESKTOP_ORIGIN ||
+        (this.env.ENVIRONMENT === "local" && origin === "http://localhost:5173"));
+    connection.setState({ ...INITIAL_SESSION, desktop });
   }
 
   /** 握手、心跳跟 AgentDO 一样；握手后只认 user.sync，回当前所有 agent 的状态。 */
   override onMessage(connection: Connection<SessionState>, message: WSMessage): void {
+    if (typeof message === "string" && message.length > 2_000_000) {
+      connection.close(1009, "message too large");
+      return;
+    }
     const result = handleClientFrame(
       connection.state ?? INITIAL_SESSION,
       typeof message === "string" ? message : null,
       readProtocolPolicy(this.env.MIN_PROTOCOL_VERSION),
       Date.now(),
     );
+    if (
+      connection.state?.phase === "ready" &&
+      connection.state.deviceId &&
+      (result.state.phase !== "ready" || !result.state.deviceId)
+    ) {
+      connection.close(1002, "device handshake repeated");
+      return;
+    }
     connection.setState(result.state);
     for (const reply of result.replies) connection.send(encodeMessage(reply));
     if (result.close) {
       connection.close(result.close.code, result.close.reason);
       return;
+    }
+    const event = result.forward;
+    const state = result.state;
+    if (state.phase === "ready" && state.desktop && state.app === "macos" && state.protocol >= 6) {
+      if (event?.type === "device.hello") {
+        if (state.deviceId) return;
+        for (const old of this.getConnections<SessionState>()) {
+          if (
+            old.id !== connection.id &&
+            old.state?.phase === "ready" &&
+            old.state.deviceId === event.deviceId
+          ) {
+            this.localBridge.disconnect(old.id);
+            old.setState({ ...old.state, deviceId: undefined, deviceSynced: false });
+          }
+        }
+        this.localMcp().register(event, state.protocol);
+        connection.setState({ ...state, deviceId: event.deviceId, deviceSynced: false });
+      } else if (state.deviceId && event?.type === "device.tools") {
+        const deviceId = state.deviceId;
+        const store = this.localMcp();
+        try {
+          this.ctx.storage.transactionSync(() => store.publish(deviceId, event.servers));
+          connection.setState({ ...state, deviceSynced: true });
+          this.changed("mcp");
+          this.changed("agents");
+        } catch {
+          connection.send(
+            encodeMessage({ type: "error", code: "bad_message", message: "本机 MCP 清单无效" }),
+          );
+        }
+      } else if (state.deviceSynced && event?.type === "local.confirm") {
+        this.localBridge.confirm(connection.id, event.callId, event.accepted);
+      } else if (state.deviceSynced && event?.type === "local.result") {
+        this.localBridge.result(connection.id, event);
+      }
     }
     if (result.forward?.type === "user.sync") {
       connection.send(
@@ -711,6 +1055,13 @@ export class UserDO extends Agent<Env> {
           tasks: this.delegations().snapshot(),
         }),
       );
+    }
+  }
+
+  override onClose(connection: Connection<SessionState>): void {
+    this.localBridge.disconnect(connection.id);
+    if (connection.state?.phase === "ready" && connection.state.deviceId) {
+      this.changed("mcp");
     }
   }
 

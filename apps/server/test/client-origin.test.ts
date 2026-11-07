@@ -16,6 +16,10 @@ app.post("/api/auth/email-otp/send-verification-otp", (c) => c.json({ sent: true
 app.get("/api/me", (c) => c.json({ ok: true }));
 app.get("/api/dev/last-otp", (c) => c.json({ otp: "123456" }));
 
+app.get("/api/mcp/oauth/callback", (c) => c.text("callback"));
+app.post("/api/mcp/oauth/callback", (c) => c.text("unexpected"));
+app.get("/api/mcp/oauth/callback/extra", (c) => c.text("unexpected"));
+
 describe("客户端来源限制", () => {
   it.each([undefined, "http://localhost:5173", "http://localhost:8787", DESKTOP_ORIGIN])(
     "本地保留浏览器开发访问：%s",
@@ -131,4 +135,12 @@ describe("登录信任的来源", () => {
   it("staging 不再信任线上网页来源", () => {
     expect(authTrustedOrigins("staging", "https://example.com")).toEqual([DESKTOP_ORIGIN]);
   });
+});
+
+it("staging 只对精确的 GET OAuth 回调路径放行", async () => {
+  const env = { ENVIRONMENT: "staging" };
+  expect((await app.request("/api/mcp/oauth/callback?state=example", {}, env)).status).toBe(200);
+  expect((await app.request("/api/mcp/oauth/callback", { method: "POST" }, env)).status).toBe(403);
+  expect((await app.request("/api/mcp/oauth/callback/extra", {}, env)).status).toBe(403);
+  expect((await app.request("/api/mcp/id/oauth/start", { method: "POST" }, env)).status).toBe(403);
 });

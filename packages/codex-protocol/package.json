@@ -1,0 +1,21 @@
+{
+  "name": "@sololab/codex-protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node-transport.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "codex:download": "node scripts/fetch-codex.ts",
+    "codex:generate": "node scripts/generate.ts",
+    "codex:spike": "node scripts/spike.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "vitest": "5.0.5"
+  }
+}

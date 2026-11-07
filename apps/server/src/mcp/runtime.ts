@@ -1,7 +1,7 @@
 import type { McpToolView } from "@sololab/protocol";
 import type { ToolSet } from "ai";
 import { type McpSession, openMcp } from "./client.ts";
-import { McpFailure, mcpError } from "./security.ts";
+import { McpFailure, mcpError, type OAuthTokenLoader } from "./security.ts";
 import type { McpTarget } from "./store.ts";
 
 export async function connectMcpTools(
@@ -9,6 +9,12 @@ export async function connectMcpTools(
   options: {
     signal: AbortSignal;
     local: boolean;
+    oauthToken?: (
+      id: string,
+      version: number,
+      rejected?: string,
+      final?: boolean,
+    ) => ReturnType<OAuthTokenLoader>;
     allowed: (id: string, version: number) => Promise<boolean>;
     checked: (
       id: string,
@@ -25,9 +31,13 @@ export async function connectMcpTools(
   const results = await Promise.allSettled(
     targets.map(async (target) => {
       try {
+        const { oauthToken } = options;
         const session = await openMcp(target, {
           signal: options.signal,
           local: options.local,
+          oauthToken: oauthToken
+            ? (rejected, final) => oauthToken(target.view.id, target.view.version, rejected, final)
+            : undefined,
           allowed: () => options.allowed(target.view.id, target.view.version),
         });
         sessions.push(session);

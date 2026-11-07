@@ -27,6 +27,16 @@ const reserved = new Set([
 ]);
 export const McpAuth = z.discriminatedUnion("type", [
   z.object({ type: z.literal("none") }),
+  z
+    .object({
+      type: z.literal("oauth"),
+      clientId: z.string().trim().min(1).max(512).optional(),
+      clientSecret: z.string().min(1).max(8192).optional(),
+      issuer: z.string().trim().url().max(2048).optional(),
+    })
+    .refine((value) => !value.clientSecret || !!(value.clientId && value.issuer), {
+      message: "使用 Client Secret 时，请填写 Client ID 和授权服务器 Issuer",
+    }),
   z.object({
     type: z.literal("bearer"),
     token: z
@@ -77,8 +87,14 @@ export const McpView = z.object({
   ...Fields,
   id: z.string(),
   agentIds: z.array(z.string()),
-  authType: z.enum(["none", "bearer", "headers"]),
+  authType: z.enum(["none", "bearer", "headers", "oauth"]),
   credentialHint: z.string(),
+  oauth: z
+    .object({
+      status: z.enum(["unauthorized", "authorized", "reauthorize"]),
+      expiresAt: z.number().int().nullable(),
+    })
+    .optional(),
   status: z.enum(["untested", "ready", "failed"]),
   tools: z.array(McpToolView),
   error: z.string().nullable(),
@@ -88,3 +104,5 @@ export const McpView = z.object({
 export type McpView = z.infer<typeof McpView>;
 export const McpListResponse = z.object({ connections: z.array(McpView) });
 export type McpListResponse = z.infer<typeof McpListResponse>;
+
+export const McpOAuthStartResponse = z.object({ authorizationUrl: z.url() });

@@ -1,0 +1,5 @@
+{
+  "name": "sololab-p2-vectorize-spike",
+  "compatibility_date": "2026-10-19",
+  "vectorize": [{ "binding": "INDEX", "index_name": "p2-spike-not-created", "remote": false }]
+}

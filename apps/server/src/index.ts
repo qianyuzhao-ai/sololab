@@ -13,16 +13,20 @@ import {
   CreateAgentRequest,
   CreateMcpRequest,
   CreateProviderRequest,
+  MemoryId,
+  MemoryListQuery,
   type MeResponse,
   PinAgentRequest,
   type ProviderListResponse,
   type ProviderView,
   SaveModelPrice,
   SaveProviderModel,
+  SaveSkillRequest,
   type SocketTicketResponse,
   TestProviderRequest,
   type TestProviderResponse,
   ToggleMcpRequest,
+  ToggleSkillRequest,
   UpdateAgentRequest,
   UpdateMcpRequest,
   UpdateProviderRequest,
@@ -40,6 +44,12 @@ import { authTrustedOrigins, DESKTOP_ORIGIN, requireClientOrigin } from "./clien
 import { readLastOtp, sendOtpToLog } from "./dev-otp.ts";
 import { buildOtpEmail, sendWithResend } from "./email.ts";
 import { localOnly } from "./local-only.ts";
+import {
+  MCP_OAUTH_CALLBACK,
+  newOAuthState,
+  saveOAuthState,
+  takeOAuthState,
+} from "./mcp/oauth-state.ts";
 import { AGENT_ID_PATTERN, agentObjectName } from "./names.ts";
 import { readProtocolPolicy } from "./protocol/session.ts";
 import { checkProvider } from "./providers/check.ts";
@@ -201,6 +211,8 @@ app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...updated,
     ...(await agent.getConfig()),
     mcpIds: await (await userDo(c)).agentMcpIds(agentId),
+    skillIds: await (await userDo(c)).agentSkillIds(agentId),
+    localMcpIds: await (await userDo(c)).agentLocalMcpIds(agentId),
   } satisfies AgentDetail);
 });
 
@@ -229,6 +241,28 @@ app.delete("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   return c.body(null, 204);
 });
 
+app.get("/api/agents/:agentId/memories", withAuth, requireSession, async (c) => {
+  const query = MemoryListQuery.safeParse(c.req.query());
+  if (!query.success) return badRequest("分页参数不正确");
+  const result = await (await userDo(c)).listAgentMemories(
+    c.req.param("agentId"),
+    query.data.before,
+  );
+  return result ? c.json(result) : c.json({ message: "找不到这个 agent" }, 404);
+});
+
+app.delete("/api/agents/:agentId/memories/:memoryId", withAuth, requireSession, async (c) => {
+  const id = MemoryId.safeParse(c.req.param("memoryId"));
+  if (!id.success) return badRequest("记忆 ID 不正确");
+  const removed = await (await userDo(c)).deleteAgentMemories(c.req.param("agentId"), id.data);
+  return removed ? c.body(null, 204) : c.json({ message: "找不到这条记忆" }, 404);
+});
+
+app.delete("/api/agents/:agentId/memories", withAuth, requireSession, async (c) => {
+  const removed = await (await userDo(c)).deleteAgentMemories(c.req.param("agentId"));
+  return removed === null ? c.json({ message: "找不到这个 agent" }, 404) : c.body(null, 204);
+});
+
 app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
   const agentId = c.req.param("agentId");
   const user = await userDo(c);
@@ -242,6 +276,8 @@ app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...view,
     ...(await agent.getConfig()),
     mcpIds: await user.agentMcpIds(agentId),
+    skillIds: await user.agentSkillIds(agentId),
+    localMcpIds: await user.agentLocalMcpIds(agentId),
   } satisfies AgentDetail);
 });
 
@@ -254,6 +290,9 @@ app.get("/api/agents/:agentId/tasks/:taskId", withAuth, requireSession, async (c
 
 /** App 连 WebSocket 前先换一张票据，60 秒内有效。 */
 app.post("/api/ws-ticket", withAuth, requireSession, async (c) => {
+  if (!c.req.header("Authorization")?.startsWith("Bearer ")) {
+    return c.json({ error: "forbidden", message: "WebSocket 票据只供桌面客户端使用" }, 403);
+  }
   return c.json(
     (await issueTicket(c.env.BETTER_AUTH_SECRET, c.var.userId)) satisfies SocketTicketResponse,
   );
@@ -287,7 +326,90 @@ app.get("/api/usage", withAuth, requireSession, async (c) => {
   return c.json(await (await userDo(c)).usageReport(parsed.data));
 });
 
+app.get("/api/skills", withAuth, requireSession, async (c) =>
+  c.json({ skills: await (await userDo(c)).listSkills() }),
+);
+
+app.get("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const skill = await (await userDo(c)).getSkill(c.req.param("id"));
+  return skill ? c.json(skill) : c.json({ message: "找不到这份 Skill" }, 404);
+});
+
+app.post("/api/skills", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, SaveSkillRequest);
+  if (!input) return badRequest("请提供有效的 Skill 文档");
+  const result = await (await userDo(c)).saveSkill(input.markdown);
+  if (!result) return c.json({ message: "Skill 保存失败" }, 500);
+  return "inputError" in result ? badRequest(result.inputError) : c.json(result, 201);
+});
+
+app.put("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, SaveSkillRequest);
+  if (!input) return badRequest("请提供有效的 Skill 文档");
+  const result = await (await userDo(c)).saveSkill(input.markdown, c.req.param("id"));
+  if (!result) return c.json({ message: "找不到这份 Skill" }, 404);
+  return "inputError" in result ? badRequest(result.inputError) : c.json(result);
+});
+
+app.patch("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const input = await readBody(c.req.raw, ToggleSkillRequest);
+  if (!input) return badRequest("启停设置不正确");
+  const result = await (await userDo(c)).toggleSkill(c.req.param("id"), input.enabled);
+  return result ? c.json(result) : c.json({ message: "找不到这份 Skill" }, 404);
+});
+
+app.delete("/api/skills/:id", withAuth, requireSession, async (c) => {
+  const removed = await (await userDo(c)).removeSkill(c.req.param("id"));
+  return removed ? c.body(null, 204) : c.json({ message: "找不到这份 Skill" }, 404);
+});
+
 // ---- MCP 连接：归整个应用（设置 → 自定义），agent 的使用权限跟着 agent 保存（mcpIds） ----
+
+app.post("/api/mcp/:id/oauth/start", withAuth, requireSession, async (c) => {
+  const id = c.req.param("id");
+  const state = newOAuthState();
+  const origin =
+    c.env.ENVIRONMENT === "local"
+      ? "http://localhost:5173"
+      : "https://sololab-staging.sololab-server.workers.dev";
+  const result = await (await userDo(c)).startMcpOAuth(id, state, origin + MCP_OAUTH_CALLBACK);
+  if (!result.authorizationUrl) return badRequest(result.inputError ?? "无法开始 OAuth 授权");
+  await saveOAuthState(c.env.DB, state, c.var.session.user.id, id);
+  return c.json({ authorizationUrl: result.authorizationUrl });
+});
+
+app.get(MCP_OAUTH_CALLBACK, async (c) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+  const state = c.req.query("state") ?? "";
+  const code = c.req.query("code");
+  let complete = false;
+  try {
+    const pending = await takeOAuthState(c.env.DB, state);
+    if (pending && code && code.length <= 8192 && !c.req.query("error")) {
+      const owner = await getAgentByName(c.env.USER_DO, pending.user_id);
+      complete = await owner.completeMcpOAuth(
+        pending.connection_id,
+        state,
+        code,
+        c.req.query("iss"),
+      );
+    }
+  } catch {
+    // 回调不回显远端错误或查询参数。
+  }
+  const title = complete ? "授权完成" : "授权未完成";
+  const detail = complete ? "可以关闭这个页面并返回 SoloLab。" : "请返回 SoloLab 重新发起授权。";
+  return c.html(
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${title}</title><h1>${title}</h1><p>${detail}</p></html>`,
+    complete ? 200 : 400,
+  );
+});
+
+app.get("/api/local-mcp", withAuth, requireSession, async (c) =>
+  c.json({ servers: await (await userDo(c)).listLocalMcp() }),
+);
 
 app.get("/api/mcp", withAuth, requireSession, async (c) => {
   return c.json({ connections: await (await userDo(c)).listMcp() });

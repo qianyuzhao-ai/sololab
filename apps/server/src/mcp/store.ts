@@ -5,8 +5,10 @@ import {
   type McpView,
   type UpdateMcpRequest,
 } from "@sololab/protocol";
+import { initCapabilityGrants } from "../capability-grants.ts";
 import { decryptSecret, encryptSecret } from "../crypto/envelope.ts";
 import type { Sql } from "../providers/store.ts";
+import type { OAuthData } from "./oauth.ts";
 import { McpInputError, normalizeMcpUrl } from "./url.ts";
 
 /** 整个应用最多接几个 MCP 连接。一个 agent 能勾几个不另设上限，靠「一轮工具总数不超过 128」兜底。 */
@@ -26,6 +28,11 @@ interface Row {
   tools_json: string;
   error: string | null;
   checked_at: number | null;
+  oauth_cipher: string | null;
+  oauth_status: "authorized" | "reauthorize" | null;
+  oauth_expires: number | null;
+  oauth_pending: string | null;
+  oauth_state: string | null;
 }
 export interface McpTarget {
   view: McpView;
@@ -36,7 +43,9 @@ const hint = (auth: McpAuth) =>
     ? "无需认证"
     : auth.type === "bearer"
       ? `…${auth.token.slice(-4)}`
-      : auth.headers.map((h) => h.name).join(", ");
+      : auth.type === "headers"
+        ? auth.headers.map((h) => h.name).join(", ")
+        : "OAuth";
 
 /**
  * MCP 连接和 agent 的使用权限，跑在 UserDO 里（架构文档 v0.10 第 7 节）。
@@ -64,9 +73,17 @@ export class McpStore {
     sql`CREATE TABLE IF NOT EXISTS mcp_connections(id TEXT PRIMARY KEY,name TEXT NOT NULL,url TEXT NOT NULL,
       transport TEXT NOT NULL,enabled INTEGER NOT NULL,auth_type TEXT NOT NULL,auth_cipher TEXT NOT NULL,hint TEXT NOT NULL,
       version INTEGER NOT NULL,status TEXT NOT NULL,tools_json TEXT NOT NULL DEFAULT '[]',error TEXT,checked_at INTEGER)`;
-    sql`CREATE TABLE IF NOT EXISTS capability_grants(agent_id TEXT NOT NULL,kind TEXT NOT NULL,ref_id TEXT NOT NULL,
-      created_at INTEGER NOT NULL,PRIMARY KEY(agent_id,kind,ref_id))`;
-    sql`CREATE INDEX IF NOT EXISTS capability_grants_ref ON capability_grants(kind,ref_id)`;
+    const columns = new Set(
+      sql<{ name: string }>`PRAGMA table_info(mcp_connections)`.map((c) => c.name),
+    );
+    if (!columns.has("oauth_cipher")) sql`ALTER TABLE mcp_connections ADD COLUMN oauth_cipher TEXT`;
+    if (!columns.has("oauth_status")) sql`ALTER TABLE mcp_connections ADD COLUMN oauth_status TEXT`;
+    if (!columns.has("oauth_expires"))
+      sql`ALTER TABLE mcp_connections ADD COLUMN oauth_expires INTEGER`;
+    if (!columns.has("oauth_pending"))
+      sql`ALTER TABLE mcp_connections ADD COLUMN oauth_pending TEXT`;
+    if (!columns.has("oauth_state")) sql`ALTER TABLE mcp_connections ADD COLUMN oauth_state TEXT`;
+    initCapabilityGrants(sql);
     this.migrateFromPerAgent();
   }
 
@@ -102,6 +119,9 @@ export class McpStore {
       enabled: r.enabled === 1,
       authType: r.auth_type,
       credentialHint: r.hint,
+      ...(r.auth_type === "oauth"
+        ? { oauth: { status: r.oauth_status ?? "unauthorized", expiresAt: r.oauth_expires } }
+        : {}),
       version: r.version,
       status: r.status,
       tools: JSON.parse(r.tools_json),
@@ -137,9 +157,12 @@ export class McpStore {
     const cipher = input.auth
       ? await encryptSecret(await this.key(), JSON.stringify(input.auth))
       : old.auth_cipher;
+    const resetOAuth = !!input.auth || url !== old.url;
     const changed = this
       .sql`UPDATE mcp_connections SET name=${input.name},url=${url},transport=${input.transport},enabled=${input.enabled ? 1 : 0},
       auth_cipher=${cipher},auth_type=${input.auth?.type ?? old.auth_type},hint=${input.auth ? hint(input.auth) : old.hint},version=version+1,
+      oauth_cipher=${resetOAuth ? null : old.oauth_cipher},oauth_status=${resetOAuth ? null : old.oauth_status},
+      oauth_expires=${resetOAuth ? null : old.oauth_expires},oauth_pending=NULL,oauth_state=NULL,
       status='untested',tools_json='[]',error=NULL,checked_at=NULL WHERE id=${id} AND version=${old.version} RETURNING id`;
     if (!changed.length) throw new McpInputError("连接配置已变化，请重新加载后再保存");
     return this.get(id);
@@ -161,9 +184,45 @@ export class McpStore {
     if (!r) return null;
     return {
       view: this.view(r),
-      auth: McpAuth.parse(JSON.parse(await decryptSecret(await this.key(), r.auth_cipher))),
+      auth:
+        r.auth_type === "oauth"
+          ? { type: "oauth" }
+          : McpAuth.parse(JSON.parse(await decryptSecret(await this.key(), r.auth_cipher))),
     };
   }
+  async oauthData(id: string, state?: string) {
+    const row = this.row(id);
+    if (row?.auth_type !== "oauth" || (state && state !== row.oauth_state)) return null;
+    const cipher = state ? row.oauth_pending : row.oauth_cipher;
+    const key = await this.key();
+    const config = McpAuth.parse(JSON.parse(await decryptSecret(key, row.auth_cipher)));
+    if (config.type !== "oauth") return null;
+    const data = cipher ? (JSON.parse(await decryptSecret(key, cipher)) as OAuthData) : null;
+    return { config, data, view: this.view(row), cipher };
+  }
+
+  async saveOAuthPending(id: string, version: number, state: string, data: OAuthData) {
+    const cipher = await encryptSecret(await this.key(), JSON.stringify(data));
+    return !!this.sql`UPDATE mcp_connections SET oauth_pending=${cipher},oauth_state=${state}
+      WHERE id=${id} AND version=${version} AND auth_type='oauth' RETURNING id`.length;
+  }
+
+  async finishOAuth(id: string, version: number, state: string, data: OAuthData) {
+    const cipher = await encryptSecret(await this.key(), JSON.stringify(data));
+    return !!this.sql`UPDATE mcp_connections SET oauth_cipher=${cipher},oauth_status='authorized',
+      oauth_expires=${data.expiresAt ?? null},oauth_pending=NULL,oauth_state=NULL,version=version+1,
+      status='untested',error=NULL,tools_json='[]',checked_at=NULL
+      WHERE id=${id} AND version=${version} AND oauth_state=${state} RETURNING id`.length;
+  }
+
+  async refreshOAuth(id: string, version: number, oldCipher: string, data: OAuthData | null) {
+    const cipher = data ? await encryptSecret(await this.key(), JSON.stringify(data)) : oldCipher;
+    return !!this.sql`UPDATE mcp_connections SET oauth_cipher=${cipher},
+      oauth_status=${data ? "authorized" : "reauthorize"},oauth_expires=${data?.expiresAt ?? null}
+      WHERE id=${id} AND version=${version} AND oauth_cipher=${oldCipher} AND oauth_status='authorized' RETURNING id`
+      .length;
+  }
+
   recordCheck(
     id: string,
     version: number,
