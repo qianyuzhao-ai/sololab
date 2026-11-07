@@ -32,8 +32,10 @@ import {
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
+import { readProjectSafetyMode } from "../../lib/coding/project-safety.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { useShell } from "../chat/app-shell.tsx";
+import { useCodingApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import {
@@ -80,6 +82,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     () => new Set(recentProjects.slice(0, 1)),
   );
   const [active, setActive] = useState<v2.Thread>();
+  const approvals = useCodingApprovals(client, active?.id);
   const [threadNames, setThreadNames] = useState<Record<string, string>>({});
   const [started, setStarted] = useState<v2.Thread[]>([]);
   const [localProjectlessIds, setLocalProjectlessIds] = useState(readProjectlessIds);
@@ -242,11 +245,12 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
       return;
     }
     void run(async () => {
+      const mode = readProjectSafetyMode(projectlessIds.has(thread.id) ? undefined : thread.cwd);
       const response = await client.request<v2.ThreadResumeResponse>("thread/resume", {
         threadId: thread.id,
         excludeTurns: true,
-        approvalPolicy: projectlessIds.has(thread.id) ? "never" : "on-request",
-        sandbox: projectlessIds.has(thread.id) ? "read-only" : "workspace-write",
+        approvalPolicy: mode === "readOnly" ? "never" : "on-request",
+        sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
       });
       setActive(response.thread);
     }, "无法打开会话。");
@@ -283,10 +287,11 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   async function startThread(path: string | null | undefined = project) {
     const cwd = path === undefined ? await pickProject() : path;
     if (cwd === null && path !== null) return;
+    const mode = readProjectSafetyMode(cwd ?? undefined);
     const { thread } = await client.request<v2.ThreadStartResponse>("thread/start", {
       cwd,
-      approvalPolicy: cwd ? "on-request" : "never",
-      sandbox: cwd ? "workspace-write" : "read-only",
+      approvalPolicy: mode === "readOnly" ? "never" : "on-request",
+      sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
     });
     if (cwd) {
       if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
@@ -580,6 +585,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                 if (path) await startThread(path);
               }, "无法新建会话，请检查项目目录。")
             }
+            approvals={approvals}
             pendingQuestions={
               activeQuestions.length
                 ? activeQuestions.map(({ id, params, answer }) => (

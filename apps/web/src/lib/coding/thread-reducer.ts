@@ -4,6 +4,7 @@ export type ReplyTiming = { startedAtMs?: number | null; completedAtMs?: number 
 
 export type CodingTurn = Pick<v2.Turn, "id" | "items" | "status" | "error"> & {
   startedAt?: number | null;
+  durationMs?: number | null;
   replyTimings?: Record<string, ReplyTiming>;
 };
 
@@ -29,6 +30,7 @@ export function mergeTurns(history: CodingTurn[], live: CodingTurn[]): CodingTur
       turns.set(turn.id, {
         ...turn,
         startedAt: turn.startedAt ?? saved.startedAt,
+        durationMs: turn.durationMs ?? saved.durationMs,
         items: mergeItems(saved.items, turn.items),
       });
     }
@@ -64,6 +66,7 @@ export function reduceThread(turns: CodingTurn[], event: ServerNotification): Co
         status: turn.status,
         error: turn.error,
         startedAt: turn.startedAt ?? previous.startedAt,
+        durationMs: turn.durationMs ?? previous.durationMs,
         ...(previous.replyTimings && { replyTimings: previous.replyTimings }),
         items: mergeItems(previous.items, turn.items),
       }));

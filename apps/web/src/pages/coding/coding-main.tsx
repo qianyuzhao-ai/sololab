@@ -12,7 +12,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
 import {
   AlertDialog,
@@ -51,7 +51,9 @@ import {
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import { readProjectSafetyMode, saveProjectSafetyMode } from "../../lib/coding/project-safety.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
+import { ApprovalCard, type PendingApproval } from "./coding-approval.tsx";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 
@@ -111,6 +113,7 @@ type CodingMainProps = {
   isNew: boolean;
   error?: string;
   pendingQuestions?: ReactNode;
+  approvals: PendingApproval[];
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -131,6 +134,7 @@ function CodingMainContent({
   isNew,
   error,
   pendingQuestions,
+  approvals,
 }: CodingMainProps) {
   const [draft, setDraft] = useState("");
   const [attachment, setAttachment] = useState<File>();
@@ -138,8 +142,11 @@ function CodingMainContent({
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<ReasoningEffort>();
-  const [safetyMode, setSafetyMode] = useState<keyof typeof safetyModes>("automatic");
-  const activeSafetyMode = !project && safetyMode === "automatic" ? "readOnly" : safetyMode;
+  const [safetyMode, setSafetyMode] = useState<keyof typeof safetyModes>();
+  const projectSafetyMode = useMemo(() => readProjectSafetyMode(project), [project]);
+  const selectedSafetyMode = safetyMode ?? projectSafetyMode;
+  const activeSafetyMode =
+    !project && selectedSafetyMode === "automatic" ? "readOnly" : selectedSafetyMode;
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const safetyTrigger = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);
@@ -336,7 +343,10 @@ function CodingMainContent({
                 <MessageScrollerItem key={turn.id}>
                   <CodingTimeline
                     items={turn.items}
+                    isRunning={turn.status === "inProgress"}
+                    approvals={approvals.filter(({ request }) => request.turnId === turn.id)}
                     startedAt={turn.startedAt}
+                    durationMs={turn.durationMs}
                     replyHistory={replyHistory.data}
                     liveReplyTimings={turn.replyTimings}
                     onResend={send}
@@ -370,6 +380,11 @@ function CodingMainContent({
                 </p>
               </div>
             )}
+            {approvals
+              .filter(({ request }) => !turns.some((turn) => turn.id === request.turnId))
+              .map((approval) => (
+                <ApprovalCard key={`${typeof approval.id}:${approval.id}`} approval={approval} />
+              ))}
             {pendingQuestions}
           </MessageScrollerContent>
         </MessageScrollerViewport>
@@ -386,8 +401,14 @@ function CodingMainContent({
             )}
             {activeTurn && (
               <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Spinner aria-hidden="true" className="size-3 motion-reduce:animate-none" />
-                模型回复中
+                {approvals.length ? (
+                  "等待审批"
+                ) : (
+                  <>
+                    <Spinner aria-hidden="true" className="size-3 motion-reduce:animate-none" />
+                    模型回复中
+                  </>
+                )}
               </p>
             )}
             <input
@@ -633,7 +654,9 @@ function CodingMainContent({
                           if (mode === "fullAccess") {
                             if (activeSafetyMode !== "fullAccess") setConfirmFullAccess(true);
                           } else {
-                            setSafetyMode(mode === "readOnly" ? "readOnly" : "automatic");
+                            const next = mode === "readOnly" ? "readOnly" : "automatic";
+                            if (project) saveProjectSafetyMode(project, next);
+                            setSafetyMode(next);
                           }
                         }}
                       >
