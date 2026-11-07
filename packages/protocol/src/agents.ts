@@ -66,6 +66,7 @@ export const AgentDetail = AgentView.extend({
   /** 这个 agent 能用的 MCP 连接（设置 → 自定义里接的）。 */
   mcpIds: z.array(z.string()),
   skillIds: z.array(z.uuid()).optional(),
+  localMcpIds: z.array(z.uuid()).optional(),
 });
 export type AgentDetail = z.infer<typeof AgentDetail>;
 
@@ -81,6 +82,7 @@ export const CreateAgentRequest = z.object({
   /** 给它哪些 MCP 的使用权限。不传就是一个都不给。 */
   mcpIds: z.array(z.string().min(1).max(128)).max(100).optional(),
   skillIds: z.array(z.uuid()).max(100).optional(),
+  localMcpIds: z.array(z.uuid()).max(100).optional(),
 });
 export type CreateAgentRequest = z.infer<typeof CreateAgentRequest>;
 

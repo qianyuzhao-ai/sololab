@@ -212,6 +212,7 @@ app.put("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...(await agent.getConfig()),
     mcpIds: await (await userDo(c)).agentMcpIds(agentId),
     skillIds: await (await userDo(c)).agentSkillIds(agentId),
+    localMcpIds: await (await userDo(c)).agentLocalMcpIds(agentId),
   } satisfies AgentDetail);
 });
 
@@ -276,6 +277,7 @@ app.get("/api/agents/:agentId", withAuth, requireSession, async (c) => {
     ...(await agent.getConfig()),
     mcpIds: await user.agentMcpIds(agentId),
     skillIds: await user.agentSkillIds(agentId),
+    localMcpIds: await user.agentLocalMcpIds(agentId),
   } satisfies AgentDetail);
 });
 
@@ -401,6 +403,10 @@ app.get(MCP_OAUTH_CALLBACK, async (c) => {
     complete ? 200 : 400,
   );
 });
+
+app.get("/api/local-mcp", withAuth, requireSession, async (c) =>
+  c.json({ servers: await (await userDo(c)).listLocalMcp() }),
+);
 
 app.get("/api/mcp", withAuth, requireSession, async (c) => {
   return c.json({ connections: await (await userDo(c)).listMcp() });

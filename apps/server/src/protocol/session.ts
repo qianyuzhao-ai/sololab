@@ -17,7 +17,14 @@ import {
 /** 一条连接的会话状态，存在连接上，DO 休眠后醒来也还在。 */
 export type SessionState =
   | { phase: "awaiting_hello" }
-  | { phase: "ready"; protocol: number; app: ClientApp; appVersion: string };
+  | {
+      phase: "ready";
+      protocol: number;
+      app: ClientApp;
+      appVersion: string;
+      deviceId?: string;
+      deviceSynced?: boolean;
+    };
 
 export const INITIAL_SESSION: SessionState = { phase: "awaiting_hello" };
 
@@ -35,7 +42,10 @@ export const CLOSE_UPGRADE_REQUIRED = 4426; // 借用 HTTP 426 Upgrade Required 
 /** 对话相关的客户端消息。握手、心跳由这一层处理，对话消息转交给 AgentDO。 */
 export type ChatClientMessage = Extract<ClientMessage, { type: `chat.${string}` }>;
 /** 用户级事件的客户端消息，转交给 UserDO。 */
-export type UserClientMessage = Extract<ClientMessage, { type: `user.${string}` }>;
+export type UserClientMessage = Extract<
+  ClientMessage,
+  { type: `user.${string}` | `device.${string}` | `local.${string}` }
+>;
 
 export interface FrameResult {
   state: SessionState;
@@ -129,6 +139,10 @@ export function handleClientFrame(
     case "chat.send":
     case "chat.stop":
     case "chat.retry":
+    case "device.hello":
+    case "device.tools":
+    case "local.confirm":
+    case "local.result":
     case "user.sync": {
       if (state.phase !== "ready") {
         return reply(state, error("handshake_required", "请先发送 hello"));
