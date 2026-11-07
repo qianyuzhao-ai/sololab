@@ -19,7 +19,7 @@
 
 遇到下面这些情况，**停下来问用户，不要自己拍板**：
 
-1. `p2.md` 第十三节的 D1～D7 已经定了（2026-11-07），照着做。施工中碰到新的、会影响架构方向的决定，先问。
+1. `p2.md` 第十三节的 D1～D7 已经定了（2026-11-07），照着做。D7 的结果是第 6 块挪出 P2，P2 全部在 Workers 免费套餐上做。施工中碰到新的、会影响架构方向的决定，先问。
 2. 想改 `p2.md` 里写好的做法（比如换存储方式、换工具名、改授权规则）。执行文档不能偷偷改架构方向；真要改，先说清楚为什么，等用户同意。
 3. 要升套餐、开付费功能、建线上资源（Vectorize 索引、R2 桶、Containers）、部署 staging。
 4. 要装发布不满两周的依赖，或者要升 TypeScript 到 7。
@@ -75,6 +75,8 @@ pnpm test
 
 ### 第 0 块：技术验证（`p2.md` 第五节）
 
+**已完成（2026-11-07）。** 结论整理在 `p2.md` 第五节「结论」，末尾的「对后面几块的要求」是开工前要看的。下面是当时的施工说明，留作记录。
+
 不进主代码。验证脚本放 `apps/server/scripts/spikes/`（做完可以删，结论留在文档里）。
 
 1. V1：查 wrangler 文档 + 实际试 `wrangler dev` 下的 Vectorize 绑定。
@@ -106,7 +108,8 @@ pnpm test
 - `wrangler.jsonc`：加 `ai` 绑定和 `vectorize` 绑定（两处）。本地怎么配看 V1 结论。跑 `pnpm types`。
 - 新建 `apps/server/src/memory/`：`store.ts`（`memories` 表）、`index.ts`（`MemoryIndex` 接口 + Vectorize 版 + FTS5 版 + 内存版）、`tools.ts`（`remember` / `recall` / `forget`）。
 - 改 `apps/server/src/tools/index.ts`：主 agent 和工作 agent 都挂上三个记忆工具。系统提示词里加一句什么时候该 recall。
-- 改 `agent-do.ts`：Alarm 里补写失败的向量；删 agent 时清记忆。
+- 改 `agent-do.ts`：Alarm 里补写失败的向量（有重试上限）；删 agent 时清记忆。
+- 账号是免费套餐，Vectorize 额度小。写满或查询报错时按 `p2.md` 第七节「一致性」兜底：原文照存，`recall` 退回 FTS5。要有测试。
 - 记忆的 HTTP 接口：`apps/server/src/index.ts` 加路由，经 UserDO / AgentDO 的 RPC 取数据。格式写进 `packages/protocol/src/memory.ts`（新文件），在 `index.ts` 导出，跑 `pnpm schema`。
 - 网页：编辑 agent 页加「记忆」栏，`apps/web/src/pages/settings/agent-edit-page.tsx`；列表组件放 `apps/web/src/components/`，配 story。
 - 工具调用卡片的中文名：`apps/web/src/lib/tool-labels.ts` 加三个工具。
@@ -124,6 +127,7 @@ pnpm test
 - 协议：`packages/protocol/src/skills.ts`（新），跑 `pnpm schema`。
 - 接口：`/api/skills` 的增删改查、启停；agent 的权限接口加 skill。
 - 网页：`apps/web/src/pages/settings/customize-page.tsx` 把 Skill 占位换成真列表；新建 / 编辑弹窗；导入 `.md`（Mac 端用 Tauri 的文件选择对话框插件，**装插件前确认版本满两周**，并在 `capabilities/default.json` 里只开需要的权限）。编辑 agent 页加 Skill 勾选。
+- 带脚本的 Skill：P2 不执行脚本。正文提到 `scripts/` 时，保存时给提示，`load_skill` 返回正文前加一句说明，做法见 `p2.md` 第八节「界面」。
 - 测试：`skill-parse.test.ts`、`skill-store.test.ts`。
 
 ### 第 4 块：远程 MCP OAuth（`p2.md` 第九节）
@@ -171,9 +175,9 @@ pnpm test
 - 用户在 Mac 上配官方 `@modelcontextprotocol/server-filesystem`，只给一个测试目录。这一步要用户自己操作（涉及用户自己的文件系统），你写好步骤让用户照着做。
 - 测：读文件、写文件（要弹确认）、拒绝、退出 App 后 agent 报「设备离线」。
 
-### 第 6 块：脚本型 Skill（`p2.md` 第十一节）
+### 第 6 块：脚本型 Skill（已挪出 P2）
 
-只有第 0 块 V4 通过、用户同意开 Containers 后才做。到时候先在 `p2.md` 第十一节补详细做法，给用户看过再动手。
+**不做。** 2026-11-07 用户决定挪出 P2（账号是免费套餐，用不了 Containers）。第 3 块导入带 `scripts/` 的 Skill 时，按 `p2.md` 第八节只收说明部分并给提示。
 
 ### 第 7 块：收尾（`p2.md` 第十二节）
 
