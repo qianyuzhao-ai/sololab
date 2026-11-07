@@ -188,11 +188,16 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.19 · 2026-11-07 · 状态：方案草案</div>
+  <div class="meta">版本 v0.20 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.19 更新</strong>
+  <strong>v0.20 更新</strong>
+  <ul>
+    <li>P2 开发和本地验收完成，协议升到 6。staging 和官方 filesystem 服务的实机验收按 <code>docs/p2.md</code> 第十二节执行。</li>
+    <li>本机 MCP 由已登录的 Mac 连接登记。服务端按设备、配置版本和 agent 授权转发调用，确认和执行分别计时。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.19 更新</strong>
   <ul>
     <li>P2 和 P3 之间加一个 P2.5，做两件事：视觉换新、Coding 工作台（第 1、13 节）。</li>
     <li>视觉换新：在现在「Mac 原生感」的基础上打磨，不换风格。重点是各种信息卡片怎么展示。前几期的样式都是为了快点把功能做出来，没认真打磨过。放在 iOS 之前做，iOS 开工时直接用新样式。</li>
@@ -898,7 +903,7 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     </ul>
   </div></div>
   <div class="phase"><div class="tag">P2</div><div>
-    <h4>能力增强</h4>
+    <h4>能力增强（开发和本地验收完成）</h4>
     <ul>
       <li>上下文压缩：按模型窗口算 token，早期消息压成摘要</li>
       <li>长期记忆（Vectorize），agent 用 <code>remember</code> / <code>recall</code> / <code>forget</code> 自己读写</li>
@@ -981,6 +986,8 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <tr><td>本地桥连接</td><td>走 Mac 界面已有的 UserDO 连接，Rust 只管进程和 stdio；关窗口不退 App 时仍在线</td><td>v0.17</td></tr>
     <tr><td>脚本型 Skill 排期</td><td>先验证 Cloudflare Sandbox（套餐、本地 Docker、能否关网络），不通过就挪出 P2</td><td>v0.17</td></tr>
     <tr><td>脚本型 Skill 排期（改）</td><td>挪出 P2，放进「以后」。免费套餐用不了 Containers 和 Dynamic Workers，暂不为它升级；需要跑代码的能力先走 MCP 工具</td><td>v0.18</td></tr>
+    <tr><td>P2 协议切换</td><td>OAuth 认证判别值升到 5。本机 MCP 设备和调用消息升到 6。staging 切换时同步换用协议 6 的 Mac 客户端</td><td>v0.20</td></tr>
+    <tr><td>本机 MCP 调用</td><td>按当前账号、agent 授权、设备和配置版本路由。由 Mac 确认高危调用，断线时结束等待</td><td>v0.20</td></tr>
     <tr><td>P2.5 排期</td><td>P2 和 P3 之间加 P2.5：视觉换新 + Coding 工作台。视觉放在 iOS 之前，免得 iOS 做两遍</td><td>v0.19</td></tr>
     <tr><td>视觉换新范围</td><td>在「Mac 原生感」的基础上打磨，不换风格；重点是各种信息卡片的展示</td><td>v0.19</td></tr>
     <tr><td>Coding 工作台定位</td><td>给人自己用的写代码工具，体验跟 Codex 桌面端 / Claude 桌面端的写代码体验一致；跟多 agent 协作分开，从 Mac 左侧功能栏切换进入</td><td>v0.19</td></tr>

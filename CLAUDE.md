@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过，staging 仅提供接口。执行记录见 `docs/p1.5.md`，架构见 `docs/architecture.html` v0.19。下一阶段是 P2：计划已定（`docs/p2.md`，交接 Codex 的施工说明在 `docs/handoff-p2-codex.md`），尚未开工。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.20，下一阶段是 P2.5。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -105,6 +105,6 @@
 部署（在 `apps/server` 目录下）：
 
 - `pnpm deploy:staging`：只部署服务端到 staging（https://sololab-staging.sololab-server.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
-- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。其他 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
-- staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署完打开 `/api/health` 看一眼就行。
-- 带登录的代码第一次上 staging 前，先设 `BETTER_AUTH_SECRET`、跑 `pnpm db:migrate:staging`，步骤见 `docs/p0.md` 第八节。
+- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。OAuth 的 GET 回调 `/api/mcp/oauth/callback` 公开，使用一次性 state。其余业务 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
+- staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署后检查 `/api/health` 的协议和 D1 状态，再用同版本的 Mac 客户端验证。
+- 部署 P2 前先准备 Vectorize 索引并应用 D1 迁移。现有 staging 密钥沿用原值，首次配置见 `docs/p0.md` 第八节。
