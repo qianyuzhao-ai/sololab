@@ -17,6 +17,7 @@
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@shadcn/react": "0.3.1",
+    "@sololab/codex-protocol": "workspace:*",
     "@sololab/protocol": "workspace:*",
     "@sololab/tokens": "workspace:*",
     "@tanstack/react-query": "5.104.5",

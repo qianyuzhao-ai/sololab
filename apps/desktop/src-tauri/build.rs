@@ -10,6 +10,10 @@ fn main() {
         "local_mcp_call",
         "local_mcp_cancel",
         "local_mcp_stop_all",
+        "codex_start",
+        "codex_send",
+        "codex_stop",
+        "codex_stderr",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("生成桌面权限失败");

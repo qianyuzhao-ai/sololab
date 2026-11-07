@@ -3,6 +3,7 @@
 //! Rust 负责会话钥匙串、登录启动和系统通知。
 //! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
 
+mod codex;
 mod local_mcp;
 
 use keyring::Entry;
@@ -51,6 +52,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(codex::Bridge::default())
         .manage(local_mcp::Bridge::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -68,6 +70,10 @@ pub fn run() {
             local_mcp::local_mcp_remove,
             local_mcp::local_mcp_call,
             local_mcp::local_mcp_cancel,
+            codex::codex_start,
+            codex::codex_send,
+            codex::codex_stop,
+            codex::codex_stderr,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())
@@ -87,7 +93,9 @@ pub fn run() {
                 api.prevent_exit();
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    handle.state::<local_mcp::Bridge>().shutdown().await;
+                    let codex = handle.state::<codex::Bridge>();
+                    let mcp = handle.state::<local_mcp::Bridge>();
+                    tokio::join!(codex.shutdown(), mcp.shutdown());
                     handle.exit(0);
                 });
             }

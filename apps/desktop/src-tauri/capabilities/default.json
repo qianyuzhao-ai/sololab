@@ -21,6 +21,10 @@
     "allow-local-mcp-call",
     "allow-local-mcp-cancel",
     "allow-local-mcp-stop-all",
+    "allow-codex-start",
+    "allow-codex-send",
+    "allow-codex-stop",
+    "allow-codex-stderr",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
