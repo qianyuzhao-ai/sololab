@@ -7,6 +7,7 @@ import {
   MeResponse,
   PinAgentRequest,
   SocketTicketResponse,
+  UpdateAgentRequest,
   UserProfile,
 } from "../src/agents.ts";
 import {
@@ -32,6 +33,13 @@ import {
   TestProviderResponse,
   UpdateProviderRequest,
 } from "../src/providers.ts";
+import {
+  SaveSkillRequest,
+  SkillDetail,
+  SkillListResponse,
+  SkillView,
+  ToggleSkillRequest,
+} from "../src/skills.ts";
 import { TaskView } from "../src/tasks.ts";
 import {
   AgentBudget,
@@ -74,6 +82,12 @@ export function buildJsonSchema(): string {
       AgentDetail: z.toJSONSchema(AgentDetail, { io: "input" }),
       CreateAgentRequest: z.toJSONSchema(CreateAgentRequest, { io: "input" }),
       PinAgentRequest: z.toJSONSchema(PinAgentRequest, { io: "input" }),
+      UpdateAgentRequest: z.toJSONSchema(UpdateAgentRequest, { io: "input" }),
+      SaveSkillRequest: z.toJSONSchema(SaveSkillRequest, { io: "input" }),
+      ToggleSkillRequest: z.toJSONSchema(ToggleSkillRequest, { io: "input" }),
+      SkillDetail: z.toJSONSchema(SkillDetail, { io: "input" }),
+      SkillListResponse: z.toJSONSchema(SkillListResponse, { io: "input" }),
+      SkillView: z.toJSONSchema(SkillView, { io: "input" }),
       TaskView: z.toJSONSchema(TaskView, { io: "input" }),
       CreateMcpRequest: z.toJSONSchema(CreateMcpRequest, { io: "input" }),
       UpdateMcpRequest: z.toJSONSchema(UpdateMcpRequest, { io: "input" }),

@@ -47,6 +47,7 @@ describe("agent 表单", () => {
       model: { providerId: "p1", model: "deepseek-chat" },
       profileOverride: null,
       mcpIds: ["m1"],
+      skillIds: [],
     });
   });
 
