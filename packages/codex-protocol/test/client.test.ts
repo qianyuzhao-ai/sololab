@@ -128,6 +128,27 @@ describe("CodexClient", () => {
     expect(fake.sent).toEqual([{ id: 7, result: { decision: "accept" } }]);
   });
 
+  it("服务端已处理审批时，不再发送迟到的决定", async () => {
+    const fake = fakeTransport();
+    const client = new CodexClient(fake.transport);
+    let complete: (decision: { decision: "cancel" }) => void = () => {};
+    client.handle(
+      "item/fileChange/requestApproval",
+      () =>
+        new Promise<{ decision: "cancel" }>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    fake.receive({ id: 7, method: "item/fileChange/requestApproval", params: {} });
+    fake.receive({
+      method: "serverRequest/resolved",
+      params: { threadId: "thread", requestId: 7 },
+    });
+    complete({ decision: "cancel" });
+    await tick();
+    expect(fake.sent).toEqual([]);
+  });
+
   it("录制通知与审批请求保持收包顺序，不影响审批回复", async () => {
     const fake = fakeTransport();
     const client = new CodexClient(fake.transport);

@@ -78,6 +78,7 @@ type Pending = {
   timer: ReturnType<typeof setTimeout> | undefined;
 };
 
+type ServerReply = { result: unknown } | { error: { code: number; message: string } };
 type ServerRequestHandler = (params: unknown, id: RequestId) => unknown | Promise<unknown>;
 type NotificationListener = (params: unknown) => void;
 type AnyNotificationListener = (notification: ServerNotification) => void;
@@ -94,6 +95,7 @@ export class CodexClient {
   readonly #anyListeners = new Set<AnyNotificationListener>();
   readonly #requestListeners = new Set<(request: ServerRequest) => void>();
   readonly #handlers = new Map<string, ServerRequestHandler>();
+  readonly #unanswered = new Map<RequestId, symbol>();
   readonly #unsubscribe: (() => void)[];
   #nextId = 1;
   #closed: string | undefined;
@@ -250,6 +252,9 @@ export class CodexClient {
   }
 
   #dispatch(notification: ServerNotification): void {
+    if (notification.method === "serverRequest/resolved") {
+      this.#unanswered.delete(notification.params.requestId);
+    }
     for (const listener of this.#anyListeners) listener(notification);
     const set = this.#listeners.get(notification.method);
     if (!set) return;
@@ -262,15 +267,21 @@ export class CodexClient {
       this.#reply(id, { error: { code: METHOD_NOT_FOUND, message: `没有处理 ${method}` } });
       return;
     }
+    const request = Symbol();
+    this.#unanswered.set(id, request);
+    let reply: ServerReply;
     try {
       const result = await handler(params, id);
-      this.#reply(id, { result: result ?? {} });
+      reply = { result: result ?? {} };
     } catch (error) {
-      this.#reply(id, { error: { code: INTERNAL_ERROR, message: (error as Error).message } });
+      reply = { error: { code: INTERNAL_ERROR, message: (error as Error).message } };
     }
+    if (this.#unanswered.get(id) !== request) return;
+    this.#unanswered.delete(id);
+    this.#reply(id, reply);
   }
 
-  #reply(id: RequestId, body: { result: unknown } | { error: { code: number; message: string } }) {
+  #reply(id: RequestId, body: ServerReply) {
     if (this.#closed) return;
     this.#send({ id, ...body });
   }
@@ -284,6 +295,7 @@ export class CodexClient {
       pending.reject(new CodexDisconnectedError(`${pending.method} 未完成：${reason}`));
     }
     this.#pending.clear();
+    this.#unanswered.clear();
     this.#requestListeners.clear();
   }
 }

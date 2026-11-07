@@ -1,6 +1,6 @@
 import type { v2 } from "@sololab/codex-protocol";
 import { Check, Copy, FileCode2, Pencil, Terminal } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Markdown } from "../../components/markdown.tsx";
 import {
   Attachment,
@@ -33,6 +33,7 @@ import {
   MessageHeader,
 } from "../../components/ui/message.tsx";
 
+import { Separator } from "../../components/ui/separator.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import {
   Trace,
@@ -47,13 +48,17 @@ import {
 
 import type { ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
+import { ApprovalCard, type PendingApproval } from "./coding-approval.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 
 type Resend = (input: v2.UserInput[]) => Promise<boolean>;
 
 export function CodingTimeline({
   items,
+  isRunning = false,
+  approvals = [],
   startedAt,
+  durationMs,
   replyHistory,
   liveReplyTimings,
   onResend,
@@ -61,7 +66,10 @@ export function CodingTimeline({
   answerable,
 }: {
   items: v2.ThreadItem[];
+  isRunning?: boolean;
+  approvals?: PendingApproval[];
   startedAt?: number | null;
+  durationMs?: number | null;
   replyHistory?: Record<string, ReplyTiming>;
   liveReplyTimings?: Record<string, ReplyTiming>;
   onResend?: Resend;
@@ -101,9 +109,27 @@ export function CodingTimeline({
       groups.push({ activity, items: [item] });
     }
   }
+  function renderApprovals(item?: v2.ThreadItem) {
+    return approvals
+      .filter(({ request }) =>
+        item
+          ? request.itemId === item.id
+          : !items.some(
+              (entry) =>
+                entry.id === request.itemId &&
+                (entry.type === "commandExecution" || entry.type === "fileChange"),
+            ),
+      )
+      .map((approval) => (
+        <li key={`${typeof approval.id}:${approval.id}`}>
+          <ApprovalCard approval={approval} item={item} />
+        </li>
+      ));
+  }
+
   return (
     <ol aria-label="对话记录" className="flex flex-col gap-4">
-      {groups.map(({ activity: isActivity, items: [item, ...rest] }) => {
+      {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage")
           return (
             <UserMessage
@@ -114,23 +140,45 @@ export function CodingTimeline({
               resendDisabled={resendDisabled}
             />
           );
-        if (!rest.length && (!isActivity || item.type !== "agentMessage"))
+        const next = groups[index + 1];
+        const beforeReply =
+          isActivity && !isRunning && !next?.activity && next?.items[0].type === "agentMessage";
+        if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage"))
           return (
-            <TimelineItem
-              key={item.id}
-              item={item}
-              timing={{
-                startedAtMs:
-                  liveReplyTimings?.[item.id]?.startedAtMs ?? replyHistory?.[item.id]?.startedAtMs,
-                completedAtMs:
-                  liveReplyTimings?.[item.id]?.completedAtMs ??
-                  replyHistory?.[item.id]?.completedAtMs,
-              }}
-              onAnswer={answerable && item === latestMessage ? onResend : undefined}
-              answerDisabled={resendDisabled}
-            />
+            <Fragment key={item.id}>
+              <TimelineItem
+                item={item}
+                timing={{
+                  startedAtMs:
+                    liveReplyTimings?.[item.id]?.startedAtMs ??
+                    replyHistory?.[item.id]?.startedAtMs,
+                  completedAtMs:
+                    liveReplyTimings?.[item.id]?.completedAtMs ??
+                    replyHistory?.[item.id]?.completedAtMs,
+                }}
+                hideDuration={
+                  !isRunning &&
+                  item === latestMessage &&
+                  durationMs != null &&
+                  groups[index - 1]?.activity
+                }
+                onAnswer={answerable && item === latestMessage ? onResend : undefined}
+                answerDisabled={resendDisabled}
+              />
+
+              {(item.type === "commandExecution" || item.type === "fileChange") &&
+                renderApprovals(item)}
+            </Fragment>
           );
         const activity = [item, ...rest];
+        const activityItems = activity.map((entry) => (
+          <Fragment key={entry.id}>
+            <TimelineItem item={entry} progress />
+            {(entry.type === "commandExecution" || entry.type === "fileChange") &&
+              renderApprovals(entry)}
+          </Fragment>
+        ));
+        if (isRunning) return <Fragment key={item.id}>{activityItems}</Fragment>;
         const failures = activity.filter(
           (entry) =>
             ("status" in entry && entry.status === "failed") ||
@@ -140,20 +188,32 @@ export function CodingTimeline({
           (entry) => "status" in entry && entry.status === "inProgress",
         );
         return (
-          <Step
-            key={item.id}
-            title={`执行过程 · ${activity.length} 项`}
-            status={running ? "inProgress" : failures ? "failed" : undefined}
-            detail={failures ? `${failures} 项失败` : undefined}
-          >
-            <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
-              {activity.map((entry) => (
-                <TimelineItem key={entry.id} item={entry} progress />
-              ))}
-            </ol>
-          </Step>
+          <Fragment key={item.id}>
+            <Step
+              title={
+                beforeReply && next?.items[0] === latestMessage && durationMs != null
+                  ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
+                  : `执行过程 · ${activity.length} 项`
+              }
+              forceOpen={activity.some((entry) =>
+                approvals.some(({ request }) => request.itemId === entry.id),
+              )}
+              status={running ? "inProgress" : failures ? "failed" : undefined}
+              detail={failures ? `${failures} 项失败` : undefined}
+            >
+              <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
+                {activityItems}
+              </ol>
+            </Step>
+            {beforeReply && (
+              <li aria-hidden="true">
+                <Separator />
+              </li>
+            )}
+          </Fragment>
         );
       })}
+      {renderApprovals()}
     </ol>
   );
 }
@@ -310,12 +370,14 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
 function TimelineItem({
   item,
   progress,
+  hideDuration,
   timing,
   onAnswer,
   answerDisabled,
 }: {
   item: v2.ThreadItem;
   progress?: boolean;
+  hideDuration?: boolean;
   timing?: ReplyTiming;
   onAnswer?: Resend;
   answerDisabled?: boolean;
@@ -369,7 +431,9 @@ function TimelineItem({
               {item.text && !progress && (
                 <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/agent-message:opacity-100 group-focus-within/agent-message:opacity-100">
                   <CopyMessageButton text={item.text} />
-                  {duration !== undefined && <span>用时 {formatDuration(duration)}</span>}
+                  {!hideDuration && duration !== undefined && (
+                    <span>用时 {formatDuration(duration)}</span>
+                  )}
                   {completedAtMs != null && <ReplyTime completedAtMs={completedAtMs} />}
                 </MessageFooter>
               )}
@@ -629,15 +693,18 @@ function Step({
   title,
   icon,
   detail,
+  forceOpen = false,
   status,
   children,
 }: {
   title: string;
   icon?: ReactNode;
   detail?: string;
+  forceOpen?: boolean;
   status?: string;
   children?: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   const traceStatus =
     status === "inProgress" ? "running" : status === "failed" ? "error" : undefined;
   const line = (
@@ -651,7 +718,7 @@ function Step({
     <li>
       <Trace>
         {children ? (
-          <TraceCollapsible>
+          <TraceCollapsible open={forceOpen || open} onOpenChange={setOpen}>
             <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
             <TraceCollapsibleContent className="flex flex-col gap-2" data-selectable>
               {children}
