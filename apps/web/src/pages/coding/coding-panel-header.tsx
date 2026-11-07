@@ -1,0 +1,76 @@
+import { Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
+import type { ReactNode } from "react";
+import { Button } from "../../components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
+import { Separator } from "../../components/ui/separator.tsx";
+import { SidebarHeader } from "../../components/ui/sidebar.tsx";
+
+export type CodingPanelControls = {
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onClose: () => void;
+};
+
+export function CodingPanelHeader({
+  title,
+  tabs,
+  menu,
+  expanded,
+  onToggleExpand,
+  onClose,
+}: CodingPanelControls & { title: string; tabs?: ReactNode; menu: ReactNode }) {
+  const ExpandIcon = expanded ? Minimize2 : Maximize2;
+  const expandLabel = expanded ? "退出全屏" : "全屏";
+  return (
+    <>
+      <SidebarHeader className="h-11 shrink-0 flex-row items-center justify-between gap-1 px-3 py-0">
+        <div className="flex min-w-0 items-center gap-2">
+          {tabs ?? <h2 className="min-w-0 truncate text-sm font-medium">{title}</h2>}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`${title}更多操作`}
+                title="更多"
+              >
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-max">
+              {menu}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={expandLabel}
+            title={expandLabel}
+            onClick={onToggleExpand}
+          >
+            <ExpandIcon aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={`关闭${title}`}
+            title={`关闭${title}`}
+            onClick={onClose}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+      </SidebarHeader>
+      <Separator />
+    </>
+  );
+}

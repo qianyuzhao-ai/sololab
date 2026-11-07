@@ -27,6 +27,10 @@
     "allow-codex-stderr",
     "allow-codex-pick-project",
     "allow-codex-list-projectless-threads",
+    "allow-terminal-start",
+    "allow-terminal-write",
+    "allow-terminal-resize",
+    "allow-terminal-stop",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

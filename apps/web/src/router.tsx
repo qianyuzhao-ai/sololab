@@ -39,7 +39,7 @@ import { VerifyPage } from "./pages/verify-page.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    settingsFromCoding?: boolean;
+    settingsReturnTo?: string;
   }
 }
 
@@ -49,7 +49,10 @@ function RootLayout() {
   const inSettings = location.pathname.startsWith("/settings");
   const codingBackground = useRef(false);
   const showCoding =
-    inCoding || (inSettings && (codingBackground.current || location.state.settingsFromCoding));
+    inCoding ||
+    (inSettings &&
+      (codingBackground.current ||
+        /^\/coding\/?(?:[?#]|$)/.test(location.state.settingsReturnTo ?? "")));
   useLayoutEffect(() => {
     codingBackground.current = Boolean(showCoding);
   }, [showCoding]);

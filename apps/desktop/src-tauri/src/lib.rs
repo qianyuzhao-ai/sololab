@@ -5,6 +5,7 @@
 
 mod codex;
 mod local_mcp;
+mod terminal;
 
 use keyring::Entry;
 use tauri::Manager;
@@ -55,6 +56,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(codex::Bridge::default())
         .manage(local_mcp::Bridge::default())
+        .manage(terminal::Terminal::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -77,6 +79,10 @@ pub fn run() {
             codex::codex_stderr,
             codex::codex_pick_project,
             codex::codex_list_projectless_threads,
+            terminal::terminal_start,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_stop,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())
@@ -96,6 +102,7 @@ pub fn run() {
                 api.prevent_exit();
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
+                    handle.state::<terminal::Terminal>().stop();
                     let codex = handle.state::<codex::Bridge>();
                     let mcp = handle.state::<local_mcp::Bridge>();
                     tokio::join!(codex.shutdown(), mcp.shutdown());
