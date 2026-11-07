@@ -43,6 +43,7 @@ import {
 } from "./project-picker.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
+const PROJECTLESS_KEY = "sololab.coding.projectlessThreadIds";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
 
 function readSidebarWidth() {
@@ -59,6 +60,15 @@ function threadTitle(thread: v2.Thread) {
   return thread.name?.trim() || thread.preview.trim() || "新会话";
 }
 
+function readProjectlessIds(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(PROJECTLESS_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export function CodexProjects({ client, account }: { client: CodexClient; account: ReactNode }) {
   const { sidebarOpen, codingTitlebar } = useShell();
   const [initialSidebarWidth] = useState(readSidebarWidth);
@@ -71,6 +81,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   const [active, setActive] = useState<v2.Thread>();
   const [threadNames, setThreadNames] = useState<Record<string, string>>({});
   const [started, setStarted] = useState<v2.Thread[]>([]);
+  const [localProjectlessIds, setLocalProjectlessIds] = useState(readProjectlessIds);
   const [archived, setArchived] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
@@ -132,11 +143,11 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     refetchOnWindowFocus: true,
     retry: false,
   });
-  const projectlessIds = new Set(projectless.data);
+  const projectlessIds = new Set([...(projectless.data ?? []), ...localProjectlessIds]);
   const discovered = discovery.data?.pages.flatMap((page) => page.data) ?? [];
   const recentThreads = [
     ...new Map(
-      discovered
+      [...started, ...discovered]
         .filter((thread) => projectlessIds.has(thread.id))
         .map((thread) => [thread.id, thread]),
     ).values(),
@@ -194,8 +205,8 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
       const response = await client.request<v2.ThreadResumeResponse>("thread/resume", {
         threadId: thread.id,
         excludeTurns: true,
-        approvalPolicy: "on-request",
-        sandbox: "workspace-write",
+        approvalPolicy: projectlessIds.has(thread.id) ? "never" : "on-request",
+        sandbox: projectlessIds.has(thread.id) ? "read-only" : "workspace-write",
       });
       setActive(response.thread);
     }, "无法打开会话。");
@@ -229,18 +240,27 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     }
   }
 
-  async function startThread(path = project) {
-    const cwd = path ?? (await pickProject());
-    if (!cwd) return;
+  async function startThread(path: string | null | undefined = project) {
+    const cwd = path === undefined ? await pickProject() : path;
+    if (cwd === null && path !== null) return;
     const { thread } = await client.request<v2.ThreadStartResponse>("thread/start", {
       cwd,
-      approvalPolicy: "on-request",
-      sandbox: "workspace-write",
+      approvalPolicy: cwd ? "on-request" : "never",
+      sandbox: cwd ? "workspace-write" : "read-only",
     });
-    if (thread.cwd !== cwd) {
-      setRecentProjects((recent) => rememberProject(recent, thread.cwd));
+    if (cwd) {
+      if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
+      expandProject(thread.cwd);
+    } else {
+      const next = [...new Set([...readProjectlessIds(), ...localProjectlessIds, thread.id])];
+      setLocalProjectlessIds(next);
+      try {
+        localStorage.setItem(PROJECTLESS_KEY, JSON.stringify(next));
+      } catch {
+        // 当前窗口仍可识别这条会话。
+      }
+      setRecentOpen(true);
     }
-    expandProject(thread.cwd);
     setArchived(false);
     setStarted((items) => [thread, ...items]);
     setActive(thread);
@@ -282,9 +302,12 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                     variant="ghost"
                     size="icon"
                     aria-label="新聊天"
-                    disabled={busy || !currentProject}
+                    disabled={busy}
                     onClick={() =>
-                      void run(() => startThread(currentProject), "无法新建会话，请检查项目目录。")
+                      void run(
+                        () => startThread(active && !currentProject ? null : currentProject),
+                        "无法新建会话。",
+                      )
                     }
                   >
                     <SquarePen />
@@ -454,7 +477,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                     <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
                       正在读取会话…
                     </p>
-                  ) : discovery.isError || projectless.isError ? (
+                  ) : !recentThreads.length && (discovery.isError || projectless.isError) ? (
                     <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
                       暂时无法读取最近会话。
                     </p>
@@ -472,7 +495,12 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
                             aria-pressed={active?.id === thread.id}
                             title={threadTitle(thread)}
                             disabled={busy}
-                            onClick={() => openThread(thread)}
+                            onClick={() =>
+                              openThread(
+                                thread,
+                                started.some((item) => item.id === thread.id),
+                              )
+                            }
                           >
                             <span className="truncate">{threadTitle(thread)}</span>
                           </Button>
@@ -503,6 +531,14 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
             key={active?.id ?? project}
             client={client}
             project={currentProject}
+            projectMenuDisabled={busy}
+            onStartProjectless={() => void run(() => startThread(null), "无法新建无项目会话。")}
+            onChooseProject={() =>
+              void run(async () => {
+                const path = await pickProject();
+                if (path) await startThread(path);
+              }, "无法新建会话，请检查项目目录。")
+            }
             thread={active}
             isNew={started.some((thread) => thread.id === active?.id)}
             error={error}
@@ -595,7 +631,7 @@ function SidebarSection({
             <Button
               variant="ghost"
               size="sm"
-              className="w-full justify-start px-2.5! text-xs text-muted-foreground hover:cursor-pointer! hover:bg-transparent! hover:text-muted-foreground! aria-expanded:bg-transparent! aria-expanded:text-muted-foreground!"
+              className="w-full justify-start px-2.5! text-xs text-muted-foreground hover:bg-transparent! hover:text-muted-foreground! aria-expanded:bg-transparent! aria-expanded:text-muted-foreground!"
             >
               {label}
             </Button>
