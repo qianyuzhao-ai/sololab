@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.20，下一阶段是 P2.5。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.21，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉换新等用户的 Figma 定稿。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -60,6 +60,13 @@
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm db:migrate`：把建表 SQL 用到本地 D1，等于在 `apps/server` 下跑同名命令
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
+
+在 `packages/codex-protocol` 目录下（Coding 工作台接的 Codex app-server）：
+
+- `pnpm codex:download`：把 `codex.json` 里固定版本的 Codex 下到仓库根目录的 `.codex-runtime/`（不提交），校验 sha512
+- `pnpm codex:generate`：用固定版本重新生成协议类型到 `generated/`。升级 Codex 后跑，生成的文件一起提交
+- `pnpm codex:spike`：连真的 app-server 走一遍验证。会花用户 Codex 账号的额度，跑之前先问
+- Codex 版本只写在 `codex.json`，别追最新版，升级流程见 `docs/p2.5.md` 第十一节
 
 在 `apps/server` 目录下：
 
