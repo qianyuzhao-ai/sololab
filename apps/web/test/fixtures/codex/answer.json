@@ -1,12 +1,158 @@
 [
-{"method":"thread/status/changed","params":{"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","status":{"type":"active","activeFlags":[]}}},
-{"method":"turn/started","params":{"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turn":{"id":"01a1b6de-646c-7e42-be99-7d47dfc9be90","rootTurnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","items":[],"itemsView":"notLoaded","status":"inProgress","error":null,"startedAt":1794069390,"completedAt":null,"durationMs":null}}},
-{"method":"item/started","params":{"item":{"type":"userMessage","id":"01a1b6de-7465-7231-8d34-6d9caa17cd98","clientId":null,"content":[{"type":"text","text":"只回答 2 + 2 等于多少，不使用工具。","text_elements":[]}]},"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","startedAtMs":1794069394533}},
-{"method":"item/completed","params":{"item":{"type":"userMessage","id":"01a1b6de-7465-7231-8d34-6d9caa17cd98","clientId":null,"content":[{"type":"text","text":"只回答 2 + 2 等于多少，不使用工具。","text_elements":[]}]},"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","completedAtMs":1794069394533}},
-{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93","text":"","phase":"final_answer","memoryCitation":null,"delivery":null,"questions":null},"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","startedAtMs":1794069396050}},
-{"method":"item/agentMessage/delta","params":{"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","itemId":"msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93","delta":"4"}},
-{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93","text":"4","phase":"final_answer","memoryCitation":null,"delivery":null,"questions":null},"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","completedAtMs":1794069396129}},
-{"method":"thread/tokenUsage/updated","params":{"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","tokenUsage":{"total":{"totalTokens":34683,"inputTokens":34678,"cachedInputTokens":13440,"cacheWriteInputTokens":0,"outputTokens":5,"reasoningOutputTokens":0},"last":{"totalTokens":34683,"inputTokens":34678,"cachedInputTokens":13440,"cacheWriteInputTokens":0,"outputTokens":5,"reasoningOutputTokens":0},"modelContextWindow":828400}}},
-{"method":"thread/status/changed","params":{"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","status":{"type":"idle"}}},
-{"method":"turn/completed","params":{"threadId":"01a1b6de-592c-78d1-a533-3e0535abd503","turn":{"id":"01a1b6de-646c-7e42-be99-7d47dfc9be90","rootTurnId":"01a1b6de-646c-7e42-be99-7d47dfc9be90","items":[{"type":"agentMessage","id":"msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93","text":"4","phase":"final_answer","memoryCitation":null,"delivery":null,"questions":null}],"itemsView":"summary","status":"completed","error":null,"startedAt":1794069390,"completedAt":1794069396,"durationMs":5781}}}
+  {
+    "method": "thread/status/changed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "status": { "type": "active", "activeFlags": [] }
+    }
+  },
+  {
+    "method": "turn/started",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turn": {
+        "id": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+        "rootTurnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+        "items": [],
+        "itemsView": "notLoaded",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1794069390,
+        "completedAt": null,
+        "durationMs": null
+      }
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1b6de-7465-7231-8d34-6d9caa17cd98",
+        "clientId": null,
+        "content": [
+          { "type": "text", "text": "只回答 2 + 2 等于多少，不使用工具。", "text_elements": [] }
+        ]
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+      "startedAtMs": 1794069394533
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1b6de-7465-7231-8d34-6d9caa17cd98",
+        "clientId": null,
+        "content": [
+          { "type": "text", "text": "只回答 2 + 2 等于多少，不使用工具。", "text_elements": [] }
+        ]
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+      "completedAtMs": 1794069394533
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "id": "msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93",
+        "text": "",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+      "startedAtMs": 1794069396050
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+      "itemId": "msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93",
+      "delta": "4"
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "id": "msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93",
+        "text": "4",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+      "completedAtMs": 1794069396129
+    }
+  },
+  {
+    "method": "thread/tokenUsage/updated",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+      "tokenUsage": {
+        "total": {
+          "totalTokens": 34683,
+          "inputTokens": 34678,
+          "cachedInputTokens": 13440,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 5,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 34683,
+          "inputTokens": 34678,
+          "cachedInputTokens": 13440,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 5,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 828400
+      }
+    }
+  },
+  {
+    "method": "thread/status/changed",
+    "params": { "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503", "status": { "type": "idle" } }
+  },
+  {
+    "method": "turn/completed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turn": {
+        "id": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+        "rootTurnId": "01a1b6de-646c-7e42-be99-7d47dfc9be90",
+        "items": [
+          {
+            "type": "agentMessage",
+            "id": "msg_0ef3a4a882f969ac016aef5393e90887d2bba4be339a6d8a93",
+            "text": "4",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ],
+        "itemsView": "summary",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1794069390,
+        "completedAt": 1794069396,
+        "durationMs": 5781
+      }
+    }
+  }
 ]
