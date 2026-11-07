@@ -81,6 +81,9 @@ importers:
       '@shadcn/react':
         specifier: 0.3.1
         version: 0.3.1(@types/react@19.3.0)(react@19.3.1)
+      '@sololab/codex-protocol':
+        specifier: workspace:*
+        version: link:../../packages/codex-protocol
       '@sololab/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
