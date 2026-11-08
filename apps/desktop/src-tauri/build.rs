@@ -11,6 +11,8 @@ fn main() {
         "local_mcp_cancel",
         "local_mcp_stop_all",
         "codex_start",
+        "codex_runtime_status",
+        "codex_install_runtime",
         "codex_send",
         "codex_stop",
         "codex_stderr",

@@ -22,6 +22,8 @@
     "allow-local-mcp-cancel",
     "allow-local-mcp-stop-all",
     "allow-codex-start",
+    "allow-codex-runtime-status",
+    "allow-codex-install-runtime",
     "allow-codex-send",
     "allow-codex-stop",
     "allow-codex-stderr",

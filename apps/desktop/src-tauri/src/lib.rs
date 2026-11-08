@@ -74,6 +74,8 @@ pub fn run() {
             local_mcp::local_mcp_call,
             local_mcp::local_mcp_cancel,
             codex::codex_start,
+            codex::runtime::codex_runtime_status,
+            codex::runtime::codex_install_runtime,
             codex::codex_send,
             codex::codex_stop,
             codex::codex_stderr,

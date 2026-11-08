@@ -3527,18 +3527,21 @@ dependencies = [
 name = "sololab-desktop"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "keyring",
  "portable-pty",
  "process-wrap",
  "rmcp",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "uuid",
 ]

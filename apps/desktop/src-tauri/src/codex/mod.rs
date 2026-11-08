@@ -1,5 +1,5 @@
 use process_wrap::tokio::CommandWrap;
-use serde::Deserialize;
+pub(crate) mod runtime;
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -20,15 +20,11 @@ const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 const STDERR_LINES: usize = 500;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Deserialize)]
-struct Pin {
-    version: String,
-}
-
 #[derive(Default)]
 pub struct Bridge {
     state: Mutex<ProcessState>,
     stderr: Arc<SyncMutex<VecDeque<String>>>,
+    runtime_install: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -47,10 +43,7 @@ async fn checked_command(bin: &Path) -> Result<Command, String> {
     if !bin.is_file() {
         return Err("Codex 还没下载，请先下载固定版本的运行时".into());
     }
-    let pin: Pin = serde_json::from_str(include_str!(
-        "../../../../../packages/codex-protocol/codex.json"
-    ))
-    .expect("codex.json 格式不正确");
+    let pin = runtime::pin();
 
     let output = timeout(
         IO_TIMEOUT,
@@ -208,13 +201,11 @@ impl Bridge {
 #[tauri::command]
 pub async fn codex_start(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(), String> {
     let messages = app.clone();
+    let runtime_app = app.clone();
     bridge
         .start(
             async || {
-                let bin = std::env::var_os("SOLOLAB_CODEX_BIN")
-                    .filter(|path| !path.is_empty())
-                    .map(PathBuf::from)
-                    .ok_or("Codex 还没下载，请先下载固定版本的运行时")?;
+                let bin = runtime::runtime_bin(&runtime_app)?;
                 checked_command(&bin).await
             },
             move |line| {

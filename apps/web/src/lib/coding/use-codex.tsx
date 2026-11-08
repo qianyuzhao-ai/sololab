@@ -1,11 +1,19 @@
 import { CodexClient } from "@sololab/codex-protocol";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
 import { isDesktop } from "../platform.ts";
 import { TauriCodexTransport } from "./tauri-transport.ts";
 
+type RuntimeStatus = { installed: boolean; version: string; downloadBytes: number };
+type RuntimeProgress =
+  | { stage: "downloading"; bytes: number }
+  | { stage: "verifying" | "extracting" };
+
 type CodexState =
   | { status: "unavailable" | "idle" | "connecting" }
   | { status: "ready"; client: CodexClient }
+  | { status: "needsRuntime"; runtime: RuntimeStatus; error?: string }
+  | { status: "installing"; runtime: RuntimeStatus; progress: RuntimeProgress }
   | { status: "closed" | "error"; message: string };
 
 let state: CodexState = { status: isDesktop ? "idle" : "unavailable" };
@@ -40,9 +48,35 @@ export function connectCodex({ reloadLocalAuth = false } = {}): Promise<CodexCli
   return connecting;
 }
 
+export async function installCodexRuntime() {
+  if (state.status !== "needsRuntime") return;
+  const { runtime } = state;
+  publish({ status: "installing", runtime, progress: { stage: "downloading", bytes: 0 } });
+  const progress = new Channel<RuntimeProgress>();
+  progress.onmessage = (value) => {
+    if (state.status === "installing") publish({ status: "installing", runtime, progress: value });
+  };
+  try {
+    await invoke("codex_install_runtime", { progress });
+  } catch (error) {
+    publish({
+      status: "needsRuntime",
+      runtime,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return;
+  }
+  await connectCodex();
+}
+
 async function start(): Promise<CodexClient> {
   publish({ status: "connecting" });
   try {
+    const runtime = await invoke<RuntimeStatus>("codex_runtime_status");
+    if (!runtime.installed) {
+      publish({ status: "needsRuntime", runtime });
+      throw new Error("Codex 运行时尚未安装");
+    }
     await previous?.stop();
     let client: CodexClient;
     try {
@@ -55,7 +89,9 @@ async function start(): Promise<CodexClient> {
     publish({ status: "ready", client });
     return client;
   } catch (error) {
-    publish({ status: "error", message: error instanceof Error ? error.message : String(error) });
+    if (state.status !== "needsRuntime") {
+      publish({ status: "error", message: error instanceof Error ? error.message : String(error) });
+    }
     throw error;
   }
 }
@@ -90,5 +126,5 @@ export function CodexProvider({ children }: { children: ReactNode }) {
 export function useCodex() {
   const state = useContext(CodexContext);
   if (!state) throw new Error("useCodex 必须在 CodexProvider 内调用");
-  return { state, connect: connectCodex };
+  return { state, connect: connectCodex, install: installCodexRuntime };
 }
