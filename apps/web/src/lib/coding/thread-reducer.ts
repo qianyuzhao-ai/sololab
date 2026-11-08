@@ -6,6 +6,7 @@ export type CodingTurn = Pick<v2.Turn, "id" | "items" | "status" | "error"> & {
   startedAt?: number | null;
   durationMs?: number | null;
   diff?: string;
+  notice?: Pick<v2.ErrorNotification, "error" | "willRetry">;
   replyTimings?: Record<string, ReplyTiming>;
 };
 
@@ -61,6 +62,11 @@ function updateItem(
 
 export function reduceThread(turns: CodingTurn[], event: ServerNotification): CodingTurn[] {
   switch (event.method) {
+    case "error": {
+      const { turnId, error, willRetry } = event.params;
+      if (!turnId) return turns;
+      return updateTurn(turns, turnId, (turn) => ({ ...turn, notice: { error, willRetry } }));
+    }
     case "turn/diff/updated":
       return updateTurn(turns, event.params.turnId, (turn) => ({
         ...turn,
@@ -72,7 +78,7 @@ export function reduceThread(turns: CodingTurn[], event: ServerNotification): Co
       return updateTurn(turns, turn.id, (previous) => ({
         id: turn.id,
         status: turn.status,
-        error: turn.error,
+        error: turn.error ?? (turn.status === "failed" ? (previous.notice?.error ?? null) : null),
         startedAt: turn.startedAt ?? previous.startedAt,
         durationMs: turn.durationMs ?? previous.durationMs,
         ...(previous.diff !== undefined && { diff: previous.diff }),
