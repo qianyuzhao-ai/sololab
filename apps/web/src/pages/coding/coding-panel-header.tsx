@@ -22,6 +22,7 @@ export function CodingPanelHeader({
   titlebar,
   closeLabel = `关闭${title}`,
   tabs,
+  actions,
   menu,
   expanded,
   onToggleExpand,
@@ -30,6 +31,8 @@ export function CodingPanelHeader({
   title: string;
   closeLabel?: string;
   tabs?: ReactNode;
+  /** 放在「更多」按钮左边的面板专属按钮。 */
+  actions?: ReactNode;
   menu: ReactNode;
 }) {
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
@@ -44,6 +47,7 @@ export function CodingPanelHeader({
           {tabs ?? <h2 className="min-w-0 truncate text-sm font-medium">{title}</h2>}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {actions}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
