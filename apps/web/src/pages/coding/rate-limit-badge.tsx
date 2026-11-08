@@ -1,5 +1,7 @@
-import type { v2 } from "@sololab/codex-protocol";
+import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import { useQuery } from "@tanstack/react-query";
 import { Badge } from "../../components/ui/badge.tsx";
+import { Skeleton } from "../../components/ui/skeleton.tsx";
 
 const quotaWindows = [
   { minutes: 5 * 60, label: "5 小时剩余额度" },
@@ -59,5 +61,61 @@ export function RateLimitBadge({
         );
       })}
     </dl>
+  );
+}
+
+/**
+ * Codex 订阅额度。缓存键以 ["codex", "rate-limits"] 开头：账号面板收到 account/rateLimits/updated
+ * 时会刷新所有这个前缀的查询。cacheKey 用来区分不同的地方（账号面板按邮箱，输入框圆环用 "composer"）。
+ */
+export function useCodexRateLimits(client: CodexClient, cacheKey: string | null) {
+  return useQuery({
+    queryKey: ["codex", "rate-limits", cacheKey],
+    queryFn: () =>
+      client.request<v2.GetAccountRateLimitsResponse>("account/rateLimits/read", undefined),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** 额度明细：本周、5 小时剩余额度和重置时间，以及可用的额度重置次数。账号面板和输入框圆环共用。 */
+export function AccountRateLimits({
+  client,
+  cacheKey,
+}: {
+  client: CodexClient;
+  cacheKey: string | null;
+}) {
+  const { data, isError, isPending } = useCodexRateLimits(client, cacheKey);
+
+  if (isPending)
+    return (
+      <div role="status" className="w-full border-t border-border py-2">
+        <span className="sr-only">正在读取额度…</span>
+        <div aria-hidden="true" className="grid grid-cols-[1fr_auto] items-center gap-2">
+          <Skeleton className="h-4 w-24 motion-reduce:animate-none" />
+          <Skeleton className="h-5 w-10 rounded-full motion-reduce:animate-none" />
+          <Skeleton className="col-span-2 h-3 w-32 motion-reduce:animate-none" />
+        </div>
+      </div>
+    );
+  if (isError && !data)
+    return (
+      <p className="w-full border-t border-border py-2 text-xs text-muted-foreground">
+        额度暂不可用
+      </p>
+    );
+  return (
+    <>
+      <RateLimitBadge primary={data?.rateLimits.primary} secondary={data?.rateLimits.secondary} />
+      {data?.rateLimitResetCredits && (
+        <div className="flex w-full items-center justify-between gap-2 border-t border-border py-2 text-sm">
+          <span>可用额度重置次数</span>
+          <Badge variant="secondary" className="tabular-nums">
+            {String(data.rateLimitResetCredits.availableCount)} 次
+          </Badge>
+        </div>
+      )}
+    </>
   );
 }

@@ -29,11 +29,6 @@ import {
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-} from "../../components/ui/context-menu.tsx";
-import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -57,6 +52,7 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import {
   describeFastTier,
@@ -75,6 +71,7 @@ import {
   turnSafety,
   useDefaultCodingSafetyMode,
 } from "../../lib/coding/project-safety.ts";
+import { clampPercent, ONE_WEEK, quotaLevel, quotaWindow } from "../../lib/coding/quota.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
@@ -87,6 +84,7 @@ import {
 } from "./coding-approval.tsx";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
+import { AccountRateLimits, useCodexRateLimits } from "./rate-limit-badge.tsx";
 
 const EMPTY_TURNS: CodingTurn[] = [];
 const safetyModes = {
@@ -199,20 +197,16 @@ function CodingMainContent({
   const { scrollToEnd } = useMessageScroller();
   const liveKey = ["codex", "thread-live", thread?.id];
   const live = useQuery({ queryKey: liveKey, queryFn: () => EMPTY_TURNS, enabled: false });
-  const { data: tokenUsage } = useQuery<v2.ThreadTokenUsage>({
-    queryKey: ["codex", "thread-token-usage", thread?.id],
-    enabled: false,
-  });
-  const contextWindow = tokenUsage?.modelContextWindow;
-  const usedTokens = tokenUsage?.last.totalTokens;
-  const contextPercent =
-    contextWindow && contextWindow > 0 && usedTokens !== undefined
-      ? Math.min(100, Math.max(0, (usedTokens / contextWindow) * 100))
-      : undefined;
-  const contextLabel =
-    contextPercent === undefined
-      ? "上下文占用暂无数据"
-      : `上下文已占用 ${Math.round(contextPercent)}%`;
+  // 圆环显示订阅额度：按本周用量画，80% 起橙色、90% 起红色。额度变化时账号面板会刷新同前缀的查询。
+  const rateLimits = useCodexRateLimits(client, "composer");
+  const weekQuota = quotaWindow(rateLimits.data?.rateLimits, ONE_WEEK);
+  const weekUsed = weekQuota ? clampPercent(weekQuota.usedPercent) : undefined;
+  const quotaStroke = {
+    normal: "stroke-foreground",
+    warning: "stroke-status-waiting",
+    danger: "stroke-destructive",
+  }[quotaLevel(weekQuota?.usedPercent)];
+  const quotaLabel = weekUsed === undefined ? "订阅额度暂无数据" : `本周订阅额度已用 ${weekUsed}%`;
   const catalog = useQuery({
     queryKey: ["codex", "models"],
     queryFn: () => client.request<v2.ModelListResponse>("model/list", {}),
@@ -702,56 +696,6 @@ function CodingMainContent({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <ContextMenu>
-                <ContextMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={contextLabel}
-                    title={contextLabel}
-                    aria-haspopup="menu"
-                    onClick={({ currentTarget }) => {
-                      const { left, bottom } = currentTarget.getBoundingClientRect();
-                      currentTarget.dispatchEvent(
-                        new MouseEvent("contextmenu", {
-                          bubbles: true,
-                          cancelable: true,
-                          clientX: left,
-                          clientY: bottom,
-                        }),
-                      );
-                    }}
-                  >
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 20 20"
-                      className="size-4 -rotate-90"
-                      fill="none"
-                      strokeWidth="2"
-                    >
-                      <circle cx="10" cy="10" r="8" className="stroke-muted-foreground/40" />
-                      {contextPercent !== undefined && contextPercent > 0 && (
-                        <circle
-                          cx="10"
-                          cy="10"
-                          r="8"
-                          pathLength="100"
-                          strokeDasharray={`${contextPercent} 100`}
-                          className="stroke-primary"
-                        />
-                      )}
-                    </svg>
-                  </Button>
-                </ContextMenuTrigger>
-                <ContextMenuContent className="w-max space-y-1 px-3 py-2">
-                  <p className="text-sm font-medium">{contextLabel}</p>
-                  {contextPercent !== undefined && (
-                    <p className="text-xs text-muted-foreground">
-                      {usedTokens?.toLocaleString()} / {contextWindow?.toLocaleString()} tokens
-                    </p>
-                  )}
-                </ContextMenuContent>
-              </ContextMenu>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -927,6 +871,40 @@ function CodingMainContent({
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="icon-xs" aria-label={quotaLabel} title={quotaLabel}>
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      className="size-4 -rotate-90"
+                      fill="none"
+                      strokeWidth="2"
+                    >
+                      <circle cx="10" cy="10" r="8" className="stroke-muted-foreground/40" />
+                      {weekUsed !== undefined && weekUsed > 0 && (
+                        <circle
+                          cx="10"
+                          cy="10"
+                          r="8"
+                          pathLength="100"
+                          strokeDasharray={`${weekUsed} 100`}
+                          className={quotaStroke}
+                        />
+                      )}
+                    </svg>
+                  </Button>
+                </PopoverTrigger>
+                {/* 跟账号面板里的额度一样，只是不显示「已通过 xx 登录」 */}
+                <PopoverContent
+                  side="top"
+                  align="end"
+                  aria-label="订阅额度"
+                  className="w-60 items-start gap-0 px-3 py-0 [&>*:first-child]:border-t-0"
+                >
+                  <AccountRateLimits client={client} cacheKey="composer" />
+                </PopoverContent>
+              </Popover>
             </div>
             <AlertDialog open={confirmFullAccess} onOpenChange={setConfirmFullAccess}>
               <AlertDialogContent

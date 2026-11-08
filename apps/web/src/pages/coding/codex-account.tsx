@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/pop
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { CodexLoginFrame, CodexLoginPanel } from "./codex-login-panel.tsx";
 import { CodexProjects, type CodingSessionSelection } from "./codex-projects.tsx";
-import { RateLimitBadge } from "./rate-limit-badge.tsx";
+import { AccountRateLimits } from "./rate-limit-badge.tsx";
 
 const planLabels: Record<PlanType, string | null> = {
   free: "Free",
@@ -195,7 +195,7 @@ export function CodexAccount({
                   {plan && <Badge variant="secondary">{plan}</Badge>}
                 </div>
                 {identity.type === "chatgpt" && (
-                  <AccountRateLimits client={client} email={identity.email} />
+                  <AccountRateLimits client={client} cacheKey={identity.email} />
                 )}
                 {error && (
                   <p role="alert" className="pb-2 text-sm text-destructive">
@@ -259,47 +259,6 @@ export function CodexAccount({
         }, "API Key 登录失败，请检查密钥后重试。")
       }
     />
-  );
-}
-
-function AccountRateLimits({ client, email }: { client: CodexClient; email: string | null }) {
-  const { data, isError, isPending } = useQuery({
-    queryKey: ["codex", "rate-limits", email],
-    queryFn: () =>
-      client.request<v2.GetAccountRateLimitsResponse>("account/rateLimits/read", undefined),
-    staleTime: 60_000,
-    retry: false,
-  });
-
-  if (isPending)
-    return (
-      <div role="status" className="w-full border-t border-border py-2">
-        <span className="sr-only">正在读取额度…</span>
-        <div aria-hidden="true" className="grid grid-cols-[1fr_auto] items-center gap-2">
-          <Skeleton className="h-4 w-24 motion-reduce:animate-none" />
-          <Skeleton className="h-5 w-10 rounded-full motion-reduce:animate-none" />
-          <Skeleton className="col-span-2 h-3 w-32 motion-reduce:animate-none" />
-        </div>
-      </div>
-    );
-  if (isError && !data)
-    return (
-      <p className="w-full border-t border-border py-2 text-xs text-muted-foreground">
-        额度暂不可用
-      </p>
-    );
-  return (
-    <>
-      <RateLimitBadge primary={data?.rateLimits.primary} secondary={data?.rateLimits.secondary} />
-      {data?.rateLimitResetCredits && (
-        <div className="flex w-full items-center justify-between gap-2 border-t border-border py-2 text-sm">
-          <span>可用额度重置次数</span>
-          <Badge variant="secondary" className="tabular-nums">
-            {String(data.rateLimitResetCredits.availableCount)} 次
-          </Badge>
-        </div>
-      )}
-    </>
   );
 }
 
