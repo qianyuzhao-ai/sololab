@@ -1,0 +1,24 @@
+{
+  "type": "chat.message",
+  "message": {
+    "id": "e1",
+    "seq": 7,
+    "sessionId": "main",
+    "role": "event",
+    "parts": [
+      {
+        "type": "task",
+        "taskId": "t1",
+        "agentId": "res1",
+        "agentName": "研究员",
+        "event": "done",
+        "brief": "查一下上海明天的天气",
+        "text": "晴，18 到 25 度"
+      }
+    ],
+    "status": "done",
+    "error": null,
+    "model": null,
+    "createdAt": 1762650090000
+  }
+}

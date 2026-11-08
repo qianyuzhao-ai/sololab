@@ -16,7 +16,10 @@ let package = Package(
         .target(name: "SoloLabProtocol"),
         // 网络、连接、状态。依赖协议。
         .target(name: "SoloLabCore", dependencies: ["SoloLabProtocol"]),
-        .testTarget(name: "SoloLabCoreTests", dependencies: ["SoloLabCore"]),
+        .testTarget(name: "SoloLabProtocolTests", dependencies: ["SoloLabProtocol", "Fixtures"]),
+        .testTarget(name: "SoloLabCoreTests", dependencies: ["SoloLabCore", "Fixtures"]),
+        // 测试用的小工具：找到仓库根目录的 fixtures/（两端共用的样例）
+        .target(name: "Fixtures", path: "Tests/Fixtures"),
     ],
     swiftLanguageModes: [.v6]
 )

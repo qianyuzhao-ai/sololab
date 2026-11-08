@@ -32,12 +32,13 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.25，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。再下一阶段 P3（iOS / iPadOS，SwiftUI）的方案在 `docs/p3.md`，还没开工。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.26，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。再下一阶段 P3（iOS / iPadOS，SwiftUI）的方案在 `docs/p3.md`，已开工（工程骨架、协议模型生成已完成）。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
 - 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
-- 改了 `packages/protocol` 里的消息定义，要在该目录下跑 `pnpm schema` 重新生成 JSON Schema，一起提交。不然测试会挂。
+- 改了 `packages/protocol` 里的消息定义，要在该目录下跑 `pnpm schema`，重新生成 JSON Schema 和 iOS 用的 Swift 代码（`apps/ios/SoloLabKit/Sources/SoloLabProtocol/Generated/Protocol.swift`），一起提交。不然测试会挂。
+- 仓库根目录 `fixtures/` 是 TS 和 Swift 共用的测试样例（说明见 `fixtures/README.md`）。改了对话状态的逻辑，两端都要跑测试：`pnpm test`，以及在 `apps/ios/SoloLabKit` 下 `swift test`。
 - commit message 用中文。
 
 ### 常用命令

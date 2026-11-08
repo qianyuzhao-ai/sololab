@@ -1,0 +1,88 @@
+{
+  "name": "流式：delta 追加文字，done 改状态并带上用量",
+  "initial": [],
+  "events": [
+    {
+      "type": "chat.message",
+      "message": {
+        "id": "r",
+        "seq": 1,
+        "sessionId": "main",
+        "role": "assistant",
+        "parts": [],
+        "status": "streaming",
+        "error": null,
+        "model": "deepseek-chat",
+        "createdAt": 0
+      }
+    },
+    {
+      "type": "chat.delta",
+      "messageId": "r",
+      "kind": "reasoning",
+      "text": "想一下"
+    },
+    {
+      "type": "chat.delta",
+      "messageId": "r",
+      "kind": "text",
+      "text": "你"
+    },
+    {
+      "type": "chat.delta",
+      "messageId": "r",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "type": "chat.delta",
+      "messageId": "r",
+      "kind": "text",
+      "text": "好"
+    },
+    {
+      "type": "chat.done",
+      "messageId": "r",
+      "status": "done",
+      "error": null,
+      "usage": {
+        "inputTokens": 12,
+        "outputTokens": 3,
+        "totalTokens": 15
+      }
+    }
+  ],
+  "expected": {
+    "messages": [
+      {
+        "id": "r",
+        "seq": 1,
+        "sessionId": "main",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "reasoning",
+            "text": "想一下"
+          },
+          {
+            "type": "text",
+            "text": "你好"
+          }
+        ],
+        "status": "done",
+        "error": null,
+        "model": "deepseek-chat",
+        "createdAt": 0,
+        "usage": {
+          "inputTokens": 12,
+          "outputTokens": 3,
+          "totalTokens": 15
+        }
+      }
+    ],
+    "notice": null,
+    "syncFrom": 1,
+    "isGenerating": false,
+    "lastMainMessageId": "r"
+  }
+}

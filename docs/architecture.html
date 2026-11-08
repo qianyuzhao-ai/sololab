@@ -188,11 +188,17 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.25 · 2026-11-09 · 状态：方案草案</div>
+  <div class="meta">版本 v0.26 · 2026-11-09 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.25 更新</strong>
+  <strong>v0.26 更新</strong>
+  <ul>
+    <li>P3 第 1、2 块做完：iOS 工程骨架，协议的 Swift 模型自动生成（第 13 节）。</li>
+    <li>Swift 模型改成直接从 Zod 定义生成，不从导出的 JSON Schema 生成：JSON Schema 里的类型全是展开内联的，没有名字，同一个类型会生成好几份。JSON Schema 照旧导出，留作文档和对照（第 10 节）。</li>
+    <li>两端共用一批测试样例（仓库根目录 <code>fixtures/</code>）：对话状态怎么随服务端消息变化、每种服务端消息长什么样。TS 和 Swift 跑同一批，谁改了行为另一边就挂（第 10 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.25 更新</strong>
   <ul>
     <li>P3（iOS / iPadOS）的做法定下来了，执行计划在 <code>docs/p3.md</code>。顺序：技术验证 → 工程骨架 → 协议模型生成 → 登录与连接 → 对话 → 本地缓存 → iPad 布局 → 设置与引导 → 推送 → 截图测试与分发（第 13 节）。</li>
     <li>最低支持 iOS / iPadOS 26。工程是一个 Xcode 工程加一个本地 Swift 包：协议、网络、状态放包里，能在命令行直接测试（第 10 节）。</li>
@@ -713,7 +719,8 @@
 
 <h3>共享协议</h3>
 <ul>
-  <li>HTTP 接口和 WebSocket 事件只定义一次：用 Zod 编写，TypeScript 两端直接使用；再导出 JSON Schema，生成 Swift <code>Codable</code> 模型。</li>
+  <li>HTTP 接口和 WebSocket 事件只定义一次：用 Zod 编写，TypeScript 两端直接使用；Swift 的 <code>Codable</code> 模型由同一份 Zod 定义自动生成（v0.26 起不再经过 JSON Schema，JSON Schema 照旧导出留作文档）。</li>
+  <li>两端共用一批测试样例：对话状态的变化、每种服务端消息的原样内容。TS 和 Swift 跑同一批，保证两端行为一致。</li>
   <li>协议变更只改 schema 一处，两端重新生成代码，编译期就能发现不一致。</li>
   <li>Markdown 渲染规则（支持的语法子集、代码高亮主题、表格和数学公式）写成同一份规范，两端分别实现，用同一批测试样例验收。</li>
 </ul>
@@ -963,7 +970,7 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
   <div class="phase"><div class="tag">P3</div><div>
     <h4>iOS / iPadOS（SwiftUI）</h4>
     <ul>
-      <li>按苹果设计规范、用系统组件实现「多 agent 协作」的全部页面，接入 token 生成的颜色资源。执行计划在 <code>docs/p3.md</code>（方案已定，未开工）</li>
+      <li>按苹果设计规范、用系统组件实现「多 agent 协作」的全部页面，接入 token 生成的颜色资源。执行计划在 <code>docs/p3.md</code>（进行中：工程骨架、协议模型生成已完成）</li>
       <li>最低 iOS / iPadOS 26。Xcode 工程 + 本地 Swift 包 <code>SoloLabKit</code>，协议模型由 <code>pnpm schema</code> 自动生成</li>
       <li>同一个 <code>NavigationSplitView</code>：iPad 三栏，iPhone 自动收成堆栈导航；iPad 支持外接键盘快捷键和多窗口</li>
       <li>邮箱验证码登录（Apple、Google 跟 Mac 一起在上线前接）；本地缓存（SwiftData）与按 <code>seq</code> 增量同步</li>
@@ -1051,6 +1058,8 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <tr><td>iOS 本地缓存</td><td>SwiftData，消息整条存 JSON，按 agent + seq 查；不用 GRDB</td><td>v0.25</td></tr>
     <tr><td>iOS 推送</td><td>APNs Token 认证，Worker 直连；只推任务完成、失败、需要回答，有客户端在前台连着不推；token 存 UserDO 的 devices 表</td><td>v0.25</td></tr>
     <tr><td>iOS 分发</td><td>用已有的苹果付费开发者账号，TestFlight 内部测试装到自己的设备，先手动上传，不做自动发布</td><td>v0.25</td></tr>
+    <tr><td>Swift 协议模型（改）</td><td>直接读 Zod 定义生成，不读导出的 JSON Schema（后者全是内联、没名字）；导出的常量名就是 Swift 类型名。兜底 case 叫 <code>unrecognized</code></td><td>v0.26</td></tr>
+    <tr><td>契约样例</td><td>仓库根目录 <code>fixtures/</code> 放两端共用的样例，TS 和 Swift 跑同一批</td><td>v0.26</td></tr>
     <tr><td>Vectorize 兜底</td><td>写入失败时记忆仍存 SQLite，<code>recall</code> 退回 FTS5 全文搜索，agent 不报错</td><td>v0.18</td></tr>
   </tbody>
 </table>

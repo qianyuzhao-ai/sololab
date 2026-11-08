@@ -1,0 +1,83 @@
+{
+  "name": "还在生成时：算「正在回复」，重连从它前面开始补",
+  "initial": [
+    {
+      "id": "u",
+      "seq": 1,
+      "sessionId": "main",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "你好"
+        }
+      ],
+      "status": "done",
+      "error": null,
+      "model": null,
+      "createdAt": 0
+    }
+  ],
+  "events": [
+    {
+      "type": "chat.message",
+      "message": {
+        "id": "r",
+        "seq": 2,
+        "sessionId": "main",
+        "role": "assistant",
+        "parts": [],
+        "status": "streaming",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      }
+    },
+    {
+      "type": "chat.delta",
+      "messageId": "r",
+      "kind": "text",
+      "text": "一半"
+    }
+  ],
+  "expected": {
+    "messages": [
+      {
+        "id": "u",
+        "seq": 1,
+        "sessionId": "main",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "你好"
+          }
+        ],
+        "status": "done",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      },
+      {
+        "id": "r",
+        "seq": 2,
+        "sessionId": "main",
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "text",
+            "text": "一半"
+          }
+        ],
+        "status": "streaming",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      }
+    ],
+    "notice": null,
+    "syncFrom": 1,
+    "isGenerating": true,
+    "lastMainMessageId": "r"
+  }
+}
