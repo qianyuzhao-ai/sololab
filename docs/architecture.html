@@ -188,11 +188,17 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.21 · 2026-11-07 · 状态：方案草案</div>
+  <div class="meta">版本 v0.22 · 2026-11-07 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.21 更新</strong>
+  <strong>v0.22 更新</strong>
+  <ul>
+    <li>视觉换新这轮不做，先保持现状。P2.5 只剩 Coding 工作台（第 13 节）。</li>
+    <li>Coding 工作台的功能都已做完，协议级验收通过，只剩在 Mac 上看一眼界面。API Key 登录这轮不测。</li>
+    <li>Coding 工作台的安全模式对齐 Codex：只读；请求批准（越界的发给用户审批）；自动（越界的先交给 Codex 自带的审核 agent，它拒绝的再由用户决定）；完全访问（审批跟随用户的 Codex 配置）。审批交给谁每次显式传，不改用户的 Codex 配置（第 14 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.21 更新</strong>
   <ul>
     <li>Coding 工作台改接 Codex app-server，不接 Codex SDK。SDK 每轮拉起一次命令行、跑完就退，中途不能弹审批，也不能插话；app-server 是常驻进程，审批、插话、打断、实时 diff、登录、会话列表都有，Codex 自家的 VS Code 插件也用它（第 13 节）。</li>
     <li>Codex 的登录走 app-server 自己的登录，跟 SoloLab 的账号和 Provider 完全分开（第 13 节）。</li>
@@ -919,9 +925,9 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     </ul>
   </div></div>
   <div class="phase"><div class="tag">P2.5</div><div>
-    <h4>视觉换新 + Coding 工作台</h4>
+    <h4>Coding 工作台（功能完成，界面待最后过一遍）；视觉换新这轮不做</h4>
     <ul>
-      <li>视觉换新：在现在「Mac 原生感」（v0.13）的基础上打磨，不换风格。重点是各种信息卡片的展示：消息、工具调用、任务、记忆、MCP / Skill 列表这些。前几期的样式都是为了快点把功能做出来，没认真打磨过。先在 Figma 里定稿，再照第 11 节的流程同步到 token 和代码。iOS 在 P3 直接用打磨后的样式</li>
+      <li>视觉换新：2026-11-08 决定先保持现状，这轮不做。原来的打算是在「Mac 原生感」（v0.13）的基础上打磨各种信息卡片，以后要做再捡起来</li>
       <li>Mac 窗口最左边那列图标做功能切换：机器人图标是「多 agent 协作」（现在的整套界面），<code>&lt;/&gt;</code> 图标是「Coding 工作台」</li>
       <li>Coding 工作台：给人自己用的写代码工具，体验跟 Codex 桌面端、Claude 桌面端的写代码体验一致。打开一个本地项目，跟 coding agent 对话，看它每一步做了什么、改了哪些文件（diff）、命令输出了什么；人随时插话、打断、批准</li>
       <li>coding agent 接 Codex app-server（Codex 官方给自定义客户端用的常驻进程，一问一答走 JSON-RPC），不自己写编程 agent。Mac 端的 Rust 拉起一份固定版本的 Codex，界面通过它收发消息。对话循环、读写文件、跑命令都由本机的 Codex 来做，SoloLab 只做界面、会话列表和审批。批准规则用 Codex 自带的沙箱和审批机制，界面负责把它要批准的事展示出来</li>
@@ -1000,6 +1006,8 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <tr><td>Coding 工作台和多 agent</td><td>完全独立，先不考虑联动，也不为联动预留设计</td><td>v0.19</td></tr>
     <tr><td>coding agent</td><td>直接接 Codex SDK，不自己写编程 agent；用 Codex 自己的登录和审批机制，SoloLab 只做界面和会话管理</td><td>v0.19</td></tr>
     <tr><td>coding agent（改）</td><td>改接 Codex app-server：审批、插话、打断、实时 diff 都要它；SDK 只适合自动化。Codex 用固定版本，不依赖用户自己装的</td><td>v0.21</td></tr>
+    <tr><td>Coding 审批交给谁</td><td>按安全模式：请求批准交给人；自动交给 Codex 的审核 agent，它拒绝的显示给用户、可以再允许；完全访问跟随用户的 Codex 配置。每次请求显式传，不改用户的 Codex 配置</td><td>v0.22</td></tr>
+    <tr><td>视觉换新（改）</td><td>这轮不做，先保持现状；原来的打磨方向留着，以后再捡起来</td><td>v0.22</td></tr>
     <tr><td>Codex 登录</td><td>走 app-server 自己的登录，跟 SoloLab 的账号和 Provider 分开</td><td>v0.21</td></tr>
     <tr><td>Coding 工作台和 iOS</td><td>iOS 上没有入口；以后可能做一个单独入口，Mac 在线时远程控制</td><td>v0.19</td></tr>
     <tr><td>Coding 工作台的运行位置</td><td>只在 Mac 本地跑，不经过云端，不用 Containers，免费套餐可用</td><td>v0.19</td></tr>

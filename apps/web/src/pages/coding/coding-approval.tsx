@@ -9,6 +9,12 @@ import {
   CardHeader,
   CardTitle,
 } from "../../components/ui/card.tsx";
+import {
+  canApproveDenial,
+  describeDeniedAction,
+  type GuardianDenial,
+  toGuardianAssessmentEvent,
+} from "../../lib/coding/guardian.ts";
 
 type Decision = v2.FileChangeApprovalDecision;
 type ApprovalParams =
@@ -169,6 +175,117 @@ export function ApprovalCard({
         >
           同意
         </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+type DenialState = "denied" | "approving" | "approved" | "failed";
+
+export type GuardianDenialEntry = {
+  denial: GuardianDenial;
+  state: DenialState;
+  approve: () => void;
+  dismiss: () => void;
+};
+
+/**
+ * 「自动」模式下被 Codex 审核 agent 拒绝的操作。按会话收集，切走再回来还在，用户关掉或批准后才收起。
+ */
+export function useGuardianDenials(client: CodexClient, threadId?: string) {
+  const [entries, setEntries] = useState<{ denial: GuardianDenial; state: DenialState }[]>([]);
+
+  useEffect(
+    () =>
+      client.on("item/autoApprovalReview/completed", (denial) => {
+        if (denial.review.status !== "denied") return;
+        setEntries((current) =>
+          current.some((entry) => entry.denial.reviewId === denial.reviewId)
+            ? current
+            : [...current, { denial, state: "denied" }],
+        );
+      }),
+    [client],
+  );
+
+  function update(reviewId: string, state: DenialState | undefined) {
+    setEntries((current) =>
+      state
+        ? current.map((entry) => (entry.denial.reviewId === reviewId ? { ...entry, state } : entry))
+        : current.filter((entry) => entry.denial.reviewId !== reviewId),
+    );
+  }
+
+  return entries
+    .filter(({ denial }) => denial.threadId === threadId)
+    .map(
+      ({ denial, state }): GuardianDenialEntry => ({
+        denial,
+        state,
+        dismiss: () => update(denial.reviewId, undefined),
+        approve: () => {
+          update(denial.reviewId, "approving");
+          client
+            .request<v2.ThreadApproveGuardianDeniedActionResponse>(
+              "thread/approveGuardianDeniedAction",
+              {
+                threadId: denial.threadId,
+                event: toGuardianAssessmentEvent(
+                  denial,
+                ) as v2.ThreadApproveGuardianDeniedActionParams["event"],
+              },
+            )
+            .then(
+              () => update(denial.reviewId, "approved"),
+              () => update(denial.reviewId, "failed"),
+            );
+        },
+      }),
+    );
+}
+
+const riskLabel: Record<v2.GuardianRiskLevel, string> = {
+  low: "低风险",
+  medium: "中风险",
+  high: "高风险",
+  critical: "极高风险",
+};
+
+export function GuardianDenialCard({ entry }: { entry: GuardianDenialEntry }) {
+  const { denial, state } = entry;
+  const risk = denial.review.riskLevel;
+  const approvable = canApproveDenial(denial);
+  const title = state === "approved" ? "已允许这个操作" : "Codex 审核拒绝了这个操作";
+  return (
+    <Card size="sm" aria-label={title}>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>
+          {state === "approved"
+            ? "发一条消息让 Codex 继续，它会重试这个操作。"
+            : [risk && riskLabel[risk], denial.review.rationale].filter(Boolean).join(" · ") ||
+              "Codex 认为这个操作有风险，没有执行。"}
+        </CardDescription>
+      </CardHeader>
+      <CardContent data-selectable className="flex min-w-0 flex-col gap-1 text-sm wrap-break-word">
+        <code className="whitespace-pre-wrap">{describeDeniedAction(denial.action)}</code>
+        {state === "failed" && <p className="text-destructive">没能提交，请重试。</p>}
+        {!approvable && state !== "approved" && <p>这种操作不支持在这里再批准。</p>}
+      </CardContent>
+      <CardFooter className="flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={entry.dismiss}>
+          {state === "approved" ? "关闭" : "忽略"}
+        </Button>
+        {state !== "approved" && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={!approvable || state === "approving"}
+            onClick={entry.approve}
+          >
+            {state === "approving" ? "正在提交…" : "仍然允许"}
+          </Button>
+        )}
       </CardFooter>
     </Card>
   );

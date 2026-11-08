@@ -50,12 +50,12 @@ import {
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
-import { readProjectSafetyMode } from "../../lib/coding/project-safety.ts";
+import { readProjectSafetyMode, threadSafety } from "../../lib/coding/project-safety.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import { useShell } from "../chat/app-shell.tsx";
-import { useCodingApprovals } from "./coding-approval.tsx";
+import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
@@ -103,8 +103,7 @@ async function resumeThread(client: CodexClient, selection: CodingSessionSelecti
     client.request<v2.ThreadResumeResponse>("thread/resume", {
       threadId: selection.threadId,
       excludeTurns: true,
-      approvalPolicy: mode === "readOnly" ? "never" : "on-request",
-      sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
+      ...threadSafety(mode),
     }),
   );
   return response.thread;
@@ -136,6 +135,7 @@ export function CodexProjects({
   const [restoreTarget] = useState(restoreThread);
   const [restoring, setRestoring] = useState(Boolean(restoreTarget));
   const approvals = useCodingApprovals(client, active?.id);
+  const denials = useGuardianDenials(client, active?.id);
   const turnQueue = useTurnQueue(client);
   const [threadNames, setThreadNames] = useState<Record<string, string>>({});
   const [started, setStarted] = useState<v2.Thread[]>([]);
@@ -382,8 +382,7 @@ export function CodexProjects({
     const mode = readProjectSafetyMode(cwd ?? undefined);
     const { thread } = await client.request<v2.ThreadStartResponse>("thread/start", {
       cwd,
-      approvalPolicy: mode === "readOnly" ? "never" : "on-request",
-      sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
+      ...threadSafety(mode),
     });
     if (cwd) {
       if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
@@ -731,6 +730,7 @@ export function CodexProjects({
               }, "无法新建会话，请检查项目目录。")
             }
             approvals={approvals}
+            denials={denials}
             queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
             onQueueTurn={turnQueue.enqueue}
             onRemoveQueuedTurn={turnQueue.remove}
