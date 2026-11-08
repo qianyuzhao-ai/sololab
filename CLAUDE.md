@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.22，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.25，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。再下一阶段 P3（iOS / iPadOS，SwiftUI）的方案在 `docs/p3.md`，还没开工。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
