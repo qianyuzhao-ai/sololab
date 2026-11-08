@@ -1,5 +1,5 @@
 import type { v2 } from "@sololab/codex-protocol";
-import { Check, Copy, FileCode2, Pencil, Terminal } from "lucide-react";
+import { Check, Copy, FileCode2, FoldVertical, GitFork, Pencil, Terminal } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Markdown } from "../../components/markdown.tsx";
 import {
@@ -64,6 +64,7 @@ export function CodingTimeline({
   onResend,
   resendDisabled,
   answerable,
+  onBranch,
 }: {
   items: v2.ThreadItem[];
   isRunning?: boolean;
@@ -75,6 +76,8 @@ export function CodingTimeline({
   onResend?: Resend;
   resendDisabled?: boolean;
   answerable?: boolean;
+  /** 从这一轮分支出一个新聊天（带着到这一轮为止的历史）。只在这一轮结束后有。 */
+  onBranch?: () => void;
 }) {
   const latestMessage = items
     .filter(
@@ -101,7 +104,8 @@ export function CodingTimeline({
             (item.phase == null &&
               latestMessage?.type === "agentMessage" &&
               item !== latestMessage))
-        : item.type !== "userMessage" && item.type !== "plan";
+        : // 压缩是一条分界线，单独一行，不收进「N 项」里。
+          item.type !== "userMessage" && item.type !== "plan" && item.type !== "contextCompaction";
     const previous = groups.at(-1);
     if (activity && previous?.activity) {
       previous.items.push(item);
@@ -163,6 +167,7 @@ export function CodingTimeline({
                   groups[index - 1]?.activity
                 }
                 onAnswer={answerable && item === latestMessage ? onResend : undefined}
+                onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
                 answerDisabled={resendDisabled}
               />
 
@@ -378,6 +383,7 @@ function TimelineItem({
   timing,
   onAnswer,
   answerDisabled,
+  onBranch,
 }: {
   item: v2.ThreadItem;
   progress?: boolean;
@@ -385,6 +391,7 @@ function TimelineItem({
   timing?: ReplyTiming;
   onAnswer?: Resend;
   answerDisabled?: boolean;
+  onBranch?: () => void;
 }) {
   switch (item.type) {
     case "agentMessage": {
@@ -435,6 +442,18 @@ function TimelineItem({
               {item.text && !progress && (
                 <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/agent-message:opacity-100 group-focus-within/agent-message:opacity-100">
                   <CopyMessageButton text={item.text} />
+                  {onBranch && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="从这里分支到新聊天"
+                      title="从这里分支到新聊天"
+                      onClick={onBranch}
+                    >
+                      <GitFork />
+                    </Button>
+                  )}
                   {!hideDuration && duration !== undefined && (
                     <span>用时 {formatDuration(duration)}</span>
                   )}
@@ -628,7 +647,20 @@ function TimelineItem({
     case "sleep":
       return <Step title="等待" detail={`${item.durationMs / 1000} 秒`} />;
     case "contextCompaction":
-      return <Step title="已压缩上下文" />;
+      // 一条分界线：线上面的对话已经被 Codex 整理成摘要，后面接着在摘要上聊。
+      return (
+        <div
+          title="上面的对话已整理成摘要，后面的回复基于摘要继续"
+          className="my-2 flex items-center gap-3 text-xs text-muted-foreground"
+        >
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+          <span className="flex shrink-0 items-center gap-1.5">
+            <FoldVertical aria-hidden="true" className="size-3.5" />
+            已压缩上下文
+          </span>
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+        </div>
+      );
     case "hookPrompt":
     case "userMessage":
       return null;

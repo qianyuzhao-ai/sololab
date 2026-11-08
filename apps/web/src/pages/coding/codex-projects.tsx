@@ -3,12 +3,17 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { invoke } from "@tauri-apps/api/core";
 import {
   Archive,
+  ArchiveRestore,
+  Copy,
   Ellipsis,
+  EyeOff,
   FileDiff,
   Folder,
   FolderOpen,
+  GitFork,
   Globe,
   LayoutList,
+  Pencil,
   Plus,
   RefreshCw,
   SquarePen,
@@ -27,6 +32,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Dialog } from "../../components/dialog.tsx";
+import { TextField } from "../../components/text-field.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,6 +74,7 @@ import { parseFileLink } from "../../lib/coding/project-files.ts";
 import { readProjectSafetyMode, threadSafety } from "../../lib/coding/project-safety.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
+import { recordTurnUsage, type TurnTokenUsage } from "../../lib/coding/token-history.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { useShell } from "../chat/app-shell.tsx";
@@ -76,11 +84,14 @@ import { CodingMain } from "./coding-main.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
+  forgetProject,
   ProjectPicker,
   projectName,
+  readHiddenProjects,
   readRecentProjects,
   rememberProject,
 } from "./project-picker.tsx";
+import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
 const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
 type RightPanel = "diff" | "terminal" | "files" | "browser";
@@ -149,6 +160,15 @@ export function CodexProjects({
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
   const [recentProjects, setRecentProjects] = useState(readRecentProjects);
+  // 「从列表中移除」的项目；重新添加同一个目录时 rememberProject 会把它放出来。
+  const [hiddenProjects, setHiddenProjects] = useState(readHiddenProjects);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 最近项目变了（添加、移除）就重读隐藏列表。
+  useEffect(() => setHiddenProjects(readHiddenProjects()), [recentProjects]);
+  const [renameTarget, setRenameTarget] = useState<v2.Thread>();
+  // 新聊天的草稿：还没建会话，只记着选了哪个项目（null 是不在项目里）。发第一条消息时才建。
+  const [draft, setDraft] = useState<{ key: string; project: string | null }>();
+  // 草稿建出会话后，对话区继续用草稿的 key，不重新挂载，正在发的第一条消息不会丢。
+  const [boundDraft, setBoundDraft] = useState<{ key: string; threadId: string }>();
   const [project, setProject] = useState(recentProjects[0]);
   const [expandedProjects, setExpandedProjects] = useState(
     () => new Set(recentProjects.slice(0, 1)),
@@ -237,8 +257,13 @@ export function CodexProjects({
     () =>
       client.onAny((event) => {
         if (event.method === "thread/tokenUsage/updated") {
-          const { threadId, tokenUsage } = event.params;
+          const { threadId, turnId, tokenUsage } = event.params;
           queryClient.setQueryData(["codex", "thread-token-usage", threadId], tokenUsage);
+          // 每一轮的用量也留一份，会话栏画「上下文怎么涨上去的」。
+          queryClient.setQueryData<TurnTokenUsage[]>(
+            ["codex", "thread-token-history", threadId],
+            (history) => recordTurnUsage(history, turnId, tokenUsage),
+          );
           return;
         }
         if (event.method === "thread/name/updated") {
@@ -282,7 +307,9 @@ export function CodexProjects({
       })
       .catch(() => {
         if (selection === threadSelection.current) {
-          setError("无法恢复断线前的会话，请从左栏重新打开。");
+          // 会话可能已经被删掉或归档了，别下次再试着恢复它。
+          onThreadChange();
+          setError("无法恢复上次打开的会话，请从左栏重新打开。");
         }
       })
       .finally(() => {
@@ -322,7 +349,7 @@ export function CodexProjects({
         .map((thread) => [thread.id, thread]),
     ).values(),
   ];
-  const projects = [
+  const allProjects = [
     ...new Set([
       ...recentProjects,
       ...(projectless.isPending
@@ -332,6 +359,8 @@ export function CodexProjects({
             .map((thread) => thread.cwd)),
     ]),
   ];
+  const hiddenSet = new Set(hiddenProjects);
+  const projects = allProjects.filter((path) => !hiddenSet.has(path));
   function expandProject(path: string) {
     setProject(path);
     setExpandedProjects((paths) => new Set([...paths, path]));
@@ -379,6 +408,7 @@ export function CodexProjects({
         : await resumeThread(client, { threadId: thread.id, project });
       if (selection !== threadSelection.current) return;
       if (project) setProject(selected.cwd);
+      setDraft(undefined);
       setActive(selected);
       onThreadChange({ threadId: selected.id, project: project ? selected.cwd : undefined });
     } catch {
@@ -428,12 +458,19 @@ export function CodexProjects({
     setRecentOpen(true);
   }
 
-  /** /fork：从当前会话分叉出一个新会话，带着完整历史，再切过去。 */
-  async function forkThread() {
-    if (!active) return;
-    const cwd = currentProject;
+  /** 从一个会话分叉出新会话，带着完整历史，再切过去。不传就分叉当前会话（/fork）。 */
+  async function forkThread(source: v2.Thread | undefined = active, lastTurnId?: string) {
+    if (!source) return;
+    const cwd =
+      source.id === active?.id
+        ? currentProject
+        : projectlessIds.has(source.id)
+          ? undefined
+          : source.cwd;
     const { thread, serviceTier } = await client.request<v2.ThreadForkResponse>("thread/fork", {
-      threadId: active.id,
+      threadId: source.id,
+      // 只带到这一轮（含）为止的历史；不给就是整个会话。
+      ...(lastTurnId ? { lastTurnId } : {}),
       ...threadSafety(readProjectSafetyMode(cwd)),
     });
     rememberThreadServiceTier(thread.id, serviceTier);
@@ -442,7 +479,10 @@ export function CodexProjects({
     await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
   }
 
-  async function startThread(path: string | null | undefined = project) {
+  async function startThread(
+    path: string | null | undefined = project,
+    draftKey?: string,
+  ): Promise<v2.Thread | undefined> {
     const cwd = path === undefined ? await pickProject() : path;
     if (cwd === null && path !== null) return;
     const mode = readProjectSafetyMode(cwd ?? undefined);
@@ -451,6 +491,8 @@ export function CodexProjects({
       ...threadSafety(mode),
     });
     rememberThreadServiceTier(thread.id, serviceTier);
+    if (draftKey) setBoundDraft({ key: draftKey, threadId: thread.id });
+    setDraft(undefined);
     if (cwd) {
       if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
       expandProject(thread.cwd);
@@ -462,6 +504,38 @@ export function CodexProjects({
     setActive(thread);
     onThreadChange({ threadId: thread.id, project: cwd ? thread.cwd : undefined });
     await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
+    return thread;
+  }
+
+  /** 新聊天：回到空白页，可以换项目，发第一条消息才建会话。path 为 null 是不在项目里。 */
+  function openDraft(path: string | null) {
+    threadSelection.current += 1;
+    setActive(undefined);
+    onThreadChange();
+    setArchived(false);
+    setError(undefined);
+    setDraft({ key: `draft-${crypto.randomUUID()}`, project: path });
+    if (path) {
+      setRecentProjects((recent) =>
+        recent.includes(path) ? recent : rememberProject(recent, path),
+      );
+      expandProject(path);
+    }
+  }
+
+  /** 输入框里换项目：草稿里就只换项目；已经在某个会话里，就开一个那个项目的新聊天。 */
+  function selectComposerProject(path: string | null) {
+    if (!active && draft) {
+      setDraft({ ...draft, project: path });
+      if (path) {
+        setRecentProjects((recent) =>
+          recent.includes(path) ? recent : rememberProject(recent, path),
+        );
+        expandProject(path);
+      }
+      return;
+    }
+    openDraft(path);
   }
 
   const activeQuestions = questions.filter(({ params }) => params.threadId === active?.id);
@@ -470,7 +544,9 @@ export function CodexProjects({
       (restoreTarget?.threadId === active.id && !restoreTarget.project)
       ? undefined
       : active.cwd
-    : project;
+    : draft
+      ? (draft.project ?? undefined)
+      : project;
   const visibleTerminalProject = terminalOpen ? currentProject : undefined;
   const terminalProject = visibleTerminalProject ?? lastTerminalProject;
   const terminalVisible = Boolean(visibleTerminalProject);
@@ -532,6 +608,145 @@ export function CodexProjects({
         active.name
       )?.trim()
     : undefined;
+
+  const titleOf = (thread: v2.Thread) => threadNames[thread.id]?.trim() || threadTitle(thread);
+
+  /** 项目行的操作：「…」菜单和右键菜单共用。浏览文件、终端只对当前项目开放（面板跟着当前会话走）。 */
+  function projectActions(path: string): RowAction[] {
+    const current = path === currentProject;
+    const actions: RowAction[] = [
+      {
+        key: "new",
+        label: "新建聊天",
+        icon: SquarePen,
+        onSelect: () => openDraft(path),
+      },
+    ];
+    if (current)
+      actions.push(
+        {
+          key: "files",
+          label: "浏览文件",
+          icon: FolderOpen,
+          onSelect: () => showRightPanel("files"),
+        },
+        {
+          key: "terminal",
+          label: "在终端中打开",
+          icon: Terminal,
+          disabled: !isDesktop,
+          onSelect: () => showRightPanel("terminal"),
+        },
+      );
+    actions.push(
+      {
+        key: "reveal",
+        label: "在 Finder 中显示",
+        icon: Folder,
+        disabled: !isDesktop,
+        separatorBefore: true,
+        onSelect: () =>
+          void invoke("file_reveal", { path }).catch(() => setError("无法在 Finder 中显示。")),
+      },
+      {
+        key: "copy",
+        label: "复制路径",
+        icon: Copy,
+        onSelect: () =>
+          void navigator.clipboard.writeText(path).catch(() => setError("无法复制项目路径。")),
+      },
+      {
+        key: "refresh",
+        label: "刷新会话",
+        icon: RefreshCw,
+        onSelect: () =>
+          void queryClient.invalidateQueries({ queryKey: ["codex", "threads", path] }),
+      },
+      {
+        key: "forget",
+        label: "从列表中移除",
+        icon: EyeOff,
+        separatorBefore: true,
+        // 当前会话所在的项目先别移除，免得左栏找不到正在看的会话。
+        disabled: current && Boolean(active),
+        onSelect: () => {
+          setRecentProjects((recent) => forgetProject(recent, path));
+          setExpandedProjects((paths) => {
+            const next = new Set(paths);
+            next.delete(path);
+            return next;
+          });
+        },
+      },
+    );
+    return actions;
+  }
+
+  /** 会话行的操作：项目里的会话和「最近」里的会话共用。 */
+  function threadActions(thread: v2.Thread): RowAction[] {
+    if (archived)
+      return [
+        {
+          key: "restore",
+          label: "恢复会话",
+          icon: ArchiveRestore,
+          onSelect: () =>
+            void run(() => changeThread(thread, "thread/unarchive"), "无法恢复会话。"),
+        },
+        {
+          key: "delete",
+          label: "删除",
+          icon: Trash2,
+          destructive: true,
+          separatorBefore: true,
+          onSelect: () => setDeleteTarget(thread),
+        },
+      ];
+    return [
+      {
+        key: "rename",
+        label: "重命名…",
+        icon: Pencil,
+        onSelect: () => setRenameTarget(thread),
+      },
+      {
+        key: "fork",
+        label: "分叉",
+        icon: GitFork,
+        onSelect: () => void run(() => forkThread(thread), "无法分叉会话。"),
+      },
+      {
+        key: "copy-id",
+        label: "复制会话 ID",
+        icon: Copy,
+        onSelect: () =>
+          void navigator.clipboard.writeText(thread.id).catch(() => setError("无法复制会话 ID。")),
+      },
+      {
+        key: "archive",
+        label: "归档",
+        icon: Archive,
+        separatorBefore: true,
+        onSelect: () => void run(() => changeThread(thread, "thread/archive"), "无法归档会话。"),
+      },
+      {
+        key: "delete",
+        label: "删除",
+        icon: Trash2,
+        destructive: true,
+        onSelect: () => setDeleteTarget(thread),
+      },
+    ];
+  }
+
+  async function renameThread(thread: v2.Thread, name: string) {
+    await client.request("thread/name/set", { threadId: thread.id, name });
+    setThreadNames((names) => ({ ...names, [thread.id]: name }));
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] }),
+      queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] }),
+    ]);
+  }
 
   // 浏览器要启动服务：让终端（没开过就先在后台挂上）新开一个标签去跑。
   function runInTerminal(project: string, title: string, command: string) {
@@ -599,12 +814,7 @@ export function CodexProjects({
                     size="icon"
                     aria-label="新聊天"
                     disabled={busy}
-                    onClick={() =>
-                      void run(
-                        () => startThread(active && !currentProject ? null : currentProject),
-                        "无法新建会话。",
-                      )
-                    }
+                    onClick={() => openDraft(null)}
                   >
                     <SquarePen />
                   </Button>
@@ -656,16 +866,32 @@ export function CodexProjects({
                   variant="ghost"
                   size="icon"
                   className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={filesVisible ? "收起文件面板" : "展开文件面板"}
-                  aria-expanded={filesVisible}
-                  aria-controls={filesProject ? "coding-files" : undefined}
+                  aria-label={terminalVisible ? "隐藏终端面板" : "显示终端面板"}
+                  aria-expanded={terminalVisible}
+                  aria-controls={terminalProject ? "coding-terminal" : undefined}
                   disabled={!currentProject}
-                  onClick={() => (filesVisible ? hideRightPanel() : showRightPanel("files"))}
+                  onClick={() => (terminalVisible ? hideRightPanel() : showRightPanel("terminal"))}
                 >
-                  <FolderOpen />
+                  <Terminal />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{filesVisible ? "收起文件面板" : "展开文件面板"}</TooltipContent>
+              <TooltipContent>{terminalVisible ? "隐藏终端面板" : "显示终端面板"}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                  aria-label={diffOpen ? "收起改动面板" : "展开改动面板"}
+                  aria-expanded={diffOpen}
+                  aria-controls={diffOpen ? "coding-diff" : undefined}
+                  onClick={() => (diffOpen ? hideRightPanel() : showRightPanel("diff"))}
+                >
+                  <FileDiff />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{diffOpen ? "收起改动面板" : "展开改动面板"}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -690,32 +916,16 @@ export function CodexProjects({
                   variant="ghost"
                   size="icon"
                   className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={diffOpen ? "收起改动面板" : "展开改动面板"}
-                  aria-expanded={diffOpen}
-                  aria-controls={diffOpen ? "coding-diff" : undefined}
-                  onClick={() => (diffOpen ? hideRightPanel() : showRightPanel("diff"))}
-                >
-                  <FileDiff />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{diffOpen ? "收起改动面板" : "展开改动面板"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={terminalVisible ? "隐藏终端面板" : "显示终端面板"}
-                  aria-expanded={terminalVisible}
-                  aria-controls={terminalProject ? "coding-terminal" : undefined}
+                  aria-label={filesVisible ? "收起文件面板" : "展开文件面板"}
+                  aria-expanded={filesVisible}
+                  aria-controls={filesProject ? "coding-files" : undefined}
                   disabled={!currentProject}
-                  onClick={() => (terminalVisible ? hideRightPanel() : showRightPanel("terminal"))}
+                  onClick={() => (filesVisible ? hideRightPanel() : showRightPanel("files"))}
                 >
-                  <Terminal />
+                  <FolderOpen />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{terminalVisible ? "隐藏终端面板" : "显示终端面板"}</TooltipContent>
+              <TooltipContent>{filesVisible ? "收起文件面板" : "展开文件面板"}</TooltipContent>
             </Tooltip>
           </div>,
           codingTitlebar,
@@ -749,7 +959,7 @@ export function CodexProjects({
                     variant="ghost"
                     className="w-full justify-start gap-2 hover:bg-foreground/20!"
                     disabled={busy}
-                    onClick={() => void run(startThread, "无法新建会话，请检查项目目录。")}
+                    onClick={() => openDraft(null)}
                   >
                     <SquarePen /> 新聊天
                   </Button>
@@ -832,15 +1042,8 @@ export function CodexProjects({
                     expandedProjects={expandedProjects}
                     disabled={busy}
                     onToggle={toggleProject}
-                    onNewThread={(path) =>
-                      void run(() => startThread(path), "无法新建会话，请检查项目目录。")
-                    }
-                    onRefresh={(path) =>
-                      void queryClient.invalidateQueries({ queryKey: ["codex", "threads", path] })
-                    }
-                    onCopyPath={(path) =>
-                      void run(() => navigator.clipboard.writeText(path), "无法复制项目路径。")
-                    }
+                    onNewThread={(path) => openDraft(path)}
+                    actions={projectActions}
                     renderThreads={(path) => (
                       <ProjectThreads
                         client={client}
@@ -851,17 +1054,8 @@ export function CodexProjects({
                         activeId={active?.id}
                         busy={busy}
                         onOpen={openThread}
-                        onArchive={(thread) =>
-                          void run(
-                            () =>
-                              changeThread(
-                                thread,
-                                archived ? "thread/unarchive" : "thread/archive",
-                              ),
-                            archived ? "无法恢复会话。" : "无法归档会话。",
-                          )
-                        }
-                        onDelete={setDeleteTarget}
+                        titleOf={titleOf}
+                        actions={threadActions}
                       />
                     )}
                   />
@@ -882,23 +1076,19 @@ export function CodexProjects({
                   ) : (
                     <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
                       {recentThreads.map((thread) => (
-                        <li key={thread.id} className="min-w-0">
-                          <Button
-                            variant={active?.id === thread.id ? "secondary" : "ghost"}
-                            className="w-full justify-start hover:bg-foreground/20!"
-                            aria-pressed={active?.id === thread.id}
-                            title={threadTitle(thread)}
-                            disabled={busy}
-                            onClick={() =>
-                              openThread(
-                                thread,
-                                started.some((item) => item.id === thread.id),
-                              )
-                            }
-                          >
-                            <span className="truncate">{threadTitle(thread)}</span>
-                          </Button>
-                        </li>
+                        <ThreadRow
+                          key={thread.id}
+                          title={titleOf(thread)}
+                          active={active?.id === thread.id}
+                          disabled={busy}
+                          actions={threadActions(thread)}
+                          onOpen={() =>
+                            openThread(
+                              thread,
+                              started.some((item) => item.id === thread.id),
+                            )
+                          }
+                        />
                       ))}
                     </ul>
                   )}
@@ -926,16 +1116,25 @@ export function CodexProjects({
         )}
         <ResizablePanel id="coding-main" inert={rightExpanded} className="flex min-w-0">
           <CodingMain
-            key={active?.id ?? project}
+            key={
+              active && boundDraft?.threadId === active.id
+                ? boundDraft.key
+                : (active?.id ?? draft?.key ?? project)
+            }
             client={client}
             project={currentProject}
             projectMenuDisabled={busy}
-            onStartProjectless={() => void run(() => startThread(null), "无法新建无项目会话。")}
+            projects={projects}
+            onSelectProject={selectComposerProject}
             onChooseProject={() =>
               void run(async () => {
                 const path = await pickProject();
-                if (path) await startThread(path);
-              }, "无法新建会话，请检查项目目录。")
+                if (path) selectComposerProject(path);
+              }, "无法选择项目目录。")
+            }
+            onBranch={(turnId) => run(() => forkThread(active, turnId), "无法分支会话。")}
+            onCreateThread={
+              !active && draft ? () => startThread(draft.project, draft.key) : undefined
             }
             approvals={approvals}
             denials={denials}
@@ -959,7 +1158,7 @@ export function CodexProjects({
             error={error}
             restoring={restoring}
             onSlashAction={async (action) => {
-              if (action === "new") await startThread(currentProject ?? null);
+              if (action === "new") openDraft(currentProject ?? null);
               else if (action === "fork") await forkThread();
               else if (action === "archive" && active) await changeThread(active, "thread/archive");
               else if (action === "diff") {
@@ -1098,6 +1297,14 @@ export function CodexProjects({
           </>
         )}
       </ResizablePanelGroup>
+      <RenameThreadDialog
+        thread={renameTarget}
+        title={renameTarget ? titleOf(renameTarget) : ""}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(undefined);
+        }}
+        onRename={renameThread}
+      />
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
@@ -1216,8 +1423,8 @@ function ProjectThreads({
   activeId,
   busy,
   onOpen,
-  onArchive,
-  onDelete,
+  titleOf,
+  actions,
 }: {
   client: CodexClient;
   project: string;
@@ -1227,8 +1434,8 @@ function ProjectThreads({
   activeId?: string;
   busy: boolean;
   onOpen: (thread: v2.Thread, isNew: boolean) => void;
-  onArchive: (thread: v2.Thread) => void;
-  onDelete: (thread: v2.Thread) => void;
+  titleOf: (thread: v2.Thread) => string;
+  actions: (thread: v2.Thread) => RowAction[];
 }) {
   const list = useInfiniteQuery({
     queryKey: ["codex", "threads", project, archived],
@@ -1280,47 +1487,21 @@ function ProjectThreads({
       )}
       <ul aria-label={archived ? "归档会话" : "项目会话"} className="flex flex-col gap-1">
         {threads.map((thread) => (
-          <li
+          <ThreadRow
             key={thread.id}
-            className={`group/thread flex min-w-0 items-center rounded-lg ${activeId === thread.id ? "bg-accent hover:bg-foreground/25" : "hover:bg-foreground/20"}`}
-          >
-            <Button
-              variant="ghost"
-              className="min-w-0 flex-1 justify-start pl-8.5! hover:bg-transparent!"
-              aria-pressed={activeId === thread.id}
-              title={threadTitle(thread)}
-              disabled={busy || archived}
-              onClick={() =>
-                onOpen(
-                  thread,
-                  local.some((item) => item.id === thread.id),
-                )
-              }
-            >
-              <span className="truncate">{threadTitle(thread)}</span>
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="opacity-0 hover:bg-foreground/20! focus-visible:opacity-100 aria-expanded:bg-foreground/20! aria-expanded:opacity-100 group-hover/thread:opacity-100"
-                  disabled={busy || local.some((item) => item.id === thread.id)}
-                  aria-label={`${threadTitle(thread)}的操作`}
-                >
-                  <Ellipsis />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => onArchive(thread)}>
-                  <Archive /> {archived ? "恢复会话" : "归档"}
-                </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onSelect={() => onDelete(thread)}>
-                  <Trash2 /> 删除
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </li>
+            title={titleOf(thread)}
+            active={activeId === thread.id}
+            indent
+            disabled={busy}
+            openDisabled={archived}
+            actions={actions(thread)}
+            onOpen={() =>
+              onOpen(
+                thread,
+                local.some((item) => item.id === thread.id),
+              )
+            }
+          />
         ))}
       </ul>
       {list.hasNextPage && (
@@ -1334,5 +1515,118 @@ function ProjectThreads({
         </Button>
       )}
     </>
+  );
+}
+
+/** 左栏里的一条会话：点一下打开；悬停出现「…」，右键也是同一份操作。 */
+function ThreadRow({
+  title,
+  active,
+  indent = false,
+  disabled,
+  openDisabled = false,
+  actions,
+  onOpen,
+}: {
+  title: string;
+  active: boolean;
+  indent?: boolean;
+  disabled: boolean;
+  openDisabled?: boolean;
+  actions: RowAction[];
+  onOpen: () => void;
+}) {
+  return (
+    <RowContextMenu actions={actions} disabled={disabled}>
+      <li
+        className={`group/thread flex min-w-0 items-center rounded-lg has-[[data-state=open]]:bg-foreground/20 ${active ? "bg-accent hover:bg-foreground/25" : "hover:bg-foreground/20"}`}
+      >
+        <Button
+          variant="ghost"
+          className={`min-w-0 flex-1 justify-start hover:bg-transparent! ${indent ? "pl-8.5!" : ""}`}
+          aria-pressed={active}
+          title={title}
+          disabled={disabled || openDisabled}
+          onClick={onOpen}
+        >
+          <span className="truncate">{title}</span>
+        </Button>
+        <RowMenuButton
+          actions={actions}
+          label={`${title}的操作`}
+          disabled={disabled}
+          className="mr-1 opacity-0 focus-visible:opacity-100 aria-expanded:opacity-100 group-hover/thread:opacity-100"
+        />
+      </li>
+    </RowContextMenu>
+  );
+}
+
+/** 重命名会话：Codex 的 thread/name/set。 */
+function RenameThreadDialog({
+  thread,
+  title,
+  onOpenChange,
+  onRename,
+}: {
+  thread?: v2.Thread;
+  title: string;
+  onOpenChange: (open: boolean) => void;
+  onRename: (thread: v2.Thread, name: string) => Promise<void>;
+}) {
+  const [name, setName] = useState(title);
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setName(title);
+    setError(undefined);
+  }, [title]);
+  const submit = async () => {
+    if (!thread) return;
+    const trimmed = name.trim();
+    if (!trimmed) return setError("名字不能为空。");
+    setSaving(true);
+    try {
+      await onRename(thread, trimmed);
+      onOpenChange(false);
+    } catch {
+      setError("改名失败，请重试。");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog
+      open={Boolean(thread)}
+      onOpenChange={onOpenChange}
+      size="s"
+      title="重命名会话"
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            取消
+          </Button>
+          <Button type="submit" form="rename-thread" disabled={saving}>
+            保存
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="rename-thread"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <TextField
+          label="名字"
+          value={name}
+          autoFocus
+          onChange={(event) => setName(event.target.value)}
+          error={error}
+        />
+      </form>
+    </Dialog>
   );
 }
