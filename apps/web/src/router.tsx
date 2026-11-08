@@ -2,12 +2,16 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  ErrorComponent,
+  type ErrorComponentProps,
   Link,
   Outlet,
   redirect,
   useLocation,
+  useRouter,
 } from "@tanstack/react-router";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Button } from "./components/ui/button.tsx";
 import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { trackHistory } from "./lib/history-nav.ts";
@@ -17,7 +21,7 @@ import { UserEventsProvider } from "./lib/use-user-events.tsx";
 import { WorkspaceLayout } from "./pages/chat/workspace-layout.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
-import { LoginPage } from "./pages/login-page.tsx";
+import { CenteredPage, LoginPage } from "./pages/login-page.tsx";
 import { AgentStepPage } from "./pages/onboarding/agent-page.tsx";
 import { DonePage } from "./pages/onboarding/done-page.tsx";
 import { ProfileStepPage } from "./pages/onboarding/profile-page.tsx";
@@ -339,7 +343,42 @@ const debugRoute = createRoute({
   },
 });
 
+function RouteError({ error, reset }: ErrorComponentProps) {
+  const router = useRouter();
+  const [retrying, setRetrying] = useState(false);
+  if (
+    !(error instanceof TypeError) ||
+    !/load failed|failed to fetch|networkerror/i.test(error.message)
+  ) {
+    return <ErrorComponent error={error} />;
+  }
+  return (
+    <CenteredPage>
+      <div className="flex flex-col items-center gap-3 text-center">
+        <h1 className="text-2xl font-semibold">暂时无法连接 SoloLab</h1>
+        <p className="text-sm text-muted-foreground">请确认服务已启动或网络可用，然后重试。</p>
+        <Button
+          type="button"
+          disabled={retrying}
+          onClick={async () => {
+            setRetrying(true);
+            try {
+              await router.invalidate();
+              reset();
+            } finally {
+              setRetrying(false);
+            }
+          }}
+        >
+          {retrying ? "正在连接…" : "重试"}
+        </Button>
+      </div>
+    </CenteredPage>
+  );
+}
+
 export const router = createRouter({
+  defaultErrorComponent: RouteError,
   routeTree: rootRoute.addChildren([
     loginRoute,
     verifyRoute,
