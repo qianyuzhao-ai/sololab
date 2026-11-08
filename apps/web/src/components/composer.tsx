@@ -1,6 +1,6 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
-import { shouldSendOnEnter } from "../lib/preferences.ts";
+import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
 export interface ComposerProps {
@@ -27,7 +27,7 @@ export interface ComposerProps {
 
 /**
  * 对话输入框，胶囊形。Enter 发送，Shift+Enter 换行。
- * 中文输入法选字时按的 Enter 不算发送（isComposing），不然拼音会被直接发出去。
+ * 输入法处理按键时，跳过命令菜单和发送快捷键。
  */
 export function Composer({
   value,
@@ -53,19 +53,12 @@ export function Composer({
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!e.nativeEvent.isComposing && onKeyDownBefore?.(e)) {
+    if (isImeKey(e.nativeEvent)) return;
+    if (onKeyDownBefore?.(e)) {
       e.preventDefault();
       return;
     }
-    const { key, shiftKey, nativeEvent } = e;
-    if (
-      !shouldSendOnEnter({
-        key,
-        shiftKey,
-        isComposing: nativeEvent.isComposing,
-      })
-    )
-      return;
+    if (!shouldSendOnEnter(e.nativeEvent)) return;
     e.preventDefault();
     if (canSend) {
       if (e.metaKey && onAlternateSend) onAlternateSend();
@@ -77,7 +70,9 @@ export function Composer({
     <InputGroup
       aria-label="消息输入"
       className={`h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 ${
-        coding ? "rounded-xl! pl-1.5" : "rounded-bubble! pl-5"
+        coding
+          ? "rounded-xl! pl-1.5 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+          : "rounded-bubble! pl-5"
       } ${disabled ? "opacity-50" : ""}`}
     >
       {leadingAction}
@@ -94,16 +89,21 @@ export function Composer({
       />
       {generating && (
         <InputGroupButton
-          variant="default"
+          variant={coding ? "ghost" : "default"}
           aria-label="停止"
           title="停止"
           onClick={onStop}
           disabled={disabled}
           size="icon-sm"
-          className="rounded-full"
+          className={coding ? undefined : "rounded-full"}
           type="button"
         >
-          <Square size={20} aria-hidden="true" fill="currentColor" />
+          <Square
+            size={20}
+            className={coding ? "size-3" : undefined}
+            aria-hidden="true"
+            fill="currentColor"
+          />
         </InputGroupButton>
       )}
       {(!generating || allowSteer) &&

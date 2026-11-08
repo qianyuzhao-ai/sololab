@@ -79,6 +79,16 @@ export function usePreferences() {
     () => DEFAULT_PREFERENCES,
   );
 }
-export function shouldSendOnEnter(event: { key: string; shiftKey: boolean; isComposing: boolean }) {
-  return event.key === "Enter" && !event.shiftKey && !event.isComposing;
+export function isImeKey(event: { isComposing: boolean; keyCode?: number }) {
+  // macOS WebKit 可能在选词的 keydown 之前结束 composition，此时按键码仍为 229。
+  return event.isComposing || event.keyCode === 229;
+}
+
+export function shouldSendOnEnter(event: {
+  key: string;
+  shiftKey: boolean;
+  isComposing: boolean;
+  keyCode?: number;
+}) {
+  return event.key === "Enter" && !event.shiftKey && !isImeKey(event);
 }
