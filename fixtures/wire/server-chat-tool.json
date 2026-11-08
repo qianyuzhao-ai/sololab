@@ -1,0 +1,18 @@
+{
+  "type": "chat.tool",
+  "messageId": "a2",
+  "part": {
+    "type": "tool",
+    "toolCallId": "call_1",
+    "toolName": "mcp__github__search",
+    "displayName": "GitHub · search",
+    "input": {
+      "q": "sololab",
+      "limit": 5,
+      "nested": [1, "two", null, true]
+    },
+    "state": "error",
+    "error": "连接超时",
+    "durationMs": 3000
+  }
+}

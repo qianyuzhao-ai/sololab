@@ -1,0 +1,8 @@
+{
+  "type": "chat.rejected",
+  "clientId": null,
+  "error": {
+    "code": "busy",
+    "detail": "正在生成"
+  }
+}

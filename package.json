@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"pnpm --filter @sololab/server dev\" \"pnpm --filter @sololab/web dev\"",
     "dev:desktop": "concurrently -n server,web,desktop -c blue,green,magenta \"pnpm --filter @sololab/server dev\" \"pnpm --filter @sololab/web dev\" \"pnpm --filter @sololab/desktop dev\"",
+    "build:desktop": "pnpm --filter @sololab/web build:desktop",
     "storybook": "pnpm --filter @sololab/web storybook",
     "db:migrate": "pnpm --filter @sololab/server db:migrate",
     "lint": "biome check .",

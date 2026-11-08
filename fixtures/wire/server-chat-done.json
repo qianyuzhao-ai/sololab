@@ -1,0 +1,10 @@
+{
+  "type": "chat.done",
+  "messageId": "a2",
+  "status": "error",
+  "error": {
+    "code": "budget_exceeded",
+    "detail": "本月预算用完了"
+  },
+  "usage": null
+}
