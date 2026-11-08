@@ -51,6 +51,7 @@ import {
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { readProjectSafetyMode } from "../../lib/coding/project-safety.ts";
+import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import { useShell } from "../chat/app-shell.tsx";
@@ -94,7 +95,32 @@ function readProjectlessIds(): string[] {
   }
 }
 
-export function CodexProjects({ client, account }: { client: CodexClient; account: ReactNode }) {
+export type CodingSessionSelection = { threadId: string; project?: string };
+
+async function resumeThread(client: CodexClient, selection: CodingSessionSelection) {
+  const mode = readProjectSafetyMode(selection.project);
+  const response = await retryCodexBusy(() =>
+    client.request<v2.ThreadResumeResponse>("thread/resume", {
+      threadId: selection.threadId,
+      excludeTurns: true,
+      approvalPolicy: mode === "readOnly" ? "never" : "on-request",
+      sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
+    }),
+  );
+  return response.thread;
+}
+
+export function CodexProjects({
+  client,
+  account,
+  restoreThread,
+  onThreadChange,
+}: {
+  client: CodexClient;
+  account: ReactNode;
+  restoreThread?: CodingSessionSelection;
+  onThreadChange: (selection?: CodingSessionSelection) => void;
+}) {
   const { sidebarOpen, codingTitlebar } = useShell();
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
@@ -107,6 +133,8 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [rightFullscreen, setRightFullscreen] = useState(false);
   const [active, setActive] = useState<v2.Thread>();
+  const [restoreTarget] = useState(restoreThread);
+  const [restoring, setRestoring] = useState(Boolean(restoreTarget));
   const approvals = useCodingApprovals(client, active?.id);
   const turnQueue = useTurnQueue(client);
   const [threadNames, setThreadNames] = useState<Record<string, string>>({});
@@ -193,6 +221,37 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
       }),
     [client, queryClient],
   );
+  useEffect(() => {
+    if (!restoreTarget) return;
+    const selection = ++threadSelection.current;
+    const { threadId, project } = restoreTarget;
+    const liveKey = ["codex", "thread-live", threadId];
+    // 清理断线前停留在运行中的快照，恢复后的事件会写入同一个缓存。
+    queryClient.removeQueries({ queryKey: liveKey, exact: true });
+    void resumeThread(client, restoreTarget)
+      .then((thread) => {
+        if (selection !== threadSelection.current) return;
+        queryClient.removeQueries({ queryKey: ["codex", "thread-preview", threadId], exact: true });
+        if (project) {
+          setProject(thread.cwd);
+          setExpandedProjects((current) => new Set([...current, thread.cwd]));
+        }
+        setActive(thread);
+        onThreadChange({ threadId: thread.id, project: project ? thread.cwd : undefined });
+      })
+      .catch(() => {
+        if (selection === threadSelection.current) {
+          setError("无法恢复断线前的会话，请从左栏重新打开。");
+        }
+      })
+      .finally(() => {
+        if (selection === threadSelection.current) setRestoring(false);
+      });
+    return () => {
+      threadSelection.current += 1;
+    };
+  }, [client, onThreadChange, queryClient, restoreTarget]);
+
   const discovery = useInfiniteQuery({
     queryKey: ["codex", "project-discovery"],
     initialPageParam: null as string | null,
@@ -252,6 +311,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   async function run(action: () => Promise<void>, failure: string) {
     if (inFlight.current) return;
     threadSelection.current += 1;
+    setRestoring(false);
     inFlight.current = true;
     setBusy(true);
     setError(undefined);
@@ -268,24 +328,18 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   async function openThread(thread: v2.Thread, isNew = false) {
     if (inFlight.current) return;
     const selection = ++threadSelection.current;
+    setRestoring(false);
     if (thread.id === active?.id) return;
     const project = projectlessIds.has(thread.id) ? undefined : thread.cwd;
     setError(undefined);
     try {
-      const mode = readProjectSafetyMode(project);
       const selected = isNew
         ? thread
-        : (
-            await client.request<v2.ThreadResumeResponse>("thread/resume", {
-              threadId: thread.id,
-              excludeTurns: true,
-              approvalPolicy: mode === "readOnly" ? "never" : "on-request",
-              sandbox: mode === "readOnly" ? "read-only" : "workspace-write",
-            })
-          ).thread;
+        : await resumeThread(client, { threadId: thread.id, project });
       if (selection !== threadSelection.current) return;
       if (project) setProject(selected.cwd);
       setActive(selected);
+      onThreadChange({ threadId: selected.id, project: project ? selected.cwd : undefined });
     } catch {
       if (selection === threadSelection.current) setError("无法打开会话。");
     }
@@ -297,7 +351,10 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
   ) {
     await client.request(method, { threadId: thread.id });
     setStarted((items) => items.filter((item) => item.id !== thread.id));
-    setActive((item) => (item?.id === thread.id ? undefined : item));
+    if (active?.id === thread.id) {
+      setActive(undefined);
+      onThreadChange();
+    }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] }),
       queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] }),
@@ -344,12 +401,14 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
     setArchived(false);
     setStarted((items) => [thread, ...items]);
     setActive(thread);
+    onThreadChange({ threadId: thread.id, project: cwd ? thread.cwd : undefined });
     await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
   }
 
   const activeQuestions = questions.filter(({ params }) => params.threadId === active?.id);
   const currentProject = active
-    ? projectlessIds.has(active.id)
+    ? projectlessIds.has(active.id) ||
+      (restoreTarget?.threadId === active.id && !restoreTarget.project)
       ? undefined
       : active.cwd
     : project;
@@ -690,6 +749,7 @@ export function CodexProjects({ client, account }: { client: CodexClient; accoun
             thread={active}
             isNew={started.some((thread) => thread.id === active?.id)}
             error={error}
+            restoring={restoring}
           />
         </ResizablePanel>
         {showRightPanel && (

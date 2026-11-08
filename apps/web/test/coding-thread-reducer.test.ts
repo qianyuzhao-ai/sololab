@@ -14,6 +14,27 @@ function replay(events: typeof answer | typeof fileAndCommand | typeof interrupt
 }
 
 describe("Coding 对话流", () => {
+  it("流式错误保留重试状态，回合结束后清除通知", () => {
+    const [turn] = replay(answer);
+    if (!turn) throw new Error("样本缺少回合");
+    const started = { ...turn, status: "inProgress" as const };
+    const error = {
+      message: "暂时无法生成",
+      codexErrorInfo: null,
+      additionalDetails: null,
+      misalignment: null,
+    };
+    const pending = reduceThread([started], {
+      method: "error",
+      params: { threadId: "test", turnId: turn.id, error, willRetry: true },
+    });
+    expect(pending[0]?.notice).toEqual({ error, willRetry: true });
+    const completed = answer.find((event) => event.method === "turn/completed");
+    const finished = reduceThread(pending, completed as ServerNotification);
+    expect(finished[0]).toMatchObject({ status: "completed", error: null });
+    expect(finished[0]?.notice).toBeUndefined();
+  });
+
   it("回合结束后保留汇总 diff，并按改动文件分组", () => {
     const files = latestTurnDiff(replay(fileAndCommand));
     expect(files).toHaveLength(1);

@@ -1,6 +1,7 @@
 import type { CodexClient, v2 } from "@sololab/codex-protocol";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { retryCodexBusy } from "./retry-busy.ts";
 import type { CodingTurn } from "./thread-reducer.ts";
 
 export type QueuedTurn = {
@@ -39,7 +40,9 @@ export function useTurnQueue(client: CodexClient) {
         update(entries.current.map((item) => (item.id === entry.id ? { ...item, status } : item)));
       setStatus("sending");
       try {
-        const { turn } = await client.request<v2.TurnStartResponse>("turn/start", entry.params);
+        const { turn } = await retryCodexBusy(() =>
+          client.request<v2.TurnStartResponse>("turn/start", entry.params),
+        );
         update(
           entries.current
             .filter((item) => item.id !== entry.id)

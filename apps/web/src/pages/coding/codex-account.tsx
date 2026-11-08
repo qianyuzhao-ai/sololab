@@ -8,7 +8,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { CodexLoginFrame, CodexLoginPanel } from "./codex-login-panel.tsx";
-import { CodexProjects } from "./codex-projects.tsx";
+import { CodexProjects, type CodingSessionSelection } from "./codex-projects.tsx";
 import { RateLimitBadge } from "./rate-limit-badge.tsx";
 
 const planLabels: Record<PlanType, string | null> = {
@@ -37,11 +37,15 @@ const planLabels: Record<PlanType, string | null> = {
 export function CodexAccount({
   client,
   checkingLocalLogin,
+  restoreThread,
+  onThreadChange,
   onReuseLocalLogin,
   onDismissLocalLoginResult,
 }: {
   client: CodexClient;
   checkingLocalLogin: boolean;
+  restoreThread?: CodingSessionSelection;
+  onThreadChange: (selection?: CodingSessionSelection) => void;
   onReuseLocalLogin: () => void;
   onDismissLocalLoginResult: () => void;
 }) {
@@ -165,6 +169,8 @@ export function CodexAccount({
     return (
       <CodexProjects
         client={client}
+        restoreThread={restoreThread}
+        onThreadChange={onThreadChange}
         account={
           <div className="flex min-w-0 items-center gap-1">
             <Popover>
@@ -206,6 +212,7 @@ export function CodexAccount({
                       onClick={() =>
                         void run(async () => {
                           await client.request("account/logout", undefined);
+                          onThreadChange();
                           queryClient.removeQueries({ queryKey: ["codex", "rate-limits"] });
                           await refetch();
                         }, "无法退出 Codex，请重试。")

@@ -57,6 +57,7 @@ import {
   saveProjectSafetyMode,
   useDefaultCodingSafetyMode,
 } from "../../lib/coding/project-safety.ts";
+import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
 import { usePreferences } from "../../lib/preferences.ts";
@@ -119,6 +120,7 @@ type CodingMainProps = {
   thread?: v2.Thread;
   isNew: boolean;
   error?: string;
+  restoring?: boolean;
   pendingQuestions?: ReactNode;
   approvals: PendingApproval[];
   queuedTurns: QueuedTurn[];
@@ -144,6 +146,7 @@ function CodingMainContent({
   thread,
   isNew,
   error,
+  restoring,
   pendingQuestions,
   approvals,
   queuedTurns,
@@ -316,13 +319,17 @@ function CodingMainContent({
           setActionError("上一轮已结束，补充内容已保留，可直接发送。");
           return false;
         }
-        await client.request("turn/steer", {
-          threadId: thread.id,
-          expectedTurnId: current.id,
-          input,
-        });
+        await retryCodexBusy(() =>
+          client.request("turn/steer", {
+            threadId: thread.id,
+            expectedTurnId: current.id,
+            input,
+          }),
+        );
       } else {
-        const { turn } = await client.request<v2.TurnStartResponse>("turn/start", params);
+        const { turn } = await retryCodexBusy(() =>
+          client.request<v2.TurnStartResponse>("turn/start", params),
+        );
         queryClient.setQueryData<CodingTurn[]>(liveKey, (previous = []) =>
           previous.some((entry) => entry.id === turn.id) ? previous : [...previous, turn],
         );
@@ -367,9 +374,9 @@ function CodingMainContent({
       <MessageScroller className="size-auto flex-1">
         <MessageScrollerViewport aria-label="Coding 对话">
           <MessageScrollerContent className="mx-auto max-w-190 px-5 py-6">
-            {loading ? (
+            {restoring || loading ? (
               <p role="status" className="text-sm text-muted-foreground">
-                正在读取对话…
+                {restoring ? "正在恢复断线前的会话…" : "正在读取对话…"}
               </p>
             ) : loadError ? (
               <div className="flex flex-col items-start gap-2">
@@ -398,6 +405,17 @@ function CodingMainContent({
                   {turn.status === "interrupted" && (
                     <p className="mt-2 text-xs text-muted-foreground">已停止</p>
                   )}
+                  {turn.status === "inProgress" &&
+                    turn.notice &&
+                    (turn.notice.willRetry ? (
+                      <p role="status" className="mt-2 text-sm text-muted-foreground">
+                        Codex 正在重试…
+                      </p>
+                    ) : (
+                      <p role="alert" className="mt-2 wrap-break-word text-sm text-destructive">
+                        {turn.notice.error.message}
+                      </p>
+                    ))}
                   {turn.status === "failed" && (
                     <p role="alert" className="mt-2 break-words text-sm text-destructive">
                       {turn.error?.message ?? "这轮对话失败了。"}
