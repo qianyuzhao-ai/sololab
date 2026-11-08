@@ -80,6 +80,7 @@ pub fn run() {
             codex::codex_stop,
             codex::codex_stderr,
             codex::codex_pick_project,
+            codex::codex_pick_attachments,
             codex::codex_list_projectless_threads,
             terminal::terminal_start,
             terminal::terminal_write,

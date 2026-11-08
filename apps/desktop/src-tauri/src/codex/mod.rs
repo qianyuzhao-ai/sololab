@@ -265,6 +265,77 @@ pub async fn codex_pick_project(window: tauri::WebviewWindow) -> Result<Option<P
         .transpose()
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttachmentKind {
+    Folder,
+    File,
+    Image,
+}
+
+#[tauri::command]
+pub async fn codex_pick_attachments(
+    window: tauri::WebviewWindow,
+) -> Result<Vec<(PathBuf, AttachmentKind)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSModalResponseOK, NSOpenPanel};
+
+        let (selected, result) = oneshot::channel();
+        window
+            .run_on_main_thread(move || {
+                let Some(main_thread) = MainThreadMarker::new() else {
+                    return;
+                };
+                let panel = NSOpenPanel::openPanel(main_thread);
+                panel.setCanChooseFiles(true);
+                panel.setCanChooseDirectories(true);
+                panel.setAllowsMultipleSelection(true);
+                let paths = if panel.runModal() == NSModalResponseOK {
+                    panel
+                        .URLs()
+                        .iter()
+                        .filter_map(|url| url.to_file_path())
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                let _ = selected.send(paths);
+            })
+            .map_err(|error| error.to_string())?;
+        let paths = result.await.map_err(|_| "未能打开文件选择器".to_owned())?;
+        Ok(paths
+            .into_iter()
+            .map(|path| {
+                let kind = if path.is_dir() {
+                    AttachmentKind::Folder
+                } else if path.is_file()
+                    && path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| {
+                            matches!(
+                                ext.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "webp" | "gif"
+                            )
+                        })
+                {
+                    AttachmentKind::Image
+                } else {
+                    AttachmentKind::File
+                };
+                (path, kind)
+            })
+            .collect())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        Err("文件和文件夹选择器仅支持 macOS".to_owned())
+    }
+}
+
 #[tauri::command]
 pub async fn codex_list_projectless_threads(app: AppHandle) -> Result<Vec<String>, String> {
     use tauri::Manager;

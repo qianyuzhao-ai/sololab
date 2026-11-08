@@ -17,6 +17,7 @@ fn main() {
         "codex_stop",
         "codex_stderr",
         "codex_pick_project",
+        "codex_pick_attachments",
         "codex_list_projectless_threads",
         "terminal_start",
         "terminal_write",

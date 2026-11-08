@@ -28,6 +28,7 @@
     "allow-codex-stop",
     "allow-codex-stderr",
     "allow-codex-pick-project",
+    "allow-codex-pick-attachments",
     "allow-codex-list-projectless-threads",
     "allow-terminal-start",
     "allow-terminal-write",

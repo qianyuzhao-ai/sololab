@@ -3529,6 +3529,8 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "keyring",
+ "objc2",
+ "objc2-app-kit",
  "portable-pty",
  "process-wrap",
  "rmcp",
