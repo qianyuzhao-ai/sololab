@@ -54,6 +54,7 @@ import {
 } from "../../components/ui/message-scroller.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
 import {
   describeFastTier,
   groupModels,
@@ -668,7 +669,11 @@ function CodingMainContent({
                   <Mic />
                 </InputGroupButton>
               )}
-              placeholder={activeTurn ? "补充指令" : "描述任务或提出问题"}
+              placeholder={composerPlaceholder({
+                running: Boolean(activeTurn),
+                hasConversation: turns.length > 0 || Boolean(thread && !isNew),
+                followUp: codingFollowUp,
+              })}
             />
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 px-1">
               <DropdownMenu>
