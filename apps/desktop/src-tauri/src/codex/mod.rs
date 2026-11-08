@@ -246,7 +246,9 @@ pub fn codex_stderr(bridge: State<'_, Bridge>) -> Vec<String> {
 }
 
 #[tauri::command]
-pub async fn codex_pick_project(window: tauri::WebviewWindow) -> Result<Option<PathBuf>, String> {
+// 参数用 Window 不用 WebviewWindow：内置浏览器往主窗口加了子 WebView 后，
+// 主窗口就不算 WebviewWindow 了，取 WebviewWindow 参数会直接报错。
+pub async fn codex_pick_project(window: tauri::Window) -> Result<Option<PathBuf>, String> {
     use tauri_plugin_dialog::DialogExt;
 
     let (selected, result) = oneshot::channel();
@@ -275,7 +277,7 @@ pub enum AttachmentKind {
 
 #[tauri::command]
 pub async fn codex_pick_attachments(
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
 ) -> Result<Vec<(PathBuf, AttachmentKind)>, String> {
     #[cfg(target_os = "macos")]
     {
