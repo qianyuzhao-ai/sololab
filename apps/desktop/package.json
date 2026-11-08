@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tauri dev --config src-tauri/tauri.local.conf.json",
+    "dev": "node scripts/dev.mjs",
     "build": "tauri build",
     "build:local": "tauri build --config src-tauri/tauri.local.conf.json",
     "icon": "tauri icon src-tauri/icons/source.png"

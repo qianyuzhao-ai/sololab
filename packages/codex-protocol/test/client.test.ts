@@ -112,8 +112,9 @@ describe("CodexClient", () => {
   it("服务端的请求交给 handler，返回值原样回给服务端", async () => {
     const fake = fakeTransport();
     const client = new CodexClient(fake.transport);
-    client.handle("item/commandExecution/requestApproval", async (params) => {
+    client.handle("item/commandExecution/requestApproval", async (params, id) => {
       expect(params).toMatchObject({ command: "ls" });
+      expect(id).toBe(7);
       return { decision: "accept" };
     });
 
@@ -125,6 +126,51 @@ describe("CodexClient", () => {
     await tick();
 
     expect(fake.sent).toEqual([{ id: 7, result: { decision: "accept" } }]);
+  });
+
+  it("服务端已处理审批时，不再发送迟到的决定", async () => {
+    const fake = fakeTransport();
+    const client = new CodexClient(fake.transport);
+    let complete: (decision: { decision: "cancel" }) => void = () => {};
+    client.handle(
+      "item/fileChange/requestApproval",
+      () =>
+        new Promise<{ decision: "cancel" }>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    fake.receive({ id: 7, method: "item/fileChange/requestApproval", params: {} });
+    fake.receive({
+      method: "serverRequest/resolved",
+      params: { threadId: "thread", requestId: 7 },
+    });
+    complete({ decision: "cancel" });
+    await tick();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("录制通知与审批请求保持收包顺序，不影响审批回复", async () => {
+    const fake = fakeTransport();
+    const client = new CodexClient(fake.transport);
+    const events: unknown[] = [];
+    const offNotification = client.onAny((event) => events.push(event));
+    const offRequest = client.onServerRequest((event) => events.push(event));
+    client.handle("item/fileChange/requestApproval", () => ({ decision: "decline" }));
+
+    const started = { method: "turn/started", params: { threadId: "fixture" } };
+    const approval = { id: "approval", method: "item/fileChange/requestApproval", params: {} };
+    const resolved = { method: "serverRequest/resolved", params: { requestId: "approval" } };
+    fake.receive(started);
+    fake.receive(approval);
+    await tick();
+    fake.receive(resolved);
+    offNotification();
+    offRequest();
+    fake.receive(started);
+    fake.receive(approval);
+
+    expect(events).toEqual([started, approval, resolved]);
+    expect(fake.sent[0]).toEqual({ id: "approval", result: { decision: "decline" } });
   });
 
   it("handler 抛错就回 error；没注册的方法回「方法不存在」，不让服务端干等", async () => {

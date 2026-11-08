@@ -28,7 +28,7 @@
 
 ### 先停下来问的事
 
-1. 第 1 块开工前：`CODEX_HOME` 是共用 `~/.codex`，还是给 SoloLab 单独一个目录（`p2.5.md` 第五节，建议共用）。
+1. 第 1 块的 `CODEX_HOME` 已确认共用 `~/.codex`（见 `p2.5.md` 第五节）。
 2. 第 7 块开工前：Codex 运行时是第一次用时下载，还是打包进 App（`p2.5.md` 第四节，建议下载）。
 3. 要升级 Codex 版本、要开 `experimentalApi`、要用标成实验性的方法。
 4. 想改 `p2.5.md` 写好的做法，或者要动 `packages/protocol`、服务端（Coding 工作台不该碰它们）。
@@ -70,7 +70,7 @@ pnpm test
 
 ### 提交
 
-- 分支：在 `feat/p2.5-coding` 上做。用户还没建的话，问一下从哪个分支切。
+- 分支：在从 `main` 创建的 `feat/p2.5-coding-workbench` 上做。
 - commit message 用中文，格式跟历史一致：`feat ✨️: …`、`fix 🐛: …`、`docs 📝: …`、`refactor 🧬️: …`。
 - 每块做完，在 `p2.5.md` 第九节把状态改掉；踩了坑写进第十三节。
 - 不要 push、不要开 PR，除非用户说了。
@@ -95,7 +95,7 @@ pnpm test
   - `cargo test`：用一个最小的回显脚本当假 app-server，测按行转发、超长拒绝、退出事件、重复启动只起一个；
   - 网页：transport 用 mock 的 invoke / listen 测。
 
-做完的标志：在 Mac App 里（用户开着的 dev 环境）能拉起 app-server、握手成功、`account/read` 有结果。这一步**请用户在 App 里点一下确认**，你没法自己起 App。
+做完的标志：在 Mac App 里（用户开着的 dev 环境）能拉起 app-server、握手成功、`account/read` 有结果。这一步请用户在 Mac App 里确认。第 1 块还没有界面入口，验收命令见 `p2.5.md` 第八节。
 
 ### 第 2 块：功能切换 + 登录 + 事件录制（`p2.5.md` 第五、七节）
 

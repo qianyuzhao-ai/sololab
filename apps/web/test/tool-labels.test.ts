@@ -19,6 +19,9 @@ describe("工具的显示", () => {
     expect(formatDuration(12)).toBe("<0.1s");
     expect(formatDuration(840)).toBe("0.8s");
     expect(formatDuration(15_400)).toBe("15s");
+    expect(formatDuration(59_999)).toBe("59s");
+    expect(formatDuration(60_000)).toBe("1分0秒");
+    expect(formatDuration(984_000)).toBe("16分24秒");
   });
 
   it("值：字符串原样，其他缩进 JSON", () => {

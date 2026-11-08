@@ -3,7 +3,11 @@
 //! Rust 负责会话钥匙串、登录启动和系统通知。
 //! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
 
+mod browser;
+mod codex;
+mod files;
 mod local_mcp;
+mod terminal;
 
 use keyring::Entry;
 use tauri::Manager;
@@ -51,7 +55,10 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(codex::Bridge::default())
         .manage(local_mcp::Bridge::default())
+        .manage(terminal::Terminal::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -68,6 +75,32 @@ pub fn run() {
             local_mcp::local_mcp_remove,
             local_mcp::local_mcp_call,
             local_mcp::local_mcp_cancel,
+            codex::codex_start,
+            codex::runtime::codex_runtime_status,
+            codex::runtime::codex_install_runtime,
+            codex::codex_send,
+            codex::codex_stop,
+            codex::codex_stderr,
+            codex::codex_pick_project,
+            codex::codex_pick_attachments,
+            codex::codex_list_projectless_threads,
+            terminal::terminal_start,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_stop,
+            browser::browser_open,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_navigate,
+            browser::browser_go,
+            browser::browser_reload,
+            browser::browser_close,
+            browser::browser_clear_data,
+            browser::browser_port_open,
+            browser::browser_open_external,
+            files::file_open_with_apps,
+            files::file_open_with,
+            files::file_reveal,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())
@@ -75,7 +108,8 @@ pub fn run() {
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
-                if let Some(window) = app.get_webview_window("main") {
+                // 用 get_window：主窗口里有内置浏览器的子 WebView 时，get_webview_window 会找不到它。
+                if let Some(window) = app.get_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
@@ -87,7 +121,10 @@ pub fn run() {
                 api.prevent_exit();
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    handle.state::<local_mcp::Bridge>().shutdown().await;
+                    handle.state::<terminal::Terminal>().stop();
+                    let codex = handle.state::<codex::Bridge>();
+                    let mcp = handle.state::<local_mcp::Bridge>();
+                    tokio::join!(codex.shutdown(), mcp.shutdown());
                     handle.exit(0);
                 });
             }

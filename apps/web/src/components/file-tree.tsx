@@ -1,0 +1,98 @@
+import { ChevronRight } from "lucide-react";
+import type { ComponentProps } from "react";
+import type { GitMark } from "../lib/coding/project-files.ts";
+import { cn } from "../lib/utils.ts";
+import { FileIcon } from "./file-icon.tsx";
+
+const markTone: Record<GitMark, string> = {
+  M: "text-diff-modified",
+  R: "text-diff-modified",
+  A: "text-diff-added",
+  U: "text-diff-added",
+  D: "text-diff-removed",
+  C: "text-destructive",
+};
+
+const markLabel: Record<GitMark, string> = {
+  M: "已修改",
+  R: "已改名",
+  A: "已添加",
+  U: "未跟踪",
+  D: "已删除",
+  C: "有冲突",
+};
+
+/**
+ * 文件树的一行。只管长什么样，展开、加载子目录由外面处理。
+ * depth 是缩进层级；文件夹前面是可旋转的箭头，文件前面是类型图标。
+ */
+export function FileTreeRow({
+  name,
+  path,
+  depth,
+  isDirectory,
+  expanded = false,
+  selected = false,
+  mark,
+  changed = false,
+  ignored = false,
+  className,
+  ...props
+}: {
+  name: string;
+  path: string;
+  depth: number;
+  isDirectory: boolean;
+  expanded?: boolean;
+  selected?: boolean;
+  /** 文件的 git 标记，显示在最右边。 */
+  mark?: GitMark;
+  /** 文件夹里有改动过的文件，右边画个小圆点。 */
+  changed?: boolean;
+  /** 被 git 忽略的，显示成灰色。 */
+  ignored?: boolean;
+} & Omit<ComponentProps<"button">, "children">) {
+  const tone = mark ? markTone[mark] : changed ? "text-diff-modified" : undefined;
+  return (
+    <button
+      type="button"
+      title={path}
+      aria-expanded={isDirectory ? expanded : undefined}
+      aria-current={selected || undefined}
+      className={cn(
+        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-3 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent",
+        selected && "bg-accent",
+        className,
+      )}
+      style={{ paddingLeft: `calc(var(--sl-space-unit) * ${depth * 3 + 2})` }}
+      {...props}
+    >
+      {isDirectory ? (
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+            expanded && "rotate-90",
+          )}
+        />
+      ) : (
+        <FileIcon path={name} />
+      )}
+      <span className={cn("min-w-0 flex-1 truncate", tone, ignored && "text-muted-foreground")}>
+        {name}
+      </span>
+      {mark ? (
+        <span className={cn("shrink-0 font-mono text-xs", markTone[mark])} title={markLabel[mark]}>
+          {mark}
+          <span className="sr-only">{markLabel[mark]}</span>
+        </span>
+      ) : (
+        changed && (
+          <span className="size-1.5 shrink-0 rounded-full bg-diff-modified">
+            <span className="sr-only">有改动</span>
+          </span>
+        )
+      )}
+    </button>
+  );
+}
