@@ -18,6 +18,7 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -526,6 +527,7 @@ export function CodexProjects({
       <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
         {sidebarOpen && (
           <CodingSidebarPanel
+            layoutKey={showRightPanel}
             getWidth={() => sidebarWidth.current}
             onWidthChange={syncSidebarWidth}
           >
@@ -842,19 +844,25 @@ export function CodexProjects({
 
 function CodingSidebarPanel({
   children,
+  layoutKey,
   getWidth,
   onWidthChange,
 }: {
   children: ReactNode;
+  /** 同一组里的面板有增减时（比如右栏开关）换一个值。 */
+  layoutKey: unknown;
   getWidth: () => number;
   onWidthChange: (width: number) => void;
 }) {
-  // defaultSize 变化会让拖动库重新注册面板，所以只在挂载时读取。
-  const [initialWidth] = useState(getWidth);
+  // 拖动库在面板增减时会按各面板的 defaultSize 重排。只在挂载时读一次的话，
+  // 用户拖过左栏后再开关右栏，左栏会跳回挂载时的宽度。
+  // 所以面板增减时把 defaultSize 换成当前宽度；平时不变，免得拖动时反复重新注册面板。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在面板增减时重新读取宽度
+  const defaultSize = useMemo(() => `${getWidth()}px`, [layoutKey]);
   return (
     <ResizablePanel
       id="coding-sidebar"
-      defaultSize={`${initialWidth}px`}
+      defaultSize={defaultSize}
       minSize={`${SIDEBAR_WIDTH.min}px`}
       maxSize={`${SIDEBAR_WIDTH.max}px`}
       groupResizeBehavior="preserve-pixel-size"
