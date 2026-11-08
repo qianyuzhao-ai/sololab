@@ -1,6 +1,6 @@
 import type { CodexClient, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Accordion,
   AccordionContent,
@@ -29,13 +29,16 @@ export function CodingDiffPanel({
   client,
   threadId,
   project,
+  defaultSource = "codex",
   ...controls
 }: {
   client: CodexClient;
   threadId?: string;
   project?: string;
+  /** 打开时先看哪一份：Codex 的改动，还是工作区的 git diff（/diff 用）。 */
+  defaultSource?: "codex" | "git";
 } & CodingPanelControls) {
-  const [source, setSource] = useState<"codex" | "git">("codex");
+  const [source, setSource] = useState<"codex" | "git">(defaultSource);
   const history = useQuery<CodingTurn[]>({
     queryKey: ["codex", "thread-preview", threadId],
     enabled: false,
@@ -72,6 +75,11 @@ export function CodingDiffPanel({
       return result.stdout;
     },
   });
+  // /diff 打开时直接看工作区改动，挂载后读一次。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时按初始来源读取
+  useEffect(() => {
+    if (defaultSource === "git") void workspace.refetch();
+  }, []);
   const files =
     source === "git"
       ? splitUnifiedDiff(workspace.data ?? "")

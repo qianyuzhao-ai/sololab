@@ -132,6 +132,8 @@ export function CodexProjects({
     () => new Set(recentProjects.slice(0, 1)),
   );
   const [diffOpen, setDiffOpen] = useState(false);
+  // /diff 每用一次加一，让改动面板重新挂载并切到「工作区改动」。
+  const [workspaceDiffRequest, setWorkspaceDiffRequest] = useState(0);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [rightFullscreen, setRightFullscreen] = useState(false);
   const [active, setActive] = useState<v2.Thread>();
@@ -379,6 +381,31 @@ export function CodexProjects({
     }
   }
 
+  function markProjectless(threadId: string) {
+    const next = [...new Set([...readProjectlessIds(), ...localProjectlessIds, threadId])];
+    setLocalProjectlessIds(next);
+    try {
+      localStorage.setItem(PROJECTLESS_KEY, JSON.stringify(next));
+    } catch {
+      // 当前窗口仍可识别这条会话。
+    }
+    setRecentOpen(true);
+  }
+
+  /** /fork：从当前会话分叉出一个新会话，带着完整历史，再切过去。 */
+  async function forkThread() {
+    if (!active) return;
+    const cwd = currentProject;
+    const { thread, serviceTier } = await client.request<v2.ThreadForkResponse>("thread/fork", {
+      threadId: active.id,
+      ...threadSafety(readProjectSafetyMode(cwd)),
+    });
+    rememberThreadServiceTier(thread.id, serviceTier);
+    if (!cwd) markProjectless(thread.id);
+    await openThread(thread);
+    await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
+  }
+
   async function startThread(path: string | null | undefined = project) {
     const cwd = path === undefined ? await pickProject() : path;
     if (cwd === null && path !== null) return;
@@ -392,14 +419,7 @@ export function CodexProjects({
       if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
       expandProject(thread.cwd);
     } else {
-      const next = [...new Set([...readProjectlessIds(), ...localProjectlessIds, thread.id])];
-      setLocalProjectlessIds(next);
-      try {
-        localStorage.setItem(PROJECTLESS_KEY, JSON.stringify(next));
-      } catch {
-        // 当前窗口仍可识别这条会话。
-      }
-      setRecentOpen(true);
+      markProjectless(thread.id);
     }
     setArchived(false);
     setStarted((items) => [thread, ...items]);
@@ -755,6 +775,15 @@ export function CodexProjects({
             isNew={started.some((thread) => thread.id === active?.id)}
             error={error}
             restoring={restoring}
+            onSlashAction={async (action) => {
+              if (action === "new") await startThread(currentProject ?? null);
+              else if (action === "fork") await forkThread();
+              else if (action === "archive" && active) await changeThread(active, "thread/archive");
+              else if (action === "diff") {
+                setDiffOpen(true);
+                setWorkspaceDiffRequest((count) => count + 1);
+              }
+            }}
           />
         </ResizablePanel>
         {showRightPanel && (
@@ -777,7 +806,8 @@ export function CodexProjects({
                 {diffOpen && (
                   <ResizablePanel id="coding-diff-panel">
                     <CodingDiffPanel
-                      key={active?.id ?? currentProject}
+                      key={`${active?.id ?? currentProject}:${workspaceDiffRequest}`}
+                      defaultSource={workspaceDiffRequest ? "git" : "codex"}
                       client={client}
                       threadId={active?.id}
                       project={currentProject}

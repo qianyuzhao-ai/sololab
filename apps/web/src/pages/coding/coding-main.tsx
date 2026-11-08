@@ -15,7 +15,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
 import {
   AlertDialog,
@@ -74,6 +74,14 @@ import {
 } from "../../lib/coding/project-safety.ts";
 import { clampPercent, ONE_WEEK, quotaLevel, quotaWindow } from "../../lib/coding/quota.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
+import {
+  filterSlash,
+  INIT_PROMPT,
+  parseSlash,
+  type SlashCommand,
+  slashText,
+  slashUnavailable,
+} from "../../lib/coding/slash-commands.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
 import { usePreferences } from "../../lib/preferences.ts";
@@ -83,6 +91,8 @@ import {
   type GuardianDenialEntry,
   type PendingApproval,
 } from "./coding-approval.tsx";
+import { CodingMcpDialog, CodingStatusDialog } from "./coding-slash-dialogs.tsx";
+import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 import { AccountRateLimits, useCodexRateLimits } from "./rate-limit-badge.tsx";
@@ -141,6 +151,8 @@ type CodingMainProps = {
   onQueueTurn: (entry: Omit<QueuedTurn, "status">) => void;
   onRemoveQueuedTurn: (id: string) => void;
   onRetryQueuedTurn: (id: string) => void;
+  /** / 命令里要动会话列表、右栏的几个：新会话、分叉、归档、打开工作区改动。 */
+  onSlashAction: (action: "new" | "fork" | "archive" | "diff") => Promise<void>;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -168,6 +180,7 @@ function CodingMainContent({
   onQueueTurn,
   onRemoveQueuedTurn,
   onRetryQueuedTurn,
+  onSlashAction,
 }: CodingMainProps) {
   const { codingFollowUp } = usePreferences();
   const [draft, setDraft] = useState("");
@@ -192,6 +205,17 @@ function CodingMainContent({
   const safetyTrigger = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);
   const [actionError, setActionError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  // / 命令面板：Esc 关掉后，直到输入框内容变了才再打开。
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashSelected, setSlashSelected] = useState<string>();
+  const [selectedSkills, setSelectedSkills] = useState<v2.SkillMetadata[]>([]);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [safetyMenuOpen, setSafetyMenuOpen] = useState(false);
+  const [quotaOpen, setQuotaOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
+  const [confirmUsageReset, setConfirmUsageReset] = useState(false);
   const sendLock = useRef(false);
   const stopLock = useRef(false);
   const queryClient = useQueryClient();
@@ -305,10 +329,198 @@ function CodingMainContent({
   const loadError = history.isError && !history.data && Boolean(thread && !isNew);
   const settingsDisabled = sending || Boolean(activeTurn) || loading || loadError;
 
+  // ---- / 命令 ----
+  const slashOpen = slashText(draft) !== undefined && !slashDismissed && Boolean(thread);
+  const skillsQuery = useQuery({
+    queryKey: ["codex", "skills", project ?? null],
+    queryFn: async () => {
+      const response = await client.request<v2.SkillsListResponse>("skills/list", {
+        cwds: project ? [project] : [],
+      });
+      const seen = new Set<string>();
+      return response.data
+        .flatMap((entry) => entry.skills)
+        .filter((skill) => !seen.has(skill.path) && seen.add(skill.path));
+    },
+    enabled: slashOpen,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const slashFiltered = filterSlash(draft, skillsQuery.data ?? []);
+  const slashList = slashOpen
+    ? slashEntries(slashFiltered.commands, slashFiltered.skills, (command) =>
+        slashUnavailable(command, { running: Boolean(activeTurn), hasProject: Boolean(project) }),
+      )
+    : [];
+  const slashUsable = slashList.filter((entry) => entry.kind === "skill" || !entry.unavailable);
+  const slashCurrent =
+    slashList.find((entry) => entry.key === slashSelected) ?? slashUsable[0] ?? slashList[0];
+  const { data: tokenUsage } = useQuery<v2.ThreadTokenUsage>({
+    queryKey: ["codex", "thread-token-usage", thread?.id],
+    enabled: false,
+  });
+
+  function changeDraft(value: string) {
+    setDraft(value);
+    setSlashDismissed(false);
+    setNotice(undefined);
+  }
+
+  function moveSlash(step: number) {
+    if (!slashUsable.length) return;
+    const index = slashCurrent ? slashUsable.indexOf(slashCurrent) : -1;
+    const next = slashUsable[(index + step + slashUsable.length) % slashUsable.length];
+    if (next) setSlashSelected(next.key);
+  }
+
+  function slashKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!slashOpen) return false;
+    if (event.key === "ArrowDown") moveSlash(1);
+    else if (event.key === "ArrowUp") moveSlash(-1);
+    else if (event.key === "Escape") setSlashDismissed(true);
+    else if (event.key === "Tab" && slashCurrent) {
+      if (slashCurrent.kind === "skill") pickSlash(slashCurrent);
+      else {
+        const { command } = slashCurrent;
+        changeDraft(`/${command.name}${command.argument ? " " : ""}`);
+      }
+    } else if (event.key === "Enter" && !event.shiftKey && slashCurrent) pickSlash(slashCurrent);
+    else return false;
+    return true;
+  }
+
+  function pickSlash(entry: SlashEntry) {
+    if (entry.kind === "skill") {
+      setSelectedSkills((skills) =>
+        skills.some((skill) => skill.path === entry.skill.path) ? skills : [...skills, entry.skill],
+      );
+      changeDraft("");
+      return;
+    }
+    const { command } = entry;
+    if (entry.unavailable) {
+      setNotice(`/${command.name}：${entry.unavailable}`);
+      return;
+    }
+    const parsed = parseSlash(draft);
+    const argument = parsed?.command.id === command.id ? parsed.argument : "";
+    if (command.argument?.required && !argument) {
+      changeDraft(`/${command.name} `);
+      return;
+    }
+    void runSlash(command, argument);
+  }
+
+  async function runSlash(command: SlashCommand, argument: string) {
+    if (!thread) return;
+    setActionError(undefined);
+    setNotice(undefined);
+    changeDraft("");
+    const threadId = thread.id;
+    const review = async (target: v2.ReviewTarget) => {
+      const { turn } = await client.request<v2.ReviewStartResponse>("review/start", {
+        threadId,
+        target,
+      });
+      queryClient.setQueryData<CodingTurn[]>(liveKey, (previous = []) =>
+        previous.some((entry) => entry.id === turn.id) ? previous : [...previous, turn],
+      );
+    };
+    try {
+      switch (command.id) {
+        case "review":
+          await review({ type: "uncommittedChanges" });
+          break;
+        case "review-branch":
+          await review({ type: "baseBranch", branch: argument });
+          break;
+        case "review-commit":
+          await review({ type: "commit", sha: argument, title: null });
+          break;
+        case "compact":
+          await client.request("thread/compact/start", { threadId });
+          setNotice("正在压缩上下文，完成后对话里会多一条「压缩上下文」的记录。");
+          break;
+        case "new":
+        case "fork":
+        case "archive":
+        case "diff":
+          await onSlashAction(command.id);
+          break;
+        case "rename":
+          await client.request("thread/name/set", { threadId, name: argument });
+          setNotice(`会话已改名为「${argument}」。`);
+          break;
+        case "goal":
+          if (!argument) {
+            const { goal } = await client.request<v2.ThreadGoalGetResponse>("thread/goal/get", {
+              threadId,
+            });
+            setNotice(goal ? `当前目标：${goal.objective}` : "这个会话还没有设定目标。");
+          } else if (argument === "clear") {
+            await client.request("thread/goal/clear", { threadId, origin: "user" });
+            setNotice("目标已清除。");
+          } else {
+            await client.request("thread/goal/set", {
+              threadId,
+              origin: "user",
+              objective: argument,
+              status: "active",
+            });
+            setNotice(`目标已设定：${argument}`);
+          }
+          break;
+        case "usage":
+          setQuotaOpen(true);
+          break;
+        case "usage-reset":
+          setConfirmUsageReset(true);
+          break;
+        case "status":
+          setStatusOpen(true);
+          break;
+        case "model":
+          setModelMenuOpen(true);
+          break;
+        case "permissions":
+          setSafetyMenuOpen(true);
+          break;
+        case "mcp":
+          setMcpOpen(true);
+          break;
+        case "init":
+          await send([{ type: "text", text: INIT_PROMPT, text_elements: [] }]);
+          break;
+      }
+    } catch (error) {
+      setActionError(`/${command.name} 没能完成：${(error as Error).message}`);
+    }
+  }
+
+  async function resetUsage() {
+    try {
+      const { outcome } = await client.request<v2.ConsumeAccountRateLimitResetCreditResponse>(
+        "account/rateLimitResetCredit/consume",
+        { idempotencyKey: crypto.randomUUID() },
+      );
+      setNotice(
+        {
+          reset: "额度已重置。",
+          nothingToReset: "现在没有需要重置的额度，没有用掉重置次数。",
+          noCredit: "没有可用的重置次数了。",
+          alreadyRedeemed: "这次重置已经用过了。",
+        }[outcome],
+      );
+      await queryClient.invalidateQueries({ queryKey: ["codex", "rate-limits"] });
+    } catch (error) {
+      setActionError(`没能重置额度：${(error as Error).message}`);
+    }
+  }
+
   async function send(editedInput?: v2.UserInput[], mode: "steer" | "queue" = "steer") {
     const text = draft.trim();
     if (
-      (!editedInput && !text && !attachment) ||
+      (!editedInput && !text && !attachment && !selectedSkills.length) ||
       !thread ||
       loading ||
       loadError ||
@@ -335,6 +547,11 @@ function CodingMainContent({
         });
         input.push({ type: "image", url });
       }
+      // 从 / 面板选的 Skill，按协议的 skill 输入发给 Codex。
+      if (!editedInput) {
+        for (const skill of selectedSkills)
+          input.push({ type: "skill", name: skill.name, path: skill.path });
+      }
       const params: v2.TurnStartParams = {
         threadId: thread.id,
         input,
@@ -349,7 +566,11 @@ function CodingMainContent({
         onQueueTurn({
           id,
           afterTurnId: activeTurn.id,
-          label: text || attachment?.name || "附件",
+          label:
+            text ||
+            attachment?.name ||
+            selectedSkills.map((skill) => skill.name).join("、") ||
+            "附件",
           params: { ...params, clientUserMessageId: id },
         });
       } else if (activeTurn) {
@@ -381,6 +602,7 @@ function CodingMainContent({
       if (!editedInput) {
         setDraft((value) => (value === draft ? "" : value));
         setAttachment((current) => (current === attachment ? undefined : current));
+        setSelectedSkills([]);
       }
       scrollToEnd({ behavior: "auto" });
       return true;
@@ -506,6 +728,11 @@ function CodingMainContent({
                 {actionError}
               </p>
             )}
+            {notice && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {notice}
+              </p>
+            )}
             {activeTurn && (
               <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 {approvals.length ? (
@@ -597,9 +824,43 @@ function CodingMainContent({
                 ))}
               </ul>
             )}
+            {selectedSkills.length > 0 && (
+              <ul aria-label="已选 Skill" className="flex flex-wrap gap-1">
+                {selectedSkills.map((skill) => (
+                  <li
+                    key={skill.path}
+                    className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-xs"
+                    title={skill.description}
+                  >
+                    <span className="truncate">{skill.name}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`移除 Skill ${skill.name}`}
+                      disabled={sending}
+                      onClick={() =>
+                        setSelectedSkills((skills) => skills.filter((item) => item !== skill))
+                      }
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {slashOpen && (
+              <CodingSlashMenu
+                entries={slashList}
+                selected={slashCurrent?.key}
+                onSelect={setSlashSelected}
+                onPick={pickSlash}
+                skillsLoading={skillsQuery.isPending}
+              />
+            )}
             <Composer
+              onKeyDownBefore={slashKeyDown}
               value={draft}
-              onChange={setDraft}
+              onChange={changeDraft}
               onSend={() => void send(undefined, codingFollowUp)}
               onAlternateSend={
                 activeTurn
@@ -638,7 +899,7 @@ function CodingMainContent({
               }
               disabled={loading || loadError}
               variant="coding"
-              hasAttachments={Boolean(attachment)}
+              hasAttachments={Boolean(attachment) || selectedSkills.length > 0}
               leadingAction={
                 <InputGroupButton
                   type="button"
@@ -701,7 +962,7 @@ function CodingMainContent({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <DropdownMenu>
+              <DropdownMenu open={modelMenuOpen} onOpenChange={setModelMenuOpen}>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
@@ -808,7 +1069,7 @@ function CodingMainContent({
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
-              <DropdownMenu modal={false}>
+              <DropdownMenu modal={false} open={safetyMenuOpen} onOpenChange={setSafetyMenuOpen}>
                 <DropdownMenuTrigger asChild>
                   <Button
                     ref={safetyTrigger}
@@ -876,7 +1137,7 @@ function CodingMainContent({
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Popover>
+              <Popover open={quotaOpen} onOpenChange={setQuotaOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="ghost" size="icon-xs" aria-label={quotaLabel} title={quotaLabel}>
                     <svg
@@ -939,6 +1200,44 @@ function CodingMainContent({
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+            <AlertDialog open={confirmUsageReset} onOpenChange={setConfirmUsageReset}>
+              <AlertDialogContent size="sm">
+                <AlertDialogHeader>
+                  <AlertDialogTitle>用掉一次额度重置？</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    会消耗一次「可用额度重置次数」，把当前的额度用量清零。用掉之后不能撤回。
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>取消</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void resetUsage()}>重置额度</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <CodingStatusDialog
+              open={statusOpen}
+              onOpenChange={setStatusOpen}
+              rows={[
+                ["项目", project ?? "无项目"],
+                ["模型", selectedModel?.displayName ?? "—"],
+                ["思考强度", selectedEffort ? effortLabel(selectedEffort) : "—"],
+                ["速度", fastTier ? (selectedFast ? "快速" : "标准") : "标准"],
+                ["审批模式", safetyModes[activeSafetyMode].label],
+                [
+                  "上下文",
+                  tokenUsage?.modelContextWindow
+                    ? `${tokenUsage.last.totalTokens.toLocaleString()} / ${tokenUsage.modelContextWindow.toLocaleString()} tokens`
+                    : "暂无数据",
+                ],
+                ["本周额度", weekUsed === undefined ? "暂无数据" : `已用 ${weekUsed}%`],
+              ]}
+            />
+            <CodingMcpDialog
+              client={client}
+              threadId={thread.id}
+              open={mcpOpen}
+              onOpenChange={setMcpOpen}
+            />
           </div>
         </footer>
       )}
