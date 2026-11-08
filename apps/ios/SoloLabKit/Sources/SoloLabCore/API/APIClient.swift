@@ -58,6 +58,11 @@ public final class APIClient: Sendable {
         try await request("GET", "/api/agents")
     }
 
+    /// 一个任务的详情。agentId 是执行它的工作 agent。
+    public func task(agentId: String, taskId: String) async throws(APIError) -> TaskView {
+        try await request("GET", "/api/agents/\(agentId)/tasks/\(taskId)")
+    }
+
     /// 连 WebSocket 前换一张 60 秒的票据（原生 WebSocket 也能加请求头，但服务端按票据认人，跟 Mac 一致）。
     public func socketTicket() async throws(APIError) -> SocketTicketResponse {
         try await request("POST", "/api/ws-ticket")

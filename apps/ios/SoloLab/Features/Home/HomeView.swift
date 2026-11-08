@@ -2,7 +2,7 @@ import SoloLabCore
 import SoloLabProtocol
 import SwiftUI
 
-/// 首页：agent 列表。第 4 块点进去是对话，第 6 块换成 iPad 三栏。
+/// 首页：agent 列表，点进去是对话。第 6 块换成 iPad 三栏。
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var showDebug = false
@@ -18,6 +18,8 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("SoloLab")
+            .navigationDestination(for: AgentView.self) { ChatView(agent: $0) }
+            .navigationDestination(for: TaskRoute.self) { TaskDetailView(route: $0) }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let events = model.events {
                     ConnectionBanner(status: events.connection.status) {
@@ -67,11 +69,15 @@ private struct AgentList: View {
             }
             if !order.pinned.isEmpty {
                 Section("置顶") {
-                    ForEach(order.pinned, id: \.id) { AgentRow(agent: $0, events: events) }
+                    ForEach(order.pinned, id: \.id) { agent in
+                        NavigationLink(value: agent) { AgentRow(agent: agent, events: events) }
+                    }
                 }
             }
             Section(order.pinned.isEmpty ? "" : "全部") {
-                ForEach(order.rest, id: \.id) { AgentRow(agent: $0, events: events) }
+                ForEach(order.rest, id: \.id) { agent in
+                    NavigationLink(value: agent) { AgentRow(agent: agent, events: events) }
+                }
             }
         }
         .overlay {

@@ -42,6 +42,11 @@ final class AppModel {
         }
     }
 
+    /// 打开一个 agent 的对话。
+    func makeChat(agentId: String) -> ChatStore {
+        ChatStore(api: session.api, agentId: agentId, app: Self.clientApp, appVersion: Self.appVersion)
+    }
+
     /// App 回到前台：马上重连，补上后台期间错过的东西。
     func becameActive() {
         events?.start()
