@@ -1,5 +1,6 @@
 import { Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -11,13 +12,14 @@ import { SidebarHeader } from "../../components/ui/sidebar.tsx";
 
 export type CodingPanelControls = {
   expanded: boolean;
+  titlebar?: HTMLDivElement | null;
   onToggleExpand: () => void;
   onClose: () => void;
 };
 
 export function CodingPanelHeader({
   title,
-  draggable = false,
+  titlebar,
   closeLabel = `关闭${title}`,
   tabs,
   menu,
@@ -26,17 +28,16 @@ export function CodingPanelHeader({
   onClose,
 }: CodingPanelControls & {
   title: string;
-  draggable?: boolean;
   closeLabel?: string;
   tabs?: ReactNode;
   menu: ReactNode;
 }) {
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
   const expandLabel = expanded ? "退出全屏" : "全屏";
-  return (
+  const header = (
     <>
       <SidebarHeader
-        data-tauri-drag-region={draggable ? "" : undefined}
+        data-tauri-drag-region={titlebar ? "" : undefined}
         className="h-11 shrink-0 flex-row items-center justify-between gap-1 px-3 py-0"
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -84,4 +85,5 @@ export function CodingPanelHeader({
       <Separator />
     </>
   );
+  return titlebar ? createPortal(header, titlebar) : header;
 }

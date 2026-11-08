@@ -4,7 +4,6 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Button } from "../../components/ui/button.tsx";
 import {
   DropdownMenuCheckboxItem,
@@ -66,10 +65,9 @@ function revealTab(trigger: HTMLButtonElement | null) {
 
 export default function CodingTerminal({
   project,
-  titlebar,
   visible,
   ...controls
-}: { project: string; titlebar: HTMLDivElement | null; visible: boolean } & CodingPanelControls) {
+}: { project: string; visible: boolean } & CodingPanelControls) {
   const [tabs, setTabs] = useState([{ id: 1, attempt: 0 }]);
   const [selected, setSelected] = useState(1);
   const [settings, setSettings] = useState(readTerminalSettings);
@@ -104,7 +102,6 @@ export default function CodingTerminal({
   const header = (
     <CodingPanelHeader
       title="终端"
-      draggable={Boolean(titlebar)}
       closeLabel="隐藏终端面板"
       {...controls}
       tabs={
@@ -241,7 +238,7 @@ export default function CodingTerminal({
       activationMode="manual"
       className="h-full min-h-0 min-w-0 gap-0 bg-background"
     >
-      {titlebar ? createPortal(header, titlebar) : header}
+      {header}
       {tabs.map(({ id, attempt }) => (
         <TabsContent
           key={id}
