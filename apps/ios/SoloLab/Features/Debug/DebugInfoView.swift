@@ -2,10 +2,11 @@ import SoloLabCore
 import SoloLabProtocol
 import SwiftUI
 
-/// 占位首页：确认环境配置、协议版本和 token 颜色都接上了。
-/// 第 3 块做完登录后换成真正的首页。
-struct ContentView: View {
+/// 开发信息：当前环境、协议版本、连接状态和全部 token 颜色。从首页右上角菜单打开。
+struct DebugInfoView: View {
     let environment: AppEnvironment
+    var status: ConnectionStatus = .idle
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -14,6 +15,7 @@ struct ContentView: View {
                     LabeledContent("环境", value: environment.name)
                     LabeledContent("服务端", value: environment.apiBase.absoluteString)
                     LabeledContent("协议版本", value: "\(protocolVersion)")
+                    LabeledContent("全局连接", value: status.debugText)
                 }
 
                 Section {
@@ -47,7 +49,11 @@ struct ContentView: View {
                     ColorRow(name: "删除", color: Color(.diffRemoved))
                 }
             }
-            .navigationTitle("SoloLab")
+            .navigationTitle("开发信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+            }
         }
     }
 }
@@ -80,11 +86,24 @@ private struct ColorRow: View {
     }
 }
 
+extension ConnectionStatus {
+    var debugText: String {
+        switch self {
+        case .idle: "未连接"
+        case .connecting(let attempt): "第 \(attempt) 次连接"
+        case .handshaking: "握手中"
+        case .ready(let p, let rtt): "已连接 · 协议 \(p)" + (rtt.map { " · \(Int($0 / .milliseconds(1))) ms" } ?? "")
+        case .upgradeRequired(let min): "需要更新（最低协议 \(min)）"
+        case .disconnected(let wait): "已断开，\(wait.components.seconds) 秒后重连"
+        }
+    }
+}
+
 #Preview("本地") {
-    ContentView(environment: AppEnvironment(name: "本地", apiBase: URL(string: "http://localhost:8787")!))
+    DebugInfoView(environment: AppEnvironment(name: "本地", apiBase: URL(string: "http://localhost:8787")!))
 }
 
 #Preview("深色") {
-    ContentView(environment: AppEnvironment(name: "本地", apiBase: URL(string: "http://localhost:8787")!))
+    DebugInfoView(environment: AppEnvironment(name: "本地", apiBase: URL(string: "http://localhost:8787")!))
         .preferredColorScheme(.dark)
 }
