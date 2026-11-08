@@ -6,6 +6,7 @@ import {
   Ellipsis,
   FileDiff,
   Folder,
+  FolderOpen,
   Plus,
   RefreshCw,
   SquarePen,
@@ -69,6 +70,11 @@ import {
 } from "./project-picker.tsx";
 
 const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
+type RightPanel = "diff" | "terminal" | "files";
+// 编辑器（CodeMirror）比较大，打开文件面板时再加载。
+const CodingFilesPanel = lazy(() =>
+  import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
+);
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const PROJECTLESS_KEY = "sololab.coding.projectlessThreadIds";
@@ -136,10 +142,13 @@ export function CodexProjects({
   const [workspaceDiffRequest, setWorkspaceDiffRequest] = useState(0);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [lastTerminalProject, setLastTerminalProject] = useState<string>();
+  // 文件面板跟终端一样，关掉后保持挂载，打开的文件和没保存的修改都还在。
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [lastFilesProject, setLastFilesProject] = useState<string>();
   const [rightPanelRestoreWidth, setRightPanelRestoreWidth] = useState<number>();
   const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
-  const [rightFullscreen, setRightFullscreen] = useState<"diff" | "terminal">();
+  const [rightFullscreen, setRightFullscreen] = useState<RightPanel>();
   const [active, setActive] = useState<v2.Thread>();
   const [restoreTarget] = useState(restoreThread);
   const [restoring, setRestoring] = useState(Boolean(restoreTarget));
@@ -446,16 +455,24 @@ export function CodexProjects({
   useLayoutEffect(() => {
     if (visibleTerminalProject) setLastTerminalProject(visibleTerminalProject);
   }, [visibleTerminalProject]);
-  const rightPanelVisible = diffOpen || terminalVisible;
-  const hasRightPanel = diffOpen || Boolean(terminalProject);
+  const visibleFilesProject = filesOpen ? currentProject : undefined;
+  const filesProject = visibleFilesProject ?? lastFilesProject;
+  const filesVisible = Boolean(visibleFilesProject);
+  useLayoutEffect(() => {
+    if (visibleFilesProject) setLastFilesProject(visibleFilesProject);
+  }, [visibleFilesProject]);
+  const rightPanelVisible = diffOpen || terminalVisible || filesVisible;
+  const hasRightPanel = diffOpen || Boolean(terminalProject) || Boolean(filesProject);
   const expandedPanel =
-    (rightFullscreen === "diff" && diffOpen) || (rightFullscreen === "terminal" && terminalVisible)
+    (rightFullscreen === "diff" && diffOpen) ||
+    (rightFullscreen === "terminal" && terminalVisible) ||
+    (rightFullscreen === "files" && filesVisible)
       ? rightFullscreen
       : undefined;
   const rightExpanded = Boolean(expandedPanel);
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
-  function toggleRightFullscreen(panel: "diff" | "terminal") {
+  function toggleRightFullscreen(panel: RightPanel) {
     setRightFullscreen((expanded) => (expanded === panel ? undefined : panel));
   }
 
@@ -464,12 +481,14 @@ export function CodexProjects({
       setRightPanelRestoreWidth(rightPanelWidth.current);
     }
     setTerminalOpen(false);
+    setFilesOpen(false);
     setDiffOpen(false);
     setRightFullscreen(undefined);
   }
 
-  function showRightPanel(panel: "diff" | "terminal") {
+  function showRightPanel(panel: RightPanel) {
     setTerminalOpen(panel === "terminal");
+    setFilesOpen(panel === "files");
     setDiffOpen(panel === "diff");
     setRightFullscreen(undefined);
   }
@@ -554,6 +573,23 @@ export function CodexProjects({
                   variant="ghost"
                   size="icon"
                   className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                  aria-label={filesVisible ? "收起文件面板" : "展开文件面板"}
+                  aria-expanded={filesVisible}
+                  aria-controls={filesProject ? "coding-files" : undefined}
+                  disabled={!currentProject}
+                  onClick={() => (filesVisible ? hideRightPanel() : showRightPanel("files"))}
+                >
+                  <FolderOpen />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{filesVisible ? "收起文件面板" : "展开文件面板"}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
                   aria-label={diffOpen ? "收起改动面板" : "展开改动面板"}
                   aria-expanded={diffOpen}
                   aria-controls={diffOpen ? "coding-diff" : undefined}
@@ -870,6 +906,27 @@ export function CodexProjects({
                   onToggleExpand={() => toggleRightFullscreen("diff")}
                   onClose={hideRightPanel}
                 />
+              )}
+              {filesProject && (
+                <div hidden={!filesVisible} className="h-full min-h-0">
+                  <Suspense
+                    fallback={
+                      <p role="status" className="p-3 text-sm text-muted-foreground">
+                        正在加载文件面板…
+                      </p>
+                    }
+                  >
+                    <CodingFilesPanel
+                      key={filesProject}
+                      client={client}
+                      project={filesProject}
+                      titlebar={filesVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
+                      expanded={expandedPanel === "files"}
+                      onToggleExpand={() => toggleRightFullscreen("files")}
+                      onClose={hideRightPanel}
+                    />
+                  </Suspense>
+                </div>
               )}
               {terminalProject && (
                 <div hidden={!terminalVisible} className="h-full min-h-0">

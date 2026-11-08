@@ -43,6 +43,7 @@
   --color-status-done: var(--sl-color-status-done);
   --color-status-failed: var(--sl-color-status-failed);
   --color-diff-added: var(--sl-color-diff-added);
+  --color-diff-modified: var(--sl-color-diff-modified);
   --color-diff-removed: var(--sl-color-diff-removed);
   --color-on-agent: var(--sl-color-on-agent);
   --color-agent-purple: var(--sl-color-agent-purple);
