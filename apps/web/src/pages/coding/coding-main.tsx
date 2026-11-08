@@ -1,12 +1,16 @@
 import type { CodexClient, ReasoningEffort, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invoke } from "@tauri-apps/api/core";
 import {
   CornerDownLeft,
+  FileText,
   Folder,
   FolderOpen,
   Hand,
+  Image,
   MessageSquare,
   Mic,
+  Paperclip,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -52,7 +56,12 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from "../../components/ui/popover.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
 import {
@@ -96,6 +105,14 @@ import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-m
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 import { AccountRateLimits, useCodexRateLimits } from "./rate-limit-badge.tsx";
+
+const attachmentKinds = {
+  folder: { icon: Folder, label: "文件夹" },
+  file: { icon: FileText, label: "文件" },
+  image: { icon: Image, label: "图片" },
+};
+
+type AttachmentKind = keyof typeof attachmentKinds;
 
 const EMPTY_TURNS: CodingTurn[] = [];
 const safetyModes = {
@@ -184,9 +201,11 @@ function CodingMainContent({
 }: CodingMainProps) {
   const { codingFollowUp } = usePreferences();
   const [draft, setDraft] = useState("");
-  const [attachment, setAttachment] = useState<File>();
+  const [attachments, setAttachments] = useState<
+    { path: string; name: string; kind: AttachmentKind }[]
+  >([]);
+  const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [showDictationHint, setShowDictationHint] = useState(false);
-  const attachmentPicker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<ReasoningEffort>();
   const [fast, setFast] = useState<boolean>();
@@ -361,6 +380,7 @@ function CodingMainContent({
   });
 
   function changeDraft(value: string) {
+    if (!slashOpen) setSlashSelected(undefined);
     setDraft(value);
     setSlashDismissed(false);
     setNotice(undefined);
@@ -517,10 +537,30 @@ function CodingMainContent({
     }
   }
 
+  async function pickAttachments() {
+    setAttachmentMenuOpen(false);
+    try {
+      const paths = await invoke<[path: string, kind: AttachmentKind][]>("codex_pick_attachments");
+      if (!paths.length) return;
+      setAttachments((current) => {
+        const existing = new Set(current.map(({ path }) => path));
+        return [
+          ...current,
+          ...paths
+            .filter(([path]) => !existing.has(path))
+            .map(([path, kind]) => ({ path, kind, name: path.split("/").pop() || path })),
+        ];
+      });
+      setActionError(undefined);
+    } catch {
+      setActionError("无法打开文件和文件夹选择器，请重试。");
+    }
+  }
+
   async function send(editedInput?: v2.UserInput[], mode: "steer" | "queue" = "steer") {
     const text = draft.trim();
     if (
-      (!editedInput && !text && !attachment && !selectedSkills.length) ||
+      (!editedInput && !text && !attachments.length && !selectedSkills.length) ||
       !thread ||
       loading ||
       loadError ||
@@ -535,20 +575,19 @@ function CodingMainContent({
     try {
       const input: v2.UserInput[] =
         editedInput ?? (text ? [{ type: "text", text, text_elements: [] }] : []);
-      if (!editedInput && attachment) {
-        const url = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === "string") resolve(reader.result);
-            else reject(new Error("无法读取图片"));
-          };
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(attachment);
-        });
-        input.push({ type: "image", url });
-      }
-      // 从 / 面板选的 Skill，按协议的 skill 输入发给 Codex。
       if (!editedInput) {
+        const references = attachments.filter(({ kind }) => kind !== "image");
+        if (references.length) {
+          input.push({
+            type: "text",
+            text: `本地文件和文件夹：
+${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
+            text_elements: [],
+          });
+        }
+        for (const { path, kind } of attachments) {
+          if (kind === "image") input.push({ type: "localImage", path });
+        }
         for (const skill of selectedSkills)
           input.push({ type: "skill", name: skill.name, path: skill.path });
       }
@@ -568,7 +607,7 @@ function CodingMainContent({
           afterTurnId: activeTurn.id,
           label:
             text ||
-            attachment?.name ||
+            attachments[0]?.name ||
             selectedSkills.map((skill) => skill.name).join("、") ||
             "附件",
           params: { ...params, clientUserMessageId: id },
@@ -601,7 +640,7 @@ function CodingMainContent({
       }
       if (!editedInput) {
         setDraft((value) => (value === draft ? "" : value));
-        setAttachment((current) => (current === attachment ? undefined : current));
+        setAttachments((current) => current.filter((item) => !attachments.includes(item)));
         setSelectedSkills([]);
       }
       scrollToEnd({ behavior: "auto" });
@@ -745,38 +784,37 @@ function CodingMainContent({
                 )}
               </p>
             )}
-            <input
-              ref={attachmentPicker}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              hidden
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (!file) return;
-                if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) {
-                  setActionError("请选择 PNG、JPEG、WebP 或 GIF 图片。");
-                } else if (file.size > 5 * 1024 * 1024) {
-                  setActionError("请选择不超过 5 MB 的图片。");
-                } else {
-                  setActionError(undefined);
-                  setAttachment(file);
-                }
-              }}
-            />
-            {attachment && (
-              <div className="flex max-w-full items-center gap-1 self-start rounded-md bg-muted px-2 text-xs">
-                <span className="truncate">{attachment.name}</span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="移除图片"
-                  disabled={sending}
-                  onClick={() => setAttachment(undefined)}
-                >
-                  <X />
-                </Button>
-              </div>
+            {attachments.length > 0 && (
+              <ul aria-label="附件" className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+                {attachments.map((attachment) => {
+                  const { icon: Icon, label } = attachmentKinds[attachment.kind];
+                  return (
+                    <li
+                      key={attachment.path}
+                      title={`${label} · ${attachment.path}`}
+                      className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-xs"
+                    >
+                      <Icon
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="sr-only">{label}：</span>
+                      <span className="truncate">{attachment.name}</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`移除 ${attachment.name}`}
+                        disabled={sending}
+                        onClick={() =>
+                          setAttachments((current) => current.filter((item) => item !== attachment))
+                        }
+                      >
+                        <X />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
             {showDictationHint && (
               <p role="status" className="text-xs text-muted-foreground">
@@ -848,94 +886,121 @@ function CodingMainContent({
                 ))}
               </ul>
             )}
-            {slashOpen && (
-              <CodingSlashMenu
-                entries={slashList}
-                selected={slashCurrent?.key}
-                onSelect={setSlashSelected}
-                onPick={pickSlash}
-                skillsLoading={skillsQuery.isPending}
-              />
-            )}
-            <Composer
-              onKeyDownBefore={slashKeyDown}
-              value={draft}
-              onChange={changeDraft}
-              onSend={() => void send(undefined, codingFollowUp)}
-              onAlternateSend={
-                activeTurn
-                  ? () => void send(undefined, codingFollowUp === "queue" ? "steer" : "queue")
-                  : undefined
-              }
-              onStop={() => void stop()}
-              generating={Boolean(activeTurn)}
-              allowSteer
-              sendPending={sending || (!activeTurn && queuedTurns.length > 0)}
-              renderSendAction={
-                activeTurn
-                  ? (canSend) => (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <InputGroupButton
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={!canSend}
-                            aria-label="回复中发送选项"
-                            title="引导对话或排队"
-                          >
-                            <CornerDownLeft aria-hidden="true" />
-                          </InputGroupButton>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent side="top" align="end" className="w-max">
-                          <DropdownMenuItem onSelect={() => void send()}>引导对话</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void send(undefined, "queue")}>
-                            排队
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )
-                  : undefined
-              }
-              disabled={loading || loadError}
-              variant="coding"
-              hasAttachments={Boolean(attachment) || selectedSkills.length > 0}
-              leadingAction={
-                <InputGroupButton
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="添加本地图片"
-                  title="添加本地图片"
-                  disabled={sending || loading || loadError}
-                  onClick={() => attachmentPicker.current?.click()}
-                >
-                  <Plus />
-                </InputGroupButton>
-              }
-              trailingAction={(focusInput) => (
-                <InputGroupButton
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="语音转文字"
-                  title="使用 macOS 听写"
-                  aria-pressed={showDictationHint}
+            <Popover open={attachmentMenuOpen} onOpenChange={setAttachmentMenuOpen}>
+              <PopoverAnchor className="relative w-full">
+                {slashOpen && (
+                  <div className="absolute inset-x-0 bottom-full z-20 mb-2">
+                    <CodingSlashMenu
+                      entries={slashList}
+                      selected={slashCurrent?.key}
+                      onSelect={setSlashSelected}
+                      onPick={pickSlash}
+                      skillsLoading={skillsQuery.isPending}
+                    />
+                  </div>
+                )}
+                <Composer
+                  onKeyDownBefore={slashKeyDown}
+                  value={draft}
+                  onChange={changeDraft}
+                  onSend={() => void send(undefined, codingFollowUp)}
+                  onAlternateSend={
+                    activeTurn
+                      ? () => void send(undefined, codingFollowUp === "queue" ? "steer" : "queue")
+                      : undefined
+                  }
+                  onStop={() => void stop()}
+                  generating={Boolean(activeTurn)}
+                  allowSteer
+                  sendPending={sending || (!activeTurn && queuedTurns.length > 0)}
+                  renderSendAction={
+                    activeTurn
+                      ? (canSend) => (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <InputGroupButton
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={!canSend}
+                                aria-label="回复中发送选项"
+                                title="引导对话或排队"
+                              >
+                                <CornerDownLeft aria-hidden="true" />
+                              </InputGroupButton>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent side="top" align="end" className="w-max">
+                              <DropdownMenuItem onSelect={() => void send()}>
+                                引导对话
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => void send(undefined, "queue")}>
+                                排队
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )
+                      : undefined
+                  }
                   disabled={loading || loadError}
-                  onClick={() => {
-                    setShowDictationHint((shown) => !shown);
-                    focusInput();
-                  }}
+                  variant="coding"
+                  hasAttachments={attachments.length > 0 || selectedSkills.length > 0}
+                  leadingAction={
+                    <PopoverTrigger asChild>
+                      <InputGroupButton
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="添加附件"
+                        title="添加附件"
+                        disabled={sending || loading || loadError}
+                      >
+                        <Plus />
+                      </InputGroupButton>
+                    </PopoverTrigger>
+                  }
+                  trailingAction={(focusInput) => (
+                    <InputGroupButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="语音转文字"
+                      title="使用 macOS 听写"
+                      aria-pressed={showDictationHint}
+                      disabled={loading || loadError}
+                      onClick={() => {
+                        setShowDictationHint((shown) => !shown);
+                        focusInput();
+                      }}
+                    >
+                      <Mic />
+                    </InputGroupButton>
+                  )}
+                  placeholder={composerPlaceholder({
+                    running: Boolean(activeTurn),
+                    hasConversation: turns.length > 0 || Boolean(thread && !isNew),
+                    followUp: codingFollowUp,
+                  })}
+                />
+              </PopoverAnchor>
+              <PopoverContent
+                side="top"
+                align="start"
+                sideOffset={8}
+                aria-label="添加附件"
+                className="w-(--radix-popover-trigger-width) gap-0 border border-border p-1 ring-0"
+              >
+                <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">添加</div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5"
+                  onClick={() => void pickAttachments()}
                 >
-                  <Mic />
-                </InputGroupButton>
-              )}
-              placeholder={composerPlaceholder({
-                running: Boolean(activeTurn),
-                hasConversation: turns.length > 0 || Boolean(thread && !isNew),
-                followUp: codingFollowUp,
-              })}
-            />
+                  <Paperclip aria-hidden="true" />
+                  文件和文件夹
+                </Button>
+              </PopoverContent>
+            </Popover>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 px-1">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
