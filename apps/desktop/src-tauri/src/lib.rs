@@ -5,6 +5,7 @@
 
 mod browser;
 mod codex;
+mod files;
 mod local_mcp;
 mod terminal;
 
@@ -97,6 +98,9 @@ pub fn run() {
             browser::browser_clear_data,
             browser::browser_port_open,
             browser::browser_open_external,
+            files::file_open_with_apps,
+            files::file_open_with,
+            files::file_reveal,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())

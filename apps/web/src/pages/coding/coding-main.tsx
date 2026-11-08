@@ -19,7 +19,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
 import {
   AlertDialog,
@@ -73,6 +73,7 @@ import {
   saveProjectModelChoice,
   threadServiceTier,
 } from "../../lib/coding/model-choice.ts";
+import { attachmentRequests } from "../../lib/coding/panel-requests.ts";
 import {
   type CodingSafetyMode,
   readProjectSafetyMode,
@@ -536,6 +537,28 @@ function CodingMainContent({
       setActionError(`没能重置额度：${(error as Error).message}`);
     }
   }
+
+  // 文件树右键「作为上下文附加」：只收当前项目的。
+  useEffect(
+    () =>
+      attachmentRequests.subscribe((request) => {
+        if (!project || request.project !== project) return false;
+        setAttachments((current) =>
+          current.some(({ path }) => path === request.path)
+            ? current
+            : [
+                ...current,
+                {
+                  path: request.path,
+                  kind: request.kind,
+                  name: request.path.split("/").pop() || request.path,
+                },
+              ],
+        );
+        return true;
+      }),
+    [project],
+  );
 
   async function pickAttachments() {
     setAttachmentMenuOpen(false);

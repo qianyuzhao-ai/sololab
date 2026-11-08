@@ -138,3 +138,42 @@ export function parseGrep(stdout: string, limit = 200) {
   }
   return results;
 }
+
+export type FileLink = { path: string; line?: number };
+
+/**
+ * 回复里的链接是不是指向项目里的文件。Codex 常写 `[a.ts](src/a.ts:12)`、`(/绝对路径/a.ts#L12)` 这种。
+ * 返回 undefined：不是文件链接（http、mailto、页内锚点），照常处理；
+ * 返回 null：是文件，但不在这个项目里，打不开；
+ * 返回 { path, line }：项目内的相对路径和行号。
+ */
+export function parseFileLink(href: string, project: string): FileLink | null | undefined {
+  let target = href.trim();
+  if (!target || target.startsWith("#")) return undefined;
+  if (/^file:\/\//i.test(target)) target = target.replace(/^file:\/\/(localhost)?/i, "");
+  else if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return undefined;
+  let line: number | undefined;
+  const hash = /#L(\d+)(?:-L?\d+)?$/i.exec(target);
+  if (hash) {
+    line = Number(hash[1]);
+    target = target.slice(0, hash.index);
+  } else target = target.replace(/#.*$/, "");
+  const suffix = /:(\d+)(?::\d+)?$/.exec(target);
+  if (suffix) {
+    line ??= Number(suffix[1]);
+    target = target.slice(0, suffix.index);
+  }
+  target = target.replace(/\?.*$/, "");
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // 不是合法的编码就用原文。
+  }
+  if (!target) return undefined;
+  let relative: string | undefined;
+  if (target.startsWith("/")) relative = relativePath(project, target);
+  else if (target.startsWith("~")) return null;
+  else relative = target.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+  if (!relative || relative.split("/").includes("..")) return null;
+  return line ? { path: relative, line } : { path: relative };
+}

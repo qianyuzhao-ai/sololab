@@ -33,6 +33,9 @@ fn main() {
         "browser_clear_data",
         "browser_port_open",
         "browser_open_external",
+        "file_open_with_apps",
+        "file_open_with",
+        "file_reveal",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("生成桌面权限失败");

@@ -188,11 +188,15 @@
   <div class="eyebrow">SOLOLAB · 架构方案</div>
   <h1>多 Agent 个人工作台</h1>
   <p class="lead">一个主 agent 负责和你对话，多个带身份的工作 agent 各自执行。服务端全部部署在 Cloudflare 上。macOS 和 iOS / iPadOS 实时同步：品牌和信息一致，界面各自按平台习惯来。</p>
-  <div class="meta">版本 v0.23 · 2026-11-08 · 状态：方案草案</div>
+  <div class="meta">版本 v0.24 · 2026-11-08 · 状态：方案草案</div>
 </header>
 
 <div class="changes">
-  <strong>v0.23 更新</strong>
+  <strong>v0.24 更新</strong>
+  <ul>
+    <li>Coding 本机服务的配置改成直接用项目里的 <code>.claude/launch.json</code>，不再另起 <code>.sololab/launch.json</code>：两份格式一样，多一份只会让人和 agent 不知道该改哪个。添加服务时在原文件上改，Claude 写的其它内容原样保留（第 13 节）。</li>
+  </ul>
+  <strong style="margin-top:8px">v0.23 更新</strong>
   <ul>
     <li>Coding 工作台右边加了一排面板，同一时间开一个：文件（文件树 + 能改的代码编辑器）、改动（工作区的 git diff 和提交记录）、终端、内置浏览器（第 13 节）。</li>
     <li>内置浏览器用 Tauri 的原生子 WebView 叠在面板位置上，不用 iframe：什么网站都能开，不用放宽 App 的安全策略。子 WebView 拿不到任何 Tauri 命令，主窗口的权限改成只授给主 WebView（第 13 节）。</li>
@@ -938,7 +942,7 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
       <li>Coding 工作台：给人自己用的写代码工具，体验跟 Codex 桌面端、Claude 桌面端的写代码体验一致。打开一个本地项目，跟 coding agent 对话，看它每一步做了什么、改了哪些文件（diff）、命令输出了什么；人随时插话、打断、批准</li>
       <li>coding agent 接 Codex app-server（Codex 官方给自定义客户端用的常驻进程，一问一答走 JSON-RPC），不自己写编程 agent。Mac 端的 Rust 拉起一份固定版本的 Codex，界面通过它收发消息。对话循环、读写文件、跑命令都由本机的 Codex 来做，SoloLab 只做界面、会话列表和审批。批准规则用 Codex 自带的沙箱和审批机制，界面负责把它要批准的事展示出来</li>
       <li>账号：走 app-server 自己的登录（ChatGPT 账号或 OpenAI API Key），跟 SoloLab 的账号和 Provider 完全分开，SoloLab 不存也不转发这份凭证，用量也不算进「设置 → 用量」。这跟第 1 节「不做 ChatGPT OAuth」不冲突：那条说的是我们的服务器替用户调模型，这里是用户自己的 Mac 跑官方的 Codex</li>
-      <li>右侧面板（2026-11-08）：文件、改动、终端、内置浏览器四选一。文件和改动的读写、git 命令都走 Codex app-server 自带的接口（<code>fs/*</code>、<code>command/exec</code>），不另写 Rust；编辑器用 CodeMirror 6。内置浏览器是 Rust 在主窗口里加的原生子 WebView，网页负责算位置、每帧同步；有菜单或弹窗时先藏起来，免得挡住。本机服务配在项目的 <code>.sololab/launch.json</code>，启动时交给终端面板新开标签去跑</li>
+      <li>右侧面板（2026-11-08）：文件、改动、终端、内置浏览器四选一。文件和改动的读写、git 命令都走 Codex app-server 自带的接口（<code>fs/*</code>、<code>command/exec</code>），不另写 Rust；编辑器用 CodeMirror 6。内置浏览器是 Rust 在主窗口里加的原生子 WebView，网页负责算位置、每帧同步；有菜单或弹窗时先藏起来，免得挡住。本机服务配在项目的 <code>.claude/launch.json</code>（跟 Claude 共用），启动时交给终端面板新开标签去跑</li>
       <li>完全独立：只在 Mac 上，不经过云端的 DO，不进主 agent、委派和 Task 那一套。先不考虑怎么跟多 agent 联动，现在也不为联动预留设计</li>
       <li>iOS / iPadOS 上没有这个入口</li>
     </ul>
@@ -1021,6 +1025,7 @@ mcp_oauth_states (state, user_id, connection_id, expires_at)  -- P2：OAuth 回�
     <tr><td>Coding 内置浏览器</td><td>用 Tauri 原生子 WebView（开 <code>unstable</code> 特性），不用 iframe；子 WebView 不给任何命令权限，主窗口权限按 WebView 授权；独立的网站数据存储，跟 App 分开（macOS 14 起）</td><td>v0.23</td></tr>
     <tr><td>Coding 本机服务</td><td>配置放项目的 <code>.sololab/launch.json</code>（格式跟 VS Code 的 launch.json 一样）；在终端面板新开标签跑，不另做后台进程管理</td><td>v0.23</td></tr>
     <tr><td>Coding 文件编辑</td><td>Coding 工作台里能直接看和改项目文件；编辑器用 CodeMirror 6，读写走 Codex 的 <code>fs/*</code> 接口</td><td>v0.23</td></tr>
+    <tr><td>Coding 本机服务（改）</td><td>配置改用项目的 <code>.claude/launch.json</code>，跟 Claude 共用一份；添加服务只改同名条目，其它内容原样保留</td><td>v0.24</td></tr>
     <tr><td>Vectorize 兜底</td><td>写入失败时记忆仍存 SQLite，<code>recall</code> 退回 FTS5 全文搜索，agent 不报错</td><td>v0.18</td></tr>
   </tbody>
 </table>

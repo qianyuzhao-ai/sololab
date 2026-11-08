@@ -44,6 +44,9 @@
     "allow-browser-clear-data",
     "allow-browser-port-open",
     "allow-browser-open-external",
+    "allow-file-open-with-apps",
+    "allow-file-open-with",
+    "allow-file-reveal",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
