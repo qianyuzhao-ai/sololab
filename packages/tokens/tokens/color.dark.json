@@ -113,6 +113,12 @@
     "status-failed": {
       "$value": "#f58a8a"
     },
+    "diff-added": {
+      "$value": "#3fb950"
+    },
+    "diff-removed": {
+      "$value": "#f85149"
+    },
     "on-agent": {
       "$value": "#0e0e0f"
     },

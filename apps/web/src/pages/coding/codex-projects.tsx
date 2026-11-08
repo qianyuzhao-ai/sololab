@@ -862,10 +862,8 @@ export function CodexProjects({
             >
               {diffOpen && (
                 <CodingDiffPanel
-                  key={`${active?.id ?? currentProject}:${workspaceDiffRequest}`}
-                  defaultSource={workspaceDiffRequest ? "git" : "codex"}
+                  key={`${currentProject}:${workspaceDiffRequest}`}
                   client={client}
-                  threadId={active?.id}
                   project={currentProject}
                   titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
                   expanded={expandedPanel === "diff"}
