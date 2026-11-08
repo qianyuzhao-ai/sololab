@@ -13,6 +13,7 @@ import {
   Terminal,
   UserCheck,
   X,
+  Zap,
 } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
@@ -34,12 +35,16 @@ import {
 } from "../../components/ui/context-menu.tsx";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { InputGroupButton } from "../../components/ui/input-group.tsx";
@@ -53,6 +58,15 @@ import {
   useMessageScroller,
 } from "../../components/ui/message-scroller.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import {
+  describeFastTier,
+  groupModels,
+  readProjectModelChoice,
+  resolveModelChoice,
+  STANDARD_TIER,
+  saveProjectModelChoice,
+  threadServiceTier,
+} from "../../lib/coding/model-choice.ts";
 import {
   type CodingSafetyMode,
   readProjectSafetyMode,
@@ -98,14 +112,18 @@ const safetyModes = {
   },
 } satisfies Record<CodingSafetyMode, { icon: typeof Hand; label: string; description: string }>;
 
-const effortLabel: Record<ReasoningEffort, string> = {
+// Codex 的思考等级是字符串，模型支持哪几档由 model/list 给。认不出的等级直接显示原文，不留空白。
+const effortLabels: Record<string, string> = {
   none: "无",
   minimal: "极低",
   low: "低",
   medium: "中等",
   high: "高",
   xhigh: "极高",
+  max: "最高",
+  ultra: "超高",
 };
+const effortLabel = (effort: ReasoningEffort) => effortLabels[effort] ?? effort;
 
 type CodingMainProps = {
   client: CodexClient;
@@ -159,6 +177,7 @@ function CodingMainContent({
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<ReasoningEffort>();
+  const [fast, setFast] = useState<boolean>();
   const [safetyMode, setSafetyMode] = useState<CodingSafetyMode>();
   const defaultSafetyMode = useDefaultCodingSafetyMode();
   const projectSafetyMode = useMemo(
@@ -202,15 +221,45 @@ function CodingMainContent({
     retry: false,
   });
   const models = catalog.data?.data.filter((entry) => !entry.hidden) ?? [];
-  const selectedModel =
-    models.find((entry) => entry.model === (model ?? thread?.model)) ??
-    models.find((entry) => entry.isDefault) ??
-    models[0];
+  const rememberedChoice = useMemo(() => readProjectModelChoice(project), [project]);
+  const {
+    model: selectedModel,
+    effort: selectedEffort,
+    fastTier,
+    fast: selectedFast,
+  } = resolveModelChoice({
+    models,
+    chosen: { model, effort, fast },
+    remembered: rememberedChoice,
+    thread,
+    threadTier: threadServiceTier(thread?.id),
+    isNew,
+  });
+  const fastInfo = fastTier ? describeFastTier(fastTier) : undefined;
   const efforts = selectedModel?.supportedReasoningEfforts ?? [];
-  const preferredEffort = effort ?? (model ? undefined : (thread?.reasoningEffort ?? undefined));
-  const selectedEffort = efforts.some((entry) => entry.reasoningEffort === preferredEffort)
-    ? preferredEffort
-    : selectedModel?.defaultReasoningEffort;
+  const { featured: featuredModels, more: moreModels } = groupModels(models);
+  function chooseModel(next: v2.Model) {
+    if (next.model === selectedModel?.model) return;
+    setModel(next.model);
+    setEffort(undefined);
+    saveProjectModelChoice(project, { model: next.model, fast: selectedFast });
+  }
+  function chooseEffort(next: ReasoningEffort) {
+    setEffort(next);
+    saveProjectModelChoice(project, {
+      model: selectedModel?.model,
+      effort: next,
+      fast: selectedFast,
+    });
+  }
+  function chooseFast(next: boolean) {
+    setFast(next);
+    saveProjectModelChoice(project, {
+      model: selectedModel?.model,
+      effort: selectedEffort,
+      fast: next,
+    });
+  }
 
   const history = useQuery({
     queryKey: ["codex", "thread-preview", thread?.id],
@@ -296,6 +345,8 @@ function CodingMainContent({
         input,
         model: selectedModel?.model,
         effort: selectedEffort,
+        // 模型有快速档时每轮都显式传：标准是 "default"，快速是 priority。不传就跟随用户的 Codex 配置。
+        ...(fastTier ? { serviceTier: selectedFast ? fastTier.id : STANDARD_TIER } : {}),
         ...turnSafety(activeSafetyMode),
       };
       if (activeTurn && mode === "queue") {
@@ -707,52 +758,104 @@ function CodingMainContent({
                     variant="ghost"
                     size="sm"
                     disabled={settingsDisabled || !selectedModel}
-                    aria-label={`模型和思考等级，${selectedModel?.displayName ?? "模型"}${selectedEffort ? `，${effortLabel[selectedEffort]}` : ""}`}
+                    aria-label={`模型和思考等级，${selectedModel?.displayName ?? "模型"}${selectedEffort ? `，${effortLabel(selectedEffort)}` : ""}${selectedFast ? "，快速模式" : ""}`}
                   >
+                    {selectedFast && <Zap aria-hidden="true" className="text-muted-foreground" />}
                     {selectedModel?.displayName ?? "模型"}
                     {selectedEffort && (
-                      <span className="text-muted-foreground">{effortLabel[selectedEffort]}</span>
+                      <span className="text-muted-foreground">{effortLabel(selectedEffort)}</span>
                     )}
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="end" className="max-h-72 overflow-y-auto">
-                  <DropdownMenuLabel>模型</DropdownMenuLabel>
+                <DropdownMenuContent side="top" align="end" className="min-w-44">
                   <DropdownMenuRadioGroup
                     value={selectedModel?.model}
                     onValueChange={(value) => {
-                      if (value === selectedModel?.model) return;
-                      setModel(value);
-                      setEffort(undefined);
+                      const next = models.find((entry) => entry.model === value);
+                      if (next) chooseModel(next);
                     }}
                   >
-                    {models.map((entry) => (
+                    {featuredModels.map((entry) => (
                       <DropdownMenuRadioItem
                         key={entry.id}
                         value={entry.model}
-                        onSelect={(event) => event.preventDefault()}
+                        title={entry.description || undefined}
                       >
                         {entry.displayName}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                  {fastTier && fastInfo && (
+                    <DropdownMenuCheckboxItem
+                      checked={selectedFast}
+                      title={fastInfo.detail || undefined}
+                      onCheckedChange={(checked) => chooseFast(checked === true)}
+                      onSelect={(event) => event.preventDefault()}
+                    >
+                      <span className="flex-1">快速模式</span>
+                      {fastInfo.short && (
+                        <span className="text-muted-foreground">{fastInfo.short}</span>
+                      )}
+                    </DropdownMenuCheckboxItem>
+                  )}
                   {efforts.length > 0 && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuLabel>思考等级</DropdownMenuLabel>
-                      <DropdownMenuRadioGroup
-                        value={selectedEffort}
-                        onValueChange={(value) => {
-                          const option = efforts.find((entry) => entry.reasoningEffort === value);
-                          if (option) setEffort(option.reasoningEffort);
-                        }}
-                      >
-                        {efforts.map(({ reasoningEffort }) => (
-                          <DropdownMenuRadioItem key={reasoningEffort} value={reasoningEffort}>
-                            {effortLabel[reasoningEffort]}
-                          </DropdownMenuRadioItem>
-                        ))}
-                      </DropdownMenuRadioGroup>
-                    </>
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <span className="flex-1">思考强度</span>
+                        {selectedEffort && (
+                          <span className="text-muted-foreground">
+                            {effortLabel(selectedEffort)}
+                          </span>
+                        )}
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        <DropdownMenuRadioGroup
+                          value={selectedEffort}
+                          onValueChange={(value) => {
+                            const option = efforts.find((entry) => entry.reasoningEffort === value);
+                            if (option) chooseEffort(option.reasoningEffort);
+                          }}
+                        >
+                          {efforts.map(({ reasoningEffort }) => (
+                            <DropdownMenuRadioItem key={reasoningEffort} value={reasoningEffort}>
+                              {effortLabel(reasoningEffort)}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
+                  {moreModels.length > 0 && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <span className="flex-1">更多模型</span>
+                        {selectedModel && moreModels.includes(selectedModel) && (
+                          <span className="truncate text-muted-foreground">
+                            {selectedModel.displayName}
+                          </span>
+                        )}
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
+                        <DropdownMenuRadioGroup
+                          value={selectedModel?.model}
+                          onValueChange={(value) => {
+                            const next = models.find((entry) => entry.model === value);
+                            if (next) chooseModel(next);
+                          }}
+                        >
+                          {moreModels.map((entry) => (
+                            <DropdownMenuRadioItem
+                              key={entry.id}
+                              value={entry.model}
+                              title={entry.description || undefined}
+                            >
+                              {entry.displayName}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>

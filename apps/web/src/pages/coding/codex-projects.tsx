@@ -51,6 +51,7 @@ import {
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
+import { rememberThreadServiceTier } from "../../lib/coding/model-choice.ts";
 import { readProjectSafetyMode, threadSafety } from "../../lib/coding/project-safety.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
@@ -107,6 +108,7 @@ async function resumeThread(client: CodexClient, selection: CodingSessionSelecti
       ...threadSafety(mode),
     }),
   );
+  rememberThreadServiceTier(response.thread.id, response.serviceTier);
   return response.thread;
 }
 
@@ -381,10 +383,11 @@ export function CodexProjects({
     const cwd = path === undefined ? await pickProject() : path;
     if (cwd === null && path !== null) return;
     const mode = readProjectSafetyMode(cwd ?? undefined);
-    const { thread } = await client.request<v2.ThreadStartResponse>("thread/start", {
+    const { thread, serviceTier } = await client.request<v2.ThreadStartResponse>("thread/start", {
       cwd,
       ...threadSafety(mode),
     });
+    rememberThreadServiceTier(thread.id, serviceTier);
     if (cwd) {
       if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
       expandProject(thread.cwd);
