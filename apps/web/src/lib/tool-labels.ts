@@ -27,11 +27,14 @@ export function toolSummary(input: unknown): string {
   return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 
-/** 耗时：<0.1s、0.8s、12s。 */
+/** 耗时按秒显示，满一分钟后显示分和秒。 */
 export function formatDuration(ms: number): string {
   const s = ms / 1000;
   if (s < 0.1) return "<0.1s";
-  return s < 10 ? `${s.toFixed(1)}s` : `${Math.round(s)}s`;
+  if (s < 10) return `${s.toFixed(1)}s`;
+  if (s < 60) return `${Math.min(59, Math.round(s))}s`;
+  const seconds = Math.floor(s);
+  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
 }
 
 /** 参数、结果显示成缩进的 JSON；字符串原样显示。 */

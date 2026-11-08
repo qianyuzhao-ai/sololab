@@ -1,0 +1,678 @@
+[
+  {
+    "method": "thread/status/changed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "status": { "type": "active", "activeFlags": [] }
+    }
+  },
+  {
+    "method": "turn/started",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turn": {
+        "id": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+        "rootTurnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+        "items": [],
+        "itemsView": "notLoaded",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1794069396,
+        "completedAt": null,
+        "durationMs": null
+      }
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1b6de-7b9a-7502-a6ab-2d94b9fac4d0",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "只用 apply_patch 在当前空测试目录新建 hello.txt，写一行 hi。然后运行命令 cat hello.txt。不要做任何其他操作。",
+            "text_elements": []
+          }
+        ]
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "startedAtMs": 1794069396378
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1b6de-7b9a-7502-a6ab-2d94b9fac4d0",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "只用 apply_patch 在当前空测试目录新建 hello.txt，写一行 hi。然后运行命令 cat hello.txt。不要做任何其他操作。",
+            "text_elements": []
+          }
+        ]
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "completedAtMs": 1794069396378
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "id": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+        "text": "",
+        "phase": "commentary",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "startedAtMs": 1794069397683
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "我"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "会"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "新"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "建"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": " hello"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": ".txt"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "，"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "写"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "入"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": " hi"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "，然后"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "运行"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": " cat"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": " hello"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": ".txt"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+      "delta": "。\n"
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "id": "msg_0ef3a4a882f969ac016aef53958b7887d2a29e792933aed5b6",
+        "text": "我会新建 hello.txt，写入 hi，然后运行 cat hello.txt。\n",
+        "phase": "commentary",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "completedAtMs": 1794069398151
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "fileChange",
+        "id": "exec-5fdd7646-944d-46f4-8e87-3a214324df7e",
+        "changes": [
+          {
+            "path": "/tmp/sololab-codex-fixture/hello.txt",
+            "kind": { "type": "add" },
+            "diff": "hi\n"
+          }
+        ],
+        "status": "inProgress"
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "startedAtMs": 1794069398817
+    }
+  },
+  {
+    "method": "thread/status/changed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "status": { "type": "active", "activeFlags": ["waitingOnApproval"] }
+    }
+  },
+  {
+    "id": 0,
+    "method": "item/fileChange/requestApproval",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "exec-5fdd7646-944d-46f4-8e87-3a214324df7e",
+      "startedAtMs": 1794069398817,
+      "reason": null,
+      "grantRoot": null
+    }
+  },
+  {
+    "method": "serverRequest/resolved",
+    "params": { "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503", "requestId": 0 }
+  },
+  {
+    "method": "thread/status/changed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "status": { "type": "active", "activeFlags": [] }
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "fileChange",
+        "id": "exec-5fdd7646-944d-46f4-8e87-3a214324df7e",
+        "changes": [
+          {
+            "path": "/tmp/sololab-codex-fixture/hello.txt",
+            "kind": { "type": "add" },
+            "diff": "hi\n"
+          }
+        ],
+        "status": "completed"
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "completedAtMs": 1794069398840
+    }
+  },
+  {
+    "method": "turn/diff/updated",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "diff": "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000000000000000000000000000000000000..45b983be36b73c0788dc9cbcb76cbb80fc7bb057\n--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+hi\n"
+    }
+  },
+  {
+    "method": "thread/status/changed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "status": { "type": "active", "activeFlags": ["waitingOnApproval"] }
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "commandExecution",
+        "id": "exec-1106791c-6316-4f05-8ceb-c996219083c9",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/zsh -lc 'cat hello.txt'",
+        "cwd": "/tmp/sololab-codex-fixture",
+        "processId": null,
+        "source": "agent",
+        "status": "inProgress",
+        "commandActions": [
+          {
+            "type": "read",
+            "command": "cat hello.txt",
+            "name": "hello.txt",
+            "path": "/tmp/sololab-codex-fixture/hello.txt"
+          }
+        ],
+        "aggregatedOutput": null,
+        "exitCode": null,
+        "durationMs": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "startedAtMs": 1794069398847
+    }
+  },
+  {
+    "id": 1,
+    "method": "item/commandExecution/requestApproval",
+    "params": {
+      "kind": "command",
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "exec-1106791c-6316-4f05-8ceb-c996219083c9",
+      "startedAtMs": 1794069398846,
+      "environmentId": "local",
+      "command": "/bin/zsh -lc 'cat hello.txt'",
+      "cwd": "/tmp/sololab-codex-fixture",
+      "commandActions": [
+        {
+          "type": "read",
+          "command": "cat hello.txt",
+          "name": "hello.txt",
+          "path": "/tmp/sololab-codex-fixture/hello.txt"
+        }
+      ],
+      "proposedExecpolicyAmendment": ["cat", "hello.txt"],
+      "availableDecisions": [
+        "accept",
+        { "acceptWithExecpolicyAmendment": { "execpolicy_amendment": ["cat", "hello.txt"] } },
+        "cancel"
+      ]
+    }
+  },
+  {
+    "method": "serverRequest/resolved",
+    "params": { "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503", "requestId": 1 }
+  },
+  {
+    "method": "thread/status/changed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "status": { "type": "active", "activeFlags": [] }
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "commandExecution",
+        "id": "exec-1106791c-6316-4f05-8ceb-c996219083c9",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/zsh -lc 'cat hello.txt'",
+        "cwd": "/tmp/sololab-codex-fixture",
+        "processId": "79684",
+        "source": "unifiedExecStartup",
+        "status": "completed",
+        "commandActions": [
+          {
+            "type": "read",
+            "command": "cat hello.txt",
+            "name": "hello.txt",
+            "path": "/tmp/sololab-codex-fixture/hello.txt"
+          }
+        ],
+        "aggregatedOutput": "hi\n",
+        "exitCode": 0,
+        "durationMs": 0
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "completedAtMs": 1794069398898
+    }
+  },
+  {
+    "method": "thread/tokenUsage/updated",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "tokenUsage": {
+        "total": {
+          "totalTokens": 69480,
+          "inputTokens": 69400,
+          "cachedInputTokens": 48000,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 80,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 34797,
+          "inputTokens": 34722,
+          "cachedInputTokens": 34560,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 75,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 828400
+      }
+    }
+  },
+  {
+    "method": "turn/diff/updated",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "diff": "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000000000000000000000000000000000000..45b983be36b73c0788dc9cbcb76cbb80fc7bb057\n--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+hi\n"
+    }
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "id": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+        "text": "",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "startedAtMs": 1794069400890
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "已"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "创建"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": " hello"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": ".txt"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "，"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "`"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "cat"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": " hello"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": ".txt"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "`"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": " 输出"
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "："
+    }
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "itemId": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+      "delta": "hi"
+    }
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "id": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+        "text": "已创建 hello.txt，`cat hello.txt` 输出：hi",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null
+      },
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "completedAtMs": 1794069401231
+    }
+  },
+  {
+    "method": "thread/tokenUsage/updated",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "tokenUsage": {
+        "total": {
+          "totalTokens": 104352,
+          "inputTokens": 104255,
+          "cachedInputTokens": 82560,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 97,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 34872,
+          "inputTokens": 34855,
+          "cachedInputTokens": 34560,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 17,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 828400
+      }
+    }
+  },
+  {
+    "method": "turn/diff/updated",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+      "diff": "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000000000000000000000000000000000000..45b983be36b73c0788dc9cbcb76cbb80fc7bb057\n--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+hi\n"
+    }
+  },
+  {
+    "method": "thread/status/changed",
+    "params": { "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503", "status": { "type": "idle" } }
+  },
+  {
+    "method": "turn/completed",
+    "params": {
+      "threadId": "01a1b6de-592c-78d1-a533-3e0535abd503",
+      "turn": {
+        "id": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+        "rootTurnId": "01a1b6de-7b13-77b0-b210-a5df5739c0c1",
+        "items": [
+          {
+            "type": "agentMessage",
+            "id": "msg_0ef3a4a882f969ac016aef5398beb887d2a6bbd689af701695",
+            "text": "已创建 hello.txt，`cat hello.txt` 输出：hi",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ],
+        "itemsView": "summary",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1794069396,
+        "completedAt": 1794069401,
+        "durationMs": 5068
+      }
+    }
+  }
+]

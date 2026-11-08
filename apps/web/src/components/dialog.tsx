@@ -14,10 +14,11 @@ export interface DialogProps {
   title: string;
   /** 标题下面的一句说明，读屏软件也会念。 */
   description?: string;
-  /** 宽度：m = 520（表单），s = 420（确认），l = 1120（设置）。 */
+  /** 宽度：m = 520（表单），s = 420（确认），l = 1000（设置）。 */
   size?: "m" | "s" | "l";
   /** 带侧栏的大弹窗，正文自行管理滚动。 */
   sidebar?: ReactNode;
+  closeControl?: ReactNode;
   children: ReactNode;
   /** 底部按钮区。 */
   footer?: ReactNode;
@@ -40,11 +41,13 @@ export function Dialog({
   children,
   footer,
   sidebar,
+  closeControl,
 }: DialogProps) {
   const trigger = useRef<HTMLElement | null>(null);
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        showCloseButton={!closeControl}
         onOpenAutoFocus={() => {
           trigger.current =
             document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -57,11 +60,11 @@ export function Dialog({
         }}
         className={
           sidebar
-            ? // 1120（280 × 4）和「窗口宽度减 2rem」取小的，窗口比 1120 窄时不会超出去
-              "flex h-190 flex-col max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-[min(calc(var(--spacing)*280),calc(100%-2rem))]"
+            ? "flex h-175 flex-col max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-[min(calc(var(--spacing)*250),calc(100%-2rem))]"
             : `max-h-[calc(100dvh-2rem)] overflow-y-auto ${WIDTH[size]}`
         }
       >
+        {closeControl}
         <DialogHeader className={sidebar ? "sr-only" : "pr-8"}>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className={description ? undefined : "sr-only"}>

@@ -4,13 +4,13 @@ import { isDesktop } from "./platform.ts";
 export const PREFERENCES_KEY = "sololab.preferences";
 export type Preferences = {
   theme: "system" | "light" | "dark";
-  sendMode: "enter" | "modifier-enter";
   notifications: boolean;
+  codingFollowUp: "steer" | "queue";
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
-  sendMode: "enter",
   notifications: false,
+  codingFollowUp: "steer",
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -18,8 +18,8 @@ export function parsePreferences(raw: string | null): Preferences {
     const value = JSON.parse(raw ?? "null");
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
-      sendMode: value?.sendMode === "modifier-enter" ? "modifier-enter" : "enter",
       notifications: value?.notifications === true,
+      codingFollowUp: value?.codingFollowUp === "queue" ? "queue" : "steer",
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -79,20 +79,16 @@ export function usePreferences() {
     () => DEFAULT_PREFERENCES,
   );
 }
-export function shouldSendOnEnter(
-  mode: Preferences["sendMode"],
-  event: {
-    key: string;
-    shiftKey: boolean;
-    metaKey: boolean;
-    ctrlKey: boolean;
-    isComposing: boolean;
-  },
-) {
-  return (
-    event.key === "Enter" &&
-    !event.shiftKey &&
-    !event.isComposing &&
-    (mode === "enter" || event.metaKey || event.ctrlKey)
-  );
+export function isImeKey(event: { isComposing: boolean; keyCode?: number }) {
+  // macOS WebKit 可能在选词的 keydown 之前结束 composition，此时按键码仍为 229。
+  return event.isComposing || event.keyCode === 229;
+}
+
+export function shouldSendOnEnter(event: {
+  key: string;
+  shiftKey: boolean;
+  isComposing: boolean;
+  keyCode?: number;
+}) {
+  return event.key === "Enter" && !event.shiftKey && !isImeKey(event);
 }

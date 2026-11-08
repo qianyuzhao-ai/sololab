@@ -1,5 +1,14 @@
-import { Link, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, PanelLeft, Settings } from "lucide-react";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  CodeXml,
+  LogOut,
+  PanelLeft,
+  Settings,
+  Unplug,
+} from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "../../components/ui/avatar.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -21,8 +30,8 @@ import { authClient, signOut } from "../../lib/auth-client.ts";
 import { useHistoryNav } from "../../lib/history-nav.ts";
 import { isDesktop } from "../../lib/platform.ts";
 
-type Shell = { sidebarOpen: boolean };
-const ShellContext = createContext<Shell>({ sidebarOpen: true });
+type Shell = { sidebarOpen: boolean; codingTitlebar: HTMLDivElement | null };
+const ShellContext = createContext<Shell>({ sidebarOpen: true, codingTitlebar: null });
 
 /** 工作台里的页面用它读外框的状态，比如 agent 列表现在是不是收起来了。 */
 export function useShell() {
@@ -37,8 +46,9 @@ export function useShell() {
  *   浏览器里没有系统材质，用 material-window 颜色当替身。
  * - 里面是一块白色的内容面板，页面（agent 列表 + 对话）放在里面。
  */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, coding = false }: { children: ReactNode; coding?: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
 
   // Mac App 里打开工作台时，让页面背景透明，透出系统的磨砂材质。离开时（比如退出登录）还原。
   useEffect(() => {
@@ -48,13 +58,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <ShellContext value={{ sidebarOpen }}>
+    <ShellContext value={{ sidebarOpen, codingTitlebar }}>
       <TooltipProvider>
         <div className="flex h-dvh flex-col bg-material-window text-foreground glass:bg-transparent">
-          <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((o) => !o)} />
+          <TitleBar
+            sidebarOpen={sidebarOpen}
+            coding={coding}
+            onCodingTitlebar={setCodingTitlebar}
+            onToggleSidebar={() => setSidebarOpen((open) => !open)}
+          />
           <div className="flex min-h-0 flex-1">
-            <Rail />
-            <div className="mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background shadow-xs ring-1 ring-material-panel-shadow">
+            <CodingRail coding={coding} />
+            <div className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-bubble bg-background shadow-xs ring-1 ring-material-panel-shadow">
               {children}
             </div>
           </div>
@@ -65,31 +80,44 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * 标题栏：高 52px，跟 Figma 一样。左边空出红绿灯的位置（tauri.conf.json 的 trafficLightPosition）。
- * 全屏时系统把红绿灯藏起来了，按钮就往左顶过去，跟左边那列图标对齐。
+ * Coding 的导航操作紧跟 macOS 窗口控制按钮，对话页的操作靠右。
  * 空白处可以拖动窗口（data-tauri-drag-region 只对元素本身生效，按钮上点击不会拖）。
  */
 function TitleBar({
+  coding,
   sidebarOpen,
   onToggleSidebar,
+  onCodingTitlebar,
 }: {
+  coding: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  onCodingTitlebar: (node: HTMLDivElement | null) => void;
 }) {
   const router = useRouter();
   const nav = useHistoryNav();
-  const fullscreen = useFullscreen();
+  const sidebarToggle = (
+    <ShellButton
+      label={
+        sidebarOpen
+          ? coding
+            ? "收起左栏"
+            : "收起 agent 列表"
+          : coding
+            ? "展开左栏"
+            : "展开 agent 列表"
+      }
+      onClick={onToggleSidebar}
+    >
+      <PanelLeft />
+    </ShellButton>
+  );
   return (
     <header
       data-tauri-drag-region
-      className={`flex h-13 shrink-0 items-center gap-1 select-none ${fullscreen ? "pl-2.5" : "pl-24"}`}
+      className={`relative flex h-10.75 shrink-0 items-center select-none ${coding ? `gap-1 [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}` : "justify-end gap-2.5 pr-1.5"}`}
     >
-      <ShellButton
-        label={sidebarOpen ? "收起 agent 列表" : "展开 agent 列表"}
-        onClick={onToggleSidebar}
-      >
-        <PanelLeft />
-      </ShellButton>
+      {!coding && sidebarToggle}
       <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft />
       </ShellButton>
@@ -100,43 +128,24 @@ function TitleBar({
       >
         <ArrowRight />
       </ShellButton>
+      {coding && (
+        <>
+          {sidebarToggle}
+          <div
+            ref={onCodingTitlebar}
+            className="flex h-full min-w-0 flex-1 items-center"
+            data-tauri-drag-region
+          />
+        </>
+      )}
     </header>
   );
 }
 
-/**
- * Mac App 是不是全屏。进出全屏都会触发窗口大小变化，每次变化时问一下窗口。
- * 浏览器里永远是 false（浏览器的全屏跟红绿灯无关）。
- */
-function useFullscreen(): boolean {
-  const [fullscreen, setFullscreen] = useState(false);
-  useEffect(() => {
-    if (!isDesktop) return;
-    let stop: (() => void) | undefined;
-    let cancelled = false;
-    void (async () => {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const win = getCurrentWindow();
-      const check = async () => {
-        const value = await win.isFullscreen();
-        if (!cancelled) setFullscreen(value);
-      };
-      await check();
-      const unlisten = await win.onResized(() => void check());
-      if (cancelled) unlisten();
-      else stop = unlisten;
-    })();
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
-  }, []);
-  return fullscreen;
-}
-
 /** 左边一列：上面是功能入口，下面是设置和账号。 */
-function Rail() {
+function CodingRail({ coding }: { coding: boolean }) {
   const router = useRouter();
+  const href = useLocation({ select: (location) => location.href });
   const session = authClient.useSession();
   const email = session.data?.user.email ?? "";
 
@@ -144,63 +153,88 @@ function Rail() {
     <nav
       aria-label="功能"
       data-tauri-drag-region
-      className="flex w-13 shrink-0 flex-col items-center gap-2 pt-2.5 pb-2 select-none"
+      className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button size="icon" asChild>
-            <Link to="/" aria-label="对话">
+          <Button
+            variant={coding ? "ghost" : "default"}
+            className={coding ? "hover:bg-foreground/20!" : undefined}
+            size="icon"
+            asChild
+          >
+            <Link to="/" activeOptions={{ exact: true }} aria-label="Bots">
               <Bot />
             </Link>
           </Button>
         </TooltipTrigger>
-        <TooltipContent side="right">对话</TooltipContent>
+        <TooltipContent side="right">Bots</TooltipContent>
       </Tooltip>
 
-      <div className="mt-auto flex flex-col items-center gap-2">
+      {isDesktop && (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" asChild>
-              <Link to="/settings/general" aria-label="偏好设置">
-                <Settings />
+            <Button
+              variant={coding ? "default" : "ghost"}
+              className={coding ? undefined : "hover:bg-foreground/20!"}
+              size="icon"
+              asChild
+            >
+              <Link to="/coding" aria-label="Coding 工作台">
+                <CodeXml />
               </Link>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right">偏好设置</TooltipContent>
+          <TooltipContent side="right">Coding 工作台</TooltipContent>
         </Tooltip>
+      )}
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="账号"
-              className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <Avatar>
-                <AvatarFallback className="text-xs uppercase">{email.slice(0, 2)}</AvatarFallback>
-              </Avatar>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="end" className="w-56">
-            <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
-              {email}
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => router.navigate({ to: "/debug/connection" })}>
-              连接调试
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={async () => {
-                await signOut();
-                await router.invalidate();
-              }}
-            >
-              退出登录
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {(!coding || session.data) && (
+        <div className="mt-auto flex flex-col items-center gap-2.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="账号"
+                className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Avatar>
+                  <AvatarFallback className="text-xs uppercase">{email.slice(0, 2)}</AvatarFallback>
+                </Avatar>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="end" className="w-56">
+              <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
+                {email}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link
+                  to={coding ? "/settings/coding/editor" : "/settings/general"}
+                  state={{ settingsReturnTo: href }}
+                >
+                  <Settings aria-hidden="true" />
+                  偏好设置
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => router.navigate({ to: "/debug/connection" })}>
+                <Unplug aria-hidden="true" />
+                连接调试
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={async () => {
+                  await signOut();
+                  await router.invalidate();
+                }}
+              >
+                <LogOut aria-hidden="true" />
+                退出登录
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
     </nav>
   );
 }

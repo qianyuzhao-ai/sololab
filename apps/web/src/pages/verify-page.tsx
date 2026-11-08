@@ -76,8 +76,8 @@ export function VerifyPage({ email, redirect }: { email: string; redirect?: stri
   const dead = status === "expired" || status === "locked";
 
   return (
-    <CenteredPage>
-      <div className="absolute top-6 left-6">
+    <CenteredPage
+      backAction={
         <Button
           variant="ghost"
           aria-label="返回"
@@ -88,8 +88,8 @@ export function VerifyPage({ email, redirect }: { email: string; redirect?: stri
         >
           <ChevronLeftIcon size={20} aria-hidden="true" />
         </Button>
-      </div>
-
+      }
+    >
       <div className="flex flex-col items-center gap-3">
         <h1 className="m-0 text-2xl font-semibold">输入验证码</h1>
         <p className="m-0 text-muted-foreground">

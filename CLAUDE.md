@@ -32,7 +32,7 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.21，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉换新等用户的 Figma 定稿。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.22，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -81,10 +81,11 @@
 
 - 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-muted`、`text-muted-foreground`、`p-4`、`rounded-md`。语义色按 shadcn/ui 的名字（`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`……），对照表见 `docs/p1.5.md` 第五节。注意 `accent` 是悬停、选中时的浅底，品牌紫是 `primary`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
 - 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
-- Mac App 启动时会挂 `data-platform="macos"`，统一用箭头光标、禁止选择界面标签，并使用系统滚动条。消息、任务结果等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
+- Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签，并使用系统滚动条。可用按钮和菜单项统一用手形光标。消息、任务结果等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
 - token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（<figma-design-url> ），变量按 shadcn 命名；旧稿（<figma-design-url> ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
 - Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/handoff-figma-components.md`。
+- 新增界面样式前先找现有组件及其变体。找不到匹配的组件时，先告知 Hugo，由他决定新增组件还是调整设计。
 - 字号只有五级：`text-xs`（11）、`text-sm`（13）、`text-base`（14）、`text-lg`（16）、`text-2xl`（22），都自带行高，一般不用再写 `leading-*`。这是 P1.5 定的「Mac 原生感」风格，正文一般用 `text-sm`。
 - 紫底按钮上的文字用 `text-primary-foreground`；删除这类危险按钮底色用 `bg-destructive`、文字用 `text-destructive-foreground`，不要用 `status-failed`。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
@@ -108,6 +109,7 @@
 - `pnpm build`：生产构建，输出到 `dist/`
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm build-storybook`：构建组件展示页，输出到 `storybook-static/`
+- `node scripts/coding-acceptance.ts`：Coding 工作台的协议级验收，用跟界面一样的参数驱动真的 Codex。会花用户 Codex 账号的额度，跑之前先问
 
 部署（在 `apps/server` 目录下）：
 

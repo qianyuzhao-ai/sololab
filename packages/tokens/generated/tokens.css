@@ -60,6 +60,9 @@
   --sl-color-status-waiting: #b45309; /** 任务：等待中 */
   --sl-color-status-done: #15803d; /** 任务：已完成 */
   --sl-color-status-failed: #b91c1c; /** 任务：失败 */
+  --sl-color-diff-added: #1a7f37; /** 代码改动：新增行的文字、色条；底色叠 15% 透明度 */
+  --sl-color-diff-modified: #9a6700; /** 代码改动：已修改的文件名和标记 */
+  --sl-color-diff-removed: #cf222e; /** 代码改动：删除行的文字、色条；底色叠 15% 透明度 */
   --sl-color-on-agent: #0e0e0f; /** agent 头像上的眼睛，深浅模式都是深色 */
   --sl-color-agent-purple: #9259f5; /** agent 头像颜色，深浅模式相同 */
   --sl-color-agent-blue: #2f7cf6;
@@ -114,6 +117,9 @@
     --sl-color-status-waiting: #f3b35e;
     --sl-color-status-done: #6fcf8f;
     --sl-color-status-failed: #f58a8a;
+    --sl-color-diff-added: #3fb950;
+    --sl-color-diff-modified: #d29922;
+    --sl-color-diff-removed: #f85149;
     --sl-color-on-agent: #0e0e0f;
     --sl-color-agent-purple: #9259f5;
     --sl-color-agent-blue: #2f7cf6;
@@ -168,6 +174,9 @@
   --sl-color-status-waiting: #f3b35e;
   --sl-color-status-done: #6fcf8f;
   --sl-color-status-failed: #f58a8a;
+  --sl-color-diff-added: #3fb950;
+  --sl-color-diff-modified: #d29922;
+  --sl-color-diff-removed: #f85149;
   --sl-color-on-agent: #0e0e0f;
   --sl-color-agent-purple: #9259f5;
   --sl-color-agent-blue: #2f7cf6;
@@ -221,6 +230,9 @@
   --status-waiting: var(--sl-color-status-waiting);
   --status-done: var(--sl-color-status-done);
   --status-failed: var(--sl-color-status-failed);
+  --diff-added: var(--sl-color-diff-added);
+  --diff-modified: var(--sl-color-diff-modified);
+  --diff-removed: var(--sl-color-diff-removed);
   --on-agent: var(--sl-color-on-agent);
   --agent-purple: var(--sl-color-agent-purple);
   --agent-blue: var(--sl-color-agent-blue);

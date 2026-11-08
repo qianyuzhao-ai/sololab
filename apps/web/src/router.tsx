@@ -2,10 +2,16 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  type ErrorComponentProps,
   Link,
   Outlet,
   redirect,
+  useLocation,
+  useRouter,
 } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Button } from "./components/ui/button.tsx";
 import { accountApi } from "./lib/api.ts";
 import { authClient } from "./lib/auth-client.ts";
 import { trackHistory } from "./lib/history-nav.ts";
@@ -13,8 +19,9 @@ import { safeRedirect } from "./lib/login-flow.ts";
 import { onboardingStart } from "./lib/onboarding.ts";
 import { UserEventsProvider } from "./lib/use-user-events.tsx";
 import { WorkspaceLayout } from "./pages/chat/workspace-layout.tsx";
+import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { ConnectionPage } from "./pages/connection-page.tsx";
-import { LoginPage } from "./pages/login-page.tsx";
+import { CenteredPage, LoginPage } from "./pages/login-page.tsx";
 import { AgentStepPage } from "./pages/onboarding/agent-page.tsx";
 import { DonePage } from "./pages/onboarding/done-page.tsx";
 import { ProfileStepPage } from "./pages/onboarding/profile-page.tsx";
@@ -22,6 +29,7 @@ import { ProviderStepPage } from "./pages/onboarding/provider-page.tsx";
 import { WelcomePage } from "./pages/onboarding/welcome-page.tsx";
 import { AgentEditPage } from "./pages/settings/agent-edit-page.tsx";
 import { AgentsPage } from "./pages/settings/agents-page.tsx";
+import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { CustomizePage, type CustomizeTab } from "./pages/settings/customize-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { PricesPage } from "./pages/settings/prices-page.tsx";
@@ -33,7 +41,40 @@ import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { UsagePage } from "./pages/settings/usage-page.tsx";
 import { VerifyPage } from "./pages/verify-page.tsx";
 
-const rootRoute = createRootRoute({ component: Outlet });
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    settingsReturnTo?: string;
+  }
+}
+
+function RootLayout() {
+  const location = useLocation();
+  const inCoding = location.pathname === "/coding" || location.pathname === "/coding/";
+  const inSettings = location.pathname.startsWith("/settings");
+  const codingBackground = useRef(false);
+  const showCoding =
+    inCoding ||
+    (inSettings &&
+      (codingBackground.current ||
+        /^\/coding\/?(?:[?#]|$)/.test(location.state.settingsReturnTo ?? "")));
+  useLayoutEffect(() => {
+    codingBackground.current = Boolean(showCoding);
+  }, [showCoding]);
+
+  return (
+    <>
+      {showCoding && <CodingPage />}
+      <Outlet />
+    </>
+  );
+}
+
+const rootRoute = createRootRoute({ component: RootLayout });
+const codingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/coding",
+  component: () => null,
+});
 
 /** 登录页的地址参数：登录后要回到哪里。 */
 type LoginSearch = { redirect?: string };
@@ -163,6 +204,20 @@ const generalRoute = createRoute({
   component: GeneralPage,
 });
 
+const codingSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/coding/editor" });
+  },
+});
+
+const codingEditorSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding/editor",
+  component: CodingEditorSettingsPage,
+});
+
 const providersRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/providers",
@@ -288,10 +343,59 @@ const debugRoute = createRoute({
   },
 });
 
+function RouteError({ error, reset }: ErrorComponentProps) {
+  const router = useRouter();
+  const [retrying, setRetrying] = useState(false);
+  const networkError =
+    error instanceof TypeError && /load failed|failed to fetch|networkerror/i.test(error.message);
+  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return (
+    <CenteredPage windowTitle="SoloLab">
+      <div className="flex w-full max-w-96 flex-col items-center gap-3 text-center">
+        <CircleAlert aria-hidden="true" className="size-6 text-muted-foreground" />
+        <h1 className="text-2xl font-semibold">
+          {networkError ? "暂时无法连接 SoloLab" : "页面遇到了问题"}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {networkError ? "请确认服务已启动或网络可用，然后重试。" : "可以重试加载当前页面。"}
+        </p>
+        <Button
+          type="button"
+          disabled={retrying}
+          onClick={async () => {
+            setRetrying(true);
+            try {
+              await router.invalidate();
+              reset();
+            } finally {
+              setRetrying(false);
+            }
+          }}
+        >
+          {retrying ? "正在重试…" : "重试"}
+        </Button>
+        {!networkError && detail && (
+          <details className="w-full rounded-lg border border-border text-left text-sm">
+            <summary className="cursor-pointer px-3 py-2 text-muted-foreground">错误详情</summary>
+            <pre
+              data-selectable
+              className="max-h-48 overflow-auto border-t border-border px-3 py-2 text-xs break-all whitespace-pre-wrap"
+            >
+              {detail}
+            </pre>
+          </details>
+        )}
+      </div>
+    </CenteredPage>
+  );
+}
+
 export const router = createRouter({
+  defaultErrorComponent: RouteError,
   routeTree: rootRoute.addChildren([
     loginRoute,
     verifyRoute,
+    codingRoute,
     appRoute.addChildren([
       mainRoute.addChildren([
         indexRoute,
@@ -300,6 +404,8 @@ export const router = createRouter({
         settingsRoute.addChildren([
           settingsIndexRoute,
           generalRoute,
+          codingSettingsRoute,
+          codingEditorSettingsRoute,
           providersRoute,
           providerDetailRoute,
           providerModelRoute,
