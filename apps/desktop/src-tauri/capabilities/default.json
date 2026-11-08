@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口权限：钥匙串由应用命令管理；启动和通知仅由用户在偏好设置中启用。",
-  "windows": ["main"],
+  "description": "主窗口权限：钥匙串由应用命令管理；启动和通知仅由用户在偏好设置中启用。只授权给主 WebView，内置浏览器的子 WebView 也在主窗口里，不能按窗口授权。",
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
@@ -34,6 +34,16 @@
     "allow-terminal-write",
     "allow-terminal-resize",
     "allow-terminal-stop",
+    "allow-browser-open",
+    "allow-browser-set-bounds",
+    "allow-browser-set-visible",
+    "allow-browser-navigate",
+    "allow-browser-go",
+    "allow-browser-reload",
+    "allow-browser-close",
+    "allow-browser-clear-data",
+    "allow-browser-port-open",
+    "allow-browser-open-external",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

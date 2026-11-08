@@ -3,6 +3,7 @@
 //! Rust 负责会话钥匙串、登录启动和系统通知。
 //! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
 
+mod browser;
 mod codex;
 mod local_mcp;
 mod terminal;
@@ -86,6 +87,16 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_stop,
+            browser::browser_open,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_navigate,
+            browser::browser_go,
+            browser::browser_reload,
+            browser::browser_close,
+            browser::browser_clear_data,
+            browser::browser_port_open,
+            browser::browser_open_external,
             local_mcp::local_mcp_stop_all
         ])
         .build(tauri::generate_context!())

@@ -23,6 +23,16 @@ fn main() {
         "terminal_write",
         "terminal_resize",
         "terminal_stop",
+        "browser_open",
+        "browser_set_bounds",
+        "browser_set_visible",
+        "browser_navigate",
+        "browser_go",
+        "browser_reload",
+        "browser_close",
+        "browser_clear_data",
+        "browser_port_open",
+        "browser_open_external",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("生成桌面权限失败");

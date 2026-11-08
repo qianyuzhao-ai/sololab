@@ -12,7 +12,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
-tauri = { version = "=2.12.5", features = ["macos-private-api"] }
+# unstable：内置浏览器要在主窗口里加子 WebView（Window::add_child）。
+tauri = { version = "=2.12.5", features = ["macos-private-api", "unstable"] }
 # 会话 token 存 macOS 钥匙串。4.x 改成了命令行工具的结构，先用成熟的 3.x。
 keyring = { version = "=3.6.3", features = ["apple-native"] }
 
