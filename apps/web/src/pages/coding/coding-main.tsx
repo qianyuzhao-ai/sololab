@@ -156,8 +156,15 @@ type CodingMainProps = {
   client: CodexClient;
   project?: string;
   projectMenuDisabled: boolean;
-  onStartProjectless: () => void;
+  /** 左栏的项目，在输入框的项目菜单里直接选。 */
+  projects?: string[];
+  /** 换项目：传 null 表示不在项目里聊。不会马上建会话，只是换成这个项目的新聊天。 */
+  onSelectProject: (project: string | null) => void;
   onChooseProject: () => void;
+  /** 从某一轮分支到新聊天：新会话带着到这一轮为止的历史。 */
+  onBranch?: (turnId: string) => Promise<void>;
+  /** 新聊天还没有会话：发第一条消息时调用它建会话，再把消息发进去。 */
+  onCreateThread?: () => Promise<v2.Thread | undefined>;
   thread?: v2.Thread;
   isNew: boolean;
   error?: string;
@@ -185,8 +192,11 @@ function CodingMainContent({
   client,
   project,
   projectMenuDisabled,
-  onStartProjectless,
+  projects = [],
+  onSelectProject,
   onChooseProject,
+  onCreateThread,
+  onBranch,
   thread,
   isNew,
   error,
@@ -584,7 +594,7 @@ function CodingMainContent({
     const text = draft.trim();
     if (
       (!editedInput && !text && !attachments.length && !selectedSkills.length) ||
-      !thread ||
+      (!thread && (!onCreateThread || editedInput)) ||
       loading ||
       loadError ||
       sendLock.current ||
@@ -596,6 +606,10 @@ function CodingMainContent({
     setSending(true);
     setActionError(undefined);
     try {
+      // 新聊天：第一条消息发出时才建会话。
+      const target = thread ?? (await onCreateThread?.());
+      if (!target) return false;
+      const targetLiveKey = ["codex", "thread-live", target.id];
       const input: v2.UserInput[] =
         editedInput ?? (text ? [{ type: "text", text, text_elements: [] }] : []);
       if (!editedInput) {
@@ -615,7 +629,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
           input.push({ type: "skill", name: skill.name, path: skill.path });
       }
       const params: v2.TurnStartParams = {
-        threadId: thread.id,
+        threadId: target.id,
         input,
         model: selectedModel?.model,
         effort: selectedEffort,
@@ -638,7 +652,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
       } else if (activeTurn) {
         const current = mergeTurns(
           history.data ?? EMPTY_TURNS,
-          queryClient.getQueryData<CodingTurn[]>(liveKey) ?? EMPTY_TURNS,
+          queryClient.getQueryData<CodingTurn[]>(targetLiveKey) ?? EMPTY_TURNS,
         )
           .filter((turn) => turn.status === "inProgress")
           .at(-1);
@@ -648,7 +662,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
         }
         await retryCodexBusy(() =>
           client.request("turn/steer", {
-            threadId: thread.id,
+            threadId: target.id,
             expectedTurnId: current.id,
             input,
           }),
@@ -657,7 +671,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
         const { turn } = await retryCodexBusy(() =>
           client.request<v2.TurnStartResponse>("turn/start", params),
         );
-        queryClient.setQueryData<CodingTurn[]>(liveKey, (previous = []) =>
+        queryClient.setQueryData<CodingTurn[]>(targetLiveKey, (previous = []) =>
           previous.some((entry) => entry.id === turn.id) ? previous : [...previous, turn],
         );
       }
@@ -729,6 +743,11 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                     onResend={send}
                     resendDisabled={settingsDisabled}
                     answerable={turn === turns.at(-1) && !pendingQuestions}
+                    onBranch={
+                      thread && onBranch && turn.status !== "inProgress"
+                        ? () => void onBranch(turn.id)
+                        : undefined
+                    }
                   />
                   {turn.status === "interrupted" && (
                     <p className="mt-2 text-xs text-muted-foreground">已停止</p>
@@ -754,17 +773,31 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
             ) : (
               <div className="m-auto flex max-w-80 flex-col items-center gap-2 text-center">
                 <span className="mb-2 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
-                  {thread ? <Terminal className="size-5" /> : <MessageSquare className="size-5" />}
+                  {thread || onCreateThread ? (
+                    <Terminal className="size-5" />
+                  ) : (
+                    <MessageSquare className="size-5" />
+                  )}
                 </span>
                 <h3 className="text-lg font-semibold">
-                  {thread ? "从第一条消息开始" : project ? "打开一个会话" : "打开一个项目"}
+                  {thread
+                    ? "从第一条消息开始"
+                    : onCreateThread
+                      ? "新聊天"
+                      : project
+                        ? "打开一个会话"
+                        : "打开一个项目"}
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {thread
                     ? "对话和执行记录会显示在这里。"
-                    : project
-                      ? "从左侧选择已有会话，或新建会话。"
-                      : "从左侧选择本地目录，开始一个 Coding 会话。"}
+                    : onCreateThread
+                      ? project
+                        ? `在 ${projectName(project)} 里开始。发出第一条消息后才会建会话。`
+                        : "可以在下面选一个项目，也可以不选。发出第一条消息后才会建会话。"
+                      : project
+                        ? "从左侧选择已有会话，或新建会话。"
+                        : "从左侧选择本地目录，开始一个 Coding 会话。"}
                 </p>
               </div>
             )}
@@ -782,7 +815,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
         <MessageScrollerButton aria-label="回到最新消息" />
       </MessageScroller>
 
-      {thread && (
+      {(thread || onCreateThread) && (
         <footer className="shrink-0 px-5 pb-4">
           <div className="mx-auto flex max-w-180 flex-col gap-2">
             {actionError && (
@@ -1040,10 +1073,23 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" className="w-max">
-                  <DropdownMenuItem disabled={!project} onSelect={onStartProjectless}>
+                  <DropdownMenuItem disabled={!project} onSelect={() => onSelectProject(null)}>
                     <MessageSquare aria-hidden="true" />
                     不在项目中聊天
                   </DropdownMenuItem>
+                  {projects.length > 0 && <DropdownMenuSeparator />}
+                  {projects.slice(0, 8).map((path) => (
+                    <DropdownMenuItem
+                      key={path}
+                      disabled={path === project}
+                      title={path}
+                      onSelect={() => onSelectProject(path)}
+                    >
+                      <Folder aria-hidden="true" />
+                      {projectName(path)}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={onChooseProject}>
                     <FolderOpen aria-hidden="true" />
                     选择新项目
@@ -1320,12 +1366,14 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                 ["本周额度", weekUsed === undefined ? "暂无数据" : `已用 ${weekUsed}%`],
               ]}
             />
-            <CodingMcpDialog
-              client={client}
-              threadId={thread.id}
-              open={mcpOpen}
-              onOpenChange={setMcpOpen}
-            />
+            {thread && (
+              <CodingMcpDialog
+                client={client}
+                threadId={thread.id}
+                open={mcpOpen}
+                onOpenChange={setMcpOpen}
+              />
+            )}
           </div>
         </footer>
       )}
