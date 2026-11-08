@@ -14,7 +14,9 @@ if (existsSync(join(runtimeDir, "bin", "codex"))) {
   process.exit(0);
 }
 
-console.log(`下载 ${pin.package}（约 135MB，解压后约 340MB）……`);
+console.log(
+  `下载 ${pin.package}（约 ${Math.round(pin.downloadBytes / 1_000_000)} MB，解压后约 340MB）……`,
+);
 const response = await fetch(pin.tarball);
 if (!response.ok) throw new Error(`下载失败：HTTP ${response.status}`);
 const bytes = Buffer.from(await response.arrayBuffer());

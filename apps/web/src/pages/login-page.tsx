@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button.tsx";
 import { Spinner } from "../components/ui/spinner.tsx";
 import { authClient } from "../lib/auth-client.ts";
 import { isEmail, sendErrorMessage } from "../lib/login-flow.ts";
+import { isDesktop } from "../lib/platform.ts";
 
 /** 登录页：Apple、Google（还没接），或者邮箱收验证码。 */
 export function LoginPage({ redirect }: { redirect?: string }) {
@@ -77,10 +78,24 @@ export function LoginPage({ redirect }: { redirect?: string }) {
   );
 }
 
-/** 登录相关页面的外壳：整屏居中，不带应用的顶栏。 */
-export function CenteredPage({ children }: { children: ReactNode }) {
+/** 登录相关页面共享居中内容和顶部操作区。 */
+export function CenteredPage({
+  children,
+  backAction,
+}: {
+  children: ReactNode;
+  backAction?: ReactNode;
+}) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center px-4 py-12">
+      {(isDesktop || backAction) && (
+        <header
+          data-tauri-drag-region={isDesktop ? "" : undefined}
+          className={`absolute inset-x-0 top-0 flex h-10.75 items-center ${isDesktop ? "pl-24" : "pl-4"}`}
+        >
+          {backAction}
+        </header>
+      )}
       {children}
     </main>
   );

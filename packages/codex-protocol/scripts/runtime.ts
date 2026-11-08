@@ -14,6 +14,7 @@ export type CodexPin = {
   package: string;
   tarball: string;
   integrity: string;
+  downloadBytes: number;
 };
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..");
