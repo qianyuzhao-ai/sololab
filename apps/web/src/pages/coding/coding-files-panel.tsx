@@ -1,0 +1,1019 @@
+import type { Text } from "@codemirror/state";
+import type { CodexClient, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CodeEditor,
+  type CodeEditorOptions,
+  DEFAULT_EDITOR_OPTIONS,
+} from "../../components/code-editor.tsx";
+import { FileIcon } from "../../components/file-icon.tsx";
+import { FileTreeRow } from "../../components/file-tree.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../components/ui/alert-dialog.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
+import {
+  baseName,
+  decodeFile,
+  encodeText,
+  fileMark,
+  folderHasChanges,
+  type GitStatus,
+  isIgnored,
+  joinPath,
+  parentPath,
+  parseGitStatus,
+  parseGrep,
+  relativePath,
+  sortEntries,
+} from "../../lib/coding/project-files.ts";
+import { cn } from "../../lib/utils.ts";
+import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
+
+type TreePosition = "auto" | "left" | "right";
+type FilesPrefs = CodeEditorOptions & {
+  treeOpen: boolean;
+  treePosition: TreePosition;
+  /** 单击打开的文件是「预览」：下一次单击别的文件会替换它，编辑或双击后才固定下来。 */
+  previewTabs: boolean;
+  autoSave: boolean;
+};
+
+const PREFS_KEY = "sololab.coding.files-panel";
+const DEFAULT_PREFS: FilesPrefs = {
+  ...DEFAULT_EDITOR_OPTIONS,
+  treeOpen: true,
+  treePosition: "auto",
+  previewTabs: true,
+  autoSave: true,
+};
+const POSITION_LABEL: Record<TreePosition, string> = { auto: "自动", left: "左侧", right: "右侧" };
+const AUTO_SAVE_DELAY = 800;
+const SEARCH_DELAY = 150;
+const FS_REFRESH_DELAY = 300;
+
+function readPrefs(): FilesPrefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null");
+    if (!saved || typeof saved !== "object") return DEFAULT_PREFS;
+    const prefs = { ...DEFAULT_PREFS };
+    for (const key of Object.keys(DEFAULT_PREFS) as (keyof FilesPrefs)[])
+      if (typeof saved[key] === typeof DEFAULT_PREFS[key])
+        Object.assign(prefs, { [key]: saved[key] });
+    if (![2, 4, 8].includes(prefs.tabSize)) prefs.tabSize = 4;
+    if (!["auto", "left", "right"].includes(prefs.treePosition)) prefs.treePosition = "auto";
+    return prefs;
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+type Tab = { path: string; preview: boolean };
+
+/** 当前项目的文件：右边文件树，左边多标签编辑器。路径都用相对项目根的写法。 */
+export function CodingFilesPanel({
+  client,
+  project,
+  ...controls
+}: { client: CodexClient; project: string } & CodingPanelControls) {
+  const queryClient = useQueryClient();
+  const [prefs, setPrefs] = useState(readPrefs);
+  const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) =>
+    setPrefs((previous) => ({ ...previous, [key]: value }));
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // 存不了就只在这次生效。
+    }
+  }, [prefs]);
+  const editorOptions = useMemo<CodeEditorOptions>(
+    () => ({
+      wrap: prefs.wrap,
+      indentGuides: prefs.indentGuides,
+      showWhitespace: prefs.showWhitespace,
+      scrollPastEnd: prefs.scrollPastEnd,
+      tabSize: prefs.tabSize,
+      tabIndents: prefs.tabIndents,
+    }),
+    [
+      prefs.wrap,
+      prefs.indentGuides,
+      prefs.showWhitespace,
+      prefs.scrollPastEnd,
+      prefs.tabSize,
+      prefs.tabIndents,
+    ],
+  );
+
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState<string>();
+  const [dirty, setDirty] = useState<Set<string>>(() => new Set());
+  const [reveal, setReveal] = useState<Record<string, { line: number; nonce: number }>>({});
+  const [closing, setClosing] = useState<string>();
+  const savers = useRef(new Map<string, () => Promise<void>>());
+  const filterInput = useRef<HTMLInputElement>(null);
+
+  const git = async (args: string[]) => {
+    const result = await client.request<v2.CommandExecResponse>("command/exec", {
+      command: ["git", "--no-pager", "-c", "core.quotePath=false", ...args],
+      cwd: project,
+      sandboxPolicy: { type: "readOnly", networkAccess: false },
+      timeoutMs: 5000,
+      outputBytesCap: 2 * 1024 * 1024,
+    });
+    return result;
+  };
+
+  const status = useQuery({
+    queryKey: ["codex", "fs-git-status", project],
+    retry: false,
+    queryFn: async (): Promise<GitStatus | null> => {
+      const result = await git(["status", "--porcelain=v1", "-z", "--ignored=traditional"]);
+      // 不是 git 仓库就不显示标记。
+      return result.exitCode === 0 ? parseGitStatus(result.stdout) : null;
+    },
+  });
+
+  // 监听整个项目目录。文件变了就刷新对应的目录、git 状态和打开的文件；短时间内的多次变化合并成一次。
+  useEffect(() => {
+    const watchId = `files-${crypto.randomUUID()}`;
+    const dirs = new Set<string>();
+    const files = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      timer = undefined;
+      for (const dir of dirs)
+        void queryClient.invalidateQueries({ queryKey: ["codex", "fs-dir", project, dir] });
+      for (const file of files)
+        void queryClient.invalidateQueries({ queryKey: ["codex", "fs-file", project, file] });
+      void queryClient.invalidateQueries({ queryKey: ["codex", "fs-git-status", project] });
+      dirs.clear();
+      files.clear();
+    };
+    const off = client.on("fs/changed", (params) => {
+      if (params.watchId !== watchId) return;
+      for (const changed of params.changedPaths) {
+        const relative = relativePath(project, changed);
+        if (relative === undefined) continue;
+        files.add(relative);
+        dirs.add(relative);
+        dirs.add(parentPath(relative));
+      }
+      timer ??= setTimeout(flush, FS_REFRESH_DELAY);
+    });
+    client.request("fs/watch", { watchId, path: project }).catch(() => {});
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+      client.request("fs/unwatch", { watchId }).catch(() => {});
+    };
+  }, [client, project, queryClient]);
+
+  const openFile = (path: string, { pin = false, line }: { pin?: boolean; line?: number } = {}) => {
+    setTabs((previous) => {
+      const existing = previous.find((tab) => tab.path === path);
+      if (existing)
+        return pin && existing.preview
+          ? previous.map((tab) => (tab.path === path ? { ...tab, preview: false } : tab))
+          : previous;
+      const preview = prefs.previewTabs && !pin;
+      const replace = preview ? previous.findIndex((tab) => tab.preview) : -1;
+      if (replace < 0) return [...previous, { path, preview }];
+      return previous.map((tab, index) => (index === replace ? { path, preview } : tab));
+    });
+    setActive(path);
+    if (line) setReveal((previous) => ({ ...previous, [path]: { line, nonce: Date.now() } }));
+  };
+
+  const pinTab = useCallback((path: string) => {
+    setTabs((previous) =>
+      previous.some((tab) => tab.path === path && tab.preview)
+        ? previous.map((tab) => (tab.path === path ? { ...tab, preview: false } : tab))
+        : previous,
+    );
+  }, []);
+
+  const removeTab = (path: string) => {
+    setTabs((previous) => {
+      const index = previous.findIndex((tab) => tab.path === path);
+      const next = previous.filter((tab) => tab.path !== path);
+      if (active === path) setActive(next[Math.min(index, next.length - 1)]?.path);
+      return next;
+    });
+    setDirty((previous) => {
+      const next = new Set(previous);
+      next.delete(path);
+      return next;
+    });
+    savers.current.delete(path);
+  };
+
+  const closeTab = async (path: string) => {
+    if (!dirty.has(path)) return removeTab(path);
+    if (prefs.autoSave) {
+      await savers.current.get(path)?.();
+      return removeTab(path);
+    }
+    setClosing(path);
+  };
+
+  const setTabDirty = useCallback((path: string, value: boolean) => {
+    setDirty((previous) => {
+      if (previous.has(path) === value) return previous;
+      const next = new Set(previous);
+      if (value) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  }, []);
+
+  const toggleDir = (path: string) =>
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+
+  const [filter, setFilter] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(filter.trim()), SEARCH_DELAY);
+    return () => clearTimeout(timer);
+  }, [filter]);
+
+  const focusFilter = () => {
+    setPref("treeOpen", true);
+    requestAnimationFrame(() => filterInput.current?.focus());
+  };
+
+  const treeLeft = prefs.treePosition === "left";
+
+  return (
+    <aside id="coding-files" aria-label="文件" className="h-full min-h-0 bg-background">
+      <div className="flex h-full min-h-0 flex-col">
+        <CodingPanelHeader
+          title="文件"
+          {...controls}
+          actions={
+            <>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="折叠所有文件夹"
+                title="折叠所有文件夹"
+                disabled={!expanded.size}
+                onClick={() => setExpanded(new Set())}
+              >
+                <ChevronsDownUp aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="文件树"
+                aria-pressed={prefs.treeOpen}
+                title="文件树"
+                className={cn(prefs.treeOpen && "bg-accent")}
+                onClick={() => setPref("treeOpen", !prefs.treeOpen)}
+              >
+                <List aria-hidden="true" />
+              </Button>
+            </>
+          }
+          menu={
+            <>
+              <DropdownMenuItem onSelect={focusFilter}>转到文件或搜索</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={prefs.treeOpen}
+                onCheckedChange={(checked) => setPref("treeOpen", checked === true)}
+              >
+                显示文件树
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  文件树位置
+                  <span className="flex-1 pl-4 text-right text-muted-foreground">
+                    {POSITION_LABEL[prefs.treePosition]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={prefs.treePosition}
+                    onValueChange={(value) =>
+                      setPref(
+                        "treePosition",
+                        value === "left" || value === "right" ? value : "auto",
+                      )
+                    }
+                  >
+                    {(["auto", "left", "right"] as const).map((position) => (
+                      <DropdownMenuRadioItem key={position} value={position}>
+                        {POSITION_LABEL[position]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={!expanded.size} onSelect={() => setExpanded(new Set())}>
+                折叠所有文件夹
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={prefs.previewTabs}
+                onCheckedChange={(checked) => setPref("previewTabs", checked === true)}
+              >
+                预览标签页
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={prefs.autoSave}
+                onCheckedChange={(checked) => setPref("autoSave", checked === true)}
+              >
+                自动保存
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={prefs.tabIndents}
+                onCheckedChange={(checked) => setPref("tabIndents", checked === true)}
+              >
+                按 Tab 键缩进
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={prefs.wrap}
+                onCheckedChange={(checked) => setPref("wrap", checked === true)}
+              >
+                自动换行
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={prefs.indentGuides}
+                onCheckedChange={(checked) => setPref("indentGuides", checked === true)}
+              >
+                缩进参考线
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={prefs.showWhitespace}
+                onCheckedChange={(checked) => setPref("showWhitespace", checked === true)}
+              >
+                显示空白字符
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={prefs.scrollPastEnd}
+                onCheckedChange={(checked) => setPref("scrollPastEnd", checked === true)}
+              >
+                滚动超出末尾
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  制表符宽度
+                  <span className="flex-1 pl-4 text-right text-muted-foreground">
+                    {prefs.tabSize}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={String(prefs.tabSize)}
+                    onValueChange={(value) =>
+                      setPref("tabSize", value === "2" ? 2 : value === "8" ? 8 : 4)
+                    }
+                  >
+                    {["2", "4", "8"].map((size) => (
+                      <DropdownMenuRadioItem key={size} value={size}>
+                        {size}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </>
+          }
+        />
+        <div className="@container relative flex min-h-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {tabs.length ? (
+              <>
+                <div
+                  role="tablist"
+                  aria-label="打开的文件"
+                  className="flex h-9 shrink-0 overflow-x-auto border-b border-border"
+                >
+                  {tabs.map((tab) => (
+                    <FileTabButton
+                      key={tab.path}
+                      tab={tab}
+                      active={tab.path === active}
+                      dirty={dirty.has(tab.path)}
+                      onSelect={() => setActive(tab.path)}
+                      onPin={() => pinTab(tab.path)}
+                      onClose={() => void closeTab(tab.path)}
+                    />
+                  ))}
+                </div>
+                {tabs.map((tab) => (
+                  <FileEditor
+                    key={tab.path}
+                    client={client}
+                    project={project}
+                    path={tab.path}
+                    visible={tab.path === active}
+                    options={editorOptions}
+                    autoSave={prefs.autoSave}
+                    reveal={reveal[tab.path]}
+                    onEdit={pinTab}
+                    onDirtyChange={setTabDirty}
+                    registerSave={(save) => {
+                      if (save) savers.current.set(tab.path, save);
+                      else savers.current.delete(tab.path);
+                    }}
+                  />
+                ))}
+              </>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                <Folder aria-hidden="true" className="size-6 text-muted-foreground" />
+                <p className="text-sm font-medium">打开的文件显示在这里</p>
+                <p className="text-sm text-muted-foreground">在文件树里选择一个文件。</p>
+              </div>
+            )}
+          </div>
+          {prefs.treeOpen && (
+            <nav
+              aria-label="项目文件"
+              className={cn(
+                "absolute inset-y-0 z-20 flex w-64 flex-col border-border bg-background @2xl:static",
+                treeLeft ? "left-0 order-first border-r" : "right-0 order-last border-l",
+              )}
+            >
+              <div className="shrink-0 p-2">
+                <InputGroup>
+                  <InputGroupAddon>
+                    <Search aria-hidden="true" />
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    ref={filterInput}
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setFilter("");
+                    }}
+                    placeholder="筛选，或输入 ? 搜索内容"
+                    aria-label="筛选文件，或输入问号加关键词搜索内容"
+                  />
+                </InputGroup>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto overscroll-contain px-1 pb-2">
+                {query.startsWith("?") ? (
+                  <ContentSearch
+                    query={query.slice(1).trim()}
+                    project={project}
+                    git={git}
+                    onOpen={(path, line) => openFile(path, { pin: true, line })}
+                  />
+                ) : query ? (
+                  <NameSearch
+                    query={query}
+                    project={project}
+                    client={client}
+                    status={status.data ?? undefined}
+                    onOpen={(path, pin) => openFile(path, { pin })}
+                  />
+                ) : (
+                  <DirectoryChildren
+                    client={client}
+                    project={project}
+                    dir=""
+                    depth={0}
+                    expanded={expanded}
+                    status={status.data ?? undefined}
+                    selected={active}
+                    onToggle={toggleDir}
+                    onOpen={(path, pin) => openFile(path, { pin })}
+                  />
+                )}
+              </div>
+            </nav>
+          )}
+        </div>
+      </div>
+      <AlertDialog
+        open={Boolean(closing)}
+        onOpenChange={(open) => {
+          if (!open) setClosing(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              保存对「{closing ? baseName(closing) : ""}」的修改？
+            </AlertDialogTitle>
+            <AlertDialogDescription>不保存的话，这次的修改会丢掉。</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="outline"
+              onClick={() => {
+                if (closing) removeTab(closing);
+              }}
+            >
+              不保存
+            </AlertDialogAction>
+            <AlertDialogAction
+              onClick={() => {
+                const path = closing;
+                if (!path) return;
+                void savers.current
+                  .get(path)?.()
+                  .then(() => removeTab(path))
+                  .catch(() => {});
+              }}
+            >
+              保存
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </aside>
+  );
+}
+
+function FileTabButton({
+  tab,
+  active,
+  dirty,
+  onSelect,
+  onPin,
+  onClose,
+}: {
+  tab: Tab;
+  active: boolean;
+  dirty: boolean;
+  onSelect: () => void;
+  onPin: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "group/tab flex shrink-0 items-center gap-1.5 border-r border-border pr-1 pl-3 text-sm",
+        active ? "bg-background text-foreground" : "bg-muted/50 text-muted-foreground",
+      )}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={active}
+        title={tab.path}
+        onClick={onSelect}
+        onDoubleClick={onPin}
+        onAuxClick={(event) => {
+          if (event.button === 1) onClose();
+        }}
+        className="flex h-full min-w-0 items-center gap-1.5 outline-none focus-visible:underline"
+      >
+        <FileIcon path={tab.path} />
+        <span className={cn("max-w-48 truncate", tab.preview && "italic")}>
+          {baseName(tab.path)}
+        </span>
+      </button>
+      <span className="relative flex size-5 items-center justify-center">
+        {dirty && (
+          <span className="size-2 rounded-full bg-foreground group-hover/tab:invisible">
+            <span className="sr-only">未保存</span>
+          </span>
+        )}
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={`关闭 ${baseName(tab.path)}`}
+          className={cn(
+            "absolute inset-0 size-5",
+            !active && "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
+            dirty && "opacity-0 group-hover/tab:opacity-100",
+          )}
+          onClick={onClose}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/** 一个打开的文件：读内容、编辑、保存，处理磁盘上被别人改了的情况。 */
+function FileEditor({
+  client,
+  project,
+  path,
+  visible,
+  options,
+  autoSave,
+  reveal,
+  onEdit,
+  onDirtyChange,
+  registerSave,
+}: {
+  client: CodexClient;
+  project: string;
+  path: string;
+  visible: boolean;
+  options: CodeEditorOptions;
+  autoSave: boolean;
+  reveal?: { line: number; nonce: number };
+  onEdit: (path: string) => void;
+  onDirtyChange: (path: string, dirty: boolean) => void;
+  registerSave: (save: (() => Promise<void>) | undefined) => void;
+}) {
+  const file = useQuery({
+    queryKey: ["codex", "fs-file", project, path],
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      const result = await client.request<v2.FsReadFileResponse>("fs/readFile", {
+        path: joinPath(project, path),
+      });
+      return decodeFile(result.dataBase64);
+    },
+  });
+  const disk = file.data?.kind === "text" ? file.data.text : undefined;
+  // 编辑器第一次拿到的内容、上次保存或加载的内容、当前文档。
+  const [initial, setInitial] = useState<string>();
+  const saved = useRef<string>(undefined);
+  const doc = useRef<Text>(undefined);
+  const [revision, setRevision] = useState(0);
+  const [reloadValue, setReloadValue] = useState<string>();
+  const [isDirty, setIsDirty] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    if (disk === undefined) return;
+    if (initial === undefined) {
+      setInitial(disk);
+      saved.current = disk;
+      return;
+    }
+    if (disk === saved.current) return;
+    if (!isDirty) {
+      // 磁盘上变了、这边没改过：直接换成新内容。
+      saved.current = disk;
+      doc.current = undefined;
+      setReloadValue(disk);
+      setRevision((value) => value + 1);
+    } else if (doc.current?.toString() !== disk) setConflict(true);
+  }, [disk, initial, isDirty]);
+
+  const markDirty = (value: boolean) => {
+    setIsDirty(value);
+    onDirtyChange(path, value);
+  };
+
+  const save = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    // 没改过（或刚从磁盘重新加载）就不用写。
+    const text = doc.current?.toString();
+    if (text === undefined || text === saved.current) return;
+    try {
+      await client.request("fs/writeFile", {
+        path: joinPath(project, path),
+        dataBase64: encodeText(text),
+      });
+      saved.current = text;
+      setSaveError(false);
+      setConflict(false);
+      if (doc.current?.toString() === text) {
+        setIsDirty(false);
+        onDirtyChange(path, false);
+      }
+    } catch (error) {
+      setSaveError(true);
+      throw error;
+    }
+  }, [client, onDirtyChange, path, project]);
+
+  useEffect(() => {
+    registerSave(save);
+    return () => registerSave(undefined);
+  }, [registerSave, save]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const reload = () => {
+    if (disk === undefined) return;
+    saved.current = disk;
+    doc.current = undefined;
+    setReloadValue(disk);
+    setRevision((value) => value + 1);
+    setConflict(false);
+    markDirty(false);
+  };
+
+  return (
+    <div role="tabpanel" hidden={!visible} className="flex min-h-0 flex-1 flex-col">
+      {conflict && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-sm"
+        >
+          <span className="min-w-0 flex-1">这个文件在磁盘上被改过了，跟你没保存的修改冲突。</span>
+          <Button type="button" size="xs" variant="outline" onClick={reload}>
+            用磁盘上的
+          </Button>
+          <Button type="button" size="xs" variant="ghost" onClick={() => setConflict(false)}>
+            保留我的
+          </Button>
+        </div>
+      )}
+      {saveError && (
+        <p
+          role="alert"
+          className="shrink-0 border-b border-border px-3 py-1.5 text-sm text-destructive"
+        >
+          保存失败。修改还在，可以按 ⌘S 再试一次。
+        </p>
+      )}
+      {file.isLoading ? (
+        <PanelNote role="status">正在读取…</PanelNote>
+      ) : file.isError ? (
+        <PanelNote role="alert" className="text-destructive">
+          无法读取这个文件。
+        </PanelNote>
+      ) : file.data?.kind === "binary" ? (
+        <PanelNote>二进制文件，不能在这里编辑。</PanelNote>
+      ) : file.data?.kind === "tooLarge" ? (
+        <PanelNote>
+          文件太大（{Math.round(file.data.bytes / 1024 / 1024)} MB），不在这里打开。
+        </PanelNote>
+      ) : initial !== undefined ? (
+        <CodeEditor
+          className="flex-1"
+          path={path}
+          value={reloadValue ?? initial}
+          revision={revision}
+          options={options}
+          revealLine={reveal}
+          onChange={(next) => {
+            doc.current = next;
+            if (!isDirty) {
+              markDirty(true);
+              onEdit(path);
+            }
+            if (autoSave) {
+              if (timer.current) clearTimeout(timer.current);
+              timer.current = setTimeout(() => void save().catch(() => {}), AUTO_SAVE_DELAY);
+            }
+          }}
+          onSave={() => void save().catch(() => {})}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+type DirectoryProps = {
+  client: CodexClient;
+  project: string;
+  dir: string;
+  depth: number;
+  expanded: Set<string>;
+  status?: GitStatus;
+  selected?: string;
+  onToggle: (path: string) => void;
+  onOpen: (path: string, pin: boolean) => void;
+};
+
+/** 一层目录的内容。展开的子目录递归渲染，每层各自读取。 */
+function DirectoryChildren(props: DirectoryProps) {
+  const { client, project, dir, depth, expanded, status, selected, onToggle, onOpen } = props;
+  const listing = useQuery({
+    queryKey: ["codex", "fs-dir", project, dir],
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      const result = await client.request<v2.FsReadDirectoryResponse>("fs/readDirectory", {
+        path: joinPath(project, dir),
+      });
+      return sortEntries(
+        result.entries
+          .filter((entry) => entry.fileName !== ".git" && (entry.isDirectory || entry.isFile))
+          .map((entry) => ({ name: entry.fileName, isDirectory: entry.isDirectory })),
+      );
+    },
+  });
+  if (listing.isLoading)
+    return depth === 0 ? <PanelNote role="status">正在读取文件…</PanelNote> : null;
+  if (listing.isError)
+    return (
+      <PanelNote role="alert" className="text-destructive">
+        无法读取这个目录。
+      </PanelNote>
+    );
+  return (
+    <>
+      {listing.data?.map((entry) => {
+        const path = dir ? `${dir}/${entry.name}` : entry.name;
+        const open = entry.isDirectory && expanded.has(path);
+        return (
+          <div key={path}>
+            <FileTreeRow
+              name={entry.name}
+              path={path}
+              depth={depth}
+              isDirectory={entry.isDirectory}
+              expanded={open}
+              selected={!entry.isDirectory && selected === path}
+              mark={entry.isDirectory ? undefined : fileMark(status, path)}
+              changed={entry.isDirectory && folderHasChanges(status, path)}
+              ignored={isIgnored(status, path)}
+              onClick={() => (entry.isDirectory ? onToggle(path) : onOpen(path, false))}
+              onDoubleClick={() => {
+                if (!entry.isDirectory) onOpen(path, true);
+              }}
+            />
+            {open && <DirectoryChildren {...props} dir={path} depth={depth + 1} />}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** 按文件名模糊筛选，用 Codex 自带的文件搜索（会跳过 .gitignore 里的文件）。 */
+function NameSearch({
+  query,
+  project,
+  client,
+  status,
+  onOpen,
+}: {
+  query: string;
+  project: string;
+  client: CodexClient;
+  status?: GitStatus;
+  onOpen: (path: string, pin: boolean) => void;
+}) {
+  const result = useQuery({
+    queryKey: ["codex", "fs-fuzzy", project, query],
+    retry: false,
+    queryFn: () =>
+      client.request<FuzzyFileSearchResponse>("fuzzyFileSearch", {
+        query,
+        roots: [project],
+        cancellationToken: null,
+      }),
+  });
+  if (result.isLoading) return <PanelNote role="status">正在查找…</PanelNote>;
+  if (result.isError)
+    return (
+      <PanelNote role="alert" className="text-destructive">
+        文件搜索失败。
+      </PanelNote>
+    );
+  const files = result.data?.files ?? [];
+  if (!files.length) return <PanelNote>没有匹配的文件。</PanelNote>;
+  return (
+    <ul aria-label="匹配的文件">
+      {files.slice(0, 100).map((file) => {
+        const dir = parentPath(file.path);
+        return (
+          <li key={file.path}>
+            <button
+              type="button"
+              title={file.path}
+              onClick={() => onOpen(file.path, false)}
+              onDoubleClick={() => onOpen(file.path, true)}
+              className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+            >
+              <FileIcon path={file.path} />
+              <span
+                className={cn(
+                  "shrink-0 truncate",
+                  fileMark(status, file.path) && "text-diff-modified",
+                )}
+              >
+                {file.file_name}
+              </span>
+              {dir && <span className="min-w-0 truncate text-xs text-muted-foreground">{dir}</span>}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 「?关键词」搜文件内容：git grep，含没跟踪的文件，不含被忽略的。 */
+function ContentSearch({
+  query,
+  project,
+  git,
+  onOpen,
+}: {
+  query: string;
+  project: string;
+  git: (args: string[]) => Promise<v2.CommandExecResponse>;
+  onOpen: (path: string, line: number) => void;
+}) {
+  const result = useQuery({
+    queryKey: ["codex", "fs-grep", project, query],
+    enabled: Boolean(query),
+    retry: false,
+    queryFn: async () => {
+      const out = await git([
+        "grep",
+        "-n",
+        "-z",
+        "-I",
+        "-i",
+        "-F",
+        "--untracked",
+        "--no-color",
+        "-e",
+        query,
+        "--",
+      ]);
+      // 1 表示没找到，不算出错。
+      if (out.exitCode > 1) throw new Error("搜索失败");
+      return parseGrep(out.stdout);
+    },
+  });
+  if (!query) return <PanelNote>在问号后面输入要搜索的内容。</PanelNote>;
+  if (result.isLoading) return <PanelNote role="status">正在搜索…</PanelNote>;
+  if (result.isError)
+    return (
+      <PanelNote role="alert" className="text-destructive">
+        搜索失败。内容搜索需要项目是 Git 仓库。
+      </PanelNote>
+    );
+  const matches = result.data ?? [];
+  if (!matches.length) return <PanelNote>没有找到。</PanelNote>;
+  const groups = new Map<string, typeof matches>();
+  for (const match of matches) groups.set(match.path, [...(groups.get(match.path) ?? []), match]);
+  return (
+    <div className="flex flex-col gap-1">
+      {[...groups].map(([path, lines]) => (
+        <section key={path} aria-label={path}>
+          <p className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-sm" title={path}>
+            <FileIcon path={path} />
+            <span className="shrink-0 truncate">{baseName(path)}</span>
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              {parentPath(path)}
+            </span>
+          </p>
+          <ul>
+            {lines.map((match) => (
+              <li key={match.line}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(path, match.line)}
+                  className="flex w-full min-w-0 items-baseline gap-2 rounded-sm py-1 pr-2 pl-7 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
+                >
+                  <span className="shrink-0 text-muted-foreground tabular-nums">{match.line}</span>
+                  <span className="min-w-0 truncate font-mono">{match.text}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {matches.length >= 200 && <PanelNote>只显示前 200 条结果。</PanelNote>}
+    </div>
+  );
+}
+
+function PanelNote({
+  className,
+  ...props
+}: {
+  className?: string;
+  role?: string;
+  children: React.ReactNode;
+}) {
+  return <p className={cn("px-3 py-3 text-sm text-muted-foreground", className)} {...props} />;
+}

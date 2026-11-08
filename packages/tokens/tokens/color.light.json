@@ -146,6 +146,10 @@
       "$value": "#1a7f37",
       "$description": "代码改动：新增行的文字、色条；底色叠 15% 透明度"
     },
+    "diff-modified": {
+      "$value": "#9a6700",
+      "$description": "代码改动：已修改的文件名和标记"
+    },
     "diff-removed": {
       "$value": "#cf222e",
       "$description": "代码改动：删除行的文字、色条；底色叠 15% 透明度"

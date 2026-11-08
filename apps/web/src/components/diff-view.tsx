@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronsUpDown, File, FileCode, Folder } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Folder } from "lucide-react";
 import {
   type ComponentProps,
   cloneElement,
@@ -21,14 +21,9 @@ import {
   type WordRanges,
 } from "../lib/coding/diff.ts";
 import { cn } from "../lib/utils.ts";
+import { FileIcon } from "./file-icon.tsx";
 import { CodeBlockCopyButton } from "./ui/code-block.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible.tsx";
-
-/** 文件名前的小图标：认得语言的用代码图标，其余用普通文件图标。 */
-function DiffFileIcon({ path }: { path: string }) {
-  const Icon = languageForPath(path) === "text" ? File : FileCode;
-  return <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />;
-}
 
 /** 绿色 +N、红色 −M，哪个是 0 就不显示。 */
 export function DiffStat({
@@ -104,7 +99,7 @@ export function DiffFileSection({
               aria-hidden="true"
               className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/diff-trigger:rotate-90"
             />
-            <DiffFileIcon path={file.path} />
+            <FileIcon path={file.path} />
             <DiffPath path={file.path} />
           </CollapsibleTrigger>
           <DiffStat additions={diff.additions} deletions={diff.deletions} />
@@ -443,7 +438,7 @@ export function DiffFileList({
                       folder.dir ? "pl-8" : "pl-3",
                     )}
                   >
-                    <DiffFileIcon path={path} />
+                    <FileIcon path={path} />
                     {folder.dir ? (
                       <span className="min-w-0 flex-1 truncate" title={path}>
                         {splitPath(path).name}
