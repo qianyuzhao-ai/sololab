@@ -2,7 +2,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  ErrorComponent,
   type ErrorComponentProps,
   Link,
   Outlet,
@@ -10,6 +9,7 @@ import {
   useLocation,
   useRouter,
 } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./components/ui/button.tsx";
 import { accountApi } from "./lib/api.ts";
@@ -346,17 +346,19 @@ const debugRoute = createRoute({
 function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const [retrying, setRetrying] = useState(false);
-  if (
-    !(error instanceof TypeError) ||
-    !/load failed|failed to fetch|networkerror/i.test(error.message)
-  ) {
-    return <ErrorComponent error={error} />;
-  }
+  const networkError =
+    error instanceof TypeError && /load failed|failed to fetch|networkerror/i.test(error.message);
+  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return (
-    <CenteredPage>
-      <div className="flex flex-col items-center gap-3 text-center">
-        <h1 className="text-2xl font-semibold">暂时无法连接 SoloLab</h1>
-        <p className="text-sm text-muted-foreground">请确认服务已启动或网络可用，然后重试。</p>
+    <CenteredPage windowTitle="SoloLab">
+      <div className="flex w-full max-w-96 flex-col items-center gap-3 text-center">
+        <CircleAlert aria-hidden="true" className="size-6 text-muted-foreground" />
+        <h1 className="text-2xl font-semibold">
+          {networkError ? "暂时无法连接 SoloLab" : "页面遇到了问题"}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {networkError ? "请确认服务已启动或网络可用，然后重试。" : "可以重试加载当前页面。"}
+        </p>
         <Button
           type="button"
           disabled={retrying}
@@ -370,8 +372,19 @@ function RouteError({ error, reset }: ErrorComponentProps) {
             }
           }}
         >
-          {retrying ? "正在连接…" : "重试"}
+          {retrying ? "正在重试…" : "重试"}
         </Button>
+        {!networkError && detail && (
+          <details className="w-full rounded-lg border border-border text-left text-sm">
+            <summary className="cursor-pointer px-3 py-2 text-muted-foreground">错误详情</summary>
+            <pre
+              data-selectable
+              className="max-h-48 overflow-auto border-t border-border px-3 py-2 text-xs break-all whitespace-pre-wrap"
+            >
+              {detail}
+            </pre>
+          </details>
+        )}
       </div>
     </CenteredPage>
   );

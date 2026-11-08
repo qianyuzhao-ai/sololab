@@ -82,18 +82,25 @@ export function LoginPage({ redirect }: { redirect?: string }) {
 export function CenteredPage({
   children,
   backAction,
+  windowTitle,
 }: {
   children: ReactNode;
   backAction?: ReactNode;
+  windowTitle?: string;
 }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center px-4 py-12">
       {(isDesktop || backAction) && (
         <header
           data-tauri-drag-region={isDesktop ? "" : undefined}
-          className={`absolute inset-x-0 top-0 flex h-10.75 items-center ${isDesktop ? "pl-24" : "pl-4"}`}
+          className={`absolute inset-x-0 top-0 z-10 flex h-10.75 items-center ${isDesktop ? "pl-24" : "pl-4"} ${windowTitle ? "border-b border-border bg-background select-none" : ""}`}
         >
           {backAction}
+          {windowTitle && (
+            <span data-tauri-drag-region className="text-sm text-muted-foreground">
+              {windowTitle}
+            </span>
+          )}
         </header>
       )}
       {children}
