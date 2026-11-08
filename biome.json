@@ -16,7 +16,8 @@
       "!apps/web/src/hooks",
       "!apps/web/src/lib/utils.ts",
       "!apps/web/src/lib/highlighter.tsx",
-      "!apps/ios/**/*.xcassets"
+      "!apps/ios/**/*.xcassets",
+      "!fixtures/markdown"
     ]
   },
   "formatter": {
