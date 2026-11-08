@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  UserCheck,
   X,
 } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -53,15 +54,23 @@ import {
 } from "../../components/ui/message-scroller.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import {
+  type CodingSafetyMode,
   readProjectSafetyMode,
+  type SavedSafetyMode,
   saveProjectSafetyMode,
+  turnSafety,
   useDefaultCodingSafetyMode,
 } from "../../lib/coding/project-safety.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
 import { usePreferences } from "../../lib/preferences.ts";
-import { ApprovalCard, type PendingApproval } from "./coding-approval.tsx";
+import {
+  ApprovalCard,
+  GuardianDenialCard,
+  type GuardianDenialEntry,
+  type PendingApproval,
+} from "./coding-approval.tsx";
 import { CodingTimeline } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 
@@ -71,36 +80,23 @@ const safetyModes = {
     icon: Hand,
     label: "只读",
     description: "可以查看文件，禁止写入和联网。",
-    approvalPolicy: "never",
-    sandboxPolicy: { type: "readOnly", networkAccess: false },
+  },
+  ask: {
+    icon: UserCheck,
+    label: "请求批准",
+    description: "可在工作区内编辑和执行，越界的操作由你审批。",
   },
   automatic: {
     icon: ShieldCheck,
     label: "自动",
-    description: "可在工作区内编辑和执行，越界需审批。",
-    approvalPolicy: "on-request",
-    sandboxPolicy: {
-      type: "workspaceWrite",
-      writableRoots: [],
-      networkAccess: false,
-      excludeTmpdirEnvVar: true,
-      excludeSlashTmp: true,
-    },
+    description: "可在工作区内编辑和执行，越界的操作先由 Codex 审核，被拒绝的再由你决定。",
   },
   fullAccess: {
     icon: ShieldAlert,
     label: "完全访问权限",
-    description: "可联网并访问本机任意文件，无沙箱限制。",
-    approvalPolicy: "never",
-    sandboxPolicy: { type: "dangerFullAccess" },
+    description: "可联网并访问本机任意文件，无沙箱限制，审批跟随 Codex 设置。",
   },
-} satisfies Record<
-  string,
-  { icon: typeof Hand; label: string; description: string } & Pick<
-    v2.TurnStartParams,
-    "approvalPolicy" | "sandboxPolicy"
-  >
->;
+} satisfies Record<CodingSafetyMode, { icon: typeof Hand; label: string; description: string }>;
 
 const effortLabel: Record<ReasoningEffort, string> = {
   none: "无",
@@ -123,6 +119,7 @@ type CodingMainProps = {
   restoring?: boolean;
   pendingQuestions?: ReactNode;
   approvals: PendingApproval[];
+  denials: GuardianDenialEntry[];
   queuedTurns: QueuedTurn[];
   onQueueTurn: (entry: Omit<QueuedTurn, "status">) => void;
   onRemoveQueuedTurn: (id: string) => void;
@@ -149,6 +146,7 @@ function CodingMainContent({
   restoring,
   pendingQuestions,
   approvals,
+  denials,
   queuedTurns,
   onQueueTurn,
   onRemoveQueuedTurn,
@@ -161,7 +159,7 @@ function CodingMainContent({
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<ReasoningEffort>();
-  const [safetyMode, setSafetyMode] = useState<keyof typeof safetyModes>();
+  const [safetyMode, setSafetyMode] = useState<CodingSafetyMode>();
   const defaultSafetyMode = useDefaultCodingSafetyMode();
   const projectSafetyMode = useMemo(
     () => readProjectSafetyMode(project, defaultSafetyMode),
@@ -169,7 +167,9 @@ function CodingMainContent({
   );
   const selectedSafetyMode = safetyMode ?? projectSafetyMode;
   const activeSafetyMode =
-    !project && selectedSafetyMode === "automatic" ? "readOnly" : selectedSafetyMode;
+    !project && (selectedSafetyMode === "automatic" || selectedSafetyMode === "ask")
+      ? "readOnly"
+      : selectedSafetyMode;
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const safetyTrigger = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);
@@ -291,14 +291,12 @@ function CodingMainContent({
         });
         input.push({ type: "image", url });
       }
-      const { approvalPolicy, sandboxPolicy } = safetyModes[activeSafetyMode];
       const params: v2.TurnStartParams = {
         threadId: thread.id,
         input,
         model: selectedModel?.model,
         effort: selectedEffort,
-        approvalPolicy,
-        sandboxPolicy,
+        ...turnSafety(activeSafetyMode),
       };
       if (activeTurn && mode === "queue") {
         const id = crypto.randomUUID();
@@ -445,6 +443,9 @@ function CodingMainContent({
               .map((approval) => (
                 <ApprovalCard key={`${typeof approval.id}:${approval.id}`} approval={approval} />
               ))}
+            {denials.map((entry) => (
+              <GuardianDenialCard key={entry.denial.reviewId} entry={entry} />
+            ))}
             {pendingQuestions}
           </MessageScrollerContent>
         </MessageScrollerViewport>
@@ -780,13 +781,13 @@ function CodingMainContent({
                       <DropdownMenuRadioItem
                         key={mode}
                         value={mode}
-                        disabled={!project && mode === "automatic"}
+                        disabled={!project && (mode === "automatic" || mode === "ask")}
                         className="gap-2 px-2 py-1.5 pr-8"
                         onSelect={() => {
                           if (mode === "fullAccess") {
                             if (activeSafetyMode !== "fullAccess") setConfirmFullAccess(true);
                           } else {
-                            const next = mode === "readOnly" ? "readOnly" : "automatic";
+                            const next = mode as SavedSafetyMode;
                             if (project) saveProjectSafetyMode(project, next);
                             setSafetyMode(next);
                           }
