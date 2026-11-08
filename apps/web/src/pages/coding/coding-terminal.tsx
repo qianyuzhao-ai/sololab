@@ -16,6 +16,7 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
+import { terminalRequests } from "../../lib/coding/panel-requests.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 type TerminalEvent = { type: "output"; bytes: number[] } | { type: "closed"; code: number | null };
@@ -59,6 +60,8 @@ function readTerminalSettings(): TerminalSettings {
   }
 }
 
+type TerminalTab = { id: number; attempt: number; title?: string; command?: string };
+
 function revealTab(trigger: HTMLButtonElement | null) {
   trigger?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
@@ -68,7 +71,7 @@ export default function CodingTerminal({
   visible,
   ...controls
 }: { project: string; visible: boolean } & CodingPanelControls) {
-  const [tabs, setTabs] = useState([{ id: 1, attempt: 0 }]);
+  const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, attempt: 0 }]);
   const [selected, setSelected] = useState(1);
   const [settings, setSettings] = useState(readTerminalSettings);
 
@@ -81,11 +84,23 @@ export default function CodingTerminal({
   }, [settings]);
   const nextId = useRef(2);
 
-  function addTab() {
+  function addTab(run?: { title: string; command: string }) {
     const id = nextId.current++;
-    setTabs((current) => [...current, { id, attempt: 0 }]);
+    setTabs((current) => [...current, { id, attempt: 0, ...run }]);
     setSelected(id);
   }
+
+  // 别的面板（比如内置浏览器启动服务）要在这个项目里跑命令时，开一个新标签去跑。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: addTab 只用到 ref 和 setState，订阅一次即可。
+  useEffect(
+    () =>
+      terminalRequests.subscribe((request) => {
+        if (request.project !== project) return false;
+        addTab({ title: request.title, command: request.command });
+        return true;
+      }),
+    [project],
+  );
 
   function closeTab(id: number) {
     const index = tabs.findIndex((tab) => tab.id === id);
@@ -110,7 +125,7 @@ export default function CodingTerminal({
             aria-label="终端标签"
             className="min-w-0 justify-start gap-1 overflow-x-auto bg-transparent p-0"
           >
-            {tabs.map(({ id }) => (
+            {tabs.map(({ id, title }) => (
               <div
                 key={id}
                 className={`flex shrink-0 items-center rounded-md pr-1 ${selected === id ? "bg-accent" : ""}`}
@@ -125,14 +140,14 @@ export default function CodingTerminal({
                     closeTab(id);
                   }}
                 >
-                  {tabs.length === 1 ? "终端" : `终端 ${id}`}
+                  {title ?? (tabs.length === 1 ? "终端" : `终端 ${id}`)}
                 </TabsTrigger>
                 {tabs.length > 1 && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={`关闭终端 ${id}`}
+                    aria-label={`关闭${title ?? `终端 ${id}`}`}
                     onClick={() => closeTab(id)}
                   >
                     <X aria-hidden="true" />
@@ -146,7 +161,7 @@ export default function CodingTerminal({
             variant="ghost"
             size="icon-xs"
             aria-label="新建终端"
-            onClick={addTab}
+            onClick={() => addTab()}
           >
             <Plus aria-hidden="true" />
           </Button>
@@ -239,7 +254,7 @@ export default function CodingTerminal({
       className="h-full min-h-0 min-w-0 gap-0 bg-background"
     >
       {header}
-      {tabs.map(({ id, attempt }) => (
+      {tabs.map(({ id, attempt, command }) => (
         <TabsContent
           key={id}
           value={String(id)}
@@ -249,6 +264,7 @@ export default function CodingTerminal({
           <TerminalSession
             key={attempt}
             project={project}
+            command={command}
             active={visible && id === selected}
             settings={settings}
           />
@@ -260,10 +276,13 @@ export default function CodingTerminal({
 
 function TerminalSession({
   project,
+  command,
   active,
   settings,
 }: {
   project: string;
+  /** 终端起来后自动输入并回车的命令。 */
+  command?: string;
   active: boolean;
   settings: TerminalSettings;
 }) {
@@ -272,6 +291,7 @@ function TerminalSession({
   const [copyFailed, setCopyFailed] = useState(false);
   const [status, setStatus] = useState("正在启动终端…");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 命令只在终端启动时跑一次，之后变了也不重跑。
   useEffect(() => {
     const element = host.current;
     if (!element) return;
@@ -358,6 +378,7 @@ function TerminalSession({
         void invoke("terminal_resize", { id, cols: terminal.cols, rows: terminal.rows }).catch(
           () => {},
         );
+        if (command) send(encoder.encode(`${command}\r`));
       })
       .catch(() => {
         if (disposed) return;

@@ -7,6 +7,7 @@ import {
   FileDiff,
   Folder,
   FolderOpen,
+  Globe,
   Plus,
   RefreshCw,
   SquarePen,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   lazy,
+  type MouseEvent,
   type ReactNode,
   Suspense,
   useEffect,
@@ -52,11 +54,14 @@ import {
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
+import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
 import { rememberThreadServiceTier } from "../../lib/coding/model-choice.ts";
+import { browserRequests, terminalRequests } from "../../lib/coding/panel-requests.ts";
 import { readProjectSafetyMode, threadSafety } from "../../lib/coding/project-safety.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { useShell } from "../chat/app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
@@ -70,8 +75,11 @@ import {
 } from "./project-picker.tsx";
 
 const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
-type RightPanel = "diff" | "terminal" | "files";
+type RightPanel = "diff" | "terminal" | "files" | "browser";
 // 编辑器（CodeMirror）比较大，打开文件面板时再加载。
+const CodingBrowserPanel = lazy(() =>
+  import("./coding-browser-panel.tsx").then((module) => ({ default: module.CodingBrowserPanel })),
+);
 const CodingFilesPanel = lazy(() =>
   import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
 );
@@ -145,6 +153,9 @@ export function CodexProjects({
   // 文件面板跟终端一样，关掉后保持挂载，打开的文件和没保存的修改都还在。
   const [filesOpen, setFilesOpen] = useState(false);
   const [lastFilesProject, setLastFilesProject] = useState<string>();
+  // 内置浏览器也一样：关掉面板时标签页和原生 WebView 都留着。
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [lastBrowserProject, setLastBrowserProject] = useState<string>();
   const [rightPanelRestoreWidth, setRightPanelRestoreWidth] = useState<number>();
   const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
@@ -461,12 +472,20 @@ export function CodexProjects({
   useLayoutEffect(() => {
     if (visibleFilesProject) setLastFilesProject(visibleFilesProject);
   }, [visibleFilesProject]);
-  const rightPanelVisible = diffOpen || terminalVisible || filesVisible;
-  const hasRightPanel = diffOpen || Boolean(terminalProject) || Boolean(filesProject);
+  const visibleBrowserProject = browserOpen ? currentProject : undefined;
+  const browserProject = visibleBrowserProject ?? lastBrowserProject;
+  const browserVisible = Boolean(visibleBrowserProject);
+  useLayoutEffect(() => {
+    if (visibleBrowserProject) setLastBrowserProject(visibleBrowserProject);
+  }, [visibleBrowserProject]);
+  const rightPanelVisible = diffOpen || terminalVisible || filesVisible || browserVisible;
+  const hasRightPanel =
+    diffOpen || Boolean(terminalProject) || Boolean(filesProject) || Boolean(browserProject);
   const expandedPanel =
     (rightFullscreen === "diff" && diffOpen) ||
     (rightFullscreen === "terminal" && terminalVisible) ||
-    (rightFullscreen === "files" && filesVisible)
+    (rightFullscreen === "files" && filesVisible) ||
+    (rightFullscreen === "browser" && browserVisible)
       ? rightFullscreen
       : undefined;
   const rightExpanded = Boolean(expandedPanel);
@@ -482,6 +501,7 @@ export function CodexProjects({
     }
     setTerminalOpen(false);
     setFilesOpen(false);
+    setBrowserOpen(false);
     setDiffOpen(false);
     setRightFullscreen(undefined);
   }
@@ -489,6 +509,7 @@ export function CodexProjects({
   function showRightPanel(panel: RightPanel) {
     setTerminalOpen(panel === "terminal");
     setFilesOpen(panel === "files");
+    setBrowserOpen(panel === "browser");
     setDiffOpen(panel === "diff");
     setRightFullscreen(undefined);
   }
@@ -501,8 +522,31 @@ export function CodexProjects({
       )?.trim()
     : undefined;
 
+  // 浏览器要启动服务：让终端（没开过就先在后台挂上）新开一个标签去跑。
+  function runInTerminal(project: string, title: string, command: string) {
+    if (terminalProject !== project) setLastTerminalProject(project);
+    terminalRequests.send({ project, title, command });
+  }
+
+  // 「在内置浏览器中打开链接」开着时，对话里点 http 链接改在内置浏览器里开。
+  function openLinksInBrowser(event: MouseEvent) {
+    if (!isDesktop || !currentProject || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+      return;
+    const link = (event.target as Element).closest?.("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
+    if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
+    event.preventDefault();
+    event.stopPropagation();
+    browserRequests.send({ url: link.href });
+    showRightPanel("browser");
+  }
+
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      onClickCapture={openLinksInBrowser}
+    >
       {codingTitlebar &&
         createPortal(
           <div
@@ -583,6 +627,23 @@ export function CodexProjects({
                 </Button>
               </TooltipTrigger>
               <TooltipContent>{filesVisible ? "收起文件面板" : "展开文件面板"}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                  aria-label={browserVisible ? "收起浏览器" : "打开浏览器"}
+                  aria-expanded={browserVisible}
+                  aria-controls={browserProject ? "coding-browser" : undefined}
+                  disabled={!currentProject}
+                  onClick={() => (browserVisible ? hideRightPanel() : showRightPanel("browser"))}
+                >
+                  <Globe />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{browserVisible ? "收起浏览器" : "打开浏览器"}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -906,6 +967,33 @@ export function CodexProjects({
                   onToggleExpand={() => toggleRightFullscreen("diff")}
                   onClose={hideRightPanel}
                 />
+              )}
+              {browserProject && (
+                <div hidden={!browserVisible} className="h-full min-h-0">
+                  <Suspense
+                    fallback={
+                      <p role="status" className="p-3 text-sm text-muted-foreground">
+                        正在加载浏览器…
+                      </p>
+                    }
+                  >
+                    <CodingBrowserPanel
+                      key={browserProject}
+                      client={client}
+                      project={browserProject}
+                      visible={browserVisible}
+                      onRunCommand={(title, command) =>
+                        runInTerminal(browserProject, title, command)
+                      }
+                      titlebar={
+                        browserVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null
+                      }
+                      expanded={expandedPanel === "browser"}
+                      onToggleExpand={() => toggleRightFullscreen("browser")}
+                      onClose={hideRightPanel}
+                    />
+                  </Suspense>
+                </div>
               )}
               {filesProject && (
                 <div hidden={!filesVisible} className="h-full min-h-0">
