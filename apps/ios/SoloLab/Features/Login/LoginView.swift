@@ -1,7 +1,8 @@
 import SoloLabCore
 import SwiftUI
 
-/// 登录第一步：填邮箱，发验证码。没有密码。
+/// 登录第一步：填邮箱，发验证码。照 Figma「登录与引导 / 登录-1」，用系统组件画。
+/// Apple、Google 登录还没接（架构文档：正式上线前接），先不放按钮。
 struct LoginView: View {
     @Environment(AppModel.self) private var model
     @State private var email = ""
@@ -12,47 +13,68 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("邮箱", text: $email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focused)
-                        .submitLabel(.continue)
-                        .onSubmit(send)
-                } footer: {
-                    Text("我们会发一个 6 位验证码到这个邮箱。第一次用会自动建好账号。")
-                }
+            ScrollView {
+                VStack(spacing: 0) {
+                    AgentCrowd()
+                        .padding(.top, 72)
+                    Text("SoloLab")
+                        .font(.title.bold())
+                        .padding(.top, 20)
+                    Text("一个主 agent 陪你聊，一群 agent 帮你干活")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
 
-                if let error {
-                    Section { Text(error).foregroundStyle(Color(.statusFailed)) }
-                }
-
-                Section {
-                    Button(action: send) {
-                        HStack {
-                            Text("发送验证码")
-                            if sending {
-                                Spacer()
-                                ProgressView()
-                            }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("邮箱").font(.subheadline.weight(.medium))
+                        TextField("you@example.com", text: $email)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focused)
+                            .submitLabel(.send)
+                            .onSubmit(send)
+                            .padding(.horizontal, 14)
+                            .frame(height: 48)
+                            .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+                        if let error {
+                            Text(error).font(.footnote).foregroundStyle(Color(.statusFailed))
                         }
                     }
+                    .padding(.top, 40)
+
+                    Button(action: send) {
+                        HStack(spacing: 8) {
+                            if sending { ProgressView().tint(.white) }
+                            Text("发送验证码")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                     .disabled(!AuthService.isEmail(email) || sending)
+                    .padding(.top, 16)
+
+                    Text("继续即表示你同意《用户协议》和《隐私政策》")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 20)
                 }
+                .padding(.horizontal, 24)
+                .frame(maxWidth: 420)
+                .frame(maxWidth: .infinity)
             }
-            .navigationTitle("登录 SoloLab")
+            .scrollDismissesKeyboard(.interactively)
             .navigationDestination(item: $codeSentTo) { email in
                 CodeView(email: email)
             }
-            .onAppear { focused = true }
             .safeAreaInset(edge: .bottom) {
                 Text(model.environment.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.bottom, 4)
             }
         }
     }

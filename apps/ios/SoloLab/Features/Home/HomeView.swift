@@ -2,11 +2,15 @@ import SoloLabCore
 import SoloLabProtocol
 import SwiftUI
 
-/// 首页：agent 列表，点进去是对话。第 6 块换成 iPad 三栏。
+/// 首页：agent 列表，点进去是对话。照 Figma「Agent 列表页」（node 123-1945），用系统组件画，背景沿用系统列表的。
+/// - 左上角设置，右上角新建 agent。
+/// - 置顶的 agent 在最上面显示成大卡片；其余是一行一个：头像、名字、最后一条消息，右边是「进行中」或时间。
+/// - 设计稿底部的 Tab Bar 是 iOS 组件库的占位，还没定有哪几个 Tab，先不做。
+/// 第 6 块换成 iPad 三栏。
 struct HomeView: View {
     @Environment(AppModel.self) private var model
-    @State private var showDebug = false
-    @State private var confirmSignOut = false
+    @State private var showSettings = false
+    @State private var addingAgent = false
 
     var body: some View {
         NavigationStack {
@@ -17,7 +21,22 @@ struct HomeView: View {
                     ProgressView()
                 }
             }
+            // 设计稿顶上没有标题，只有左右两个按钮。标题留着给读屏用，只是不显示
             .navigationTitle("SoloLab")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("设置")
+                        .keyboardShortcut(",", modifiers: .command)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { addingAgent = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("新建 agent")
+                        .keyboardShortcut("n", modifiers: .command)
+                }
+            }
             .navigationDestination(for: AgentView.self) { ChatView(agent: $0) }
             .navigationDestination(for: TaskRoute.self) { TaskDetailView(route: $0) }
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -27,29 +46,14 @@ struct HomeView: View {
                     }
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if let email = model.session.me?.user.email {
-                            Text(email)
+            .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $addingAgent) {
+                NavigationStack {
+                    AgentEditView(agentId: nil)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("取消") { addingAgent = false } }
                         }
-                        Button("开发信息", systemImage: "info.circle") { showDebug = true }
-                        Button("退出登录", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                            confirmSignOut = true
-                        }
-                    } label: {
-                        Image(systemName: "person.crop.circle")
-                    }
-                    .accessibilityLabel("账号")
                 }
-            }
-            .confirmationDialog("退出登录？", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                Button("退出登录", role: .destructive) {
-                    Task { await model.session.signOut() }
-                }
-            }
-            .sheet(isPresented: $showDebug) {
-                DebugInfoView(environment: model.environment, status: model.events?.connection.status ?? .idle)
             }
         }
     }
@@ -57,66 +61,133 @@ struct HomeView: View {
 
 private struct AgentList: View {
     let events: UserEventsStore
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         let order = events.order
         List {
-            if let error = events.loadError {
+            // 有缓存时不再重复报错：顶部的连接提示已经说了连不上
+            if let error = events.loadError, events.agents.isEmpty {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Color(.statusFailed))
                 }
             }
             if !order.pinned.isEmpty {
-                Section("置顶") {
-                    ForEach(order.pinned, id: \.id) { agent in
-                        NavigationLink(value: agent) { AgentRow(agent: agent, events: events) }
-                    }
+                Section {
+                    PinnedCards(agents: order.pinned, events: events, unpin: { pin($0, false) })
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 }
             }
-            Section(order.pinned.isEmpty ? "" : "全部") {
+            Section {
                 ForEach(order.rest, id: \.id) { agent in
                     NavigationLink(value: agent) { AgentRow(agent: agent, events: events) }
+                        .swipeActions(edge: .leading) {
+                            Button("置顶", systemImage: "pin") { pin(agent, true) }.tint(Color.accentColor)
+                        }
+                        .contextMenu {
+                            Button("置顶", systemImage: "pin") { pin(agent, true) }
+                        }
                 }
             }
         }
         .overlay {
             if events.loaded && events.agents.isEmpty && events.loadError == nil {
-                ContentUnavailableView("还没有 agent", systemImage: "person.2", description: Text("先在 Mac 上完成引导，iOS 的引导在第 7 块做。"))
+                ContentUnavailableView("还没有 agent", systemImage: "person.2", description: Text("点右上角的 + 新建一个。"))
             } else if !events.loaded {
                 ProgressView()
             }
         }
         .refreshable { await events.refreshAgents() }
     }
+
+    private func pin(_ agent: AgentView, _ on: Bool) {
+        Task {
+            _ = try? await model.session.api.pinAgent(id: agent.id, pinned: on)
+            await events.refreshAgents()
+        }
+    }
 }
 
+/// 置顶的 agent：大卡片，大头像加名字。一排放得下就居中，放不下就左右滑。
+private struct PinnedCards: View {
+    let agents: [AgentView]
+    let events: UserEventsStore
+    let unpin: (AgentView) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { cards }
+                .frame(maxWidth: .infinity)
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) { cards }.padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var cards: some View {
+        ForEach(agents, id: \.id) { agent in
+            NavigationLink(value: agent) {
+                VStack(spacing: 10) {
+                    AgentAvatar(color: agent.color, isPrimary: agent.isPrimary, size: 72,
+                                busy: !agent.isPrimary && events.statusLabel(for: agent.id) != nil)
+                    Text(agent.name).font(.body).lineLimit(1)
+                    if let status = events.statusLabel(for: agent.id) {
+                        Text(status).font(.caption).foregroundStyle(Color(.statusRunning))
+                    }
+                }
+                .frame(width: 156, height: 138)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 24))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(agent.name)
+            .contextMenu {
+                Button("取消置顶", systemImage: "pin.slash") { unpin(agent) }
+            }
+        }
+    }
+}
+
+/// 一行 agent：头像（忙的时候右下角一个蓝点）、名字、最后一条消息；右边「进行中 / 正在回复」或者时间。
 private struct AgentRow: View {
     let agent: AgentView
     let events: UserEventsStore
 
     var body: some View {
+        let status = events.statusLabel(for: agent.id)
+        let preview = events.activity[agent.id]?.preview
         HStack(spacing: 12) {
-            AgentAvatar(name: agent.name, color: agent.color, isPrimary: agent.isPrimary)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(agent.name).font(.body.weight(.medium))
+            AgentAvatar(color: agent.color, isPrimary: agent.isPrimary, busy: !agent.isPrimary && status != nil,
+                        label: agent.name)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(agent.name).font(.body)
                     Spacer()
-                    if let status = events.statusLabel(for: agent.id) {
-                        Text(status)
-                            .font(.caption)
-                            .foregroundStyle(Color(status == "进行中" ? .statusRunning : .statusWaiting))
+                    if let status {
+                        Text(status).font(.footnote).foregroundStyle(Color(.statusRunning))
+                    } else if let preview {
+                        Text(Self.time(preview.at)).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if let preview = events.activity[agent.id]?.preview {
-                    Text(preview.text)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(preview?.text ?? "还没有聊过")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
+    }
+
+    /// 今天的显示几点几分，昨天的显示「昨天」，再早的显示月和日。
+    static func time(_ ms: Int) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()) }
+        if calendar.isDateInYesterday(date) { return "昨天" }
+        return date.formatted(.dateTime.month(.defaultDigits).day())
     }
 }
 

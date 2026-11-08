@@ -29,7 +29,7 @@ struct RelayNote: View {
                 .padding(.top, 6)
         } label: {
             HStack(spacing: 8) {
-                AgentAvatar(name: agentName, color: agentColor, size: 20)
+                AgentAvatar(color: agentColor, size: 24)
                 Text(direction == .to ? "已发消息给 \(agentName)" : "消息来自 \(agentName)")
                     .font(.subheadline)
                 if let title {

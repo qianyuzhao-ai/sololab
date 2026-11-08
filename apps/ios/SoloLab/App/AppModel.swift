@@ -11,6 +11,10 @@ final class AppModel {
     /// 登录后才有。退出登录就关掉。
     private(set) var events: UserEventsStore?
 
+    /// 引导最后一页显示刚建好的主 agent 的名字和颜色。
+    var onboardingAgentName = "管家"
+    var onboardingAgentColor = AgentColor.purple
+
     @ObservationIgnored private let network = NetworkMonitor()
     /// 本地缓存：没网也能看历史。一个服务端一个文件，退出登录清空。打不开就不用缓存，App 照常能用。
     @ObservationIgnored let cache: LocalCache?

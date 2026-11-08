@@ -1,4 +1,5 @@
 import SoloLabCore
+import SoloLabProtocol
 import SwiftUI
 
 @main
@@ -33,7 +34,12 @@ struct RootView: View {
             case .signedOut:
                 LoginView()
             case .signedIn:
-                HomeView()
+                // 引导没做完（还没有主 agent）先走引导；网络不通拿不到状态时直接进首页看缓存
+                if let me = model.session.me, !Onboarding.isComplete(me.onboarding) {
+                    OnboardingView(start: Onboarding.start(me.onboarding))
+                } else {
+                    HomeView()
+                }
             }
         }
         .task { await model.session.bootstrap() }

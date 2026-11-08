@@ -13,7 +13,7 @@ struct TaskCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AgentAvatar(name: agentName, color: agentColor, size: 32)
+            AgentAvatar(color: agentColor, size: 32)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(agentName).font(.subheadline.weight(.semibold))

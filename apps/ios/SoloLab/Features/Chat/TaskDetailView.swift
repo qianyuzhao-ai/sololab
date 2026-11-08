@@ -19,7 +19,7 @@ struct TaskDetailView: View {
             if let task {
                 Section {
                     HStack(spacing: 12) {
-                        AgentAvatar(name: worker?.name ?? "工作 agent", color: worker?.color ?? .blue)
+                        AgentAvatar(color: worker?.color ?? .blue, label: worker?.name)
                         Text(worker?.name ?? "工作 agent").font(.headline)
                         Spacer()
                         StatusChip(status: task.status)
