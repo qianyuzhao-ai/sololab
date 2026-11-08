@@ -8,6 +8,7 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  LayoutList,
   Plus,
   RefreshCw,
   SquarePen,
@@ -55,8 +56,14 @@ import {
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
+import { shellQuote } from "../../lib/coding/launch-config.ts";
 import { rememberThreadServiceTier } from "../../lib/coding/model-choice.ts";
-import { browserRequests, terminalRequests } from "../../lib/coding/panel-requests.ts";
+import {
+  browserRequests,
+  fileRequests,
+  terminalRequests,
+} from "../../lib/coding/panel-requests.ts";
+import { parseFileLink } from "../../lib/coding/project-files.ts";
 import { readProjectSafetyMode, threadSafety } from "../../lib/coding/project-safety.ts";
 import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
@@ -67,6 +74,7 @@ import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
+import { CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
   ProjectPicker,
   projectName,
@@ -146,6 +154,9 @@ export function CodexProjects({
     () => new Set(recentProjects.slice(0, 1)),
   );
   const [diffOpen, setDiffOpen] = useState(false);
+  // 会话栏紧挨在对话区右边、右侧面板左边，单独开关，跟右侧面板互不影响。
+  const [sessionOpen, setSessionOpen] = useState(false);
+
   // /diff 每用一次加一，让改动面板重新挂载并切到「工作区改动」。
   const [workspaceDiffRequest, setWorkspaceDiffRequest] = useState(0);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -528,13 +539,25 @@ export function CodexProjects({
     terminalRequests.send({ project, title, command });
   }
 
-  // 「在内置浏览器中打开链接」开着时，对话里点 http 链接改在内置浏览器里开。
+  // 对话里点链接：指向项目文件的（比如 `src/a.ts:12`）在文件面板打开；
+  // 「在内置浏览器中打开链接」开着时，http 链接改在内置浏览器里开。
   function openLinksInBrowser(event: MouseEvent) {
     if (!isDesktop || !currentProject || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
       return;
     const link = (event.target as Element).closest?.("a[href]");
     if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
+    // 看原始的 href：相对路径会被浏览器补成 http://localhost/... ，不能看 link.href。
+    const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
+    if (file !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      // 项目外的文件打不开，只拦住，别让主窗口跳走。
+      if (!file) return;
+      fileRequests.send({ project: currentProject, ...file });
+      showRightPanel("files");
+      return;
+    }
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
     event.stopPropagation();
@@ -617,6 +640,22 @@ export function CodexProjects({
                   variant="ghost"
                   size="icon"
                   className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                  aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
+                  aria-expanded={sessionOpen}
+                  aria-controls={sessionOpen ? "coding-session" : undefined}
+                  onClick={() => setSessionOpen((open) => !open)}
+                >
+                  <LayoutList />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{sessionOpen ? "收起会话面板" : "展开会话面板"}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
                   aria-label={filesVisible ? "收起文件面板" : "展开文件面板"}
                   aria-expanded={filesVisible}
                   aria-controls={filesProject ? "coding-files" : undefined}
@@ -929,6 +968,14 @@ export function CodexProjects({
               }
             }}
           />
+          {sessionOpen && (
+            <CodingSessionPanel
+              className="w-80 shrink-0 border-l border-border"
+              client={client}
+              project={currentProject}
+              threadId={active?.id}
+            />
+          )}
         </ResizablePanel>
         {hasRightPanel && (
           <>
@@ -1008,6 +1055,14 @@ export function CodexProjects({
                       key={filesProject}
                       client={client}
                       project={filesProject}
+                      onOpenInTerminal={(dir) => {
+                        runInTerminal(
+                          filesProject,
+                          dir.split("/").filter(Boolean).at(-1) ?? "终端",
+                          `cd ${shellQuote(dir)}`,
+                        );
+                        showRightPanel("terminal");
+                      }}
                       titlebar={filesVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
                       expanded={expandedPanel === "files"}
                       onToggleExpand={() => toggleRightFullscreen("files")}

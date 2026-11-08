@@ -1,6 +1,7 @@
 import type { Text } from "@codemirror/state";
 import type { CodexClient, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invoke } from "@tauri-apps/api/core";
 import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -22,6 +23,16 @@ import {
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "../../components/ui/context-menu.tsx";
+import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
@@ -32,6 +43,7 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
+import { attachmentRequests, fileRequests } from "../../lib/coding/panel-requests.ts";
 import {
   baseName,
   decodeFile,
@@ -47,6 +59,7 @@ import {
   relativePath,
   sortEntries,
 } from "../../lib/coding/project-files.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
@@ -94,8 +107,14 @@ type Tab = { path: string; preview: boolean };
 export function CodingFilesPanel({
   client,
   project,
+  onOpenInTerminal,
   ...controls
-}: { client: CodexClient; project: string } & CodingPanelControls) {
+}: {
+  client: CodexClient;
+  project: string;
+  /** 右键「在终端中打开」：在终端面板新开标签进到这个目录。 */
+  onOpenInTerminal?: (dir: string) => void;
+} & CodingPanelControls) {
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
   const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) =>
@@ -206,6 +225,19 @@ export function CodingFilesPanel({
     setActive(path);
     if (line) setReveal((previous) => ({ ...previous, [path]: { line, nonce: Date.now() } }));
   };
+
+  // 对话里点了文件链接：固定打开，带行号就跳过去。
+  const openFileRef = useRef(openFile);
+  openFileRef.current = openFile;
+  useEffect(
+    () =>
+      fileRequests.subscribe((request) => {
+        if (request.project !== project) return false;
+        openFileRef.current(request.path, { pin: true, line: request.line });
+        return true;
+      }),
+    [project],
+  );
 
   const pinTab = useCallback((path: string) => {
     setTabs((previous) =>
@@ -512,6 +544,7 @@ export function CodingFilesPanel({
                     selected={active}
                     onToggle={toggleDir}
                     onOpen={(path, pin) => openFile(path, { pin })}
+                    onOpenInTerminal={onOpenInTerminal}
                   />
                 )}
               </div>
@@ -797,6 +830,8 @@ function FileEditor({
 }
 
 type DirectoryProps = {
+  /** 在终端面板新开一个标签，进到这个目录（绝对路径）。 */
+  onOpenInTerminal?: (dir: string) => void;
   client: CodexClient;
   project: string;
   dir: string;
@@ -841,26 +876,122 @@ function DirectoryChildren(props: DirectoryProps) {
         const open = entry.isDirectory && expanded.has(path);
         return (
           <div key={path}>
-            <FileTreeRow
-              name={entry.name}
+            <FileContextMenu
+              project={project}
               path={path}
-              depth={depth}
               isDirectory={entry.isDirectory}
-              expanded={open}
-              selected={!entry.isDirectory && selected === path}
-              mark={entry.isDirectory ? undefined : fileMark(status, path)}
-              changed={entry.isDirectory && folderHasChanges(status, path)}
-              ignored={isIgnored(status, path)}
-              onClick={() => (entry.isDirectory ? onToggle(path) : onOpen(path, false))}
-              onDoubleClick={() => {
-                if (!entry.isDirectory) onOpen(path, true);
-              }}
-            />
+              onOpen={() => onOpen(path, true)}
+              onOpenInTerminal={props.onOpenInTerminal}
+            >
+              <FileTreeRow
+                name={entry.name}
+                path={path}
+                depth={depth}
+                isDirectory={entry.isDirectory}
+                expanded={open}
+                selected={!entry.isDirectory && selected === path}
+                mark={entry.isDirectory ? undefined : fileMark(status, path)}
+                changed={entry.isDirectory && folderHasChanges(status, path)}
+                ignored={isIgnored(status, path)}
+                onClick={() => (entry.isDirectory ? onToggle(path) : onOpen(path, false))}
+                onDoubleClick={() => {
+                  if (!entry.isDirectory) onOpen(path, true);
+                }}
+              />
+            </FileContextMenu>
             {open && <DirectoryChildren {...props} dir={path} depth={depth + 1} />}
           </div>
         );
       })}
     </>
+  );
+}
+
+const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+
+/**
+ * 文件树里一行的右键菜单：附加到输入框、复制路径、用别的应用打开、在 Finder 里显示、在终端里打开。
+ * 后三个要 Mac App 才有，浏览器里开发时灰掉。
+ */
+function FileContextMenu({
+  project,
+  path,
+  isDirectory,
+  onOpen,
+  onOpenInTerminal,
+  children,
+}: {
+  project: string;
+  path: string;
+  isDirectory: boolean;
+  onOpen: () => void;
+  onOpenInTerminal?: (dir: string) => void;
+  children: React.ReactNode;
+}) {
+  const absolute = joinPath(project, path);
+  const apps = useQuery({
+    queryKey: ["desktop", "open-with-apps"],
+    enabled: isDesktop,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: () => invoke<string[]>("file_open_with_apps"),
+  });
+  const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
+  const openWith = (app?: string) =>
+    void invoke("file_open_with", { path: absolute, app: app ?? null }).catch(() => {});
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent className="w-52">
+        {!isDirectory && <ContextMenuItem onSelect={onOpen}>打开</ContextMenuItem>}
+        <ContextMenuItem
+          onSelect={() =>
+            attachmentRequests.send({
+              project,
+              path: absolute,
+              kind: isDirectory ? "folder" : IMAGE.test(path) ? "image" : "file",
+            })
+          }
+        >
+          作为上下文附加
+        </ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>复制</ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            <ContextMenuItem onSelect={() => copy(absolute)}>复制路径</ContextMenuItem>
+            <ContextMenuItem onSelect={() => copy(path)}>复制相对路径</ContextMenuItem>
+            <ContextMenuItem onSelect={() => copy(baseName(path))}>复制名称</ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuSeparator />
+        <ContextMenuSub>
+          <ContextMenuSubTrigger disabled={!isDesktop}>打开方式</ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            <ContextMenuItem onSelect={() => openWith()}>默认应用</ContextMenuItem>
+            {Boolean(apps.data?.length) && <ContextMenuSeparator />}
+            {apps.data?.map((app) => (
+              <ContextMenuItem key={app} onSelect={() => openWith(app)}>
+                {app}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuItem
+          disabled={!isDesktop}
+          onSelect={() => void invoke("file_reveal", { path: absolute }).catch(() => {})}
+        >
+          在 Finder 中显示
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          disabled={!isDesktop || !onOpenInTerminal}
+          onSelect={() =>
+            onOpenInTerminal?.(isDirectory ? absolute : joinPath(project, parentPath(path)))
+          }
+        >
+          在终端中打开
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

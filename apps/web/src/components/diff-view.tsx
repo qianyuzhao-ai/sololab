@@ -39,12 +39,12 @@ export function DiffStat({
     <span className={cn("flex shrink-0 gap-1 font-mono text-xs tabular-nums", className)}>
       {additions > 0 && (
         <span aria-hidden="true" className="text-diff-added">
-          +{additions}
+          +{additions.toLocaleString()}
         </span>
       )}
       {deletions > 0 && (
         <span aria-hidden="true" className="text-diff-removed">
-          −{deletions}
+          −{deletions.toLocaleString()}
         </span>
       )}
       <span className="sr-only">{`新增 ${additions} 行，删除 ${deletions} 行`}</span>

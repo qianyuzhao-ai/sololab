@@ -1,5 +1,5 @@
 import type { CodexClient, v2 } from "@sololab/codex-protocol";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
@@ -37,14 +37,15 @@ import {
   type Viewport,
 } from "../../lib/coding/browser-prefs.ts";
 import {
+  LAUNCH_CONFIG_DIR,
   LAUNCH_CONFIG_PATH,
   type LaunchServer,
   normalizeAddress,
   parseLaunchConfig,
-  serializeLaunchConfig,
   serverCommand,
   serverUrl,
   splitCommandLine,
+  upsertLaunchServer,
 } from "../../lib/coding/launch-config.ts";
 import { browserRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
@@ -238,11 +239,16 @@ export function CodingBrowserPanel({
   };
 
   // 项目里配置的本机服务。
-  const queryClient = useQueryClient();
   const configKey = ["codex", "launch-config", project];
+  const [menuOpen, setMenuOpen] = useState(false);
+  const showingNewTab = visible && Boolean(activeTab) && !activeTab?.url;
+  // 配置文件随时可能被人或 agent 改掉（比如让 Codex 帮忙写一份）。
+  // 只要新建标签页或服务器菜单在看着，就隔几秒重读一次；打开菜单时也立刻读一次。
   const servers = useQuery({
     queryKey: configKey,
     retry: false,
+    refetchOnMount: "always",
+    refetchInterval: showingNewTab || menuOpen ? 3000 : false,
     queryFn: async () => {
       try {
         const result = await client.request<v2.FsReadFileResponse>("fs/readFile", {
@@ -255,8 +261,6 @@ export function CodingBrowserPanel({
       }
     },
   });
-  const [menuOpen, setMenuOpen] = useState(false);
-  const showingNewTab = visible && Boolean(activeTab) && !activeTab?.url;
   const running = useQuery({
     queryKey: ["codex", "launch-running", project, servers.data?.map((server) => server.port)],
     enabled: (menuOpen || showingNewTab) && isDesktop && Boolean(servers.data?.length),
@@ -291,16 +295,22 @@ export function CodingBrowserPanel({
   };
 
   const saveServer = async (server: LaunchServer) => {
-    const next = [...(servers.data ?? []).filter((item) => item.name !== server.name), server];
+    const path = joinPath(project, LAUNCH_CONFIG_PATH);
+    // 先读原文件，在它上面改，别把 Claude 那边写的东西冲掉。
+    const current = await client
+      .request<v2.FsReadFileResponse>("fs/readFile", { path })
+      .then((result) => decodeFile(result.dataBase64))
+      .catch(() => undefined);
+    if (current && current.kind !== "text") throw new Error("配置文件不是文本");
     await client.request("fs/createDirectory", {
-      path: joinPath(project, ".sololab"),
+      path: joinPath(project, LAUNCH_CONFIG_DIR),
       recursive: true,
     });
     await client.request("fs/writeFile", {
-      path: joinPath(project, LAUNCH_CONFIG_PATH),
-      dataBase64: encodeText(serializeLaunchConfig(next)),
+      path,
+      dataBase64: encodeText(upsertLaunchServer(current?.text, server)),
     });
-    queryClient.setQueryData(configKey, next);
+    await servers.refetch();
   };
 
   const run = (action: () => Promise<unknown>, message: string) =>
@@ -379,7 +389,13 @@ export function CodingBrowserPanel({
             </>
           }
           actions={
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenu
+              open={menuOpen}
+              onOpenChange={(open) => {
+                setMenuOpen(open);
+                if (open) void servers.refetch();
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"

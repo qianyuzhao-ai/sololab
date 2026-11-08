@@ -5,6 +5,7 @@ import {
   serializeLaunchConfig,
   serverCommand,
   splitCommandLine,
+  upsertLaunchServer,
 } from "../src/lib/coding/launch-config.ts";
 
 describe("launch.json", () => {
@@ -50,5 +51,50 @@ describe("launch.json", () => {
     expect(normalizeAddress("example.com")).toBe("https://example.com");
     expect(normalizeAddress("http://a.test")).toBe("http://a.test");
     expect(normalizeAddress("随便写写")).toBeUndefined();
+  });
+
+  it("添加服务时保留共用文件里的其它内容，同名的替换", () => {
+    const original = JSON.stringify({
+      version: "0.0.1",
+      extra: true,
+      configurations: [
+        {
+          name: "dev",
+          runtimeExecutable: "pnpm",
+          runtimeArgs: ["dev"],
+          port: 5173,
+          autoPort: true,
+        },
+        { name: "怪条目", type: "node" },
+      ],
+    });
+    const next = JSON.parse(
+      upsertLaunchServer(original, {
+        name: "dev",
+        runtimeExecutable: "pnpm",
+        runtimeArgs: ["start"],
+        port: 3000,
+      }),
+    );
+    expect(next.extra).toBe(true);
+    expect(next.configurations).toEqual([
+      {
+        name: "dev",
+        runtimeExecutable: "pnpm",
+        runtimeArgs: ["start"],
+        port: 3000,
+        autoPort: true,
+      },
+      { name: "怪条目", type: "node" },
+    ]);
+    const fresh = JSON.parse(
+      upsertLaunchServer(undefined, {
+        name: "a",
+        runtimeExecutable: "x",
+        runtimeArgs: [],
+        port: 1,
+      }),
+    );
+    expect(fresh.configurations).toHaveLength(1);
   });
 });

@@ -6,6 +6,7 @@ import {
   folderHasChanges,
   isIgnored,
   joinPath,
+  parseFileLink,
   parseGitStatus,
   parseGrep,
   relativePath,
@@ -73,5 +74,19 @@ describe("文件面板工具", () => {
       { path: "a.ts", line: 12, text: "const x = 1;" },
       { path: "b.md", line: 3, text: "hi" },
     ]);
+  });
+});
+
+describe("回复里的文件链接", () => {
+  it("认出项目内的相对 / 绝对路径和行号，网址照常放过", () => {
+    expect(parseFileLink(".sololab/launch.json", "/p")).toEqual({ path: ".sololab/launch.json" });
+    expect(parseFileLink("./src/a.ts:12", "/p")).toEqual({ path: "src/a.ts", line: 12 });
+    expect(parseFileLink("/p/src/a%20b.ts#L7-L9", "/p")).toEqual({ path: "src/a b.ts", line: 7 });
+    expect(parseFileLink("file:///p/README.md", "/p")).toEqual({ path: "README.md" });
+    expect(parseFileLink("/other/a.ts", "/p")).toBeNull();
+    expect(parseFileLink("../outside.ts", "/p")).toBeNull();
+    expect(parseFileLink("https://example.com/a.ts", "/p")).toBeUndefined();
+    expect(parseFileLink("mailto:a@b.c", "/p")).toBeUndefined();
+    expect(parseFileLink("#section", "/p")).toBeUndefined();
   });
 });

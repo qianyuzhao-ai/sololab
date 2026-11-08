@@ -1,8 +1,9 @@
 /**
- * 项目里 `.sololab/launch.json` 的读写：列出这个项目能启动的本机服务。
- * 格式跟 VS Code / Claude 的 launch.json 一样，方便直接抄过来用。
+ * 项目里 `.claude/launch.json` 的读写：列出这个项目能启动的本机服务。
+ * 直接跟 Claude 共用这份文件，格式也一样，不另起一份。
  */
-export const LAUNCH_CONFIG_PATH = ".sololab/launch.json";
+export const LAUNCH_CONFIG_DIR = ".claude";
+export const LAUNCH_CONFIG_PATH = `${LAUNCH_CONFIG_DIR}/launch.json`;
 
 export type LaunchServer = {
   name: string;
@@ -43,6 +44,29 @@ export function serializeLaunchConfig(servers: LaunchServer[]) {
   return `${JSON.stringify({ version: "0.0.1", configurations: servers }, null, 2)}\n`;
 }
 
+/**
+ * 往已有的配置里加一个服务（同名的替换掉）。文件是跟 Claude 共用的，
+ * 原来的其它字段、我们认不出的条目都原样留着，只动 configurations 里同名的那一条。
+ * 原文件不存在或者坏了，就新写一份。
+ */
+export function upsertLaunchServer(text: string | undefined, server: LaunchServer) {
+  let root: Record<string, unknown> = { version: "0.0.1", configurations: [] };
+  try {
+    const parsed = text ? JSON.parse(text) : undefined;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) root = parsed;
+  } catch {
+    // 坏的文件不硬改，当成新文件。
+  }
+  const list = Array.isArray(root.configurations) ? root.configurations : [];
+  const index = list.findIndex(
+    (item) => item && typeof item === "object" && (item as { name?: unknown }).name === server.name,
+  );
+  const entry = index >= 0 ? { ...(list[index] as object), ...server } : server;
+  const configurations =
+    index >= 0 ? list.map((item, i) => (i === index ? entry : item)) : [...list, entry];
+  return `${JSON.stringify({ ...root, configurations }, null, 2)}\n`;
+}
+
 /** 把「pnpm run dev --port 3000」这样的一行拆成程序和参数。支持单引号、双引号。 */
 export function splitCommandLine(line: string): string[] {
   const parts: string[] = [];
@@ -69,7 +93,8 @@ export function splitCommandLine(line: string): string[] {
   return parts;
 }
 
-function shellQuote(arg: string) {
+/** 给 shell 用的参数加引号；简单的路径、单词原样返回。 */
+export function shellQuote(arg: string) {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
 }
 

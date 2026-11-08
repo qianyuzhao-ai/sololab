@@ -32,3 +32,15 @@ export const terminalRequests = mailbox<TerminalRequest>();
 /** 在内置浏览器里新开一个标签。 */
 export type BrowserRequest = { url: string };
 export const browserRequests = mailbox<BrowserRequest>();
+
+/** 在文件面板里打开项目里的一个文件，可以带行号。 */
+export type FileRequest = { project: string; path: string; line?: number };
+export const fileRequests = mailbox<FileRequest>();
+
+/** 把项目里的文件或文件夹加到输入框的附件里（绝对路径）。 */
+export type AttachmentRequest = {
+  project: string;
+  path: string;
+  kind: "file" | "folder" | "image";
+};
+export const attachmentRequests = mailbox<AttachmentRequest>();
