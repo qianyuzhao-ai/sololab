@@ -50,3 +50,25 @@ struct UserEventsTests {
         #expect(UserEvents.statusLabel(agentId: "x", tasks: tasks, activity: activity) == nil)
     }
 }
+
+@MainActor
+@Suite("全局事件 + 缓存")
+struct UserEventsCacheTests {
+    @Test("先显示缓存里的 agent 和预览；拉到新列表写回缓存")
+    func cached() async {
+        let cache = LocalCache.inMemory()
+        cache.set([AgentView(id: "old", name: "旧", color: .blue, isPrimary: true, createdAt: 0)], key: "agents")
+        cache.set(["old": AgentActivity(agentId: "old", busy: false, preview: MessagePreview(role: .assistant, text: "上次说到", at: 1))], key: "activity")
+        let stub = StubTransport([.init(status: 200, body: #"{"agents":[{"id":"new","name":"新","color":"red","isPrimary":true,"pinnedAt":null,"createdAt":0}]}"#)])
+        let api = APIClient(environment: testEnvironment, tokens: InMemoryTokenStore("tok"), transport: stub)
+        let store = UserEventsStore(api: api, app: .ios, appVersion: "0.1.0", cache: cache, factory: FakeFactory())
+
+        #expect(store.agents.map(\.id) == ["old"])
+        #expect(store.loaded)
+        #expect(store.activity["old"]?.preview?.text == "上次说到")
+
+        await store.refreshAgents()
+        #expect(store.agents.map(\.id) == ["new"])
+        #expect(cache.value([AgentView].self, key: "agents")?.map(\.id) == ["new"])
+    }
+}

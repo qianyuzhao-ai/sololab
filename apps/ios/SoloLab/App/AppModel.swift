@@ -12,9 +12,13 @@ final class AppModel {
     private(set) var events: UserEventsStore?
 
     @ObservationIgnored private let network = NetworkMonitor()
+    /// 本地缓存：没网也能看历史。一个服务端一个文件，退出登录清空。打不开就不用缓存，App 照常能用。
+    @ObservationIgnored let cache: LocalCache?
 
-    init(environment: AppEnvironment, tokens: (any TokenStore)? = nil, transport: any HTTPTransport = URLSessionTransport()) {
+    init(environment: AppEnvironment, tokens: (any TokenStore)? = nil, transport: any HTTPTransport = URLSessionTransport(),
+         cache: LocalCache? = nil) {
         self.environment = environment
+        self.cache = cache ?? (try? LocalCache.onDisk(name: environment.apiBase.host() ?? "unknown"))
         // 钥匙串按服务端分开存：本地和 staging 是两个账号，切 Scheme 不会串号
         let store = tokens ?? KeychainTokenStore(account: "session@\(environment.apiBase.host() ?? "unknown")")
         let relay = UnauthorizedRelay()
@@ -30,11 +34,16 @@ final class AppModel {
     func syncEvents() {
         switch session.state {
         case .signedIn where events == nil:
-            let events = UserEventsStore(api: session.api, app: Self.clientApp, appVersion: Self.appVersion)
+            let events = UserEventsStore(api: session.api, app: Self.clientApp, appVersion: Self.appVersion, cache: cache)
             self.events = events
             events.start()
             Task { await events.refreshAgents() }
-        case .signedOut, .checking:
+        case .signedOut:
+            events?.stop()
+            events = nil
+            // 退出登录（或者登录过期）：缓存的对话不能留给下一个登录的人
+            cache?.clear()
+        case .checking:
             events?.stop()
             events = nil
         default:
@@ -44,7 +53,7 @@ final class AppModel {
 
     /// 打开一个 agent 的对话。
     func makeChat(agentId: String) -> ChatStore {
-        ChatStore(api: session.api, agentId: agentId, app: Self.clientApp, appVersion: Self.appVersion)
+        ChatStore(api: session.api, agentId: agentId, app: Self.clientApp, appVersion: Self.appVersion, cache: cache)
     }
 
     /// App 回到前台：马上重连，补上后台期间错过的东西。

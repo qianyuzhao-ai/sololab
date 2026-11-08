@@ -92,5 +92,5 @@ struct CodeView: View {
     NavigationStack {
         CodeView(email: "hugo@example.com")
     }
-    .environment(AppModel(environment: .preview, tokens: InMemoryTokenStore()))
+    .environment(AppModel(environment: .preview, tokens: InMemoryTokenStore(), cache: .inMemory()))
 }

@@ -12,10 +12,14 @@ public final class ChatStore {
     /// 第一次 chat.history 回来之前不显示空状态，免得闪一下。
     public private(set) var synced = false
     public let connection: SocketConnection
+    @ObservationIgnored private let cache: LocalCache?
 
+    /// cache：有的话先显示缓存里的消息，再连服务端从缓存的最大 seq 往后补。没网时也能看历史。
     public init(api: APIClient, agentId: String, app: ClientApp, appVersion: String,
-                factory: any WebSocketFactory = URLSessionWebSocketFactory()) {
+                cache: LocalCache? = nil, factory: any WebSocketFactory = URLSessionWebSocketFactory()) {
         self.agentId = agentId
+        self.cache = cache
+        state = ChatState(messages: cache?.messages(agentId: agentId) ?? [])
         let path = "/api/agents/\(agentId)/ws"
         connection = SocketConnection(app: app, appVersion: appVersion, factory: factory) {
             try await api.socketURL(path: path)
@@ -61,5 +65,25 @@ public final class ChatStore {
         if case .chatHistory(let h) = event, h.sessionId != nil { return }
         state.apply(event)
         if case .chatHistory = event { synced = true }
+        persist(event)
+    }
+
+    /// 写进缓存。流式的每一小段不写（太频繁），等 chat.done 整条写一次。
+    private func persist(_ event: ServerMessage) {
+        guard let cache else { return }
+        switch event {
+        case .chatHistory(let h):
+            cache.save(h.messages, agentId: agentId)
+        case .chatMessage(let m):
+            cache.save([m.message], agentId: agentId)
+        case .chatDone(let d):
+            if let message = state.messages.first(where: { $0.id == d.messageId }) {
+                cache.save([message], agentId: agentId)
+            }
+        case .chatRemoved(let r):
+            cache.removeMessage(id: r.messageId, agentId: agentId)
+        default:
+            break
+        }
     }
 }

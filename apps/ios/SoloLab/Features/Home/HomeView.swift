@@ -122,5 +122,5 @@ private struct AgentRow: View {
 
 #Preview {
     HomeView()
-        .environment(AppModel(environment: .preview, tokens: InMemoryTokenStore()))
+        .environment(AppModel(environment: .preview, tokens: InMemoryTokenStore(), cache: .inMemory()))
 }

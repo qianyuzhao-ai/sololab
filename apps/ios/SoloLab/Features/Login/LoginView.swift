@@ -80,5 +80,5 @@ extension String: @retroactive Identifiable {
 
 #Preview {
     LoginView()
-        .environment(AppModel(environment: .preview, tokens: InMemoryTokenStore()))
+        .environment(AppModel(environment: .preview, tokens: InMemoryTokenStore(), cache: .inMemory()))
 }

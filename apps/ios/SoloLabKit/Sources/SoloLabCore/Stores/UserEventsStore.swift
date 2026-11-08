@@ -16,9 +16,13 @@ public final class UserEventsStore {
 
     public let connection: SocketConnection
     @ObservationIgnored private let api: APIClient
+    @ObservationIgnored private let cache: LocalCache?
 
-    public init(api: APIClient, app: ClientApp, appVersion: String, factory: any WebSocketFactory = URLSessionWebSocketFactory()) {
+    /// cache：有的话先显示缓存里的 agent 列表、任务和预览，没网时首页也不是空的。
+    public init(api: APIClient, app: ClientApp, appVersion: String, cache: LocalCache? = nil,
+                factory: any WebSocketFactory = URLSessionWebSocketFactory()) {
         self.api = api
+        self.cache = cache
         self.connection = SocketConnection(app: app, appVersion: appVersion, factory: factory) {
             try await api.socketURL(path: "/api/me/ws")
         }
@@ -28,6 +32,12 @@ public final class UserEventsStore {
             Task { await self?.refreshAgents() }
         }
         connection.onEvent = { [weak self] in self?.handle($0) }
+        if let cache {
+            agents = cache.value([AgentView].self, key: CacheKey.agents) ?? []
+            tasks = cache.value([String: TaskView].self, key: CacheKey.tasks) ?? [:]
+            activity = cache.value([String: AgentActivity].self, key: CacheKey.activity) ?? [:]
+            loaded = !agents.isEmpty
+        }
     }
 
     public func start() {
@@ -42,6 +52,7 @@ public final class UserEventsStore {
         do {
             agents = try await api.agents().agents
             loadError = nil
+            cache?.set(agents, key: CacheKey.agents)
         } catch {
             loadError = error.message
         }
@@ -57,8 +68,26 @@ public final class UserEventsStore {
     private func handle(_ event: ServerMessage) {
         activity = UserEvents.applyActivity(activity, event)
         tasks = UserEvents.applyTask(tasks, event)
+        switch event {
+        case .userSnapshot:
+            cache?.set(activity, key: CacheKey.activity)
+            cache?.set(tasks, key: CacheKey.tasks)
+        case .userTask:
+            cache?.set(tasks, key: CacheKey.tasks)
+        case .userActivity(let a) where a.activity.preview != nil:
+            // 只在预览变了时写；忙/不忙来回切太频繁，不值得写盘
+            cache?.set(activity, key: CacheKey.activity)
+        default:
+            break
+        }
         if case .userChanged(let c) = event, c.topic == .agents {
             Task { await refreshAgents() }
         }
     }
+}
+
+enum CacheKey {
+    static let agents = "agents"
+    static let tasks = "tasks"
+    static let activity = "activity"
 }
