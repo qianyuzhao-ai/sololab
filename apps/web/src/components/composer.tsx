@@ -21,6 +21,8 @@ export interface ComposerProps {
   trailingAction?: (focusInput: () => void) => ReactNode;
   hasAttachments?: boolean;
   renderSendAction?: (canSend: boolean) => ReactNode;
+  /** 先给外面处理按键（比如 / 命令面板接管方向键和 Enter）。返回 true 表示已处理，输入框不再发送。 */
+  onKeyDownBefore?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export function Composer({
   trailingAction,
   hasAttachments = false,
   renderSendAction,
+  onKeyDownBefore,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -50,6 +53,10 @@ export function Composer({
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!e.nativeEvent.isComposing && onKeyDownBefore?.(e)) {
+      e.preventDefault();
+      return;
+    }
     const { key, shiftKey, nativeEvent } = e;
     if (
       !shouldSendOnEnter({
