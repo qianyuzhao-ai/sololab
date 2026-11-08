@@ -135,7 +135,11 @@ export function CodexProjects({
   // /diff 每用一次加一，让改动面板重新挂载并切到「工作区改动」。
   const [workspaceDiffRequest, setWorkspaceDiffRequest] = useState(0);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [rightFullscreen, setRightFullscreen] = useState(false);
+  const [lastTerminalProject, setLastTerminalProject] = useState<string>();
+  const [terminalRestoreWidth, setTerminalRestoreWidth] = useState<number>();
+  const [terminalTitlebar, setTerminalTitlebar] = useState<HTMLDivElement | null>(null);
+  const terminalWidth = useRef(0);
+  const [rightFullscreen, setRightFullscreen] = useState<"diff" | "terminal">();
   const [active, setActive] = useState<v2.Thread>();
   const [restoreTarget] = useState(restoreThread);
   const [restoring, setRestoring] = useState(Boolean(restoreTarget));
@@ -191,6 +195,7 @@ export function CodexProjects({
   }, [client]);
   useLayoutEffect(() => {
     codingTitlebar?.style.setProperty("--coding-sidebar-width", `${sidebarWidth.current}px`);
+    codingTitlebar?.style.setProperty("--coding-terminal-width", `${terminalWidth.current}px`);
   }, [codingTitlebar]);
 
   function syncSidebarWidth(width: number) {
@@ -435,13 +440,36 @@ export function CodexProjects({
       ? undefined
       : active.cwd
     : project;
-  const terminalProject = terminalOpen ? currentProject : undefined;
-  const showRightPanel = diffOpen || Boolean(terminalProject);
-  useEffect(() => {
-    if (!showRightPanel) setRightFullscreen(false);
-  }, [showRightPanel]);
-  const rightExpanded = showRightPanel && rightFullscreen;
-  const toggleRightFullscreen = () => setRightFullscreen((expanded) => !expanded);
+  const visibleTerminalProject = terminalOpen ? currentProject : undefined;
+  const terminalProject = visibleTerminalProject ?? lastTerminalProject;
+  const terminalVisible = Boolean(visibleTerminalProject);
+  useLayoutEffect(() => {
+    if (visibleTerminalProject) setLastTerminalProject(visibleTerminalProject);
+  }, [visibleTerminalProject]);
+  const rightPanelCount = Number(diffOpen) + Number(Boolean(terminalProject));
+  const expandedPanel =
+    (rightFullscreen === "diff" && diffOpen) || (rightFullscreen === "terminal" && terminalVisible)
+      ? rightFullscreen
+      : undefined;
+  const rightExpanded = Boolean(expandedPanel);
+  const dockTerminalTitlebar = terminalVisible && expandedPanel !== "terminal";
+
+  function toggleRightFullscreen(panel: "diff" | "terminal") {
+    setRightFullscreen((expanded) => (expanded === panel ? undefined : panel));
+  }
+
+  function hideTerminal() {
+    if (expandedPanel !== "terminal" && terminalWidth.current > 0) {
+      setTerminalRestoreWidth(terminalWidth.current);
+    }
+    setTerminalOpen(false);
+    setRightFullscreen((expanded) => (expanded === "terminal" ? undefined : expanded));
+  }
+
+  function closeDiff() {
+    setDiffOpen(false);
+    setRightFullscreen((expanded) => (expanded === "diff" ? undefined : expanded));
+  }
 
   const activeTitle = active
     ? (
@@ -456,7 +484,15 @@ export function CodexProjects({
       {codingTitlebar &&
         createPortal(
           <div
-            className={`flex h-full min-w-0 items-center gap-2 pr-3 ${sidebarOpen ? "absolute inset-y-0 right-0" : "flex-1"}`}
+            className={`flex h-full min-w-0 items-center gap-2 pr-3 ${
+              sidebarOpen
+                ? dockTerminalTitlebar
+                  ? "absolute inset-y-0 right-[calc(var(--coding-terminal-width)+var(--sl-space-unit)*1.5+1px)]"
+                  : "absolute inset-y-0 right-0"
+                : dockTerminalTitlebar
+                  ? "mr-[calc(var(--coding-terminal-width)+var(--sl-space-unit)*1.5+1px)] flex-1"
+                  : "flex-1"
+            }`}
             style={
               sidebarOpen
                 ? {
@@ -518,7 +554,7 @@ export function CodexProjects({
                   aria-label={diffOpen ? "收起改动面板" : "展开改动面板"}
                   aria-expanded={diffOpen}
                   aria-controls={diffOpen ? "coding-diff" : undefined}
-                  onClick={() => setDiffOpen((open) => !open)}
+                  onClick={() => (diffOpen ? closeDiff() : setDiffOpen(true))}
                 >
                   <FileDiff />
                 </Button>
@@ -530,27 +566,36 @@ export function CodexProjects({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="shrink-0 hover:bg-foreground/20!"
-                  aria-label={terminalOpen && currentProject ? "关闭终端" : "打开终端"}
-                  aria-expanded={terminalOpen && Boolean(currentProject)}
-                  aria-controls={terminalOpen && currentProject ? "coding-terminal" : undefined}
+                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                  aria-label={terminalVisible ? "隐藏终端面板" : "显示终端面板"}
+                  aria-expanded={terminalVisible}
+                  aria-controls={terminalProject ? "coding-terminal" : undefined}
                   disabled={!currentProject}
-                  onClick={() => setTerminalOpen((open) => !open)}
+                  onClick={() => (terminalOpen ? hideTerminal() : setTerminalOpen(true))}
                 >
                   <Terminal />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>
-                {terminalOpen && currentProject ? "关闭终端" : "打开终端"}
-              </TooltipContent>
+              <TooltipContent>{terminalVisible ? "隐藏终端面板" : "显示终端面板"}</TooltipContent>
             </Tooltip>
           </div>,
+          codingTitlebar,
+        )}
+      {codingTitlebar &&
+        dockTerminalTitlebar &&
+        createPortal(
+          <div
+            ref={setTerminalTitlebar}
+            inert={expandedPanel === "diff"}
+            className="group/tabs absolute inset-y-0 right-1.5 z-10 grid w-[calc(var(--coding-terminal-width)+1px)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-tr-bubble border-l border-border [&>[data-slot=sidebar-header]]:h-full"
+            data-horizontal=""
+          />,
           codingTitlebar,
         )}
       <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
         {sidebarOpen && (
           <CodingSidebarPanel
-            layoutKey={showRightPanel}
+            layoutKey={rightPanelCount}
             getWidth={() => sidebarWidth.current}
             onWidthChange={syncSidebarWidth}
           >
@@ -786,60 +831,84 @@ export function CodexProjects({
             }}
           />
         </ResizablePanel>
-        {showRightPanel && (
+        {diffOpen && (
           <>
             <ResizableHandle
-              aria-label="调整 Coding 右栏宽度"
+              aria-label="调整改动面板宽度"
               disabled={rightExpanded}
               className="hover:bg-ring"
             />
             <ResizablePanel
               id="coding-right-sidebar"
-              className={rightExpanded ? "absolute inset-0 z-10 bg-background" : undefined}
-              style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
+              inert={expandedPanel === "terminal"}
+              className={
+                expandedPanel === "diff" ? "absolute inset-0 z-10 bg-background" : undefined
+              }
+              style={expandedPanel === "diff" ? { maxWidth: "none", maxHeight: "none" } : undefined}
               defaultSize="360px"
               minSize="240px"
               maxSize="600px"
               groupResizeBehavior="preserve-pixel-size"
             >
-              <ResizablePanelGroup orientation="vertical" className="min-h-0 min-w-0">
-                {diffOpen && (
-                  <ResizablePanel id="coding-diff-panel">
-                    <CodingDiffPanel
-                      key={`${active?.id ?? currentProject}:${workspaceDiffRequest}`}
-                      defaultSource={workspaceDiffRequest ? "git" : "codex"}
-                      client={client}
-                      threadId={active?.id}
-                      project={currentProject}
-                      expanded={rightExpanded}
-                      onToggleExpand={toggleRightFullscreen}
-                      onClose={() => setDiffOpen(false)}
-                    />
-                  </ResizablePanel>
-                )}
-                {diffOpen && terminalProject && (
-                  <ResizableHandle aria-label="调整终端高度" className="hover:bg-ring" />
-                )}
-                {terminalProject && (
-                  <ResizablePanel id="coding-terminal-panel" defaultSize="50%" minSize="15%">
-                    <Suspense
-                      fallback={
-                        <p role="status" className="p-3 text-sm text-muted-foreground">
-                          正在加载终端…
-                        </p>
-                      }
-                    >
-                      <CodingTerminal
-                        key={terminalProject}
-                        project={terminalProject}
-                        expanded={rightExpanded}
-                        onToggleExpand={toggleRightFullscreen}
-                        onClose={() => setTerminalOpen(false)}
-                      />
-                    </Suspense>
-                  </ResizablePanel>
-                )}
-              </ResizablePanelGroup>
+              <CodingDiffPanel
+                key={`${active?.id ?? currentProject}:${workspaceDiffRequest}`}
+                defaultSource={workspaceDiffRequest ? "git" : "codex"}
+                client={client}
+                threadId={active?.id}
+                project={currentProject}
+                expanded={expandedPanel === "diff"}
+                onToggleExpand={() => toggleRightFullscreen("diff")}
+                onClose={closeDiff}
+              />
+            </ResizablePanel>
+          </>
+        )}
+        {terminalProject && (
+          <>
+            <ResizableHandle
+              aria-label="调整终端宽度"
+              disabled={rightExpanded || !terminalVisible}
+              className={terminalVisible ? "hover:bg-ring" : "hidden"}
+            />
+            <ResizablePanel
+              id="coding-terminal-panel"
+              inert={!terminalVisible || expandedPanel === "diff"}
+              className={
+                expandedPanel === "terminal"
+                  ? "absolute inset-0 z-10 bg-background"
+                  : terminalVisible
+                    ? undefined
+                    : "invisible"
+              }
+              style={
+                expandedPanel === "terminal" ? { maxWidth: "none", maxHeight: "none" } : undefined
+              }
+              defaultSize={terminalVisible ? (terminalRestoreWidth ?? "45%") : 0}
+              minSize={terminalVisible ? "240px" : 0}
+              maxSize={terminalVisible ? "75%" : 0}
+              onResize={({ inPixels }) => {
+                if (!inPixels) return;
+                terminalWidth.current = inPixels;
+                codingTitlebar?.style.setProperty("--coding-terminal-width", `${inPixels}px`);
+              }}
+            >
+              <Suspense
+                fallback={
+                  <p role="status" className="p-3 text-sm text-muted-foreground">
+                    正在加载终端…
+                  </p>
+                }
+              >
+                <CodingTerminal
+                  key={terminalProject}
+                  project={terminalProject}
+                  visible={terminalVisible && expandedPanel !== "diff"}
+                  titlebar={dockTerminalTitlebar ? terminalTitlebar : null}
+                  expanded={expandedPanel === "terminal"}
+                  onToggleExpand={() => toggleRightFullscreen("terminal")}
+                  onClose={hideTerminal}
+                />
+              </Suspense>
             </ResizablePanel>
           </>
         )}

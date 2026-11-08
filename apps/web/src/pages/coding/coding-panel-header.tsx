@@ -17,17 +17,28 @@ export type CodingPanelControls = {
 
 export function CodingPanelHeader({
   title,
+  draggable = false,
+  closeLabel = `关闭${title}`,
   tabs,
   menu,
   expanded,
   onToggleExpand,
   onClose,
-}: CodingPanelControls & { title: string; tabs?: ReactNode; menu: ReactNode }) {
+}: CodingPanelControls & {
+  title: string;
+  draggable?: boolean;
+  closeLabel?: string;
+  tabs?: ReactNode;
+  menu: ReactNode;
+}) {
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
   const expandLabel = expanded ? "退出全屏" : "全屏";
   return (
     <>
-      <SidebarHeader className="h-11 shrink-0 flex-row items-center justify-between gap-1 px-3 py-0">
+      <SidebarHeader
+        data-tauri-drag-region={draggable ? "" : undefined}
+        className="h-11 shrink-0 flex-row items-center justify-between gap-1 px-3 py-0"
+      >
         <div className="flex min-w-0 items-center gap-2">
           {tabs ?? <h2 className="min-w-0 truncate text-sm font-medium">{title}</h2>}
         </div>
@@ -62,8 +73,8 @@ export function CodingPanelHeader({
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label={`关闭${title}`}
-            title={`关闭${title}`}
+            aria-label={closeLabel}
+            title={closeLabel}
             onClick={onClose}
           >
             <X aria-hidden="true" />
