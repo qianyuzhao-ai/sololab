@@ -1,17 +1,11 @@
-//
-//  SoloLabApp.swift
-//  SoloLab
-//
-//  Created by hugo on 11/9/26.
-//
-
+import SoloLabCore
 import SwiftUI
 
 @main
 struct SoloLabApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(environment: .current)
         }
     }
 }

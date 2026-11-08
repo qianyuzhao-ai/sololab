@@ -1,0 +1,5 @@
+// 打包上传 TestFlight 用。production 上线前先连 staging。
+#include "Shared.xcconfig"
+
+SOLOLAB_ENVIRONMENT = Staging
+SOLOLAB_API_BASE = https:/$()/sololab-staging.sololab-server.workers.dev

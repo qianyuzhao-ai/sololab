@@ -1,0 +1,7 @@
+// 三套环境共用的设置。Debug / Staging / Release 的 xcconfig 都会 include 它。
+//
+// 这些文件放在 SoloLab/ 文件夹外面：SoloLab/ 是"同步文件夹"，放进去的东西会被当成 App 资源打包，
+// Info.plist 放进去会跟 Xcode 自动生成的那份撞车。
+
+// 自己写的 Info.plist，只放自定义的几项；其余的还是 Xcode 自动生成，两份会合并。
+INFOPLIST_FILE = Config/Info.plist
