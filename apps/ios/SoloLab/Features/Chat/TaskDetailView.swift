@@ -4,9 +4,11 @@ import SwiftUI
 
 /// 一个委派任务的详情：谁做、做什么、期望交回什么、现在怎么样了、结果。对应 Mac 的 TaskDetails。
 /// 完整的执行过程在工作 agent 的对话里，点底下的按钮过去看。
+/// iPad 上显示在对话右边的面板里，iPhone 上从底下弹出来。
 struct TaskDetailView: View {
     let route: TaskRoute
     @Environment(AppModel.self) private var model
+    @Environment(\.navigation) private var navigation
     @State private var fetched: TaskView?
     @State private var error: String?
 
@@ -44,7 +46,9 @@ struct TaskDetailView: View {
                 }
                 if let worker {
                     Section {
-                        NavigationLink(value: worker) { Label("查看完整执行过程", systemImage: "text.bubble") }
+                        Button { navigation.openAgent(worker.id) } label: {
+                            Label("查看完整执行过程", systemImage: "text.bubble")
+                        }
                     }
                 }
             } else if let error {

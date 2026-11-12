@@ -2,57 +2,99 @@ import SoloLabCore
 import SoloLabProtocol
 import SwiftUI
 
-/// 首页：agent 列表，点进去是对话。照 Figma「Agent 列表页」（node 123-1945），用系统组件画，背景沿用系统列表的。
-/// - 左上角设置，右上角新建 agent。
-/// - 置顶的 agent 在最上面显示成大卡片；其余是一行一个：头像、名字、最后一条消息，右边是「进行中」或时间。
-/// - 设计稿底部的 Tab Bar 是 iOS 组件库的占位，还没定有哪几个 Tab，先不做。
-/// 第 6 块换成 iPad 三栏。
+/// 首页：左边 agent 列表，选中一个在右边聊天，任务详情在最右边的面板。照 Figma「Agent 列表页」，用系统组件画。
+/// - iPad 横屏：三栏（agent 列表 | 对话 | 任务详情面板）。竖屏、分屏变窄时系统自动收起。
+/// - iPhone：系统自动变成一层层推进的导航；任务详情从底下弹出来。
+/// - 左上角设置，右上角新建 agent。设计稿底部的 Tab Bar 是组件库的占位，先不做。
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var selectedAgentId: String?
+    @State private var selectedTask: TaskRoute?
     @State private var showSettings = false
     @State private var addingAgent = false
 
+    private var selectedAgent: AgentView? {
+        model.events?.agents.first { $0.id == selectedAgentId }
+    }
+
     var body: some View {
-        NavigationStack {
-            Group {
-                if let events = model.events {
-                    AgentList(events: events)
+        NavigationSplitView {
+            sidebar
+        } detail: {
+            NavigationStack {
+                if let agent = selectedAgent {
+                    ChatView(agent: agent)
+                        .id(agent.id)
                 } else {
-                    ProgressView()
+                    ContentUnavailableView("选一个 agent 开始聊天", systemImage: "bubble.left.and.bubble.right")
                 }
             }
-            // 设计稿顶上没有标题，只有左右两个按钮。标题留着给读屏用，只是不显示
-            .navigationTitle("SoloLab")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar(removing: .title)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("设置")
-                        .keyboardShortcut(",", modifiers: .command)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { addingAgent = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("新建 agent")
-                        .keyboardShortcut("n", modifiers: .command)
-                }
-            }
-            .navigationDestination(for: AgentView.self) { ChatView(agent: $0) }
-            .navigationDestination(for: TaskRoute.self) { TaskDetailView(route: $0) }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let events = model.events {
-                    ConnectionBanner(status: events.connection.status) {
-                        events.connection.reconnectNow()
+            .inspector(isPresented: Binding(get: { selectedTask != nil }, set: { if !$0 { selectedTask = nil } })) {
+                NavigationStack {
+                    if let route = selectedTask {
+                        TaskDetailView(route: route)
+                            .id(route.id)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("关闭", systemImage: "xmark") { selectedTask = nil }
+                                }
+                            }
                     }
                 }
+                .inspectorColumnWidth(min: 300, ideal: 360, max: 480)
             }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(isPresented: $addingAgent) {
-                NavigationStack {
-                    AgentEditView(agentId: nil)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("取消") { addingAgent = false } }
-                        }
+        }
+        .environment(\.navigation, AppNavigation(
+            openAgent: { id in
+                selectedTask = nil
+                selectedAgentId = id
+            },
+            openTask: { selectedTask = $0 }
+        ))
+        // 给 App 的菜单命令用：⌘1～⌘9 切 agent、⌘N 新建、⌘, 设置
+        .focusedSceneValue(\.homeCommands, HomeCommands(
+            agents: (model.events?.order).map { $0.pinned + $0.rest } ?? [],
+            select: { selectedAgentId = $0 },
+            newAgent: { addingAgent = true },
+            openSettings: { showSettings = true }
+        ))
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $addingAgent) {
+            NavigationStack {
+                AgentEditView(agentId: nil)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("取消") { addingAgent = false } }
+                    }
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        Group {
+            if let events = model.events {
+                AgentList(events: events, selection: $selectedAgentId)
+            } else {
+                ProgressView()
+            }
+        }
+        // 设计稿顶上没有标题，只有左右两个按钮。标题留着给读屏用，只是不显示
+        .navigationTitle("SoloLab")
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar(removing: .title)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("设置")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { addingAgent = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("新建 agent")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let events = model.events {
+                ConnectionBanner(status: events.connection.status) {
+                    events.connection.reconnectNow()
                 }
             }
         }
@@ -61,11 +103,13 @@ struct HomeView: View {
 
 private struct AgentList: View {
     let events: UserEventsStore
+    @Binding var selection: String?
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let order = events.order
-        List {
+        // 用系统 List 的选中：iPad 上选中的那行高亮，iPhone 上点了自动推进到对话
+        List(selection: $selection) {
             // 有缓存时不再重复报错：顶部的连接提示已经说了连不上
             if let error = events.loadError, events.agents.isEmpty {
                 Section {
@@ -75,14 +119,15 @@ private struct AgentList: View {
             }
             if !order.pinned.isEmpty {
                 Section {
-                    PinnedCards(agents: order.pinned, events: events, unpin: { pin($0, false) })
+                    PinnedCards(agents: order.pinned, events: events, selection: $selection, unpin: { pin($0, false) })
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
             }
             Section {
                 ForEach(order.rest, id: \.id) { agent in
-                    NavigationLink(value: agent) { AgentRow(agent: agent, events: events) }
+                    AgentRow(agent: agent, events: events)
+                        .tag(agent.id)
                         .swipeActions(edge: .leading) {
                             Button("置顶", systemImage: "pin") { pin(agent, true) }.tint(Color.accentColor)
                         }
@@ -114,6 +159,7 @@ private struct AgentList: View {
 private struct PinnedCards: View {
     let agents: [AgentView]
     let events: UserEventsStore
+    @Binding var selection: String?
     let unpin: (AgentView) -> Void
 
     var body: some View {
@@ -130,7 +176,7 @@ private struct PinnedCards: View {
 
     private var cards: some View {
         ForEach(agents, id: \.id) { agent in
-            NavigationLink(value: agent) {
+            Button { selection = agent.id } label: {
                 VStack(spacing: 10) {
                     AgentAvatar(color: agent.color, isPrimary: agent.isPrimary, size: 72,
                                 busy: !agent.isPrimary && events.statusLabel(for: agent.id) != nil)
@@ -141,6 +187,11 @@ private struct PinnedCards: View {
                 }
                 .frame(width: 156, height: 138)
                 .background(.fill.tertiary, in: .rect(cornerRadius: 24))
+                .overlay {
+                    if selection == agent.id {
+                        RoundedRectangle(cornerRadius: 24).strokeBorder(Color.accentColor, lineWidth: 2)
+                    }
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(agent.name)

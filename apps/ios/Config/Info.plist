@@ -16,6 +16,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- iPad 上能开好几个窗口（比如两个 agent 并排看）。每个窗口有自己的选中状态，登录和连接是共用的。 -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
 	<!-- 真机连 Mac 上的本地服务端时，系统会弹「允许查找本地网络设备」，这是弹窗里的说明文字。 -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>开发时连接这台 Mac 上的 SoloLab 本地服务端。</string>

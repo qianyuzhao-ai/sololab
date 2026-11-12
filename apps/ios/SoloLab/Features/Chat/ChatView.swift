@@ -152,6 +152,7 @@ struct ChatView: View {
 private struct DelegatedTaskCard: View {
     let delegate: TaskPresentation.Delegate
     @Environment(AppModel.self) private var model
+    @Environment(\.navigation) private var navigation
     @State private var fetched: TaskView?
 
     var body: some View {
@@ -163,7 +164,7 @@ private struct DelegatedTaskCard: View {
                             title: task?.brief ?? delegate.brief ?? "", task: task)
         Group {
             if let workerId, let taskId = delegate.taskId {
-                NavigationLink(value: TaskRoute(agentId: workerId, taskId: taskId)) { card }
+                Button { navigation.openTask(TaskRoute(agentId: workerId, taskId: taskId)) } label: { card }
                     .buttonStyle(.plain)
             } else {
                 card
@@ -197,10 +198,11 @@ private struct TaskSessionHeader: View {
     let taskId: String
     let workerId: String
     @Environment(AppModel.self) private var model
+    @Environment(\.navigation) private var navigation
 
     var body: some View {
         let task = model.events?.tasks[taskId]
-        NavigationLink(value: TaskRoute(agentId: workerId, taskId: taskId)) {
+        Button { navigation.openTask(TaskRoute(agentId: workerId, taskId: taskId)) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.turn.down.right")
                 Text("派来的任务")
@@ -215,8 +217,3 @@ private struct TaskSessionHeader: View {
     }
 }
 
-/// 导航到任务详情。
-struct TaskRoute: Hashable {
-    let agentId: String
-    let taskId: String
-}
