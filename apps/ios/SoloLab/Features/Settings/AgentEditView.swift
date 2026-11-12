@@ -3,7 +3,7 @@ import SoloLabProtocol
 import SwiftUI
 
 /// 新建或编辑一个 agent：名字、颜色、性格、模型、单独的「关于你」、置顶、删除。对应 Mac 的编辑 agent 页。
-/// 能用哪些 MCP / Skill、预算、记忆，这一轮先不在 iOS 上改；保存时把原来的权限原样带回去，不会被收回。
+/// 还有：能用哪些 MCP / Skill / 本机 MCP（默认什么都不给，要用就勾上），预算和长期记忆在下一层页面。
 struct AgentEditView: View {
     /// nil 是新建。
     let agentId: String?
@@ -22,6 +22,13 @@ struct AgentEditView: View {
     @State private var error: String?
     @State private var confirmDelete = false
     @State private var loaded = false
+    @State private var mcpList: [McpView] = []
+    @State private var skillList: [SkillView] = []
+    @State private var localList: [LocalMcpView] = []
+    // 勾上的能力。先用 agent 原来的；列表没加载出来的那些也原样保留，不会被误收回
+    @State private var mcpIds: Set<String> = []
+    @State private var skillIds: Set<String> = []
+    @State private var localIds: Set<String> = []
 
     private var picked: Onboarding.ModelChoice? { choices.first { $0.id == choiceId } }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
@@ -69,6 +76,32 @@ struct AgentEditView: View {
                 }
             } footer: {
                 Text(ownProfile ? "这个 agent 只看这一份，不看默认的。" : "用的是默认的「关于你」。")
+            }
+
+            Section {
+                if mcpList.isEmpty && skillList.isEmpty && localList.isEmpty {
+                    Text("还没有接 MCP 或 Skill，在设置 → 自定义里添加。").foregroundStyle(.secondary)
+                }
+                ForEach(mcpList, id: \.id) { mcp in
+                    capabilityToggle(mcp.name, kind: "MCP", disabled: !mcp.enabled, id: mcp.id, in: $mcpIds)
+                }
+                ForEach(localList, id: \.id) { server in
+                    capabilityToggle(server.name, kind: "本机 MCP · \(server.deviceName)", disabled: !server.enabled, id: server.id, in: $localIds)
+                }
+                ForEach(skillList, id: \.id) { skill in
+                    capabilityToggle(skill.name, kind: "Skill", disabled: !skill.enabled, id: skill.id, in: $skillIds)
+                }
+            } header: {
+                Text("能用的 MCP 和 Skill")
+            } footer: {
+                Text("默认什么都不给，要用就勾上。保存后从下一次调用工具开始生效。")
+            }
+
+            if let agentId {
+                Section {
+                    NavigationLink { BudgetView(agentId: agentId) } label: { Label("预算", systemImage: "gauge.with.dots.needle.33percent") }
+                    NavigationLink { MemoriesView(agentId: agentId) } label: { Label("长期记忆", systemImage: "brain") }
+                }
             }
 
             if let detail {
@@ -121,6 +154,9 @@ struct AgentEditView: View {
                 choiceId = d.model.map { "\($0.providerId)::\($0.model)" } ?? ""
                 ownProfile = d.profileOverride != nil
                 if let p = d.profileOverride { profile = p }
+                mcpIds = Set(d.mcpIds)
+                skillIds = Set(d.skillIds ?? [])
+                localIds = Set(d.localMcpIds ?? [])
             } catch {
                 self.error = error.message
                 return
@@ -129,6 +165,9 @@ struct AgentEditView: View {
             choiceId = Onboarding.defaultChoice(providers)?.id ?? ""
             color = .blue
         }
+        mcpList = (try? await api.mcpConnections()) ?? []
+        skillList = (try? await api.skills()) ?? []
+        localList = (try? await api.localMcp()) ?? []
         loaded = true
     }
 
@@ -139,21 +178,35 @@ struct AgentEditView: View {
         let api = model.session.api
         let trimmedPersona = persona.trimmingCharacters(in: .whitespacesAndNewlines)
         do throws(APIError) {
-            if let agentId, let current = detail {
+            if let agentId {
+                // 整份替换：权限也在里面
                 detail = try await api.updateAgent(id: agentId, UpdateAgentRequest(
                     name: trimmedName, color: color, persona: trimmedPersona, model: picked.ref,
                     profileOverride: ownProfile ? profile : nil,
-                    // 这一轮 iOS 不改能力权限：原样带回去
-                    mcpIds: current.mcpIds, skillIds: current.skillIds, localMcpIds: current.localMcpIds))
+                    mcpIds: mcpIds.sorted(), skillIds: skillIds.sorted(), localMcpIds: localIds.sorted()))
             } else {
                 _ = try await api.createAgent(CreateAgentRequest(
                     name: trimmedName, color: color, persona: trimmedPersona, model: picked.ref,
-                    profileOverride: ownProfile ? profile : nil))
+                    profileOverride: ownProfile ? profile : nil,
+                    mcpIds: mcpIds.sorted(), skillIds: skillIds.sorted(), localMcpIds: localIds.sorted()))
             }
             await model.events?.refreshAgents()
             dismiss()
         } catch {
             self.error = error.message
+        }
+    }
+
+    /// 一个能力的开关：名字、类型，停用的标出来（勾了也暂时不生效）。
+    private func capabilityToggle(_ name: String, kind: String, disabled: Bool, id: String, in set: Binding<Set<String>>) -> some View {
+        Toggle(isOn: Binding(
+            get: { set.wrappedValue.contains(id) },
+            set: { on in if on { set.wrappedValue.insert(id) } else { set.wrappedValue.remove(id) } }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(disabled ? "\(kind) · 已停用，勾了也暂时不生效" : kind).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

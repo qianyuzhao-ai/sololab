@@ -1078,24 +1078,24 @@ public struct CreateProviderRequest: Codable, Hashable, Sendable {
 
 /// 不认识的值（服务端更新了）会落到 unrecognized，不会解码失败。
 public enum Currency: Codable, Hashable, Sendable, CaseIterable, RawRepresentable {
-    case uSD
-    case cNY
+    case usd
+    case cny
     case unrecognized(String)
 
-    public static let allCases: [Currency] = [.uSD, .cNY]
+    public static let allCases: [Currency] = [.usd, .cny]
 
     public init(rawValue: String) {
         switch rawValue {
-        case "USD": self = .uSD
-        case "CNY": self = .cNY
+        case "USD": self = .usd
+        case "CNY": self = .cny
         default: self = .unrecognized(rawValue)
         }
     }
 
     public var rawValue: String {
         switch self {
-        case .uSD: "USD"
-        case .cNY: "CNY"
+        case .usd: "USD"
+        case .cny: "CNY"
         case .unrecognized(let raw): raw
         }
     }

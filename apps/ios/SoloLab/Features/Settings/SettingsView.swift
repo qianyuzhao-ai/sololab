@@ -3,7 +3,6 @@ import SoloLabProtocol
 import SwiftUI
 
 /// 设置首页。信息架构照 Mac 的「设置」：个人、agent、模型服务商、通用。用系统的 List 画（跟 iPhone 的「设置」App 一个样子）。
-/// 这一轮还没做的（下一轮补）：自定义（MCP / Skill）、agent 的能力权限、预算、记忆、用量、价格。
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -45,6 +44,19 @@ struct SettingsView: View {
                     Text("模型服务商")
                 } footer: {
                     if let providersError { Text(providersError).foregroundStyle(Color(.statusFailed)) }
+                }
+
+                Section {
+                    NavigationLink { CustomizeView() } label: { Label("Skill 和 MCP", systemImage: "puzzlepiece.extension") }
+                } header: {
+                    Text("自定义")
+                } footer: {
+                    Text("接给整个应用，要让哪个 agent 用，到它的编辑页里勾上。")
+                }
+
+                Section("用量与费用") {
+                    NavigationLink { UsageView() } label: { Label("用量", systemImage: "chart.bar") }
+                    NavigationLink { PricesView() } label: { Label("价格", systemImage: "dollarsign.circle") }
                 }
 
                 Section("通用") {
