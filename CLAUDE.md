@@ -32,12 +32,13 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.22，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。
+- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.26，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。再下一阶段 P3（iOS / iPadOS，SwiftUI）的方案在 `docs/p3.md`，已开工（工程骨架、协议模型生成已完成）。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
 - 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
-- 改了 `packages/protocol` 里的消息定义，要在该目录下跑 `pnpm schema` 重新生成 JSON Schema，一起提交。不然测试会挂。
+- 改了 `packages/protocol` 里的消息定义，要在该目录下跑 `pnpm schema`，重新生成 JSON Schema 和 iOS 用的 Swift 代码（`apps/ios/SoloLabKit/Sources/SoloLabProtocol/Generated/Protocol.swift`），一起提交。不然测试会挂。
+- 仓库根目录 `fixtures/` 是 TS 和 Swift 共用的测试样例（说明见 `fixtures/README.md`）。改了对话状态的逻辑，两端都要跑测试：`pnpm test`，以及在 `apps/ios/SoloLabKit` 下 `swift test`。
 - commit message 用中文。
 
 ### 常用命令
@@ -114,6 +115,6 @@
 部署（在 `apps/server` 目录下）：
 
 - `pnpm deploy:staging`：只部署服务端到 staging（https://sololab-staging.sololab-server.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
-- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。OAuth 的 GET 回调 `/api/mcp/oauth/callback` 公开，使用一次性 state。其余业务 `/api/*` 必须带 `Origin: tauri://localhost`，再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
+- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。OAuth 的 GET 回调 `/api/mcp/oauth/callback` 公开，使用一次性 state。其余业务 `/api/*` 必须带 `Origin: tauri://localhost`（Mac）或 `Origin: sololab-ios://app`（iOS），再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
 - staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署后检查 `/api/health` 的协议和 D1 状态，再用同版本的 Mac 客户端验证。
 - 部署 P2 前先准备 Vectorize 索引并应用 D1 迁移。现有 staging 密钥沿用原值，首次配置见 `docs/p0.md` 第八节。

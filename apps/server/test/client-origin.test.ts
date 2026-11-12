@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { describe, expect, it } from "vitest";
-import { authTrustedOrigins, DESKTOP_ORIGIN, requireClientOrigin } from "../src/client-origin.ts";
+import {
+  authTrustedOrigins,
+  DESKTOP_ORIGIN,
+  IOS_ORIGIN,
+  requireClientOrigin,
+} from "../src/client-origin.ts";
 import { localOnly } from "../src/local-only.ts";
 
 const app = new Hono<{ Bindings: { ENVIRONMENT: string } }>();
@@ -40,6 +45,8 @@ describe("客户端来源限制", () => {
     "https://sololab-staging.sololab-server.workers.dev",
     "https://example.com",
     "tauri://localhost.evil.test",
+    "sololab-ios://app.evil.test",
+    "sololab-ios://",
   ])("staging 拒绝浏览器和缺少来源的登录请求：%s", async (origin) => {
     const res = await app.request(
       "/api/auth/email-otp/send-verification-otp",
@@ -58,6 +65,32 @@ describe("客户端来源限制", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("access-control-allow-origin")).toBe(DESKTOP_ORIGIN);
+  });
+
+  it.each(["/api/auth/email-otp/send-verification-otp", "/api/me"])(
+    "staging 放行 iOS 来源：%s",
+    async (path) => {
+      const res = await app.request(
+        path,
+        {
+          method: path.includes("auth") ? "POST" : "GET",
+          headers: { Origin: IOS_ORIGIN, Authorization: "Bearer example" },
+        },
+        { ENVIRONMENT: "staging" },
+      );
+      expect(res.status).toBe(200);
+      // 原生 App 不看 CORS，不给 iOS 来源回 CORS 头
+      expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    },
+  );
+
+  it("iOS 来源的 WebSocket 握手也放行", async () => {
+    const res = await app.request(
+      "/api/me/ws?ticket=example",
+      { headers: { Origin: IOS_ORIGIN, Upgrade: "websocket" } },
+      { ENVIRONMENT: "staging" },
+    );
+    expect(res.status).not.toBe(403);
   });
 
   it("浏览器只带 cookie 的同源 GET 也被拒绝", async () => {
@@ -125,15 +158,19 @@ describe("客户端来源限制", () => {
 });
 
 describe("登录信任的来源", () => {
-  it("本地允许 Vite、当前服务端和 Mac", () => {
+  it("本地允许 Vite、当前服务端、Mac 和 iOS", () => {
     expect(authTrustedOrigins("local", "http://localhost:8787")).toEqual([
       "http://localhost:8787",
       "http://localhost:5173",
       DESKTOP_ORIGIN,
+      IOS_ORIGIN,
     ]);
   });
-  it("staging 不再信任线上网页来源", () => {
-    expect(authTrustedOrigins("staging", "https://example.com")).toEqual([DESKTOP_ORIGIN]);
+  it("staging 不再信任线上网页来源，只信两个 App", () => {
+    expect(authTrustedOrigins("staging", "https://example.com")).toEqual([
+      DESKTOP_ORIGIN,
+      IOS_ORIGIN,
+    ]);
   });
 });
 

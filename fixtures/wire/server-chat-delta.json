@@ -1,0 +1,6 @@
+{
+  "type": "chat.delta",
+  "messageId": "a2",
+  "kind": "text",
+  "text": "你好 👋"
+}

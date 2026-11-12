@@ -36,3 +36,10 @@ pnpm-debug.log*
 
 # 本地下载的 Codex（pnpm --filter @sololab/codex-protocol codex:download）
 /.codex-runtime/
+
+# Xcode：个人界面状态、编译缓存，不提交
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.build/
+.swiftpm/

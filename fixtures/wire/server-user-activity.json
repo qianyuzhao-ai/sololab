@@ -1,0 +1,8 @@
+{
+  "type": "user.activity",
+  "activity": {
+    "agentId": "res1",
+    "busy": true,
+    "preview": null
+  }
+}

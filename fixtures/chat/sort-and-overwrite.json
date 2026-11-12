@@ -1,0 +1,105 @@
+{
+  "name": "新消息按 seq 排好；同 id 再来一次是覆盖，不重复",
+  "initial": [],
+  "events": [
+    {
+      "type": "chat.message",
+      "message": {
+        "id": "b",
+        "seq": 2,
+        "sessionId": "main",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "你好"
+          }
+        ],
+        "status": "done",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      }
+    },
+    {
+      "type": "chat.message",
+      "message": {
+        "id": "a",
+        "seq": 1,
+        "sessionId": "main",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "你好"
+          }
+        ],
+        "status": "done",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      }
+    },
+    {
+      "type": "chat.history",
+      "messages": [
+        {
+          "id": "b",
+          "seq": 2,
+          "sessionId": "main",
+          "role": "user",
+          "parts": [
+            {
+              "type": "text",
+              "text": "新"
+            }
+          ],
+          "status": "done",
+          "error": null,
+          "model": null,
+          "createdAt": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "messages": [
+      {
+        "id": "a",
+        "seq": 1,
+        "sessionId": "main",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "你好"
+          }
+        ],
+        "status": "done",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      },
+      {
+        "id": "b",
+        "seq": 2,
+        "sessionId": "main",
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "text": "新"
+          }
+        ],
+        "status": "done",
+        "error": null,
+        "model": null,
+        "createdAt": 0
+      }
+    ],
+    "notice": null,
+    "syncFrom": 2,
+    "isGenerating": false,
+    "lastMainMessageId": "b"
+  }
+}

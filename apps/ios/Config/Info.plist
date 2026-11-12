@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  只放 Xcode 不会自动生成的几项，其余由 GENERATE_INFOPLIST_FILE 生成后合并。
+  $(...) 的值来自 Config/*.xcconfig。代码里用 AppEnvironment.current 读。
+-->
+<plist version="1.0">
+<dict>
+	<key>SoloLabEnvironment</key>
+	<string>$(SOLOLAB_ENVIRONMENT)</string>
+	<key>SoloLabAPIBase</key>
+	<string>$(SOLOLAB_API_BASE)</string>
+	<!-- 允许连局域网和 localhost 的 http 地址（本地开发用）。只放行本地网络，公网仍然必须 https。 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<!-- iPad 上能开好几个窗口（比如两个 agent 并排看）。每个窗口有自己的选中状态，登录和连接是共用的。 -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
+	<!-- 真机连 Mac 上的本地服务端时，系统会弹「允许查找本地网络设备」，这是弹窗里的说明文字。 -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>开发时连接这台 Mac 上的 SoloLab 本地服务端。</string>
+</dict>
+</plist>
