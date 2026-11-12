@@ -95,6 +95,8 @@ function pascal(s: string): string {
 }
 
 function camel(s: string): string {
+  // 全大写的（比如 USD、CNY）整个变小写，不然会变成 uSD
+  if (/^[A-Z0-9_]+$/.test(s)) return camel(s.toLowerCase());
   const p = pascal(s);
   const out = p ? p[0]?.toLowerCase() + p.slice(1) : "value";
   return /^[0-9]/.test(out) ? `_${out}` : out;
