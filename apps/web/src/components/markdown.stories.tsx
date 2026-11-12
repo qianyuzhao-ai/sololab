@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+// 两端共用的 Markdown 样例，iOS 那边用同一份验收（fixtures/README.md）
+import sharedSamples from "../../../../fixtures/markdown/samples.md?raw";
 import { Markdown } from "./markdown.tsx";
 
 const sample = `## 本周进展
@@ -42,3 +44,6 @@ export const AllElements: Story = {};
 export const RawHtml: Story = {
   args: { text: "这里有一段 <b>HTML</b> 和 <script>alert(1)</script>" },
 };
+
+/** 跟 iOS 共用的验收样例（fixtures/markdown/samples.md）：两端对着同一份看支持哪些语法。 */
+export const SharedSamples: Story = { args: { text: sharedSamples } };
