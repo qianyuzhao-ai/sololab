@@ -32,15 +32,25 @@ function read(): Preferences {
 }
 let current = read();
 const listeners = new Set<() => void>();
+const darkQuery =
+  typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
+
+/** 照 shadcn 的做法，深色就给 <html> 加 .dark。「跟随系统」看系统当前的深浅色。 */
+export function isDarkTheme(theme: Preferences["theme"], systemDark: boolean): boolean {
+  return theme === "dark" || (theme === "system" && systemDark);
+}
+
 function apply() {
-  if (current.theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = current.theme;
+  document.documentElement.classList.toggle(
+    "dark",
+    isDarkTheme(current.theme, darkQuery?.matches ?? false),
+  );
   if (isDesktop) void syncWindowTheme(current.theme);
 }
 
 /**
- * Mac App 里，窗口底下的系统磨砂材质跟的是窗口自己的外观，不看网页的 data-theme。
- * 不同步的话，系统是深色、App 选了浅色时，外面一圈玻璃还是深色的。
+ * Mac App 里，标题栏的红绿灯和窗口外观跟的是窗口自己的设置，不看网页的 .dark。
+ * 不同步的话，系统是深色、App 选了浅色时，窗口外观还是深色的。
  * 「跟随系统」传 null，让窗口回到跟系统走。
  */
 async function syncWindowTheme(theme: Preferences["theme"]) {
@@ -49,6 +59,10 @@ async function syncWindowTheme(theme: Preferences["theme"]) {
 }
 if (typeof window !== "undefined") {
   apply();
+  // 「跟随系统」时，系统切换深浅色要跟着切。
+  darkQuery?.addEventListener("change", () => {
+    if (current.theme === "system") apply();
+  });
   window.addEventListener("storage", (event) => {
     if (event.key !== PREFERENCES_KEY && event.key !== null) return;
     current = read();

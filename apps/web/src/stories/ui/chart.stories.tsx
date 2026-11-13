@@ -7,7 +7,7 @@ const meta = {
   component: ChartContainer,
   args: {
     className: "h-48 w-96",
-    config: { tokens: { label: "已知 token", color: "var(--sl-color-primary)" } },
+    config: { tokens: { label: "已知 token", color: "var(--primary)" } },
     children: (
       <BarChart
         accessibilityLayer

@@ -57,7 +57,7 @@ export function GeneralPage() {
         </SettingRow>
       </SettingsGroup>
       {error && (
-        <p role="alert" className="m-0 text-sm text-status-failed">
+        <p role="alert" className="m-0 text-sm text-destructive">
           {error}
         </p>
       )}

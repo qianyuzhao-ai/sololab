@@ -116,9 +116,9 @@ const conversations = [
 ];
 
 const agents = [
-  { name: "研究员", initial: "研", color: "bg-agent-blue" },
-  { name: "写手", initial: "写", color: "bg-agent-pink" },
-  { name: "工程师", initial: "工", color: "bg-agent-green" },
+  { name: "研究员", initial: "研", color: "bg-blue-500" },
+  { name: "写手", initial: "写", color: "bg-pink-500" },
+  { name: "工程师", initial: "工", color: "bg-green-500" },
 ];
 
 function AppSidebar() {
@@ -163,9 +163,7 @@ function AppSidebar() {
                 <SidebarMenuItem key={name}>
                   <SidebarMenuButton>
                     <Avatar size="sm">
-                      <AvatarFallback className={`${color} text-on-agent`}>
-                        {initial}
-                      </AvatarFallback>
+                      <AvatarFallback className={`${color} text-white`}>{initial}</AvatarFallback>
                     </Avatar>
                     <span>{name}</span>
                   </SidebarMenuButton>
@@ -217,7 +215,7 @@ function ChatMain() {
         <Message>
           <MessageAvatar>
             <Avatar>
-              <AvatarFallback className="bg-agent-purple text-on-agent">主</AvatarFallback>
+              <AvatarFallback className="bg-purple-500 text-white">主</AvatarFallback>
             </Avatar>
           </MessageAvatar>
           <MessageContent>

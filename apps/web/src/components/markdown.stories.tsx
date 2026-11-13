@@ -30,7 +30,7 @@ const meta = {
   component: Markdown,
   args: { text: sample },
   decorators: [
-    (Story) => <div className="w-[600px] rounded-bubble bg-muted px-5 py-3">{Story()}</div>,
+    (Story) => <div className="w-[600px] rounded-2xl bg-muted px-5 py-3">{Story()}</div>,
   ],
 } satisfies Meta<typeof Markdown>;
 

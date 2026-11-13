@@ -34,7 +34,7 @@ export const Form: Story = {
       title="编辑 中转站"
       footer={
         <>
-          <span className="flex-1 text-status-failed">删除这个 Provider</span>
+          <span className="flex-1 text-destructive">删除这个 Provider</span>
           <Button variant="outline" type="button">
             测试连接
           </Button>

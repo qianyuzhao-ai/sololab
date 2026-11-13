@@ -287,7 +287,7 @@ function CodingMainContent({
   const weekUsed = weekQuota ? clampPercent(weekQuota.usedPercent) : undefined;
   const quotaStroke = {
     normal: "stroke-foreground",
-    warning: "stroke-status-waiting",
+    warning: "stroke-amber-500",
     danger: "stroke-destructive",
   }[quotaLevel(weekQuota?.usedPercent)];
   const quotaLabel = weekUsed === undefined ? "订阅额度暂无数据" : `本周订阅额度已用 ${weekUsed}%`;
@@ -787,7 +787,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
           onScroll={updateStick}
         >
           {/* 输入框浮在滚动区底部，这里垫出它的高度，最后一条消息才能滚到输入框上面。 */}
-          <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--sl-space-unit)*6)]">
+          <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]">
             {restoring || loading ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复断线前的会话…" : "正在读取对话…"}
@@ -886,7 +886,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
         </MessageScrollerViewport>
         <MessageScrollerButton
           aria-label="回到最新消息"
-          className="data-[direction=end]:bottom-[calc(var(--composer-height,0px)+var(--sl-space-unit)*4)]"
+          className="data-[direction=end]:bottom-[calc(var(--composer-height,0px)+var(--spacing)*4)]"
         />
       </MessageScroller>
 
@@ -1335,7 +1335,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                             aria-hidden="true"
                             className={
                               mode === "fullAccess"
-                                ? "text-status-waiting!"
+                                ? "text-amber-600! dark:text-amber-400!"
                                 : "text-muted-foreground"
                             }
                           />
@@ -1343,7 +1343,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                             <span
                               className={
                                 mode === "fullAccess"
-                                  ? "font-medium text-status-waiting!"
+                                  ? "font-medium text-amber-600! dark:text-amber-400!"
                                   : "font-medium"
                               }
                             >
@@ -1352,7 +1352,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                             <span
                               className={
                                 mode === "fullAccess"
-                                  ? "text-balance text-xs text-status-waiting!"
+                                  ? "text-balance text-xs text-amber-600! dark:text-amber-400!"
                                   : "text-balance text-xs text-muted-foreground"
                               }
                             >
@@ -1412,7 +1412,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                   }}
                 >
                   <AlertDialogHeader>
-                    <AlertDialogTitle className="flex items-center gap-2 text-status-waiting">
+                    <AlertDialogTitle className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                       <ShieldAlert aria-hidden="true" className="size-4" />
                       允许完全访问权限？
                     </AlertDialogTitle>

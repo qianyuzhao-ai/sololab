@@ -303,18 +303,18 @@ function TerminalSession({
     terminalRef.current = terminal;
     const theme = () => {
       const styles = getComputedStyle(element);
-      const foreground = styles.getPropertyValue("--sl-color-foreground").trim();
+      const foreground = styles.getPropertyValue("--foreground").trim();
       terminal.options.theme = {
         foreground,
         cursor: foreground,
-        background: styles.getPropertyValue("--sl-color-background").trim(),
+        background: styles.getPropertyValue("--background").trim(),
       };
     };
     theme();
     const themeObserver = new MutationObserver(theme);
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-theme"],
+      attributeFilter: ["class"],
     });
     const colorScheme = matchMedia("(prefers-color-scheme: dark)");
     colorScheme.addEventListener("change", theme);

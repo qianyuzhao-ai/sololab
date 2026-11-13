@@ -13,7 +13,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
 # unstable：内置浏览器要在主窗口里加子 WebView（Window::add_child）。
-tauri = { version = "=2.12.5", features = ["macos-private-api", "unstable"] }
+tauri = { version = "=2.12.5", features = ["unstable"] }
 tauri-plugin-opener = "=2.5.3"
 tauri-plugin-dialog = "=2.8.3"
 serde = { version = "=1.0.229", features = ["derive"] }
