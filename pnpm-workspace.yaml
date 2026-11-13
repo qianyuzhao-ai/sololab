@@ -10,5 +10,7 @@ onlyBuiltDependencies:
   - node-pty
 
 # core-js-pure：安装脚本只是打印赞助信息，不需要。
+# electron-winstaller：electron-builder 打 Windows 安装包用的，我们只打 Mac。
 ignoredBuiltDependencies:
   - core-js-pure
+  - electron-winstaller

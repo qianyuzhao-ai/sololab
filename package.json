@@ -14,7 +14,8 @@
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "test": "pnpm -r --if-present run test"
+    "test": "pnpm -r --if-present run test",
+    "release:local": "pnpm --filter @sololab/desktop release:local"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
