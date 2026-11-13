@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-// 两端共用的 Markdown 样例，iOS 那边用同一份验收（fixtures/README.md）
-import sharedSamples from "../../../../fixtures/markdown/samples.md?raw";
 import { Markdown } from "./markdown.tsx";
+// 覆盖各种 Markdown 语法的样例
+import sharedSamples from "./markdown-samples.md?raw";
 
 const sample = `## 本周进展
 
@@ -30,7 +30,7 @@ const meta = {
   component: Markdown,
   args: { text: sample },
   decorators: [
-    (Story) => <div className="w-[600px] rounded-bubble bg-muted px-5 py-3">{Story()}</div>,
+    (Story) => <div className="w-[600px] rounded-2xl bg-muted px-5 py-3">{Story()}</div>,
   ],
 } satisfies Meta<typeof Markdown>;
 

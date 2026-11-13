@@ -32,7 +32,6 @@ import {
   MessageFooter,
   MessageHeader,
 } from "../../components/ui/message.tsx";
-
 import { Separator } from "../../components/ui/separator.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import {
@@ -45,6 +44,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "../../components/ui/trace.tsx";
+import { findOpenQuestion } from "../../lib/coding/async-question.ts";
 
 import type { ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
@@ -87,6 +87,8 @@ export function CodingTimeline({
     )
     .at(-1);
   const firstUserMessage = items.find((item) => item.type === "userMessage");
+  // 异步提问后 Codex 通常还会再补一句话，所以选择列表挂在「还能回答的提问」上，不挂在最后一条消息上。
+  const openQuestion = findOpenQuestion(items, Boolean(answerable));
   const groups: { activity: boolean; items: [v2.ThreadItem, ...v2.ThreadItem[]] }[] = [];
   for (const item of items) {
     if (
@@ -166,7 +168,7 @@ export function CodingTimeline({
                   durationMs != null &&
                   groups[index - 1]?.activity
                 }
-                onAnswer={answerable && item === latestMessage ? onResend : undefined}
+                onAnswer={item === openQuestion ? onResend : undefined}
                 onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
                 answerDisabled={resendDisabled}
               />
@@ -256,7 +258,7 @@ function UserMessage({
         <MessageContent className="group/user-message w-fit max-w-4/5 gap-1">
           {edit === undefined ? (
             <Bubble align="end" variant="muted" className="max-w-full">
-              <BubbleContent className="rounded-bubble! border-0 [&_p]:whitespace-pre-line">
+              <BubbleContent className="rounded-2xl! border-0 [&_p]:whitespace-pre-line">
                 <Markdown
                   text={content
                     .map((part) => (part.type === "text" ? part.text : "［附件］"))
@@ -405,7 +407,8 @@ function TimelineItem({
           <Message data-selectable className="group/agent-message">
             <MessageContent className={progress ? "gap-1 text-foreground" : undefined}>
               {progress && <MessageHeader className="px-0">进度更新</MessageHeader>}
-              {item.text && <Markdown text={item.text} />}
+              {/* 带提问时，text 就是把问题和选项排成了列表，跟下面的问题重复，不再显示。 */}
+              {item.text && !item.questions?.length && <Markdown text={item.text} />}
               {item.questions?.length && onAnswer ? (
                 <CodingQuestionnaire
                   questions={item.questions.map((question, index) => ({

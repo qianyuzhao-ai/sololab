@@ -1,24 +1,21 @@
-import { CodexClient } from "@sololab/codex-protocol";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { type CodexConnection, RemoteCodexClient } from "@sololab/codex-protocol";
+import type {
+  CodexRuntimeProgress as RuntimeProgress,
+  CodexRuntimeStatus as RuntimeStatus,
+} from "@sololab/desktop/api";
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
-import { isDesktop } from "../platform.ts";
-import { TauriCodexTransport } from "./tauri-transport.ts";
-
-type RuntimeStatus = { installed: boolean; version: string; downloadBytes: number };
-type RuntimeProgress =
-  | { stage: "downloading"; bytes: number }
-  | { stage: "verifying" | "extracting" };
+import { codexRuntimeStatus, installCodexRuntime as installRuntime } from "../desktop.ts";
+import { desktop, isDesktop } from "../platform.ts";
 
 type CodexState =
   | { status: "unavailable" | "idle" | "connecting" }
-  | { status: "ready"; client: CodexClient }
+  | { status: "ready"; client: CodexConnection }
   | { status: "needsRuntime"; runtime: RuntimeStatus; error?: string }
   | { status: "installing"; runtime: RuntimeStatus; progress: RuntimeProgress }
   | { status: "closed" | "error"; message: string };
 
 let state: CodexState = { status: isDesktop ? "idle" : "unavailable" };
-let connecting: Promise<CodexClient> | undefined;
-let previous: TauriCodexTransport | undefined;
+let connecting: Promise<CodexConnection> | undefined;
 const listeners = new Set<() => void>();
 
 function publish(next: CodexState) {
@@ -35,13 +32,13 @@ function snapshot() {
   return state;
 }
 
-/** 第一次打开 Coding 时调用；并发调用共用同一次握手。 */
-export function connectCodex({ reloadLocalAuth = false } = {}): Promise<CodexClient> {
+/** 第一次打开 Coding 时调用；并发调用共用同一次握手。reloadLocalAuth：重启 app-server，让它重新读登录状态。 */
+export function connectCodex({ reloadLocalAuth = false } = {}): Promise<CodexConnection> {
   if (!isDesktop) return Promise.reject(new Error("Coding 工作台只在 Mac App 里可用"));
   if (!reloadLocalAuth && state.status === "ready" && !state.client.closed)
     return Promise.resolve(state.client);
   connecting ??= Promise.resolve()
-    .then(start)
+    .then(() => start(reloadLocalAuth))
     .finally(() => {
       connecting = undefined;
     });
@@ -52,12 +49,11 @@ export async function installCodexRuntime() {
   if (state.status !== "needsRuntime") return;
   const { runtime } = state;
   publish({ status: "installing", runtime, progress: { stage: "downloading", bytes: 0 } });
-  const progress = new Channel<RuntimeProgress>();
-  progress.onmessage = (value) => {
-    if (state.status === "installing") publish({ status: "installing", runtime, progress: value });
-  };
   try {
-    await invoke("codex_install_runtime", { progress });
+    await installRuntime((value) => {
+      if (state.status === "installing")
+        publish({ status: "installing", runtime, progress: value });
+    });
   } catch (error) {
     publish({
       status: "needsRuntime",
@@ -69,23 +65,15 @@ export async function installCodexRuntime() {
   await connectCodex();
 }
 
-async function start(): Promise<CodexClient> {
+async function start(reloadLocalAuth: boolean): Promise<CodexConnection> {
   publish({ status: "connecting" });
   try {
-    const runtime = await invoke<RuntimeStatus>("codex_runtime_status");
+    const runtime = await codexRuntimeStatus();
     if (!runtime.installed) {
       publish({ status: "needsRuntime", runtime });
       throw new Error("Codex 运行时尚未安装");
     }
-    await previous?.stop();
-    let client: CodexClient;
-    try {
-      client = await initializeClient();
-    } catch (error) {
-      if (!(error instanceof Error) || error.message.trim() !== "Already initialized") throw error;
-      // 热更新后，前端可能丢失连接引用，而原来的 app-server 仍在运行。
-      client = await initializeClient();
-    }
+    const client = await connectCenter(reloadLocalAuth);
     publish({ status: "ready", client });
     return client;
   } catch (error) {
@@ -96,23 +84,35 @@ async function start(): Promise<CodexClient> {
   }
 }
 
-async function initializeClient(): Promise<CodexClient> {
-  const transport = await TauriCodexTransport.start();
-  previous = transport;
-  const client = new CodexClient(transport);
-  transport.onClose((message) => {
-    if (state.status === "ready" && state.client === client) {
-      publish({ status: "closed", message });
-    }
+/** 当前连接断了就把状态改成 closed，界面会提示。 */
+function watchClose(
+  client: CodexConnection,
+  onClose: (listener: (reason: string) => void) => void,
+) {
+  onClose((message) => {
+    if (state.status === "ready" && state.client === client) publish({ status: "closed", message });
   });
-  try {
-    await client.initialize({ name: "sololab", title: "SoloLab", version: "0.0.0" });
-    if (client.closed) throw new Error("Codex 在握手期间退出");
-  } catch (error) {
-    client.close();
-    await transport.stop();
-    throw error;
+}
+
+// 真正的 CodexClient 在主进程的 Codex 中心里，这里拿的是替身（RemoteCodexClient）。
+
+let watchingCenter = false;
+
+async function connectCenter(reloadLocalAuth: boolean): Promise<CodexConnection> {
+  const port = desktop().codex;
+  if (!watchingCenter) {
+    watchingCenter = true;
+    // 中心在 app-server 崩溃后会自己重启，好了发 ready。这时界面也自动重连。
+    port.onEvents((events) => {
+      if (events.some((event) => event.kind === "ready") && state.status === "closed") {
+        void connectCodex().catch(() => {});
+      }
+    });
   }
+  if (reloadLocalAuth) await port.restart();
+  if (state.status === "ready") state.client.close();
+  const client = await RemoteCodexClient.connect(port);
+  watchClose(client, (listener) => client.onClose(listener));
   return client;
 }
 

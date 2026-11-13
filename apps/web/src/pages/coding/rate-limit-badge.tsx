@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
@@ -68,7 +68,7 @@ export function RateLimitBadge({
  * Codex 订阅额度。缓存键以 ["codex", "rate-limits"] 开头：账号面板收到 account/rateLimits/updated
  * 时会刷新所有这个前缀的查询。cacheKey 用来区分不同的地方（账号面板按邮箱，输入框圆环用 "composer"）。
  */
-export function useCodexRateLimits(client: CodexClient, cacheKey: string | null) {
+export function useCodexRateLimits(client: CodexConnection, cacheKey: string | null) {
   return useQuery({
     queryKey: ["codex", "rate-limits", cacheKey],
     queryFn: () =>
@@ -83,7 +83,7 @@ export function AccountRateLimits({
   client,
   cacheKey,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   cacheKey: string | null;
 }) {
   const { data, isError, isPending } = useCodexRateLimits(client, cacheKey);

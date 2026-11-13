@@ -1,6 +1,5 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { invoke } from "@tauri-apps/api/core";
 import {
   Archive,
   ArchiveRestore,
@@ -76,8 +75,13 @@ import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { recordTurnUsage, type TurnTokenUsage } from "../../lib/coding/token-history.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
+import {
+  fileReveal,
+  listProjectlessThreads,
+  pickProject as pickProjectFolder,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
-import { useShell } from "../chat/app-shell.tsx";
+import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -132,7 +136,7 @@ function readProjectlessIds(): string[] {
 
 export type CodingSessionSelection = { threadId: string; project?: string };
 
-async function resumeThread(client: CodexClient, selection: CodingSessionSelection) {
+async function resumeThread(client: CodexConnection, selection: CodingSessionSelection) {
   const mode = readProjectSafetyMode(selection.project);
   const response = await retryCodexBusy(() =>
     client.request<v2.ThreadResumeResponse>("thread/resume", {
@@ -151,7 +155,7 @@ export function CodexProjects({
   restoreThread,
   onThreadChange,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   account: ReactNode;
   restoreThread?: CodingSessionSelection;
   onThreadChange: (selection?: CodingSessionSelection) => void;
@@ -336,7 +340,7 @@ export function CodexProjects({
   });
   const projectless = useQuery({
     queryKey: ["codex", "projectless-thread-ids"],
-    queryFn: () => invoke<string[]>("codex_list_projectless_threads"),
+    queryFn: listProjectlessThreads,
     refetchOnWindowFocus: true,
     retry: false,
   });
@@ -435,7 +439,7 @@ export function CodexProjects({
   async function pickProject() {
     setPickingProject(true);
     try {
-      const path = await invoke<string | null>("codex_pick_project");
+      const path = await pickProjectFolder();
       if (path) {
         setRecentProjects((recent) => rememberProject(recent, path));
         expandProject(path);
@@ -645,8 +649,7 @@ export function CodexProjects({
         icon: Folder,
         disabled: !isDesktop,
         separatorBefore: true,
-        onSelect: () =>
-          void invoke("file_reveal", { path }).catch(() => setError("无法在 Finder 中显示。")),
+        onSelect: () => void fileReveal(path).catch(() => setError("无法在 Finder 中显示。")),
       },
       {
         key: "copy",
@@ -791,20 +794,20 @@ export function CodexProjects({
             className={`flex h-full min-w-0 items-center gap-2 pr-3 ${
               sidebarOpen
                 ? dockRightPanelTitlebar
-                  ? "absolute inset-y-0 right-[calc(var(--coding-right-panel-width)+var(--sl-space-unit)*1.5+1px)]"
+                  ? "absolute inset-y-0 right-[calc(var(--coding-right-panel-width)+var(--spacing)*1.5+1px)]"
                   : "absolute inset-y-0 right-0"
                 : dockRightPanelTitlebar
-                  ? "mr-[calc(var(--coding-right-panel-width)+var(--sl-space-unit)*1.5+1px)] flex-1"
+                  ? "mr-[calc(var(--coding-right-panel-width)+var(--spacing)*1.5+1px)] flex-1"
                   : "flex-1"
             }`}
             style={
               sidebarOpen
                 ? {
-                    left: "calc(var(--sl-space-unit) * 10.75 + var(--coding-sidebar-width))",
+                    left: "calc(var(--spacing) * 10.75 + var(--coding-sidebar-width))",
                   }
                 : undefined
             }
-            data-tauri-drag-region
+            data-drag-region
           >
             {!sidebarOpen && (
               <Tooltip>
@@ -839,7 +842,7 @@ export function CodexProjects({
                     <TooltipContent>{projectName(currentProject)}</TooltipContent>
                   </Tooltip>
                 )}
-                <span className="truncate text-sm font-medium" data-tauri-drag-region>
+                <span className="truncate text-sm font-medium" data-drag-region>
                   {activeTitle}
                 </span>
               </>
@@ -1426,7 +1429,7 @@ function ProjectThreads({
   titleOf,
   actions,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   archived: boolean;
   projectlessIds: ReadonlySet<string>;

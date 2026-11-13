@@ -43,6 +43,9 @@ jobs:
       - name: 装依赖
         # --frozen-lockfile：lock 文件跟 package.json 对不上就直接失败，不偷偷更新
         run: pnpm install --frozen-lockfile
+        env:
+          # CI 不开窗口，不用下载 Electron 本体（约 100 MB）
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       - name: 代码检查（Biome）
         run: pnpm exec biome ci .

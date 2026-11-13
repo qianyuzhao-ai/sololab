@@ -1,5 +1,5 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
@@ -23,6 +23,8 @@ export interface ComposerProps {
   renderSendAction?: (canSend: boolean) => ReactNode;
   /** 先给外面处理按键（比如 / 命令面板接管方向键和 Enter）。返回 true 表示已处理，输入框不再发送。 */
   onKeyDownBefore?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  /** 这个值一变，就把光标放进输入框、移到最后。比如别的面板往里填了字，让人接着改、按回车发。 */
+  focusKey?: number;
 }
 
 /**
@@ -46,9 +48,17 @@ export function Composer({
   hasAttachments = false,
   renderSendAction,
   onKeyDownBefore,
+  focusKey,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!focusKey) return;
+    const input = ref.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [focusKey]);
   const hasContent = Boolean(value.trim()) || hasAttachments;
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
 
@@ -72,7 +82,7 @@ export function Composer({
       className={`h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 ${
         coding
           ? "rounded-xl! pl-1.5 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
-          : "rounded-bubble! pl-5"
+          : "rounded-2xl! pl-5"
       } ${disabled ? "opacity-50" : ""}`}
     >
       {leadingAction}

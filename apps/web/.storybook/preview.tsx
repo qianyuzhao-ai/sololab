@@ -3,11 +3,13 @@ import "../src/styles.css";
 
 type Theme = "system" | "light" | "dark";
 
-/** 跟网页一样，用 <html data-theme> 切换深浅色；"跟随系统"就是不设这个属性。 */
+/** 跟网页一样，深色就给 <html> 加 .dark；"跟随系统"看系统当前的深浅色。 */
 function applyTheme(theme: Theme) {
-  const root = document.documentElement;
-  if (theme === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", theme);
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.classList.toggle(
+    "dark",
+    theme === "dark" || (theme === "system" && systemDark),
+  );
 }
 
 const preview: Preview = {
@@ -35,7 +37,7 @@ const preview: Preview = {
   ],
   parameters: {
     layout: "padded",
-    // 背景色交给 token（body 是 bg-background），不用 Storybook 自带的背景切换
+    // 背景色交给主题（body 是 bg-background），不用 Storybook 自带的背景切换
     backgrounds: { disable: true },
   },
 };

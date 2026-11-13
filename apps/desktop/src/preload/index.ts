@@ -1,0 +1,133 @@
+/**
+ * 预加载脚本：在界面加载前运行，把白名单里的方法挂到 `window.sololab`。
+ * 窗口开了 sandbox 和 contextIsolation，界面拿不到 ipcRenderer，只能调这里给的方法。
+ */
+
+import type { CenterEvent } from "@sololab/codex-protocol";
+import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import {
+  type BrowserEvent,
+  type CodexRuntimeProgress,
+  channels,
+  type DesktopApi,
+  type TerminalEvent,
+} from "../shared/api.ts";
+
+/**
+ * 调主进程。Electron 会把主进程抛的错包成「Error invoking remote method 'xxx': Error: 原因」，
+ * 这里只留原因，界面直接显示就行。
+ */
+async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try {
+    return await ipcRenderer.invoke(channel, ...args);
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    throw new Error(text.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ""));
+  }
+}
+
+/** 订阅主进程推过来的事件，返回取消订阅的函数。 */
+function on<T>(channel: string, listener: (value: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+/** 终端、浏览器标签各自的事件：主进程按 id 推过来，这里按 id 分给对应的回调。 */
+function onFor<T>(channel: string, id: string, listener: (event: T) => void): () => void {
+  return on<{ id: string; event: T }>(channel, (message) => {
+    if (message.id === id) listener(message.event);
+  });
+}
+
+/** 终端标签 id → 取消订阅。shell 退出或 stop 以后就不再收它的事件。 */
+const terminals = new Map<string, () => void>();
+const browsers = new Map<string, () => void>();
+
+const api: DesktopApi = {
+  codex: {
+    runtimeStatus: () => invoke(channels.codexRuntimeStatus),
+    async installRuntime(onProgress) {
+      const off = on<CodexRuntimeProgress>(channels.codexInstallProgress, onProgress);
+      try {
+        await invoke(channels.codexInstallRuntime);
+      } finally {
+        off();
+      }
+    },
+    connect: () => invoke(channels.codexConnect),
+    request: (method, params) => invoke(channels.codexRequest, method, params),
+    respond: (id, reply) => invoke(channels.codexRespond, id, reply),
+    onEvents: (listener) => on<CenterEvent[]>(channels.codexEvents, listener),
+    restart: () => invoke(channels.codexRestart),
+    stderr: () => invoke(channels.codexStderr),
+    pickProject: () => invoke(channels.codexPickProject),
+    pickAttachments: () => invoke(channels.codexPickAttachments),
+    listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),
+  },
+  terminal: {
+    async start(id, cwd, cols, rows, onEvent) {
+      terminals.get(id)?.();
+      const off = onFor<TerminalEvent>(channels.terminalEvent, id, (event) => {
+        if (event.type === "closed") {
+          terminals.get(id)?.();
+          terminals.delete(id);
+        }
+        onEvent(event);
+      });
+      terminals.set(id, off);
+      try {
+        await invoke(channels.terminalStart, id, cwd, cols, rows);
+      } catch (error) {
+        off();
+        terminals.delete(id);
+        throw error;
+      }
+    },
+    write: (id, data) => invoke(channels.terminalWrite, id, data),
+    resize: (id, cols, rows) => invoke(channels.terminalResize, id, cols, rows),
+    async stop(id) {
+      terminals.get(id)?.();
+      terminals.delete(id);
+      await invoke(channels.terminalStop, id);
+    },
+  },
+  browser: {
+    async open(id, url, rect, onEvent) {
+      browsers.get(id)?.();
+      const off = onFor<BrowserEvent>(channels.browserEvent, id, onEvent);
+      browsers.set(id, off);
+      try {
+        await invoke(channels.browserOpen, id, url, rect);
+      } catch (error) {
+        off();
+        browsers.delete(id);
+        throw error;
+      }
+    },
+    setBounds: (id, rect) => invoke(channels.browserSetBounds, id, rect),
+    setVisible: (id, visible) => invoke(channels.browserSetVisible, id, visible),
+    navigate: (id, url) => invoke(channels.browserNavigate, id, url),
+    go: (id, delta) => invoke(channels.browserGo, id, delta),
+    reload: (id) => invoke(channels.browserReload, id),
+    async close(id) {
+      browsers.get(id)?.();
+      browsers.delete(id);
+      await invoke(channels.browserClose, id);
+    },
+    clearData: () => invoke(channels.browserClearData),
+    portOpen: (port) => invoke(channels.browserPortOpen, port),
+    openInChrome: (url) => invoke(channels.browserOpenInChrome, url),
+  },
+  files: {
+    openWithApps: () => invoke(channels.filesOpenWithApps),
+    openWith: (path, app) => invoke(channels.filesOpenWith, path, app),
+    reveal: (path) => invoke(channels.filesReveal, path),
+  },
+  app: {
+    openExternal: (url) => invoke(channels.appOpenExternal, url),
+    setTheme: (theme) => invoke(channels.appSetTheme, theme),
+  },
+};
+
+contextBridge.exposeInMainWorld("sololab", api);

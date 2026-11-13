@@ -5,11 +5,25 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "tauri build",
-    "build:local": "tauri build --config src-tauri/tauri.local.conf.json",
-    "icon": "tauri icon src-tauri/icons/source.png"
+    "build": "electron-vite build",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "postinstall": "node scripts/fix-node-pty.mjs",
+    "release:local": "node scripts/release-local.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.4"
+    "@sololab/codex-protocol": "workspace:*",
+    "@types/node": "22.20.5",
+    "electron": "44.10.0",
+    "electron-builder": "26.18.1",
+    "electron-vite": "6.0.0",
+    "vitest": "5.0.5"
+  },
+  "main": "out/main/index.js",
+  "exports": {
+    "./api": "./src/shared/api.ts"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
   }
 }
