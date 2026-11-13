@@ -22,7 +22,7 @@
   "npmRebuild": false,
   "mac": {
     "target": ["dir"],
-    "icon": "resources/icon.icns",
+    "icon": "resources/sololab-logo.icon",
     "category": "public.app-category.developer-tools",
     "minimumSystemVersion": "13.0",
     "hardenedRuntime": true,
