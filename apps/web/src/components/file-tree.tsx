@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen } from "lucide-react";
 import type { ComponentProps } from "react";
 import type { GitMark } from "../lib/coding/project-files.ts";
 import { cn } from "../lib/utils.ts";
@@ -24,7 +24,7 @@ const markLabel: Record<GitMark, string> = {
 
 /**
  * 文件树的一行。只管长什么样，展开、加载子目录由外面处理。
- * depth 是缩进层级；文件夹前面是可旋转的箭头，文件前面是类型图标。
+ * depth 是缩进层级；文件夹前面是展开箭头和文件夹图标，文件前面是类型图标。
  */
 export function FileTreeRow({
   name,
@@ -37,6 +37,7 @@ export function FileTreeRow({
   changed = false,
   ignored = false,
   className,
+  style,
   ...props
 }: {
   name: string;
@@ -64,19 +65,29 @@ export function FileTreeRow({
         selected && "bg-accent",
         className,
       )}
-      style={{ paddingLeft: `calc(var(--spacing) * ${depth * 3 + 2})` }}
       {...props}
+      style={{ ...style, paddingLeft: `calc(var(--spacing) * ${depth * 3 + 2})` }}
     >
       {isDirectory ? (
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            "size-3.5 shrink-0 text-muted-foreground transition-transform",
-            expanded && "rotate-90",
+        <>
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform",
+              expanded && "rotate-90",
+            )}
+          />
+          {expanded ? (
+            <FolderOpen aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <Folder aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           )}
-        />
+        </>
       ) : (
-        <FileIcon path={name} />
+        <>
+          <span aria-hidden="true" className="size-3.5 shrink-0" />
+          <FileIcon path={name} />
+        </>
       )}
       <span className={cn("min-w-0 flex-1 truncate", tone, ignored && "text-muted-foreground")}>
         {name}
