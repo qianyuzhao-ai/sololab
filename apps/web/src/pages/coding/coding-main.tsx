@@ -80,7 +80,7 @@ import {
   saveProjectModelChoice,
   threadServiceTier,
 } from "../../lib/coding/model-choice.ts";
-import { attachmentRequests } from "../../lib/coding/panel-requests.ts";
+import { attachmentRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
 import {
   type CodingSafetyMode,
   readProjectSafetyMode,
@@ -241,6 +241,8 @@ function CodingMainContent({
     return () => observer.disconnect();
   }, [hasComposer]);
   const [draft, setDraft] = useState("");
+  /** 别的面板往输入框里填了字以后加一，让输入框拿到焦点。 */
+  const [composerFocus, setComposerFocus] = useState(0);
   const [attachments, setAttachments] = useState<
     { path: string; name: string; kind: AttachmentKind }[]
   >([]);
@@ -607,6 +609,20 @@ function CodingMainContent({
       setActionError(`没能重置额度：${(error as Error).message}`);
     }
   }
+
+  // 浏览器里点「发给 Codex」：把报错接在草稿后面，光标放进输入框，由人看过再发。只收当前项目的。
+  useEffect(
+    () =>
+      composerRequests.subscribe((request) => {
+        if (!project || request.project !== project || !request.text) return false;
+        setDraft((current) =>
+          current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text,
+        );
+        setComposerFocus((value) => value + 1);
+        return true;
+      }),
+    [project],
+  );
 
   // 文件树右键「作为上下文附加」：只收当前项目的。
   useEffect(
@@ -1047,6 +1063,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                   <Composer
                     onKeyDownBefore={slashKeyDown}
                     value={draft}
+                    focusKey={composerFocus}
                     onChange={changeDraft}
                     onSend={() => void send(undefined, codingFollowUp)}
                     onAlternateSend={
