@@ -1,6 +1,6 @@
 /**
  * Node 里用的传输：拉起 `codex app-server`，走 stdio，一行一条 JSON。
- * 给验证脚本和测试用。Mac App 里由 Rust 拉起进程，不走这里。
+ * 给验证脚本和测试用。Mac App 里由主进程的 CodexBridge 拉起进程，不走这里。
  */
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createInterface } from "node:readline";

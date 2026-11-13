@@ -1,8 +1,6 @@
 # SoloLab
 
-个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 只做 Mac 上用 Codex 写代码，纯本地，不登录、不连服务端。以后再加 personal agent、笔记、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端当界面，浏览器只在本地开发时用。
-
-> 2026-11-13 起重新制定计划：旧的多 agent 方案整套推倒，自己定义的设计 token 去掉、改回 Tailwind 默认值和 shadcn/ui 原版，Mac 壳从 Tauri 换成 Electron。第 0 块（删掉多 agent、服务端和 iOS）、第 1 块（样式改回默认）已经做完。Tauri 的说明在第 2 块做完后清理，在那之前照旧有效。
+个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 只做 Mac 上用 Codex 写代码，纯本地，不登录、不连服务端。以后再加 personal agent、笔记、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端（Electron，`apps/desktop`）当界面，浏览器只在本地开发时用。
 
 ## 文档规范
 
@@ -60,8 +58,7 @@
 - 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。
 
 - `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用。浏览器里没有 Codex、终端这些本机能力
-- `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Tauri）。别和 `pnpm dev` 同时开，端口会撞
-- `pnpm dev:electron`：启动网页前端和 Electron 版 Mac 客户端（迁移中，见 `docs/v1.md`）。别和 `dev:desktop` 同时开；已经开着 `dev:desktop` 的话，只跑 `pnpm --filter @sololab/desktop dev:electron`，共用它的 5173
+- `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Electron）。别和 `pnpm dev` 同时开，端口会撞
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[v]ite.js|[c]oncurrently"`
 

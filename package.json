@@ -9,14 +9,12 @@
   "scripts": {
     "dev": "pnpm --filter @sololab/web dev",
     "dev:desktop": "concurrently -n web,desktop -c green,magenta \"pnpm --filter @sololab/web dev\" \"pnpm --filter @sololab/desktop dev\"",
-    "build:desktop": "pnpm --filter @sololab/web build:desktop",
     "storybook": "pnpm --filter @sololab/web storybook",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "test": "pnpm -r --if-present run test",
-    "dev:electron": "concurrently -n web,electron -c green,magenta \"pnpm --filter @sololab/web dev\" \"pnpm --filter @sololab/desktop dev:electron\""
+    "test": "pnpm -r --if-present run test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

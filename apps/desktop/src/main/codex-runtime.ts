@@ -1,8 +1,8 @@
 /**
  * 固定版本的 Codex：放在哪、装没装、怎么下载。版本只写在 packages/codex-protocol/codex.json。
  *
- * 跟原来 Rust 版（src-tauri/src/codex/runtime.rs）的规矩一样：
- * - 装在 ~/Library/Application Support/app.sololab.desktop/codex/<版本>/，跟 Tauri 版是同一个目录，装过的不用重下；
+ * 跟原来 Tauri 版的 Rust 代码（已删，在 git 历史里能找到）的规矩一样：
+ * - 装在 ~/Library/Application Support/app.sololab.desktop/codex/<版本>/，跟以前的 Tauri 版是同一个目录，装过的不用重下；
  * - 开发时用环境变量 SOLOLAB_CODEX_BIN 指到仓库里 .codex-runtime/ 下载好的那份；
  * - 下载地址只认 codex.json 里写死的，校验 sha512 再解压，不接受界面传来的地址；
  * - 启动前跑一次 `codex --version`，版本对不上就不启动。

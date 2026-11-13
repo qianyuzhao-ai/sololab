@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:desktop": "vite build --outDir dist-desktop",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
     "test": "vitest run",
@@ -34,7 +33,6 @@
     "@sololab/codex-protocol": "workspace:*",
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-router": "1.170.45",
-    "@tauri-apps/api": "2.12.4",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "class-variance-authority": "0.7.1",

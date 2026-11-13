@@ -8,8 +8,8 @@
  * - 它发通知（只有 method），比如流式文字、命令输出、diff；
  * - 它发请求（有 id 和 method），比如「这条命令能跑吗」，我们要回响应。
  *
- * 这里不关心消息怎么送达：Node 里走子进程的 stdio（node-transport.ts），
- * Mac App 里走 Tauri（Rust 拉起进程，按行转发）。所以客户端只认 CodexTransport。
+ * 这里不关心消息怎么送达：测试和脚本里走 node-transport.ts，
+ * Mac App 里走主进程的 CodexBridge（apps/desktop/src/main/codex-bridge.ts）。所以客户端只认 CodexTransport。
  */
 import type {
   ClientInfo,

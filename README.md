@@ -15,9 +15,7 @@
 
 - Node 22 以上
 - pnpm（版本见 `package.json` 里的 `packageManager`，用 `corepack enable` 就能自动对上）
-- 要跑 Mac 客户端的话，还要装 Rust（用官方 rustup 装）和 Xcode 命令行工具。
-  装完开个新终端，跑 `cargo --version` 确认能找到。找不到的话，`pnpm dev:desktop` 会报 `failed to run 'cargo metadata' ... No such file or directory`。
-  这是因为 rustup 没把 `~/.cargo/bin` 加进终端的 PATH（PATH 就是终端找命令的目录列表），在 `~/.zshenv` 里加一行 `. "$HOME/.cargo/env"` 就好
+- Apple 芯片的 Mac。Mac 客户端是 Electron，`pnpm install` 会顺带下载 Electron 本体（约 100 MB）
 
 ### 第一次跑
 
@@ -39,7 +37,7 @@
 
 | 命令               | 干什么                                                                    |
 | ------------------ | ------------------------------------------------------------------------- |
-| `pnpm dev:desktop` | 启动界面的开发服务和 Mac 客户端                                           |
+| `pnpm dev:desktop` | 启动界面的开发服务和 Mac 客户端（Electron）                               |
 | `pnpm dev`         | 只启动界面（http://localhost:5173）。浏览器里没有 Codex、终端这些本机能力 |
 | `pnpm storybook`   | 启动组件展示页（http://localhost:6006）                                   |
 

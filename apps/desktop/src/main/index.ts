@@ -3,7 +3,7 @@
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
  * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
- * 终端、内置浏览器、文件操作在第 4 块从 Tauri 版搬过来。
+ * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）也在这里。
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -19,10 +19,18 @@ import {
   session,
   shell,
 } from "electron";
-import { type AttachmentKind, channels, type ThemeSource } from "../shared/api.ts";
+import {
+  type AttachmentKind,
+  type BrowserRect,
+  channels,
+  type ThemeSource,
+} from "../shared/api.ts";
+import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
 import { EventBatcher } from "./event-batcher.ts";
+import { openWith, openWithApps, reveal } from "./files.ts";
+import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
 
 /** 开发时界面由 apps/web 的 Vite 提供（pnpm dev:electron 会设这个变量）。 */
@@ -45,6 +53,15 @@ const batcher = new EventBatcher((events) => {
 });
 /** 界面这边的订阅。页面每次（重新）连接都换一个新的，中心会补发还没回答的审批。 */
 let unsubscribeUi: (() => void) | undefined;
+
+const terminals = new Terminals();
+const browsers = new Browsers(() => mainWindow);
+
+/** 给界面推事件。窗口没了就算了。 */
+function sendToUi(channel: string, message: unknown) {
+  const contents = mainWindow?.webContents;
+  if (contents && !contents.isDestroyed()) contents.send(channel, message);
+}
 
 function attachUi() {
   unsubscribeUi?.();
@@ -201,6 +218,54 @@ function registerIpc() {
       throw new Error("无法解析本机 Codex 会话归属");
     }
   });
+  // ---- 终端 ----
+  handle(
+    channels.terminalStart,
+    (_event, id: unknown, cwd: unknown, cols: unknown, rows: unknown) => {
+      terminals.start(string(id), string(cwd), number(cols), number(rows), (event) =>
+        sendToUi(channels.terminalEvent, { id, event }),
+      );
+    },
+  );
+  handle(channels.terminalWrite, (_event, id: unknown, data: unknown) =>
+    terminals.write(string(id), data instanceof Uint8Array ? data : string(data)),
+  );
+  handle(channels.terminalResize, (_event, id: unknown, cols: unknown, rows: unknown) =>
+    terminals.resize(string(id), number(cols), number(rows)),
+  );
+  handle(channels.terminalStop, (_event, id: unknown) => terminals.stop(string(id)));
+
+  // ---- 内置浏览器 ----
+  handle(channels.browserOpen, (_event, id: unknown, url: unknown, rect: unknown) => {
+    browsers.open(string(id), string(url), browserRect(rect), (event) =>
+      sendToUi(channels.browserEvent, { id, event }),
+    );
+  });
+  handle(channels.browserSetBounds, (_event, id: unknown, rect: unknown) =>
+    browsers.setBounds(string(id), browserRect(rect)),
+  );
+  handle(channels.browserSetVisible, (_event, id: unknown, visible: unknown) =>
+    browsers.setVisible(string(id), visible === true),
+  );
+  handle(channels.browserNavigate, (_event, id: unknown, url: unknown) =>
+    browsers.navigate(string(id), string(url)),
+  );
+  handle(channels.browserGo, (_event, id: unknown, delta: unknown) =>
+    browsers.go(string(id), number(delta)),
+  );
+  handle(channels.browserReload, (_event, id: unknown) => browsers.reload(string(id)));
+  handle(channels.browserClose, (_event, id: unknown) => browsers.close(string(id)));
+  handle(channels.browserClearData, () => browsers.clearData());
+  handle(channels.browserPortOpen, (_event, port: unknown) => portOpen(number(port)));
+  handle(channels.browserOpenInChrome, (_event, url: unknown) => openInChrome(string(url)));
+
+  // ---- 文件 ----
+  handle(channels.filesOpenWithApps, () => openWithApps());
+  handle(channels.filesOpenWith, (_event, path: unknown, app: unknown) =>
+    openWith(string(path), app === null ? null : string(app)),
+  );
+  handle(channels.filesReveal, (_event, path: unknown) => reveal(string(path)));
+
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
@@ -209,6 +274,28 @@ function registerIpc() {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
     nativeTheme.themeSource = theme satisfies ThemeSource;
   });
+}
+
+// 界面传来的参数都要检查类型，别信它。
+function string(value: unknown): string {
+  if (typeof value !== "string") throw new Error("参数必须是字符串");
+  return value;
+}
+
+function number(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("参数必须是数字");
+  return value;
+}
+
+function browserRect(value: unknown): BrowserRect {
+  const rect = value as Partial<BrowserRect> | null;
+  if (typeof rect !== "object" || rect === null) throw new Error("位置参数不对");
+  return {
+    x: number(rect.x),
+    y: number(rect.y),
+    width: number(rect.width),
+    height: number(rect.height),
+  };
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -239,6 +326,8 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting) return;
     quitting = true;
     event.preventDefault();
+    terminals.stopAll();
+    browsers.closeAll();
     void codex.shutdown().finally(() => app.quit());
   });
 }
