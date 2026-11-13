@@ -61,6 +61,7 @@
 
 - `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用。浏览器里没有 Codex、终端这些本机能力
 - `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Tauri）。别和 `pnpm dev` 同时开，端口会撞
+- `pnpm dev:electron`：启动网页前端和 Electron 版 Mac 客户端（迁移中，见 `docs/v1.md`）。别和 `dev:desktop` 同时开；已经开着 `dev:desktop` 的话，只跑 `pnpm --filter @sololab/desktop dev:electron`，共用它的 5173
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[v]ite.js|[c]oncurrently"`
 

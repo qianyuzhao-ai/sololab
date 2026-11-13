@@ -202,3 +202,19 @@
   -webkit-user-select: text;
   user-select: text;
 }
+
+/*
+ * 拖动窗口。Tauri 认 data-tauri-drag-region 这个属性；Electron 要用 CSS 的 app-region。
+ * 拖动区域里的按钮、输入框要设成 no-drag，不然点不动。迁移完（第 4 块）把属性名改成通用的。
+ */
+:root[data-shell="electron"] [data-tauri-drag-region] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+:root[data-shell="electron"]
+  [data-tauri-drag-region]
+  :is(button, a, input, textarea, select, [role="button"], [data-slot="button"]) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}

@@ -3,8 +3,9 @@ packages:
   - packages/*
 
 # pnpm 默认不让依赖包跑安装脚本，下面是放行名单。
-# esbuild：安装脚本负责准备平台对应的二进制文件，必须放行。
+# esbuild、electron：安装脚本负责下载平台对应的二进制文件，必须放行。
 onlyBuiltDependencies:
+  - electron
   - esbuild
 
 # core-js-pure：安装脚本只是打印赞助信息，不需要。

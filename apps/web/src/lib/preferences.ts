@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { syncWindowTheme } from "./desktop.ts";
 import { isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
@@ -45,18 +46,10 @@ function apply() {
     "dark",
     isDarkTheme(current.theme, darkQuery?.matches ?? false),
   );
-  if (isDesktop) void syncWindowTheme(current.theme);
+  // Mac App 里，红绿灯和窗口外观跟的是窗口自己的设置，不看网页的 .dark，要单独同步。
+  if (isDesktop) void syncWindowTheme(current.theme).catch(() => {});
 }
 
-/**
- * Mac App 里，标题栏的红绿灯和窗口外观跟的是窗口自己的设置，不看网页的 .dark。
- * 不同步的话，系统是深色、App 选了浅色时，窗口外观还是深色的。
- * 「跟随系统」传 null，让窗口回到跟系统走。
- */
-async function syncWindowTheme(theme: Preferences["theme"]) {
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  await getCurrentWindow().setTheme(theme === "system" ? null : theme);
-}
 if (typeof window !== "undefined") {
   apply();
   // 「跟随系统」时，系统切换深浅色要跟着切。

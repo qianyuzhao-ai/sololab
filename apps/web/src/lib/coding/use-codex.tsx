@@ -1,13 +1,18 @@
 import { CodexClient } from "@sololab/codex-protocol";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import type {
+  CodexRuntimeProgress as RuntimeProgress,
+  CodexRuntimeStatus as RuntimeStatus,
+} from "@sololab/desktop/api";
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
-import { isDesktop } from "../platform.ts";
+import { codexRuntimeStatus, installCodexRuntime as installRuntime } from "../desktop.ts";
+import { electron, isDesktop, isElectron } from "../platform.ts";
+import { ElectronCodexTransport } from "./electron-transport.ts";
 import { TauriCodexTransport } from "./tauri-transport.ts";
 
-type RuntimeStatus = { installed: boolean; version: string; downloadBytes: number };
-type RuntimeProgress =
-  | { stage: "downloading"; bytes: number }
-  | { stage: "verifying" | "extracting" };
+/** 迁移期两种壳并存，按当前的壳选传输。 */
+function startTransport(): Promise<TauriCodexTransport | ElectronCodexTransport> {
+  return isElectron ? ElectronCodexTransport.start(electron().codex) : TauriCodexTransport.start();
+}
 
 type CodexState =
   | { status: "unavailable" | "idle" | "connecting" }
@@ -18,7 +23,7 @@ type CodexState =
 
 let state: CodexState = { status: isDesktop ? "idle" : "unavailable" };
 let connecting: Promise<CodexClient> | undefined;
-let previous: TauriCodexTransport | undefined;
+let previous: TauriCodexTransport | ElectronCodexTransport | undefined;
 const listeners = new Set<() => void>();
 
 function publish(next: CodexState) {
@@ -52,12 +57,11 @@ export async function installCodexRuntime() {
   if (state.status !== "needsRuntime") return;
   const { runtime } = state;
   publish({ status: "installing", runtime, progress: { stage: "downloading", bytes: 0 } });
-  const progress = new Channel<RuntimeProgress>();
-  progress.onmessage = (value) => {
-    if (state.status === "installing") publish({ status: "installing", runtime, progress: value });
-  };
   try {
-    await invoke("codex_install_runtime", { progress });
+    await installRuntime((value) => {
+      if (state.status === "installing")
+        publish({ status: "installing", runtime, progress: value });
+    });
   } catch (error) {
     publish({
       status: "needsRuntime",
@@ -72,7 +76,7 @@ export async function installCodexRuntime() {
 async function start(): Promise<CodexClient> {
   publish({ status: "connecting" });
   try {
-    const runtime = await invoke<RuntimeStatus>("codex_runtime_status");
+    const runtime = await codexRuntimeStatus();
     if (!runtime.installed) {
       publish({ status: "needsRuntime", runtime });
       throw new Error("Codex 运行时尚未安装");
@@ -97,7 +101,7 @@ async function start(): Promise<CodexClient> {
 }
 
 async function initializeClient(): Promise<CodexClient> {
-  const transport = await TauriCodexTransport.start();
+  const transport = await startTransport();
   previous = transport;
   const client = new CodexClient(transport);
   transport.onClose((message) => {

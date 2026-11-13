@@ -5,10 +5,12 @@ node_modules/
 dist/
 dist-desktop/
 build/
+# electron-vite 的构建输出
+/apps/desktop/out/
 storybook-static/
 *.tsbuildinfo
 
-# Cloudflare / Wrangler 本地文件
+# 旧服务端留在本机的文件（含密钥），目录已经不在仓库里
 .wrangler/
 .dev.vars
 .dev.vars.*

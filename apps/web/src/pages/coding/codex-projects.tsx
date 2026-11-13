@@ -76,6 +76,7 @@ import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { recordTurnUsage, type TurnTokenUsage } from "../../lib/coding/token-history.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
+import { listProjectlessThreads, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
@@ -336,7 +337,7 @@ export function CodexProjects({
   });
   const projectless = useQuery({
     queryKey: ["codex", "projectless-thread-ids"],
-    queryFn: () => invoke<string[]>("codex_list_projectless_threads"),
+    queryFn: listProjectlessThreads,
     refetchOnWindowFocus: true,
     retry: false,
   });
@@ -435,7 +436,7 @@ export function CodexProjects({
   async function pickProject() {
     setPickingProject(true);
     try {
-      const path = await invoke<string | null>("codex_pick_project");
+      const path = await pickProjectFolder();
       if (path) {
         setRecentProjects((recent) => rememberProject(recent, path));
         expandProject(path);
