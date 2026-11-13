@@ -1,26 +1,31 @@
 # SoloLab
 
-多 agent 个人工作台。一个主 agent 跟用户聊天，多个工作 agent 干活，服务端放在 Cloudflare 上，macOS / iOS / iPadOS 多端同步。不提供浏览器入口：`apps/web` 的 React 代码只给 Mac 端（Tauri）当界面，浏览器只在本地开发时用。
+个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 只做 Mac 上用 Codex 写代码，纯本地，不登录、不连服务端。以后再加 personal agent、笔记、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端当界面，浏览器只在本地开发时用。
+
+> 2026-11-13 起重新制定计划：旧的多 agent 方案整套推倒，自己定义的设计 token 去掉、改回 Tailwind 默认值和 shadcn/ui 原版，Mac 壳从 Tauri 换成 Electron。下面「代码相关」里服务端、iOS、`packages/protocol` 的说明在 `docs/v1.md` 第 0 块做完后清理，「样式规范」在第 1 块做完后重写，Tauri 的说明在第 2 块做完后清理。在那之前照旧有效。
 
 ## 文档规范
 
-项目里的文档分两层，各管各的，别混在一起写。
+项目里的文档分两层，各管各的，别混在一起写。都用 Markdown，不再写 HTML、不再发布分享网页。
 
-### 1. 架构文档：`docs/architecture.html`
+### 1. 总计划：`docs/plan.md`
 
-- 只放**大的架构和功能方向**：系统怎么分层、模块之间怎么配合、做什么不做什么、里程碑怎么排。
+- 只放**大方向**：目标和原则、整体结构、做什么不做什么、版本路线图。
 - 不写具体到"装哪个包、目录怎么建、命令怎么敲"这种细节，那些放到执行文档里。
 - 每次改动都要：
-  - 改版本号（页面顶部的 `v0.x`），并在"更新"框里写这一版改了什么；
+  - 改版本号（顶部的 `v1.x`），并在"更新记录"里写这一版改了什么；
   - 新做的决定加进最后一节"决策记录"表格。
-- 这个文件同时发布成了分享网页：https://claude.ai/artifact/RWxzy6A5gZt9n4a2dAs3Nf
-  改完仓库里的文件后，要把网页也更新一下。发布时去掉 `<!doctype>`、`<html>`、`<head>`、`<body>` 外壳，只保留 `<title>`、`<meta>`、`<style>` 和正文，因为发布平台会自己套一层外壳。
 
-### 2. 执行文档：`docs/p0.md`、`docs/p1.md` ……
+### 2. 执行文档：`docs/v1.md`、`docs/v2.md` ……
 
-- 每个里程碑一份，记录**具体怎么做**：用什么技术、目录怎么建、按什么顺序施工、踩了什么坑、为什么这么选。
+- 每个版本一份，记录**具体怎么做**：用什么技术、目录怎么建、按什么顺序施工、踩了什么坑、为什么这么选。
 - 边做边更新。做完一步就把状态改掉，遇到坑就记下来。
-- 执行文档不能偷偷改架构方向。真要改方向，先改 `architecture.html`，再回来改执行文档。
+- 执行文档不能偷偷改方向。真要改方向，先改 `plan.md`，再回来改执行文档。
+
+### 3. 旧文档和草稿
+
+- `docs/旧版方案/`：多 agent 时期的文档，只读，不再更新。旧代码在 git tag `archive/multi-agent`。
+- `docs/新思路/`：新路线的原始草稿，开工各版本时参考。跟 `plan.md` 冲突时以 `plan.md` 为准。
 
 ### 写作风格
 
@@ -32,8 +37,8 @@
 
 ## 代码相关
 
-- P0、P1、P1.5 已完成。P2 开发和本地验收完成，当前协议为 6。staging 发布及官方 filesystem 验收步骤见 `docs/p2.md` 第十二节。架构见 `docs/architecture.html` v0.26，下一阶段是 P2.5：Coding 工作台的接入方案在 `docs/p2.5.md`（接 Codex app-server，地基和验证已做完），交接 Codex 的施工说明在 `docs/handoff-p2.5-codex.md`；视觉先保持现状，这轮不做视觉换新。再下一阶段 P3（iOS / iPadOS，SwiftUI）的方案在 `docs/p3.md`，已开工（工程骨架、协议模型生成已完成）。
-- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/p0.md` 的踩坑记录）。
+- 当前在做 V1（写代码，Codex），施工顺序和状态见 `docs/v1.md`。总计划 `docs/plan.md` v1.0。视觉保持现状，这轮不做视觉换新。
+- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/旧版方案/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
 - 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
@@ -67,7 +72,7 @@
 - `pnpm codex:download`：把 `codex.json` 里固定版本的 Codex 下到仓库根目录的 `.codex-runtime/`（不提交），校验 sha512
 - `pnpm codex:generate`：用固定版本重新生成协议类型到 `generated/`。升级 Codex 后跑，生成的文件一起提交
 - `pnpm codex:spike`：连真的 app-server 走一遍验证。会花用户 Codex 账号的额度，跑之前先问
-- Codex 版本只写在 `codex.json`，别追最新版，升级流程见 `docs/p2.5.md` 第十一节
+- Codex 版本只写在 `codex.json`，别追最新版，升级流程见 `docs/旧版方案/p2.5.md` 第十一节
 
 在 `apps/server` 目录下：
 
@@ -80,12 +85,12 @@
 
 ### 样式规范
 
-- 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-muted`、`text-muted-foreground`、`p-4`、`rounded-md`。语义色按 shadcn/ui 的名字（`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`……），对照表见 `docs/p1.5.md` 第五节。注意 `accent` 是悬停、选中时的浅底，品牌紫是 `primary`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
+- 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-muted`、`text-muted-foreground`、`p-4`、`rounded-md`。语义色按 shadcn/ui 的名字（`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`……），对照表见 `docs/旧版方案/p1.5.md` 第五节。注意 `accent` 是悬停、选中时的浅底，品牌紫是 `primary`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
 - 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
 - Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签，并使用系统滚动条。可用按钮和菜单项统一用手形光标。消息、任务结果等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
 - 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
-- token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（https://www.figma.com/design/z6DcKZDOeYv4G9903GePSl/SoloLab-UI-UX ），变量按 shadcn 命名；旧稿（https://www.figma.com/design/cvixf0HB9drSvVqK98CeDR/SoloLab ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/p0.md` 第 5 步。
-- Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/handoff-figma-components.md`。
+- token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（https://www.figma.com/design/z6DcKZDOeYv4G9903GePSl/SoloLab-UI-UX ），变量按 shadcn 命名；旧稿（https://www.figma.com/design/cvixf0HB9drSvVqK98CeDR/SoloLab ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/旧版方案/p0.md` 第 5 步。
+- Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/旧版方案/handoff-figma-components.md`。
 - 新增界面样式前先找现有组件及其变体。找不到匹配的组件时，先告知 Hugo，由他决定新增组件还是调整设计。
 - 字号只有五级：`text-xs`（11）、`text-sm`（13）、`text-base`（14）、`text-lg`（16）、`text-2xl`（22），都自带行高，一般不用再写 `leading-*`。这是 P1.5 定的「Mac 原生感」风格，正文一般用 `text-sm`。
 - 紫底按钮上的文字用 `text-primary-foreground`；删除这类危险按钮底色用 `bg-destructive`、文字用 `text-destructive-foreground`，不要用 `status-failed`。
@@ -117,4 +122,4 @@
 - `pnpm deploy:staging`：只部署服务端到 staging（https://sololab-staging.sololab-server.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
 - staging 的 `/` 和前端路由返回 404，`/api/health` 公开。OAuth 的 GET 回调 `/api/mcp/oauth/callback` 公开，使用一次性 state。其余业务 `/api/*` 必须带 `Origin: tauri://localhost`（Mac）或 `Origin: sololab-ios://app`（iOS），再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
 - staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署后检查 `/api/health` 的协议和 D1 状态，再用同版本的 Mac 客户端验证。
-- 部署 P2 前先准备 Vectorize 索引并应用 D1 迁移。现有 staging 密钥沿用原值，首次配置见 `docs/p0.md` 第八节。
+- 部署 P2 前先准备 Vectorize 索引并应用 D1 迁移。现有 staging 密钥沿用原值，首次配置见 `docs/旧版方案/p0.md` 第八节。
