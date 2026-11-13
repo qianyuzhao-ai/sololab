@@ -821,6 +821,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
               turns.map((turn) => (
                 <MessageScrollerItem key={turn.id}>
                   <CodingTimeline
+                    client={client}
                     items={turn.items}
                     isRunning={turn.status === "inProgress"}
                     approvals={approvals.filter(({ request }) => request.turnId === turn.id)}

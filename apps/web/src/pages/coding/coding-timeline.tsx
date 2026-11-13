@@ -1,5 +1,17 @@
-import type { v2 } from "@sololab/codex-protocol";
-import { Check, Copy, FileCode2, FoldVertical, GitFork, Pencil, Terminal } from "lucide-react";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
+import {
+  AudioLines,
+  Check,
+  Copy,
+  FileCode2,
+  FoldVertical,
+  GitFork,
+  Image,
+  Link,
+  Pencil,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Markdown } from "../../components/markdown.tsx";
 import {
@@ -45,6 +57,7 @@ import {
   TraceTitle,
 } from "../../components/ui/trace.tsx";
 import { findOpenQuestion } from "../../lib/coding/async-question.ts";
+import { baseName } from "../../lib/coding/project-files.ts";
 
 import type { ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
@@ -54,6 +67,7 @@ import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 type Resend = (input: v2.UserInput[]) => Promise<boolean>;
 
 export function CodingTimeline({
+  client,
   items,
   isRunning = false,
   approvals = [],
@@ -66,6 +80,7 @@ export function CodingTimeline({
   answerable,
   onBranch,
 }: {
+  client?: CodexConnection;
   items: v2.ThreadItem[];
   isRunning?: boolean;
   approvals?: PendingApproval[];
@@ -140,6 +155,7 @@ export function CodingTimeline({
           return (
             <UserMessage
               key={item.id}
+              client={client}
               content={item.content}
               startedAt={item === firstUserMessage ? startedAt : undefined}
               onResend={onResend}
@@ -226,11 +242,13 @@ export function CodingTimeline({
 }
 
 function UserMessage({
+  client,
   content,
   startedAt,
   onResend,
   resendDisabled,
 }: {
+  client?: CodexConnection;
   content: v2.UserInput[];
   startedAt?: number | null;
   onResend?: Resend;
@@ -259,11 +277,21 @@ function UserMessage({
           {edit === undefined ? (
             <Bubble align="end" variant="muted" className="max-w-full">
               <BubbleContent className="rounded-2xl! border-0 [&_p]:whitespace-pre-line">
-                <Markdown
-                  text={content
-                    .map((part) => (part.type === "text" ? part.text : "［附件］"))
-                    .join("\n")}
-                />
+                {text && <Markdown text={text} />}
+                {content.some((part) => part.type !== "text") && (
+                  <ul aria-label="已发送的附件" className="flex flex-wrap gap-2">
+                    {content.map((part) =>
+                      part.type === "text" ? null : (
+                        <li
+                          key={`${part.type}:${"path" in part ? part.path : "url" in part ? part.url : part.fileId}`}
+                          className="min-w-0 max-w-full"
+                        >
+                          <UserAttachment part={part} client={client} />
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                )}
               </BubbleContent>
             </Bubble>
           ) : (
@@ -685,29 +713,124 @@ function ToolOutput({ part }: { part: v2.DynamicToolCallOutputContentItem }) {
   return <MediaAttachment title="工具返回的音频" />;
 }
 
+function UserAttachment({
+  part,
+  client,
+}: {
+  part: Exclude<v2.UserInput, { type: "text" }>;
+  client?: CodexConnection;
+}) {
+  const path = part.type === "localImage" ? part.path : undefined;
+  const [preview, setPreview] = useState<{ path: string; image?: string; error?: boolean }>();
+  useEffect(() => {
+    if (!path || !client) return;
+    let cancelled = false;
+    const mime = /\.(jpe?g)$/i.test(path) ? "jpeg" : path.split(".").at(-1)?.toLowerCase();
+    void client.request<v2.FsReadFileResponse>("fs/readFile", { path }).then(
+      ({ dataBase64 }) => {
+        if (!cancelled) setPreview({ path, image: `data:image/${mime};base64,${dataBase64}` });
+      },
+      () => {
+        if (!cancelled) setPreview({ path, error: true });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [path, client]);
+
+  switch (part.type) {
+    case "localImage": {
+      const current = preview?.path === part.path ? preview : undefined;
+      return (
+        <MediaAttachment
+          title={current?.error ? "无法预览图片" : "图片"}
+          image={current?.image}
+          icon={<Image aria-hidden="true" />}
+          imageClassName="w-24!"
+          thumbnailOnly
+        />
+      );
+    }
+    case "image":
+      return (
+        <MediaAttachment
+          title="图片"
+          image={"url" in part ? part.url : undefined}
+          icon={<Image aria-hidden="true" />}
+          imageClassName="w-24!"
+          thumbnailOnly
+        />
+      );
+    case "skill":
+      return (
+        <MediaAttachment
+          title={part.name}
+          description={`技能 · ${part.path}`}
+          icon={<Sparkles aria-hidden="true" />}
+        />
+      );
+    case "mention":
+      return (
+        <MediaAttachment
+          title={part.name}
+          description={`引用 · ${part.path}`}
+          icon={<Link aria-hidden="true" />}
+        />
+      );
+    case "audio":
+    case "localAudio":
+      return (
+        <MediaAttachment
+          title={part.type === "localAudio" ? baseName(part.path) : "音频"}
+          description={part.type === "localAudio" ? part.path : undefined}
+          icon={<AudioLines aria-hidden="true" />}
+        />
+      );
+  }
+}
+
 function MediaAttachment({
   title,
   description,
   image,
+  icon,
+  imageClassName,
+  thumbnailOnly = false,
 }: {
   title: string;
   description?: string;
   image?: string;
+  icon?: ReactNode;
+  imageClassName?: string;
+  thumbnailOnly?: boolean;
 }) {
-  const preview = image && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image);
+  const [failedImage, setFailedImage] = useState<string>();
+  const preview =
+    image && image !== failedImage && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image);
   return (
-    <Attachment size="sm">
-      {preview && (
-        <AttachmentMedia variant="image">
-          <img src={image} alt={title} />
+    <Attachment
+      size="sm"
+      className={thumbnailOnly ? "min-w-0" : undefined}
+      aria-label={thumbnailOnly ? title : undefined}
+    >
+      {preview ? (
+        <AttachmentMedia variant="image" className={imageClassName}>
+          <img src={image} alt={title} loading="lazy" onError={() => setFailedImage(image)} />
         </AttachmentMedia>
+      ) : icon ? (
+        <AttachmentMedia className={thumbnailOnly ? imageClassName : undefined}>
+          {icon}
+        </AttachmentMedia>
+      ) : null}
+      {!thumbnailOnly && (
+        <AttachmentContent>
+          <AttachmentTitle>{title}</AttachmentTitle>
+          {description && (
+            <AttachmentDescription title={description}>{description}</AttachmentDescription>
+          )}
+        </AttachmentContent>
       )}
-      <AttachmentContent>
-        <AttachmentTitle>{title}</AttachmentTitle>
-        {description && (
-          <AttachmentDescription title={description}>{description}</AttachmentDescription>
-        )}
-      </AttachmentContent>
     </Attachment>
   );
 }
