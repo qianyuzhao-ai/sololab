@@ -6,7 +6,8 @@
  * - 所有标签共用一个独立的持久化分区 persist:browser，登录状态重启后还在，跟 App 自己的数据完全分开；
  * - 不加预加载脚本，开沙箱，网页碰不到 window.sololab；
  * - 只开 http 和 https；网页要开新窗口时，交给界面开成新标签；
- * - 摄像头、定位、通知这些权限一律拒绝，只允许写剪贴板。
+ * - 摄像头、定位、通知这些权限一律拒绝，只允许写剪贴板；
+ * - 页面的报错（控制台 error、没接住的异常、加载失败）推给界面，可以一键填进 Codex 的输入框。
  */
 import { connect } from "node:net";
 import { type BrowserWindow, type Rectangle, session, shell, WebContentsView } from "electron";
@@ -86,6 +87,35 @@ export class Browsers {
     contents.on("did-stop-loading", () => load(false));
     contents.on("did-navigate-in-page", () => load(contents.isLoading()));
     contents.on("page-title-updated", (_event, title) => onEvent({ type: "title", title }));
+    // 报错：没接住的异常在 Chromium 里也是一条 error 级别的控制台消息。
+    contents.on("console-message", (details) => {
+      if (details.level !== "error") return;
+      onEvent({
+        type: "consoleError",
+        error: {
+          message: details.message,
+          ...(details.sourceId && { source: details.sourceId }),
+          ...(details.lineNumber > 0 && { line: details.lineNumber }),
+          pageUrl: contents.getURL(),
+          at: Date.now(),
+        },
+      });
+    });
+    contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+      // -3 是「已取消」：用户点了停止、或者又跳到别的地址，不算报错。
+      if (code === -3) return;
+      onEvent({
+        type: "consoleError",
+        error: {
+          message: `${isMainFrame ? "页面" : "页面里的子框架"}加载失败：${description}（${code}）`,
+          pageUrl: url,
+          at: Date.now(),
+        },
+      });
+    });
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) onEvent({ type: "consoleCleared" });
+    });
     contents.on("will-navigate", (event, next) => {
       if (!NAVIGABLE.has(new URL(next).protocol)) event.preventDefault();
     });

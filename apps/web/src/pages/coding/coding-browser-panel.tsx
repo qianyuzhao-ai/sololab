@@ -1,9 +1,10 @@
 import type { CodexConnection, v2 } from "@sololab/codex-protocol";
-import type { BrowserEvent } from "@sololab/desktop/api";
+import type { BrowserEvent, ConsoleError } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
+  CircleAlert,
   Globe,
   LoaderCircle,
   Play,
@@ -30,12 +31,18 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import {
   BROWSER_PREFS_KEY,
   readBrowserPrefs,
   VIEWPORTS,
   type Viewport,
 } from "../../lib/coding/browser-prefs.ts";
+import {
+  appendConsoleError,
+  errorLocation,
+  formatConsoleErrors,
+} from "../../lib/coding/console-errors.ts";
 import {
   LAUNCH_CONFIG_DIR,
   LAUNCH_CONFIG_PATH,
@@ -47,7 +54,7 @@ import {
   splitCommandLine,
   upsertLaunchServer,
 } from "../../lib/coding/launch-config.ts";
-import { browserRequests } from "../../lib/coding/panel-requests.ts";
+import { browserRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
 import {
   browserClearData,
@@ -65,7 +72,14 @@ import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
-type BrowserTab = { id: string; url: string; title: string; loading: boolean };
+type BrowserTab = {
+  id: string;
+  url: string;
+  title: string;
+  loading: boolean;
+  /** 这个标签当前页面的报错。跳到别的页面时清空。 */
+  errors: ConsoleError[];
+};
 
 // 原生 WebView 叠在网页上面，会挡住菜单和弹窗。只要页面上有这些东西开着，就先把它藏起来。
 const OVERLAY = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]';
@@ -123,7 +137,7 @@ export function CodingBrowserPanel({
       updateTab(current.id, { url, title: "", loading: true });
       return;
     }
-    const tab = { id: crypto.randomUUID(), url, title: "", loading: true };
+    const tab = { id: crypto.randomUUID(), url, title: "", loading: true, errors: [] };
     setTabs((previous) => [...previous, tab]);
     setActive(tab.id);
   };
@@ -188,6 +202,13 @@ export function CodingBrowserPanel({
         updateTab(id, { url: event.url, loading: event.loading });
         if (activeRef.current === id) setAddress(event.url);
       } else if (event.type === "title") updateTab(id, { title: event.title || "" });
+      else if (event.type === "consoleError")
+        setTabs((previous) =>
+          previous.map((tab) =>
+            tab.id === id ? { ...tab, errors: appendConsoleError(tab.errors, event.error) } : tab,
+          ),
+        );
+      else if (event.type === "consoleCleared") updateTab(id, { errors: [] });
       else openTabRef.current(event.url);
     };
     const target = viewportRect(rect, prefs.viewport);
@@ -574,6 +595,15 @@ export function CodingBrowserPanel({
             spellCheck={false}
             className="h-7 min-w-0 flex-1 rounded-md bg-muted px-3 text-center text-sm outline-none focus:text-left focus-visible:ring-2 focus-visible:ring-ring"
           />
+          {activeTab && activeTab.errors.length > 0 && (
+            <ConsoleErrors
+              errors={activeTab.errors}
+              onSend={(errors) =>
+                composerRequests.send({ project, text: formatConsoleErrors(errors) })
+              }
+              onClear={() => updateTab(activeTab.id, { errors: [] })}
+            />
+          )}
         </form>
         {error && (
           <p
@@ -606,8 +636,86 @@ export function CodingBrowserPanel({
   );
 }
 
+/**
+ * 地址栏右边的报错角标：显示当前页面的报错数，点开是列表。
+ * 「发给 Codex」只是填进输入框，不直接发：要不要打断 Codex 手上的活，由人决定。
+ * 弹出层是 dialog，开着的时候原生网页视图会藏起来（见上面的 OVERLAY），不会挡住它。
+ */
+function ConsoleErrors({
+  errors,
+  onSend,
+  onClear,
+}: {
+  errors: ConsoleError[];
+  onSend: (errors: ConsoleError[]) => void;
+  onClear: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const send = (selected: ConsoleError[]) => {
+    onSend(selected);
+    setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          aria-label={`页面有 ${errors.length} 个报错`}
+          className="shrink-0 gap-1 text-destructive hover:text-destructive"
+        >
+          <CircleAlert aria-hidden="true" />
+          {errors.length}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-96 flex-col gap-2 p-2">
+        <div className="flex items-center gap-2 px-1">
+          <h2 className="m-0 flex-1 text-sm font-medium">页面报错</h2>
+          <Button type="button" size="xs" variant="ghost" onClick={onClear}>
+            清空
+          </Button>
+          <Button type="button" size="xs" onClick={() => send(errors)}>
+            全部发给 Codex
+          </Button>
+        </div>
+        <ul aria-label="页面报错" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+          {errors.map((error, index) => {
+            const location = errorLocation(error);
+            return (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后加或整体清空，下标就是稳定的。
+                key={index}
+                className="flex items-start gap-2 rounded-md p-2 hover:bg-muted"
+              >
+                <div data-selectable className="min-w-0 flex-1">
+                  <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap">
+                    {error.message}
+                  </p>
+                  {location && (
+                    <p className="m-0 mt-1 truncate text-xs text-muted-foreground">{location}</p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => send([error])}
+                >
+                  发给 Codex
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function blankTab(): BrowserTab {
-  return { id: crypto.randomUUID(), url: "", title: "", loading: false };
+  return { id: crypto.randomUUID(), url: "", title: "", loading: false, errors: [] };
 }
 
 function tabLabel(tab: BrowserTab) {

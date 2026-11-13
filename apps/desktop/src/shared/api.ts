@@ -29,12 +29,27 @@ export type TerminalEvent =
   | { type: "output"; data: string }
   | { type: "closed"; code: number | null };
 
+/** 内置浏览器里页面的一条报错：控制台的 error、没接住的异常，或者页面加载失败。 */
+export type ConsoleError = {
+  message: string;
+  /** 出错的源文件地址。加载失败时没有。 */
+  source?: string;
+  line?: number;
+  /** 出错时页面的地址。 */
+  pageUrl: string;
+  /** 时间戳（毫秒）。 */
+  at: number;
+};
+
 /** 内置浏览器推给界面的事件。 */
 export type BrowserEvent =
   | { type: "load"; url: string; loading: boolean }
   | { type: "title"; title: string }
   /** 网页要开新窗口（target=_blank、window.open），交给界面开成新标签。 */
-  | { type: "newTab"; url: string };
+  | { type: "newTab"; url: string }
+  | { type: "consoleError"; error: ConsoleError }
+  /** 页面跳走了（不是页内跳转），之前的报错清空。 */
+  | { type: "consoleCleared" };
 
 /** 浏览器视图在窗口里的位置和大小，单位是 CSS 像素。 */
 export type BrowserRect = { x: number; y: number; width: number; height: number };
