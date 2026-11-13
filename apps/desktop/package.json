@@ -23,5 +23,8 @@
   "main": "out/main/index.js",
   "exports": {
     "./api": "./src/shared/api.ts"
+  },
+  "dependencies": {
+    "@sololab/codex-protocol": "workspace:*"
   }
 }

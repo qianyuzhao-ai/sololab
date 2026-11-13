@@ -17,3 +17,44 @@ const meta = {
 
 export default meta;
 export const FileAndCommand: StoryObj<typeof meta> = {};
+
+/** 异步提问：Codex 问完又补了一句话。选择列表要留在提问上，问题不重复显示。 */
+export const AsyncQuestionThenReply: StoryObj<typeof meta> = {
+  args: {
+    answerable: true,
+    onResend: async () => true,
+    items: [
+      {
+        type: "userMessage",
+        id: "u",
+        clientId: null,
+        content: [
+          { type: "text", text: "给我一个要选择的审批，比如明天吃什么", text_elements: [] },
+        ],
+      },
+      {
+        type: "agentMessage",
+        id: "q",
+        text: "请审批明天的午餐安排，你选择哪一项？\n- 批准：番茄牛腩饭\n- 改选：鸡腿饭\n- 改选：牛肉面",
+        phase: "final_answer",
+        memoryCitation: null,
+        delivery: "async",
+        questions: [
+          {
+            title: "请审批明天的午餐安排，你选择哪一项？",
+            options: ["批准：番茄牛腩饭", "改选：鸡腿饭", "改选：牛肉面"],
+          },
+        ],
+      },
+      {
+        type: "agentMessage",
+        id: "after",
+        text: "已发起午餐审批，请选择你想吃的方案。",
+        phase: "final_answer",
+        memoryCitation: null,
+        delivery: null,
+        questions: null,
+      },
+    ],
+  },
+};

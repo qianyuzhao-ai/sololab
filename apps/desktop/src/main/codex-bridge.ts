@@ -7,7 +7,7 @@
  * - stderr 只留最近 500 行，排查问题用；
  * - 子进程放进自己的进程组，停的时候整组一起杀，免得留下孤儿进程。
  *
- * 第 3 块会把 CodexClient 也挪进主进程，到时候这里就是它的传输层。
+ * 它是 Codex 中心（codex-center.ts）的传输层：中心里的 CodexClient 经它收发每一行。
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";

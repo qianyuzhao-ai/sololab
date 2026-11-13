@@ -2,11 +2,13 @@
  * SoloLab 的 Mac App（Electron 版）主进程。
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
- * 现在只有 Codex（第 2 块），终端、内置浏览器、文件操作在第 4 块从 Tauri 版搬过来。
+ * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
+ * 终端、内置浏览器、文件操作在第 4 块从 Tauri 版搬过来。
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { type RequestId, type ServerReply, serializeError } from "@sololab/codex-protocol";
 import {
   app,
   BrowserWindow,
@@ -18,8 +20,10 @@ import {
   shell,
 } from "electron";
 import { type AttachmentKind, channels, type ThemeSource } from "../shared/api.ts";
-import { CodexBridge } from "./codex-bridge.ts";
+import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
+import { EventBatcher } from "./event-batcher.ts";
+import { ThreadOrigins } from "./thread-origins.ts";
 
 /** 开发时界面由 apps/web 的 Vite 提供（pnpm dev:electron 会设这个变量）。 */
 const rendererUrl = process.env.SOLOLAB_RENDERER_URL;
@@ -28,10 +32,25 @@ let mainWindow: BrowserWindow | undefined;
 let quitting = false;
 
 const runtime = new CodexRuntime(join(app.getPath("appData"), "app.sololab.desktop", "codex"));
-const codex = new CodexBridge({
-  onMessage: (line) => mainWindow?.webContents.send(channels.codexMessage, line),
-  onClose: (reason) => mainWindow?.webContents.send(channels.codexClosed, reason),
+const codex = new CodexCenter({
+  launch: () => runtime.launch(),
+  clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
+  origins: new ThreadOrigins(join(app.getPath("userData"), "codex-thread-origins.json")),
 });
+
+/** 中心的事件攒一帧再发给界面。 */
+const batcher = new EventBatcher((events) => {
+  const contents = mainWindow?.webContents;
+  if (contents && !contents.isDestroyed()) contents.send(channels.codexEvents, events);
+});
+/** 界面这边的订阅。页面每次（重新）连接都换一个新的，中心会补发还没回答的审批。 */
+let unsubscribeUi: (() => void) | undefined;
+
+function attachUi() {
+  unsubscribeUi?.();
+  batcher.clear();
+  unsubscribeUi = codex.subscribe((event) => batcher.push(event));
+}
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -117,12 +136,30 @@ function registerIpc() {
   handle(channels.codexInstallRuntime, (event) =>
     runtime.install((progress) => event.sender.send(channels.codexInstallProgress, progress)),
   );
-  handle(channels.codexStart, () => codex.start(() => runtime.launch()));
-  handle(channels.codexSend, (_event, message: unknown) => {
-    if (typeof message !== "string") throw new Error("Codex 消息必须是字符串");
-    return codex.send(message);
+  handle(channels.codexConnect, async () => {
+    attachUi();
+    return codex.ready();
   });
-  handle(channels.codexStop, () => codex.stop());
+  handle(channels.codexRequest, async (_event, method: unknown, params: unknown) => {
+    if (typeof method !== "string") throw new Error("Codex 方法名必须是字符串");
+    try {
+      const result = await codex.request(method, params, "user");
+      return { ok: true, result };
+    } catch (error) {
+      return { ok: false, error: serializeError(error) };
+    } finally {
+      // 先把攒着的通知发出去，再回结果，界面看到的顺序跟 app-server 发的一样。
+      batcher.flush();
+    }
+  });
+  handle(channels.codexRespond, (_event, id: unknown, reply: unknown) => {
+    if (typeof id !== "string" && typeof id !== "number") throw new Error("请求 id 不对");
+    if (typeof reply !== "object" || reply === null) throw new Error("回复格式不对");
+    codex.respond(id as RequestId, reply as ServerReply);
+  });
+  handle(channels.codexRestart, async () => {
+    await codex.restart();
+  });
   handle(channels.codexStderr, () => codex.stderr());
   handle(channels.codexPickProject, async () => {
     const window = mainWindow;

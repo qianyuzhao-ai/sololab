@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
@@ -76,7 +76,7 @@ export function CodingBrowserPanel({
   onRunCommand,
   ...controls
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   visible: boolean;
   /** 在终端面板里新开一个标签跑命令（启动服务用）。 */

@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, GitBranch, Laptop, LoaderCircle, Plug } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
@@ -63,7 +63,7 @@ export function CodingSessionPanel({
   threadId,
   className,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project?: string;
   threadId?: string;
   className?: string;
@@ -370,7 +370,7 @@ function ContextDetail({
   running,
   usage,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project?: string;
   threadId?: string;
   running: boolean;
@@ -559,7 +559,7 @@ function TurnUsageBars({ turns }: { turns: TurnTokenUsage[] }) {
 const fromMicros = (value: bigint | number) => (Number(value) / 1_000_000).toFixed(2);
 
 /** account/usage/read 带会话 ID：按模型、思考强度、速度分组的估算消耗。展开时才请求。 */
-function ThreadCost({ client, threadId }: { client: CodexClient; threadId: string }) {
+function ThreadCost({ client, threadId }: { client: CodexConnection; threadId: string }) {
   const cost = useQuery({
     queryKey: ["codex", "thread-cost", threadId],
     staleTime: 30_000,
@@ -621,7 +621,7 @@ const DEFAULT_AUTO_COMPACT_RATIO = 0.9;
  * 配的值比上下文上限还大时（比如换了个窗口更小的模型），按上限算，不然「还剩」会比上限还多。
  */
 function useAutoCompactLimit(
-  client: CodexClient,
+  client: CodexConnection,
   project: string | undefined,
   window: number | null,
 ) {
@@ -651,7 +651,7 @@ function CompactRow({
   limit,
   configured,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   threadId: string;
   running: boolean;
   used: number;
