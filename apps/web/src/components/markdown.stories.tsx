@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-// 两端共用的 Markdown 样例，iOS 那边用同一份验收（fixtures/README.md）
-import sharedSamples from "../../../../fixtures/markdown/samples.md?raw";
 import { Markdown } from "./markdown.tsx";
+// 覆盖各种 Markdown 语法的样例
+import sharedSamples from "./markdown-samples.md?raw";
 
 const sample = `## 本周进展
 

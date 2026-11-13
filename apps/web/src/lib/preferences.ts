@@ -4,12 +4,10 @@ import { isDesktop } from "./platform.ts";
 export const PREFERENCES_KEY = "sololab.preferences";
 export type Preferences = {
   theme: "system" | "light" | "dark";
-  notifications: boolean;
   codingFollowUp: "steer" | "queue";
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
-  notifications: false,
   codingFollowUp: "steer",
 };
 
@@ -18,7 +16,6 @@ export function parsePreferences(raw: string | null): Preferences {
     const value = JSON.parse(raw ?? "null");
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
-      notifications: value?.notifications === true,
       codingFollowUp: value?.codingFollowUp === "queue" ? "queue" : "steer",
     };
   } catch {

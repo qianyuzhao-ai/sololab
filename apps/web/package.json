@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:desktop": "VITE_API_BASE=https://staging.example.workers.dev vite build --outDir dist-desktop",
-    "build:desktop-local": "VITE_API_BASE=http://localhost:8787 vite build --outDir dist-desktop",
+    "build:desktop": "vite build --outDir dist-desktop",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
     "test": "vitest run",
@@ -33,16 +32,12 @@
     "@replit/codemirror-indentation-markers": "6.5.3",
     "@shadcn/react": "0.3.1",
     "@sololab/codex-protocol": "workspace:*",
-    "@sololab/protocol": "workspace:*",
     "@sololab/tokens": "workspace:*",
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-router": "1.170.45",
     "@tauri-apps/api": "2.12.4",
-    "@tauri-apps/plugin-autostart": "2.7.0",
-    "@tauri-apps/plugin-notification": "2.7.0",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
-    "better-auth": "1.7.12",
     "class-variance-authority": "0.7.1",
     "cmdk": "1.1.1",
     "cn": "0.5.0",
@@ -62,8 +57,7 @@
     "shiki": "4.5.0",
     "sonner": "2.0.8",
     "tw-animate-css": "1.4.0",
-    "vaul": "1.1.2",
-    "zod": "4.6.7"
+    "vaul": "1.1.2"
   },
   "devDependencies": {
     "@storybook/react-vite": "10.6.3",

@@ -1,16 +1,13 @@
 # sololab
 
-多 agent 个人工作台
+个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。
 
-Mac 客户端是产品入口。线上 Worker 只提供接口，不托管网页；浏览器仅用于本地开发和组件预览。
+现在在做 V1：Mac 上用 Codex 写代码的工作台，纯本地，不登录、不连服务端。
 
-- 架构方案：[docs/architecture.html](docs/architecture.html)（浏览器直接打开）
-- P0 执行文档：[docs/p0.md](docs/p0.md)
-- P1 执行文档：[docs/p1.md](docs/p1.md)
-- P1.5 执行文档：[docs/p1.5.md](docs/p1.5.md)
+- 总计划：[docs/plan.md](docs/plan.md)
+- V1 执行文档：[docs/v1.md](docs/v1.md)
 - 文档规范：[CLAUDE.md](CLAUDE.md)
-
-P1.5 已完成：组件迁移和本地代码检查通过，staging 已部署为仅接口服务，Mac 手感及 Mac 连 staging 的业务回归均由用户验收通过。记录见 [P1.5 执行文档](docs/p1.5.md)。下一阶段是 P2，尚未开始。
+- 旧的多 agent 方案：[docs/旧版方案/](docs/旧版方案/)，代码在 git tag `archive/multi-agent`
 
 ## 本地启动
 
@@ -30,42 +27,21 @@ P1.5 已完成：组件迁移和本地代码检查通过，staging 已部署为�
    pnpm install
    ```
 
-2. 在 `apps/server/` 下建一个 `.dev.vars` 文件，写两行：
-
-   ```
-   BETTER_AUTH_SECRET=...
-   MASTER_KEY=...
-   ```
-
-   两个值都用 `openssl rand -base64 32` 生成。这个文件不提交。
-   `MASTER_KEY` 是用来加密 API Key 的，换了以后，本地存过的 Key 就解不开了。
-
-3. 建本地数据库的表：
+2. 下载固定版本的 Codex（不提交，放在仓库根目录的 `.codex-runtime/`）：
 
    ```bash
-   pnpm db:migrate
+   pnpm --filter @sololab/codex-protocol codex:download
    ```
-
-   以后拉到了新的迁移文件，也要再跑一次。
 
 ### 日常开发
 
 在仓库根目录执行：
 
-| 命令               | 干什么                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`         | 同时启动服务端（http://localhost:8787）和 Mac 界面的本地预览（http://localhost:5173）。接口请求会被转给 8787 |
-| `pnpm dev:desktop` | 在 `pnpm dev` 的基础上再开 Mac 客户端，连本地服务端。别和 `pnpm dev` 同时开，端口会撞                        |
-| `pnpm storybook`   | 启动组件展示页（http://localhost:6006）                                                                      |
-| `pnpm db:migrate`  | 把 `apps/server/migrations/` 里的建表 SQL 用到本地数据库                                                     |
-
-登录时验证码不会发邮件，直接打印在服务端的日志里，去终端里找。
-
-### 部署 staging
-
-在 `apps/server` 目录执行 `pnpm deploy:staging`，只发布接口，不构建网页。Mac 界面在打包客户端时构建，CI 也继续检查前端和 Storybook 构建。
-
-部署后 `/` 返回 404，`/api/health` 正常。其他 API 只接受 Mac 客户端来源，并继续校验会话。完整步骤和所需密钥见 [CLAUDE.md](CLAUDE.md)。
+| 命令               | 干什么                                                                    |
+| ------------------ | ------------------------------------------------------------------------- |
+| `pnpm dev:desktop` | 启动界面的开发服务和 Mac 客户端                                           |
+| `pnpm dev`         | 只启动界面（http://localhost:5173）。浏览器里没有 Codex、终端这些本机能力 |
+| `pnpm storybook`   | 启动组件展示页（http://localhost:6006）                                   |
 
 ### 提交前
 
@@ -82,5 +58,5 @@ pnpm test
 开发服务卡住或者端口被占，先把残留进程清掉再重启：
 
 ```bash
-pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"
+pkill -f "[v]ite.js|[c]oncurrently"
 ```

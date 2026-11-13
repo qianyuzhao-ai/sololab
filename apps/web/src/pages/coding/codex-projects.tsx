@@ -77,7 +77,7 @@ import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.t
 import { recordTurnUsage, type TurnTokenUsage } from "../../lib/coding/token-history.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import { isDesktop } from "../../lib/platform.ts";
-import { useShell } from "../chat/app-shell.tsx";
+import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";

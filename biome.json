@@ -11,13 +11,11 @@
       "**",
       "!docs",
       "!**/generated",
-      "!**/worker-configuration.d.ts",
       "!apps/web/src/components/ui",
       "!apps/web/src/hooks",
       "!apps/web/src/lib/utils.ts",
       "!apps/web/src/lib/highlighter.tsx",
-      "!apps/ios/**/*.xcassets",
-      "!fixtures/markdown"
+      "!apps/web/src/components/markdown-samples.md"
     ]
   },
   "formatter": {
