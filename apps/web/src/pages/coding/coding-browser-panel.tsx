@@ -1,9 +1,10 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
+import type { BrowserEvent, ConsoleError } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
-import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
   ArrowRight,
+  CircleAlert,
   Globe,
   LoaderCircle,
   Play,
@@ -30,12 +31,18 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import {
   BROWSER_PREFS_KEY,
   readBrowserPrefs,
   VIEWPORTS,
   type Viewport,
 } from "../../lib/coding/browser-prefs.ts";
+import {
+  appendConsoleError,
+  errorLocation,
+  formatConsoleErrors,
+} from "../../lib/coding/console-errors.ts";
 import {
   LAUNCH_CONFIG_DIR,
   LAUNCH_CONFIG_PATH,
@@ -47,18 +54,32 @@ import {
   splitCommandLine,
   upsertLaunchServer,
 } from "../../lib/coding/launch-config.ts";
-import { browserRequests } from "../../lib/coding/panel-requests.ts";
+import { browserRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
+import {
+  browserClearData,
+  browserClose,
+  browserGo,
+  browserNavigate,
+  browserOpen,
+  browserReload,
+  browserSetBounds,
+  browserSetVisible,
+  openInChrome,
+  portOpen,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
-type BrowserEvent =
-  | { type: "load"; url: string; loading: boolean }
-  | { type: "title"; title: string }
-  | { type: "newTab"; url: string };
-
-type BrowserTab = { id: string; url: string; title: string; loading: boolean };
+type BrowserTab = {
+  id: string;
+  url: string;
+  title: string;
+  loading: boolean;
+  /** 这个标签当前页面的报错。跳到别的页面时清空。 */
+  errors: ConsoleError[];
+};
 
 // 原生 WebView 叠在网页上面，会挡住菜单和弹窗。只要页面上有这些东西开着，就先把它藏起来。
 const OVERLAY = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]';
@@ -76,7 +97,7 @@ export function CodingBrowserPanel({
   onRunCommand,
   ...controls
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   visible: boolean;
   /** 在终端面板里新开一个标签跑命令（启动服务用）。 */
@@ -116,7 +137,7 @@ export function CodingBrowserPanel({
       updateTab(current.id, { url, title: "", loading: true });
       return;
     }
-    const tab = { id: crypto.randomUUID(), url, title: "", loading: true };
+    const tab = { id: crypto.randomUUID(), url, title: "", loading: true, errors: [] };
     setTabs((previous) => [...previous, tab]);
     setActive(tab.id);
   };
@@ -142,7 +163,7 @@ export function CodingBrowserPanel({
   );
 
   const closeTab = (id: string) => {
-    void invoke("browser_close", { id }).catch(() => {});
+    void browserClose(id).catch(() => {});
     created.current.delete(id);
     sent.current.delete(id);
     setTabs((previous) => {
@@ -162,7 +183,7 @@ export function CodingBrowserPanel({
   // 卸载时关掉所有原生 WebView。
   useEffect(
     () => () => {
-      for (const id of created.current) void invoke("browser_close", { id }).catch(() => {});
+      for (const id of created.current) void browserClose(id).catch(() => {});
       created.current.clear();
     },
     [],
@@ -176,16 +197,22 @@ export function CodingBrowserPanel({
     if (!rect) return;
     const id = activeTab.id;
     created.current.add(id);
-    const events = new Channel<BrowserEvent>();
-    events.onmessage = (event) => {
+    const onEvent = (event: BrowserEvent) => {
       if (event.type === "load") {
         updateTab(id, { url: event.url, loading: event.loading });
         if (activeRef.current === id) setAddress(event.url);
       } else if (event.type === "title") updateTab(id, { title: event.title || "" });
+      else if (event.type === "consoleError")
+        setTabs((previous) =>
+          previous.map((tab) =>
+            tab.id === id ? { ...tab, errors: appendConsoleError(tab.errors, event.error) } : tab,
+          ),
+        );
+      else if (event.type === "consoleCleared") updateTab(id, { errors: [] });
       else openTabRef.current(event.url);
     };
     const target = viewportRect(rect, prefs.viewport);
-    void invoke("browser_open", { id, url: activeTab.url, ...target, events }).catch(() => {
+    void browserOpen(id, activeTab.url, target, onEvent).catch(() => {
       created.current.delete(id);
       setError("无法打开这个网址。");
     });
@@ -208,10 +235,10 @@ export function CodingBrowserPanel({
         const previous = sent.current.get(id);
         sent.current.set(id, key);
         if (target) {
-          void invoke("browser_set_bounds", { id, ...target }).catch(() => {});
+          void browserSetBounds(id, target).catch(() => {});
           if (!previous?.includes('"visible":true'))
-            void invoke("browser_set_visible", { id, visible: true }).catch(() => {});
-        } else void invoke("browser_set_visible", { id, visible: false }).catch(() => {});
+            void browserSetVisible(id, true).catch(() => {});
+        } else void browserSetVisible(id, false).catch(() => {});
       }
     };
     tick();
@@ -233,9 +260,7 @@ export function CodingBrowserPanel({
     });
     setAddress(url);
     if (created.current.has(activeTab.id))
-      void invoke("browser_navigate", { id: activeTab.id, url }).catch(() =>
-        setError("无法打开这个网址。"),
-      );
+      void browserNavigate(activeTab.id, url).catch(() => setError("无法打开这个网址。"));
   };
 
   // 项目里配置的本机服务。
@@ -268,15 +293,14 @@ export function CodingBrowserPanel({
     queryFn: async () => {
       const ports = new Set<number>();
       for (const server of servers.data ?? [])
-        if (await invoke<boolean>("browser_port_open", { port: server.port }).catch(() => false))
-          ports.add(server.port);
+        if (await portOpen(server.port)) ports.add(server.port);
       return ports;
     },
   });
 
   const startServer = async (server: LaunchServer) => {
     const url = serverUrl(server);
-    const up = () => invoke<boolean>("browser_port_open", { port: server.port }).catch(() => false);
+    const up = () => portOpen(server.port);
     if (await up()) return openTab(url);
     setStarting(server.name);
     onRunCommand(server.name, serverCommand(server));
@@ -447,10 +471,7 @@ export function CodingBrowserPanel({
                 disabled={!activeTab}
                 onSelect={() => {
                   if (activeTab)
-                    void run(
-                      () => invoke("browser_open_external", { url: activeTab.url }),
-                      "无法在外部浏览器中打开。",
-                    );
+                    void run(() => openInChrome(activeTab.url), "无法在外部浏览器中打开。");
                 }}
               >
                 在 Google Chrome 中打开
@@ -509,13 +530,17 @@ export function CodingBrowserPanel({
                 disabled={!activeTab}
                 onSelect={() => {
                   if (activeTab)
-                    void invoke("browser_clear_data", { id: activeTab.id })
+                    void browserClearData()
                       .then(() => {
                         setError(undefined);
-                        void invoke("browser_reload", { id: activeTab.id });
+                        void browserReload(activeTab.id);
                       })
                       .catch((reason: unknown) =>
-                        setError(typeof reason === "string" ? reason : "清除浏览数据失败。"),
+                        setError(
+                          reason instanceof Error || typeof reason === "string"
+                            ? String(reason instanceof Error ? reason.message : reason)
+                            : "清除浏览数据失败。",
+                        ),
                       );
                 }}
               >
@@ -537,7 +562,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label="后退"
             disabled={!activeTab?.url}
-            onClick={() => activeTab && void invoke("browser_go", { id: activeTab.id, delta: -1 })}
+            onClick={() => activeTab && void browserGo(activeTab.id, -1)}
           >
             <ArrowLeft aria-hidden="true" />
           </Button>
@@ -547,7 +572,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label="前进"
             disabled={!activeTab?.url}
-            onClick={() => activeTab && void invoke("browser_go", { id: activeTab.id, delta: 1 })}
+            onClick={() => activeTab && void browserGo(activeTab.id, 1)}
           >
             <ArrowRight aria-hidden="true" />
           </Button>
@@ -557,7 +582,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label="重新加载"
             disabled={!activeTab?.url}
-            onClick={() => activeTab && void invoke("browser_reload", { id: activeTab.id })}
+            onClick={() => activeTab && void browserReload(activeTab.id)}
           >
             <RotateCw aria-hidden="true" />
           </Button>
@@ -570,6 +595,15 @@ export function CodingBrowserPanel({
             spellCheck={false}
             className="h-7 min-w-0 flex-1 rounded-md bg-muted px-3 text-center text-sm outline-none focus:text-left focus-visible:ring-2 focus-visible:ring-ring"
           />
+          {activeTab && activeTab.errors.length > 0 && (
+            <ConsoleErrors
+              errors={activeTab.errors}
+              onSend={(errors) =>
+                composerRequests.send({ project, text: formatConsoleErrors(errors) })
+              }
+              onClear={() => updateTab(activeTab.id, { errors: [] })}
+            />
+          )}
         </form>
         {error && (
           <p
@@ -602,8 +636,86 @@ export function CodingBrowserPanel({
   );
 }
 
+/**
+ * 地址栏右边的报错角标：显示当前页面的报错数，点开是列表。
+ * 「发给 Codex」只是填进输入框，不直接发：要不要打断 Codex 手上的活，由人决定。
+ * 弹出层是 dialog，开着的时候原生网页视图会藏起来（见上面的 OVERLAY），不会挡住它。
+ */
+function ConsoleErrors({
+  errors,
+  onSend,
+  onClear,
+}: {
+  errors: ConsoleError[];
+  onSend: (errors: ConsoleError[]) => void;
+  onClear: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const send = (selected: ConsoleError[]) => {
+    onSend(selected);
+    setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          aria-label={`页面有 ${errors.length} 个报错`}
+          className="shrink-0 gap-1 text-destructive hover:text-destructive"
+        >
+          <CircleAlert aria-hidden="true" />
+          {errors.length}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-96 flex-col gap-2 p-2">
+        <div className="flex items-center gap-2 px-1">
+          <h2 className="m-0 flex-1 text-sm font-medium">页面报错</h2>
+          <Button type="button" size="xs" variant="ghost" onClick={onClear}>
+            清空
+          </Button>
+          <Button type="button" size="xs" onClick={() => send(errors)}>
+            全部发给 Codex
+          </Button>
+        </div>
+        <ul aria-label="页面报错" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+          {errors.map((error, index) => {
+            const location = errorLocation(error);
+            return (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后加或整体清空，下标就是稳定的。
+                key={index}
+                className="flex items-start gap-2 rounded-md p-2 hover:bg-muted"
+              >
+                <div data-selectable className="min-w-0 flex-1">
+                  <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap">
+                    {error.message}
+                  </p>
+                  {location && (
+                    <p className="m-0 mt-1 truncate text-xs text-muted-foreground">{location}</p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => send([error])}
+                >
+                  发给 Codex
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function blankTab(): BrowserTab {
-  return { id: crypto.randomUUID(), url: "", title: "", loading: false };
+  return { id: crypto.randomUUID(), url: "", title: "", loading: false, errors: [] };
 }
 
 function tabLabel(tab: BrowserTab) {

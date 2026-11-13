@@ -5,11 +5,11 @@ import { cn } from "../lib/utils.ts";
 import { FileIcon } from "./file-icon.tsx";
 
 const markTone: Record<GitMark, string> = {
-  M: "text-diff-modified",
-  R: "text-diff-modified",
-  A: "text-diff-added",
-  U: "text-diff-added",
-  D: "text-diff-removed",
+  M: "text-amber-600 dark:text-amber-400",
+  R: "text-amber-600 dark:text-amber-400",
+  A: "text-green-600 dark:text-green-400",
+  U: "text-green-600 dark:text-green-400",
+  D: "text-red-600 dark:text-red-400",
   C: "text-destructive",
 };
 
@@ -52,7 +52,7 @@ export function FileTreeRow({
   /** 被 git 忽略的，显示成灰色。 */
   ignored?: boolean;
 } & Omit<ComponentProps<"button">, "children">) {
-  const tone = mark ? markTone[mark] : changed ? "text-diff-modified" : undefined;
+  const tone = mark ? markTone[mark] : changed ? "text-amber-600 dark:text-amber-400" : undefined;
   return (
     <button
       type="button"
@@ -64,7 +64,7 @@ export function FileTreeRow({
         selected && "bg-accent",
         className,
       )}
-      style={{ paddingLeft: `calc(var(--sl-space-unit) * ${depth * 3 + 2})` }}
+      style={{ paddingLeft: `calc(var(--spacing) * ${depth * 3 + 2})` }}
       {...props}
     >
       {isDirectory ? (
@@ -88,7 +88,7 @@ export function FileTreeRow({
         </span>
       ) : (
         changed && (
-          <span className="size-1.5 shrink-0 rounded-full bg-diff-modified">
+          <span className="size-1.5 shrink-0 rounded-full bg-amber-500">
             <span className="sr-only">有改动</span>
           </span>
         )

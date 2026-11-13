@@ -1,6 +1,6 @@
-import { Link, Outlet, useMatchRoute } from "@tanstack/react-router";
+import { Link, Outlet, useLocation, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { DialogClose } from "../../components/ui/dialog.tsx";
@@ -13,17 +13,27 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from "../../components/ui/sidebar.tsx";
-import { useCloseSettings } from "../chat/workspace-layout.tsx";
 
-/** 设置弹窗：左边导航，右边内容独立滚动。 */
+/** 只接受站内路径，避免把外部地址当成返回位置。 */
+function safeReturnTo(value: string | undefined): string {
+  return value?.startsWith("/") && !value.startsWith("//") && !value.startsWith("/settings")
+    ? value
+    : "/";
+}
+
+/** 设置弹窗：左边导航，右边内容独立滚动。关掉时回到打开设置前的页面。 */
 export function SettingsLayout() {
-  const onClose = useCloseSettings();
+  const navigate = useNavigate();
+  // 切换设置页用的是 replace，不带 state，所以第一次打开时就把返回位置记下来。
+  const opener = useLocation({ select: (location) => location.state.settingsReturnTo });
+  const returnTo = useRef(safeReturnTo(opener));
+  const onClose = () => navigate({ href: returnTo.current });
   return (
     <Dialog
       open
       size="l"
       title="偏好设置"
-      description="管理个人偏好、Bots 和 Coding 工作台设置。"
+      description="管理个人偏好和 Coding 工作台设置。"
       closeControl={
         <DialogClose asChild>
           <Button
@@ -33,7 +43,7 @@ export function SettingsLayout() {
             aria-label="关闭偏好设置"
             className="group absolute top-2 left-2 z-10 rounded-full hover:bg-transparent"
           >
-            <span className="grid size-3.5 place-items-center rounded-full bg-destructive text-destructive-foreground">
+            <span className="grid size-3.5 place-items-center rounded-full bg-destructive text-white">
               <X
                 aria-hidden="true"
                 className="size-2.5 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
@@ -61,13 +71,6 @@ export function SettingsLayout() {
                     账号 · 即将支持
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-              </NavGroup>
-              <NavGroup title="Bots">
-                <NavItem to="/settings/providers">模型配置</NavItem>
-                <NavItem to="/settings/agents">Agent</NavItem>
-                <NavItem to="/settings/customize">自定义</NavItem>
-                <NavItem to="/settings/profile">关于你</NavItem>
-                <NavItem to="/settings/usage">用量</NavItem>
               </NavGroup>
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">编辑器</NavItem>
@@ -103,14 +106,7 @@ function NavItem({
   to,
   children,
 }: {
-  to:
-    | "/settings/general"
-    | "/settings/providers"
-    | "/settings/agents"
-    | "/settings/profile"
-    | "/settings/customize"
-    | "/settings/usage"
-    | "/settings/coding/editor";
+  to: "/settings/general" | "/settings/coding/editor";
   children: string;
 }) {
   const matchRoute = useMatchRoute();

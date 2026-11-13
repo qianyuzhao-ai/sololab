@@ -40,7 +40,7 @@ export function CodingPanelHeader({
   const header = (
     <>
       <SidebarHeader
-        data-tauri-drag-region={titlebar ? "" : undefined}
+        data-drag-region={titlebar ? "" : undefined}
         className="h-11 shrink-0 flex-row items-center justify-between gap-1 px-3 py-0"
       >
         <div className="flex min-w-0 items-center gap-2">

@@ -4,12 +4,12 @@ import { Button } from "../../components/ui/button.tsx";
 import { Progress } from "../../components/ui/progress.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { useCodex } from "../../lib/coding/use-codex.tsx";
-import { AppShell } from "../chat/app-shell.tsx";
+import { AppShell } from "../app-shell.tsx";
 import { CodexAccount } from "./codex-account.tsx";
 import { CodexLoginFrame } from "./codex-login-panel.tsx";
 import type { CodingSessionSelection } from "./codex-projects.tsx";
 
-// 最后打开的会话记在本机：切到别的页面（比如 Bots）再回来、甚至重开 App，都回到这个会话。
+// 最后打开的会话记在本机：切到别的页面（比如设置）再回来、甚至重开 App，都回到这个会话。
 // 只放在页面的 state 里的话，页面一卸载就没了。
 const SELECTION_KEY = "sololab.coding.lastSelection";
 
@@ -48,7 +48,7 @@ export function CodingPage() {
   }, [connect, state.status]);
 
   return (
-    <AppShell coding>
+    <AppShell>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {state.status === "ready" ? (
           <CodexAccount

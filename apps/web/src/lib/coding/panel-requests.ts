@@ -44,3 +44,7 @@ export type AttachmentRequest = {
   kind: "file" | "folder" | "image";
 };
 export const attachmentRequests = mailbox<AttachmentRequest>();
+
+/** 往当前会话的输入框里填一段字（比如浏览器的报错），由人看过再发。 */
+export type ComposerRequest = { project: string; text: string };
+export const composerRequests = mailbox<ComposerRequest>();

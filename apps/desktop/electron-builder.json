@@ -1,0 +1,33 @@
+{
+  "appId": "app.sololab.desktop",
+  "productName": "SoloLab",
+  "directories": {
+    "output": "release",
+    "buildResources": "resources"
+  },
+  "files": [
+    "out/**",
+    "package.json",
+    "!node_modules/node-pty/{src,deps,third_party,scripts,binding.gyp,typings}/**",
+    "!node_modules/node-pty/prebuilds/{win32-*,darwin-x64}/**",
+    "!node_modules/node-pty/build/**"
+  ],
+  "extraResources": [
+    {
+      "from": "../web/dist",
+      "to": "renderer"
+    }
+  ],
+  "asarUnpack": ["node_modules/node-pty/**"],
+  "npmRebuild": false,
+  "mac": {
+    "target": ["dir"],
+    "icon": "resources/sololab-logo.icon",
+    "category": "public.app-category.developer-tools",
+    "minimumSystemVersion": "13.0",
+    "hardenedRuntime": true,
+    "notarize": false,
+    "timestamp": "none"
+  },
+  "electronLanguages": ["en", "zh_CN"]
+}

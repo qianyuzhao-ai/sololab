@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "../../components/ui/badge.tsx";
 import {
@@ -58,7 +58,7 @@ export function CodingMcpDialog({
   open,
   onOpenChange,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   threadId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;

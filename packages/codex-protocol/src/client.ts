@@ -8,8 +8,8 @@
  * - 它发通知（只有 method），比如流式文字、命令输出、diff；
  * - 它发请求（有 id 和 method），比如「这条命令能跑吗」，我们要回响应。
  *
- * 这里不关心消息怎么送达：Node 里走子进程的 stdio（node-transport.ts），
- * Mac App 里走 Tauri（Rust 拉起进程，按行转发）。所以客户端只认 CodexTransport。
+ * 这里不关心消息怎么送达：测试和脚本里走 node-transport.ts，
+ * Mac App 里走主进程的 CodexBridge（apps/desktop/src/main/codex-bridge.ts）。所以客户端只认 CodexTransport。
  */
 import type {
   ClientInfo,
@@ -78,15 +78,41 @@ type Pending = {
   timer: ReturnType<typeof setTimeout> | undefined;
 };
 
-type ServerReply = { result: unknown } | { error: { code: number; message: string } };
+/** 回给服务端请求的内容：要么 result，要么 error。 */
+export type ServerReply = { result: unknown } | { error: { code: number; message: string } };
 type ServerRequestHandler = (params: unknown, id: RequestId) => unknown | Promise<unknown>;
 type NotificationListener = (params: unknown) => void;
 type AnyNotificationListener = (notification: ServerNotification) => void;
 
-const METHOD_NOT_FOUND = -32601;
-const INTERNAL_ERROR = -32603;
+export const METHOD_NOT_FOUND = -32601;
+export const INTERNAL_ERROR = -32603;
 
-export class CodexClient {
+/**
+ * 用 Codex 的一方依赖的接口。CodexClient 直接连 app-server；
+ * Electron 里界面拿到的是 RemoteCodexClient（center.ts），把调用转给主进程里的 Codex 中心。
+ */
+export interface CodexConnection {
+  initialize(clientInfo: ClientInfo): Promise<InitializeResponse>;
+  request<R = unknown, M extends ClientMethod = ClientMethod>(
+    method: M,
+    params: ParamsOf<M>,
+  ): Promise<R>;
+  notify(method: ClientNotification["method"]): void;
+  on<M extends NotificationMethod>(
+    method: M,
+    listener: (params: NotificationParams<M>) => void,
+  ): () => void;
+  onAny(listener: (notification: ServerNotification) => void): () => void;
+  onServerRequest(listener: (request: ServerRequest) => void): () => void;
+  handle<M extends ServerRequestMethod>(
+    method: M,
+    handler: (params: ServerRequestParams<M>, id: RequestId) => unknown | Promise<unknown>,
+  ): () => void;
+  readonly closed: boolean;
+  close(): void;
+}
+
+export class CodexClient implements CodexConnection {
   readonly #transport: CodexTransport;
   readonly #timeoutMs: number;
   readonly #onProtocolError: (error: Error, raw: string) => void;
@@ -95,6 +121,7 @@ export class CodexClient {
   readonly #anyListeners = new Set<AnyNotificationListener>();
   readonly #requestListeners = new Set<(request: ServerRequest) => void>();
   readonly #handlers = new Map<string, ServerRequestHandler>();
+  #fallback: ((request: ServerRequest) => unknown | Promise<unknown>) | undefined;
   readonly #unanswered = new Map<RequestId, symbol>();
   readonly #unsubscribe: (() => void)[];
   #nextId = 1;
@@ -194,6 +221,17 @@ export class CodexClient {
     };
   }
 
+  /**
+   * 没有专门 handler 的服务端请求都交给它。Codex 中心用它把所有审批、提问转给界面。
+   * 只能有一个；设了它以后，没注册的方法不再自动回「方法不存在」。
+   */
+  handleAny(handler: (request: ServerRequest) => unknown | Promise<unknown>): () => void {
+    this.#fallback = handler;
+    return () => {
+      if (this.#fallback === handler) this.#fallback = undefined;
+    };
+  }
+
   get closed(): boolean {
     return this.#closed !== undefined;
   }
@@ -262,7 +300,10 @@ export class CodexClient {
   }
 
   async #answer(id: RequestId, method: string, params: unknown): Promise<void> {
-    const handler = this.#handlers.get(method);
+    const fallback = this.#fallback;
+    const handler: ServerRequestHandler | undefined =
+      this.#handlers.get(method) ??
+      (fallback && ((params, id) => fallback({ id, method, params } as ServerRequest)));
     if (!handler) {
       this.#reply(id, { error: { code: METHOD_NOT_FOUND, message: `没有处理 ${method}` } });
       return;
@@ -274,7 +315,9 @@ export class CodexClient {
       const result = await handler(params, id);
       reply = { result: result ?? {} };
     } catch (error) {
-      reply = { error: { code: INTERNAL_ERROR, message: (error as Error).message } };
+      // handler 抛 CodexError 时保留它的 code（比如界面那边回的「方法不存在」）。
+      const code = error instanceof CodexError ? error.code : INTERNAL_ERROR;
+      reply = { error: { code, message: (error as Error).message } };
     }
     if (this.#unanswered.get(id) !== request) return;
     this.#unanswered.delete(id);

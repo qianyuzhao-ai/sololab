@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parsePreferences, shouldSendOnEnter } from "../src/lib/preferences.ts";
+import { isDarkTheme, parsePreferences, shouldSendOnEnter } from "../src/lib/preferences.ts";
 
 const enter = { key: "Enter", shiftKey: false, isComposing: false, keyCode: 13 };
 describe("偏好设置", () => {
-  it("损坏的存储恢复为跟随系统，不开启通知", () => {
+  it("损坏的存储恢复为默认值", () => {
     expect(parsePreferences("{")).toEqual({
       theme: "system",
-      notifications: false,
       codingFollowUp: "steer",
     });
   });
@@ -15,20 +14,24 @@ describe("偏好设置", () => {
       parsePreferences('{"theme":"invalid","sendMode":"random","notifications":"yes"}'),
     ).toEqual({
       theme: "system",
-      notifications: false,
       codingFollowUp: "steer",
     });
   });
-  it("恢复配色与后续消息偏好，并忽略旧的快捷键设置", () => {
+  it("恢复配色与后续消息偏好，并忽略旧的快捷键和通知设置", () => {
     expect(
       parsePreferences(
         '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"queue"}',
       ),
     ).toEqual({
       theme: "dark",
-      notifications: true,
       codingFollowUp: "queue",
     });
+  });
+  it("深色：手动选深色，或者跟随系统且系统是深色", () => {
+    expect(isDarkTheme("dark", false)).toBe(true);
+    expect(isDarkTheme("light", true)).toBe(false);
+    expect(isDarkTheme("system", true)).toBe(true);
+    expect(isDarkTheme("system", false)).toBe(false);
   });
   it("中文选字和换行不发送", () => {
     expect(shouldSendOnEnter({ ...enter, isComposing: true })).toBe(false);

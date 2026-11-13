@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { retryCodexBusy } from "./retry-busy.ts";
@@ -12,7 +12,7 @@ export type QueuedTurn = {
   status: "waiting" | "sending" | "failed";
 };
 
-export function useTurnQueue(client: CodexClient) {
+export function useTurnQueue(client: CodexConnection) {
   const queryClient = useQueryClient();
   const entries = useRef<QueuedTurn[]>([]);
   const [queue, setQueue] = useState<QueuedTurn[]>([]);

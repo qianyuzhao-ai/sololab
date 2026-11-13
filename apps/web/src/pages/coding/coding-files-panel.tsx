@@ -1,7 +1,6 @@
 import type { Text } from "@codemirror/state";
-import type { CodexClient, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { invoke } from "@tauri-apps/api/core";
 import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -59,6 +58,7 @@ import {
   relativePath,
   sortEntries,
 } from "../../lib/coding/project-files.ts";
+import { fileOpenWith, fileOpenWithApps, fileReveal } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
@@ -110,7 +110,7 @@ export function CodingFilesPanel({
   onOpenInTerminal,
   ...controls
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   /** 右键「在终端中打开」：在终端面板新开标签进到这个目录。 */
   onOpenInTerminal?: (dir: string) => void;
@@ -671,7 +671,7 @@ function FileEditor({
   onDirtyChange,
   registerSave,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   path: string;
   visible: boolean;
@@ -832,7 +832,7 @@ function FileEditor({
 type DirectoryProps = {
   /** 在终端面板新开一个标签，进到这个目录（绝对路径）。 */
   onOpenInTerminal?: (dir: string) => void;
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   dir: string;
   depth: number;
@@ -933,11 +933,10 @@ function FileContextMenu({
     queryKey: ["desktop", "open-with-apps"],
     enabled: isDesktop,
     staleTime: Number.POSITIVE_INFINITY,
-    queryFn: () => invoke<string[]>("file_open_with_apps"),
+    queryFn: fileOpenWithApps,
   });
   const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
-  const openWith = (app?: string) =>
-    void invoke("file_open_with", { path: absolute, app: app ?? null }).catch(() => {});
+  const openWith = (app?: string) => void fileOpenWith(absolute, app ?? null).catch(() => {});
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
@@ -977,7 +976,7 @@ function FileContextMenu({
         </ContextMenuSub>
         <ContextMenuItem
           disabled={!isDesktop}
-          onSelect={() => void invoke("file_reveal", { path: absolute }).catch(() => {})}
+          onSelect={() => void fileReveal(absolute).catch(() => {})}
         >
           在 Finder 中显示
         </ContextMenuItem>
@@ -1005,7 +1004,7 @@ function NameSearch({
 }: {
   query: string;
   project: string;
-  client: CodexClient;
+  client: CodexConnection;
   status?: GitStatus;
   onOpen: (path: string, pin: boolean) => void;
 }) {
@@ -1045,7 +1044,7 @@ function NameSearch({
               <span
                 className={cn(
                   "shrink-0 truncate",
-                  fileMark(status, file.path) && "text-diff-modified",
+                  fileMark(status, file.path) && "text-amber-600 dark:text-amber-400",
                 )}
               >
                 {file.file_name}

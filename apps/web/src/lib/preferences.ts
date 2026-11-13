@@ -1,15 +1,14 @@
 import { useSyncExternalStore } from "react";
+import { syncWindowTheme } from "./desktop.ts";
 import { isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
 export type Preferences = {
   theme: "system" | "light" | "dark";
-  notifications: boolean;
   codingFollowUp: "steer" | "queue";
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
-  notifications: false,
   codingFollowUp: "steer",
 };
 
@@ -18,7 +17,6 @@ export function parsePreferences(raw: string | null): Preferences {
     const value = JSON.parse(raw ?? "null");
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
-      notifications: value?.notifications === true,
       codingFollowUp: value?.codingFollowUp === "queue" ? "queue" : "steer",
     };
   } catch {
@@ -35,23 +33,29 @@ function read(): Preferences {
 }
 let current = read();
 const listeners = new Set<() => void>();
-function apply() {
-  if (current.theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = current.theme;
-  if (isDesktop) void syncWindowTheme(current.theme);
+const darkQuery =
+  typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
+
+/** 照 shadcn 的做法，深色就给 <html> 加 .dark。「跟随系统」看系统当前的深浅色。 */
+export function isDarkTheme(theme: Preferences["theme"], systemDark: boolean): boolean {
+  return theme === "dark" || (theme === "system" && systemDark);
 }
 
-/**
- * Mac App 里，窗口底下的系统磨砂材质跟的是窗口自己的外观，不看网页的 data-theme。
- * 不同步的话，系统是深色、App 选了浅色时，外面一圈玻璃还是深色的。
- * 「跟随系统」传 null，让窗口回到跟系统走。
- */
-async function syncWindowTheme(theme: Preferences["theme"]) {
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  await getCurrentWindow().setTheme(theme === "system" ? null : theme);
+function apply() {
+  document.documentElement.classList.toggle(
+    "dark",
+    isDarkTheme(current.theme, darkQuery?.matches ?? false),
+  );
+  // Mac App 里，红绿灯和窗口外观跟的是窗口自己的设置，不看网页的 .dark，要单独同步。
+  if (isDesktop) void syncWindowTheme(current.theme).catch(() => {});
 }
+
 if (typeof window !== "undefined") {
   apply();
+  // 「跟随系统」时，系统切换深浅色要跟着切。
+  darkQuery?.addEventListener("change", () => {
+    if (current.theme === "system") apply();
+  });
   window.addEventListener("storage", (event) => {
     if (event.key !== PREFERENCES_KEY && event.key !== null) return;
     current = read();

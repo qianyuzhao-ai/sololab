@@ -1,3 +1,7 @@
+/**
+ * pnpm dev:desktop 用：先要有 apps/web 的 Vite 在 5173 跑着（根目录的 dev:desktop 会一起起）。
+ * 让 App 用仓库里 .codex-runtime/ 下载好的固定版本 Codex，不用在 App 里再下载一遍。
+ */
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,17 +12,14 @@ const { version, target } = JSON.parse(
 );
 const codexBin = fileURLToPath(new URL(`.codex-runtime/${version}/${target}/bin/codex`, root));
 
-const child = spawn(
-  "tauri",
-  ["dev", "--config", "src-tauri/tauri.local.conf.json", ...process.argv.slice(2)],
-  {
-    env: {
-      ...process.env,
-      SOLOLAB_CODEX_BIN: process.env.SOLOLAB_CODEX_BIN ?? codexBin,
-    },
-    stdio: "inherit",
+const child = spawn("electron-vite", ["dev", ...process.argv.slice(2)], {
+  env: {
+    ...process.env,
+    SOLOLAB_RENDERER_URL: process.env.SOLOLAB_RENDERER_URL ?? "http://localhost:5173",
+    SOLOLAB_CODEX_BIN: process.env.SOLOLAB_CODEX_BIN ?? codexBin,
   },
-);
+  stdio: "inherit",
+});
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => child.kill(signal));
 }

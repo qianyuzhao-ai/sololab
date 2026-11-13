@@ -1,12 +1,12 @@
-import type { CodexClient, PlanType, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, PlanType, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { invoke } from "@tauri-apps/api/core";
 import { Bell, ChevronDown, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
+import { openExternal } from "../../lib/desktop.ts";
 import { CodexLoginFrame, CodexLoginPanel } from "./codex-login-panel.tsx";
 import { CodexProjects, type CodingSessionSelection } from "./codex-projects.tsx";
 import { AccountRateLimits } from "./rate-limit-badge.tsx";
@@ -42,7 +42,7 @@ export function CodexAccount({
   onReuseLocalLogin,
   onDismissLocalLoginResult,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   checkingLocalLogin: boolean;
   restoreThread?: CodingSessionSelection;
   onThreadChange: (selection?: CodingSessionSelection) => void;
@@ -124,7 +124,7 @@ export function CodexAccount({
     pending.current = loginId;
     try {
       if (new URL(authUrl).protocol !== "https:") throw new Error("登录地址无效");
-      await invoke("plugin:opener|open_url", { url: authUrl });
+      await openExternal(authUrl);
       if (pending.current === loginId) setLoginId(loginId);
     } catch (error) {
       if (pending.current === loginId) {
@@ -262,7 +262,7 @@ export function CodexAccount({
   );
 }
 
-function WorkspaceAnnouncements({ client }: { client: CodexClient }) {
+function WorkspaceAnnouncements({ client }: { client: CodexConnection }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -284,7 +284,7 @@ function WorkspaceAnnouncements({ client }: { client: CodexClient }) {
   );
 }
 
-function WorkspaceAnnouncementList({ client }: { client: CodexClient }) {
+function WorkspaceAnnouncementList({ client }: { client: CodexConnection }) {
   const query = useQuery({
     queryKey: ["codex", "workspace-announcements"],
     queryFn: () =>

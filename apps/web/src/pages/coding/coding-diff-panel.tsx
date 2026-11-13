@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronRight, GitBranch, List } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -90,7 +90,7 @@ export function CodingDiffPanel({
   project,
   ...controls
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project?: string;
 } & CodingPanelControls) {
   const [gitView, setGitView] = useState<GitView>({ type: "uncommitted" });
