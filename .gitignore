@@ -5,8 +5,9 @@ node_modules/
 dist/
 dist-desktop/
 build/
-# electron-vite 的构建输出
+# electron-vite 的构建输出、electron-builder 打出来的 App
 /apps/desktop/out/
+/apps/desktop/release/
 storybook-static/
 *.tsbuildinfo
 

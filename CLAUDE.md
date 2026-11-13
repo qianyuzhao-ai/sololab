@@ -20,7 +20,12 @@
 - 边做边更新。做完一步就把状态改掉，遇到坑就记下来。
 - 执行文档不能偷偷改方向。真要改方向，先改 `plan.md`，再回来改执行文档。
 
-### 3. 旧文档和草稿
+### 3. 打包和发布：`docs/release.md`
+
+- 记 Mac App 怎么打包、签名、发布、更新：A 部分是本机发布，B 部分是云端发布（公证、自动更新）。
+- 每次发版照它走，踩了坑记在它最后一节。证书、API Key 这些只写放在哪、怎么用，值本身不进仓库。
+
+### 4. 旧文档和草稿
 
 - `docs/旧版方案/`：多 agent 时期的文档，只读，不再更新。旧代码在 git tag `archive/multi-agent`。
 - `docs/新思路/`：新路线的原始草稿，开工各版本时参考。跟 `plan.md` 冲突时以 `plan.md` 为准。
@@ -60,6 +65,7 @@
 - `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用。浏览器里没有 Codex、终端这些本机能力
 - `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Electron）。别和 `pnpm dev` 同时开，端口会撞
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
+- `pnpm release:local`：本机发布，打包签名后装进「应用程序」并重新打开（会退出正在跑的 SoloLab）。流程见 `docs/release.md`
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[v]ite.js|[c]oncurrently"`
 
 在 `packages/codex-protocol` 目录下（Coding 工作台接的 Codex app-server）：

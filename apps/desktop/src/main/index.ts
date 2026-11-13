@@ -7,7 +7,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type RequestId, type ServerReply, serializeError } from "@sololab/codex-protocol";
 import {
   app,
@@ -25,16 +25,33 @@ import {
   channels,
   type ThemeSource,
 } from "../shared/api.ts";
+import { setAppIdentity } from "./app-identity.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
 import { EventBatcher } from "./event-batcher.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import {
+  APP_URL,
+  handleAppProtocol,
+  isAppProtocolUrl,
+  registerAppScheme,
+} from "./renderer-protocol.ts";
+import { loadShellPath } from "./shell-path.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
 
-/** 开发时界面由 apps/web 的 Vite 提供（pnpm dev:electron 会设这个变量）。 */
+// 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
+setAppIdentity();
+// 自己的协议要在 app ready 之前登记。
+registerAppScheme();
+
+/** 开发时界面由 apps/web 的 Vite 提供（pnpm dev:desktop 会设这个变量）。没有就加载打包好的界面。 */
 const rendererUrl = process.env.SOLOLAB_RENDERER_URL;
+/** 打包好的界面：安装包里在 Resources/renderer；没打包时直接用 apps/web 的构建产物。 */
+const rendererRoot = app.isPackaged
+  ? join(process.resourcesPath, "renderer")
+  : resolve(import.meta.dirname, "../../../web/dist");
 
 let mainWindow: BrowserWindow | undefined;
 let quitting = false;
@@ -113,13 +130,12 @@ function createWindow() {
     mainWindow = undefined;
   });
 
-  if (rendererUrl) void window.loadURL(rendererUrl);
-  else void window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
+  void window.loadURL(rendererUrl ?? APP_URL);
 }
 
 function isAppUrl(url: string): boolean {
   if (rendererUrl) return new URL(url).origin === new URL(rendererUrl).origin;
-  return url.startsWith("file://");
+  return isAppProtocolUrl(url);
 }
 
 async function openExternal(url: string) {
@@ -301,13 +317,15 @@ function browserRect(value: unknown): BrowserRect {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.setName("SoloLab");
   app.on("second-instance", () => {
     mainWindow?.show();
     mainWindow?.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    if (!rendererUrl) handleAppProtocol(rendererRoot);
+    // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
+    if (app.isPackaged) await loadShellPath();
     // 应用自己的页面不需要摄像头、定位、通知这些权限，一律拒绝。
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
       callback(false),
