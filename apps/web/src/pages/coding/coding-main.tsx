@@ -1,6 +1,5 @@
 import type { CodexClient, ReasoningEffort, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { invoke } from "@tauri-apps/api/core";
 import {
   CornerDownLeft,
   FileText,
@@ -102,6 +101,7 @@ import {
 } from "../../lib/coding/slash-commands.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
+import { pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
 import { usePreferences } from "../../lib/preferences.ts";
 import {
   ApprovalCard,
@@ -633,7 +633,7 @@ function CodingMainContent({
   async function pickAttachments() {
     setAttachmentMenuOpen(false);
     try {
-      const paths = await invoke<[path: string, kind: AttachmentKind][]>("codex_pick_attachments");
+      const paths = await pickAttachmentPaths();
       if (!paths.length) return;
       setAttachments((current) => {
         const existing = new Set(current.map(({ path }) => path));
