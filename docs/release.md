@@ -115,7 +115,7 @@ pnpm release:local
 | 从 Finder 启动拿不到 PATH | 从 Finder、Dock 打开的 App 只有系统默认的 PATH，没有 Homebrew、nvm 这些。终端是登录 shell 不受影响，但 Codex 跑命令时可能找不到 `pnpm`、`node` | 启动时跑一次 `$SHELL -ilc env`，把 PATH 并进主进程的环境变量 |
 | 签名的权限声明 | 开了「强化运行时」（hardened runtime，公证必须开）以后，App 能做的事要事先声明 | electron-builder 26 的默认声明（允许 JIT）对普通 Electron App 就够了。先不写自己的声明文件，出问题再加 |
 | 签名太慢 | 签名时默认每个文件都去苹果的时间戳服务器盖一个时间戳，一个大约 3.5 秒。Electron 有几百个要签的文件，第一次打包签了 18 分钟还没完 | 本机发布不要时间戳：`electron-builder.json` 里 `mac.timestamp` 设成 `"none"`，打包降到大约 11 秒。时间戳只有公证才要，B 部分发布时去掉这个设置 |
-| 图标 | | 用 `apps/desktop/resources/icon.icns` |
+| 图标 | 新版 macOS 的图标是 Icon Composer 做的 `.icon` 文件，要用苹果的 `actool` 编译 | `apps/desktop/resources/sololab-logo.icon`（Hugo 用 Icon Composer 做的）。electron-builder 26.18.1 认 `.icon`：打包时调 `actool` 编出 `Assets.car`（macOS 26 以上用，带玻璃效果）和一份 `icon.icns`（老系统用）。要装 Xcode 26 以上 |
 | Codex 本体 | 不打进安装包 | 跟现在一样，第一次用时下载到 `~/Library/Application Support/app.sololab.desktop/codex/` |
 
 ### 4. 现在的做法（2026-11-14）
@@ -140,7 +140,8 @@ pnpm release:local
 - [x] 启动时读登录 shell 的 PATH
 - [x] electron-builder 配置：签名、asarUnpack node-pty、图标
 - [x] `pnpm release:local` 脚本（`--no-install` 跑通：构建、打包、签名、检查签名）
-- [ ] 第一次真的安装：从 Finder 打开装好的 App，四个面板都试一遍（Hugo）
+- [x] 第一次真的安装：从 Finder 打开装好的 App，四个面板都试一遍（Hugo，2026-11-14，没发现问题）
+- [x] 换上新图标 `sololab-logo.icon`
 
 ---
 
@@ -218,4 +219,5 @@ APPLE_API_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 - 钥匙串里同一张证书列出了两次（`security find-identity` 显示 2 个，指纹一样）。新版 macOS 会在登录钥匙串之外再记一份。试过按名字签名，不会报「ambiguous」，不用管。
 - 第一次打包签了 18 分钟还没完。原因是每个文件都要去苹果服务器盖时间戳，一个大约 3.5 秒。本机发布关掉时间戳以后，整个打包大约 11 秒。见第二节第 3 小节。
 - pnpm 装的 node_modules 是软链接，担心 electron-builder 收不全。实际 26.18.1 能认出 pnpm 工作区，只收了 node-pty 一个依赖（`app.asar` 只有 440 KB），没出问题。
+- 改图标：在 Icon Composer 里改 `apps/desktop/resources/sololab-logo.icon`，再跑一次 `pnpm release:local` 就行。图标的背景（Fill）设成透明时，macOS 会垫一块系统默认的浅灰底（深色模式下是深灰）。
 - electron-builder 带了一个只给 Windows 用的 `electron-winstaller`，pnpm 每次装依赖都提示它的安装脚本被拦了。加进 `pnpm-workspace.yaml` 的 `ignoredBuiltDependencies`。
