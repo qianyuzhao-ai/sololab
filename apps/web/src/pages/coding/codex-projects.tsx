@@ -1,6 +1,5 @@
 import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { invoke } from "@tauri-apps/api/core";
 import {
   Archive,
   ArchiveRestore,
@@ -76,7 +75,11 @@ import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
 import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
 import { recordTurnUsage, type TurnTokenUsage } from "../../lib/coding/token-history.ts";
 import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
-import { listProjectlessThreads, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
+import {
+  fileReveal,
+  listProjectlessThreads,
+  pickProject as pickProjectFolder,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
@@ -646,8 +649,7 @@ export function CodexProjects({
         icon: Folder,
         disabled: !isDesktop,
         separatorBefore: true,
-        onSelect: () =>
-          void invoke("file_reveal", { path }).catch(() => setError("无法在 Finder 中显示。")),
+        onSelect: () => void fileReveal(path).catch(() => setError("无法在 Finder 中显示。")),
       },
       {
         key: "copy",
@@ -805,7 +807,7 @@ export function CodexProjects({
                   }
                 : undefined
             }
-            data-tauri-drag-region
+            data-drag-region
           >
             {!sidebarOpen && (
               <Tooltip>
@@ -840,7 +842,7 @@ export function CodexProjects({
                     <TooltipContent>{projectName(currentProject)}</TooltipContent>
                   </Tooltip>
                 )}
-                <span className="truncate text-sm font-medium" data-tauri-drag-region>
+                <span className="truncate text-sm font-medium" data-drag-region>
                   {activeTitle}
                 </span>
               </>

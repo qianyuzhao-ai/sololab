@@ -1,6 +1,6 @@
 import type { CodexConnection, v2 } from "@sololab/codex-protocol";
+import type { BrowserEvent } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
-import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
   ArrowRight,
@@ -49,14 +49,21 @@ import {
 } from "../../lib/coding/launch-config.ts";
 import { browserRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
+import {
+  browserClearData,
+  browserClose,
+  browserGo,
+  browserNavigate,
+  browserOpen,
+  browserReload,
+  browserSetBounds,
+  browserSetVisible,
+  openInChrome,
+  portOpen,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
-
-type BrowserEvent =
-  | { type: "load"; url: string; loading: boolean }
-  | { type: "title"; title: string }
-  | { type: "newTab"; url: string };
 
 type BrowserTab = { id: string; url: string; title: string; loading: boolean };
 
@@ -142,7 +149,7 @@ export function CodingBrowserPanel({
   );
 
   const closeTab = (id: string) => {
-    void invoke("browser_close", { id }).catch(() => {});
+    void browserClose(id).catch(() => {});
     created.current.delete(id);
     sent.current.delete(id);
     setTabs((previous) => {
@@ -162,7 +169,7 @@ export function CodingBrowserPanel({
   // 卸载时关掉所有原生 WebView。
   useEffect(
     () => () => {
-      for (const id of created.current) void invoke("browser_close", { id }).catch(() => {});
+      for (const id of created.current) void browserClose(id).catch(() => {});
       created.current.clear();
     },
     [],
@@ -176,8 +183,7 @@ export function CodingBrowserPanel({
     if (!rect) return;
     const id = activeTab.id;
     created.current.add(id);
-    const events = new Channel<BrowserEvent>();
-    events.onmessage = (event) => {
+    const onEvent = (event: BrowserEvent) => {
       if (event.type === "load") {
         updateTab(id, { url: event.url, loading: event.loading });
         if (activeRef.current === id) setAddress(event.url);
@@ -185,7 +191,7 @@ export function CodingBrowserPanel({
       else openTabRef.current(event.url);
     };
     const target = viewportRect(rect, prefs.viewport);
-    void invoke("browser_open", { id, url: activeTab.url, ...target, events }).catch(() => {
+    void browserOpen(id, activeTab.url, target, onEvent).catch(() => {
       created.current.delete(id);
       setError("无法打开这个网址。");
     });
@@ -208,10 +214,10 @@ export function CodingBrowserPanel({
         const previous = sent.current.get(id);
         sent.current.set(id, key);
         if (target) {
-          void invoke("browser_set_bounds", { id, ...target }).catch(() => {});
+          void browserSetBounds(id, target).catch(() => {});
           if (!previous?.includes('"visible":true'))
-            void invoke("browser_set_visible", { id, visible: true }).catch(() => {});
-        } else void invoke("browser_set_visible", { id, visible: false }).catch(() => {});
+            void browserSetVisible(id, true).catch(() => {});
+        } else void browserSetVisible(id, false).catch(() => {});
       }
     };
     tick();
@@ -233,9 +239,7 @@ export function CodingBrowserPanel({
     });
     setAddress(url);
     if (created.current.has(activeTab.id))
-      void invoke("browser_navigate", { id: activeTab.id, url }).catch(() =>
-        setError("无法打开这个网址。"),
-      );
+      void browserNavigate(activeTab.id, url).catch(() => setError("无法打开这个网址。"));
   };
 
   // 项目里配置的本机服务。
@@ -268,15 +272,14 @@ export function CodingBrowserPanel({
     queryFn: async () => {
       const ports = new Set<number>();
       for (const server of servers.data ?? [])
-        if (await invoke<boolean>("browser_port_open", { port: server.port }).catch(() => false))
-          ports.add(server.port);
+        if (await portOpen(server.port)) ports.add(server.port);
       return ports;
     },
   });
 
   const startServer = async (server: LaunchServer) => {
     const url = serverUrl(server);
-    const up = () => invoke<boolean>("browser_port_open", { port: server.port }).catch(() => false);
+    const up = () => portOpen(server.port);
     if (await up()) return openTab(url);
     setStarting(server.name);
     onRunCommand(server.name, serverCommand(server));
@@ -447,10 +450,7 @@ export function CodingBrowserPanel({
                 disabled={!activeTab}
                 onSelect={() => {
                   if (activeTab)
-                    void run(
-                      () => invoke("browser_open_external", { url: activeTab.url }),
-                      "无法在外部浏览器中打开。",
-                    );
+                    void run(() => openInChrome(activeTab.url), "无法在外部浏览器中打开。");
                 }}
               >
                 在 Google Chrome 中打开
@@ -509,13 +509,17 @@ export function CodingBrowserPanel({
                 disabled={!activeTab}
                 onSelect={() => {
                   if (activeTab)
-                    void invoke("browser_clear_data", { id: activeTab.id })
+                    void browserClearData()
                       .then(() => {
                         setError(undefined);
-                        void invoke("browser_reload", { id: activeTab.id });
+                        void browserReload(activeTab.id);
                       })
                       .catch((reason: unknown) =>
-                        setError(typeof reason === "string" ? reason : "清除浏览数据失败。"),
+                        setError(
+                          reason instanceof Error || typeof reason === "string"
+                            ? String(reason instanceof Error ? reason.message : reason)
+                            : "清除浏览数据失败。",
+                        ),
                       );
                 }}
               >
@@ -537,7 +541,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label="后退"
             disabled={!activeTab?.url}
-            onClick={() => activeTab && void invoke("browser_go", { id: activeTab.id, delta: -1 })}
+            onClick={() => activeTab && void browserGo(activeTab.id, -1)}
           >
             <ArrowLeft aria-hidden="true" />
           </Button>
@@ -547,7 +551,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label="前进"
             disabled={!activeTab?.url}
-            onClick={() => activeTab && void invoke("browser_go", { id: activeTab.id, delta: 1 })}
+            onClick={() => activeTab && void browserGo(activeTab.id, 1)}
           >
             <ArrowRight aria-hidden="true" />
           </Button>
@@ -557,7 +561,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label="重新加载"
             disabled={!activeTab?.url}
-            onClick={() => activeTab && void invoke("browser_reload", { id: activeTab.id })}
+            onClick={() => activeTab && void browserReload(activeTab.id)}
           >
             <RotateCw aria-hidden="true" />
           </Button>

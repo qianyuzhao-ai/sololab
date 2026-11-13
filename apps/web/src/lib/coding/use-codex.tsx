@@ -1,12 +1,11 @@
-import { CodexClient, type CodexConnection, RemoteCodexClient } from "@sololab/codex-protocol";
+import { type CodexConnection, RemoteCodexClient } from "@sololab/codex-protocol";
 import type {
   CodexRuntimeProgress as RuntimeProgress,
   CodexRuntimeStatus as RuntimeStatus,
 } from "@sololab/desktop/api";
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
 import { codexRuntimeStatus, installCodexRuntime as installRuntime } from "../desktop.ts";
-import { electron, isDesktop, isElectron } from "../platform.ts";
-import { TauriCodexTransport } from "./tauri-transport.ts";
+import { desktop, isDesktop } from "../platform.ts";
 
 type CodexState =
   | { status: "unavailable" | "idle" | "connecting" }
@@ -17,7 +16,6 @@ type CodexState =
 
 let state: CodexState = { status: isDesktop ? "idle" : "unavailable" };
 let connecting: Promise<CodexConnection> | undefined;
-let previous: TauriCodexTransport | undefined;
 const listeners = new Set<() => void>();
 
 function publish(next: CodexState) {
@@ -75,7 +73,7 @@ async function start(reloadLocalAuth: boolean): Promise<CodexConnection> {
       publish({ status: "needsRuntime", runtime });
       throw new Error("Codex 运行时尚未安装");
     }
-    const client = isElectron ? await connectElectron(reloadLocalAuth) : await connectTauri();
+    const client = await connectCenter(reloadLocalAuth);
     publish({ status: "ready", client });
     return client;
   } catch (error) {
@@ -96,12 +94,12 @@ function watchClose(
   });
 }
 
-// ---- Electron：真正的 CodexClient 在主进程的 Codex 中心里，这里拿的是替身 ----
+// 真正的 CodexClient 在主进程的 Codex 中心里，这里拿的是替身（RemoteCodexClient）。
 
 let watchingCenter = false;
 
-async function connectElectron(reloadLocalAuth: boolean): Promise<CodexConnection> {
-  const port = electron().codex;
+async function connectCenter(reloadLocalAuth: boolean): Promise<CodexConnection> {
+  const port = desktop().codex;
   if (!watchingCenter) {
     watchingCenter = true;
     // 中心在 app-server 崩溃后会自己重启，好了发 ready。这时界面也自动重连。
@@ -115,35 +113,6 @@ async function connectElectron(reloadLocalAuth: boolean): Promise<CodexConnectio
   if (state.status === "ready") state.client.close();
   const client = await RemoteCodexClient.connect(port);
   watchClose(client, (listener) => client.onClose(listener));
-  return client;
-}
-
-// ---- Tauri：迁移期还在用，第 4 块做完删掉 ----
-
-async function connectTauri(): Promise<CodexConnection> {
-  await previous?.stop();
-  try {
-    return await initializeTauriClient();
-  } catch (error) {
-    if (!(error instanceof Error) || error.message.trim() !== "Already initialized") throw error;
-    // 热更新后，前端可能丢失连接引用，而原来的 app-server 仍在运行。
-    return initializeTauriClient();
-  }
-}
-
-async function initializeTauriClient(): Promise<CodexConnection> {
-  const transport = await TauriCodexTransport.start();
-  previous = transport;
-  const client = new CodexClient(transport);
-  watchClose(client, (listener) => transport.onClose(listener));
-  try {
-    await client.initialize({ name: "sololab", title: "SoloLab", version: "0.0.0" });
-    if (client.closed) throw new Error("Codex 在握手期间退出");
-  } catch (error) {
-    client.close();
-    await transport.stop();
-    throw error;
-  }
   return client;
 }
 

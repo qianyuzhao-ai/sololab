@@ -24,6 +24,21 @@ export type AttachmentKind = "folder" | "file" | "image";
 
 export type ThemeSource = "system" | "light" | "dark";
 
+/** 终端推给界面的事件。output 是 shell 输出的文字，closed 是 shell 退出了。 */
+export type TerminalEvent =
+  | { type: "output"; data: string }
+  | { type: "closed"; code: number | null };
+
+/** 内置浏览器推给界面的事件。 */
+export type BrowserEvent =
+  | { type: "load"; url: string; loading: boolean }
+  | { type: "title"; title: string }
+  /** 网页要开新窗口（target=_blank、window.open），交给界面开成新标签。 */
+  | { type: "newTab"; url: string };
+
+/** 浏览器视图在窗口里的位置和大小，单位是 CSS 像素。 */
+export type BrowserRect = { x: number; y: number; width: number; height: number };
+
 export interface DesktopApi {
   codex: {
     runtimeStatus(): Promise<CodexRuntimeStatus>;
@@ -48,6 +63,49 @@ export interface DesktopApi {
     /** Codex 桌面端记的「不属于任何项目」的会话 id。 */
     listProjectlessThreads(): Promise<string[]>;
   };
+  terminal: {
+    /** 开一个终端。事件通过 onEvent 推回来，shell 退出或 stop 以后不再推。 */
+    start(
+      id: string,
+      cwd: string,
+      cols: number,
+      rows: number,
+      onEvent: (event: TerminalEvent) => void,
+    ): Promise<void>;
+    /** 往终端写。键盘输入是文字，粘贴二进制时是字节。 */
+    write(id: string, data: string | Uint8Array): Promise<void>;
+    resize(id: string, cols: number, rows: number): Promise<void>;
+    stop(id: string): Promise<void>;
+  };
+  browser: {
+    open(
+      id: string,
+      url: string,
+      rect: BrowserRect,
+      onEvent: (event: BrowserEvent) => void,
+    ): Promise<void>;
+    setBounds(id: string, rect: BrowserRect): Promise<void>;
+    setVisible(id: string, visible: boolean): Promise<void>;
+    navigate(id: string, url: string): Promise<void>;
+    /** 后退（-1）、前进（1）。 */
+    go(id: string, delta: -1 | 1): Promise<void>;
+    reload(id: string): Promise<void>;
+    close(id: string): Promise<void>;
+    /** 清掉内置浏览器的 cookie、缓存和网站数据。 */
+    clearData(): Promise<void>;
+    /** 本机这个端口有没有服务在听。 */
+    portOpen(port: number): Promise<boolean>;
+    /** 用 Chrome 打开，没装就用系统默认浏览器。 */
+    openInChrome(url: string): Promise<void>;
+  };
+  files: {
+    /** 本机装了的「打开方式」应用。 */
+    openWithApps(): Promise<string[]>;
+    /** 用指定应用打开，app 为 null 时用系统默认的。 */
+    openWith(path: string, app: string | null): Promise<void>;
+    /** 在 Finder 里选中。 */
+    reveal(path: string): Promise<void>;
+  };
   app: {
     /** 用系统浏览器打开链接，只接受 http 和 https。 */
     openExternal(url: string): Promise<void>;
@@ -70,6 +128,25 @@ export const channels = {
   codexPickProject: "codex:pick-project",
   codexPickAttachments: "codex:pick-attachments",
   codexProjectlessThreads: "codex:projectless-threads",
+  terminalStart: "terminal:start",
+  terminalWrite: "terminal:write",
+  terminalResize: "terminal:resize",
+  terminalStop: "terminal:stop",
+  terminalEvent: "terminal:event",
+  browserOpen: "browser:open",
+  browserSetBounds: "browser:set-bounds",
+  browserSetVisible: "browser:set-visible",
+  browserNavigate: "browser:navigate",
+  browserGo: "browser:go",
+  browserReload: "browser:reload",
+  browserClose: "browser:close",
+  browserClearData: "browser:clear-data",
+  browserPortOpen: "browser:port-open",
+  browserOpenInChrome: "browser:open-in-chrome",
+  browserEvent: "browser:event",
+  filesOpenWithApps: "files:open-with-apps",
+  filesOpenWith: "files:open-with",
+  filesReveal: "files:reveal",
   appOpenExternal: "app:open-external",
   appSetTheme: "app:set-theme",
 } as const;

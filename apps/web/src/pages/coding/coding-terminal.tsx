@@ -1,4 +1,3 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -17,9 +16,14 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { terminalRequests } from "../../lib/coding/panel-requests.ts";
+import {
+  type TerminalEvent,
+  terminalResize,
+  terminalStart,
+  terminalStop,
+  terminalWrite,
+} from "../../lib/desktop.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
-
-type TerminalEvent = { type: "output"; bytes: number[] } | { type: "closed"; code: number | null };
 
 const terminalSettingsKey = "sololab.coding.terminalSettings";
 const cursorStyles = { block: "方块", underline: "下划线", bar: "竖线" };
@@ -322,11 +326,10 @@ function TerminalSession({
     let disposed = false;
     let ready = false;
     let exited = false;
-    const events = new Channel<TerminalEvent>();
-    events.onmessage = (event) => {
+    const onEvent = (event: TerminalEvent) => {
       if (disposed) return;
       if (event.type === "output") {
-        terminal.write(Uint8Array.from(event.bytes));
+        terminal.write(event.data);
       } else {
         exited = true;
         ready = false;
@@ -335,10 +338,10 @@ function TerminalSession({
     };
 
     let writes = Promise.resolve();
-    const send = (bytes: Uint8Array) => {
+    const send = (data: string | Uint8Array) => {
       writes = writes
         .then(async () => {
-          if (ready && !disposed) await invoke("terminal_write", { id, bytes: Array.from(bytes) });
+          if (ready && !disposed) await terminalWrite(id, data);
         })
         .catch(() => {
           if (disposed || exited) return;
@@ -346,13 +349,12 @@ function TerminalSession({
           setStatus("无法写入终端");
         });
     };
-    const encoder = new TextEncoder();
-    terminal.onData((data) => send(encoder.encode(data)));
+    terminal.onData((data) => send(data));
     terminal.onBinary((data) =>
       send(Uint8Array.from(data, (character) => character.charCodeAt(0))),
     );
     terminal.onResize(({ cols, rows }) => {
-      if (ready && !disposed) void invoke("terminal_resize", { id, cols, rows }).catch(() => {});
+      if (ready && !disposed) void terminalResize(id, cols, rows).catch(() => {});
     });
 
     const observer = new ResizeObserver(() => {
@@ -360,25 +362,17 @@ function TerminalSession({
     });
     observer.observe(element);
     fit.fit();
-    void invoke("terminal_start", {
-      id,
-      cwd: project,
-      cols: terminal.cols,
-      rows: terminal.rows,
-      events,
-    })
+    void terminalStart(id, project, terminal.cols, terminal.rows, onEvent)
       .then(() => {
         if (disposed) {
-          void invoke("terminal_stop", { id }).catch(() => {});
+          void terminalStop(id).catch(() => {});
           return;
         }
         if (exited) return;
         ready = true;
         setStatus("");
-        void invoke("terminal_resize", { id, cols: terminal.cols, rows: terminal.rows }).catch(
-          () => {},
-        );
-        if (command) send(encoder.encode(`${command}\r`));
+        void terminalResize(id, terminal.cols, terminal.rows).catch(() => {});
+        if (command) send(`${command}\r`);
       })
       .catch(() => {
         if (disposed) return;
@@ -386,13 +380,12 @@ function TerminalSession({
       });
     return () => {
       disposed = true;
-      events.onmessage = () => {};
       observer.disconnect();
       themeObserver.disconnect();
       colorScheme.removeEventListener("change", theme);
       terminalRef.current = null;
       terminal.dispose();
-      void invoke("terminal_stop", { id }).catch(() => {});
+      void terminalStop(id).catch(() => {});
     };
   }, [project]);
 

@@ -1,7 +1,7 @@
 /**
  * 拉起 `codex app-server`，按行转发 stdin / stdout，不解析内容。
  *
- * 跟原来 Rust 版（src-tauri/src/codex/mod.rs）的规矩一样：
+ * 跟原来 Tauri 版的 Rust 代码（已删，在 git 历史里能找到）的规矩一样：
  * - 全应用只有一份 app-server，重复 start 什么都不做；
  * - 每条消息必须是单行，不超过 8 MB；
  * - stderr 只留最近 500 行，排查问题用；

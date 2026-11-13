@@ -52,7 +52,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 /**
  * 导航操作紧跟 macOS 窗口控制按钮，剩下的空白留给 Coding 页面往里放内容。
- * 空白处可以拖动窗口（data-tauri-drag-region 只对元素本身生效，按钮上点击不会拖）。
+ * 空白处可以拖动窗口（data-drag-region，样式见 styles.css；里面的按钮点击不会拖）。
  */
 function TitleBar({
   sidebarOpen,
@@ -67,7 +67,7 @@ function TitleBar({
   const nav = useHistoryNav();
   return (
     <header
-      data-tauri-drag-region
+      data-drag-region
       className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}`}
     >
       <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
@@ -86,7 +86,7 @@ function TitleBar({
       <div
         ref={onCodingTitlebar}
         className="flex h-full min-w-0 flex-1 items-center"
-        data-tauri-drag-region
+        data-drag-region
       />
     </header>
   );
@@ -99,7 +99,7 @@ function Rail() {
   return (
     <nav
       aria-label="功能"
-      data-tauri-drag-region
+      data-drag-region
       className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
     >
       <RailLink label="Coding 工作台" to="/">
