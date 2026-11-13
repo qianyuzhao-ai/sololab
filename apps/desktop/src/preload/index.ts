@@ -2,6 +2,8 @@
  * 预加载脚本：在界面加载前运行，把白名单里的方法挂到 `window.sololab`。
  * 窗口开了 sandbox 和 contextIsolation，界面拿不到 ipcRenderer，只能调这里给的方法。
  */
+
+import type { CenterEvent } from "@sololab/codex-protocol";
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { type CodexRuntimeProgress, channels, type DesktopApi } from "../shared/api.ts";
 
@@ -36,12 +38,12 @@ const api: DesktopApi = {
         off();
       }
     },
-    start: () => invoke(channels.codexStart),
-    send: (message) => invoke(channels.codexSend, message),
-    stop: () => invoke(channels.codexStop),
+    connect: () => invoke(channels.codexConnect),
+    request: (method, params) => invoke(channels.codexRequest, method, params),
+    respond: (id, reply) => invoke(channels.codexRespond, id, reply),
+    onEvents: (listener) => on<CenterEvent[]>(channels.codexEvents, listener),
+    restart: () => invoke(channels.codexRestart),
     stderr: () => invoke(channels.codexStderr),
-    onMessage: (listener) => on(channels.codexMessage, listener),
-    onClosed: (listener) => on(channels.codexClosed, listener),
     pickProject: () => invoke(channels.codexPickProject),
     pickAttachments: () => invoke(channels.codexPickAttachments),
     listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),

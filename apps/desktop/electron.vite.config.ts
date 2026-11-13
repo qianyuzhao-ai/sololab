@@ -8,6 +8,8 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: { input: "src/main/index.ts" },
+      // 工作区里的包是 TS 源码，Electron 运行时加载不了，要打进主进程的包里。
+      externalizeDeps: { exclude: ["@sololab/codex-protocol"] },
     },
   },
   preload: {

@@ -1,5 +1,5 @@
 import type { Text } from "@codemirror/state";
-import type { CodexClient, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
@@ -110,7 +110,7 @@ export function CodingFilesPanel({
   onOpenInTerminal,
   ...controls
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   /** 右键「在终端中打开」：在终端面板新开标签进到这个目录。 */
   onOpenInTerminal?: (dir: string) => void;
@@ -671,7 +671,7 @@ function FileEditor({
   onDirtyChange,
   registerSave,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   path: string;
   visible: boolean;
@@ -832,7 +832,7 @@ function FileEditor({
 type DirectoryProps = {
   /** 在终端面板新开一个标签，进到这个目录（绝对路径）。 */
   onOpenInTerminal?: (dir: string) => void;
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   dir: string;
   depth: number;
@@ -1005,7 +1005,7 @@ function NameSearch({
 }: {
   query: string;
   project: string;
-  client: CodexClient;
+  client: CodexConnection;
   status?: GitStatus;
   onOpen: (path: string, pin: boolean) => void;
 }) {

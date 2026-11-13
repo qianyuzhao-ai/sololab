@@ -1,4 +1,4 @@
-import type { CodexClient, PlanType, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, PlanType, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, ChevronDown, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +42,7 @@ export function CodexAccount({
   onReuseLocalLogin,
   onDismissLocalLoginResult,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   checkingLocalLogin: boolean;
   restoreThread?: CodingSessionSelection;
   onThreadChange: (selection?: CodingSessionSelection) => void;
@@ -262,7 +262,7 @@ export function CodexAccount({
   );
 }
 
-function WorkspaceAnnouncements({ client }: { client: CodexClient }) {
+function WorkspaceAnnouncements({ client }: { client: CodexConnection }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -284,7 +284,7 @@ function WorkspaceAnnouncements({ client }: { client: CodexClient }) {
   );
 }
 
-function WorkspaceAnnouncementList({ client }: { client: CodexClient }) {
+function WorkspaceAnnouncementList({ client }: { client: CodexConnection }) {
   const query = useQuery({
     queryKey: ["codex", "workspace-announcements"],
     queryFn: () =>

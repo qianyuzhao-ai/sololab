@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -133,7 +133,7 @@ function readProjectlessIds(): string[] {
 
 export type CodingSessionSelection = { threadId: string; project?: string };
 
-async function resumeThread(client: CodexClient, selection: CodingSessionSelection) {
+async function resumeThread(client: CodexConnection, selection: CodingSessionSelection) {
   const mode = readProjectSafetyMode(selection.project);
   const response = await retryCodexBusy(() =>
     client.request<v2.ThreadResumeResponse>("thread/resume", {
@@ -152,7 +152,7 @@ export function CodexProjects({
   restoreThread,
   onThreadChange,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   account: ReactNode;
   restoreThread?: CodingSessionSelection;
   onThreadChange: (selection?: CodingSessionSelection) => void;
@@ -1427,7 +1427,7 @@ function ProjectThreads({
   titleOf,
   actions,
 }: {
-  client: CodexClient;
+  client: CodexConnection;
   project: string;
   archived: boolean;
   projectlessIds: ReadonlySet<string>;

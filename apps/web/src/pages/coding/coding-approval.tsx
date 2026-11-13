@@ -1,4 +1,4 @@
-import type { CodexClient, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -26,7 +26,7 @@ export type PendingApproval = ApprovalParams & {
   decide: (decision: Decision) => void;
 };
 
-export function useCodingApprovals(client: CodexClient, threadId?: string) {
+export function useCodingApprovals(client: CodexConnection, threadId?: string) {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const pending = useRef(new Map<string | number, PendingApproval>());
   const currentThread = useRef(threadId);
@@ -192,7 +192,7 @@ export type GuardianDenialEntry = {
 /**
  * 「自动」模式下被 Codex 审核 agent 拒绝的操作。按会话收集，切走再回来还在，用户关掉或批准后才收起。
  */
-export function useGuardianDenials(client: CodexClient, threadId?: string) {
+export function useGuardianDenials(client: CodexConnection, threadId?: string) {
   const [entries, setEntries] = useState<{ denial: GuardianDenial; state: DenialState }[]>([]);
 
   useEffect(

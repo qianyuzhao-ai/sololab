@@ -1,4 +1,4 @@
-import type { CodexClient, ReasoningEffort, v2 } from "@sololab/codex-protocol";
+import type { CodexConnection, ReasoningEffort, v2 } from "@sololab/codex-protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CornerDownLeft,
@@ -164,7 +164,7 @@ const effortLabels: Record<string, string> = {
 const effortLabel = (effort: ReasoningEffort) => effortLabels[effort] ?? effort;
 
 type CodingMainProps = {
-  client: CodexClient;
+  client: CodexConnection;
   project?: string;
   projectMenuDisabled: boolean;
   /** 左栏的项目，在输入框的项目菜单里直接选。 */
