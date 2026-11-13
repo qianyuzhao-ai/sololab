@@ -2,7 +2,7 @@
 
 个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 只做 Mac 上用 Codex 写代码，纯本地，不登录、不连服务端。以后再加 personal agent、笔记、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端当界面，浏览器只在本地开发时用。
 
-> 2026-11-13 起重新制定计划：旧的多 agent 方案整套推倒，自己定义的设计 token 去掉、改回 Tailwind 默认值和 shadcn/ui 原版，Mac 壳从 Tauri 换成 Electron。下面「代码相关」里服务端、iOS、`packages/protocol` 的说明在 `docs/v1.md` 第 0 块做完后清理，「样式规范」在第 1 块做完后重写，Tauri 的说明在第 2 块做完后清理。在那之前照旧有效。
+> 2026-11-13 起重新制定计划：旧的多 agent 方案整套推倒，自己定义的设计 token 去掉、改回 Tailwind 默认值和 shadcn/ui 原版，Mac 壳从 Tauri 换成 Electron。第 0 块（删掉多 agent、服务端和 iOS）已经做完。「样式规范」在第 1 块做完后重写，Tauri 的说明在第 2 块做完后清理，在那之前照旧有效。
 
 ## 文档规范
 
@@ -37,13 +37,11 @@
 
 ## 代码相关
 
-- 当前在做 V1（写代码，Codex），施工顺序和状态见 `docs/v1.md`。总计划 `docs/plan.md` v1.0。视觉保持现状，这轮不做视觉换新。
+- 当前在做 V1（写代码，Codex），施工顺序和状态见 `docs/v1.md`。总计划 `docs/plan.md` v1.1。视觉保持现状，这轮不做视觉换新。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/旧版方案/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
 - 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
-- 改了 `packages/protocol` 里的消息定义，要在该目录下跑 `pnpm schema`，重新生成 JSON Schema 和 iOS 用的 Swift 代码（`apps/ios/SoloLabKit/Sources/SoloLabProtocol/Generated/Protocol.swift`），一起提交。不然测试会挂。
-- 仓库根目录 `fixtures/` 是 TS 和 Swift 共用的测试样例（说明见 `fixtures/README.md`）。改了对话状态的逻辑，两端都要跑测试：`pnpm test`，以及在 `apps/ios/SoloLabKit` 下 `swift test`。
 - commit message 用中文。
 
 ### 常用命令
@@ -61,11 +59,10 @@
 - GitHub Actions 里的第三方 Action 要锁到具体 commit，后面注释写版本号。
 - 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。
 
-- `pnpm dev`：同时启动服务端（http://localhost:8787）和网页前端（http://localhost:5173）。打开 5173 就行，接口请求会被 Vite 转给 8787
-- `pnpm dev:desktop`：在 `pnpm dev` 的基础上再开 Mac 客户端（Tauri），连本地服务端。别和 `pnpm dev` 同时开，端口会撞
+- `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用。浏览器里没有 Codex、终端这些本机能力
+- `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Tauri）。别和 `pnpm dev` 同时开，端口会撞
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
-- `pnpm db:migrate`：把建表 SQL 用到本地 D1，等于在 `apps/server` 下跑同名命令
-- 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[w]rangler.js|[w]rangler-dist|[w]orkerd serve|[v]ite.js|[c]oncurrently"`
+- 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[v]ite.js|[c]oncurrently"`
 
 在 `packages/codex-protocol` 目录下（Coding 工作台接的 Codex app-server）：
 
@@ -73,15 +70,6 @@
 - `pnpm codex:generate`：用固定版本重新生成协议类型到 `generated/`。升级 Codex 后跑，生成的文件一起提交
 - `pnpm codex:spike`：连真的 app-server 走一遍验证。会花用户 Codex 账号的额度，跑之前先问
 - Codex 版本只写在 `codex.json`，别追最新版，升级流程见 `docs/旧版方案/p2.5.md` 第十一节
-
-在 `apps/server` 目录下：
-
-- `pnpm smoke`：冒烟测试，先 `pnpm dev` 起服务再跑。会真的发验证码，同一个 IP 一分钟最多 3 次，连着跑会被限流
-- `pnpm types`：改了 `wrangler.jsonc` 后重新生成 `worker-configuration.d.ts`，不然 typecheck 会挂
-- `pnpm db:migrate`：把 `migrations/` 里的建表 SQL 用到本地 D1。新克隆下来、或者加了迁移文件，先跑这个
-- `pnpm auth:migration`：改了 `src/auth.ts` 的登录配置后，重新生成建表 SQL
-- 本地要有 `apps/server/.dev.vars`，里面写 `BETTER_AUTH_SECRET` 和 `MASTER_KEY` 两行，值都用 `openssl rand -base64 32` 生成。这个文件不提交。`MASTER_KEY` 换了，本地存过的 Provider Key 就解不开了
-- 本地登录的验证码不发邮件，打印在服务端日志里
 
 ### 样式规范
 
@@ -98,28 +86,9 @@
 - `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，用 `@/` 别名、不带后缀，改的时候照 shadcn 原来的写法改，方便 `shadcn add xxx --diff` 对比上游。
 - 不要在仓库里跑 `shadcn init`（会改写 `styles.css`）。在 `apps/web` 下跑 `shadcn add` 可以，但跑完要把它新加的依赖改回满两周、写死的版本。
 
-### 服务端注意事项
-
-- 登录用 Better Auth（`src/auth.ts`）。要用到用户数据的接口都挂 `withAuth, requireSession`，用 `c.var.session.user.id` 认人，不要信客户端传来的用户 id。
-- DO 的名字由服务端拼：UserDO 用用户 id，AgentDO 用 `agentObjectName(用户id, agentId)`。
-- API Key 这类机密只存密文（`src/crypto/envelope.ts`），解密只在 UserDO 里做。任何接口都不返回明文，界面上只显示 `keyHint`。
-- HTTP 接口的请求和返回格式写在 `packages/protocol` 里，服务端用同一份 Zod 定义校验请求体。
-- 只给本地调试用的接口放在 `/api/dev/*`，挂 `localOnly`，staging 上是 404。
-- production 等 Apple / Google 登录和邮件发送都接好再配。
-- 改了 `wrangler.jsonc` 里的绑定或变量，顶层和 `env.staging` 两处都要改（它们不会继承）。
-- 客户端只能收到 `packages/protocol` 里定义的消息。新写的 DO 要重写 `shouldSendProtocolMessages` 返回 `false`，并设 `sendIdentityOnConnect: false`。
-- DO 里耗时长的事（比如调模型）不要在 `onMessage` 里 await：SDK 对同一连接的消息是排队处理的，后面的消息（比如停止）会被堵住。放到后台跑，用 `keepAliveWhile` 包住。
-
 在 `apps/web` 目录下：
 
 - `pnpm build`：生产构建，输出到 `dist/`
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm build-storybook`：构建组件展示页，输出到 `storybook-static/`
 - `node scripts/coding-acceptance.ts`：Coding 工作台的协议级验收，用跟界面一样的参数驱动真的 Codex。会花用户 Codex 账号的额度，跑之前先问
-
-部署（在 `apps/server` 目录下）：
-
-- `pnpm deploy:staging`：只部署服务端到 staging（https://sololab-staging.sololab-server.workers.dev），不构建或托管网页。需要 `apps/server/.env` 里有 `CLOUDFLARE_API_TOKEN`，这个文件不提交。
-- staging 的 `/` 和前端路由返回 404，`/api/health` 公开。OAuth 的 GET 回调 `/api/mcp/oauth/callback` 公开，使用一次性 state。其余业务 `/api/*` 必须带 `Origin: tauri://localhost`（Mac）或 `Origin: sololab-ios://app`（iOS），再走原有登录校验；`/api/dev/*` 始终是 404。本地浏览器开发和 cookie 登录保留。
-- staging 上拿不到验证码（`/api/dev/*` 是关着的），`pnpm smoke` 在那边跑不通。部署后检查 `/api/health` 的协议和 D1 状态，再用同版本的 Mac 客户端验证。
-- 部署 P2 前先准备 Vectorize 索引并应用 D1 迁移。现有 staging 密钥沿用原值，首次配置见 `docs/旧版方案/p0.md` 第八节。

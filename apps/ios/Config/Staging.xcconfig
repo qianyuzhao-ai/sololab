@@ -1,5 +1,0 @@
-// 连 staging 服务端。本地拿不到 staging 的验证码，登录要收真邮件。
-#include "Shared.xcconfig"
-
-SOLOLAB_ENVIRONMENT = Staging
-SOLOLAB_API_BASE = https:/$()/sololab-staging.sololab-server.workers.dev

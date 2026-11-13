@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "依赖自动升级。规则说明见 docs/p0.md 第七节「第 7 步」。",
+  "description": "依赖自动升级。规则跟 CLAUDE.md 一致：发布满两周、写死版本号。",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "timezone": "Asia/Shanghai",
   "schedule": ["before 9am on monday"],
@@ -17,21 +17,6 @@
   },
   "packageRules": [
     {
-      "description": "核心 SDK：消息格式可能变，升级前要看更新日志、跑契约测试、用旧版 App 连 staging",
-      "matchPackageNames": [
-        "agents",
-        "@cloudflare/ai-chat",
-        "@cloudflare/think",
-        "ai",
-        "@ai-sdk/**"
-      ],
-      "groupName": "核心 SDK",
-      "labels": ["dependencies", "sdk-upgrade"],
-      "prBodyNotes": [
-        "⚠️ **核心 SDK 升级**，合并前按 docs/p0.md「SDK 怎么升级」走一遍：\n1. 看 changelog，重点看消息格式、存储结构有没有变\n2. 跑全部测试，特别是契约测试\n3. 部署到 staging，用旧版 App 连一下\n4. 没问题再上 production"
-      ]
-    },
-    {
       "description": "TypeScript 先留在 6.x：7.0 去掉了老的 JS 编程接口，Storybook 等工具还不兼容",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
@@ -40,11 +25,6 @@
       "description": "@types/node 跟着 .node-version 走，现在是 Node 22",
       "matchPackageNames": ["@types/node"],
       "allowedVersions": "<23"
-    },
-    {
-      "description": "Cloudflare 工具链一起升",
-      "matchPackageNames": ["wrangler", "workerd", "@cloudflare/workers-types"],
-      "groupName": "Cloudflare 工具链"
     },
     {
       "description": "Vite 和它的插件一起升",

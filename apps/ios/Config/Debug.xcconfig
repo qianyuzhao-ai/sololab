@@ -1,7 +1,0 @@
-// 本地开发：连 Mac 上 `pnpm dev` 起的服务端。
-// 模拟器里的 localhost 就是这台 Mac；真机要换成 Mac 的局域网地址，见 docs/p3.md 第十一节。
-#include "Shared.xcconfig"
-
-SOLOLAB_ENVIRONMENT = 本地
-// xcconfig 里 // 是注释，网址里的 // 要写成 /$()/ 才不会被截断。
-SOLOLAB_API_BASE = http:/$()/localhost:8787

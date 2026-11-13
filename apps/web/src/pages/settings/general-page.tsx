@@ -1,9 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
-import { Switch } from "../../components/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
-import { allowNotifications, changeAutostart, readAutostart } from "../../lib/app-settings.ts";
-import { isDesktop } from "../../lib/platform.ts";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
 
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
@@ -11,15 +8,6 @@ import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 export function GeneralPage() {
   const preferences = usePreferences();
   const [error, setError] = useState("");
-  const [startup, setStartup] = useState<boolean | null>(isDesktop ? null : false);
-  const [startupBusy, setStartupBusy] = useState(false);
-  const [notificationBusy, setNotificationBusy] = useState(false);
-  useEffect(() => {
-    if (isDesktop)
-      void readAutostart()
-        .then(setStartup)
-        .catch(() => setError("读取登录启动设置失败，请重试。"));
-  }, []);
   function change(value: Partial<Preferences>) {
     try {
       setPreferences(value);
@@ -66,48 +54,6 @@ export function GeneralPage() {
           <NativeSelect aria-label="语言" disabled className="w-46">
             <NativeSelectOption>简体中文</NativeSelectOption>
           </NativeSelect>
-        </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title="启动与通知">
-        <SettingRow title="登录时启动" description="登录电脑后自动打开 SoloLab（桌面端支持）">
-          <Switch
-            aria-label="登录时启动"
-            checked={startup === true}
-            disabled={!isDesktop || startup === null || startupBusy}
-            onCheckedChange={async (enabled) => {
-              setStartupBusy(true);
-              try {
-                setStartup(await changeAutostart(enabled));
-                setError("");
-              } catch {
-                setError("登录启动设置没有修改成功，请检查系统权限。");
-              } finally {
-                setStartupBusy(false);
-              }
-            }}
-          />
-        </SettingRow>
-        <SettingRow title="任务完成通知" description="任务完成或需要你回复时提醒">
-          <Switch
-            aria-label="任务完成通知"
-            checked={preferences.notifications}
-            disabled={notificationBusy}
-            onCheckedChange={async (on) => {
-              setNotificationBusy(true);
-              try {
-                if (on && !(await allowNotifications())) {
-                  setError("请在系统或浏览器中允许 SoloLab 发送通知。");
-                  return;
-                }
-              } catch {
-                setError("通知权限申请失败，请检查系统设置。");
-                return;
-              } finally {
-                setNotificationBusy(false);
-              }
-              change({ notifications: on });
-            }}
-          />
         </SettingRow>
       </SettingsGroup>
       {error && (

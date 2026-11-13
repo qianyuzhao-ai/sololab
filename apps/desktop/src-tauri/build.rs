@@ -1,15 +1,5 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
-        "auth_token_get",
-        "auth_token_set",
-        "auth_token_clear",
-        "local_mcp_device",
-        "local_mcp_list",
-        "local_mcp_save",
-        "local_mcp_remove",
-        "local_mcp_call",
-        "local_mcp_cancel",
-        "local_mcp_stop_all",
         "codex_start",
         "codex_runtime_status",
         "codex_install_runtime",

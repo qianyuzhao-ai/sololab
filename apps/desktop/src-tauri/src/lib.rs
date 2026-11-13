@@ -1,63 +1,20 @@
 //! SoloLab 的 Mac App：只套壳，界面就是打包进来的网页（apps/web）。
 //!
-//! Rust 负责会话钥匙串、登录启动和系统通知。
-//! 网页通过 auth_token_get / auth_token_set / auth_token_clear 三个命令读写。
+//! Rust 负责 Coding 工作台要用的本机能力：拉起 Codex、终端、内置浏览器、文件操作。
 
 mod browser;
 mod codex;
 mod files;
-mod local_mcp;
 mod terminal;
 
-use keyring::Entry;
 use tauri::Manager;
-
-/// 钥匙串里的条目：服务名用 App 的 identifier，账户名固定。
-const SERVICE: &str = "app.sololab.desktop";
-const ACCOUNT: &str = "session-token";
-
-fn entry() -> Result<Entry, String> {
-    Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn auth_token_get() -> Result<Option<String>, String> {
-    match entry()?.get_password() {
-        Ok(token) => Ok(Some(token)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-#[tauri::command]
-fn auth_token_set(token: String) -> Result<(), String> {
-    // 会话 token 很短；太长的直接拒绝，防止页面里的脚本拿钥匙串当存储用。
-    if token.is_empty() || token.len() > 4096 {
-        return Err("token 格式不对".into());
-    }
-    entry()?.set_password(&token).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn auth_token_clear() -> Result<(), String> {
-    match entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(codex::Bridge::default())
-        .manage(local_mcp::Bridge::default())
         .manage(terminal::Terminal::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -66,15 +23,6 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            auth_token_get,
-            auth_token_set,
-            auth_token_clear,
-            local_mcp::local_mcp_device,
-            local_mcp::local_mcp_list,
-            local_mcp::local_mcp_save,
-            local_mcp::local_mcp_remove,
-            local_mcp::local_mcp_call,
-            local_mcp::local_mcp_cancel,
             codex::codex_start,
             codex::runtime::codex_runtime_status,
             codex::runtime::codex_install_runtime,
@@ -100,8 +48,7 @@ pub fn run() {
             browser::browser_open_external,
             files::file_open_with_apps,
             files::file_open_with,
-            files::file_reveal,
-            local_mcp::local_mcp_stop_all
+            files::file_reveal
         ])
         .build(tauri::generate_context!())
         .expect("启动 SoloLab 失败")
@@ -122,9 +69,7 @@ pub fn run() {
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
                     handle.state::<terminal::Terminal>().stop();
-                    let codex = handle.state::<codex::Bridge>();
-                    let mcp = handle.state::<local_mcp::Bridge>();
-                    tokio::join!(codex.shutdown(), mcp.shutdown());
+                    handle.state::<codex::Bridge>().shutdown().await;
                     handle.exit(0);
                 });
             }
