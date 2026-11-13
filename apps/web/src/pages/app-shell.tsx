@@ -1,6 +1,6 @@
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CodeXml, PanelLeft, Settings } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Button } from "../components/ui/button.tsx";
 import {
   Tooltip,
@@ -22,26 +22,17 @@ export function useShell() {
 /**
  * Mac 端的窗口外框。
  *
- * - 外面一圈是磨砂玻璃：顶部标题栏（红绿灯、前进后退、收起左栏）和左边一列功能图标。
- *   Mac App 里玻璃是系统画的（tauri.conf.json 的 windowEffects），这里只要透明；
- *   浏览器里没有系统材质，用 material-window 颜色当替身。
- * - 里面是一块白色的内容面板，页面放在里面。
+ * - 外面一圈用 shadcn 的 sidebar 色：顶部标题栏（红绿灯、前进后退、收起左栏）和左边一列功能图标。
+ * - 里面是一块内容面板，页面放在里面。
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
 
-  // Mac App 里让页面背景透明，透出系统的磨砂材质。
-  useEffect(() => {
-    if (!isDesktop) return;
-    document.documentElement.setAttribute("data-glass", "");
-    return () => document.documentElement.removeAttribute("data-glass");
-  }, []);
-
   return (
     <ShellContext value={{ sidebarOpen, codingTitlebar }}>
       <TooltipProvider>
-        <div className="flex h-dvh flex-col bg-material-window text-foreground glass:bg-transparent">
+        <div className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
           <TitleBar
             sidebarOpen={sidebarOpen}
             onCodingTitlebar={setCodingTitlebar}
@@ -49,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
           <div className="flex min-h-0 flex-1">
             <Rail />
-            <div className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-bubble bg-background shadow-xs ring-1 ring-material-panel-shadow">
+            <div className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border">
               {children}
             </div>
           </div>

@@ -1045,7 +1045,7 @@ function NameSearch({
               <span
                 className={cn(
                   "shrink-0 truncate",
-                  fileMark(status, file.path) && "text-diff-modified",
+                  fileMark(status, file.path) && "text-amber-600 dark:text-amber-400",
                 )}
               >
                 {file.file_name}

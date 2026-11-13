@@ -43,7 +43,7 @@ export function SettingsLayout() {
             aria-label="关闭偏好设置"
             className="group absolute top-2 left-2 z-10 rounded-full hover:bg-transparent"
           >
-            <span className="grid size-3.5 place-items-center rounded-full bg-destructive text-destructive-foreground">
+            <span className="grid size-3.5 place-items-center rounded-full bg-destructive text-white">
               <X
                 aria-hidden="true"
                 className="size-2.5 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"

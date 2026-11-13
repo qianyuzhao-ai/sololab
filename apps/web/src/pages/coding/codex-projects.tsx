@@ -791,16 +791,16 @@ export function CodexProjects({
             className={`flex h-full min-w-0 items-center gap-2 pr-3 ${
               sidebarOpen
                 ? dockRightPanelTitlebar
-                  ? "absolute inset-y-0 right-[calc(var(--coding-right-panel-width)+var(--sl-space-unit)*1.5+1px)]"
+                  ? "absolute inset-y-0 right-[calc(var(--coding-right-panel-width)+var(--spacing)*1.5+1px)]"
                   : "absolute inset-y-0 right-0"
                 : dockRightPanelTitlebar
-                  ? "mr-[calc(var(--coding-right-panel-width)+var(--sl-space-unit)*1.5+1px)] flex-1"
+                  ? "mr-[calc(var(--coding-right-panel-width)+var(--spacing)*1.5+1px)] flex-1"
                   : "flex-1"
             }`}
             style={
               sidebarOpen
                 ? {
-                    left: "calc(var(--sl-space-unit) * 10.75 + var(--coding-sidebar-width))",
+                    left: "calc(var(--spacing) * 10.75 + var(--coding-sidebar-width))",
                   }
                 : undefined
             }

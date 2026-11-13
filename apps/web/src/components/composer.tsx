@@ -72,7 +72,7 @@ export function Composer({
       className={`h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 ${
         coding
           ? "rounded-xl! pl-1.5 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
-          : "rounded-bubble! pl-5"
+          : "rounded-2xl! pl-5"
       } ${disabled ? "opacity-50" : ""}`}
     >
       {leadingAction}

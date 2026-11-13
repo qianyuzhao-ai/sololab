@@ -136,10 +136,10 @@ const theme = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--primary) 15%, transparent)" },
   ".cm-matchingBracket": { backgroundColor: "var(--accent)", outline: "1px solid var(--border)" },
   ".cm-searchMatch": {
-    backgroundColor: "color-mix(in oklab, var(--diff-modified) 30%, transparent)",
+    backgroundColor: "color-mix(in oklab, var(--color-amber-500) 30%, transparent)",
   },
   ".cm-searchMatch.cm-searchMatch-selected": {
-    backgroundColor: "color-mix(in oklab, var(--diff-modified) 55%, transparent)",
+    backgroundColor: "color-mix(in oklab, var(--color-amber-500) 55%, transparent)",
   },
   ".cm-panels": { backgroundColor: "var(--muted)", color: "var(--foreground)" },
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },

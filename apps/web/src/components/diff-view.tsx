@@ -38,12 +38,12 @@ export function DiffStat({
   return (
     <span className={cn("flex shrink-0 gap-1 font-mono text-xs tabular-nums", className)}>
       {additions > 0 && (
-        <span aria-hidden="true" className="text-diff-added">
+        <span aria-hidden="true" className="text-green-600 dark:text-green-400">
           +{additions.toLocaleString()}
         </span>
       )}
       {deletions > 0 && (
-        <span aria-hidden="true" className="text-diff-removed">
+        <span aria-hidden="true" className="text-red-600 dark:text-red-400">
           −{deletions.toLocaleString()}
         </span>
       )}
@@ -115,14 +115,14 @@ export function DiffFileSection({
 
 const lineTone: Record<DiffLine["type"], string> = {
   context: "border-transparent",
-  added: "border-diff-added bg-diff-added/15",
-  removed: "border-diff-removed bg-diff-removed/15",
+  added: "border-green-500 bg-green-500/15",
+  removed: "border-red-500 bg-red-500/15",
 };
 
 const wordTone: Record<DiffLine["type"], string> = {
   context: "",
-  added: "rounded-sm bg-diff-added/40",
-  removed: "rounded-sm bg-diff-removed/40",
+  added: "rounded-sm bg-green-500/40",
+  removed: "rounded-sm bg-red-500/40",
 };
 
 // 每 CHUNK 行包成一块，配合 content-visibility，屏幕外的块不参与排版。

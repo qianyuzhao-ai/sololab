@@ -2,7 +2,7 @@
 
 个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 只做 Mac 上用 Codex 写代码，纯本地，不登录、不连服务端。以后再加 personal agent、笔记、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端当界面，浏览器只在本地开发时用。
 
-> 2026-11-13 起重新制定计划：旧的多 agent 方案整套推倒，自己定义的设计 token 去掉、改回 Tailwind 默认值和 shadcn/ui 原版，Mac 壳从 Tauri 换成 Electron。第 0 块（删掉多 agent、服务端和 iOS）已经做完。「样式规范」在第 1 块做完后重写，Tauri 的说明在第 2 块做完后清理，在那之前照旧有效。
+> 2026-11-13 起重新制定计划：旧的多 agent 方案整套推倒，自己定义的设计 token 去掉、改回 Tailwind 默认值和 shadcn/ui 原版，Mac 壳从 Tauri 换成 Electron。第 0 块（删掉多 agent、服务端和 iOS）、第 1 块（样式改回默认）已经做完。Tauri 的说明在第 2 块做完后清理，在那之前照旧有效。
 
 ## 文档规范
 
@@ -73,18 +73,15 @@
 
 ### 样式规范
 
-- 颜色、字号、间距、圆角只能用 `packages/tokens` 生成的 Tailwind class，比如 `bg-muted`、`text-muted-foreground`、`p-4`、`rounded-md`。语义色按 shadcn/ui 的名字（`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`……），对照表见 `docs/旧版方案/p1.5.md` 第五节。注意 `accent` 是悬停、选中时的浅底，品牌紫是 `primary`。不要写死颜色值或像素值。Tailwind 自带的色板已经清空了，写 `bg-blue-500` 也不会生效。
-- 不要写 `dark:` 前缀。深浅色由 token 的 CSS 变量自动切换。
-- Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签，并使用系统滚动条。可用按钮和菜单项统一用手形光标。消息、任务结果等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
-- 改 token 要改 `packages/tokens/tokens/*.json`，改完在 `packages/tokens` 下跑 `pnpm build`，生成的 CSS 一起提交。`generated/` 里的文件不要手改。
-- token 以 Figma 文件为准。从 P1.5 起用新稿 SoloLab-UI-UX（<figma-design-url> ），变量按 shadcn 命名；旧稿（<figma-design-url> ）只留作参考。要改颜色、字号先改 Figma 变量，再同步到 json，做法见 `docs/旧版方案/p0.md` 第 5 步。
-- Figma 里的基础组件照 `components/ui/` 的代码画（组件结构以代码为准），做法见 `docs/旧版方案/handoff-figma-components.md`。
+- 主题用 shadcn/ui 默认的（`components.json` 里的 radix-nova 风格、neutral 底色），变量写在 `apps/web/src/styles.css`，照 shadcn 官方原样，不自己调数值。颜色、字号、间距、圆角都用 Tailwind 默认值。
+- 颜色优先用 shadcn 的语义色：`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`、`border`……语义色里没有的（比如 diff 的增删改、警告），用 Tailwind 自带色板，深色模式用 `dark:` 配一个：增 `text-green-600 dark:text-green-400`，删 `text-red-600 dark:text-red-400`，改和警告 `text-amber-600 dark:text-amber-400`。不要写死颜色值。
+- 深浅色跟 shadcn 一样，靠 `<html>` 上的 `.dark` class 切换（`src/lib/preferences.ts` 负责加减）。组件里可以写 `dark:`。
+- 危险按钮照 shadcn：底色 `bg-destructive`，字 `text-white`。
+- Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签，并使用系统滚动条。可用按钮和菜单项统一用手形光标。消息等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
 - 新增界面样式前先找现有组件及其变体。找不到匹配的组件时，先告知 Hugo，由他决定新增组件还是调整设计。
-- 字号只有五级：`text-xs`（11）、`text-sm`（13）、`text-base`（14）、`text-lg`（16）、`text-2xl`（22），都自带行高，一般不用再写 `leading-*`。这是 P1.5 定的「Mac 原生感」风格，正文一般用 `text-sm`。
-- 紫底按钮上的文字用 `text-primary-foreground`；删除这类危险按钮底色用 `bg-destructive`、文字用 `text-destructive-foreground`，不要用 `status-failed`。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
-- `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，用 `@/` 别名、不带后缀，改的时候照 shadcn 原来的写法改，方便 `shadcn add xxx --diff` 对比上游。
-- 不要在仓库里跑 `shadcn init`（会改写 `styles.css`）。在 `apps/web` 下跑 `shadcn add` 可以，但跑完要把它新加的依赖改回满两周、写死的版本。
+- `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，不要改。想要不一样的样子，在业务组件里包一层或者传 `className`。在 `apps/web` 下用 `pnpm exec shadcn add <组件> --dry-run` 能看出哪些跟上游不一样，`-o` 拉回上游版本。
+- 跑完 `shadcn add` 要检查 `package.json`：它新加的依赖要改回满两周、写死的版本。
 
 在 `apps/web` 目录下：
 
