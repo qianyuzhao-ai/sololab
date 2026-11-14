@@ -4,6 +4,8 @@ packages:
 
 # BlockNote AI 0.57.0 使用 SDK 6，前后端与插件内部保持同一份版本。
 overrides:
+  # CI 和本机都使用 Node 22，避免导出包引入另一套 Node 事件类型。
+  "@types/node": 22.20.5
   ai: 6.0.320
   "@ai-sdk/react": 3.0.323
 
