@@ -24,6 +24,7 @@ import type {
   PageTreeNode,
   TrashedPage,
 } from "../shared/notes.ts";
+import { isPageIcon } from "../shared/page-icon.ts";
 import { linkedIds, plainText, usedAssets } from "./notes-blocks.ts";
 
 /** 单个附件的上限。再大的（长视频）不适合放进来，也不适合整个读进内存。 */
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS pages (
   parent_id TEXT REFERENCES pages(id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   title TEXT NOT NULL,
+  icon TEXT,
   blocks TEXT NOT NULL,
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -70,6 +72,7 @@ type Row = {
   id: string;
   parent_id: string | null;
   title: string;
+  icon: string | null;
   blocks: string;
   created_at: string;
   updated_at: string;
@@ -100,6 +103,10 @@ export class NotesStore {
     // WAL：写的时候先记到旁边的日志文件里，断电不会把数据库写坏。外键默认是关的，要自己打开。
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.#db.exec(SCHEMA);
+    const columns = this.#db.prepare("PRAGMA table_info(pages)").all();
+    if (!columns.some((column) => column.name === "icon")) {
+      this.#db.exec("ALTER TABLE pages ADD COLUMN icon TEXT");
+    }
   }
 
   close(): void {
@@ -116,11 +123,12 @@ export class NotesStore {
   tree(): PageTreeNode[] {
     const rows = this.#db
       .prepare(
-        "SELECT id, parent_id, title FROM pages WHERE deleted_at IS NULL ORDER BY position, created_at",
+        "SELECT id, parent_id, title, icon FROM pages WHERE deleted_at IS NULL ORDER BY position, created_at",
       )
-      .all() as { id: string; parent_id: string | null; title: string }[];
+      .all() as { id: string; parent_id: string | null; title: string; icon: string | null }[];
     const nodes = new Map<string, PageTreeNode>();
-    for (const row of rows) nodes.set(row.id, { id: row.id, title: row.title, children: [] });
+    for (const row of rows)
+      nodes.set(row.id, { id: row.id, title: row.title, icon: row.icon, children: [] });
     const roots: PageTreeNode[] = [];
     for (const row of rows) {
       const node = nodes.get(row.id);
@@ -194,6 +202,16 @@ export class NotesStore {
     return this.read(id);
   }
 
+  setIcon(id: string, icon: unknown): Page {
+    if (!isPageIcon(icon)) throw new NotesError("invalid-name", "请选择一个 Emoji 作为页面图标");
+    this.#live(id);
+    this.#db
+      .prepare("UPDATE pages SET icon = ?, updated_at = ? WHERE id = ?")
+      .run(icon, this.#now().toISOString(), id);
+    this.#emit({ kind: "tree" });
+    return this.read(id);
+  }
+
   /**
    * 挪到另一页下面（parentId 是 null 就是最外层），排在那一层的第 index 个；不给 index 就排最后。
    * 在同一层里换位置也用这个。不能挪进自己或者自己下面。
@@ -235,10 +253,15 @@ export class NotesStore {
   trash(): TrashedPage[] {
     const rows = this.#db
       .prepare(
-        "SELECT id, title, deleted_at FROM pages WHERE trash_root = 1 ORDER BY deleted_at DESC",
+        "SELECT id, title, icon, deleted_at FROM pages WHERE trash_root = 1 ORDER BY deleted_at DESC",
       )
-      .all() as { id: string; title: string; deleted_at: string }[];
-    return rows.map((row) => ({ id: row.id, title: row.title, deletedAt: row.deleted_at }));
+      .all() as { id: string; title: string; icon: string | null; deleted_at: string }[];
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      icon: row.icon,
+      deletedAt: row.deleted_at,
+    }));
   }
 
   /**
@@ -297,12 +320,12 @@ export class NotesStore {
     if (!terms.length) return [];
     const rows = this.#db
       .prepare(
-        "SELECT id, title, text FROM pages WHERE deleted_at IS NULL ORDER BY updated_at DESC",
+        "SELECT id, title, icon, text FROM pages WHERE deleted_at IS NULL ORDER BY updated_at DESC",
       )
-      .all() as { id: string; title: string; text: string }[];
+      .all() as { id: string; title: string; icon: string | null; text: string }[];
     const inTitle: PageSearchHit[] = [];
     const inBody: PageSearchHit[] = [];
-    for (const { id, title, text } of rows) {
+    for (const { id, title, icon, text } of rows) {
       const lowerTitle = title.toLowerCase();
       const lowerText = text.toLowerCase();
       if (!terms.every((term) => lowerTitle.includes(term) || lowerText.includes(term))) continue;
@@ -316,7 +339,7 @@ export class NotesStore {
         (start > 0 ? "…" : "") +
         text.slice(start, end).replace(/\s+/g, " ").trim() +
         (end < text.length ? "…" : "");
-      const hit = { id, title, snippet };
+      const hit = { id, title, icon, snippet };
       if (terms.every((term) => lowerTitle.includes(term))) inTitle.push(hit);
       else inBody.push(hit);
     }
@@ -327,7 +350,7 @@ export class NotesStore {
   backlinks(id: string): PageBacklink[] {
     return this.#db
       .prepare(
-        `SELECT pages.id, pages.title FROM links JOIN pages ON pages.id = links.source
+        `SELECT pages.id, pages.title, pages.icon FROM links JOIN pages ON pages.id = links.source
          WHERE links.target = ? AND links.source != ? AND pages.deleted_at IS NULL
          ORDER BY pages.updated_at DESC`,
       )
@@ -432,7 +455,7 @@ export class NotesStore {
   #row(id: string): Row | undefined {
     return this.#db
       .prepare(
-        "SELECT id, parent_id, title, blocks, created_at, updated_at, deleted_at FROM pages WHERE id = ?",
+        "SELECT id, parent_id, title, icon, blocks, created_at, updated_at, deleted_at FROM pages WHERE id = ?",
       )
       .get(id) as Row | undefined;
   }
@@ -462,6 +485,7 @@ export class NotesStore {
       id: row.id,
       parentId: row.parent_id,
       title: row.title,
+      icon: row.icon,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       blocks,

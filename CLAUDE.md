@@ -40,7 +40,7 @@
 
 ## 代码相关
 
-- 当前 V1（写代码，Codex）在自用打磨，施工顺序和状态见 `docs/v1.md`；V2（笔记，本地存储的 Mac 版）并行开工，见 `docs/v2.md`。总计划 `docs/plan.md` v1.16。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
+- 当前 V1（写代码，Codex）在自用打磨，施工顺序和状态见 `docs/v1.md`；V2（笔记，本地存储的 Mac 版）并行开工，见 `docs/v2.md`。总计划 `docs/plan.md` v1.17。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/旧版方案/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。

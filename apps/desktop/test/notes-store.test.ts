@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { NotesStore } from "../src/main/notes-store.ts";
 import type { PagesEvent, PageTreeNode } from "../src/shared/notes.ts";
@@ -45,6 +46,53 @@ function outline(nodes: PageTreeNode[], depth = 0): string[] {
 }
 
 describe("NotesStore", () => {
+  it("旧数据库自动补上图标列，原来的正文和层级保留，重复打开安全", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-icon-migration-"));
+    const db = new DatabaseSync(join(dir, "notes.db"));
+    db.exec(`CREATE TABLE pages (
+      id TEXT PRIMARY KEY, parent_id TEXT, position INTEGER NOT NULL, title TEXT NOT NULL,
+      blocks TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      deleted_at TEXT, trash_root INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO pages VALUES ('old', NULL, 0, '旧笔记', '[]', '', '2026-01-01', '2026-01-01', NULL, 0);`);
+    db.close();
+    const { store } = makeStore(dir);
+    expect(store.read("old")).toMatchObject({
+      title: "旧笔记",
+      icon: null,
+      blocks: [],
+      parentId: null,
+    });
+    store.setIcon("old", "📚");
+    const { store: reopened } = makeStore(dir);
+    expect(reopened.read("old").icon).toBe("📚");
+  });
+
+  it("新页默认无图标；添加、替换、移除持久化，正文保存和废纸篓恢复不丢图标", () => {
+    const { store } = makeStore();
+    const page = store.create({ title: "页面", blocks: [paragraph("正文")] });
+    const target = store.create();
+    expect(page.icon).toBeNull();
+    const events: PagesEvent[] = [];
+    store.subscribe((event) => events.push(event));
+    expect(store.setIcon(page.id, "👩🏽‍💻").icon).toBe("👩🏽‍💻");
+    expect(events).toEqual([{ kind: "tree" }]);
+    store.rename(page.id, "新标题");
+    store.save(page.id, [linkTo(target.id)]);
+    expect(store.tree()[0]?.icon).toBe("👩🏽‍💻");
+    expect(store.search("新标题")[0]?.icon).toBe("👩🏽‍💻");
+    expect(store.backlinks(target.id)[0]?.icon).toBe("👩🏽‍💻");
+    store.remove(page.id);
+    expect(store.trash()[0]?.icon).toBe("👩🏽‍💻");
+    expect(() => store.setIcon(page.id, "📚")).toThrow("找不到页面");
+    expect(store.restore(page.id).icon).toBe("👩🏽‍💻");
+    expect(store.setIcon(page.id, "🇨🇳").icon).toBe("🇨🇳");
+    expect(store.setIcon(page.id, null).icon).toBeNull();
+    expect(store.read(page.id).blocks).toEqual([linkTo(target.id)]);
+    for (const invalid of ["", "abc", "📚📚", "<script>", 12, undefined]) {
+      expect(() => store.setIcon(page.id, invalid)).toThrow("请选择一个 Emoji");
+    }
+  });
   it("新建的页面能读回来，关掉再开还在", () => {
     const { dir, store } = makeStore();
     const created = store.create({ title: "周会记录", blocks: [paragraph("第一段")] });
@@ -239,7 +287,7 @@ describe("NotesStore", () => {
       store.remove(b.id);
       expect(store.backlinks(target.id)).toEqual([]);
       store.restore(b.id);
-      expect(store.backlinks(target.id)).toEqual([{ id: b.id, title: "乙" }]);
+      expect(store.backlinks(target.id)).toEqual([{ id: b.id, title: "乙", icon: null }]);
     });
 
     it("按标题和正文搜，标题里有的排前面，废纸篓里的搜不到", () => {

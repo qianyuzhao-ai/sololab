@@ -182,7 +182,7 @@ describe("agent 用笔记", () => {
       { type: "noteLink", props: { id: target.id } },
       { type: "text", text: "，还有 [[不存在|没有这个id]]" },
     ]);
-    expect(store.backlinks(target.id)).toEqual([{ id: page.id, title: "来源" }]);
+    expect(store.backlinks(target.id)).toEqual([{ id: page.id, title: "来源", icon: null }]);
 
     store.rename(target.id, "新[目标]|2");
     // 标题里的方括号和竖线换成了空格，不然链接的写法会乱。

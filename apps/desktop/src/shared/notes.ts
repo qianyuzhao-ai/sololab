@@ -47,13 +47,20 @@ export type Page = {
   parentId: string | null;
   /** 可以重名、可以是空的。空的在界面上显示成「未命名」。 */
   title: string;
+  /** 没有图标时用默认文件图标。旧数据没有这个字段也视为未设置。 */
+  icon?: string | null;
   createdAt: string;
   updatedAt: string;
   blocks: NoteBlock[];
 };
 
 /** 页面树的一个节点。children 按手动排的顺序。 */
-export type PageTreeNode = { id: string; title: string; children: PageTreeNode[] };
+export type PageTreeNode = {
+  id: string;
+  title: string;
+  icon?: string | null;
+  children: PageTreeNode[];
+};
 
 /**
  * 页面有变化时发给界面。
@@ -63,10 +70,10 @@ export type PageTreeNode = { id: string; title: string; children: PageTreeNode[]
 export type PagesEvent = { kind: "tree" } | { kind: "page"; id: string; ops?: NoteOp[] };
 
 /** 搜索的一条结果。snippet 是命中处前后的一小段正文；只有标题命中时是正文开头。 */
-export type PageSearchHit = { id: string; title: string; snippet: string };
+export type PageSearchHit = { id: string; title: string; icon?: string | null; snippet: string };
 
 /** 反向链接的一条：哪一页链到了这里。 */
-export type PageBacklink = { id: string; title: string };
+export type PageBacklink = { id: string; title: string; icon?: string | null };
 
 /** 废纸篓里的一条。只列被直接删的那一页，跟着它一起删的子页面不单独列。 */
-export type TrashedPage = { id: string; title: string; deletedAt: string };
+export type TrashedPage = { id: string; title: string; icon?: string | null; deletedAt: string };

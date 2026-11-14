@@ -49,12 +49,13 @@ export function MoveDialog({
       <div className="flex max-h-80 flex-col overflow-auto">
         {pageId &&
           [
-            { id: null, title: "最外层", depth: 0 },
+            { id: null, title: "最外层", depth: 0, icon: null },
             ...flattenPages(tree).map((target) => ({ ...target, depth: target.depth + 1 })),
           ].map((target) => (
             <PageTreeRow
               key={target.id ?? ""}
               title={target.title}
+              icon={target.icon}
               depth={target.depth}
               hasChildren={false}
               // 已经在那下面的不用挪；不能挪进自己或者自己下面。

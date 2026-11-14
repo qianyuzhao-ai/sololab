@@ -39,6 +39,7 @@ export type {
   NotesAISettings,
   NotesAISettingsInput,
 } from "./notes-ai.ts";
+export { isPageIcon } from "./page-icon.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -172,6 +173,7 @@ export interface DesktopApi {
     save(id: string, blocks: NoteBlock[]): Promise<Page>;
     /** 改标题。什么字都行，空的也行。 */
     rename(id: string, title: string): Promise<Page>;
+    setIcon(id: string, icon: string | null): Promise<Page>;
     /** 挪到另一页下面（null 是最外层），排在那一层的第 index 个；不给就排最后。 */
     move(id: string, parentId: string | null, index?: number): Promise<void>;
     /** 放进废纸篓，连它下面的页面一起。 */
@@ -252,6 +254,7 @@ export const channels = {
   pagesCreate: "pages:create",
   pagesSave: "pages:save",
   pagesRename: "pages:rename",
+  pagesSetIcon: "pages:set-icon",
   pagesMove: "pages:move",
   pagesRemove: "pages:remove",
   pagesTrash: "pages:trash",

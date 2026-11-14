@@ -166,6 +166,7 @@ const api: DesktopApi = {
     create: (input) => invoke(channels.pagesCreate, input),
     save: (id, blocks) => invoke(channels.pagesSave, id, blocks),
     rename: (id, title) => invoke(channels.pagesRename, id, title),
+    setIcon: (id, icon) => invoke(channels.pagesSetIcon, id, icon),
     move: (id, parentId, index) => invoke(channels.pagesMove, id, parentId, index),
     remove: (id) => invoke(channels.pagesRemove, id),
     trash: () => invoke(channels.pagesTrash),

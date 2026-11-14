@@ -337,6 +337,9 @@ function registerIpc() {
   // ---- 笔记 ----
   const parent = (value: unknown) => (value === null || value === undefined ? null : string(value));
   handle(channels.pagesTree, () => pages.tree());
+  handle(channels.pagesSetIcon, (_event, id: unknown, icon: unknown) =>
+    pages.setIcon(string(id), icon),
+  );
   handle(channels.pagesReadExportImage, (_event, url: unknown) => readNoteExportImage(url));
   handle(
     channels.pagesExportFile,

@@ -38,7 +38,7 @@ import {
 } from "@blocknote/xl-ai";
 import { zh as aiZh } from "@blocknote/xl-ai/locales";
 import type { NoteExportFormat, NoteOp } from "@sololab/desktop/api";
-import { Columns3, FilePlus, FileText, Network, Palette, Rows3, Trash2 } from "lucide-react";
+import { Columns3, FilePlus, Network, Palette, Rows3, Trash2 } from "lucide-react";
 import {
   type ComponentProps,
   type Ref,
@@ -64,6 +64,7 @@ import {
   noteLink,
 } from "./note-link.tsx";
 import { collectNoteHeadings, type NoteHeading, scrollToNoteHeading } from "./note-outline.ts";
+import { PageIcon } from "./page-icon.tsx";
 
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
@@ -439,7 +440,7 @@ export function NoteEditor({
               ).map((target) => ({
                 title: target.title,
                 subtext: target.trail || undefined,
-                icon: <FileText className="size-4" />,
+                icon: <PageIcon icon={target.icon} />,
                 onItemClick: () =>
                   editor.insertInlineContent([{ type: "noteLink", props: { id: target.id } }, " "]),
               }))

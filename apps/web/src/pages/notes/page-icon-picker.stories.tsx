@@ -1,0 +1,41 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { NoteBreadcrumbs } from "./note-breadcrumbs.tsx";
+import { PageIconPicker } from "./page-icon-picker.tsx";
+import { PageTreeRow } from "./page-tree-row.tsx";
+
+const meta = {
+  title: "笔记/页面图标",
+  component: PageIconPicker,
+  args: { onChange: async () => {} },
+} satisfies Meta<typeof PageIconPicker>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  render: () => {
+    const [icon, setIcon] = useState<string | null>(null);
+    return (
+      <div className="flex max-w-2xl flex-col gap-6 p-6">
+        <NoteBreadcrumbs trail={[{ id: "page", title: "新页面", icon }]} onSelect={() => {}} />
+        <div>
+          <PageIconPicker icon={icon} onChange={async (next) => setIcon(next)} />
+          <h1 className="mt-2 text-4xl font-bold">新页面</h1>
+        </div>
+        <PageTreeRow title="新页面" icon={icon} depth={0} hasChildren={false} onOpen={() => {}} />
+      </div>
+    );
+  },
+};
+export const WithIcon: Story = { args: { icon: "📚" } };
+export const Saving: Story = {
+  args: { icon: "📚", onChange: () => new Promise((resolve) => setTimeout(resolve, 3000)) },
+};
+export const Failed: Story = {
+  args: {
+    icon: "📚",
+    onChange: async () => {
+      throw new Error("保存失败，请重试。");
+    },
+  },
+};

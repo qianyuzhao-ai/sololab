@@ -2,14 +2,15 @@ import { createReactInlineContentSpec } from "@blocknote/react";
 import { NOTE_LINK_TYPE, type PageTreeNode } from "@sololab/desktop/api";
 import { FileText } from "lucide-react";
 import { createContext, useContext } from "react";
+import { PageIcon } from "./page-icon.tsx";
 import { flattenPages } from "./page-tree.ts";
 
 /** 能被链接的一页。trail 是它的上级页面，用「 / 」连起来；最外层的是空的。 */
-export type NoteLinkTarget = { id: string; title: string; trail: string };
+export type NoteLinkTarget = { id: string; title: string; icon?: string | null; trail: string };
 
 /** 把页面树摊平成能链接的页面。 */
 export function collectNoteLinkTargets(tree: PageTreeNode[]): NoteLinkTarget[] {
-  return flattenPages(tree).map(({ id, title, trail }) => ({ id, title, trail }));
+  return flattenPages(tree).map(({ id, title, icon, trail }) => ({ id, title, icon, trail }));
 }
 
 /** 按输入的字挑页面：标题里有的排前面，其次是上级页面的标题里有的。不分大小写。 */
@@ -58,7 +59,7 @@ function NoteLink({ id }: { id: string }) {
         if (event.key === "Enter") links.open(target.id);
       }}
     >
-      <FileText aria-hidden="true" className="size-[1em] shrink-0 text-muted-foreground" />
+      <PageIcon icon={target.icon} className="size-[1em] text-[1em]" />
       {target.title}
     </span>
   );
