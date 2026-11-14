@@ -6,6 +6,7 @@ import {
   insertOrUpdateBlockForSlashMenu,
   type PartialBlock,
 } from "@blocknote/core";
+import { zh } from "@blocknote/core/locales";
 import {
   createReactBlockSpec,
   getDefaultReactSlashMenuItems,
@@ -102,6 +103,20 @@ export function NoteEditor({
   const dark = useDark();
   const editor = useCreateBlockNote({
     schema: noteSchema,
+    dictionary: {
+      ...zh,
+      placeholders: { ...zh.placeholders, toggleListItem: "折叠列表" },
+      toggle_blocks: { ...zh.toggle_blocks, add_block_button: "暂无内容，点击添加块。" },
+      formatting_toolbar: {
+        ...zh.formatting_toolbar,
+        align_justify: { tooltip: "两端对齐" },
+      },
+      file_panel: {
+        ...zh.file_panel,
+        upload: { ...zh.file_panel.upload, upload_error: "上传失败，请重试" },
+        embed: { ...zh.file_panel.embed, url_placeholder: "输入文件地址" },
+      },
+    },
     // BlockNote 不接受空数组。
     initialContent: initialContent?.length ? (initialContent as NoteBlock[]) : undefined,
     uploadFile,
