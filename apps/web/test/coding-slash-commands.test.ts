@@ -63,8 +63,28 @@ describe("/ 命令", () => {
     const review = SLASH_COMMANDS.find((c) => c.id === "review");
     const status = SLASH_COMMANDS.find((c) => c.id === "status");
     if (!review || !status) throw new Error("缺命令");
-    expect(slashUnavailable(review, { running: true, hasProject: true })).toBe("回复结束后可用");
-    expect(slashUnavailable(review, { running: false, hasProject: false })).toBe("需要先选项目");
-    expect(slashUnavailable(status, { running: true, hasProject: false })).toBeUndefined();
+    const idle = { running: false, hasProject: true, hasThread: true };
+    expect(slashUnavailable(review, { ...idle, running: true })).toBe("回复结束后可用");
+    expect(slashUnavailable(review, { ...idle, hasProject: false })).toBe("需要先选项目");
+    expect(slashUnavailable(status, { ...idle, running: true, hasProject: false })).toBeUndefined();
+  });
+  it("新聊天还没有会话：要会话的命令不可用，其他命令照常能用", () => {
+    const draft = { running: false, hasProject: true, hasThread: false };
+    const unavailable = SLASH_COMMANDS.filter((command) => slashUnavailable(command, draft)).map(
+      (command) => command.id,
+    );
+    expect(unavailable).toEqual([
+      "review",
+      "review-branch",
+      "review-commit",
+      "compact",
+      "fork",
+      "rename",
+      "archive",
+      "goal",
+    ]);
+    const fork = SLASH_COMMANDS.find((command) => command.id === "fork");
+    if (!fork) throw new Error("缺命令");
+    expect(slashUnavailable(fork, draft)).toBe("发出第一条消息后可用");
   });
 });
