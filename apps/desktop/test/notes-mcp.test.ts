@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { NotesCenter } from "../src/main/notes-center.ts";
 import { NotesMcp, withNotesMcp } from "../src/main/notes-mcp.ts";
+import { NotesStore } from "../src/main/notes-store.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -13,22 +13,23 @@ afterEach(async () => {
 });
 
 /** 起一个笔记服务，用官方的 MCP 客户端连上去：跟真的 agent 走的是同一条路。 */
-async function connect(getCenter?: () => Promise<NotesCenter>) {
-  const center = new NotesCenter(mkdtempSync(join(tmpdir(), "sololab-mcp-")));
-  const mcp = new NotesMcp(getCenter ?? (async () => center));
+async function connect(getStore?: () => NotesStore) {
+  const store = new NotesStore(mkdtempSync(join(tmpdir(), "sololab-mcp-")));
+  const mcp = new NotesMcp(getStore ?? (() => store));
   const url = await mcp.start(0);
   const client = new Client({ name: "test", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(url)));
   cleanups.push(async () => {
     await client.close();
     await mcp.stop();
+    store.close();
   });
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name, arguments: args });
     const content = result.content as { type: string; text: string }[];
     return { text: content.map((part) => part.text).join("\n"), isError: result.isError === true };
   };
-  return { center, client, call, url, mcp };
+  return { store, client, call, url, mcp };
 }
 
 describe("withNotesMcp", () => {
@@ -87,67 +88,51 @@ describe("笔记的 MCP 服务", () => {
   });
 
   it("走一遍：新建、列出、读、追加、按块改、按块删、改名、移动", async () => {
-    const { center, call } = await connect();
+    const { store, call } = await connect();
 
-    expect(
-      (
-        await call("notes_create", {
-          title: "周会",
-          folder: "00-Inbox",
-          markdown: "# 议题\n\n进度",
-        })
-      ).text,
-    ).toBe("已新建：00-Inbox/周会");
-    expect((await call("notes_list")).text).toBe("00-Inbox/\n00-Inbox/周会");
+    const created = (await call("notes_create", { title: "周会", markdown: "# 议题\n\n进度" }))
+      .text;
+    const id = created.match(/\(id: (.+)\)$/)?.[1] ?? "";
+    expect(created).toBe(`已新建：周会 (id: ${id})`);
+    expect((await call("notes_list")).text).toBe(`- 周会 (id: ${id})`);
 
-    const read = (await call("notes_read", { path: "00-Inbox/周会" })).text;
+    const read = (await call("notes_read", { id })).text;
     const ids = [...read.matchAll(/<!-- block:(.+?) -->/g)].map((match) => match[1]);
     expect(ids).toHaveLength(2);
 
-    await call("notes_append", {
-      path: "00-Inbox/周会",
-      markdown: "- [ ] 跟进",
-      after_block_id: ids[0],
-    });
-    await call("notes_replace_block", {
-      path: "00-Inbox/周会",
-      block_id: ids[1],
-      markdown: "进度正常",
-    });
-    await call("notes_delete_block", { path: "00-Inbox/周会", block_id: ids[0] });
+    await call("notes_append", { id, markdown: "- [ ] 跟进", after_block_id: ids[0] });
+    await call("notes_replace_block", { id, block_id: ids[1], markdown: "进度正常" });
+    await call("notes_delete_block", { id, block_id: ids[0] });
 
-    const blocks = (await center.read("00-Inbox/周会")).blocks;
+    const blocks = store.read(id).blocks;
     expect(blocks.map((block) => block.type)).toEqual(["checkListItem", "paragraph"]);
 
     expect((await call("notes_search", { query: "进度" })).text).toBe(
-      "00-Inbox/周会 — 跟进 进度正常",
+      `周会 (id: ${id}) — 跟进 进度正常`,
     );
     expect((await call("notes_search", { query: "没有这个词" })).text).toBe("（没搜到）");
 
-    expect((await call("notes_rename", { path: "00-Inbox/周会", title: "周会 11-14" })).text).toBe(
-      "新路径：00-Inbox/周会 11-14",
-    );
-    expect((await call("notes_move", { path: "00-Inbox/周会 11-14", folder: "归档" })).text).toBe(
-      "新路径：归档/周会 11-14",
-    );
-    expect((await center.read("归档/周会 11-14")).blocks).toEqual(blocks);
+    expect((await call("notes_rename", { id, title: "周会 11-14" })).text).toBe("已改名");
+    const archive = store.create({ title: "归档" });
+    expect((await call("notes_move", { id, parent_id: archive.id })).text).toBe("已移动");
+    expect(store.read(id)).toMatchObject({ title: "周会 11-14", parentId: archive.id, blocks });
+    expect((await call("notes_move", { id })).text).toBe("已移动");
+    expect(store.read(id).parentId).toBeNull();
   });
 
   it("出错时把原因告诉 agent，不是断开连接", async () => {
     const { call } = await connect();
-    const missing = await call("notes_read", { path: "没有这篇" });
-    expect(missing).toEqual({ text: "找不到笔记：没有这篇", isError: true });
-    const outside = await call("notes_read", { path: "../外面" });
-    expect(outside.isError).toBe(true);
+    const missing = await call("notes_read", { id: "没有这一页" });
+    expect(missing).toEqual({ text: "找不到页面：没有这一页", isError: true });
     // 出过错以后还能接着用。
     expect((await call("notes_list")).isError).toBe(false);
   });
 
-  it("没选笔记库时，工具返回原因", async () => {
-    const { call } = await connect(async () => {
-      throw new Error("还没有选笔记库文件夹");
+  it("笔记中心拿不到时，工具返回原因", async () => {
+    const { call } = await connect(() => {
+      throw new Error("笔记的数据库打不开");
     });
-    expect(await call("notes_list")).toEqual({ text: "还没有选笔记库文件夹", isError: true });
+    expect(await call("notes_list")).toEqual({ text: "笔记的数据库打不开", isError: true });
   });
 
   it("网页发来的请求（带 Origin）、不是本机的 Host 都拒绝", async () => {
@@ -175,7 +160,7 @@ describe("笔记的 MCP 服务", () => {
   it("想要的端口被占了，换一个空的", async () => {
     const first = await connect();
     const port = Number(new URL(first.url).port);
-    const second = new NotesMcp(async () => first.center);
+    const second = new NotesMcp(() => first.store);
     const url = await second.start(port);
     cleanups.push(() => second.stop());
     expect(Number(new URL(url).port)).not.toBe(port);

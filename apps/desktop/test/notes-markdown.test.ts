@@ -64,4 +64,53 @@ describe("Markdown 和块互转", () => {
     const blocks = await markdownToBlocks("- 父\n\n  ```mindmap\n  - 根\n  ```\n");
     expect(blocks[0]?.children?.[0]).toMatchObject({ type: "mindmap", props: { outline: "- 根" } });
   });
+
+  it("[[…]] 变成笔记链接，对不上的和代码里的原样留着", async () => {
+    const ids: Record<string, string> = { "00-Inbox/周 会": "id-1", 计划: "id-2" };
+    const blocks = await markdownToBlocks(
+      [
+        "见 [[00-Inbox/周 会]] 和 **[[计划]]**，还有 [[不存在]] 和 `[[计划]]`。",
+        "",
+        "| 名字 | 链接 |",
+        "| --- | --- |",
+        "| 甲 | [[计划]] |",
+        "",
+        "```",
+        "[[计划]]",
+        "```",
+      ].join("\n"),
+      (path) => ids[path],
+    );
+    expect(blocks[0]?.content).toMatchObject([
+      { type: "text", text: "见 " },
+      { type: "noteLink", props: { id: "id-1" } },
+      { type: "text", text: " 和 " },
+      { type: "noteLink", props: { id: "id-2" } },
+      { type: "text", text: "，还有 [[不存在]] 和 " },
+      { type: "text", text: "[[计划]]", styles: { code: true } },
+      { type: "text", text: "。" },
+    ]);
+    expect(JSON.stringify(blocks[1]?.content)).toContain(
+      '{"type":"noteLink","props":{"id":"id-2"}}',
+    );
+    expect(JSON.stringify(blocks[2])).not.toContain("noteLink");
+  });
+
+  it("笔记链接转成 [[…]]，里面的字不会被转义；目标不在了的写成一句说明", async () => {
+    const markdown = await blocksToMarkdown(
+      [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "见 ", styles: {} },
+            { type: "noteLink", props: { id: "id-1" } },
+            { type: "text", text: " 和 ", styles: {} },
+            { type: "noteLink", props: { id: "没了" } },
+          ],
+        },
+      ],
+      (id) => (id === "id-1" ? "归档/a_b*c" : undefined),
+    );
+    expect(markdown.trim()).toBe("见 [[归档/a_b*c]] 和 （已删除的笔记）");
+  });
 });

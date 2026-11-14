@@ -16,7 +16,7 @@ export function NoteOutlineNav({
     <ScrollShadow className="min-h-0 flex-1" aria-label="目录滚动区域">
       <nav aria-label="笔记标题目录">
         {headings.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">添加标题后，会在这里显示目录。</p>
+          <p className="px-2 py-3 text-sm text-muted-foreground">添加标题后显示目录。</p>
         ) : (
           <ul className="flex flex-col gap-0.5">
             {headings.map((heading) => (

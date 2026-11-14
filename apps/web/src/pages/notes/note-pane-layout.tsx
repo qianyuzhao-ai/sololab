@@ -1,25 +1,27 @@
-import type { NoteTreeNode } from "@sololab/desktop/api";
+import type { PageBacklink } from "@sololab/desktop/api";
 import { type ReactNode, useId, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
+import { NoteBacklinksButton } from "./note-backlinks.tsx";
 import { NoteBreadcrumbs } from "./note-breadcrumbs.tsx";
 import type { NoteHeading } from "./note-outline.ts";
 import { NoteOutlineButton, NoteOutlineNav } from "./note-outline-nav.tsx";
 
 export function NotePaneLayout({
-  vaultName,
-  path,
-  tree,
+  trail,
   onSelect,
   headings,
   onNavigate,
+  loadBacklinks,
   children,
 }: {
-  vaultName: string;
-  path: string;
-  tree: NoteTreeNode[];
-  onSelect: (path: string) => void;
+  /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
+  trail: { id: string; title: string }[];
+  /** 打开另一页：点了面包屑里的上级页面，或者反向链接里的一条。 */
+  onSelect: (id: string) => void;
   headings: NoteHeading[];
   onNavigate: (id: string) => void;
+  /** 查哪些页面链到了这一页。给了才有反向链接按钮，要传不会变的函数。 */
+  loadBacklinks?: () => Promise<PageBacklink[]>;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -27,14 +29,17 @@ export function NotePaneLayout({
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4">
-        <NoteBreadcrumbs vaultName={vaultName} path={path} tree={tree} onSelect={onSelect} />
-        <NoteOutlineButton
-          headings={headings}
-          onNavigate={onNavigate}
-          expanded={expanded}
-          onExpandedChange={setExpanded}
-          panelId={panelId}
-        />
+        <NoteBreadcrumbs trail={trail} onSelect={onSelect} />
+        <div className="flex shrink-0 items-center gap-1">
+          <NoteOutlineButton
+            headings={headings}
+            onNavigate={onNavigate}
+            expanded={expanded}
+            onExpandedChange={setExpanded}
+            panelId={panelId}
+          />
+          {loadBacklinks && <NoteBacklinksButton load={loadBacklinks} onSelect={onSelect} />}
+        </div>
       </header>
       <div className="flex min-h-0 flex-1">
         <ScrollShadow className="flex-1" aria-label="笔记正文">
