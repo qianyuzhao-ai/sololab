@@ -1,5 +1,8 @@
 import type { NoteSearchHit, NoteTreeNode } from "@sololab/desktop/api";
 import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  ChevronUp,
   FolderInput,
   FolderOpen,
   FolderPlus,
@@ -9,12 +12,24 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { type DragEvent, type ReactNode, useState } from "react";
+import { type DragEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import { FileTreeRow } from "../../components/file-tree.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../../components/ui/tooltip.tsx";
 import { cn } from "../../lib/utils.ts";
-import { type RowAction, RowContextMenu, RowMenuButton } from "../coding/row-actions.tsx";
+import { RowContextMenu } from "../coding/row-actions.tsx";
 import { canMoveTo, type MoveItem } from "./notes-dialogs.tsx";
 
 /** 拖动时带着的数据类型。只认自己的，别处拖进来的文字、文件不当成移动。 */
@@ -41,7 +56,7 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }): ReactN
 }
 
 /**
- * 笔记页的左栏：上面是「新笔记」和搜索框，下面是笔记库的树；搜索框里有字时换成搜索结果。
+ * 笔记页的左栏：顶部是操作栏，中间是笔记树，底部是笔记库切换入口；搜索框里有字时换成搜索结果。
  * 只管显示和把操作报给外面，读写笔记由 notes-page.tsx 做。
  *
  * 移动有两条路：右键「移到…」，或者直接把一行拖到某个文件夹上（拖到空白处是挪到最外层）。
@@ -103,17 +118,26 @@ export function NotesSidebar({
   const [dropTarget, setDropTarget] = useState<string>();
   const terms = query.trim().split(/\s+/).filter(Boolean);
 
-  const vaultActions: RowAction[] = [
-    { key: "folder", label: "新建文件夹", icon: FolderPlus, onSelect: () => onCreateFolder() },
-    {
-      key: "reveal",
-      label: "在 Finder 里显示",
-      icon: FolderOpen,
-      onSelect: onRevealVault,
-      separatorBefore: true,
-    },
-    { key: "change", label: "换一个笔记库文件夹", icon: FolderSync, onSelect: onChangeVault },
-  ];
+  const [searchOpen, setSearchOpen] = useState(Boolean(query));
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const focusSearch = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  const folderPaths: string[] = [];
+  const collectFolders = (nodes: NoteTreeNode[]) => {
+    for (const node of nodes) {
+      if (node.kind === "folder") {
+        folderPaths.push(node.path);
+        collectFolders(node.children);
+      }
+    }
+  };
+  collectFolders(tree);
+  const allCollapsed = folderPaths.length > 0 && folderPaths.every((path) => collapsed.has(path));
+  const expandLabel = allCollapsed ? "全部展开" : "全部折叠";
+  const closeSearch = () => {
+    onQueryChange("");
+    setSearchOpen(false);
+    searchButton.current?.focus();
+  };
 
   /** 一行能被拖走。 */
   const draggable = (item: MoveItem) => ({
@@ -249,26 +273,85 @@ export function NotesSidebar({
       aria-label="笔记列表"
       className={cn("flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar", className)}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
-        <Button
-          variant="ghost"
-          className="w-full justify-start gap-2 hover:bg-foreground/20!"
-          onClick={() => onCreate()}
-        >
-          <SquarePen /> 新笔记
-        </Button>
-        <InputGroup>
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            placeholder="搜索笔记"
-            aria-label="搜索笔记"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-          />
-        </InputGroup>
+      <div className="flex shrink-0 flex-col gap-2 px-3 pt-4 pb-4">
+        <TooltipProvider>
+          <fieldset className="flex items-center gap-1" aria-label="笔记操作">
+            <Button variant="default" size="sm" aria-label="新笔记" onClick={() => onCreate()}>
+              <SquarePen /> 新笔记
+            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="新目录"
+                  onClick={() => onCreateFolder()}
+                >
+                  <FolderPlus />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="whitespace-nowrap">
+                {"新目录"}
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={expandLabel}
+                  disabled={!folderPaths.length}
+                  onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(folderPaths))}
+                >
+                  {allCollapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="whitespace-nowrap">
+                {expandLabel}
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  ref={searchButton}
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={searchOpen ? "收起搜索" : "搜索笔记"}
+                  aria-expanded={searchOpen}
+                  onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                >
+                  <Search />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="whitespace-nowrap">
+                {searchOpen ? "收起搜索" : "搜索笔记"}
+              </TooltipContent>
+            </Tooltip>
+          </fieldset>
+        </TooltipProvider>
+        {searchOpen && (
+          <InputGroup>
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
+              ref={focusSearch}
+              type="search"
+              placeholder="搜索笔记"
+              aria-label="搜索笔记"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  closeSearch();
+                }
+              }}
+            />
+          </InputGroup>
+        )}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-3 pb-4">
         {results ? (
           <section aria-label="搜索结果" className="flex flex-col gap-1">
             {results.length ? (
@@ -308,12 +391,6 @@ export function NotesSidebar({
             )}
             {...droppable("")}
           >
-            <div className="flex h-7 items-center justify-between gap-2 pl-2">
-              <h2 className="min-w-0 truncate text-xs text-muted-foreground" title={vaultName}>
-                {vaultName}
-              </h2>
-              <RowMenuButton actions={vaultActions} label="笔记库选项" />
-            </div>
             {tree.length ? (
               rows(tree, 0)
             ) : (
@@ -321,6 +398,29 @@ export function NotesSidebar({
             )}
           </section>
         )}
+      </div>
+      <div className="shrink-0 px-3 pb-3 pt-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" className="w-full justify-start" title={vaultName}>
+              <FolderOpen />
+              <span className="min-w-0 flex-1 truncate text-left">{vaultName}</span>
+              <ChevronUp />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="top"
+            align="start"
+            className="w-max min-w-44 whitespace-nowrap"
+          >
+            <DropdownMenuItem onSelect={onChangeVault}>
+              <FolderSync /> 切换笔记目录
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onRevealVault}>
+              <FolderOpen /> 在 Finder 里显示
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </aside>
   );

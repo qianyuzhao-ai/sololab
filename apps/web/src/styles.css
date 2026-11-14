@@ -28,6 +28,54 @@
   white-space: nowrap;
 }
 
+.bn-root .bn-side-menu .bn-button {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+.bn-root .bn-block[data-background-color],
+.bn-root .bn-block-content {
+  border-radius: calc(var(--radius) - 2px);
+}
+
+.bn-root .bn-block-content {
+  padding-inline: 0.5rem;
+}
+
+.bn-root .bn-side-menu .bn-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.bn-root .bn-block-content[data-content-type="codeBlock"] {
+  padding: 0;
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.note-code-block {
+  width: 100%;
+  min-width: 0;
+}
+
+.bn-root .note-code-block pre {
+  margin: 0;
+  padding: 0.5rem;
+  overflow-x: auto;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.bn-root .note-code-block code {
+  white-space: inherit;
+}
+
+.bn-root .note-code-block[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
