@@ -5,8 +5,8 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  Hand,
   Image,
+  type LucideIcon,
   MessageSquare,
   Mic,
   Paperclip,
@@ -129,11 +129,6 @@ const STICK_THRESHOLD = 80;
 
 const EMPTY_TURNS: CodingTurn[] = [];
 const safetyModes = {
-  readOnly: {
-    icon: Hand,
-    label: "只读",
-    description: "可以查看文件，禁止写入和联网。",
-  },
   ask: {
     icon: UserCheck,
     label: "请求批准",
@@ -149,7 +144,7 @@ const safetyModes = {
     label: "完全访问权限",
     description: "可联网并访问本机任意文件，无沙箱限制，审批跟随 Codex 设置。",
   },
-} satisfies Record<CodingSafetyMode, { icon: typeof Hand; label: string; description: string }>;
+} satisfies Record<CodingSafetyMode, { icon: LucideIcon; label: string; description: string }>;
 
 // Codex 的思考等级是字符串，模型支持哪几档由 model/list 给。认不出的等级直接显示原文，不留空白。
 const effortLabels: Record<string, string> = {
@@ -258,11 +253,7 @@ function CodingMainContent({
     () => readProjectSafetyMode(project, defaultSafetyMode),
     [project, defaultSafetyMode],
   );
-  const selectedSafetyMode = safetyMode ?? projectSafetyMode;
-  const activeSafetyMode =
-    !project && (selectedSafetyMode === "automatic" || selectedSafetyMode === "ask")
-      ? "readOnly"
-      : selectedSafetyMode;
+  const activeSafetyMode = safetyMode ?? projectSafetyMode;
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const safetyTrigger = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);

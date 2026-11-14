@@ -6,7 +6,18 @@ import {
   type GuardianDenial,
   toGuardianAssessmentEvent,
 } from "../src/lib/coding/guardian.ts";
-import { threadSafety, turnSafety } from "../src/lib/coding/project-safety.ts";
+import {
+  readProjectSafetyMode,
+  threadSafety,
+  turnSafety,
+} from "../src/lib/coding/project-safety.ts";
+
+describe("默认的安全模式", () => {
+  it("不在项目里的聊天也用默认的，不再强制只读", () => {
+    expect(readProjectSafetyMode(undefined, "automatic")).toBe("automatic");
+    expect(readProjectSafetyMode(undefined, "ask")).toBe("ask");
+  });
+});
 
 describe("安全模式对应的 Codex 参数", () => {
   it("请求批准：越界的审批发给用户", () => {
@@ -37,14 +48,6 @@ describe("安全模式对应的 Codex 参数", () => {
       sandboxPolicy: { type: "dangerFullAccess" },
     });
     expect(threadSafety("fullAccess")).not.toHaveProperty("approvalsReviewer");
-  });
-
-  it("只读：不弹审批，也写不了", () => {
-    expect(turnSafety("readOnly")).toMatchObject({
-      approvalPolicy: "never",
-      sandboxPolicy: { type: "readOnly", networkAccess: false },
-    });
-    expect(threadSafety("readOnly").sandbox).toBe("read-only");
   });
 });
 

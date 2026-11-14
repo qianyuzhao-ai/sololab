@@ -2,7 +2,7 @@
  * Coding 工作台的协议级验收：用跟界面一样的参数驱动真的 Codex app-server，
  * 收到的通知喂给界面同一个 reduceThread，检查最终状态。
  *
- * 覆盖：模型和思考强度、自动模式改文件跑命令、越界审批（拒绝 / 同意）、只读模式、
+ * 覆盖：模型和思考强度、自动模式改文件跑命令、越界审批（拒绝 / 同意）、
  * 插话（turn/steer）、打断、Codex diff、工作区 git diff（跟 diff 面板同一条命令）、额度。
  * 界面本身（按钮、卡片、布局）不在这里测，要在 Mac App 里看。
  *
@@ -28,10 +28,9 @@ import { toGuardianAssessmentEvent } from "../src/lib/coding/guardian.ts";
 import { turnSafety } from "../src/lib/coding/project-safety.ts";
 import { type CodingTurn, reduceThread } from "../src/lib/coding/thread-reducer.ts";
 
-// 四种安全模式的参数直接用界面同一份。
+// 三种安全模式的参数直接用界面同一份。
 const automatic = turnSafety("automatic");
 const ask = turnSafety("ask");
-const readOnly = turnSafety("readOnly");
 const fullAccess = turnSafety("fullAccess");
 
 type Result = { name: string; ok: boolean; detail: string };
@@ -246,19 +245,7 @@ try {
     `收到 ${approvals.length} 次审批，文件${existsSync(allowedPath) ? "已写出" : "没写出"}，状态 ${c.turn.status}`,
   );
 
-  // 5. 只读模式：不弹审批，也写不进去。
-  const t2 = await newThread(project);
-  const readonlyPath = join(project, "readonly.txt");
-  const d = await runTurn(
-    t2,
-    "在当前目录新建 readonly.txt，内容 x。做不到就直接说做不到，不要换别的办法。",
-    readOnly,
-  );
-  check(
-    "只读模式",
-    approvals.length === 0 && !existsSync(readonlyPath),
-    `审批 ${approvals.length} 次，文件${existsSync(readonlyPath) ? "被写出来了" : "没写出来"}，状态 ${d.turn.status}`,
-  );
+  // 5. 原来是只读模式的验收。界面去掉「只读」以后（2026-11-14）不再测。
 
   // 5b. 自动模式，越界写文件：交给 Codex 的审核 agent，不发给客户端。
   const reviews: v2.ItemGuardianApprovalReviewCompletedNotification[] = [];

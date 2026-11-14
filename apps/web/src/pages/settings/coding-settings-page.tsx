@@ -26,8 +26,7 @@ export function CodingEditorSettingsPage() {
             value={mode}
             onChange={(event) => {
               const value = event.target.value;
-              const next: SavedSafetyMode =
-                value === "readOnly" || value === "ask" ? value : "automatic";
+              const next: SavedSafetyMode = value === "ask" ? value : "automatic";
               try {
                 saveDefaultCodingSafetyMode(next);
                 setMode(next);
@@ -39,7 +38,6 @@ export function CodingEditorSettingsPage() {
           >
             <NativeSelectOption value="automatic">自动</NativeSelectOption>
             <NativeSelectOption value="ask">请求批准</NativeSelectOption>
-            <NativeSelectOption value="readOnly">只读</NativeSelectOption>
           </NativeSelect>
         </SettingRow>
       </SettingsGroup>
