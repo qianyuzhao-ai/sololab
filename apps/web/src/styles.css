@@ -22,6 +22,12 @@
   white-space: nowrap;
 }
 
+/* 颜色菜单按含勾选图标的完整行宽展开，避免中文选中项折行。 */
+.bn-root .bn-color-picker-dropdown {
+  width: max-content;
+  white-space: nowrap;
+}
+
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
