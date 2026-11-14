@@ -147,7 +147,8 @@ export class NotesCenter {
     // 所以每次都重新看一遍，跟上次不一样才通知。
     let shape: string | undefined;
     const look = async () => {
-      const tree = await this.tree().catch(() => []);
+      // 监听只能读取目录，不能像主动打开树那样创建目录，否则会复活已删除的笔记库。
+      const tree = await this.#list("").catch(() => []);
       if (stopped) return JSON.stringify(tree);
       const paths = new Set<string>();
       const collect = (nodes: NoteTreeNode[]) => {

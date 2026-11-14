@@ -1,15 +1,40 @@
-import { mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { NotesCenter } from "../src/main/notes-center.ts";
 import type { NotesEvent } from "../src/shared/notes.ts";
 
+const directory = vi.hoisted(() => ({ notify: (_type: string, _filename: string) => {} }));
+
 // 模拟递归监听在文件替换后不再发通知；watchFile 仍使用真实文件系统。
 vi.mock("node:fs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:fs")>()),
-  watch: vi.fn(() => ({ on: vi.fn(), close: vi.fn() })),
+  watch: vi.fn((_path, _options, listener: (type: string, filename: string) => void) => {
+    directory.notify = listener;
+    return { on: vi.fn(), close: vi.fn() };
+  }),
 }));
+
+it("扫描删除事件不会重新创建已经移走的笔记库", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sololab-notes-removed-"));
+  const stop = new NotesCenter(root).watch();
+  try {
+    rmdirSync(root);
+    directory.notify("rename", "removed.note.json");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(existsSync(root)).toBe(false);
+  } finally {
+    stop();
+  }
+});
 
 it("没有目录通知时仍能识别替换后修改，去重并在停止后释放监听", async () => {
   const root = mkdtempSync(join(tmpdir(), "sololab-notes-watch-"));
