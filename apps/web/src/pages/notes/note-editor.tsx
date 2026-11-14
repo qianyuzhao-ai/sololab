@@ -7,17 +7,28 @@ import {
   insertOrUpdateBlockForSlashMenu,
   type PartialBlock,
 } from "@blocknote/core";
+import { SideMenuExtension } from "@blocknote/core/extensions";
 import { zh } from "@blocknote/core/locales";
 import {
+  BlockColorsItem,
   createReactBlockSpec,
+  DragHandleMenu,
   FormattingToolbar,
   FormattingToolbarController,
   getDefaultReactSlashMenuItems,
   getFormattingToolbarItems,
+  RemoveBlockItem,
+  SideMenu,
+  SideMenuController,
   SuggestionMenuController,
+  TableColumnHeaderItem,
+  TableRowHeaderItem,
   useCreateBlockNote,
+  useDictionary,
+  useExtension,
+  useExtensionState,
 } from "@blocknote/react";
-import { BlockNoteView } from "@blocknote/shadcn";
+import { BlockNoteView, ShadCNDefaultComponents } from "@blocknote/shadcn";
 import {
   AIExtension,
   AIMenuController,
@@ -26,8 +37,9 @@ import {
 } from "@blocknote/xl-ai";
 import { zh as aiZh } from "@blocknote/xl-ai/locales";
 import type { NoteOp } from "@sololab/desktop/api";
-import { Network } from "lucide-react";
+import { Columns3, Network, Palette, Rows3, Trash2 } from "lucide-react";
 import {
+  type ComponentProps,
   type Ref,
   useEffect,
   useImperativeHandle,
@@ -41,6 +53,8 @@ import { NoteAIMenu } from "./note-ai-menu.tsx";
 import { NoteAISaveGuard } from "./note-ai-save-guard.ts";
 import { noteAITools } from "./note-ai-tools.ts";
 import { createNotesAITransport } from "./note-ai-transport.ts";
+import { noteCodeBlock } from "./note-code-block.tsx";
+import { noteSyntaxHighlighting } from "./note-code-languages.ts";
 
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
@@ -75,7 +89,7 @@ const mindmapBlock = createReactBlockSpec(
 );
 
 export const noteSchema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, mindmap: mindmapBlock() },
+  blockSpecs: { ...defaultBlockSpecs, codeBlock: noteCodeBlock, mindmap: mindmapBlock() },
 });
 
 export type NoteBlock = PartialBlock<
@@ -104,6 +118,68 @@ export type NoteEditorHandle = {
    */
   applyOps(ops: NoteOp[]): void;
 };
+
+/** 块菜单打开时标记操作对象，不改变编辑器选区或文档。 */
+function NoteBlockMenuHighlight() {
+  const sideMenu = useExtension(SideMenuExtension);
+  const blockId = useExtensionState(SideMenuExtension, {
+    selector: (state) => (sideMenu.menuFrozen ? state?.block.id : undefined),
+  });
+
+  if (!blockId) return null;
+  return (
+    <style>{`.bn-root .bn-block[data-id="${CSS.escape(blockId)}"] > .bn-block-content {
+      border-radius: calc(var(--radius) - 2px);
+      box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--color-blue-500) 18%, transparent);
+    }`}</style>
+  );
+}
+
+const DefaultMenuContent = ShadCNDefaultComponents.DropdownMenu.DropdownMenuContent;
+
+function NoteMenuContent(props: ComponentProps<typeof DefaultMenuContent>) {
+  const isBlockMenu =
+    typeof props.className === "string" &&
+    props.className.split(/\s+/).includes("bn-drag-handle-menu");
+  return (
+    <DefaultMenuContent
+      {...props}
+      side={isBlockMenu ? "left" : props.side}
+      align={isBlockMenu ? "start" : props.align}
+    />
+  );
+}
+
+const noteUIComponents = {
+  DropdownMenu: {
+    ...ShadCNDefaultComponents.DropdownMenu,
+    DropdownMenuContent: NoteMenuContent,
+  },
+};
+
+function NoteDragHandleMenu() {
+  const dict = useDictionary();
+  return (
+    <DragHandleMenu>
+      <RemoveBlockItem>
+        <Trash2 className="size-4" /> {dict.drag_handle.delete_menuitem}
+      </RemoveBlockItem>
+      <BlockColorsItem>
+        <Palette className="size-4" /> {dict.drag_handle.colors_menuitem}
+      </BlockColorsItem>
+      <TableRowHeaderItem>
+        <Rows3 className="size-4" /> {dict.drag_handle.header_row_menuitem}
+      </TableRowHeaderItem>
+      <TableColumnHeaderItem>
+        <Columns3 className="size-4" /> {dict.drag_handle.header_column_menuitem}
+      </TableColumnHeaderItem>
+    </DragHandleMenu>
+  );
+}
+
+function NoteSideMenu() {
+  return <SideMenu dragHandleMenu={NoteDragHandleMenu} />;
+}
 
 function NoteFormattingToolbar() {
   return (
@@ -147,7 +223,10 @@ export function NoteEditor({
   );
   const editor = useCreateBlockNote({
     schema: noteSchema,
-    extensions: [AIExtension({ transport, streamToolsProvider: noteAITools })],
+    extensions: [
+      noteSyntaxHighlighting,
+      AIExtension({ transport, streamToolsProvider: noteAITools }),
+    ],
     dictionary: {
       ...zh,
       ai: aiZh,
@@ -223,12 +302,16 @@ export function NoteEditor({
   return (
     <BlockNoteView
       data-selectable
+      shadCNComponents={noteUIComponents}
       editor={editor}
       theme={dark ? "dark" : "light"}
       slashMenu={false}
+      sideMenu={false}
       formattingToolbar={false}
       onChange={() => guard.changed()}
     >
+      <NoteBlockMenuHighlight />
+      <SideMenuController sideMenu={NoteSideMenu} />
       <FormattingToolbarController formattingToolbar={NoteFormattingToolbar} />
       {isDesktop && <AIMenuController aiMenu={NoteAIMenu} />}
       <SuggestionMenuController

@@ -459,9 +459,13 @@ if (!app.requestSingleInstanceLock()) {
     if (!rendererUrl) handleAppProtocol(rendererRoot);
     // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
     if (app.isPackaged) await loadShellPath();
-    // 应用自己的页面不需要摄像头、定位、通知这些权限，一律拒绝。
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-      callback(false),
+    // 主窗口允许复制文本；剪贴板读取、摄像头、定位等权限仍拒绝。
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback) =>
+      callback(contents === mainWindow?.webContents && permission === "clipboard-sanitized-write"),
+    );
+    session.defaultSession.setPermissionCheckHandler(
+      (contents, permission) =>
+        contents === mainWindow?.webContents && permission === "clipboard-sanitized-write",
     );
     registerIpc();
     notes.subscribe((event) => sendToUi(channels.notesEvent, event));

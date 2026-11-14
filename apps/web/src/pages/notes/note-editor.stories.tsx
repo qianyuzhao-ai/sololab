@@ -11,6 +11,60 @@ type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = {};
 
+const clipboardSample = 'const title = "你好 <SoloLab>";\n\tconsole.log(title);  \n\n// end\n';
+
+export const CopyVerification: Story = {
+  render: () => {
+    const [pasted, setPasted] = useState<string>();
+    return (
+      <div className="flex flex-col gap-4">
+        <NoteEditor
+          initialContent={[
+            { type: "paragraph", content: "这段正文不应被复制。" },
+            { type: "codeBlock", props: { language: "typescript" }, content: clipboardSample },
+            { type: "codeBlock", props: { language: "python" }, content: 'print("另一个代码块")' },
+          ]}
+        />
+        <textarea
+          aria-label="粘贴复制结果"
+          placeholder="点击第一个代码块的复制按钮，再在这里粘贴"
+          className="min-h-32 rounded-lg border p-2 font-mono"
+          value={pasted ?? ""}
+          onChange={(event) => setPasted(event.target.value)}
+        />
+        <output aria-live="polite">
+          {pasted === undefined
+            ? "等待粘贴"
+            : pasted === clipboardSample
+              ? "逐字符一致：仅包含当前代码块，缩进、空行、尾随空格和末尾换行均保留。"
+              : "内容不一致"}
+        </output>
+        <pre>{pasted === undefined ? "" : JSON.stringify(pasted)}</pre>
+      </div>
+    );
+  },
+};
+
+export const CodeBlocks: Story = {
+  args: {
+    initialContent: [
+      {
+        type: "codeBlock",
+        props: { language: "typescript" },
+        content:
+          'const greeting: string = "Hello SoloLab";\nconsole.log(greeting);\n// ' +
+          "long line ".repeat(30),
+      },
+      {
+        type: "codeBlock",
+        props: { language: "python" },
+        content: 'def greet(name):\n    return f"Hello {name}"',
+      },
+      { type: "codeBlock", props: { language: "text" }, content: "纯文本，不启用语法高亮。" },
+    ],
+  },
+};
+
 /** 各种自带的块，加一个自定义块（思维导图占位）。 */
 export const AllBlocks: Story = {
   args: {
