@@ -7,6 +7,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "../../components/ui/breadcrumb.tsx";
+import { PageIcon } from "./page-icon.tsx";
 import { pageTitle } from "./page-tree.ts";
 
 /** 顶部的面包屑：上级页面一路排过来，最后是当前这一页。点上级页面就打开它。 */
@@ -15,7 +16,7 @@ export function NoteBreadcrumbs({
   onSelect,
 }: {
   /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
-  trail: { id: string; title: string }[];
+  trail: { id: string; title: string; icon?: string | null }[];
   onSelect: (id: string) => void;
 }) {
   const current = trail.at(-1);
@@ -29,10 +30,11 @@ export function NoteBreadcrumbs({
               <BreadcrumbLink asChild>
                 <button
                   type="button"
-                  className="truncate rounded-sm px-1 py-1 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-1 focus-visible:outline-2 focus-visible:outline-ring"
                   onClick={() => onSelect(page.id)}
                 >
-                  {pageTitle(page.title)}
+                  <PageIcon icon={page.icon} />
+                  <span className="truncate">{pageTitle(page.title)}</span>
                 </button>
               </BreadcrumbLink>
             </BreadcrumbItem>
@@ -41,7 +43,10 @@ export function NoteBreadcrumbs({
         ))}
         {current && (
           <BreadcrumbItem className="min-w-12 flex-1">
-            <BreadcrumbPage className="truncate">{pageTitle(current.title)}</BreadcrumbPage>
+            <BreadcrumbPage className="flex min-w-0 items-center gap-1.5">
+              <PageIcon icon={current.icon} />
+              <span className="truncate">{pageTitle(current.title)}</span>
+            </BreadcrumbPage>
           </BreadcrumbItem>
         )}
       </BreadcrumbList>

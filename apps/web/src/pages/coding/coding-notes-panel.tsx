@@ -8,6 +8,7 @@ import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useActiveModule } from "../app-shell.tsx";
 import { NotesWorkspace } from "../notes/notes-page.tsx";
+import { PageIcon } from "../notes/page-icon.tsx";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 /**
@@ -20,7 +21,7 @@ export function CodingNotesPanel(controls: CodingPanelControls) {
   const module = useActiveModule();
   const navigate = useNavigate();
   const [listOpen, setListOpen] = useState(true);
-  const [current, setCurrent] = useState<{ id: string; title: string }>();
+  const [current, setCurrent] = useState<{ id: string; title: string; icon?: string | null }>();
   const title = current?.title;
 
   return (
@@ -31,8 +32,9 @@ export function CodingNotesPanel(controls: CodingPanelControls) {
           {...controls}
           tabs={
             title ? (
-              <h2 className="min-w-0 truncate text-sm font-medium" title={title}>
-                {title}
+              <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-medium" title={title}>
+                <PageIcon icon={current?.icon} />
+                <span className="truncate">{title}</span>
               </h2>
             ) : undefined
           }

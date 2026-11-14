@@ -18,9 +18,15 @@ export function flattenPages(
   tree: PageTreeNode[],
   depth = 0,
   parents: string[] = [],
-): { id: string; title: string; depth: number; trail: string }[] {
+): { id: string; title: string; icon?: string | null; depth: number; trail: string }[] {
   return tree.flatMap((node) => [
-    { id: node.id, title: pageTitle(node.title), depth, trail: parents.join(" / ") },
+    {
+      id: node.id,
+      title: pageTitle(node.title),
+      icon: node.icon,
+      depth,
+      trail: parents.join(" / "),
+    },
     ...flattenPages(node.children, depth + 1, [...parents, pageTitle(node.title)]),
   ]);
 }

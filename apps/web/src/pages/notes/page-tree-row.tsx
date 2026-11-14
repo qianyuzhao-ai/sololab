@@ -1,6 +1,7 @@
-import { ChevronRight, FileText } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../../lib/utils.ts";
+import { PageIcon } from "./page-icon.tsx";
 
 /**
  * 页面树的一行。样子跟文件树的行（FileTreeRow）一致，多了两样文件树没有的：
@@ -9,6 +10,7 @@ import { cn } from "../../lib/utils.ts";
  */
 export function PageTreeRow({
   title,
+  icon,
   depth,
   hasChildren,
   expanded = false,
@@ -21,6 +23,7 @@ export function PageTreeRow({
   ...props
 }: {
   title: string;
+  icon?: string | null;
   depth: number;
   hasChildren: boolean;
   expanded?: boolean;
@@ -66,7 +69,7 @@ export function PageTreeRow({
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-2 pl-0.5 text-left outline-none"
         onClick={onOpen}
       >
-        <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <PageIcon icon={icon} className="size-3.5 text-sm" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
       </button>
       {action && (

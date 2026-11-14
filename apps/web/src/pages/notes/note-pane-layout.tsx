@@ -17,7 +17,7 @@ export function NotePaneLayout({
   children,
 }: {
   /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
-  trail: { id: string; title: string }[];
+  trail: { id: string; title: string; icon?: string | null }[];
   /** 打开另一页：点了面包屑里的上级页面，或者反向链接里的一条。 */
   onSelect: (id: string) => void;
   headings: NoteHeading[];

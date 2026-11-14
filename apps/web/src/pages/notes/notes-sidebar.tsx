@@ -19,6 +19,7 @@ import {
 } from "../../components/ui/tooltip.tsx";
 import { cn } from "../../lib/utils.ts";
 import { RowContextMenu } from "../coding/row-actions.tsx";
+import { PageIcon } from "./page-icon.tsx";
 import { type DropZone, dropPlacement, findTrail, pageTitle } from "./page-tree.ts";
 import { PageTreeRow } from "./page-tree-row.tsx";
 
@@ -221,6 +222,7 @@ export function NotesSidebar({
           >
             <PageTreeRow
               title={title}
+              icon={node.icon}
               depth={depth}
               hasChildren={node.children.length > 0}
               expanded={open}
@@ -351,8 +353,11 @@ export function NotesSidebar({
                   )}
                   onClick={() => onSelect(hit.id)}
                 >
-                  <span className="truncate text-sm">
-                    <Highlighted text={pageTitle(hit.title)} terms={terms} />
+                  <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
+                    <PageIcon icon={hit.icon} />
+                    <span className="truncate">
+                      <Highlighted text={pageTitle(hit.title)} terms={terms} />
+                    </span>
                   </span>
                   {hit.snippet && (
                     <span className="line-clamp-2 text-xs text-muted-foreground">

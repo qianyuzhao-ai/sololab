@@ -1,5 +1,5 @@
 import type { TrashedPage } from "@sololab/desktop/api";
-import { FileText, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import {
@@ -29,6 +29,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "../../components/ui/item.tsx";
+import { PageIcon } from "./page-icon.tsx";
 import { pageTitle } from "./page-tree.ts";
 
 /** 进废纸篓多久以后自动清掉（天）。要跟主进程 notes-store.ts 里的一致。 */
@@ -120,7 +121,7 @@ export function NotesTrashPage({
                 return (
                   <Item key={page.id} variant="outline" size="sm">
                     <ItemMedia variant="icon">
-                      <FileText />
+                      <PageIcon icon={page.icon} />
                     </ItemMedia>
                     <ItemContent className="min-w-0">
                       <ItemTitle className="w-full">

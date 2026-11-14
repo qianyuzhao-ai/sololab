@@ -34,6 +34,7 @@ import { NotePaneLayout } from "./note-pane-layout.tsx";
 import { MoveDialog } from "./notes-dialogs.tsx";
 import { NotesSidebar } from "./notes-sidebar.tsx";
 import { NotesTrashPage } from "./notes-trash.tsx";
+import { PageIconPicker } from "./page-icon-picker.tsx";
 import { findTrail, pageTitle, parentIdOf } from "./page-tree.ts";
 
 // 最后打开的那一页记在本机，切去 Coding 再回来、重开 App 都回到它。
@@ -147,7 +148,9 @@ export function NotesWorkspace({
   /** 左边那列的额外样式，比如在窄面板里把它调窄。 */
   sidebarClassName?: string;
   /** 开着的页面变了（换一页、改标题、关掉）时告诉外面。 */
-  onSelectedChange?: (page: { id: string; title: string } | undefined) => void;
+  onSelectedChange?: (
+    page: { id: string; title: string; icon?: string | null } | undefined,
+  ) => void;
 }) {
   // undefined 是还没读到。
   const [tree, setTree] = useState<PageTreeNode[]>();
@@ -176,13 +179,14 @@ export function NotesWorkspace({
     [tree, selected],
   );
   const selectedTitle = trail?.at(-1)?.title;
+  const selectedIcon = trail?.at(-1)?.icon;
   useEffect(() => {
     onSelectedChange?.(
       selected && selectedTitle !== undefined
-        ? { id: selected, title: pageTitle(selectedTitle) }
+        ? { id: selected, title: pageTitle(selectedTitle), icon: selectedIcon }
         : undefined,
     );
-  }, [onSelectedChange, selected, selectedTitle]);
+  }, [onSelectedChange, selected, selectedTitle, selectedIcon]);
 
   const select = useCallback((id: string | undefined) => {
     selectedNow.current = id;
@@ -221,6 +225,7 @@ export function NotesWorkspace({
   }, [select]);
 
   // 搜索框里有字就搜。停手一小会儿再搜，免得每敲一个字都搜一次。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 页面标题或图标改变后，刷新已有搜索结果。
   useEffect(() => {
     if (!query.trim()) return setResults(undefined);
     let cancelled = false;
@@ -236,7 +241,7 @@ export function NotesWorkspace({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, tree]);
 
   const loadTrash = useCallback(() => desktop().pages.trash(), []);
 
@@ -616,6 +621,14 @@ function NotePane({
       }}
     >
       <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 pt-16 pb-10">
+        <div className="px-13.5">
+          <PageIconPicker
+            icon={trail.at(-1)?.icon}
+            onChange={async (icon) => {
+              await desktop().pages.setIcon(id, icon);
+            }}
+          />
+        </div>
         <input
           ref={titleInput}
           aria-label="标题"

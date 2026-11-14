@@ -1,9 +1,10 @@
 import type { PageBacklink } from "@sololab/desktop/api";
-import { FileText, Link2 } from "lucide-react";
+import { Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { PageIcon } from "./page-icon.tsx";
 import { pageTitle } from "./page-tree.ts";
 
 /**
@@ -67,7 +68,7 @@ export function NoteBacklinksButton({
                         onSelect(backlink.id);
                       }}
                     >
-                      <FileText aria-hidden="true" />
+                      <PageIcon icon={backlink.icon} />
                       <span className="line-clamp-2 break-words">{pageTitle(backlink.title)}</span>
                     </Button>
                   </li>
