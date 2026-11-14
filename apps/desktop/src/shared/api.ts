@@ -102,6 +102,7 @@ export interface DesktopApi {
     /** 选一个文件夹，比如导入 Skill。title 显示在系统对话框上。 */
     pickFolder(title: string): Promise<string | null>;
     pickAttachments(): Promise<[path: string, kind: AttachmentKind][]>;
+    droppedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]>;
     /** Codex 桌面端记的「不属于任何项目」的会话 id。 */
     listProjectlessThreads(): Promise<string[]>;
   };
@@ -206,6 +207,7 @@ export const channels = {
   codexPickProject: "codex:pick-project",
   codexPickFolder: "codex:pick-folder",
   codexPickAttachments: "codex:pick-attachments",
+  codexDroppedAttachments: "codex:dropped-attachments",
   codexProjectlessThreads: "codex:projectless-threads",
   terminalStart: "terminal:start",
   terminalWrite: "terminal:write",

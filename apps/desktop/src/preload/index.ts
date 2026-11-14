@@ -4,7 +4,7 @@
  */
 
 import type { CenterEvent } from "@sololab/codex-protocol";
-import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
   type BrowserEvent,
   type CodexRuntimeProgress,
@@ -94,6 +94,11 @@ const api: DesktopApi = {
     pickProject: () => invoke(channels.codexPickProject),
     pickFolder: (title) => invoke(channels.codexPickFolder, title),
     pickAttachments: () => invoke(channels.codexPickAttachments),
+    droppedAttachments: (files) =>
+      invoke(
+        channels.codexDroppedAttachments,
+        files.map((file) => webUtils.getPathForFile(file)),
+      ),
     listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),
   },
   terminal: {

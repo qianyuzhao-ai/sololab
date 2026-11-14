@@ -38,6 +38,10 @@ export function pickAttachments(): Promise<[path: string, kind: AttachmentKind][
   return desktop().codex.pickAttachments();
 }
 
+export function droppedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]> {
+  return desktop().codex.droppedAttachments(files);
+}
+
 export function listProjectlessThreads(): Promise<string[]> {
   return desktop().codex.listProjectlessThreads();
 }

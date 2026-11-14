@@ -19,15 +19,10 @@ import {
   session,
   shell,
 } from "electron";
-import {
-  type AttachmentKind,
-  type BrowserRect,
-  channels,
-  type NoteBlock,
-  type ThemeSource,
-} from "../shared/api.ts";
+import { type BrowserRect, channels, type NoteBlock, type ThemeSource } from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
 import { setAppIdentity } from "./app-identity.ts";
+import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
@@ -274,15 +269,9 @@ function registerIpc() {
       properties: ["openFile", "openDirectory", "multiSelections"],
     });
     if (result.canceled) return [];
-    const { stat } = await import("node:fs/promises");
-    return Promise.all(
-      result.filePaths.map(async (path): Promise<[string, AttachmentKind]> => {
-        const info = await stat(path);
-        if (info.isDirectory()) return [path, "folder"];
-        return [path, /\.(png|jpe?g|webp|gif)$/i.test(path) ? "image" : "file"];
-      }),
-    );
+    return resolveAttachments(result.filePaths);
   });
+  handle(channels.codexDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
   handle(channels.codexProjectlessThreads, async () => {
     let raw: string;
     try {
