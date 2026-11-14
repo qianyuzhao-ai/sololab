@@ -5,9 +5,17 @@ import type {
   RequestOutcome,
   ServerReply,
 } from "@sololab/codex-protocol";
-import type { Note, NoteBlock, NotesEvent, NoteTreeNode } from "./notes.ts";
+import type { Note, NoteBlock, NoteSearchHit, NotesEvent, NoteTreeNode } from "./notes.ts";
 
-export type { Note, NoteBlock, NoteOp, NotesEvent, NoteTreeNode } from "./notes.ts";
+export type {
+  Note,
+  NoteBlock,
+  NoteOp,
+  NoteSearchHit,
+  NotesEvent,
+  NoteTreeNode,
+} from "./notes.ts";
+export { ASSET_PREFIX } from "./notes.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -140,6 +148,11 @@ export interface DesktopApi {
     rename(path: string, title: string): Promise<string>;
     /** 移到废纸篓。 */
     remove(path: string): Promise<void>;
+    /** 按标题和正文搜。 */
+    search(query: string): Promise<NoteSearchHit[]>;
+    /** 把图片等附件存到这篇笔记旁边，返回实际用的文件名。 */
+    saveAsset(path: string, fileName: string, bytes: Uint8Array): Promise<string>;
+    readAsset(path: string, fileName: string): Promise<Uint8Array>;
     onEvent(listener: (event: NotesEvent) => void): () => void;
   };
   app: {
@@ -192,6 +205,9 @@ export const channels = {
   notesSave: "notes:save",
   notesRename: "notes:rename",
   notesRemove: "notes:remove",
+  notesSearch: "notes:search",
+  notesSaveAsset: "notes:save-asset",
+  notesReadAsset: "notes:read-asset",
   notesEvent: "notes:event",
   appOpenExternal: "app:open-external",
   appSetTheme: "app:set-theme",

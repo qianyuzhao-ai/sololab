@@ -6,6 +6,8 @@ const meta = {
   component: NotesSidebar,
   args: {
     vaultName: "我的笔记",
+    query: "",
+    onQueryChange: () => {},
     onSelect: () => {},
     onCreate: () => {},
     onRemove: () => {},
@@ -24,6 +26,26 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = { args: { tree: [] } };
+
+/** 搜索框里有字时，树换成搜索结果：标题一行，命中处的一小段在下面。 */
+export const SearchResults: Story = {
+  args: {
+    tree: [],
+    query: "electron",
+    selectedPath: "Electron 踩坑",
+    results: [
+      { path: "Electron 踩坑", title: "Electron 踩坑", snippet: "子 WebView 要开 unstable 特性…" },
+      {
+        path: "00-Inbox/周会",
+        title: "周会",
+        snippet: "…讨论了 Electron 打包的事，签名和公证放到下周，先把本机发布跑通，再看自动更新…",
+      },
+      { path: "只有标题命中 Electron", title: "只有标题命中 Electron", snippet: "" },
+    ],
+  },
+};
+
+export const SearchNoResults: Story = { args: { tree: [], query: "没有这个词", results: [] } };
 
 /** 文件夹在前，里面有笔记；右键笔记能删，右键文件夹能在里面新建。 */
 export const WithNotes: Story = {

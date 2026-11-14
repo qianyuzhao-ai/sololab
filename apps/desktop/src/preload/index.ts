@@ -135,6 +135,9 @@ const api: DesktopApi = {
     save: (path, blocks) => invoke(channels.notesSave, path, blocks),
     rename: (path, title) => invoke(channels.notesRename, path, title),
     remove: (path) => invoke(channels.notesRemove, path),
+    search: (query) => invoke(channels.notesSearch, query),
+    saveAsset: (path, fileName, bytes) => invoke(channels.notesSaveAsset, path, fileName, bytes),
+    readAsset: (path, fileName) => invoke(channels.notesReadAsset, path, fileName),
     onEvent: (listener) => on<NotesEvent>(channels.notesEvent, listener),
   },
   app: {

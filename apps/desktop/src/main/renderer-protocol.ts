@@ -8,7 +8,8 @@
  * 规矩：
  * - 只读界面目录里的文件，路径里有 .. 想跳出去的一律 404；
  * - 找不到文件、又不像静态文件（没有扩展名）的地址，都回 index.html，交给前端路由；
- * - 页面加内容安全策略（CSP）：只能加载自己的脚本，不能连外网。开发时（Vite）不加。
+ * - 页面加内容安全策略（CSP）：只能加载自己的脚本，不能连外网，图片除外（笔记里要显示网上的图）。
+ *   开发时（Vite）不加。
  */
 import { stat } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
@@ -19,12 +20,15 @@ export const APP_SCHEME = "app";
 export const APP_HOST = "sololab";
 export const APP_URL = `${APP_SCHEME}://${APP_HOST}/`;
 
-/** 跟原来 Tauri 正式版用的一样。界面不连外网；Codex、终端这些都走 IPC。 */
+/** 界面不连外网（图片除外）；Codex、终端这些都走 IPC。 */
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // 图片放开到任何网址：笔记里会引用网上的图。别的（脚本、接口请求）还是只能用自己的。
+  "img-src 'self' data: blob: https: http:",
+  // 笔记里的视频、音频跟图片一样，是读进来以后用 blob: 地址放的。
+  "media-src 'self' blob:",
   "font-src 'self' data:",
   "connect-src 'self'",
 ].join("; ");

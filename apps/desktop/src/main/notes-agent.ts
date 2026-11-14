@@ -55,6 +55,13 @@ export async function listNotes(center: NotesCenter): Promise<string> {
   return lines.length ? lines.join("\n") : "（笔记库是空的）";
 }
 
+/** 搜笔记。一条结果一行：路径，后面跟命中处的一小段。 */
+export async function searchNotes(center: NotesCenter, query: string): Promise<string> {
+  const hits = await center.search(query, 20);
+  if (!hits.length) return "（没搜到）";
+  return hits.map((hit) => (hit.snippet ? `${hit.path} — ${hit.snippet}` : hit.path)).join("\n");
+}
+
 /** 一篇笔记的 Markdown。每个最外层的块前面有一行 `<!-- block:id -->`。 */
 export async function readNote(center: NotesCenter, path: string): Promise<string> {
   const note = await center.read(path);

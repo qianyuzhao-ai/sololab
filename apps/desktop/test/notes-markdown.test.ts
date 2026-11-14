@@ -41,6 +41,20 @@ describe("Markdown 和块互转", () => {
     expect((await blocksToMarkdown(blocks)).trim()).toBe(source);
   });
 
+  it("本地图片：agent 读到的是 asset: 地址，原样写回来还是同一张图", async () => {
+    const image = {
+      id: "img",
+      type: "image",
+      props: { url: "asset:%E6%88%AA%E5%9B%BE.png", caption: "架构图", name: "截图.png" },
+      children: [],
+    };
+    const markdown = await blocksToMarkdown([image]);
+    expect(markdown).toContain("asset:%E6%88%AA%E5%9B%BE.png");
+
+    const [back] = await markdownToBlocks(markdown);
+    expect(back).toMatchObject({ type: "image", props: { url: "asset:%E6%88%AA%E5%9B%BE.png" } });
+  });
+
   it("普通代码块不受影响", async () => {
     const blocks = await markdownToBlocks("```ts\nconst a = 1;\n```");
     expect(blocks[0]).toMatchObject({ type: "codeBlock", props: { language: "ts" } });
