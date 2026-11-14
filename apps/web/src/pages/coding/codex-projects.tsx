@@ -1024,6 +1024,7 @@ export function CodexProjects({
           <aside
             inert={rightExpanded || !sidebarOpen}
             aria-label="项目和会话"
+            data-surface="sidebar"
             className="flex h-full min-h-0 flex-col bg-sidebar"
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
@@ -1198,7 +1199,7 @@ export function CodexProjects({
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className="flex min-w-0"
+          className="flex min-w-0 bg-background"
         >
           {pluginsView && (
             <CodingPluginsPage client={client} project={currentProject} threadId={active?.id} />
