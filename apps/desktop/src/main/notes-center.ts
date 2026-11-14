@@ -10,7 +10,7 @@
  * - 这个文件不引 Electron，测试里能直接用。删除默认是真删，主进程接进来时换成「移到废纸篓」。
  */
 import { randomUUID } from "node:crypto";
-import { watch as watchDirectory } from "node:fs";
+import { unwatchFile, watch as watchDirectory, watchFile } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import type {
@@ -34,6 +34,7 @@ const MAX_ASSET_BYTES = 100 * 1024 * 1024;
 const ASSET_GRACE_MS = 10 * 60 * 1000;
 /** 文件夹里有动静以后，等这么久没新动静再处理。网盘同步、Finder 拷贝都是一串连着的改动。 */
 const WATCH_SETTLE_MS = 200;
+const WATCH_FILE_INTERVAL_MS = 500;
 /** 搜索结果里，命中处前后各带多少个字。 */
 const SNIPPET_RADIUS = 40;
 
@@ -132,11 +133,49 @@ export class NotesCenter {
    */
   watch(): () => void {
     let timer: NodeJS.Timeout | undefined;
+    let stopped = false;
     const touched = new Set<string>();
+    const fileListeners = new Map<string, () => void>();
+    const reported = new Map<string, string>();
+    const touch = (path?: string) => {
+      if (stopped) return;
+      if (path) touched.add(path);
+      clearTimeout(timer);
+      timer = setTimeout(() => void settle(), WATCH_SETTLE_MS);
+    };
     // 树现在长什么样。系统报「有动静」不代表树真的变了（比如只是改了某篇的内容），
     // 所以每次都重新看一遍，跟上次不一样才通知。
     let shape: string | undefined;
-    const look = async () => JSON.stringify(await this.tree().catch(() => []));
+    const look = async () => {
+      const tree = await this.tree().catch(() => []);
+      if (stopped) return JSON.stringify(tree);
+      const paths = new Set<string>();
+      const collect = (nodes: NoteTreeNode[]) => {
+        for (const node of nodes) {
+          if (node.kind === "folder") collect(node.children);
+          else paths.add(node.path);
+        }
+      };
+      collect(tree);
+      for (const path of paths) {
+        if (fileListeners.has(path)) continue;
+        const listener = () => touch(path);
+        fileListeners.set(path, listener);
+        // Linux 的递归 fs.watch 在原子替换后可能仍盯着旧 inode；按路径检查补上内容变化。
+        watchFile(
+          this.#abs(path) + NOTE_SUFFIX,
+          { interval: WATCH_FILE_INTERVAL_MS, persistent: false },
+          listener,
+        );
+      }
+      for (const [path, listener] of fileListeners) {
+        if (paths.has(path)) continue;
+        unwatchFile(this.#abs(path) + NOTE_SUFFIX, listener);
+        fileListeners.delete(path);
+        reported.delete(path);
+      }
+      return JSON.stringify(tree);
+    };
     void look().then((first) => {
       shape ??= first;
     });
@@ -144,41 +183,50 @@ export class NotesCenter {
       const paths = [...touched];
       touched.clear();
       const now = await look();
+      if (stopped) return;
       if (shape !== undefined && now !== shape) this.#emit({ kind: "tree" });
       shape = now;
       for (const path of paths) {
         const file = join(this.#root, ...path.split("/")) + NOTE_SUFFIX;
-        const mtimeMs = await stat(file).then(
-          (info) => info.mtimeMs,
+        const info = await stat(file).then(
+          (info) => info,
           () => undefined,
         );
+        if (stopped) return;
         // 文件没了的不用管（树已经通知过了）。修改时间跟我们写完时一样：是自己写的，不算。
-        if (mtimeMs === undefined || this.#ownWrites.get(file) === mtimeMs) continue;
+        if (!info || this.#ownWrites.get(file) === info.mtimeMs) continue;
+        const signature = `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
+        if (reported.get(path) === signature) continue;
+        reported.set(path, signature);
         this.#emit({ kind: "note", path, external: true });
       }
     };
+    let watcher: ReturnType<typeof watchDirectory> | undefined;
     try {
-      const watcher = watchDirectory(this.#root, { recursive: true }, (_type, filename) => {
+      watcher = watchDirectory(this.#root, { recursive: true }, (_type, filename) => {
         if (!filename) return;
         const segments = filename.split(sep);
         // 隐藏文件（包括我们写到一半的临时文件）和附件不影响界面。
         if (segments[0] === ASSETS_DIR || segments.some((segment) => segment.startsWith(".")))
           return;
-        if (filename.endsWith(NOTE_SUFFIX)) {
-          touched.add(segments.join("/").slice(0, -NOTE_SUFFIX.length));
-        }
-        clearTimeout(timer);
-        timer = setTimeout(() => void settle(), WATCH_SETTLE_MS);
+        touch(
+          filename.endsWith(NOTE_SUFFIX)
+            ? segments.join("/").slice(0, -NOTE_SUFFIX.length)
+            : undefined,
+        );
       });
       watcher.on("error", () => {});
-      return () => {
-        clearTimeout(timer);
-        watcher.close();
-      };
     } catch {
-      // 这个文件夹盯不了（比如某些网络盘）：不自动刷新，别的照常用。
-      return () => {};
+      // 目录无法监听时，已知笔记仍可通过按路径检查刷新内容。
     }
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      watcher?.close();
+      for (const [path, listener] of fileListeners)
+        unwatchFile(this.#abs(path) + NOTE_SUFFIX, listener);
+      fileListeners.clear();
+    };
   }
 
   /** 整个笔记库的树：文件夹在前，按名字排。隐藏文件、附件文件夹、不是笔记的文件都不出现。 */
