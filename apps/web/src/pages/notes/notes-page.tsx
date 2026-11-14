@@ -1,12 +1,14 @@
 import {
   ASSET_PREFIX,
   type NoteBlock,
+  type NoteExportAsset,
   type Page,
   type PageSearchHit,
   type PageTreeNode,
 } from "@sololab/desktop/api";
 import { NotebookText } from "lucide-react";
 import { type Ref, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -579,6 +581,39 @@ function NotePane({
       headings={headings}
       onNavigate={(heading) => localEditor.current?.scrollToHeading(heading)}
       loadBacklinks={loadBacklinks}
+      onExport={async (format) => {
+        const editor = localEditor.current;
+        if (!editor) throw new Error("笔记尚未加载完成");
+        const exportedTitle = pageTitle(title.trim());
+        const assets: NoteExportAsset[] = [];
+        const content = await editor.export(format, exportedTitle, async (url) => {
+          const local = url.startsWith(ASSET_PREFIX);
+          const name = local ? decodeURIComponent(url.slice(ASSET_PREFIX.length)) : url;
+          const resource = local
+            ? {
+                bytes: await desktop().pages.readAsset(id, name),
+                type:
+                  ASSET_TYPES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] ??
+                  "application/octet-stream",
+              }
+            : await desktop().pages.readExportImage(url);
+          if (format === "md" && local) {
+            const marker = `https://sololab-export.invalid/${crypto.randomUUID()}`;
+            assets.push({ marker, name, bytes: new Uint8Array(resource.bytes) });
+            return marker;
+          }
+          return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error(`附件读取失败：${name}`));
+            reader.readAsDataURL(
+              new Blob([new Uint8Array(resource.bytes)], { type: resource.type }),
+            );
+          });
+        });
+        const path = await desktop().pages.exportFile(exportedTitle, format, content, assets);
+        if (path) toast.success("笔记已导出", { description: path });
+      }}
     >
       <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 pt-16 pb-10">
         <input

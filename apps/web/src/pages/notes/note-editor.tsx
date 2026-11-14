@@ -37,7 +37,7 @@ import {
   getAISlashMenuItems,
 } from "@blocknote/xl-ai";
 import { zh as aiZh } from "@blocknote/xl-ai/locales";
-import type { NoteOp } from "@sololab/desktop/api";
+import type { NoteExportFormat, NoteOp } from "@sololab/desktop/api";
 import { Columns3, FilePlus, FileText, Network, Palette, Rows3, Trash2 } from "lucide-react";
 import {
   type ComponentProps,
@@ -56,6 +56,7 @@ import { noteAITools } from "./note-ai-tools.ts";
 import { createNotesAITransport } from "./note-ai-transport.ts";
 import { noteCodeBlock } from "./note-code-block.tsx";
 import { noteSyntaxHighlighting } from "./note-code-languages.ts";
+import { createNoteExport } from "./note-export.ts";
 import {
   matchNoteLinkTargets,
   NoteLinksContext,
@@ -121,6 +122,11 @@ function useDark() {
 }
 
 export type NoteEditorHandle = {
+  export(
+    format: NoteExportFormat,
+    title: string,
+    readAsset: (url: string) => Promise<string>,
+  ): Promise<string | Uint8Array>;
   scrollToHeading(id: string): void;
   /**
    * 把 agent 对这篇笔记的修改照着做一遍。只动它改的那几个块，人正在写的别的块不受影响。
@@ -329,6 +335,13 @@ export function NoteEditor({
   }, [ai, guard]);
 
   useImperativeHandle(ref, () => ({
+    async export(format, title, readAsset) {
+      if (ai.store.state.aiMenuState !== "closed") {
+        throw new Error("请先接受或撤销 AI 建议，再导出笔记。");
+      }
+      const labels = new Map(targetsRef.current?.map((target) => [target.id, target.title]));
+      return createNoteExport(editor.document, format, title, (id) => labels.get(id), readAsset);
+    },
     scrollToHeading(id) {
       scrollToNoteHeading(editor.domElement, id);
     },

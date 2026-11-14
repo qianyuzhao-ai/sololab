@@ -7,6 +7,8 @@ import type {
 } from "@sololab/codex-protocol";
 import type {
   NoteBlock,
+  NoteExportAsset,
+  NoteExportFormat,
   Page,
   PageBacklink,
   PageSearchHit,
@@ -18,6 +20,8 @@ import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes
 
 export type {
   NoteBlock,
+  NoteExportAsset,
+  NoteExportFormat,
   NoteOp,
   Page,
   PageBacklink,
@@ -184,6 +188,14 @@ export interface DesktopApi {
     /** 把图片等附件存到这一页名下，返回实际用的文件名。 */
     saveAsset(id: string, fileName: string, bytes: Uint8Array): Promise<string>;
     readAsset(id: string, fileName: string): Promise<Uint8Array>;
+    readExportImage(url: string): Promise<{ bytes: Uint8Array; type: string }>;
+    /** 内容由编辑器快照生成；系统对话框决定保存位置。取消返回 null。PDF 的 content 是 HTML。 */
+    exportFile(
+      title: string,
+      format: NoteExportFormat,
+      content: string | Uint8Array,
+      assets?: NoteExportAsset[],
+    ): Promise<string | null>;
     onEvent(listener: (event: PagesEvent) => void): () => void;
   };
   app: {
@@ -249,6 +261,8 @@ export const channels = {
   pagesBacklinks: "pages:backlinks",
   pagesSaveAsset: "pages:save-asset",
   pagesReadAsset: "pages:read-asset",
+  pagesExportFile: "pages:export-file",
+  pagesReadExportImage: "pages:read-export-image",
   pagesEvent: "pages:event",
   appOpenExternal: "app:open-external",
   appSetTheme: "app:set-theme",

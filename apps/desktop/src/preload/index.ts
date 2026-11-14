@@ -175,6 +175,9 @@ const api: DesktopApi = {
     backlinks: (id) => invoke(channels.pagesBacklinks, id),
     saveAsset: (id, fileName, bytes) => invoke(channels.pagesSaveAsset, id, fileName, bytes),
     readAsset: (id, fileName) => invoke(channels.pagesReadAsset, id, fileName),
+    readExportImage: (url) => invoke(channels.pagesReadExportImage, url),
+    exportFile: (title, format, content, assets) =>
+      invoke(channels.pagesExportFile, title, format, content, assets),
     onEvent: (listener) => on<PagesEvent>(channels.pagesEvent, listener),
   },
   app: {

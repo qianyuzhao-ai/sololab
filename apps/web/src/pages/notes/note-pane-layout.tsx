@@ -1,8 +1,9 @@
-import type { PageBacklink } from "@sololab/desktop/api";
+import type { NoteExportFormat, PageBacklink } from "@sololab/desktop/api";
 import { type ReactNode, useId, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import { NoteBacklinksButton } from "./note-backlinks.tsx";
 import { NoteBreadcrumbs } from "./note-breadcrumbs.tsx";
+import { NoteExportButton } from "./note-export-button.tsx";
 import type { NoteHeading } from "./note-outline.ts";
 import { NoteOutlineButton, NoteOutlineNav } from "./note-outline-nav.tsx";
 
@@ -12,6 +13,7 @@ export function NotePaneLayout({
   headings,
   onNavigate,
   loadBacklinks,
+  onExport,
   children,
 }: {
   /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
@@ -22,6 +24,7 @@ export function NotePaneLayout({
   onNavigate: (id: string) => void;
   /** 查哪些页面链到了这一页。给了才有反向链接按钮，要传不会变的函数。 */
   loadBacklinks?: () => Promise<PageBacklink[]>;
+  onExport?: (format: NoteExportFormat) => Promise<void>;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -39,6 +42,7 @@ export function NotePaneLayout({
             panelId={panelId}
           />
           {loadBacklinks && <NoteBacklinksButton load={loadBacklinks} onSelect={onSelect} />}
+          {onExport && <NoteExportButton onExport={onExport} />}
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
