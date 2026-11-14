@@ -8,20 +8,21 @@ import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useActiveModule } from "../app-shell.tsx";
 import { NotesWorkspace } from "../notes/notes-page.tsx";
+import { PageIcon } from "../notes/page-icon.tsx";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 /**
  * Coding 右侧的「笔记」面板：对话在中间，笔记在右边，边聊边看、边改。
  *
- * 里面就是笔记页那套「树 + 编辑器」，开的是同一个笔记库、同一篇笔记。
+ * 里面就是笔记页那套「页面树 + 编辑器」，开的是同一批页面、同一页。
  * 笔记不属于任何项目，所以不管现在在哪个项目的会话里都能开。
  */
 export function CodingNotesPanel(controls: CodingPanelControls) {
   const module = useActiveModule();
   const navigate = useNavigate();
   const [listOpen, setListOpen] = useState(true);
-  const [current, setCurrent] = useState<string>();
-  const title = current?.slice(current.lastIndexOf("/") + 1);
+  const [current, setCurrent] = useState<{ id: string; title: string; icon?: string | null }>();
+  const title = current?.title;
 
   return (
     <aside id="coding-notes" aria-label="笔记" className="h-full min-h-0 bg-background">
@@ -31,8 +32,9 @@ export function CodingNotesPanel(controls: CodingPanelControls) {
           {...controls}
           tabs={
             title ? (
-              <h2 className="min-w-0 truncate text-sm font-medium" title={current}>
-                {title}
+              <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-medium" title={title}>
+                <PageIcon icon={current?.icon} />
+                <span className="truncate">{title}</span>
               </h2>
             ) : undefined
           }
@@ -46,8 +48,13 @@ export function CodingNotesPanel(controls: CodingPanelControls) {
                 title="引用到对话"
                 disabled={!current}
                 onClick={() => {
-                  // 只往输入框里填一句指明是哪篇，人接着写要它干什么。Codex 自己用笔记工具去读。
-                  if (current) composerRequests.send({ text: `SoloLab 笔记「${current}」：` });
+                  // 只往输入框里填一句指明是哪一页，人接着写要它干什么。Codex 自己用笔记工具去读。
+                  // 标题可能重名，所以带上页面的 id。
+                  if (current) {
+                    composerRequests.send({
+                      text: `SoloLab 笔记「${current.title}」（id：${current.id}）：`,
+                    });
+                  }
                 }}
               >
                 <MessageSquareQuote aria-hidden="true" />

@@ -1,14 +1,15 @@
 /**
- * agent 用笔记的那几个动作：列出、读、新建、追加、按块改、按块删、改名、移动。
+ * agent 用笔记的那几个动作：列出、搜、读、新建、追加、按块改、按块删。
  *
  * agent 看到的、写进来的都是 Markdown，这里负责跟块互转。MCP 服务（notes-mcp.ts）只是把这些包成工具。
+ * 页面一律按 id 指代：标题可以重名、可以是空的，认不准是哪一页。
  *
  * 为什么按块改：块转成 Markdown 是有损的。让 agent 整篇读出来再整篇写回去，没动的地方也会被洗一遍。
  * 所以读的时候每个最外层的块前面带一行 `<!-- block:id -->`，改的时候按这个 id 只换那一块。
  */
-import type { Note, NoteBlock, NoteOp, NoteTreeNode } from "../shared/notes.ts";
-import { type NotesCenter, NotesError } from "./notes-center.ts";
+import type { NoteBlock, NoteOp, Page, PageTreeNode } from "../shared/notes.ts";
 import { blocksToMarkdown, markdownToBlocks } from "./notes-markdown.ts";
+import { NotesError, type NotesStore } from "./notes-store.ts";
 
 /** 把一串修改照着做一遍。只找最外层的块；找不到的块报错，让 agent 重新读一下再改。 */
 export function applyNoteOps(blocks: NoteBlock[], ops: NoteOp[]): NoteBlock[] {
@@ -35,78 +36,118 @@ export function applyNoteOps(blocks: NoteBlock[], ops: NoteOp[]): NoteBlock[] {
   return next;
 }
 
-async function parse(markdown: string): Promise<NoteBlock[]> {
-  if (!markdown.trim()) throw new NotesError("invalid-name", "内容是空的");
-  return markdownToBlocks(markdown);
-}
+/** 给 agent 看的标题。空标题写成「未命名」，跟界面上一样。 */
+const shown = (title: string) => title.trim() || "未命名";
 
-/** 笔记库里所有的文件夹和笔记，一行一个路径，文件夹以 / 结尾。 */
-export async function listNotes(center: NotesCenter): Promise<string> {
-  const lines: string[] = [];
-  const walk = (nodes: NoteTreeNode[]) => {
+/** 所有页面的 id → 标题。 */
+function titles(store: NotesStore): Map<string, string> {
+  const byId = new Map<string, string>();
+  const walk = (nodes: PageTreeNode[]) => {
     for (const node of nodes) {
-      if (node.kind === "folder") {
-        lines.push(`${node.path}/`);
-        walk(node.children);
-      } else lines.push(node.path);
+      byId.set(node.id, node.title);
+      walk(node.children);
     }
   };
-  walk(await center.tree());
-  return lines.length ? lines.join("\n") : "（笔记库是空的）";
+  walk(store.tree());
+  return byId;
 }
 
-/** 搜笔记。一条结果一行：路径，后面跟命中处的一小段。 */
-export async function searchNotes(center: NotesCenter, query: string): Promise<string> {
-  const hits = await center.search(query, 20);
+/**
+ * 笔记链接在 Markdown 里写成 `[[标题|id]]`。认的是 `|` 后面的 id，标题只是给人和 agent 看的；
+ * 只写 `[[id]]` 也行。id 对不上已有页面的，原样留成文字。
+ */
+async function parse(store: NotesStore, markdown: string): Promise<NoteBlock[]> {
+  if (!markdown.trim()) throw new NotesError("invalid-name", "内容是空的");
+  const known = titles(store);
+  return markdownToBlocks(markdown, (inner) => {
+    const id = inner.slice(inner.lastIndexOf("|") + 1).trim();
+    return known.has(id) ? id : undefined;
+  });
+}
+
+/** 所有页面，一行一页，子页面缩进两格。每行是「- 标题 (id: …)」。 */
+export function listNotes(store: NotesStore): string {
+  const lines: string[] = [];
+  const walk = (nodes: PageTreeNode[], depth: number) => {
+    for (const node of nodes) {
+      lines.push(`${"  ".repeat(depth)}- ${shown(node.title)} (id: ${node.id})`);
+      walk(node.children, depth + 1);
+    }
+  };
+  walk(store.tree(), 0);
+  return lines.length ? lines.join("\n") : "（还没有页面）";
+}
+
+/** 搜笔记。一条结果一行：标题 (id: …)，后面跟命中处的一小段。 */
+export function searchNotes(store: NotesStore, query: string): string {
+  const hits = store.search(query, 20);
   if (!hits.length) return "（没搜到）";
-  return hits.map((hit) => (hit.snippet ? `${hit.path} — ${hit.snippet}` : hit.path)).join("\n");
+  return hits
+    .map((hit) => {
+      const head = `${shown(hit.title)} (id: ${hit.id})`;
+      return hit.snippet ? `${head} — ${hit.snippet}` : head;
+    })
+    .join("\n");
 }
 
-/** 一篇笔记的 Markdown。每个最外层的块前面有一行 `<!-- block:id -->`。 */
-export async function readNote(center: NotesCenter, path: string): Promise<string> {
-  const note = await center.read(path);
-  const parts = [`标题：${note.title}`, `路径：${note.path}`, `修改时间：${note.updatedAt}`];
-  if (!note.blocks.length) parts.push("（正文是空的）");
-  for (const block of note.blocks) {
-    const markdown = (await blocksToMarkdown([block])).trim();
+/** 一页的 Markdown。每个最外层的块前面有一行 `<!-- block:id -->`。 */
+export async function readNote(store: NotesStore, id: string): Promise<string> {
+  const page = store.read(id);
+  const known = titles(store);
+  const parent = page.parentId === null ? undefined : known.get(page.parentId);
+  const parts = [
+    `标题：${shown(page.title)}`,
+    `id：${page.id}`,
+    `上级页面：${parent === undefined ? "（最外层）" : `${shown(parent)} (id: ${page.parentId})`}`,
+    `修改时间：${page.updatedAt}`,
+  ];
+  if (!page.blocks.length) parts.push("（正文是空的）");
+  // 标题里的 [ ] | 会把链接的写法弄乱，换成空格。认的是 id，标题差一点不要紧。
+  const label = (target: string) => {
+    const title = known.get(target);
+    return title === undefined ? undefined : `${shown(title).replace(/[[\]|]/g, " ")}|${target}`;
+  };
+  for (const block of page.blocks) {
+    const markdown = (await blocksToMarkdown([block], label)).trim();
     parts.push(`<!-- block:${block.id ?? ""} -->\n${markdown}`);
   }
   return parts.join("\n\n");
 }
 
+/** 新建一页。parentId 不给就建在最外层。 */
 export async function createNote(
-  center: NotesCenter,
-  input: { title: string; folder?: string; markdown?: string },
-): Promise<Note> {
-  const blocks = input.markdown?.trim() ? await parse(input.markdown) : [];
-  return center.create({ title: input.title, folder: input.folder, blocks });
+  store: NotesStore,
+  input: { title: string; parentId?: string; markdown?: string },
+): Promise<Page> {
+  const blocks = input.markdown?.trim() ? await parse(store, input.markdown) : [];
+  return store.create({ title: input.title, parentId: input.parentId, blocks });
 }
 
 /** 加一段内容。afterBlockId 不给就加在最后。 */
 export async function appendToNote(
-  center: NotesCenter,
-  path: string,
+  store: NotesStore,
+  id: string,
   markdown: string,
   afterBlockId?: string,
-): Promise<Note> {
+): Promise<Page> {
   const ops: NoteOp[] = [
-    { type: "insert", afterId: afterBlockId ?? null, blocks: await parse(markdown) },
+    { type: "insert", afterId: afterBlockId ?? null, blocks: await parse(store, markdown) },
   ];
-  return center.edit(path, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
+  return store.edit(id, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
 }
 
 /** 把一个块换成新内容。新内容可以是好几个块。 */
 export async function replaceBlock(
-  center: NotesCenter,
-  path: string,
+  store: NotesStore,
+  id: string,
   blockId: string,
   markdown: string,
-): Promise<Note> {
-  const ops: NoteOp[] = [{ type: "replace", id: blockId, blocks: await parse(markdown) }];
-  return center.edit(path, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
+): Promise<Page> {
+  const ops: NoteOp[] = [{ type: "replace", id: blockId, blocks: await parse(store, markdown) }];
+  return store.edit(id, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
 }
 
-export function removeBlock(center: NotesCenter, path: string, blockId: string): Promise<Note> {
+export function removeBlock(store: NotesStore, id: string, blockId: string): Page {
   const ops: NoteOp[] = [{ type: "remove", id: blockId }];
-  return center.edit(path, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
+  return store.edit(id, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
 }

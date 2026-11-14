@@ -7,7 +7,7 @@
  * - 用官方的 MCP 库。每个请求单独建一份服务，不记会话，SoloLab 重启后 agent 那边不用重连。
  * - 只在 SoloLab 开着的时候能用。
  * - 网页不能用：浏览器发的请求都带 Origin 头，带了就拒绝；Host 也只认本机地址。
- * - 删除整篇笔记不给 agent。
+ * - 删除整页不给 agent。
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -23,7 +23,7 @@ import {
   replaceBlock,
   searchNotes,
 } from "./notes-agent.ts";
-import type { NotesCenter } from "./notes-center.ts";
+import type { NotesStore } from "./notes-store.ts";
 
 /** 这个服务在 Codex 配置里的名字。 */
 export const NOTES_MCP_NAME = "sololab_notes";
@@ -63,13 +63,15 @@ export function withNotesMcp<T extends { args: string[]; env?: NodeJS.ProcessEnv
 const MCP_PATH = "/mcp";
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-const INSTRUCTIONS = `这是用户在 SoloLab 里的笔记库。笔记按文件夹组织，用路径指代，比如 "00-Inbox/周会记录"（不带后缀）。
+const INSTRUCTIONS = `这是用户在 SoloLab 里的笔记。笔记是一页一页的，页面里可以再放页面。每一页用 id 指代（标题可以重名、可以是空的，认不准）；id 从 notes_list 或 notes_search 的结果里拿。
 
 读和写都用 Markdown。notes_read 返回的正文里，每个块前面有一行 <!-- block:ID -->，改某个块、在某个块后面插入内容时用这个 ID。
 
-修改已有的笔记时，只改需要改的块（notes_replace_block、notes_append、notes_delete_block），不要把整篇重写一遍：笔记里有 Markdown 表示不了的格式，没动的块会原样保留。
+修改已有的页面时，只改需要改的块（notes_replace_block、notes_append、notes_delete_block），不要把整页重写一遍：笔记里有 Markdown 表示不了的格式，没动的块会原样保留。
 
-支持的 Markdown：标题、加粗斜体、链接、列表、待办（- [ ]）、有序列表、引用、表格、代码块、图片。地址是 asset: 开头的图片是存在笔记旁边的本地文件，改这个块时原样保留地址。思维导图写成语言名是 mindmap 的代码块，里面是缩进的列表。`;
+支持的 Markdown：标题、加粗斜体、链接、列表、待办（- [ ]）、有序列表、引用、表格、代码块、图片。地址是 asset: 开头的图片是存在这一页名下的本地文件，改这个块时原样保留地址。思维导图写成语言名是 mindmap 的代码块，里面是缩进的列表。
+
+页面之间的链接写成 [[标题|页面id]]，比如 [[周会记录|3f2a…]]。认的是 | 后面的 id，标题写不写对都行，只写 [[页面id]] 也可以。id 对不上已有页面的会被当成普通文字。`;
 
 /**
  * 每个工具的说明都以这句开头。Codex 接的工具很多（几百个），它是按说明里的字去搜的，
@@ -77,7 +79,7 @@ const INSTRUCTIONS = `这是用户在 SoloLab 里的笔记库。笔记按文件�
  */
 const PREFIX = "SoloLab 笔记（SoloLab notes，用户本机的笔记库）：";
 
-const path = z.string().describe('笔记的路径，比如 "00-Inbox/周会记录"');
+const id = z.string().describe("页面的 id，来自 notes_list 或 notes_search");
 const markdown = z.string().describe("Markdown 内容");
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -92,102 +94,121 @@ async function result(run: () => Promise<string>): Promise<ToolResult> {
   }
 }
 
-function buildServer(getCenter: () => Promise<NotesCenter>): McpServer {
+function buildServer(getStore: () => NotesStore): McpServer {
   const server = new McpServer(
-    { name: "sololab-notes", title: "SoloLab 笔记", version: "1" },
+    { name: "sololab-notes", title: "SoloLab 笔记", version: "2" },
     { instructions: INSTRUCTIONS },
   );
 
   server.registerTool(
     "notes_list",
-    { description: `${PREFIX}列出笔记库里所有的文件夹和笔记，一行一个路径，文件夹以 / 结尾。` },
-    () => result(async () => listNotes(await getCenter())),
+    {
+      description: `${PREFIX}列出所有页面，一行一页，子页面缩进两格。每行是「- 标题 (id: …)」。`,
+    },
+    () => result(async () => listNotes(getStore())),
   );
   server.registerTool(
     "notes_search",
     {
-      description: `${PREFIX}按标题和正文搜笔记。空格隔开的几个词要都出现。一条结果一行：路径 — 命中处的一小段。`,
+      description: `${PREFIX}按标题和正文搜笔记。空格隔开的几个词要都出现。一条结果一行：标题 (id: …) — 命中处的一小段。`,
       inputSchema: { query: z.string().describe("要搜的词，可以用空格隔开几个") },
     },
-    (args) => result(async () => searchNotes(await getCenter(), args.query)),
+    (args) => result(async () => searchNotes(getStore(), args.query)),
   );
   server.registerTool(
     "notes_read",
     {
-      description: `${PREFIX}读一篇笔记，返回 Markdown。每个块前面有一行 <!-- block:ID -->。`,
-      inputSchema: { path },
+      description: `${PREFIX}读一页，返回 Markdown。开头是标题、id、上级页面，后面每个块前面有一行 <!-- block:ID -->。`,
+      inputSchema: { id },
     },
-    (args) => result(async () => readNote(await getCenter(), args.path)),
+    (args) => result(async () => readNote(getStore(), args.id)),
   );
   server.registerTool(
     "notes_create",
     {
-      description: `${PREFIX}新建一篇笔记。同一个文件夹里标题重了会自动加序号，返回实际的路径。`,
+      description: `${PREFIX}新建一页，返回它的 id。标题可以跟别的页面重名。`,
       inputSchema: {
-        title: z.string().describe("标题，也是文件名，不能带 /"),
-        folder: z.string().optional().describe('放在哪个文件夹，比如 "00-Inbox"。不给就放最外层'),
-        markdown: markdown.optional().describe("正文，Markdown。不给就是空笔记"),
+        title: z.string().describe("标题"),
+        parent_id: z.string().optional().describe("建在哪一页下面（它的 id）。不给就建在最外层"),
+        markdown: markdown.optional().describe("正文，Markdown。不给就是空的"),
       },
     },
-    (args) => result(async () => `已新建：${(await createNote(await getCenter(), args)).path}`),
+    (args) =>
+      result(async () => {
+        const page = await createNote(getStore(), {
+          title: args.title,
+          parentId: args.parent_id,
+          markdown: args.markdown,
+        });
+        return `已新建：${page.title} (id: ${page.id})`;
+      }),
   );
   server.registerTool(
     "notes_append",
     {
-      description: `${PREFIX}往一篇笔记里加内容。默认加在最后；给了 after_block_id 就加在那个块后面。`,
+      description: `${PREFIX}往一页里加内容。默认加在最后；给了 after_block_id 就加在那个块后面。`,
       inputSchema: {
-        path,
+        id,
         markdown,
         after_block_id: z.string().optional().describe("加在哪个块后面，ID 来自 notes_read"),
       },
     },
     (args) =>
       result(async () => {
-        await appendToNote(await getCenter(), args.path, args.markdown, args.after_block_id);
+        await appendToNote(getStore(), args.id, args.markdown, args.after_block_id);
         return "已添加";
       }),
   );
   server.registerTool(
     "notes_replace_block",
     {
-      description: `${PREFIX}把笔记里的一个块换成新内容，别的块不动。新内容可以是好几段。`,
-      inputSchema: { path, block_id: z.string().describe("块的 ID，来自 notes_read"), markdown },
+      description: `${PREFIX}把一页里的一个块换成新内容，别的块不动。新内容可以是好几段。`,
+      inputSchema: { id, block_id: z.string().describe("块的 ID，来自 notes_read"), markdown },
     },
     (args) =>
       result(async () => {
-        await replaceBlock(await getCenter(), args.path, args.block_id, args.markdown);
+        await replaceBlock(getStore(), args.id, args.block_id, args.markdown);
         return "已修改";
       }),
   );
   server.registerTool(
     "notes_delete_block",
     {
-      description: `${PREFIX}删掉笔记里的一个块。`,
-      inputSchema: { path, block_id: z.string().describe("块的 ID，来自 notes_read") },
+      description: `${PREFIX}删掉一页里的一个块。`,
+      inputSchema: { id, block_id: z.string().describe("块的 ID，来自 notes_read") },
     },
     (args) =>
       result(async () => {
-        await removeBlock(await getCenter(), args.path, args.block_id);
+        removeBlock(getStore(), args.id, args.block_id);
         return "已删除这个块";
       }),
   );
   server.registerTool(
     "notes_rename",
     {
-      description: `${PREFIX}改笔记的标题，返回新路径。`,
-      inputSchema: { path, title: z.string().describe("新标题，不能带 /") },
+      description: `${PREFIX}改一页的标题。id 不变。`,
+      inputSchema: { id, title: z.string().describe("新标题") },
     },
     (args) =>
-      result(async () => `新路径：${await (await getCenter()).rename(args.path, args.title)}`),
+      result(async () => {
+        getStore().rename(args.id, args.title);
+        return "已改名";
+      }),
   );
   server.registerTool(
     "notes_move",
     {
-      description: `${PREFIX}把笔记挪到另一个文件夹（不存在会新建），返回新路径。`,
-      inputSchema: { path, folder: z.string().describe('目标文件夹，最外层用空字符串 ""') },
+      description: `${PREFIX}把一页挪到另一页下面，它下面的页面跟着走，排在最后。id 不变。`,
+      inputSchema: {
+        id,
+        parent_id: z.string().optional().describe("挪到哪一页下面（它的 id）。不给就挪到最外层"),
+      },
     },
     (args) =>
-      result(async () => `新路径：${await (await getCenter()).move(args.path, args.folder)}`),
+      result(async () => {
+        getStore().move(args.id, args.parent_id ?? null);
+        return "已移动";
+      }),
   );
   return server;
 }
@@ -211,12 +232,12 @@ function reject(response: ServerResponse, status: number, text: string) {
 }
 
 export class NotesMcp {
-  readonly #getCenter: () => Promise<NotesCenter>;
+  readonly #getStore: () => NotesStore;
   #http: Server | undefined;
 
-  /** getCenter：拿现在的笔记中心。没选笔记库时让它抛错，agent 会看到原因。 */
-  constructor(getCenter: () => Promise<NotesCenter>) {
-    this.#getCenter = getCenter;
+  /** getStore：拿笔记中心。拿不到时让它抛错，agent 会看到原因。 */
+  constructor(getStore: () => NotesStore) {
+    this.#getStore = getStore;
   }
 
   /**
@@ -266,7 +287,7 @@ export class NotesMcp {
     } catch {
       return reject(response, 400, "请求内容读不出来");
     }
-    const server = buildServer(this.#getCenter);
+    const server = buildServer(this.#getStore);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     response.on("close", () => {
       void transport.close();

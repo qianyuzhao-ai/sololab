@@ -1,8 +1,7 @@
 /**
- * 笔记的数据形状。主进程的笔记中心和界面都用这一份。
+ * 笔记的数据形状。主进程的笔记中心（notes-store.ts）和界面都用这一份。
  *
- * 笔记库是磁盘上的一个文件夹：文件夹就是分类，一篇笔记是一个 `标题.note.json` 文件。
- * 笔记的「路径」是相对笔记库的位置，用 / 分隔，不带后缀，比如 `00-Inbox/周会记录`。
+ * 笔记是一页一页的，页面里可以再放页面。数据存在 App 数据目录的数据库里，一律按页面的 id 找。
  */
 
 /** BlockNote 的一个块。内容原样存，笔记中心不关心里面是什么。 */
@@ -14,24 +13,15 @@ export type NoteBlock = {
   children?: NoteBlock[];
 };
 
-export type Note = {
-  /** 不随改名、移动变化，以后同步和引用都靠它。 */
-  id: string;
-  /** 就是文件名（不带后缀）。 */
-  title: string;
-  path: string;
-  createdAt: string;
-  updatedAt: string;
-  blocks: NoteBlock[];
-};
-
-export type NoteTreeNode =
-  | { kind: "folder"; name: string; path: string; children: NoteTreeNode[] }
-  | { kind: "note"; title: string; path: string };
+/**
+ * 正文里指向另一页的链接：一个行内内容 `{ type: "noteLink", props: { id } }`。
+ * 只记目标的 id，不记标题，所以目标改名、挪动以后链接不会断。
+ */
+export const NOTE_LINK_TYPE = "noteLink";
 
 /**
- * 对一篇笔记正文的一处修改，只动最外层的块。agent 改笔记就是一串这个：
- * 文件里照着改一遍；这篇笔记正开着的话，界面在编辑器里也照着改一遍，人没保存的内容不会被盖掉。
+ * 对一页正文的一处修改，只动最外层的块。agent 改笔记就是一串这个：
+ * 数据库里照着改一遍；这一页正开着的话，界面在编辑器里也照着改一遍，人没保存的内容不会被盖掉。
  */
 export type NoteOp =
   /** 在某个块后面插入；afterId 是 null 就放在最后。 */
@@ -39,25 +29,51 @@ export type NoteOp =
   | { type: "replace"; id: string; blocks: NoteBlock[] }
   | { type: "remove"; id: string };
 
-/**
- * 笔记库有变化时发给界面。
- * - tree：结构变了（增删、改名、移动）。是某一篇笔记或某个文件夹换了位置的话，moved 里是从哪到哪。
- * - note：某一篇的内容变了。
- *   - ops 有值：agent 改的，界面在编辑器里照着改。
- *   - external 是 true：在 SoloLab 外面改的（Finder、网盘同步、别的编辑器），界面重新读一遍。
- *   - 都没有：界面自己保存的，不用管。
- */
-export type NotesEvent =
-  | { kind: "tree"; moved?: { from: string; to: string; folder: boolean } }
-  | { kind: "note"; path: string; ops?: NoteOp[]; external?: boolean };
-
-export type NotesErrorCode = "not-found" | "exists" | "invalid-name" | "corrupt" | "too-large";
-
-/** 搜索的一条结果。snippet 是命中处前后的一小段正文；只有标题命中时是正文开头。 */
-export type NoteSearchHit = { path: string; title: string; snippet: string };
+export type NotesErrorCode = "not-found" | "invalid-name" | "corrupt" | "too-large";
 
 /**
- * 图片等附件在笔记正文里怎么记：`asset:文件名`，文件在笔记库的 `_assets/笔记id/` 里。
- * 不记完整路径，笔记改名、移动、整个笔记库搬家以后都还对得上。
+ * 图片等附件在正文里怎么记：`asset:文件名`，文件在数据目录的 `notes/assets/页面id/` 里。
+ * 不记完整路径，数据目录搬家以后也还对得上。
  */
 export const ASSET_PREFIX = "asset:";
+
+export type NoteExportFormat = "md" | "pdf" | "html" | "docx";
+
+export type NoteExportAsset = { marker: string; name: string; bytes: Uint8Array };
+
+export type Page = {
+  id: string;
+  /** 上级页面的 id。最外层是 null。 */
+  parentId: string | null;
+  /** 可以重名、可以是空的。空的在界面上显示成「未命名」。 */
+  title: string;
+  /** 没有图标时用默认文件图标。旧数据没有这个字段也视为未设置。 */
+  icon?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  blocks: NoteBlock[];
+};
+
+/** 页面树的一个节点。children 按手动排的顺序。 */
+export type PageTreeNode = {
+  id: string;
+  title: string;
+  icon?: string | null;
+  children: PageTreeNode[];
+};
+
+/**
+ * 页面有变化时发给界面。
+ * - tree：结构变了（新建、改标题、挪动、删除、恢复）。
+ * - page：某一页的正文变了。ops 有值是 agent 改的，界面在编辑器里照着改；没有是界面自己保存的。
+ */
+export type PagesEvent = { kind: "tree" } | { kind: "page"; id: string; ops?: NoteOp[] };
+
+/** 搜索的一条结果。snippet 是命中处前后的一小段正文；只有标题命中时是正文开头。 */
+export type PageSearchHit = { id: string; title: string; icon?: string | null; snippet: string };
+
+/** 反向链接的一条：哪一页链到了这里。 */
+export type PageBacklink = { id: string; title: string; icon?: string | null };
+
+/** 废纸篓里的一条。只列被直接删的那一页，跟着它一起删的子页面不单独列。 */
+export type TrashedPage = { id: string; title: string; icon?: string | null; deletedAt: string };

@@ -128,3 +128,44 @@ export const ShowsDocumentJson: Story = {
     );
   },
 };
+
+/**
+ * 笔记之间的链接：打 @ 选一篇笔记；链接显示目标现在的标题，目标不在了显示成灰的。
+ * 打 / 选「子页面」：这里假装新建的是「读书笔记」，会在那一行放一个指向它的链接。
+ */
+export const NoteLinks: Story = {
+  render: () => {
+    const [opened, setOpened] = useState("（点一下链接）");
+    return (
+      <div className="flex flex-col gap-4">
+        <NoteEditor
+          linkTargets={[
+            { id: "1", title: "周会记录", trail: "收件箱" },
+            { id: "2", title: "Inbox 整理办法", trail: "方法 / 整理" },
+            { id: "3", title: "读书笔记", trail: "" },
+          ]}
+          onOpenNote={setOpened}
+          onCreateSubpage={async () => "3"}
+          initialContent={[
+            {
+              type: "paragraph",
+              content: [
+                "上周的结论见 ",
+                { type: "noteLink", props: { id: "1" } },
+                "，这一篇已经删了：",
+                { type: "noteLink", props: { id: "不存在" } },
+              ],
+            },
+            {
+              type: "heading",
+              props: { level: 2 },
+              content: ["标题里的链接 ", { type: "noteLink", props: { id: "2" } }],
+            },
+            { type: "paragraph", content: "在这里打 @ 试试" },
+          ]}
+        />
+        <p className="text-sm text-muted-foreground">打开的笔记：{opened}</p>
+      </div>
+    );
+  },
+};
