@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -194,7 +202,7 @@ describe("NotesCenter", () => {
     expect(events).toEqual([
       { kind: "tree" },
       { kind: "note", path: "想法" },
-      { kind: "tree", moved: { from: "想法", to: "新想法" } },
+      { kind: "tree", moved: { from: "想法", to: "新想法", folder: false } },
     ]);
   });
 
@@ -286,6 +294,109 @@ describe("NotesCenter", () => {
     expect(hit?.snippet.endsWith("…")).toBe(true);
     expect(hit?.snippet).toContain("关键词");
     expect(hit?.snippet.length).toBeLessThan(140);
+  });
+
+  it("文件夹改名、移动的通知里带着从哪到哪", async () => {
+    const { center } = makeCenter();
+    await center.create({ folder: "a", title: "笔记" });
+    const events: NotesEvent[] = [];
+    center.subscribe((event) => events.push(event));
+    await center.renameFolder("a", "b");
+    expect(events).toEqual([{ kind: "tree", moved: { from: "a", to: "b", folder: true } }]);
+  });
+
+  it("清附件：没人引用、又放了一阵子的才清，正文里还在用的不动", async () => {
+    const { root, center } = makeCenter();
+    const note = await center.create({ title: "想法" });
+    const used = await center.saveAsset("想法", "在用.png", new Uint8Array([1]));
+    await center.saveAsset("想法", "不用了.png", new Uint8Array([2]));
+    await center.save("想法", [
+      { type: "image", props: { url: `asset:${encodeURIComponent(used)}` } },
+    ]);
+
+    // 刚存进来的不清：正文可能还没保存。
+    expect(await center.cleanAssets("想法")).toBe(0);
+    expect(readdirSync(join(root, "_assets", note.id)).sort()).toEqual(["不用了.png", "在用.png"]);
+
+    expect(await center.cleanAssets("想法", 0)).toBe(1);
+    expect(readdirSync(join(root, "_assets", note.id))).toEqual(["在用.png"]);
+  });
+
+  it("清附件：全清完了，空文件夹也去掉；没有附件的笔记不出错", async () => {
+    const { root, center } = makeCenter();
+    const note = await center.create({ title: "想法" });
+    expect(await center.cleanAssets("想法", 0)).toBe(0);
+    await center.saveAsset("想法", "不用了.png", new Uint8Array([2]));
+    expect(await center.cleanAssets("想法", 0)).toBe(1);
+    expect(existsSync(join(root, "_assets", note.id))).toBe(false);
+  });
+
+  describe("盯着文件夹", () => {
+    /** 等到条件成立，最多等 3 秒。文件系统的通知不是马上到的。 */
+    async function until(check: () => boolean) {
+      for (let i = 0; i < 60 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+
+    it("外面改了一篇笔记：发 external 的 note；自己保存的不发", async () => {
+      const { root, center } = makeCenter();
+      await center.create({ title: "想法" });
+      const stop = center.watch();
+      const events: NotesEvent[] = [];
+      center.subscribe((event) => events.push(event));
+      try {
+        await center.save("想法", [paragraph("自己存的")]);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(events).toEqual([{ kind: "note", path: "想法" }]);
+
+        // 模拟网盘同步下来一个新版本。
+        const file = join(root, "想法.note.json");
+        const content = JSON.parse(readFileSync(file, "utf8"));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        writeFileSync(file, JSON.stringify({ ...content, blocks: [paragraph("外面改的")] }));
+        await until(() => events.some((event) => event.kind === "note" && event.external));
+        // 只是内容变了，树没变，所以不发 tree。
+        expect(events.slice(1)).toEqual([{ kind: "note", path: "想法", external: true }]);
+      } finally {
+        stop();
+      }
+    });
+
+    it("外面新建、删除了笔记：发 tree", async () => {
+      const { root, center } = makeCenter();
+      const note = await center.create({ title: "想法" });
+      const stop = center.watch();
+      const events: NotesEvent[] = [];
+      center.subscribe((event) => events.push(event));
+      try {
+        // 等它先看清楚树现在的样子。
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        mkdirSync(join(root, "新文件夹"));
+        await until(() => events.length >= 1);
+        expect(events).toEqual([{ kind: "tree" }]);
+
+        rmSync(join(root, "想法.note.json"));
+        await until(() => events.length >= 2);
+        expect(events).toEqual([{ kind: "tree" }, { kind: "tree" }]);
+        expect(note.title).toBe("想法");
+      } finally {
+        stop();
+      }
+    });
+
+    it("自己改名不会被当成外面改的", async () => {
+      const { center } = makeCenter();
+      await center.create({ title: "想法" });
+      const stop = center.watch();
+      const events: NotesEvent[] = [];
+      center.subscribe((event) => events.push(event));
+      try {
+        await center.rename("想法", "新想法");
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(events.filter((event) => event.kind === "note")).toEqual([]);
+      } finally {
+        stop();
+      }
+    });
   });
 
   it("一个操作失败不会卡住后面的", async () => {

@@ -41,12 +41,15 @@ export type NoteOp =
 
 /**
  * 笔记库有变化时发给界面。
- * - tree：结构变了（增删、改名、移动）。是某一篇笔记换了位置的话，moved 里是从哪到哪。
- * - note：某一篇的内容变了。ops 有值说明是 agent 改的，界面要照着改；没有就是界面自己保存的。
+ * - tree：结构变了（增删、改名、移动）。是某一篇笔记或某个文件夹换了位置的话，moved 里是从哪到哪。
+ * - note：某一篇的内容变了。
+ *   - ops 有值：agent 改的，界面在编辑器里照着改。
+ *   - external 是 true：在 SoloLab 外面改的（Finder、网盘同步、别的编辑器），界面重新读一遍。
+ *   - 都没有：界面自己保存的，不用管。
  */
 export type NotesEvent =
-  | { kind: "tree"; moved?: { from: string; to: string } }
-  | { kind: "note"; path: string; ops?: NoteOp[] };
+  | { kind: "tree"; moved?: { from: string; to: string; folder: boolean } }
+  | { kind: "note"; path: string; ops?: NoteOp[]; external?: boolean };
 
 export type NotesErrorCode = "not-found" | "exists" | "invalid-name" | "corrupt" | "too-large";
 

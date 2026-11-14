@@ -146,6 +146,15 @@ export interface DesktopApi {
     save(path: string, blocks: NoteBlock[]): Promise<Note>;
     /** 改标题，返回新路径。 */
     rename(path: string, title: string): Promise<string>;
+    /** 把笔记挪到另一个文件夹（"" 是最外层），返回新路径。 */
+    move(path: string, folder: string): Promise<string>;
+    createFolder(path: string): Promise<void>;
+    /** 文件夹改名，返回新路径。 */
+    renameFolder(path: string, name: string): Promise<string>;
+    /** 把文件夹挪到另一个文件夹下面（"" 是最外层），返回新路径。 */
+    moveFolder(path: string, folder: string): Promise<string>;
+    /** 文件夹连里面的笔记一起移到废纸篓。 */
+    removeFolder(path: string): Promise<void>;
     /** 移到废纸篓。 */
     remove(path: string): Promise<void>;
     /** 按标题和正文搜。 */
@@ -205,6 +214,11 @@ export const channels = {
   notesSave: "notes:save",
   notesRename: "notes:rename",
   notesRemove: "notes:remove",
+  notesMove: "notes:move",
+  notesCreateFolder: "notes:create-folder",
+  notesRenameFolder: "notes:rename-folder",
+  notesMoveFolder: "notes:move-folder",
+  notesRemoveFolder: "notes:remove-folder",
   notesSearch: "notes:search",
   notesSaveAsset: "notes:save-asset",
   notesReadAsset: "notes:read-asset",

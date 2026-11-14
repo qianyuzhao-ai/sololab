@@ -10,8 +10,9 @@
  * - 这个文件不引 Electron，测试里能直接用。删除默认是真删，主进程接进来时换成「移到废纸篓」。
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join } from "node:path";
+import { watch as watchDirectory } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join, sep } from "node:path";
 import type {
   Note,
   NoteBlock,
@@ -21,6 +22,7 @@ import type {
   NotesEvent,
   NoteTreeNode,
 } from "../shared/notes.ts";
+import { ASSET_PREFIX } from "../shared/notes.ts";
 
 const NOTE_SUFFIX = ".note.json";
 /** 放附件的文件夹，在笔记库最外层。界面的树里不显示它，也不能建同名的文件夹。 */
@@ -28,6 +30,10 @@ const ASSETS_DIR = "_assets";
 const FILE_VERSION = 1;
 /** 单个附件的上限。再大的（长视频）不适合塞进笔记库，也不适合整个读进内存。 */
 const MAX_ASSET_BYTES = 100 * 1024 * 1024;
+/** 没人引用的附件，放了这么久才清。刚贴进来的图，正文可能还没来得及保存。 */
+const ASSET_GRACE_MS = 10 * 60 * 1000;
+/** 文件夹里有动静以后，等这么久没新动静再处理。网盘同步、Finder 拷贝都是一串连着的改动。 */
+const WATCH_SETTLE_MS = 200;
 /** 搜索结果里，命中处前后各带多少个字。 */
 const SNIPPET_RADIUS = 40;
 
@@ -105,6 +111,8 @@ export class NotesCenter {
   readonly #listeners = new Set<(event: NotesEvent) => void>();
   /** 搜索用的缓存：每篇笔记的纯文字，文件没变（修改时间一样）就不重新读。 */
   readonly #texts = new Map<string, { mtimeMs: number; text: string }>();
+  /** 我们自己写过的笔记文件 → 写完时的修改时间。用来分辨一次文件变化是自己写的还是外面改的。 */
+  readonly #ownWrites = new Map<string, number>();
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(root: string, options: { trash?: (path: string) => Promise<void> } = {}) {
@@ -116,6 +124,61 @@ export class NotesCenter {
   subscribe(listener: (event: NotesEvent) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /**
+   * 盯着笔记库文件夹：在 SoloLab 外面有改动（Finder 里增删改名、网盘同步下来新内容）就发通知。
+   * 返回停止的函数。自己写的文件不算，靠修改时间认出来。
+   */
+  watch(): () => void {
+    let timer: NodeJS.Timeout | undefined;
+    const touched = new Set<string>();
+    // 树现在长什么样。系统报「有动静」不代表树真的变了（比如只是改了某篇的内容），
+    // 所以每次都重新看一遍，跟上次不一样才通知。
+    let shape: string | undefined;
+    const look = async () => JSON.stringify(await this.tree().catch(() => []));
+    void look().then((first) => {
+      shape ??= first;
+    });
+    const settle = async () => {
+      const paths = [...touched];
+      touched.clear();
+      const now = await look();
+      if (shape !== undefined && now !== shape) this.#emit({ kind: "tree" });
+      shape = now;
+      for (const path of paths) {
+        const file = join(this.#root, ...path.split("/")) + NOTE_SUFFIX;
+        const mtimeMs = await stat(file).then(
+          (info) => info.mtimeMs,
+          () => undefined,
+        );
+        // 文件没了的不用管（树已经通知过了）。修改时间跟我们写完时一样：是自己写的，不算。
+        if (mtimeMs === undefined || this.#ownWrites.get(file) === mtimeMs) continue;
+        this.#emit({ kind: "note", path, external: true });
+      }
+    };
+    try {
+      const watcher = watchDirectory(this.#root, { recursive: true }, (_type, filename) => {
+        if (!filename) return;
+        const segments = filename.split(sep);
+        // 隐藏文件（包括我们写到一半的临时文件）和附件不影响界面。
+        if (segments[0] === ASSETS_DIR || segments.some((segment) => segment.startsWith(".")))
+          return;
+        if (filename.endsWith(NOTE_SUFFIX)) {
+          touched.add(segments.join("/").slice(0, -NOTE_SUFFIX.length));
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => void settle(), WATCH_SETTLE_MS);
+      });
+      watcher.on("error", () => {});
+      return () => {
+        clearTimeout(timer);
+        watcher.close();
+      };
+    } catch {
+      // 这个文件夹盯不了（比如某些网络盘）：不自动刷新，别的照常用。
+      return () => {};
+    }
   }
 
   /** 整个笔记库的树：文件夹在前，按名字排。隐藏文件、附件文件夹、不是笔记的文件都不出现。 */
@@ -200,6 +263,46 @@ export class NotesCenter {
       for (let n = 2; await exists(join(dir, name)); n++) name = `${stem} ${n}${extension}`;
       await writeFile(join(dir, name), bytes);
       return name;
+    });
+  }
+
+  /**
+   * 清掉这篇笔记里已经没人引用的附件（图片块删了，文件还留着的那种），移到废纸篓。返回清了几个。
+   * 只清放了一阵子的：刚贴进来的图，正文可能还没保存，这时候看起来也是「没人引用」。
+   * 在打开笔记时调。编辑的时候不清，不然删掉图片再撤销，图就回不来了。
+   */
+  cleanAssets(path: string, graceMs = ASSET_GRACE_MS): Promise<number> {
+    return this.#enqueue(async () => {
+      const file = await this.#readFile(path);
+      const dir = this.#assetsDir(file.id);
+      const names = await readdir(dir).catch(() => [] as string[]);
+      if (!names.length) return 0;
+      const used = new Set<string>();
+      const walk = (value: unknown) => {
+        if (typeof value === "string") {
+          if (!value.startsWith(ASSET_PREFIX)) return;
+          try {
+            used.add(decodeURIComponent(value.slice(ASSET_PREFIX.length)));
+          } catch {
+            // 地址写坏了，当没有。
+          }
+        } else if (typeof value === "object" && value !== null) {
+          for (const inner of Object.values(value)) walk(inner);
+        }
+      };
+      walk(file.blocks);
+      let cleaned = 0;
+      for (const name of names) {
+        if (used.has(name) || name.startsWith(".")) continue;
+        const target = join(dir, name);
+        const info = await stat(target).catch(() => undefined);
+        if (!info || (graceMs > 0 && Date.now() - info.mtimeMs < graceMs)) continue;
+        await this.#trash(target);
+        cleaned += 1;
+      }
+      // 清空了就把空文件夹也去掉。里面还有东西时 rmdir 会失败，不用管。
+      if (cleaned) await rmdir(dir).catch(() => {});
+      return cleaned;
     });
   }
 
@@ -366,7 +469,15 @@ export class NotesCenter {
       }
       await mkdir(dirname(target), { recursive: true });
       await rename(source + suffix, target + suffix);
-      this.#emit(isNote ? { kind: "tree", moved: { from, to } } : { kind: "tree" });
+      // 换了位置的文件还是我们自己写的那份，记到新位置上，免得被当成外面改的。
+      const relocated = (file: string) =>
+        isNote ? target + suffix : target + file.slice(source.length);
+      for (const [file, mtimeMs] of [...this.#ownWrites]) {
+        if (isNote ? file !== source + suffix : !file.startsWith(source + sep)) continue;
+        this.#ownWrites.delete(file);
+        this.#ownWrites.set(relocated(file), mtimeMs);
+      }
+      this.#emit({ kind: "tree", moved: { from, to, folder: !isNote } });
       return to;
     });
   }
@@ -440,6 +551,7 @@ export class NotesCenter {
     const temp = join(dirname(file), `.${basename(file)}.${process.pid}.tmp`);
     await writeFile(temp, `${JSON.stringify(content, null, 2)}\n`);
     await rename(temp, file);
+    this.#ownWrites.set(file, (await stat(file)).mtimeMs);
   }
 
   #toNote(path: string, file: NoteFile): Note {
