@@ -10,6 +10,7 @@ import {
   type CodexRuntimeProgress,
   channels,
   type DesktopApi,
+  type NotesEvent,
   type TerminalEvent,
 } from "../shared/api.ts";
 
@@ -124,6 +125,17 @@ const api: DesktopApi = {
     openWithApps: () => invoke(channels.filesOpenWithApps),
     openWith: (path, app) => invoke(channels.filesOpenWith, path, app),
     reveal: (path) => invoke(channels.filesReveal, path),
+  },
+  notes: {
+    vault: () => invoke(channels.notesVault),
+    pickVault: () => invoke(channels.notesPickVault),
+    tree: () => invoke(channels.notesTree),
+    read: (path) => invoke(channels.notesRead, path),
+    create: (input) => invoke(channels.notesCreate, input),
+    save: (path, blocks) => invoke(channels.notesSave, path, blocks),
+    rename: (path, title) => invoke(channels.notesRename, path, title),
+    remove: (path) => invoke(channels.notesRemove, path),
+    onEvent: (listener) => on<NotesEvent>(channels.notesEvent, listener),
   },
   app: {
     openExternal: (url) => invoke(channels.appOpenExternal, url),

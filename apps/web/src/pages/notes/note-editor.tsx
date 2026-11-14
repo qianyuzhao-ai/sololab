@@ -74,12 +74,17 @@ export function NoteEditor({
   initialContent,
   onChange,
 }: {
-  initialContent?: NoteBlock[];
+  /** 存下来的块，原样传回来。空的或者不传，就是一篇空笔记。 */
+  initialContent?: unknown[];
   /** 文档每次变化都会调，参数是整篇文档的块（可以直接 JSON.stringify 存起来）。 */
   onChange?: (document: unknown[]) => void;
 }) {
   const dark = useDark();
-  const editor = useCreateBlockNote({ schema: noteSchema, initialContent });
+  const editor = useCreateBlockNote({
+    schema: noteSchema,
+    // BlockNote 不接受空数组。
+    initialContent: initialContent?.length ? (initialContent as NoteBlock[]) : undefined,
+  });
 
   return (
     <BlockNoteView

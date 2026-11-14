@@ -11,7 +11,9 @@ import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./components/ui/button.tsx";
 import { trackHistory } from "./lib/history-nav.ts";
+import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
+import { NotesPage } from "./pages/notes/notes-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
@@ -23,11 +25,20 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** Coding 工作台一直挂着；设置是盖在它上面的弹窗，关掉以后对话、草稿都还在。 */
+/**
+ * Coding 工作台一直挂着：切到笔记时只是藏起来，切回来对话、草稿、终端都还在。
+ * 设置是盖在上面的弹窗，关掉以后回到原来的功能。
+ */
 function RootLayout() {
+  const module = useActiveModule();
   return (
     <>
-      <CodingPage />
+      <AppShell>
+        <div hidden={module !== "coding"} className="flex min-h-0 min-w-0 flex-1">
+          <CodingPage />
+        </div>
+        {module === "notes" && <NotesPage />}
+      </AppShell>
       <Outlet />
     </>
   );
@@ -38,6 +49,13 @@ const rootRoute = createRootRoute({ component: RootLayout });
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  component: () => null,
+});
+
+/** 笔记。页面本身在 RootLayout 里按地址显示，这里只占个地址。 */
+const notesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/notes",
   component: () => null,
 });
 
@@ -130,6 +148,7 @@ export const router = createRouter({
   defaultErrorComponent: RouteError,
   routeTree: rootRoute.addChildren([
     indexRoute,
+    notesRoute,
     legacyCodingRoute,
     settingsRoute.addChildren([
       settingsIndexRoute,

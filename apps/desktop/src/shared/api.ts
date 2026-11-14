@@ -5,6 +5,9 @@ import type {
   RequestOutcome,
   ServerReply,
 } from "@sololab/codex-protocol";
+import type { Note, NoteBlock, NotesEvent, NoteTreeNode } from "./notes.ts";
+
+export type { Note, NoteBlock, NotesEvent, NoteTreeNode } from "./notes.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -123,6 +126,22 @@ export interface DesktopApi {
     /** 在 Finder 里选中。 */
     reveal(path: string): Promise<void>;
   };
+  /** 笔记。路径都是相对笔记库的位置，见 shared/notes.ts。 */
+  notes: {
+    /** 现在的笔记库文件夹，没选过是 null。 */
+    vault(): Promise<string | null>;
+    /** 弹系统对话框选一个文件夹当笔记库。取消了返回 null。 */
+    pickVault(): Promise<string | null>;
+    tree(): Promise<NoteTreeNode[]>;
+    read(path: string): Promise<Note>;
+    create(input: { folder?: string; title?: string }): Promise<Note>;
+    save(path: string, blocks: NoteBlock[]): Promise<Note>;
+    /** 改标题，返回新路径。 */
+    rename(path: string, title: string): Promise<string>;
+    /** 移到废纸篓。 */
+    remove(path: string): Promise<void>;
+    onEvent(listener: (event: NotesEvent) => void): () => void;
+  };
   app: {
     /** 用系统浏览器打开链接，只接受 http 和 https。 */
     openExternal(url: string): Promise<void>;
@@ -165,6 +184,15 @@ export const channels = {
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",
+  notesVault: "notes:vault",
+  notesPickVault: "notes:pick-vault",
+  notesTree: "notes:tree",
+  notesRead: "notes:read",
+  notesCreate: "notes:create",
+  notesSave: "notes:save",
+  notesRename: "notes:rename",
+  notesRemove: "notes:remove",
+  notesEvent: "notes:event",
   appOpenExternal: "app:open-external",
   appSetTheme: "app:set-theme",
 } as const;

@@ -3,7 +3,7 @@
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
  * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
- * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）也在这里。
+ * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）、笔记（notes-vault.ts）也在这里。
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -23,6 +23,7 @@ import {
   type AttachmentKind,
   type BrowserRect,
   channels,
+  type NoteBlock,
   type ThemeSource,
 } from "../shared/api.ts";
 import { setAppIdentity } from "./app-identity.ts";
@@ -31,6 +32,7 @@ import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
 import { EventBatcher } from "./event-batcher.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { NotesVault } from "./notes-vault.ts";
 import {
   APP_URL,
   handleAppProtocol,
@@ -73,6 +75,10 @@ let unsubscribeUi: (() => void) | undefined;
 
 const terminals = new Terminals();
 const browsers = new Browsers(() => mainWindow);
+/** 笔记库。删除一律移到废纸篓，删错了还能找回来。 */
+const notes = new NotesVault(join(app.getPath("userData"), "notes.json"), {
+  trash: (path) => shell.trashItem(path),
+});
 
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
@@ -291,6 +297,43 @@ function registerIpc() {
   );
   handle(channels.filesReveal, (_event, path: unknown) => reveal(string(path)));
 
+  // ---- 笔记 ----
+  handle(channels.notesVault, () => notes.root());
+  handle(channels.notesPickVault, async () => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: "选择笔记库文件夹",
+      message: "笔记会存在这个文件夹里。可以选网盘里的文件夹，方便备份。",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    const root = result.canceled ? undefined : result.filePaths[0];
+    if (!root) return null;
+    await notes.open(root);
+    return root;
+  });
+  handle(channels.notesTree, async () => (await notes.center()).tree());
+  handle(channels.notesRead, async (_event, path: unknown) =>
+    (await notes.center()).read(string(path)),
+  );
+  handle(channels.notesCreate, async (_event, input: unknown) => {
+    const { folder, title } = (input ?? {}) as { folder?: unknown; title?: unknown };
+    return (await notes.center()).create({
+      folder: folder === undefined ? undefined : string(folder),
+      title: title === undefined ? undefined : string(title),
+    });
+  });
+  handle(channels.notesSave, async (_event, path: unknown, blocks: unknown) => {
+    if (!Array.isArray(blocks)) throw new Error("笔记内容格式不对");
+    return (await notes.center()).save(string(path), blocks as NoteBlock[]);
+  });
+  handle(channels.notesRename, async (_event, path: unknown, title: unknown) =>
+    (await notes.center()).rename(string(path), string(title)),
+  );
+  handle(channels.notesRemove, async (_event, path: unknown) =>
+    (await notes.center()).remove(string(path)),
+  );
+
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
@@ -340,6 +383,7 @@ if (!app.requestSingleInstanceLock()) {
       callback(false),
     );
     registerIpc();
+    notes.subscribe((event) => sendToUi(channels.notesEvent, event));
     createWindow();
   });
 
