@@ -18,6 +18,29 @@ const meta = {
 export default meta;
 export const FileAndCommand: StoryObj<typeof meta> = {};
 
+export const SentAttachments: StoryObj<typeof meta> = {
+  args: {
+    items: [
+      {
+        type: "userMessage",
+        id: "attachments",
+        clientId: null,
+        content: [
+          { type: "text", text: "看看这张截图里的问题。", text_elements: [] },
+          {
+            type: "image",
+            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1cAAAAASUVORK5CYII=",
+          },
+          { type: "localImage", path: "/Users/demo/Downloads/界面截图.png" },
+          { type: "skill", name: "coding-fix-bug", path: "/skills/coding-fix-bug/SKILL.md" },
+          { type: "mention", name: "项目文档", path: "/project/CLAUDE.md" },
+          { type: "localAudio", path: "/Users/demo/Downloads/语音说明.wav" },
+        ],
+      },
+    ],
+  },
+};
+
 /** 异步提问：Codex 问完又补了一句话。选择列表要留在提问上，问题不重复显示。 */
 export const AsyncQuestionThenReply: StoryObj<typeof meta> = {
   args: {

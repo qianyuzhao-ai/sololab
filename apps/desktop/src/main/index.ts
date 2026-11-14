@@ -203,6 +203,15 @@ function registerIpc() {
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
+  handle(channels.codexPickFolder, async (_event, title: unknown) => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: typeof title === "string" ? title : undefined,
+      properties: ["openDirectory"],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
   handle(channels.codexPickAttachments, async () => {
     const window = mainWindow;
     if (!window) return [];

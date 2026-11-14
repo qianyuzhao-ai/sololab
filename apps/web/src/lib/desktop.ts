@@ -29,6 +29,11 @@ export function pickProject(): Promise<string | null> {
   return desktop().codex.pickProject();
 }
 
+/** 选一个文件夹，取消时是 null。 */
+export function pickFolder(title: string): Promise<string | null> {
+  return desktop().codex.pickFolder(title);
+}
+
 export function pickAttachments(): Promise<[path: string, kind: AttachmentKind][]> {
   return desktop().codex.pickAttachments();
 }

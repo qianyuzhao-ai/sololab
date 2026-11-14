@@ -35,6 +35,8 @@ export type SlashCommand = {
   idleOnly?: boolean;
   /** 要有项目目录才有意义。 */
   needsProject?: boolean;
+  /** 要有会话才能用。新聊天发出第一条消息前还没有会话。 */
+  needsThread?: boolean;
 };
 
 export const SLASH_COMMANDS: SlashCommand[] = [
@@ -44,6 +46,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     description: "审查未提交的改动",
     idleOnly: true,
     needsProject: true,
+    needsThread: true,
   },
   {
     id: "review-branch",
@@ -52,6 +55,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     argument: { placeholder: "分支名", required: true },
     idleOnly: true,
     needsProject: true,
+    needsThread: true,
   },
   {
     id: "review-commit",
@@ -60,22 +64,43 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     argument: { placeholder: "commit", required: true },
     idleOnly: true,
     needsProject: true,
+    needsThread: true,
   },
-  { id: "compact", name: "compact", description: "把对话压缩成摘要，腾出上下文", idleOnly: true },
+  {
+    id: "compact",
+    name: "compact",
+    description: "把对话压缩成摘要，腾出上下文",
+    idleOnly: true,
+    needsThread: true,
+  },
   { id: "new", name: "new", description: "在当前项目开一个新会话" },
-  { id: "fork", name: "fork", description: "从当前会话分叉出一个新会话", idleOnly: true },
+  {
+    id: "fork",
+    name: "fork",
+    description: "从当前会话分叉出一个新会话",
+    idleOnly: true,
+    needsThread: true,
+  },
   {
     id: "rename",
     name: "rename",
     description: "给会话改名",
     argument: { placeholder: "新名字", required: true },
+    needsThread: true,
   },
-  { id: "archive", name: "archive", description: "归档当前会话", idleOnly: true },
+  {
+    id: "archive",
+    name: "archive",
+    description: "归档当前会话",
+    idleOnly: true,
+    needsThread: true,
+  },
   {
     id: "goal",
     name: "goal",
     description: "设定长任务的目标；不带内容是查看，clear 是清除",
     argument: { placeholder: "目标", required: false },
+    needsThread: true,
   },
   { id: "diff", name: "diff", description: "查看工作区改动", needsProject: true },
   { id: "usage", name: "usage", description: "查看订阅额度" },
@@ -159,8 +184,9 @@ export function filterSlash(
 /** 命令现在能不能用；不能用时给一句原因，面板上灰掉并显示。 */
 export function slashUnavailable(
   command: SlashCommand,
-  state: { running: boolean; hasProject: boolean },
+  state: { running: boolean; hasProject: boolean; hasThread: boolean },
 ): string | undefined {
+  if (command.needsThread && !state.hasThread) return "发出第一条消息后可用";
   if (command.needsProject && !state.hasProject) return "需要先选项目";
   if (command.idleOnly && state.running) return "回复结束后可用";
   return undefined;
