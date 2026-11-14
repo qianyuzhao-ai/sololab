@@ -75,6 +75,9 @@ export function SettingsLayout() {
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">编辑器</NavItem>
               </NavGroup>
+              <NavGroup title="笔记">
+                <NavItem to="/settings/notes/ai">AI</NavItem>
+              </NavGroup>
             </div>
           </nav>
         </SidebarProvider>
@@ -106,7 +109,7 @@ function NavItem({
   to,
   children,
 }: {
-  to: "/settings/general" | "/settings/coding/editor";
+  to: "/settings/general" | "/settings/coding/editor" | "/settings/notes/ai";
   children: string;
 }) {
   const matchRoute = useMatchRoute();

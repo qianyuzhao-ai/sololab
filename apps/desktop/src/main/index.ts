@@ -26,12 +26,18 @@ import {
   type NoteBlock,
   type ThemeSource,
 } from "../shared/api.ts";
+import type { NotesAIRequest } from "../shared/notes-ai.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
 import { EventBatcher } from "./event-batcher.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { checkNotesAI } from "./notes-ai-check.ts";
+import { NotesAIJobs } from "./notes-ai-jobs.ts";
+import { NotesAIKeychain } from "./notes-ai-keychain.ts";
+import { notesAIModel } from "./notes-ai-model.ts";
+import { NotesAISettingsStore } from "./notes-ai-settings.ts";
 import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
 import { NotesVault } from "./notes-vault.ts";
 import {
@@ -46,6 +52,12 @@ import { ThreadOrigins } from "./thread-origins.ts";
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
+const notesAISettings = new NotesAISettingsStore(
+  join(app.getPath("userData"), "notes-ai.json"),
+  new NotesAIKeychain(`${app.getName()}.notes-ai`),
+);
+const notesAIJobs = new NotesAIJobs(async () => notesAIModel(await notesAISettings.credentials()));
+let testingNotesAI = false;
 // 自己的协议要在 app ready 之前登记。
 registerAppScheme();
 
@@ -139,7 +151,12 @@ function createWindow() {
     }
   });
   window.on("closed", () => {
+    notesAIJobs.cancelAll();
     mainWindow = undefined;
+  });
+  window.webContents.on("render-process-gone", () => notesAIJobs.cancelAll());
+  window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
+    if (isMainFrame && !inPlace) notesAIJobs.cancelAll();
   });
 
   void window.loadURL(rendererUrl ?? APP_URL);
@@ -177,6 +194,24 @@ function handle<A extends unknown[], R>(
 }
 
 function registerIpc() {
+  handle(channels.notesAITest, async () => {
+    if (testingNotesAI) throw new Error("连接测试正在进行");
+    testingNotesAI = true;
+    try {
+      await checkNotesAI(notesAIModel(await notesAISettings.credentials()));
+    } finally {
+      testingNotesAI = false;
+    }
+  });
+  handle(channels.notesAIStart, (event, id: string, request: NotesAIRequest) => {
+    notesAIJobs.start(id, request, (value) => {
+      if (!event.sender.isDestroyed())
+        event.sender.send(channels.notesAIEvent, { id, event: value });
+    });
+  });
+  handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
+  handle(channels.notesAISettings, () => notesAISettings.load());
+  handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
   handle(channels.codexRuntimeStatus, () => runtime.status());
   handle(channels.codexInstallRuntime, (event) =>
     runtime.install((progress) => event.sender.send(channels.codexInstallProgress, progress)),

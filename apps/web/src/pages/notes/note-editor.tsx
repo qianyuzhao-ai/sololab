@@ -1,4 +1,5 @@
 import "@blocknote/shadcn/style.css";
+import "@blocknote/xl-ai/style.css";
 import {
   BlockNoteSchema,
   defaultBlockSpecs,
@@ -9,14 +10,37 @@ import {
 import { zh } from "@blocknote/core/locales";
 import {
   createReactBlockSpec,
+  FormattingToolbar,
+  FormattingToolbarController,
   getDefaultReactSlashMenuItems,
+  getFormattingToolbarItems,
   SuggestionMenuController,
   useCreateBlockNote,
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
+import {
+  AIExtension,
+  AIMenuController,
+  AIToolbarButton,
+  getAISlashMenuItems,
+} from "@blocknote/xl-ai";
+import { zh as aiZh } from "@blocknote/xl-ai/locales";
 import type { NoteOp } from "@sololab/desktop/api";
 import { Network } from "lucide-react";
-import { type Ref, useImperativeHandle, useSyncExternalStore } from "react";
+import {
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { toast } from "sonner";
+import { desktop, isDesktop } from "../../lib/platform.ts";
+import { NoteAIMenu } from "./note-ai-menu.tsx";
+import { NoteAISaveGuard } from "./note-ai-save-guard.ts";
+import { noteAITools } from "./note-ai-tools.ts";
+import { createNotesAITransport } from "./note-ai-transport.ts";
 
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
@@ -38,6 +62,7 @@ const mindmapBlock = createReactBlockSpec(
           思维导图（占位）
         </div>
         <textarea
+          readOnly={!editor.isEditable}
           className="min-h-20 w-full resize-y bg-transparent font-mono text-sm outline-none"
           value={block.props.outline}
           onChange={(event) =>
@@ -80,6 +105,15 @@ export type NoteEditorHandle = {
   applyOps(ops: NoteOp[]): void;
 };
 
+function NoteFormattingToolbar() {
+  return (
+    <FormattingToolbar>
+      {getFormattingToolbarItems()}
+      {isDesktop && <AIToolbarButton />}
+    </FormattingToolbar>
+  );
+}
+
 export function NoteEditor({
   initialContent,
   onChange,
@@ -101,10 +135,22 @@ export function NoteEditor({
   onChange?: (document: unknown[]) => void;
 }) {
   const dark = useDark();
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const transport = useMemo(
+    () =>
+      createNotesAITransport({
+        start: (...args) => desktop().notesAI.start(...args),
+        cancel: (id) => desktop().notesAI.cancel(id),
+      }),
+    [],
+  );
   const editor = useCreateBlockNote({
     schema: noteSchema,
+    extensions: [AIExtension({ transport, streamToolsProvider: noteAITools })],
     dictionary: {
       ...zh,
+      ai: aiZh,
       placeholders: { ...zh.placeholders, toggleListItem: "折叠列表" },
       toggle_blocks: { ...zh.toggle_blocks, add_block_button: "暂无内容，点击添加块。" },
       formatting_toolbar: {
@@ -123,21 +169,54 @@ export function NoteEditor({
     resolveFileUrl,
   });
 
+  const ai = useMemo(() => {
+    const extension = editor.getExtension(AIExtension);
+    if (!extension) throw new Error("笔记 AI 扩展未加载");
+    return extension;
+  }, [editor]);
+  const guard = useMemo(
+    () =>
+      new NoteAISaveGuard({
+        isOpen: () => ai.store.state.aiMenuState !== "closed",
+        abort: () => ai.abort(),
+        reject: () => ai.rejectChanges(),
+        save: () => changeRef.current?.(editor.document),
+      }),
+    [ai, editor],
+  );
+  useEffect(() => {
+    guard.activate();
+    const off = ai.store.subscribe(({ currentVal, prevVal }) => {
+      if (currentVal.aiMenuState === "closed" && prevVal.aiMenuState !== "closed") guard.closed();
+    });
+    return () => {
+      off();
+      guard.dispose();
+    };
+  }, [ai, guard]);
+
   useImperativeHandle(ref, () => ({
     applyOps(ops) {
-      for (const op of ops) {
-        try {
-          if (op.type === "remove") editor.removeBlocks([op.id]);
-          else if (op.type === "replace") editor.replaceBlocks([op.id], op.blocks as NoteBlock[]);
-          else {
-            // 编辑器里永远至少有一个块，所以「放在最后」就是放在最后一个块后面。
-            const after = op.afterId ?? editor.document.at(-1)?.id;
-            if (after) editor.insertBlocks(op.blocks as NoteBlock[], after, "after");
+      const interrupted = ai.store.state.aiMenuState !== "closed";
+      void guard
+        .external(() => {
+          if (interrupted) toast.info("笔记已被更新，AI 建议已撤销，请重新生成。");
+          for (const op of ops) {
+            try {
+              if (op.type === "remove") editor.removeBlocks([op.id]);
+              else if (op.type === "replace")
+                editor.replaceBlocks([op.id], op.blocks as NoteBlock[]);
+              else {
+                // 编辑器里永远至少有一个块，所以「放在最后」就是放在最后一个块后面。
+                const after = op.afterId ?? editor.document.at(-1)?.id;
+                if (after) editor.insertBlocks(op.blocks as NoteBlock[], after, "after");
+              }
+            } catch {
+              // 要改的那个块已经被人删了：这一处跳过，别的照做。
+            }
           }
-        } catch {
-          // 要改的那个块已经被人删了：这一处跳过，别的照做。
-        }
-      }
+        })
+        .catch(() => toast.error("笔记更新未应用，请重新打开这篇笔记。"));
     },
   }));
 
@@ -147,14 +226,18 @@ export function NoteEditor({
       editor={editor}
       theme={dark ? "dark" : "light"}
       slashMenu={false}
-      onChange={() => onChange?.(editor.document)}
+      formattingToolbar={false}
+      onChange={() => guard.changed()}
     >
+      <FormattingToolbarController formattingToolbar={NoteFormattingToolbar} />
+      {isDesktop && <AIMenuController aiMenu={NoteAIMenu} />}
       <SuggestionMenuController
         triggerCharacter="/"
         getItems={async (query) =>
           filterSuggestionItems(
             [
               ...getDefaultReactSlashMenuItems(editor),
+              ...(isDesktop ? getAISlashMenuItems(editor) : []),
               {
                 title: "思维导图",
                 subtext: "用缩进的列表写一张思维导图",

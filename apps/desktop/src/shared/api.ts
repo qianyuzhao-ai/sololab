@@ -6,6 +6,7 @@ import type {
   ServerReply,
 } from "@sololab/codex-protocol";
 import type { Note, NoteBlock, NoteSearchHit, NotesEvent, NoteTreeNode } from "./notes.ts";
+import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
 
 export type {
   Note,
@@ -16,6 +17,14 @@ export type {
   NoteTreeNode,
 } from "./notes.ts";
 export { ASSET_PREFIX } from "./notes.ts";
+export type {
+  NotesAIEvent,
+  NotesAIPort,
+  NotesAIProvider,
+  NotesAIRequest,
+  NotesAISettings,
+  NotesAISettingsInput,
+} from "./notes-ai.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -66,6 +75,11 @@ export type BrowserEvent =
 export type BrowserRect = { x: number; y: number; width: number; height: number };
 
 export interface DesktopApi {
+  notesAI: NotesAIPort & {
+    settings(): Promise<NotesAISettings>;
+    saveSettings(input: NotesAISettingsInput): Promise<NotesAISettings>;
+    testConnection(): Promise<void>;
+  };
   codex: {
     runtimeStatus(): Promise<CodexRuntimeStatus>;
     /** 下载、校验、解压固定版本的 Codex。进度通过回调报给界面。 */
@@ -174,6 +188,12 @@ export interface DesktopApi {
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
 export const channels = {
+  notesAISettings: "notes-ai:settings",
+  notesAITest: "notes-ai:test",
+  notesAIStart: "notes-ai:start",
+  notesAICancel: "notes-ai:cancel",
+  notesAIEvent: "notes-ai:event",
+  notesAISaveSettings: "notes-ai:save-settings",
   codexRuntimeStatus: "codex:runtime-status",
   codexInstallRuntime: "codex:install-runtime",
   codexInstallProgress: "codex:install-progress",
