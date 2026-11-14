@@ -14,6 +14,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* BlockNote 的提示框按内容撑开，中文和快捷键保持单行。 */
+.bn-root [data-slot="tooltip-content"] {
+  width: max-content;
+  max-width: none;
+  flex-direction: row;
+  white-space: nowrap;
+}
+
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
