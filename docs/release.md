@@ -223,3 +223,4 @@ APPLE_API_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 - electron-builder 带了一个只给 Windows 用的 `electron-winstaller`，pnpm 每次装依赖都提示它的安装脚本被拦了。加进 `pnpm-workspace.yaml` 的 `ignoredBuiltDependencies`。
 - **装好的 App 一启动就弹「Cannot find package 'react'」（2026-11-14）。** 笔记用的 `@blocknote/server-util` 依赖 `@blocknote/react`，后者要 `react`，但只写成「请使用方自己装」（peerDependencies），不算它自己的依赖。开发时从仓库的 node_modules 里找得到；打包只带 `apps/desktop` 的 dependencies 列出来的那些，`react` 不在里面，装好的 App 主进程一加载就崩。修法：`apps/desktop` 的 dependencies 里加上 `react`、`react-dom`（版本跟 `apps/web` 一样）。
 - **为了不再把坏的 App 装进「应用程序」，`release:local` 多了一步检查。** 打完包、装之前，用打好的 App 自己的程序跑 `scripts/check-packaged.mjs`：把主进程运行时才去找的库挨个加载一遍，有一个加载不了就停下，不往下装。它查的是「包里有没有」，查不出「界面能不能用」。
+- **笔记 AI 打包验证（2026-11-14）。** 接入 `@blocknote/xl-ai@0.57.0`、AI SDK 6 和四家 Provider 后，跑 `release-local.mjs --no-install` 通过。签名有效，包内 12 个主进程依赖入口都能加载，包括 AI 插件的 server 导出。没有安装；开发版的 DeepSeek 编辑与保存已验，正式包的完整界面流程仍待验。

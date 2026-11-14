@@ -10,6 +10,7 @@ import {
   type CodexRuntimeProgress,
   channels,
   type DesktopApi,
+  type NotesAIEvent,
   type NotesEvent,
   type TerminalEvent,
 } from "../shared/api.ts";
@@ -44,8 +45,36 @@ function onFor<T>(channel: string, id: string, listener: (event: T) => void): ()
 /** 终端标签 id → 取消订阅。shell 退出或 stop 以后就不再收它的事件。 */
 const terminals = new Map<string, () => void>();
 const browsers = new Map<string, () => void>();
+const noteAIListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
+  notesAI: {
+    async start(id, request, listener) {
+      const off = onFor<NotesAIEvent>(channels.notesAIEvent, id, (event) => {
+        listener(event);
+        if (event.type === "end" || event.type === "error") {
+          off();
+          noteAIListeners.delete(id);
+        }
+      });
+      noteAIListeners.set(id, off);
+      try {
+        await invoke(channels.notesAIStart, id, request);
+      } catch (error) {
+        off();
+        noteAIListeners.delete(id);
+        throw error;
+      }
+    },
+    async cancel(id) {
+      noteAIListeners.get(id)?.();
+      noteAIListeners.delete(id);
+      await invoke(channels.notesAICancel, id);
+    },
+    settings: () => invoke(channels.notesAISettings),
+    testConnection: () => invoke(channels.notesAITest),
+    saveSettings: (input) => invoke(channels.notesAISaveSettings, input),
+  },
   codex: {
     runtimeStatus: () => invoke(channels.codexRuntimeStatus),
     async installRuntime(onProgress) {

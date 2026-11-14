@@ -16,6 +16,7 @@ import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
+import { NotesAIPage } from "./pages/settings/notes-ai-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 
 declare module "@tanstack/react-router" {
@@ -103,6 +104,12 @@ const codingEditorSettingsRoute = createRoute({
   component: CodingEditorSettingsPage,
 });
 
+const notesAISettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/notes/ai",
+  component: NotesAIPage,
+});
+
 function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const [retrying, setRetrying] = useState(false);
@@ -155,6 +162,7 @@ export const router = createRouter({
       generalRoute,
       codingSettingsRoute,
       codingEditorSettingsRoute,
+      notesAISettingsRoute,
     ]),
   ]),
 });
