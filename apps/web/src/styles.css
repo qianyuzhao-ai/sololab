@@ -9,6 +9,9 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* BlockNote（笔记编辑器）的 shadcn 版界面用到的 Tailwind 类，要让 Tailwind 去它的包里扫。 */
+@source "../node_modules/@blocknote/shadcn";
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
