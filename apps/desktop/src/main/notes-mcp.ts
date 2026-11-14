@@ -21,6 +21,7 @@ import {
   readNote,
   removeBlock,
   replaceBlock,
+  searchNotes,
 } from "./notes-agent.ts";
 import type { NotesCenter } from "./notes-center.ts";
 
@@ -68,7 +69,7 @@ const INSTRUCTIONS = `这是用户在 SoloLab 里的笔记库。笔记按文件�
 
 修改已有的笔记时，只改需要改的块（notes_replace_block、notes_append、notes_delete_block），不要把整篇重写一遍：笔记里有 Markdown 表示不了的格式，没动的块会原样保留。
 
-支持的 Markdown：标题、加粗斜体、链接、列表、待办（- [ ]）、有序列表、引用、表格、代码块、图片。思维导图写成语言名是 mindmap 的代码块，里面是缩进的列表。`;
+支持的 Markdown：标题、加粗斜体、链接、列表、待办（- [ ]）、有序列表、引用、表格、代码块、图片。地址是 asset: 开头的图片是存在笔记旁边的本地文件，改这个块时原样保留地址。思维导图写成语言名是 mindmap 的代码块，里面是缩进的列表。`;
 
 /**
  * 每个工具的说明都以这句开头。Codex 接的工具很多（几百个），它是按说明里的字去搜的，
@@ -101,6 +102,14 @@ function buildServer(getCenter: () => Promise<NotesCenter>): McpServer {
     "notes_list",
     { description: `${PREFIX}列出笔记库里所有的文件夹和笔记，一行一个路径，文件夹以 / 结尾。` },
     () => result(async () => listNotes(await getCenter())),
+  );
+  server.registerTool(
+    "notes_search",
+    {
+      description: `${PREFIX}按标题和正文搜笔记。空格隔开的几个词要都出现。一条结果一行：路径 — 命中处的一小段。`,
+      inputSchema: { query: z.string().describe("要搜的词，可以用空格隔开几个") },
+    },
+    (args) => result(async () => searchNotes(await getCenter(), args.query)),
   );
   server.registerTool(
     "notes_read",

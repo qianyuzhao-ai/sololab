@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -64,11 +57,10 @@ describe("NotesCenter", () => {
     expect((await center.read("想法")).blocks).toEqual([paragraph("第 3 次")]);
   });
 
-  it("改名和移动：id 不变，附件文件夹跟着走", async () => {
+  it("改名和移动：id 不变，附件还读得到", async () => {
     const { root, center } = makeCenter();
     const created = await center.create({ folder: "a", title: "旧名" });
-    mkdirSync(join(root, "a", "旧名.assets"));
-    writeFileSync(join(root, "a", "旧名.assets", "图.png"), "x");
+    await center.saveAsset("a/旧名", "图.png", new Uint8Array([7]));
 
     const renamed = await center.rename("a/旧名", "新名");
     expect(renamed).toBe("a/新名");
@@ -76,7 +68,7 @@ describe("NotesCenter", () => {
     expect(moved).toBe("b/c/新名");
 
     expect((await center.read(moved)).id).toBe(created.id);
-    expect(existsSync(join(root, "b", "c", "新名.assets", "图.png"))).toBe(true);
+    expect([...(await center.readAsset(moved, "图.png"))]).toEqual([7]);
     expect(existsSync(join(root, "a", "旧名.note.json"))).toBe(false);
   });
 
@@ -101,11 +93,13 @@ describe("NotesCenter", () => {
 
   it("删除笔记连附件一起删", async () => {
     const { root, center } = makeCenter();
-    await center.create({ title: "想法" });
-    mkdirSync(join(root, "想法.assets"));
+    const note = await center.create({ title: "想法" });
+    await center.saveAsset("想法", "图.png", new Uint8Array([7]));
+    expect(existsSync(join(root, "_assets", note.id, "图.png"))).toBe(true);
 
     await center.remove("想法");
-    expect(readdirSync(root)).toEqual([]);
+    expect(readdirSync(root)).toEqual(["_assets"]);
+    expect(readdirSync(join(root, "_assets"))).toEqual([]);
     await expect(center.read("想法")).rejects.toMatchObject({ code: "not-found" });
   });
 
@@ -124,7 +118,7 @@ describe("NotesCenter", () => {
     await center.create({ folder: "2-收件箱", title: "a" });
     await center.create({ title: "根上的笔记" });
     await center.createFolder("空文件夹");
-    mkdirSync(join(root, "根上的笔记.assets"));
+    await center.saveAsset("根上的笔记", "图.png", new Uint8Array([7]));
     writeFileSync(join(root, ".DS_Store"), "");
     writeFileSync(join(root, "别的文件.md"), "");
 
@@ -147,7 +141,7 @@ describe("NotesCenter", () => {
   });
 
   it("文件夹能改名、移动、删除，里面的笔记跟着走", async () => {
-    const { center } = makeCenter();
+    const { root, center } = makeCenter();
     await center.create({ folder: "a", title: "笔记" });
     await center.createFolder("b");
 
@@ -158,14 +152,17 @@ describe("NotesCenter", () => {
     await expect(center.moveFolder("b", "b/a2")).rejects.toMatchObject({ code: "invalid-name" });
     await expect(center.createFolder("b")).rejects.toMatchObject({ code: "exists" });
 
+    await center.saveAsset("b/a2/笔记", "图.png", new Uint8Array([7]));
     await center.removeFolder("b");
     expect(await center.tree()).toEqual([]);
+    // 文件夹里那篇笔记的附件也跟着删了。
+    expect(readdirSync(join(root, "_assets"))).toEqual([]);
   });
 
   it("出不了笔记库：带 .. 或斜杠的名字都拒绝", async () => {
     const { center } = makeCenter();
     await center.create({ title: "想法" });
-    for (const bad of ["..", "../外面", "a/../../外面", ".隐藏", "x.note.json", "x.assets"]) {
+    for (const bad of ["..", "../外面", "a/../../外面", ".隐藏", "x.note.json", "_assets"]) {
       await expect(center.create({ folder: bad })).rejects.toBeInstanceOf(NotesError);
     }
     await expect(center.create({ title: "a/b" })).rejects.toMatchObject({ code: "invalid-name" });
@@ -199,6 +196,96 @@ describe("NotesCenter", () => {
       { kind: "note", path: "想法" },
       { kind: "tree", moved: { from: "想法", to: "新想法" } },
     ]);
+  });
+
+  it("附件存在 _assets/笔记id/ 里，重名加序号，能读回来", async () => {
+    const { root, center } = makeCenter();
+    const note = await center.create({ folder: "a", title: "想法" });
+
+    const first = await center.saveAsset("a/想法", "截图.png", new Uint8Array([1, 2, 3]));
+    const second = await center.saveAsset("a/想法", "截图.png", new Uint8Array([4]));
+
+    expect([first, second]).toEqual(["截图.png", "截图 2.png"]);
+    expect(existsSync(join(root, "_assets", note.id, "截图.png"))).toBe(true);
+    // 笔记旁边不多出东西。
+    expect(readdirSync(join(root, "a"))).toEqual(["想法.note.json"]);
+    expect([...(await center.readAsset("a/想法", "截图.png"))]).toEqual([1, 2, 3]);
+    expect([...(await center.readAsset("a/想法", "截图 2.png"))]).toEqual([4]);
+  });
+
+  it("附件：笔记不存在、名字想跳出去、读不存在的，都报错", async () => {
+    const { center } = makeCenter();
+    await center.create({ title: "想法" });
+    const bytes = new Uint8Array([1]);
+    await expect(center.saveAsset("没有", "a.png", bytes)).rejects.toMatchObject({
+      code: "not-found",
+    });
+    await expect(center.saveAsset("想法", "../a.png", bytes)).rejects.toMatchObject({
+      code: "invalid-name",
+    });
+    await expect(center.readAsset("想法", "../想法.note.json")).rejects.toMatchObject({
+      code: "invalid-name",
+    });
+    await expect(center.readAsset("想法", "没有.png")).rejects.toMatchObject({ code: "not-found" });
+  });
+
+  it("搜索：标题和正文都搜，标题命中的排前面，带一段上下文", async () => {
+    const { center } = makeCenter();
+    await center.create({
+      folder: "a",
+      title: "周会",
+      blocks: [paragraph("讨论了 Electron 打包的事"), paragraph("下周再看")],
+    });
+    await center.create({ title: "Electron 踩坑", blocks: [paragraph("别的内容")] });
+    await center.create({ title: "无关", blocks: [paragraph("什么都没有")] });
+
+    expect(await center.search("electron")).toEqual([
+      { path: "Electron 踩坑", title: "Electron 踩坑", snippet: "别的内容" },
+      { path: "a/周会", title: "周会", snippet: "讨论了 Electron 打包的事 下周再看" },
+    ]);
+    expect(await center.search("  ")).toEqual([]);
+    expect(await center.search("没有这个词")).toEqual([]);
+  });
+
+  it("搜索：几个词要都出现；表格、思维导图里的字也能搜到", async () => {
+    const { center } = makeCenter();
+    await center.create({
+      title: "杂项",
+      blocks: [
+        { type: "mindmap", props: { outline: "- 路线图\n  - 笔记" } },
+        {
+          type: "table",
+          content: { type: "tableContent", rows: [{ cells: [[{ type: "text", text: "预算" }]] }] },
+        },
+      ],
+    });
+    expect((await center.search("路线图 预算")).map((hit) => hit.path)).toEqual(["杂项"]);
+    expect(await center.search("路线图 没有")).toEqual([]);
+  });
+
+  it("搜索：改了、删了以后结果跟着变", async () => {
+    const { center } = makeCenter();
+    await center.create({ title: "想法", blocks: [paragraph("旧内容")] });
+    expect(await center.search("旧内容")).toHaveLength(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await center.save("想法", [paragraph("新内容")]);
+    expect(await center.search("旧内容")).toEqual([]);
+    expect(await center.search("新内容")).toHaveLength(1);
+
+    await center.remove("想法");
+    expect(await center.search("新内容")).toEqual([]);
+  });
+
+  it("搜索：长正文只带命中处附近的一段", async () => {
+    const { center } = makeCenter();
+    const long = `${"前".repeat(200)}关键词${"后".repeat(200)}`;
+    await center.create({ title: "长文", blocks: [paragraph(long)] });
+    const [hit] = await center.search("关键词");
+    expect(hit?.snippet.startsWith("…")).toBe(true);
+    expect(hit?.snippet.endsWith("…")).toBe(true);
+    expect(hit?.snippet).toContain("关键词");
+    expect(hit?.snippet.length).toBeLessThan(140);
   });
 
   it("一个操作失败不会卡住后面的", async () => {

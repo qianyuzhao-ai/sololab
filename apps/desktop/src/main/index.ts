@@ -339,6 +339,19 @@ function registerIpc() {
   handle(channels.notesRemove, async (_event, path: unknown) =>
     (await notes.center()).remove(string(path)),
   );
+  handle(channels.notesSearch, async (_event, query: unknown) =>
+    (await notes.center()).search(string(query)),
+  );
+  handle(
+    channels.notesSaveAsset,
+    async (_event, path: unknown, fileName: unknown, bytes: unknown) => {
+      if (!(bytes instanceof Uint8Array)) throw new Error("附件内容格式不对");
+      return (await notes.center()).saveAsset(string(path), string(fileName), bytes);
+    },
+  );
+  handle(channels.notesReadAsset, async (_event, path: unknown, fileName: unknown) =>
+    (await notes.center()).readAsset(string(path), string(fileName)),
+  );
 
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");

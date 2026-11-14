@@ -1,13 +1,14 @@
-import type { NoteTreeNode } from "@sololab/desktop/api";
-import { FolderOpen, FolderSync, SquarePen, Trash2 } from "lucide-react";
+import type { NoteSearchHit, NoteTreeNode } from "@sololab/desktop/api";
+import { FolderOpen, FolderSync, Search, SquarePen, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { FileTreeRow } from "../../components/file-tree.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
 import { cn } from "../../lib/utils.ts";
 import { type RowAction, RowContextMenu, RowMenuButton } from "../coding/row-actions.tsx";
 
 /**
- * 笔记页的左栏：上面是「新笔记」，下面是笔记库的树。
+ * 笔记页的左栏：上面是「新笔记」和搜索框，下面是笔记库的树；搜索框里有字时换成搜索结果。
  * 只管显示和把操作报给外面，读写笔记由 notes-page.tsx 做。
  */
 export function NotesSidebar({
@@ -15,6 +16,9 @@ export function NotesSidebar({
   vaultName,
   tree,
   selectedPath,
+  query,
+  onQueryChange,
+  results,
   onSelect,
   onCreate,
   onRemove,
@@ -26,6 +30,11 @@ export function NotesSidebar({
   vaultName: string;
   tree: NoteTreeNode[];
   selectedPath?: string;
+  /** 搜索框里的字。 */
+  query: string;
+  onQueryChange: (query: string) => void;
+  /** 搜索结果。不传是没在搜，显示笔记树。 */
+  results?: NoteSearchHit[];
   onSelect: (path: string) => void;
   /** 新建笔记。folder 不传就建在笔记库最外层。 */
   onCreate: (folder?: string) => void;
@@ -114,19 +123,60 @@ export function NotesSidebar({
         >
           <SquarePen /> 新笔记
         </Button>
-        <section className="flex flex-col gap-1">
-          <div className="flex h-7 items-center justify-between gap-2 pl-2">
-            <h2 className="min-w-0 truncate text-xs text-muted-foreground" title={vaultName}>
-              {vaultName}
-            </h2>
-            <RowMenuButton actions={vaultActions} label="笔记库选项" />
-          </div>
-          {tree.length ? (
-            rows(tree, 0)
-          ) : (
-            <p className="px-2 py-1 text-sm text-muted-foreground">还没有笔记</p>
-          )}
-        </section>
+        <InputGroup>
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="search"
+            placeholder="搜索笔记"
+            aria-label="搜索笔记"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+          />
+        </InputGroup>
+        {results ? (
+          <section aria-label="搜索结果" className="flex flex-col gap-1">
+            {results.length ? (
+              results.map((hit) => (
+                <button
+                  key={hit.path}
+                  type="button"
+                  title={hit.path}
+                  aria-current={hit.path === selectedPath || undefined}
+                  className={cn(
+                    "flex w-full min-w-0 flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent",
+                    hit.path === selectedPath && "bg-accent",
+                  )}
+                  onClick={() => onSelect(hit.path)}
+                >
+                  <span className="truncate text-sm">{hit.title}</span>
+                  {hit.snippet && (
+                    <span className="line-clamp-2 text-xs text-muted-foreground">
+                      {hit.snippet}
+                    </span>
+                  )}
+                </button>
+              ))
+            ) : (
+              <p className="px-2 py-1 text-sm text-muted-foreground">没搜到</p>
+            )}
+          </section>
+        ) : (
+          <section className="flex flex-col gap-1">
+            <div className="flex h-7 items-center justify-between gap-2 pl-2">
+              <h2 className="min-w-0 truncate text-xs text-muted-foreground" title={vaultName}>
+                {vaultName}
+              </h2>
+              <RowMenuButton actions={vaultActions} label="笔记库选项" />
+            </div>
+            {tree.length ? (
+              rows(tree, 0)
+            ) : (
+              <p className="px-2 py-1 text-sm text-muted-foreground">还没有笔记</p>
+            )}
+          </section>
+        )}
       </div>
     </aside>
   );

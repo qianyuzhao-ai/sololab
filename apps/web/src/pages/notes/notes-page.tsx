@@ -1,4 +1,10 @@
-import type { Note, NoteBlock, NoteTreeNode } from "@sololab/desktop/api";
+import {
+  ASSET_PREFIX,
+  type Note,
+  type NoteBlock,
+  type NoteSearchHit,
+  type NoteTreeNode,
+} from "@sololab/desktop/api";
 import { NotebookText } from "lucide-react";
 import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
@@ -21,6 +27,26 @@ import { NotesSidebar } from "./notes-sidebar.tsx";
 const LAST_NOTE_KEY = "sololab.notes.lastNote";
 /** 停笔多久以后保存（毫秒）。 */
 const SAVE_DELAY = 600;
+/** 搜索框里停手多久以后去搜（毫秒）。 */
+const SEARCH_DELAY = 150;
+
+/** 附件按扩展名猜类型，浏览器靠它决定怎么显示。猜不出来的当成普通文件。 */
+const ASSET_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  pdf: "application/pdf",
+};
 
 function readLastNote(): string | undefined {
   try {
@@ -99,6 +125,9 @@ export function NotesWorkspace({
   const editor = useRef<NoteEditorHandle>(null);
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
+  const [query, setQuery] = useState("");
+  // undefined 是没在搜，显示笔记树；有值（哪怕是空的）就显示搜索结果。
+  const [results, setResults] = useState<NoteSearchHit[]>();
   useEffect(() => onSelectedChange?.(selected), [onSelectedChange, selected]);
 
   const remember = useCallback((path: string | undefined) => {
@@ -139,6 +168,24 @@ export function NotesWorkspace({
       }
     });
   }, [vault, remember]);
+
+  // 搜索框里有字就搜。停手一小会儿再搜，免得每敲一个字都搜一次。
+  useEffect(() => {
+    if (!vault || !query.trim()) return setResults(undefined);
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      desktop()
+        .notes.search(query)
+        .then(
+          (hits) => !cancelled && setResults(hits),
+          (reason) => !cancelled && setError(message(reason)),
+        );
+    }, SEARCH_DELAY);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [vault, query]);
 
   const pickVault = async () => {
     try {
@@ -202,6 +249,9 @@ export function NotesWorkspace({
           vaultName={vault.slice(vault.lastIndexOf("/") + 1)}
           tree={tree}
           selectedPath={selected}
+          query={query}
+          onQueryChange={setQuery}
+          results={results}
           onSelect={select}
           onCreate={(folder) => void create(folder)}
           onRemove={(path) => void remove(path)}
@@ -279,6 +329,37 @@ function NotePane({
   const pending = useRef<NoteBlock[] | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
   const titleInput = useRef<HTMLInputElement>(null);
+
+  // 附件（图片等）：文件存在笔记旁边，正文里只记 `asset:文件名`。
+  // 显示的时候把文件读进来，做成一个页面里临时用的地址（blob:），读过的记着不重复读。
+  const assetUrls = useRef(new Map<string, string>());
+  const uploadFile = useCallback(async (file: File) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const name = await desktop().notes.saveAsset(path.current, file.name || "附件", bytes);
+    return ASSET_PREFIX + encodeURIComponent(name);
+  }, []);
+  const resolveFileUrl = useCallback(async (url: string) => {
+    if (!url.startsWith(ASSET_PREFIX)) return url;
+    const cached = assetUrls.current.get(url);
+    if (cached) return cached;
+    try {
+      const name = decodeURIComponent(url.slice(ASSET_PREFIX.length));
+      const bytes = await desktop().notes.readAsset(path.current, name);
+      const type = ASSET_TYPES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()];
+      const blobUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
+      assetUrls.current.set(url, blobUrl);
+      return blobUrl;
+    } catch {
+      // 文件不在了：原样返回，显示成一张坏图，正文里的记录不动。
+      return url;
+    }
+  }, []);
+  useEffect(() => {
+    const urls = assetUrls.current;
+    return () => {
+      for (const blobUrl of urls.values()) URL.revokeObjectURL(blobUrl);
+    };
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次；换一篇笔记外面会换 key 重新挂载。
   useEffect(() => {
@@ -364,6 +445,8 @@ function NotePane({
       <NoteEditor
         ref={editorRef}
         initialContent={note.blocks}
+        uploadFile={uploadFile}
+        resolveFileUrl={resolveFileUrl}
         onChange={(document) => {
           pending.current = document as NoteBlock[];
           window.clearTimeout(timer.current);

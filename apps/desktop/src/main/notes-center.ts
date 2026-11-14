@@ -1,26 +1,35 @@
 /**
  * 笔记中心：笔记库文件夹的存取都从这里走，界面和以后的 agent（MCP）都不直接碰文件。
  *
- * - 一篇笔记一个 `标题.note.json`，图片等附件以后放旁边的 `标题.assets/`，改名、移动、删除时一起带走。
+ * - 一篇笔记一个 `标题.note.json`。
+ * - 图片等附件都放在笔记库最外层的 `_assets/` 里，每篇笔记一个子文件夹，名字是笔记的 id。
+ *   id 不随改名、移动变化，所以改名、移动笔记时附件不用动；删笔记时把它的子文件夹一起删。
+ *   不放在每篇笔记旁边，是因为那样笔记库里到处都是附件文件夹，在 Finder 里看着乱。
  * - 写文件先写临时文件再改名，写到一半断电也不会留下半个文件。
  * - 所有改动排队，一次只做一个，不会两个操作互相踩。
  * - 这个文件不引 Electron，测试里能直接用。删除默认是真删，主进程接进来时换成「移到废纸篓」。
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import type {
   Note,
   NoteBlock,
   NoteOp,
+  NoteSearchHit,
   NotesErrorCode,
   NotesEvent,
   NoteTreeNode,
 } from "../shared/notes.ts";
 
 const NOTE_SUFFIX = ".note.json";
-const ASSETS_SUFFIX = ".assets";
+/** 放附件的文件夹，在笔记库最外层。界面的树里不显示它，也不能建同名的文件夹。 */
+const ASSETS_DIR = "_assets";
 const FILE_VERSION = 1;
+/** 单个附件的上限。再大的（长视频）不适合塞进笔记库，也不适合整个读进内存。 */
+const MAX_ASSET_BYTES = 100 * 1024 * 1024;
+/** 搜索结果里，命中处前后各带多少个字。 */
+const SNIPPET_RADIUS = 40;
 
 export class NotesError extends Error {
   readonly code: NotesErrorCode;
@@ -42,6 +51,28 @@ type NoteFile = {
 
 const collator = new Intl.Collator("zh-Hans", { numeric: true });
 
+/** 块里哪些字段是给人看的字：正文（text，简写时是 content）、图片说明、文件名、思维导图大纲。 */
+const SEARCHABLE_KEYS = new Set(["text", "content", "caption", "name", "outline"]);
+
+/** 把一篇笔记里能搜的字都拿出来：正文的文字，加上图片说明、思维导图大纲这类写在属性里的字。 */
+function plainText(blocks: NoteBlock[]): string {
+  const parts: string[] = [];
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, inner] of Object.entries(value)) {
+        if (typeof inner !== "string") walk(inner);
+        else if (SEARCHABLE_KEYS.has(key)) {
+          if (inner.trim()) parts.push(inner.trim());
+        }
+      }
+    }
+  };
+  walk(blocks);
+  return parts.join("\n");
+}
+
 async function exists(path: string): Promise<boolean> {
   return stat(path).then(
     () => true,
@@ -57,20 +88,23 @@ function checkName(raw: string): string {
     name.length > 200 ||
     name.startsWith(".") ||
     /[/\\\0]/.test(name) ||
-    name.endsWith(NOTE_SUFFIX) ||
-    name.endsWith(ASSETS_SUFFIX);
+    name.endsWith(NOTE_SUFFIX);
   if (bad) throw new NotesError("invalid-name", `这个名字不能用：${raw}`);
   return name;
 }
 
 function splitPath(path: string): string[] {
-  return path === "" ? [] : path.split("/").map(checkName);
+  const segments = path === "" ? [] : path.split("/").map(checkName);
+  if (segments[0] === ASSETS_DIR) throw new NotesError("invalid-name", `这个名字不能用：${path}`);
+  return segments;
 }
 
 export class NotesCenter {
   readonly #root: string;
   readonly #trash: (path: string) => Promise<void>;
   readonly #listeners = new Set<(event: NotesEvent) => void>();
+  /** 搜索用的缓存：每篇笔记的纯文字，文件没变（修改时间一样）就不重新读。 */
+  readonly #texts = new Map<string, { mtimeMs: number; text: string }>();
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(root: string, options: { trash?: (path: string) => Promise<void> } = {}) {
@@ -148,6 +182,93 @@ export class NotesCenter {
     });
   }
 
+  /**
+   * 把一个附件（图片等）存到 `_assets/笔记id/` 里，返回实际用的文件名。
+   * 重名的自动加序号，不覆盖已有的。正文里记成 `asset:文件名`。
+   */
+  saveAsset(path: string, fileName: string, bytes: Uint8Array): Promise<string> {
+    return this.#enqueue(async () => {
+      if (bytes.byteLength > MAX_ASSET_BYTES) {
+        throw new NotesError("too-large", "文件太大了，单个附件最多 100 MB");
+      }
+      const dir = this.#assetsDir((await this.#readFile(path)).id);
+      const wanted = checkName(fileName);
+      const extension = extname(wanted);
+      const stem = wanted.slice(0, wanted.length - extension.length);
+      await mkdir(dir, { recursive: true });
+      let name = wanted;
+      for (let n = 2; await exists(join(dir, name)); n++) name = `${stem} ${n}${extension}`;
+      await writeFile(join(dir, name), bytes);
+      return name;
+    });
+  }
+
+  /** 读一个附件。 */
+  async readAsset(path: string, fileName: string): Promise<Buffer> {
+    const dir = this.#assetsDir((await this.#readFile(path)).id);
+    return readFile(join(dir, checkName(fileName))).catch(() => {
+      throw new NotesError("not-found", `找不到附件：${fileName}`);
+    });
+  }
+
+  /**
+   * 按标题和正文搜。空格隔开的几个词要都出现才算，不分大小写。标题里出现的排前面。
+   * 每次搜都看一遍文件的修改时间，变了的重新读，所以在别处（Finder、网盘）改的也搜得到。
+   */
+  async search(query: string, limit = 50): Promise<NoteSearchHit[]> {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return [];
+    const paths: string[] = [];
+    const walk = (nodes: NoteTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === "folder") walk(node.children);
+        else paths.push(node.path);
+      }
+    };
+    walk(await this.tree());
+
+    const inTitle: NoteSearchHit[] = [];
+    const inBody: NoteSearchHit[] = [];
+    for (const path of paths) {
+      const text = await this.#text(path);
+      if (text === undefined) continue;
+      const title = path.slice(path.lastIndexOf("/") + 1);
+      const lowerTitle = title.toLowerCase();
+      const lowerText = text.toLowerCase();
+      if (!terms.every((term) => lowerTitle.includes(term) || lowerText.includes(term))) continue;
+      const at = Math.min(
+        ...terms.map((term) => lowerText.indexOf(term)).filter((index) => index >= 0),
+        Number.POSITIVE_INFINITY,
+      );
+      const start = Number.isFinite(at) ? Math.max(0, at - SNIPPET_RADIUS) : 0;
+      const end = (Number.isFinite(at) ? at : 0) + SNIPPET_RADIUS * 2;
+      const snippet =
+        (start > 0 ? "…" : "") +
+        text.slice(start, end).replace(/\s+/g, " ").trim() +
+        (end < text.length ? "…" : "");
+      const hit = { path, title, snippet };
+      if (terms.every((term) => lowerTitle.includes(term))) inTitle.push(hit);
+      else inBody.push(hit);
+    }
+    for (const cached of this.#texts.keys())
+      if (!paths.includes(cached)) this.#texts.delete(cached);
+    return [...inTitle, ...inBody].slice(0, limit);
+  }
+
+  /** 一篇笔记的纯文字，带缓存。文件读不出来（坏了、刚被删）就跳过，不让整次搜索失败。 */
+  async #text(path: string): Promise<string | undefined> {
+    try {
+      const { mtimeMs } = await stat(this.#abs(path) + NOTE_SUFFIX);
+      const cached = this.#texts.get(path);
+      if (cached?.mtimeMs === mtimeMs) return cached.text;
+      const text = plainText((await this.#readFile(path)).blocks);
+      this.#texts.set(path, { mtimeMs, text });
+      return text;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** 改标题，返回新路径。 */
   async rename(path: string, title: string): Promise<string> {
     return this.#relocate(path, [...splitPath(path).slice(0, -1), checkName(title)], true);
@@ -164,8 +285,13 @@ export class NotesCenter {
       const base = this.#abs(path);
       if (!(await exists(base + NOTE_SUFFIX)))
         throw new NotesError("not-found", `找不到笔记：${path}`);
+      // 先记下 id 再删，不然就找不到它的附件了。文件坏了读不出 id 的，只删笔记本身。
+      const id = await this.#readFile(path).then(
+        (file) => file.id,
+        () => undefined,
+      );
       await this.#trash(base + NOTE_SUFFIX);
-      if (await exists(base + ASSETS_SUFFIX)) await this.#trash(base + ASSETS_SUFFIX);
+      await this.#trashAssets(id);
       this.#emit({ kind: "tree" });
     });
   }
@@ -201,31 +327,45 @@ export class NotesCenter {
       const dir = this.#abs(path);
       if (path === "" || !(await exists(dir)))
         throw new NotesError("not-found", `找不到文件夹：${path}`);
+      // 里面每篇笔记的附件也要一起删，先把 id 都记下来。
+      const ids: (string | undefined)[] = [];
+      const collect = async (nodes: NoteTreeNode[]) => {
+        for (const node of nodes) {
+          if (node.kind === "folder") await collect(node.children);
+          else {
+            ids.push(
+              await this.#readFile(node.path).then(
+                (file) => file.id,
+                () => undefined,
+              ),
+            );
+          }
+        }
+      };
+      await collect(await this.#list(path));
       await this.#trash(dir);
+      for (const id of ids) await this.#trashAssets(id);
       this.#emit({ kind: "tree" });
     });
   }
 
-  /** 改名和移动是同一件事：换个位置。笔记要连附件文件夹一起挪。 */
+  /** 改名和移动是同一件事：换个位置。附件按笔记的 id 存，不用跟着动。 */
   #relocate(from: string, toSegments: string[], isNote: boolean): Promise<string> {
     return this.#enqueue(async () => {
       const to = toSegments.join("/");
       if (from === "" || to === "") throw new NotesError("invalid-name", "位置不能是空的");
-      const suffixes = isNote ? [NOTE_SUFFIX, ASSETS_SUFFIX] : [""];
+      const suffix = isNote ? NOTE_SUFFIX : "";
       const source = this.#abs(from);
       const target = join(this.#root, ...toSegments);
-      if (!(await exists(source + suffixes[0])))
-        throw new NotesError("not-found", `找不到：${from}`);
+      if (!(await exists(source + suffix))) throw new NotesError("not-found", `找不到：${from}`);
       if (to === from) return to;
       // Mac 的磁盘默认不分大小写：只改大小写时，目标「已存在」其实就是它自己。
       const caseOnly = to.toLowerCase() === from.toLowerCase();
-      if (!caseOnly && (await exists(target + suffixes[0]))) {
+      if (!caseOnly && (await exists(target + suffix))) {
         throw new NotesError("exists", `已经有同名的：${to}`);
       }
       await mkdir(dirname(target), { recursive: true });
-      for (const suffix of suffixes) {
-        if (await exists(source + suffix)) await rename(source + suffix, target + suffix);
-      }
+      await rename(source + suffix, target + suffix);
       this.#emit(isNote ? { kind: "tree", moved: { from, to } } : { kind: "tree" });
       return to;
     });
@@ -239,7 +379,7 @@ export class NotesCenter {
       if (entry.name.startsWith(".")) continue;
       const child = (name: string) => (path === "" ? name : `${path}/${name}`);
       if (entry.isDirectory()) {
-        if (entry.name.endsWith(ASSETS_SUFFIX)) continue;
+        if (path === "" && entry.name === ASSETS_DIR) continue;
         const at = child(entry.name);
         folders.push({
           kind: "folder",
@@ -255,6 +395,18 @@ export class NotesCenter {
     const name = (node: NoteTreeNode) => (node.kind === "folder" ? node.name : node.title);
     const byName = (a: NoteTreeNode, b: NoteTreeNode) => collator.compare(name(a), name(b));
     return [...folders.sort(byName), ...notes.sort(byName)];
+  }
+
+  /** 一篇笔记放附件的文件夹。id 来自文件内容，先查一遍，免得被人改成能跳出笔记库的样子。 */
+  #assetsDir(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new NotesError("corrupt", "笔记的 id 不对");
+    return join(this.#root, ASSETS_DIR, id);
+  }
+
+  async #trashAssets(id: string | undefined): Promise<void> {
+    if (!id || !/^[\w-]+$/.test(id)) return;
+    const dir = this.#assetsDir(id);
+    if (await exists(dir)) await this.#trash(dir);
   }
 
   /** 把笔记库里的相对路径换成磁盘上的位置。每一段都查过，出不了笔记库。 */

@@ -82,9 +82,18 @@ export type NoteEditorHandle = {
 export function NoteEditor({
   initialContent,
   onChange,
+  uploadFile,
+  resolveFileUrl,
   ref,
 }: {
   ref?: Ref<NoteEditorHandle>;
+  /**
+   * 贴图、拖文件进来时怎么存。返回记在正文里的地址。不传就不能传文件，只能填网址。
+   * 这两个函数只在编辑器建出来时读一次，之后换了也不生效，所以外面要传不会变的。
+   */
+  uploadFile?: (file: File) => Promise<string>;
+  /** 把正文里记的地址换成能显示的地址。 */
+  resolveFileUrl?: (url: string) => Promise<string>;
   /** 存下来的块，原样传回来。空的或者不传，就是一篇空笔记。 */
   initialContent?: unknown[];
   /** 文档每次变化都会调，参数是整篇文档的块（可以直接 JSON.stringify 存起来）。 */
@@ -95,6 +104,8 @@ export function NoteEditor({
     schema: noteSchema,
     // BlockNote 不接受空数组。
     initialContent: initialContent?.length ? (initialContent as NoteBlock[]) : undefined,
+    uploadFile,
+    resolveFileUrl,
   });
 
   useImperativeHandle(ref, () => ({

@@ -48,4 +48,13 @@ export type NotesEvent =
   | { kind: "tree"; moved?: { from: string; to: string } }
   | { kind: "note"; path: string; ops?: NoteOp[] };
 
-export type NotesErrorCode = "not-found" | "exists" | "invalid-name" | "corrupt";
+export type NotesErrorCode = "not-found" | "exists" | "invalid-name" | "corrupt" | "too-large";
+
+/** 搜索的一条结果。snippet 是命中处前后的一小段正文；只有标题命中时是正文开头。 */
+export type NoteSearchHit = { path: string; title: string; snippet: string };
+
+/**
+ * 图片等附件在笔记正文里怎么记：`asset:文件名`，文件在笔记库的 `_assets/笔记id/` 里。
+ * 不记完整路径，笔记改名、移动、整个笔记库搬家以后都还对得上。
+ */
+export const ASSET_PREFIX = "asset:";

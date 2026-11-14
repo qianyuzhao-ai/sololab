@@ -82,6 +82,7 @@ describe("笔记的 MCP 服务", () => {
       "notes_read",
       "notes_rename",
       "notes_replace_block",
+      "notes_search",
     ]);
   });
 
@@ -117,6 +118,11 @@ describe("笔记的 MCP 服务", () => {
 
     const blocks = (await center.read("00-Inbox/周会")).blocks;
     expect(blocks.map((block) => block.type)).toEqual(["checkListItem", "paragraph"]);
+
+    expect((await call("notes_search", { query: "进度" })).text).toBe(
+      "00-Inbox/周会 — 跟进 进度正常",
+    );
+    expect((await call("notes_search", { query: "没有这个词" })).text).toBe("（没搜到）");
 
     expect((await call("notes_rename", { path: "00-Inbox/周会", title: "周会 11-14" })).text).toBe(
       "新路径：00-Inbox/周会 11-14",
