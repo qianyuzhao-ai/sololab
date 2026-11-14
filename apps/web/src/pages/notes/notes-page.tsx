@@ -31,6 +31,7 @@ import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
 import { NotePaneLayout } from "./note-pane-layout.tsx";
+import { countNoteText } from "./note-word-count.ts";
 import { MoveDialog } from "./notes-dialogs.tsx";
 import { NotesSidebar } from "./notes-sidebar.tsx";
 import { NotesTrashPage } from "./notes-trash.tsx";
@@ -458,6 +459,7 @@ function NotePane({
   const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [headings, setHeadings] = useState<NoteHeading[]>([]);
+  const [bodyWordCount, setBodyWordCount] = useState(0);
   const localEditor = useRef<NoteEditorHandle>(null);
   const unsaved = useRef<NoteBlock[] | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
@@ -586,6 +588,7 @@ function NotePane({
       headings={headings}
       onNavigate={(heading) => localEditor.current?.scrollToHeading(heading)}
       loadBacklinks={loadBacklinks}
+      wordCount={bodyWordCount + countNoteText(title)}
       onExport={async (format) => {
         const editor = localEditor.current;
         if (!editor) throw new Error("笔记尚未加载完成");
@@ -651,6 +654,7 @@ function NotePane({
             else if (editorRef) editorRef.current = handle;
           }}
           onHeadingsChange={setHeadings}
+          onWordCountChange={setBodyWordCount}
           linkTargets={linkTargets}
           selfId={id}
           onOpenNote={onSelect}

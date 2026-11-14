@@ -27,6 +27,7 @@ export const Editable: Story = {
   render: () => {
     const editor = useRef<NoteEditorHandle>(null);
     const [headings, setHeadings] = useState<NoteHeading[]>([]);
+    const [wordCount, setWordCount] = useState(0);
     return (
       <div className="flex h-[80dvh] bg-background text-foreground">
         <NotePaneLayout
@@ -36,6 +37,7 @@ export const Editable: Story = {
           ]}
           onSelect={() => {}}
           headings={headings}
+          wordCount={wordCount}
           onNavigate={(id) => editor.current?.scrollToHeading(id)}
           loadBacklinks={async () => [{ id: "3", title: "周会记录" }]}
         >
@@ -43,6 +45,7 @@ export const Editable: Story = {
             <NoteEditor
               ref={editor}
               onHeadingsChange={setHeadings}
+              onWordCountChange={setWordCount}
               initialContent={[
                 { type: "heading", props: { level: 1 }, content: "笔记体验优化" },
                 { type: "paragraph", content: "修改标题、输入 / 新建标题，目录会实时更新。" },

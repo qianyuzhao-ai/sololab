@@ -14,6 +14,7 @@ export function NotePaneLayout({
   onNavigate,
   loadBacklinks,
   onExport,
+  wordCount = 0,
   children,
 }: {
   /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
@@ -25,6 +26,7 @@ export function NotePaneLayout({
   /** 查哪些页面链到了这一页。给了才有反向链接按钮，要传不会变的函数。 */
   loadBacklinks?: () => Promise<PageBacklink[]>;
   onExport?: (format: NoteExportFormat) => Promise<void>;
+  wordCount?: number;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -60,6 +62,11 @@ export function NotePaneLayout({
           </aside>
         )}
       </div>
+      <footer className="flex h-8 shrink-0 items-center justify-end border-t border-border/60 px-4 text-xs text-muted-foreground">
+        <span className="tabular-nums" title="标题与正文的非空白字符数，包含标点，不含子页面正文">
+          {wordCount.toLocaleString("zh-CN")} 字
+        </span>
+      </footer>
     </div>
   );
 }

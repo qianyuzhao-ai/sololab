@@ -66,6 +66,7 @@ import {
 import { collectNoteHeadings, type NoteHeading, scrollToNoteHeading } from "./note-outline.ts";
 import { syncNoteSideMenuBlock } from "./note-side-menu-sync.ts";
 import { compactNoteSlashItem, groupNoteSlashItems } from "./note-slash-items.ts";
+import { countNoteBody } from "./note-word-count.ts";
 import { PageIcon } from "./page-icon.tsx";
 
 /**
@@ -215,6 +216,7 @@ export function NoteEditor({
   uploadFile,
   resolveFileUrl,
   onHeadingsChange,
+  onWordCountChange,
   linkTargets,
   selfId,
   onOpenNote,
@@ -234,6 +236,7 @@ export function NoteEditor({
   /** 文档每次变化都会调，参数是整篇文档的块（可以直接 JSON.stringify 存起来）。 */
   onChange?: (document: unknown[]) => void;
   onHeadingsChange?: (headings: NoteHeading[]) => void;
+  onWordCountChange?: (count: number) => void;
   /** 能链接的笔记。给了才有 @ 菜单；正文里的笔记链接也靠它显示现在的标题。 */
   linkTargets?: NoteLinkTarget[];
   /** 这篇笔记自己的 id，@ 菜单里不列它。 */
@@ -304,6 +307,13 @@ export function NoteEditor({
     return extension;
   }, [editor]);
   useEffect(() => syncNoteSideMenuBlock(editor), [editor]);
+  useEffect(() => {
+    if (!onWordCountChange) return;
+    const update = () =>
+      onWordCountChange(countNoteBody(editor.document, (id) => links?.find(id)?.title));
+    update();
+    return editor.onChange(update);
+  }, [editor, links, onWordCountChange]);
   useEffect(() => {
     let previous = "";
     const update = () => {
