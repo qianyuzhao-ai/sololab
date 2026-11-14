@@ -3,6 +3,7 @@ import { FolderOpen, FolderSync, SquarePen, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { FileTreeRow } from "../../components/file-tree.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { cn } from "../../lib/utils.ts";
 import { type RowAction, RowContextMenu, RowMenuButton } from "../coding/row-actions.tsx";
 
 /**
@@ -10,6 +11,7 @@ import { type RowAction, RowContextMenu, RowMenuButton } from "../coding/row-act
  * 只管显示和把操作报给外面，读写笔记由 notes-page.tsx 做。
  */
 export function NotesSidebar({
+  className,
   vaultName,
   tree,
   selectedPath,
@@ -19,6 +21,7 @@ export function NotesSidebar({
   onChangeVault,
   onRevealVault,
 }: {
+  className?: string;
   /** 笔记库文件夹的名字，显示在树的上面。 */
   vaultName: string;
   tree: NoteTreeNode[];
@@ -99,7 +102,10 @@ export function NotesSidebar({
     });
 
   return (
-    <aside aria-label="笔记" className="flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar">
+    <aside
+      aria-label="笔记列表"
+      className={cn("flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar", className)}
+    >
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
         <Button
           variant="ghost"

@@ -45,6 +45,9 @@ export type AttachmentRequest = {
 };
 export const attachmentRequests = mailbox<AttachmentRequest>();
 
-/** 往当前会话的输入框里填一段字（比如浏览器的报错），由人看过再发。 */
-export type ComposerRequest = { project: string; text: string };
+/**
+ * 往当前会话的输入框里填一段字（比如浏览器的报错），由人看过再发。
+ * project 给了就只填给那个项目的会话；不给就填给现在开着的会话（笔记不属于任何项目）。
+ */
+export type ComposerRequest = { project?: string; text: string };
 export const composerRequests = mailbox<ComposerRequest>();
