@@ -1,0 +1,127 @@
+import type { NoteTreeNode } from "@sololab/desktop/api";
+import { FolderOpen, FolderSync, SquarePen, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { FileTreeRow } from "../../components/file-tree.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { type RowAction, RowContextMenu, RowMenuButton } from "../coding/row-actions.tsx";
+
+/**
+ * 笔记页的左栏：上面是「新笔记」，下面是笔记库的树。
+ * 只管显示和把操作报给外面，读写笔记由 notes-page.tsx 做。
+ */
+export function NotesSidebar({
+  vaultName,
+  tree,
+  selectedPath,
+  onSelect,
+  onCreate,
+  onRemove,
+  onChangeVault,
+  onRevealVault,
+}: {
+  /** 笔记库文件夹的名字，显示在树的上面。 */
+  vaultName: string;
+  tree: NoteTreeNode[];
+  selectedPath?: string;
+  onSelect: (path: string) => void;
+  /** 新建笔记。folder 不传就建在笔记库最外层。 */
+  onCreate: (folder?: string) => void;
+  onRemove: (path: string) => void;
+  onChangeVault: () => void;
+  onRevealVault: () => void;
+}) {
+  // 记的是收起来的文件夹：新出现的文件夹默认展开。
+  const [collapsed, setCollapsed] = useState(() => new Set<string>());
+  const toggle = (path: string) =>
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+
+  const vaultActions: RowAction[] = [
+    { key: "reveal", label: "在 Finder 里显示", icon: FolderOpen, onSelect: onRevealVault },
+    { key: "change", label: "换一个笔记库文件夹", icon: FolderSync, onSelect: onChangeVault },
+  ];
+
+  const rows = (nodes: NoteTreeNode[], depth: number) =>
+    nodes.map((node) => {
+      if (node.kind === "note") {
+        return (
+          <RowContextMenu
+            key={node.path}
+            actions={[
+              {
+                key: "remove",
+                label: "移到废纸篓",
+                icon: Trash2,
+                destructive: true,
+                onSelect: () => onRemove(node.path),
+              },
+            ]}
+          >
+            <FileTreeRow
+              name={node.title}
+              path={node.path}
+              depth={depth}
+              isDirectory={false}
+              selected={node.path === selectedPath}
+              onClick={() => onSelect(node.path)}
+            />
+          </RowContextMenu>
+        );
+      }
+      const expanded = !collapsed.has(node.path);
+      return (
+        <div key={node.path} className="flex flex-col">
+          <RowContextMenu
+            actions={[
+              {
+                key: "create",
+                label: "在这里新建笔记",
+                icon: SquarePen,
+                onSelect: () => onCreate(node.path),
+              },
+            ]}
+          >
+            <FileTreeRow
+              name={node.name}
+              path={node.path}
+              depth={depth}
+              isDirectory
+              expanded={expanded}
+              onClick={() => toggle(node.path)}
+            />
+          </RowContextMenu>
+          {expanded && rows(node.children, depth + 1)}
+        </div>
+      );
+    });
+
+  return (
+    <aside aria-label="笔记" className="flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar">
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
+        <Button
+          variant="ghost"
+          className="w-full justify-start gap-2 hover:bg-foreground/20!"
+          onClick={() => onCreate()}
+        >
+          <SquarePen /> 新笔记
+        </Button>
+        <section className="flex flex-col gap-1">
+          <div className="flex h-7 items-center justify-between gap-2 pl-2">
+            <h2 className="min-w-0 truncate text-xs text-muted-foreground" title={vaultName}>
+              {vaultName}
+            </h2>
+            <RowMenuButton actions={vaultActions} label="笔记库选项" />
+          </div>
+          {tree.length ? (
+            rows(tree, 0)
+          ) : (
+            <p className="px-2 py-1 text-sm text-muted-foreground">还没有笔记</p>
+          )}
+        </section>
+      </div>
+    </aside>
+  );
+}

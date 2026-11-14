@@ -1,0 +1,325 @@
+import type { Note, NoteBlock, NoteTreeNode } from "@sololab/desktop/api";
+import { NotebookText } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../../components/ui/empty.tsx";
+import { desktop, isDesktop } from "../../lib/platform.ts";
+import { isImeKey } from "../../lib/preferences.ts";
+import { useShell } from "../app-shell.tsx";
+import { NoteEditor } from "./note-editor.tsx";
+import { NotesSidebar } from "./notes-sidebar.tsx";
+
+// 最后打开的那篇记在本机，切去 Coding 再回来、重开 App 都回到它。
+const LAST_NOTE_KEY = "sololab.notes.lastNote";
+/** 停笔多久以后保存（毫秒）。 */
+const SAVE_DELAY = 600;
+
+function readLastNote(): string | undefined {
+  try {
+    return localStorage.getItem(LAST_NOTE_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeLastNote(path: string | undefined) {
+  try {
+    if (path) localStorage.setItem(LAST_NOTE_KEY, path);
+    else localStorage.removeItem(LAST_NOTE_KEY);
+  } catch {
+    // 存不了就只在这次打开里记着。
+  }
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function NotesPage() {
+  if (!isDesktop) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <NotebookText />
+          </EmptyMedia>
+          <EmptyTitle>笔记只在 Mac App 里可用</EmptyTitle>
+          <EmptyDescription>笔记存在本机的文件夹里，浏览器里读不到。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+  return <NotesWorkspace />;
+}
+
+function NotesWorkspace() {
+  const { sidebarOpen } = useShell();
+  // undefined 是还在问主进程，null 是没选过笔记库。
+  const [vault, setVault] = useState<string | null>();
+  const [tree, setTree] = useState<NoteTreeNode[]>([]);
+  const [selected, setSelected] = useState(readLastNote);
+  // 每打开一篇加一。改标题只换路径不加，编辑器就不会因为改名重新加载。
+  const [opened, setOpened] = useState(0);
+  // 刚新建的那篇：打开时把光标放进标题，直接改名。
+  const [fresh, setFresh] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  const remember = useCallback((path: string | undefined) => {
+    setSelected(path);
+    writeLastNote(path);
+  }, []);
+  const select = useCallback(
+    (path: string | undefined) => {
+      remember(path);
+      setOpened((count) => count + 1);
+    },
+    [remember],
+  );
+
+  useEffect(() => {
+    desktop()
+      .notes.vault()
+      .then(setVault, (reason) => setError(message(reason)));
+  }, []);
+
+  // 笔记库定了以后读树；之后结构有变化（增删、改名）主进程会通知，再读一次。
+  useEffect(() => {
+    if (!vault) return;
+    const load = () =>
+      desktop()
+        .notes.tree()
+        .then(setTree, (reason) => setError(message(reason)));
+    void load();
+    return desktop().notes.onEvent((event) => {
+      if (event.kind === "tree") void load();
+    });
+  }, [vault]);
+
+  const pickVault = async () => {
+    try {
+      const picked = await desktop().notes.pickVault();
+      if (!picked) return;
+      setError(undefined);
+      select(undefined);
+      setVault(picked);
+    } catch (reason) {
+      setError(message(reason));
+    }
+  };
+
+  if (vault === undefined) return null;
+
+  if (vault === null) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <NotebookText />
+          </EmptyMedia>
+          <EmptyTitle>先选一个笔记库文件夹</EmptyTitle>
+          <EmptyDescription>
+            笔记会存在这个文件夹里，一篇一个文件。可以放在网盘里，方便备份。
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={() => void pickVault()}>选择文件夹</Button>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+        </EmptyContent>
+      </Empty>
+    );
+  }
+
+  const create = async (folder?: string) => {
+    try {
+      const note = await desktop().notes.create({ folder });
+      setError(undefined);
+      setFresh(note.path);
+      select(note.path);
+    } catch (reason) {
+      setError(message(reason));
+    }
+  };
+
+  const remove = async (path: string) => {
+    try {
+      await desktop().notes.remove(path);
+      if (path === selected) select(undefined);
+    } catch (reason) {
+      setError(message(reason));
+    }
+  };
+
+  return (
+    <main className="flex min-h-0 min-w-0 flex-1">
+      {sidebarOpen && (
+        <NotesSidebar
+          vaultName={vault.slice(vault.lastIndexOf("/") + 1)}
+          tree={tree}
+          selectedPath={selected}
+          onSelect={select}
+          onCreate={(folder) => void create(folder)}
+          onRemove={(path) => void remove(path)}
+          onChangeVault={() => void pickVault()}
+          onRevealVault={() => void desktop().files.reveal(vault)}
+        />
+      )}
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+        {error && (
+          <Alert variant="destructive" className="m-4 w-auto">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {selected ? (
+          <NotePane
+            // 换一篇就整个重新挂载，上一篇没保存的内容在卸载时存掉。
+            key={opened}
+            path={selected}
+            focusTitle={selected === fresh}
+            onRenamed={(path) => {
+              setFresh(undefined);
+              remember(path);
+            }}
+            onMissing={() => select(undefined)}
+            onError={setError}
+          />
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <NotebookText />
+              </EmptyMedia>
+              <EmptyTitle>选一篇笔记，或者新建一篇</EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" onClick={() => void create()}>
+                新笔记
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
+      </section>
+    </main>
+  );
+}
+
+/**
+ * 一篇笔记：上面是标题，下面是正文。
+ *
+ * - 正文停笔 0.6 秒自动保存；切走、关掉之前把没存的存掉。
+ * - 标题就是文件名。改完按回车或者点到别处才生效，重名、不能用的名字会报错并改回去。
+ */
+function NotePane({
+  path: initialPath,
+  focusTitle,
+  onRenamed,
+  onMissing,
+  onError,
+}: {
+  path: string;
+  focusTitle: boolean;
+  onRenamed: (path: string) => void;
+  onMissing: () => void;
+  onError: (message: string | undefined) => void;
+}) {
+  const [note, setNote] = useState<Note>();
+  const [title, setTitle] = useState("");
+  // 改名以后路径会变，但这个组件不重新挂载，所以现在的路径自己记。
+  const path = useRef(initialPath);
+  const pending = useRef<NoteBlock[] | undefined>(undefined);
+  const timer = useRef<number | undefined>(undefined);
+  const titleInput = useRef<HTMLInputElement>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次；换一篇笔记外面会换 key 重新挂载。
+  useEffect(() => {
+    let cancelled = false;
+    desktop()
+      .notes.read(initialPath)
+      .then(
+        (loaded) => {
+          if (cancelled) return;
+          setNote(loaded);
+          setTitle(loaded.title);
+        },
+        (reason) => {
+          if (cancelled) return;
+          onError(message(reason));
+          onMissing();
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (note && focusTitle) titleInput.current?.select();
+  }, [note, focusTitle]);
+
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    const blocks = pending.current;
+    if (!blocks) return;
+    pending.current = undefined;
+    try {
+      await desktop().notes.save(path.current, blocks);
+    } catch (reason) {
+      onError(`没保存上：${message(reason)}`);
+    }
+  }, [onError]);
+
+  // 卸载（换一篇、切去 Coding）时把没存的存掉。
+  useEffect(() => () => void flush(), [flush]);
+
+  const commitTitle = async () => {
+    if (!note) return;
+    const wanted = title.trim();
+    if (wanted === note.title) return setTitle(note.title);
+    try {
+      await flush();
+      const next = await desktop().notes.rename(path.current, wanted);
+      path.current = next;
+      setNote({ ...note, path: next, title: wanted });
+      setTitle(wanted);
+      onError(undefined);
+      onRenamed(next);
+    } catch (reason) {
+      setTitle(note.title);
+      onError(message(reason));
+    }
+  };
+
+  if (!note) return null;
+
+  return (
+    <article className="mx-auto flex w-full max-w-3xl flex-col gap-2 py-10">
+      <input
+        ref={titleInput}
+        aria-label="标题"
+        placeholder="未命名"
+        className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={() => void commitTitle()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !isImeKey(event.nativeEvent)) event.currentTarget.blur();
+        }}
+      />
+      <NoteEditor
+        initialContent={note.blocks}
+        onChange={(document) => {
+          pending.current = document as NoteBlock[];
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
+        }}
+      />
+    </article>
+  );
+}
