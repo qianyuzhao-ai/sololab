@@ -11,6 +11,11 @@ const meta = {
     onSelect: () => {},
     onCreate: () => {},
     onRemove: () => {},
+    onCreateFolder: () => {},
+    onRenameFolder: () => {},
+    onRemoveFolder: () => {},
+    onRequestMove: () => {},
+    onMove: () => {},
     onChangeVault: () => {},
     onRevealVault: () => {},
   },
@@ -27,7 +32,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = { args: { tree: [] } };
 
-/** 搜索框里有字时，树换成搜索结果：标题一行，命中处的一小段在下面。 */
+/** 搜索框里有字时，树换成搜索结果：标题一行，命中处的一小段在下面，命中的词标出来。 */
 export const SearchResults: Story = {
   args: {
     tree: [],
@@ -47,7 +52,7 @@ export const SearchResults: Story = {
 
 export const SearchNoResults: Story = { args: { tree: [], query: "没有这个词", results: [] } };
 
-/** 文件夹在前，里面有笔记；右键笔记能删，右键文件夹能在里面新建。 */
+/** 文件夹在前，里面有笔记。右键有新建、重命名、移到…、移到废纸篓；也能直接拖到文件夹上。 */
 export const WithNotes: Story = {
   args: {
     selectedPath: "00-Inbox/Jarvis UI-UX 快速上手方法",

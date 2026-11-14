@@ -14,6 +14,8 @@ export class NotesVault {
   readonly #trash: ((path: string) => Promise<void>) | undefined;
   readonly #listeners = new Set<(event: NotesEvent) => void>();
   #current: Promise<{ root: string; center: NotesCenter } | null> | undefined;
+  /** 停掉对当前笔记库文件夹的监听。换笔记库时先停旧的。 */
+  #stopWatching: (() => void) | undefined;
 
   constructor(configFile: string, options: { trash?: (path: string) => Promise<void> } = {}) {
     this.#configFile = configFile;
@@ -64,9 +66,17 @@ export class NotesVault {
   }
 
   #make(root: string) {
+    this.#stopWatching?.();
     const center = new NotesCenter(root, { trash: this.#trash });
     center.subscribe((event) => this.#emit(event));
+    this.#stopWatching = center.watch();
     return { root, center };
+  }
+
+  /** 退出前调：不再盯着笔记库文件夹。 */
+  close() {
+    this.#stopWatching?.();
+    this.#stopWatching = undefined;
   }
 
   #emit(event: NotesEvent) {

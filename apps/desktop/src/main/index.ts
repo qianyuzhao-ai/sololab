@@ -319,9 +319,13 @@ function registerIpc() {
     return root;
   });
   handle(channels.notesTree, async () => (await notes.center()).tree());
-  handle(channels.notesRead, async (_event, path: unknown) =>
-    (await notes.center()).read(string(path)),
-  );
+  handle(channels.notesRead, async (_event, path: unknown) => {
+    const center = await notes.center();
+    const note = await center.read(string(path));
+    // 界面打开一篇笔记时，顺手把它已经没人引用的附件清掉。清不成不影响打开。
+    void center.cleanAssets(note.path).catch(() => {});
+    return note;
+  });
   handle(channels.notesCreate, async (_event, input: unknown) => {
     const { folder, title } = (input ?? {}) as { folder?: unknown; title?: unknown };
     return (await notes.center()).create({
@@ -338,6 +342,21 @@ function registerIpc() {
   );
   handle(channels.notesRemove, async (_event, path: unknown) =>
     (await notes.center()).remove(string(path)),
+  );
+  handle(channels.notesMove, async (_event, path: unknown, folder: unknown) =>
+    (await notes.center()).move(string(path), string(folder)),
+  );
+  handle(channels.notesCreateFolder, async (_event, path: unknown) =>
+    (await notes.center()).createFolder(string(path)),
+  );
+  handle(channels.notesRenameFolder, async (_event, path: unknown, name: unknown) =>
+    (await notes.center()).renameFolder(string(path), string(name)),
+  );
+  handle(channels.notesMoveFolder, async (_event, path: unknown, folder: unknown) =>
+    (await notes.center()).moveFolder(string(path), string(folder)),
+  );
+  handle(channels.notesRemoveFolder, async (_event, path: unknown) =>
+    (await notes.center()).removeFolder(string(path)),
   );
   handle(channels.notesSearch, async (_event, query: unknown) =>
     (await notes.center()).search(string(query)),
@@ -423,6 +442,7 @@ if (!app.requestSingleInstanceLock()) {
     terminals.stopAll();
     browsers.closeAll();
     void notesMcp.stop();
+    notes.close();
     void codex.shutdown().finally(() => app.quit());
   });
 }

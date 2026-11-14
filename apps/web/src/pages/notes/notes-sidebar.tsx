@@ -1,15 +1,50 @@
 import type { NoteSearchHit, NoteTreeNode } from "@sololab/desktop/api";
-import { FolderOpen, FolderSync, Search, SquarePen, Trash2 } from "lucide-react";
-import { useState } from "react";
+import {
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  FolderSync,
+  Pencil,
+  Search,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
+import { type DragEvent, type ReactNode, useState } from "react";
 import { FileTreeRow } from "../../components/file-tree.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
 import { cn } from "../../lib/utils.ts";
 import { type RowAction, RowContextMenu, RowMenuButton } from "../coding/row-actions.tsx";
+import { canMoveTo, type MoveItem } from "./notes-dialogs.tsx";
+
+/** 拖动时带着的数据类型。只认自己的，别处拖进来的文字、文件不当成移动。 */
+const DRAG_TYPE = "application/x-sololab-note";
+
+/** 把命中的词标出来。terms 是搜索框里用空格隔开的那几个词。 */
+function Highlighted({ text, terms }: { text: string; terms: string[] }): ReactNode {
+  if (!terms.length) return text;
+  const escaped = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // 用带括号的正则切开：奇数位就是命中的词。
+  const parts = text.split(new RegExp(`(${escaped.join("|")})`, "gi"));
+  let offset = 0;
+  return parts.map((part, index) => {
+    const key = offset;
+    offset += part.length;
+    return index % 2 ? (
+      <mark key={key} className="rounded-xs bg-amber-200 text-foreground dark:bg-amber-500/40">
+        {part}
+      </mark>
+    ) : (
+      part
+    );
+  });
+}
 
 /**
  * 笔记页的左栏：上面是「新笔记」和搜索框，下面是笔记库的树；搜索框里有字时换成搜索结果。
  * 只管显示和把操作报给外面，读写笔记由 notes-page.tsx 做。
+ *
+ * 移动有两条路：右键「移到…」，或者直接把一行拖到某个文件夹上（拖到空白处是挪到最外层）。
  */
 export function NotesSidebar({
   className,
@@ -22,6 +57,11 @@ export function NotesSidebar({
   onSelect,
   onCreate,
   onRemove,
+  onCreateFolder,
+  onRenameFolder,
+  onRemoveFolder,
+  onRequestMove,
+  onMove,
   onChangeVault,
   onRevealVault,
 }: {
@@ -39,6 +79,14 @@ export function NotesSidebar({
   /** 新建笔记。folder 不传就建在笔记库最外层。 */
   onCreate: (folder?: string) => void;
   onRemove: (path: string) => void;
+  /** 新建文件夹。parent 不传就建在最外层。外面负责问名字。 */
+  onCreateFolder: (parent?: string) => void;
+  onRenameFolder: (path: string) => void;
+  onRemoveFolder: (path: string) => void;
+  /** 右键点了「移到…」，外面弹出选文件夹的弹窗。 */
+  onRequestMove: (item: MoveItem) => void;
+  /** 拖到了某个文件夹上（"" 是最外层），直接挪。 */
+  onMove: (item: MoveItem, folder: string) => void;
   onChangeVault: () => void;
   onRevealVault: () => void;
 }) {
@@ -50,24 +98,77 @@ export function NotesSidebar({
       if (!next.delete(path)) next.add(path);
       return next;
     });
+  // 正在拖的东西，和它现在悬在哪个文件夹上（"" 是最外层）。
+  const [dragging, setDragging] = useState<MoveItem>();
+  const [dropTarget, setDropTarget] = useState<string>();
+  const terms = query.trim().split(/\s+/).filter(Boolean);
 
   const vaultActions: RowAction[] = [
-    { key: "reveal", label: "在 Finder 里显示", icon: FolderOpen, onSelect: onRevealVault },
+    { key: "folder", label: "新建文件夹", icon: FolderPlus, onSelect: () => onCreateFolder() },
+    {
+      key: "reveal",
+      label: "在 Finder 里显示",
+      icon: FolderOpen,
+      onSelect: onRevealVault,
+      separatorBefore: true,
+    },
     { key: "change", label: "换一个笔记库文件夹", icon: FolderSync, onSelect: onChangeVault },
   ];
+
+  /** 一行能被拖走。 */
+  const draggable = (item: MoveItem) => ({
+    draggable: true,
+    onDragStart: (event: DragEvent) => {
+      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(item));
+      event.dataTransfer.effectAllowed = "move";
+      setDragging(item);
+    },
+    onDragEnd: () => {
+      setDragging(undefined);
+      setDropTarget(undefined);
+    },
+  });
+
+  /** 一个地方能接住拖过来的东西，挪进 folder。 */
+  const droppable = (folder: string) => ({
+    onDragOver: (event: DragEvent) => {
+      if (!dragging || !canMoveTo(dragging, folder)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "move";
+      setDropTarget(folder);
+    },
+    onDragLeave: () => setDropTarget((current) => (current === folder ? undefined : current)),
+    onDrop: (event: DragEvent) => {
+      if (!dragging || !canMoveTo(dragging, folder)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onMove(dragging, folder);
+      setDragging(undefined);
+      setDropTarget(undefined);
+    },
+  });
 
   const rows = (nodes: NoteTreeNode[], depth: number) =>
     nodes.map((node) => {
       if (node.kind === "note") {
+        const item: MoveItem = { kind: "note", path: node.path };
         return (
           <RowContextMenu
             key={node.path}
             actions={[
               {
+                key: "move",
+                label: "移到…",
+                icon: FolderInput,
+                onSelect: () => onRequestMove(item),
+              },
+              {
                 key: "remove",
                 label: "移到废纸篓",
                 icon: Trash2,
                 destructive: true,
+                separatorBefore: true,
                 onSelect: () => onRemove(node.path),
               },
             ]}
@@ -79,10 +180,12 @@ export function NotesSidebar({
               isDirectory={false}
               selected={node.path === selectedPath}
               onClick={() => onSelect(node.path)}
+              {...draggable(item)}
             />
           </RowContextMenu>
         );
       }
+      const item: MoveItem = { kind: "folder", path: node.path };
       const expanded = !collapsed.has(node.path);
       return (
         <div key={node.path} className="flex flex-col">
@@ -94,6 +197,33 @@ export function NotesSidebar({
                 icon: SquarePen,
                 onSelect: () => onCreate(node.path),
               },
+              {
+                key: "folder",
+                label: "新建子文件夹",
+                icon: FolderPlus,
+                onSelect: () => onCreateFolder(node.path),
+              },
+              {
+                key: "rename",
+                label: "重命名",
+                icon: Pencil,
+                separatorBefore: true,
+                onSelect: () => onRenameFolder(node.path),
+              },
+              {
+                key: "move",
+                label: "移到…",
+                icon: FolderInput,
+                onSelect: () => onRequestMove(item),
+              },
+              {
+                key: "remove",
+                label: "移到废纸篓",
+                icon: Trash2,
+                destructive: true,
+                separatorBefore: true,
+                onSelect: () => onRemoveFolder(node.path),
+              },
             ]}
           >
             <FileTreeRow
@@ -102,7 +232,10 @@ export function NotesSidebar({
               depth={depth}
               isDirectory
               expanded={expanded}
+              className={cn(dropTarget === node.path && "bg-accent ring-1 ring-ring ring-inset")}
               onClick={() => toggle(node.path)}
+              {...draggable(item)}
+              {...droppable(node.path)}
             />
           </RowContextMenu>
           {expanded && rows(node.children, depth + 1)}
@@ -150,10 +283,12 @@ export function NotesSidebar({
                   )}
                   onClick={() => onSelect(hit.path)}
                 >
-                  <span className="truncate text-sm">{hit.title}</span>
+                  <span className="truncate text-sm">
+                    <Highlighted text={hit.title} terms={terms} />
+                  </span>
                   {hit.snippet && (
                     <span className="line-clamp-2 text-xs text-muted-foreground">
-                      {hit.snippet}
+                      <Highlighted text={hit.snippet} terms={terms} />
                     </span>
                   )}
                 </button>
@@ -163,7 +298,15 @@ export function NotesSidebar({
             )}
           </section>
         ) : (
-          <section className="flex flex-col gap-1">
+          // 拖到树的空白处，就是挪到最外层。
+          <section
+            aria-label="笔记树"
+            className={cn(
+              "flex min-h-24 flex-1 flex-col gap-1 rounded-sm",
+              dropTarget === "" && "ring-1 ring-ring ring-inset",
+            )}
+            {...droppable("")}
+          >
             <div className="flex h-7 items-center justify-between gap-2 pl-2">
               <h2 className="min-w-0 truncate text-xs text-muted-foreground" title={vaultName}>
                 {vaultName}
