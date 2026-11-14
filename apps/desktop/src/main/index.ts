@@ -390,6 +390,12 @@ function registerIpc() {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
   });
+  handle(channels.appShowEmojiPanel, () => {
+    if (process.platform !== "darwin" || !app.isEmojiPanelSupported()) {
+      throw new Error("当前系统不支持 macOS 表情面板");
+    }
+    app.showEmojiPanel();
+  });
   handle(channels.appSetTheme, (_event, theme: unknown) => {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
     nativeTheme.themeSource = theme satisfies ThemeSource;

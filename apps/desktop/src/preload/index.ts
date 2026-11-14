@@ -182,6 +182,7 @@ const api: DesktopApi = {
     onEvent: (listener) => on<PagesEvent>(channels.pagesEvent, listener),
   },
   app: {
+    showEmojiPanel: () => invoke(channels.appShowEmojiPanel),
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
   },
