@@ -620,27 +620,30 @@ function NotePane({
         if (path) toast.success("笔记已导出", { description: path });
       }}
     >
-      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 pt-16 pb-10">
-        <div className="px-13.5">
-          <PageIconPicker
-            icon={trail.at(-1)?.icon}
-            onChange={async (icon) => {
-              await desktop().pages.setIcon(id, icon);
+      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-10">
+        <header className="group/note-title flex flex-col gap-2 pt-16 pb-8">
+          <div className="px-13.5">
+            <PageIconPicker
+              hideAddUntilHover
+              icon={trail.at(-1)?.icon}
+              onChange={async (icon) => {
+                await desktop().pages.setIcon(id, icon);
+              }}
+            />
+          </div>
+          <input
+            ref={titleInput}
+            aria-label="标题"
+            placeholder="未命名"
+            className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onBlur={() => void commitTitle()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !isImeKey(event.nativeEvent)) event.currentTarget.blur();
             }}
           />
-        </div>
-        <input
-          ref={titleInput}
-          aria-label="标题"
-          placeholder="未命名"
-          className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          onBlur={() => void commitTitle()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !isImeKey(event.nativeEvent)) event.currentTarget.blur();
-          }}
-        />
+        </header>
         <NoteEditor
           ref={(handle) => {
             localEditor.current = handle;
