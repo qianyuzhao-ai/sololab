@@ -14,6 +14,7 @@ import {
   LayoutList,
   Pencil,
   Plus,
+  Puzzle,
   RefreshCw,
   SquarePen,
   Terminal,
@@ -23,14 +24,15 @@ import {
   lazy,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   Suspense,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
 import { Dialog } from "../../components/dialog.tsx";
 import { TextField } from "../../components/text-field.tsx";
 import {
@@ -85,6 +87,7 @@ import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingPluginsPage } from "./coding-plugins-page.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
@@ -110,6 +113,8 @@ const CodingFilesPanel = lazy(() =>
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const PROJECTLESS_KEY = "sololab.coding.projectlessThreadIds";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
+/** 对话区最窄多宽：会话栏（w-80）在对话区里面，再窄就放不下了。 */
+const MAIN_MIN_WIDTH = "320px";
 
 function readSidebarWidth() {
   try {
@@ -160,9 +165,14 @@ export function CodexProjects({
   restoreThread?: CodingSessionSelection;
   onThreadChange: (selection?: CodingSessionSelection) => void;
 }) {
-  const { sidebarOpen, codingTitlebar } = useShell();
+  const { sidebarOpen, setSidebarOpen, codingTitlebar } = useShell();
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
+  // 左栏和右侧面板一直挂在拖动组里，开关只是折叠到 0 宽。
+  // 拖动库按「组里有哪些面板」分别记布局，面板一增一减就会套用上次那套旧布局，宽度会跳。
+  const sidebarPanel = useRef<PanelImperativeHandle>(null);
+  const rightPanel = useRef<PanelImperativeHandle>(null);
+  const [initialSidebarOpen] = useState(sidebarOpen);
   const [recentProjects, setRecentProjects] = useState(readRecentProjects);
   // 「从列表中移除」的项目；重新添加同一个目录时 rememberProject 会把它放出来。
   const [hiddenProjects, setHiddenProjects] = useState(readHiddenProjects);
@@ -191,7 +201,6 @@ export function CodexProjects({
   // 内置浏览器也一样：关掉面板时标签页和原生 WebView 都留着。
   const [browserOpen, setBrowserOpen] = useState(false);
   const [lastBrowserProject, setLastBrowserProject] = useState<string>();
-  const [rightPanelRestoreWidth, setRightPanelRestoreWidth] = useState<number>();
   const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
   const [rightFullscreen, setRightFullscreen] = useState<RightPanel>();
@@ -210,6 +219,8 @@ export function CodexProjects({
   const [deleteTarget, setDeleteTarget] = useState<v2.Thread>();
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
+  // 对话区的位置现在显示「插件」页。对话区只是藏起来，草稿和滚动位置都还在。
+  const [pluginsView, setPluginsView] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
   const threadSelection = useRef(0);
@@ -401,6 +412,7 @@ export function CodexProjects({
 
   async function openThread(thread: v2.Thread, isNew = false) {
     if (inFlight.current) return;
+    setPluginsView(false);
     const selection = ++threadSelection.current;
     setRestoring(false);
     if (thread.id === active?.id) return;
@@ -513,6 +525,7 @@ export function CodexProjects({
 
   /** 新聊天：回到空白页，可以换项目，发第一条消息才建会话。path 为 null 是不在项目里。 */
   function openDraft(path: string | null) {
+    setPluginsView(false);
     threadSelection.current += 1;
     setActive(undefined);
     onThreadChange();
@@ -570,8 +583,6 @@ export function CodexProjects({
     if (visibleBrowserProject) setLastBrowserProject(visibleBrowserProject);
   }, [visibleBrowserProject]);
   const rightPanelVisible = diffOpen || terminalVisible || filesVisible || browserVisible;
-  const hasRightPanel =
-    diffOpen || Boolean(terminalProject) || Boolean(filesProject) || Boolean(browserProject);
   const expandedPanel =
     (rightFullscreen === "diff" && diffOpen) ||
     (rightFullscreen === "terminal" && terminalVisible) ||
@@ -582,14 +593,47 @@ export function CodexProjects({
   const rightExpanded = Boolean(expandedPanel);
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
+  // 开关左栏、右侧面板时，用拖动库自己的折叠/展开，它会记住折叠前的宽度，空出来的地方只给对话区。
+  // applied 记的是面板现在实际是开还是关，挂载时已经按 defaultSize 摆好，不用再动。
+  const sidebarApplied = useRef(initialSidebarOpen);
+  useLayoutEffect(() => {
+    const panel = sidebarPanel.current;
+    if (!panel || sidebarApplied.current === sidebarOpen) return;
+    sidebarApplied.current = sidebarOpen;
+    // 左栏按像素记宽度（窗口变宽变窄时它不跟着缩放），所以展开时按记下的像素宽度来。
+    if (sidebarOpen) panel.resize(`${sidebarWidth.current}px`);
+    else panel.collapse();
+  }, [sidebarOpen]);
+  const rightApplied = useRef(false);
+  const rightOpenedBefore = useRef(false);
+  useLayoutEffect(() => {
+    const panel = rightPanel.current;
+    if (!panel || rightApplied.current === rightPanelVisible) return;
+    rightApplied.current = rightPanelVisible;
+    if (!rightPanelVisible) panel.collapse();
+    else if (rightOpenedBefore.current) panel.expand();
+    else panel.resize("45%");
+    rightOpenedBefore.current = true;
+  }, [rightPanelVisible]);
+
+  /** 用户把左栏或右侧面板拖到底时，拖动库会把它折叠掉；这时把开关状态也改成关。 */
+  function syncCollapsedByDrag(layout: Layout, { isUserInteraction }: LayoutChangedMeta) {
+    if (!isUserInteraction) return;
+    if (sidebarOpen && layout["coding-sidebar"] === 0) {
+      sidebarApplied.current = false;
+      setSidebarOpen(false);
+    }
+    if (rightPanelVisible && !rightExpanded && layout["coding-right-sidebar"] === 0) {
+      rightApplied.current = false;
+      hideRightPanel();
+    }
+  }
+
   function toggleRightFullscreen(panel: RightPanel) {
     setRightFullscreen((expanded) => (expanded === panel ? undefined : panel));
   }
 
   function hideRightPanel() {
-    if (!rightExpanded && rightPanelWidth.current > 0) {
-      setRightPanelRestoreWidth(rightPanelWidth.current);
-    }
     setTerminalOpen(false);
     setFilesOpen(false);
     setBrowserOpen(false);
@@ -825,7 +869,7 @@ export function CodexProjects({
                 <TooltipContent>新聊天</TooltipContent>
               </Tooltip>
             )}
-            {activeTitle && (
+            {activeTitle && !pluginsView && (
               <>
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
                 {currentProject && (
@@ -943,21 +987,25 @@ export function CodexProjects({
           />,
           codingTitlebar,
         )}
-      <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
-        {sidebarOpen && (
-          <CodingSidebarPanel
-            layoutKey={hasRightPanel}
-            getWidth={() => sidebarWidth.current}
-            onWidthChange={syncSidebarWidth}
+      <ResizablePanelGroup
+        orientation="horizontal"
+        className="min-w-0 flex-1"
+        onLayoutChanged={syncCollapsedByDrag}
+      >
+        <CodingSidebarPanel
+          panelRef={sidebarPanel}
+          defaultWidth={initialSidebarOpen ? initialSidebarWidth : 0}
+          onWidthChange={syncSidebarWidth}
+        >
+          <aside
+            inert={rightExpanded || !sidebarOpen}
+            aria-label="项目和会话"
+            className="flex h-full min-h-0 flex-col bg-sidebar"
           >
-            <aside
-              inert={rightExpanded}
-              aria-label="项目和会话"
-              className="flex h-full min-h-0 flex-col bg-sidebar"
-            >
-              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
-                <header className="flex flex-col gap-3">
-                  {account}
+            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
+              <header className="flex flex-col gap-3">
+                {account}
+                <div className="flex flex-col gap-1">
                   <Button
                     variant="ghost"
                     className="w-full justify-start gap-2 hover:bg-foreground/20!"
@@ -966,339 +1014,348 @@ export function CodexProjects({
                   >
                     <SquarePen /> 新聊天
                   </Button>
-                </header>
-                <SidebarSection
-                  label={archived ? "已归档" : "项目"}
-                  open={projectsOpen}
-                  onOpenChange={setProjectsOpen}
-                  actions={
-                    <>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            className="hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
-                            aria-label="项目会话选项"
-                            disabled={busy}
-                          >
-                            <Ellipsis />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-max! whitespace-nowrap">
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              void discovery.refetch();
-                              void projectless.refetch();
-                              void queryClient.invalidateQueries({
-                                queryKey: ["codex", "threads"],
-                              });
-                              if (active)
-                                void queryClient.invalidateQueries({
-                                  queryKey: ["codex", "thread-preview", active.id],
-                                });
-                            }}
-                          >
-                            <RefreshCw /> 刷新本机项目与会话
-                          </DropdownMenuItem>
-                          {project && (
-                            <DropdownMenuItem onSelect={() => setArchived((value) => !value)}>
-                              <Archive /> {archived ? "查看项目会话" : "查看归档会话"}
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="hover:bg-foreground/20! data-[state=open]:bg-foreground/20! data-[state=open]:opacity-100!"
-                        data-state={pickingProject ? "open" : undefined}
-                        disabled={busy}
-                        aria-label="选择目录"
-                        title="添加项目目录"
-                        onClick={() =>
-                          void run(async () => {
-                            await pickProject();
-                          }, "无法选择项目目录。")
-                        }
-                      >
-                        <Plus />
-                      </Button>
-                    </>
-                  }
-                >
-                  {(discovery.isPending || projectless.isPending) && !projects.length && (
-                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                      正在读取本机项目…
-                    </p>
-                  )}
-                  {discovery.isError && (
-                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                      暂时无法读取本机项目。
-                    </p>
-                  )}
-                  {discovery.isSuccess && !projectless.isPending && !projects.length && (
-                    <p className="px-2.5 py-1 text-sm text-muted-foreground">还没有项目</p>
-                  )}
-                  <ProjectPicker
-                    projects={projects}
-                    expandedProjects={expandedProjects}
-                    disabled={busy}
-                    onToggle={toggleProject}
-                    onNewThread={(path) => openDraft(path)}
-                    actions={projectActions}
-                    renderThreads={(path) => (
-                      <ProjectThreads
-                        client={client}
-                        project={path}
-                        archived={archived}
-                        projectlessIds={projectlessIds}
-                        started={started}
-                        activeId={active?.id}
-                        busy={busy}
-                        onOpen={openThread}
-                        titleOf={titleOf}
-                        actions={threadActions}
-                      />
-                    )}
-                  />
-                </SidebarSection>
-                <SidebarSection label="最近" open={recentOpen} onOpenChange={setRecentOpen}>
-                  {discovery.isPending || projectless.isPending ? (
-                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                      正在读取会话…
-                    </p>
-                  ) : !recentThreads.length && (discovery.isError || projectless.isError) ? (
-                    <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                      暂时无法读取最近会话。
-                    </p>
-                  ) : !recentThreads.length ? (
-                    <p className="px-2.5 py-1 text-sm text-muted-foreground">
-                      暂无未归属项目的对话
-                    </p>
-                  ) : (
-                    <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
-                      {recentThreads.map((thread) => (
-                        <ThreadRow
-                          key={thread.id}
-                          title={titleOf(thread)}
-                          active={active?.id === thread.id}
-                          disabled={busy}
-                          actions={threadActions(thread)}
-                          onOpen={() =>
-                            openThread(
-                              thread,
-                              started.some((item) => item.id === thread.id),
-                            )
-                          }
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </SidebarSection>
-                {discovery.hasNextPage && (
                   <Button
                     variant="ghost"
-                    size="sm"
-                    disabled={discovery.isFetching}
-                    onClick={() => void discovery.fetchNextPage()}
+                    className={`w-full justify-start gap-2 ${pluginsView ? "bg-accent hover:bg-foreground/25!" : "hover:bg-foreground/20!"}`}
+                    aria-current={pluginsView ? "page" : undefined}
+                    onClick={() => setPluginsView(true)}
                   >
-                    {discovery.isFetchingNextPage ? "正在读取…" : "加载更多本机会话"}
+                    <Puzzle /> 插件
                   </Button>
+                </div>
+              </header>
+              <SidebarSection
+                label={archived ? "已归档" : "项目"}
+                open={projectsOpen}
+                onOpenChange={setProjectsOpen}
+                actions={
+                  <>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className="hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
+                          aria-label="项目会话选项"
+                          disabled={busy}
+                        >
+                          <Ellipsis />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-max! whitespace-nowrap">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            void discovery.refetch();
+                            void projectless.refetch();
+                            void queryClient.invalidateQueries({
+                              queryKey: ["codex", "threads"],
+                            });
+                            if (active)
+                              void queryClient.invalidateQueries({
+                                queryKey: ["codex", "thread-preview", active.id],
+                              });
+                          }}
+                        >
+                          <RefreshCw /> 刷新本机项目与会话
+                        </DropdownMenuItem>
+                        {project && (
+                          <DropdownMenuItem onSelect={() => setArchived((value) => !value)}>
+                            <Archive /> {archived ? "查看项目会话" : "查看归档会话"}
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="hover:bg-foreground/20! data-[state=open]:bg-foreground/20! data-[state=open]:opacity-100!"
+                      data-state={pickingProject ? "open" : undefined}
+                      disabled={busy}
+                      aria-label="选择目录"
+                      title="添加项目目录"
+                      onClick={() =>
+                        void run(async () => {
+                          await pickProject();
+                        }, "无法选择项目目录。")
+                      }
+                    >
+                      <Plus />
+                    </Button>
+                  </>
+                }
+              >
+                {(discovery.isPending || projectless.isPending) && !projects.length && (
+                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                    正在读取本机项目…
+                  </p>
                 )}
-              </div>
-            </aside>
-          </CodingSidebarPanel>
-        )}
-        {sidebarOpen && (
-          <ResizableHandle
-            aria-label="调整 Coding 左栏宽度"
-            disabled={rightExpanded}
-            className="hover:bg-ring"
-          />
-        )}
-        <ResizablePanel id="coding-main" inert={rightExpanded} className="flex min-w-0">
-          <CodingMain
-            key={
-              active && boundDraft?.threadId === active.id
-                ? boundDraft.key
-                : (active?.id ?? draft?.key ?? project)
-            }
-            client={client}
-            project={currentProject}
-            projectMenuDisabled={busy}
-            projects={projects}
-            onSelectProject={selectComposerProject}
-            onChooseProject={() =>
-              void run(async () => {
-                const path = await pickProject();
-                if (path) selectComposerProject(path);
-              }, "无法选择项目目录。")
-            }
-            onBranch={(turnId) => run(() => forkThread(active, turnId), "无法分支会话。")}
-            onCreateThread={
-              !active && draft ? () => startThread(draft.project, draft.key) : undefined
-            }
-            approvals={approvals}
-            denials={denials}
-            queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
-            onQueueTurn={turnQueue.enqueue}
-            onRemoveQueuedTurn={turnQueue.remove}
-            onRetryQueuedTurn={turnQueue.retry}
-            pendingQuestions={
-              activeQuestions.length
-                ? activeQuestions.map(({ id, params, answer }) => (
-                    <CodingQuestionnaire
-                      key={`${typeof id}:${id}`}
-                      questions={params.questions}
-                      onSubmit={answer}
+                {discovery.isError && (
+                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                    暂时无法读取本机项目。
+                  </p>
+                )}
+                {discovery.isSuccess && !projectless.isPending && !projects.length && (
+                  <p className="px-2.5 py-1 text-sm text-muted-foreground">还没有项目</p>
+                )}
+                <ProjectPicker
+                  projects={projects}
+                  expandedProjects={expandedProjects}
+                  disabled={busy}
+                  onToggle={toggleProject}
+                  onNewThread={(path) => openDraft(path)}
+                  actions={projectActions}
+                  renderThreads={(path) => (
+                    <ProjectThreads
+                      client={client}
+                      project={path}
+                      archived={archived}
+                      projectlessIds={projectlessIds}
+                      started={started}
+                      activeId={pluginsView ? undefined : active?.id}
+                      busy={busy}
+                      onOpen={openThread}
+                      titleOf={titleOf}
+                      actions={threadActions}
                     />
-                  ))
-                : undefined
-            }
-            thread={active}
-            isNew={started.some((thread) => thread.id === active?.id)}
-            error={error}
-            restoring={restoring}
-            onSlashAction={async (action) => {
-              if (action === "new") openDraft(currentProject ?? null);
-              else if (action === "fork") await forkThread();
-              else if (action === "archive" && active) await changeThread(active, "thread/archive");
-              else if (action === "diff") {
-                showRightPanel("diff");
-                setWorkspaceDiffRequest((count) => count + 1);
+                  )}
+                />
+              </SidebarSection>
+              <SidebarSection label="最近" open={recentOpen} onOpenChange={setRecentOpen}>
+                {discovery.isPending || projectless.isPending ? (
+                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                    正在读取会话…
+                  </p>
+                ) : !recentThreads.length && (discovery.isError || projectless.isError) ? (
+                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+                    暂时无法读取最近会话。
+                  </p>
+                ) : !recentThreads.length ? (
+                  <p className="px-2.5 py-1 text-sm text-muted-foreground">暂无未归属项目的对话</p>
+                ) : (
+                  <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
+                    {recentThreads.map((thread) => (
+                      <ThreadRow
+                        key={thread.id}
+                        title={titleOf(thread)}
+                        active={!pluginsView && active?.id === thread.id}
+                        disabled={busy}
+                        actions={threadActions(thread)}
+                        onOpen={() =>
+                          openThread(
+                            thread,
+                            started.some((item) => item.id === thread.id),
+                          )
+                        }
+                      />
+                    ))}
+                  </ul>
+                )}
+              </SidebarSection>
+              {discovery.hasNextPage && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={discovery.isFetching}
+                  onClick={() => void discovery.fetchNextPage()}
+                >
+                  {discovery.isFetchingNextPage ? "正在读取…" : "加载更多本机会话"}
+                </Button>
+              )}
+            </div>
+          </aside>
+        </CodingSidebarPanel>
+        {/* 面板收起时分隔条留着，只是变成 0 宽且看不见：display:none 会让拖动库算错旁边分隔条的拖动范围。 */}
+        <ResizableHandle
+          aria-label="调整 Coding 左栏宽度"
+          disabled={rightExpanded || !sidebarOpen}
+          className={sidebarOpen ? "hover:bg-ring" : "invisible w-0"}
+        />
+        <ResizablePanel
+          id="coding-main"
+          inert={rightExpanded}
+          minSize={MAIN_MIN_WIDTH}
+          className="flex min-w-0"
+        >
+          {pluginsView && (
+            <CodingPluginsPage client={client} project={currentProject} threadId={active?.id} />
+          )}
+          <div className={pluginsView ? "hidden" : "flex min-w-0 flex-1"}>
+            <CodingMain
+              key={
+                active && boundDraft?.threadId === active.id
+                  ? boundDraft.key
+                  : (active?.id ?? draft?.key ?? project)
               }
-            }}
-          />
-          {sessionOpen && (
-            <CodingSessionPanel
-              className="w-80 shrink-0 border-l border-border"
               client={client}
               project={currentProject}
-              threadId={active?.id}
+              projectMenuDisabled={busy}
+              projects={projects}
+              onSelectProject={selectComposerProject}
+              onChooseProject={() =>
+                void run(async () => {
+                  const path = await pickProject();
+                  if (path) selectComposerProject(path);
+                }, "无法选择项目目录。")
+              }
+              onBranch={(turnId) => run(() => forkThread(active, turnId), "无法分支会话。")}
+              onCreateThread={
+                !active && draft ? () => startThread(draft.project, draft.key) : undefined
+              }
+              approvals={approvals}
+              denials={denials}
+              queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
+              onQueueTurn={turnQueue.enqueue}
+              onRemoveQueuedTurn={turnQueue.remove}
+              onRetryQueuedTurn={turnQueue.retry}
+              pendingQuestions={
+                activeQuestions.length
+                  ? activeQuestions.map(({ id, params, answer }) => (
+                      <CodingQuestionnaire
+                        key={`${typeof id}:${id}`}
+                        questions={params.questions}
+                        onSubmit={answer}
+                      />
+                    ))
+                  : undefined
+              }
+              thread={active}
+              isNew={started.some((thread) => thread.id === active?.id)}
+              error={error}
+              restoring={restoring}
+              onSlashAction={async (action) => {
+                if (action === "new") openDraft(currentProject ?? null);
+                else if (action === "fork") await forkThread();
+                else if (action === "archive" && active)
+                  await changeThread(active, "thread/archive");
+                else if (action === "diff") {
+                  showRightPanel("diff");
+                  setWorkspaceDiffRequest((count) => count + 1);
+                }
+              }}
+            />
+            {sessionOpen && (
+              <CodingSessionPanel
+                className="w-80 shrink-0 border-l border-border"
+                client={client}
+                project={currentProject}
+                threadId={active?.id}
+              />
+            )}
+          </div>
+        </ResizablePanel>
+        <ResizableHandle
+          aria-label="调整右侧面板宽度"
+          disabled={rightExpanded || !rightPanelVisible}
+          className={rightPanelVisible ? "hover:bg-ring" : "invisible w-0"}
+        />
+        <ResizablePanel
+          id="coding-right-sidebar"
+          panelRef={rightPanel}
+          inert={!rightPanelVisible}
+          className={
+            rightExpanded
+              ? "absolute inset-0 z-10 bg-background"
+              : rightPanelVisible
+                ? undefined
+                : "invisible"
+          }
+          style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
+          collapsible
+          collapsedSize={0}
+          defaultSize={0}
+          minSize="240px"
+          maxSize="75%"
+          onResize={({ inPixels }) => {
+            if (!inPixels) return;
+            rightPanelWidth.current = inPixels;
+            codingTitlebar?.style.setProperty("--coding-right-panel-width", `${inPixels}px`);
+          }}
+        >
+          {diffOpen && (
+            <CodingDiffPanel
+              key={`${currentProject}:${workspaceDiffRequest}`}
+              client={client}
+              project={currentProject}
+              titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
+              expanded={expandedPanel === "diff"}
+              onToggleExpand={() => toggleRightFullscreen("diff")}
+              onClose={hideRightPanel}
             />
           )}
-        </ResizablePanel>
-        {hasRightPanel && (
-          <>
-            <ResizableHandle
-              aria-label="调整右侧面板宽度"
-              disabled={rightExpanded || !rightPanelVisible}
-              className={rightPanelVisible ? "hover:bg-ring" : "hidden"}
-            />
-            <ResizablePanel
-              id="coding-right-sidebar"
-              inert={!rightPanelVisible}
-              className={
-                rightExpanded
-                  ? "absolute inset-0 z-10 bg-background"
-                  : rightPanelVisible
-                    ? undefined
-                    : "invisible"
-              }
-              style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
-              defaultSize={rightPanelVisible ? (rightPanelRestoreWidth ?? "45%") : 0}
-              minSize={rightPanelVisible ? "240px" : 0}
-              maxSize={rightPanelVisible ? "75%" : 0}
-              onResize={({ inPixels }) => {
-                if (!inPixels) return;
-                rightPanelWidth.current = inPixels;
-                codingTitlebar?.style.setProperty("--coding-right-panel-width", `${inPixels}px`);
-              }}
-            >
-              {diffOpen && (
-                <CodingDiffPanel
-                  key={`${currentProject}:${workspaceDiffRequest}`}
+          {browserProject && (
+            <div hidden={!browserVisible} className="h-full min-h-0">
+              <Suspense
+                fallback={
+                  <p role="status" className="p-3 text-sm text-muted-foreground">
+                    正在加载浏览器…
+                  </p>
+                }
+              >
+                <CodingBrowserPanel
+                  key={browserProject}
                   client={client}
-                  project={currentProject}
-                  titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
-                  expanded={expandedPanel === "diff"}
-                  onToggleExpand={() => toggleRightFullscreen("diff")}
+                  project={browserProject}
+                  visible={browserVisible}
+                  onRunCommand={(title, command) => runInTerminal(browserProject, title, command)}
+                  titlebar={browserVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
+                  expanded={expandedPanel === "browser"}
+                  onToggleExpand={() => toggleRightFullscreen("browser")}
                   onClose={hideRightPanel}
                 />
-              )}
-              {browserProject && (
-                <div hidden={!browserVisible} className="h-full min-h-0">
-                  <Suspense
-                    fallback={
-                      <p role="status" className="p-3 text-sm text-muted-foreground">
-                        正在加载浏览器…
-                      </p>
-                    }
-                  >
-                    <CodingBrowserPanel
-                      key={browserProject}
-                      client={client}
-                      project={browserProject}
-                      visible={browserVisible}
-                      onRunCommand={(title, command) =>
-                        runInTerminal(browserProject, title, command)
-                      }
-                      titlebar={
-                        browserVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null
-                      }
-                      expanded={expandedPanel === "browser"}
-                      onToggleExpand={() => toggleRightFullscreen("browser")}
-                      onClose={hideRightPanel}
-                    />
-                  </Suspense>
-                </div>
-              )}
-              {filesProject && (
-                <div hidden={!filesVisible} className="h-full min-h-0">
-                  <Suspense
-                    fallback={
-                      <p role="status" className="p-3 text-sm text-muted-foreground">
-                        正在加载文件面板…
-                      </p>
-                    }
-                  >
-                    <CodingFilesPanel
-                      key={filesProject}
-                      client={client}
-                      project={filesProject}
-                      onOpenInTerminal={(dir) => {
-                        runInTerminal(
-                          filesProject,
-                          dir.split("/").filter(Boolean).at(-1) ?? "终端",
-                          `cd ${shellQuote(dir)}`,
-                        );
-                        showRightPanel("terminal");
-                      }}
-                      titlebar={filesVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
-                      expanded={expandedPanel === "files"}
-                      onToggleExpand={() => toggleRightFullscreen("files")}
-                      onClose={hideRightPanel}
-                    />
-                  </Suspense>
-                </div>
-              )}
-              {terminalProject && (
-                <div hidden={!terminalVisible} className="h-full min-h-0">
-                  <Suspense
-                    fallback={
-                      <p role="status" className="p-3 text-sm text-muted-foreground">
-                        正在加载终端…
-                      </p>
-                    }
-                  >
-                    <CodingTerminal
-                      key={terminalProject}
-                      project={terminalProject}
-                      visible={terminalVisible}
-                      titlebar={
-                        terminalVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null
-                      }
-                      expanded={expandedPanel === "terminal"}
-                      onToggleExpand={() => toggleRightFullscreen("terminal")}
-                      onClose={hideRightPanel}
-                    />
-                  </Suspense>
-                </div>
-              )}
-            </ResizablePanel>
-          </>
-        )}
+              </Suspense>
+            </div>
+          )}
+          {filesProject && (
+            <div hidden={!filesVisible} className="h-full min-h-0">
+              <Suspense
+                fallback={
+                  <p role="status" className="p-3 text-sm text-muted-foreground">
+                    正在加载文件面板…
+                  </p>
+                }
+              >
+                <CodingFilesPanel
+                  key={filesProject}
+                  client={client}
+                  project={filesProject}
+                  onOpenInTerminal={(dir) => {
+                    runInTerminal(
+                      filesProject,
+                      dir.split("/").filter(Boolean).at(-1) ?? "终端",
+                      `cd ${shellQuote(dir)}`,
+                    );
+                    showRightPanel("terminal");
+                  }}
+                  titlebar={filesVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
+                  expanded={expandedPanel === "files"}
+                  onToggleExpand={() => toggleRightFullscreen("files")}
+                  onClose={hideRightPanel}
+                />
+              </Suspense>
+            </div>
+          )}
+          {terminalProject && (
+            <div hidden={!terminalVisible} className="h-full min-h-0">
+              <Suspense
+                fallback={
+                  <p role="status" className="p-3 text-sm text-muted-foreground">
+                    正在加载终端…
+                  </p>
+                }
+              >
+                <CodingTerminal
+                  key={terminalProject}
+                  project={terminalProject}
+                  visible={terminalVisible}
+                  titlebar={terminalVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
+                  expanded={expandedPanel === "terminal"}
+                  onToggleExpand={() => toggleRightFullscreen("terminal")}
+                  onClose={hideRightPanel}
+                />
+              </Suspense>
+            </div>
+          )}
+        </ResizablePanel>
       </ResizablePanelGroup>
       <RenameThreadDialog
         thread={renameTarget}
@@ -1341,25 +1398,23 @@ export function CodexProjects({
 
 function CodingSidebarPanel({
   children,
-  layoutKey,
-  getWidth,
+  panelRef,
+  defaultWidth,
   onWidthChange,
 }: {
   children: ReactNode;
-  /** 同一组里的面板有增减时（比如右栏开关）换一个值。 */
-  layoutKey: unknown;
-  getWidth: () => number;
+  panelRef: RefObject<PanelImperativeHandle | null>;
+  /** 挂载时的宽度（像素），0 是收起。之后的开关由外面通过 panelRef 折叠、展开。 */
+  defaultWidth: number;
   onWidthChange: (width: number) => void;
 }) {
-  // 拖动库在面板增减时会按各面板的 defaultSize 重排。只在挂载时读一次的话，
-  // 用户拖过左栏后再开关右栏，左栏会跳回挂载时的宽度。
-  // 所以面板增减时把 defaultSize 换成当前宽度；平时不变，免得拖动时反复重新注册面板。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在面板增减时重新读取宽度
-  const defaultSize = useMemo(() => `${getWidth()}px`, [layoutKey]);
   return (
     <ResizablePanel
       id="coding-sidebar"
-      defaultSize={defaultSize}
+      panelRef={panelRef}
+      collapsible
+      collapsedSize={0}
+      defaultSize={`${defaultWidth}px`}
       minSize={`${SIDEBAR_WIDTH.min}px`}
       maxSize={`${SIDEBAR_WIDTH.max}px`}
       groupResizeBehavior="preserve-pixel-size"

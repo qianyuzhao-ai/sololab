@@ -3,24 +3,34 @@
   "configurations": [
     {
       "name": "dev",
+      "cwd": "/Users/hugo/Developer/sololab",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev"],
       "port": 5173
     },
     {
       "name": "storybook",
+      "cwd": "/Users/hugo/Developer/sololab",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["storybook"],
       "port": 6006
     },
     {
       "name": "storybook-static",
+      "cwd": "/Users/hugo/Developer/sololab",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "6007", "-d", "apps/web/storybook-static"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "6007",
+        "--directory",
+        "/Users/hugo/Developer/sololab/apps/web/storybook-static"
+      ],
       "port": 6007
     },
     {
       "name": "desktop",
+      "cwd": "/Users/hugo/Developer/sololab",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev:desktop"],
       "port": 5173

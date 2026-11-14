@@ -1,10 +1,18 @@
 # SoloLab 总计划
 
-版本 v1.2 · 2026-11-14
+版本 v1.4 · 2026-11-14
 
 这份文档只管大方向：做什么、不做什么、按什么顺序做。具体怎么做写在每个版本的执行文档里（`docs/v1.md`、`docs/v2.md` ……）。
 
 ## 更新记录
+
+### v1.4（2026-11-14）
+
+- 插件页可以添加东西了：新建或导入 Skill，添加、删除 MCP 服务，给要登录的 MCP 走浏览器授权。写的是本机 Codex 的配置（`~/.codex/config.toml`、`~/.codex/skills/`），命令行里的 Codex 也会看到。
+
+### v1.3（2026-11-14）
+
+- Coding 左栏「新聊天」下面加「插件」入口，点开在对话区的位置显示插件页，只读列出 Codex 现在能用的 Skill 和 MCP 服务。
 
 ### v1.2（2026-11-14）
 
@@ -125,5 +133,7 @@ V2 以后只写方向，开工前再写详细设计。顺序可以调整。
 | personal agent 与 Codex | 以后要能调用 Codex。现在只预留：Codex 由主进程统一管，会话记录发起方，审批永远给人 | v1.0 |
 | 文档 | 总计划 `docs/plan.md` + 每版一份执行文档，都用 Markdown；不再写 HTML、不再发布分享网页 | v1.0 |
 | 打包和发布 | 单独写在 `docs/release.md`。V1 只做本机发布（签名、装进「应用程序」）；公证、上传、自动更新等要在第二台 Mac 上用时再做。更新文件放哪（倾向 Cloudflare R2）到那时再定 | v1.2 |
+| Codex 的 Skill 和 MCP | 左栏「新聊天」下面加「插件」入口，点开是一个单独的页面（占对话区的位置，左栏不动），分 Skill、MCP 两个 tab，可以搜索，只读展示 Codex 自己配置里的东西（`skills/list`、`mcpServerStatus/list`）。跟删掉的多 agent 版 MCP、Skill 界面不是一回事：那套是自己管配置，这里只是把 Codex 的读出来看。开关 Skill、MCP 登录、装插件先不做 | v1.3 |
+| Codex 的 Skill 和 MCP（改） | 插件页能添加：Skill 新建（生成 `SKILL.md`）或从文件夹导入，放进 `~/.codex/skills/`；MCP 分本机命令和远程两种，写进 `~/.codex/config.toml` 的 `mcp_servers`，写完让 Codex 重新加载；要登录的 MCP 走 Codex 的 OAuth。都通过 Codex app-server 的接口写，不自己改文件；写配置带版本号，防止覆盖别处同时做的修改。只能删自己 config.toml 里的 MCP，项目和插件带来的不动。插件市场、开关 Skill 先不做 | v1.4 |
 | 设计体系 | 保留 tokens、shadcn/ui 和「Mac 原生感」，这轮不做视觉换新 | v1.0 |
 | 设计体系（改） | 去掉自己定义的 token，改回 Tailwind 默认值和 shadcn/ui 原版组件、原版主题；Figma 不再是样式源头。原来的 token 留下的问题太多，修不动，先回到默认，用出问题再定制 | v1.1 |
