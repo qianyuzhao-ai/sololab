@@ -59,15 +59,16 @@ export function CodingMcpDialog({
   onOpenChange,
 }: {
   client: CodexConnection;
-  threadId: string;
+  /** 新聊天还没有会话，这时列的是配置里的服务，没有连接状态。 */
+  threadId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const servers = useQuery({
-    queryKey: ["codex", "mcp-status", threadId],
+    queryKey: ["codex", "mcp-status", threadId ?? null],
     queryFn: () =>
       client.request<v2.ListMcpServerStatusResponse>("mcpServerStatus/list", {
-        threadId,
+        threadId: threadId ?? null,
         detail: "toolsAndAuthOnly",
       }),
     enabled: open,

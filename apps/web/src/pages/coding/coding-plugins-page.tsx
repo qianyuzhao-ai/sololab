@@ -7,9 +7,9 @@ import {
   FolderInput,
   LogIn,
   Plus,
-  ScrollText,
   Search,
   Server,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -427,7 +427,7 @@ function SkillPane({ list, keyword }: { list: SkillList; keyword: string }) {
                 title={skill.path}
               >
                 <ItemMedia variant="icon">
-                  <ScrollText />
+                  <Sparkles />
                 </ItemMedia>
                 <ItemContent className="min-w-0">
                   <ItemTitle>

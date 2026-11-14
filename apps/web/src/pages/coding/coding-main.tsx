@@ -13,6 +13,7 @@ import {
   Plus,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Terminal,
   UserCheck,
   X,
@@ -422,7 +423,9 @@ function CodingMainContent({
   const settingsDisabled = sending || Boolean(activeTurn) || loading || loadError;
 
   // ---- / 命令 ----
-  const slashOpen = slashText(draft) !== undefined && !slashDismissed && Boolean(thread);
+  // 新聊天还没建会话，也要能用 / 和 Skill；要会话的命令在面板里标成不可用。
+  const slashOpen =
+    slashText(draft) !== undefined && !slashDismissed && Boolean(thread || onCreateThread);
   const skillsQuery = useQuery({
     queryKey: ["codex", "skills", project ?? null],
     queryFn: async () => {
@@ -441,7 +444,11 @@ function CodingMainContent({
   const slashFiltered = filterSlash(draft, skillsQuery.data ?? []);
   const slashList = slashOpen
     ? slashEntries(slashFiltered.commands, slashFiltered.skills, (command) =>
-        slashUnavailable(command, { running: Boolean(activeTurn), hasProject: Boolean(project) }),
+        slashUnavailable(command, {
+          running: Boolean(activeTurn),
+          hasProject: Boolean(project),
+          hasThread: Boolean(thread),
+        }),
       )
     : [];
   const slashUsable = slashList.filter((entry) => entry.kind === "skill" || !entry.unavailable);
@@ -505,11 +512,12 @@ function CodingMainContent({
   }
 
   async function runSlash(command: SlashCommand, argument: string) {
-    if (!thread) return;
+    // 要会话的命令在新聊天里已经标成不可用，走不到这里；保险起见再拦一次。
+    if (command.needsThread && !thread) return;
     setActionError(undefined);
     setNotice(undefined);
     changeDraft("");
-    const threadId = thread.id;
+    const threadId = thread?.id ?? "";
     const review = async (target: v2.ReviewTarget) => {
       const { turn } = await client.request<v2.ReviewStartResponse>("review/start", {
         threadId,
@@ -670,7 +678,7 @@ function CodingMainContent({
     const text = draft.trim();
     if (
       (!editedInput && !text && !attachments.length && !selectedSkills.length) ||
-      (!thread && (!onCreateThread || editedInput)) ||
+      (!thread && !onCreateThread) ||
       loading ||
       loadError ||
       sendLock.current ||
@@ -1027,12 +1035,18 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
               {selectedSkills.length > 0 && (
                 <ul aria-label="已选 Skill" className="flex flex-wrap gap-1">
                   {selectedSkills.map((skill) => (
+                    // 跟附件（灰底）分开：Skill 用描边 + 跟对话里一样的 Sparkles 图标。
                     <li
                       key={skill.path}
-                      className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-xs"
-                      title={skill.description}
+                      className="flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 text-xs"
+                      title={`Skill · ${skill.description}`}
                     >
-                      <span className="truncate">{skill.name}</span>
+                      <Sparkles
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="sr-only">Skill：</span>
+                      <span className="truncate font-medium">{skill.name}</span>
                       <Button
                         variant="ghost"
                         size="icon-xs"
@@ -1484,14 +1498,12 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                   ["本周额度", weekUsed === undefined ? "暂无数据" : `已用 ${weekUsed}%`],
                 ]}
               />
-              {thread && (
-                <CodingMcpDialog
-                  client={client}
-                  threadId={thread.id}
-                  open={mcpOpen}
-                  onOpenChange={setMcpOpen}
-                />
-              )}
+              <CodingMcpDialog
+                client={client}
+                threadId={thread?.id}
+                open={mcpOpen}
+                onOpenChange={setMcpOpen}
+              />
             </div>
           </div>
         </footer>
