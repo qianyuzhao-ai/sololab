@@ -334,7 +334,7 @@ describe("NotesCenter", () => {
   describe("盯着文件夹", () => {
     /** 等到条件成立，最多等 3 秒。文件系统的通知不是马上到的。 */
     async function until(check: () => boolean) {
-      for (let i = 0; i < 60 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
+      await expect.poll(check, { timeout: 3000, interval: 50 }).toBe(true);
     }
 
     it("外面改了一篇笔记：发 external 的 note；自己保存的不发", async () => {
