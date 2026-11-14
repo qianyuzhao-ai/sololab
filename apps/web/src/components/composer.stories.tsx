@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { X } from "lucide-react";
 import { useState } from "react";
 import { Composer, type ComposerProps } from "./composer.tsx";
+import { Attachment, AttachmentMedia } from "./ui/attachment.tsx";
+import { Button } from "./ui/button.tsx";
 
 function Demo(props: Partial<ComposerProps>) {
   const [value, setValue] = useState(props.value ?? "");
@@ -49,6 +52,38 @@ export const Multiline: Story = {
 };
 
 export const Disabled: Story = { render: () => <Demo disabled /> };
+
+export const ImagePreview: Story = {
+  render: () => {
+    const [visible, setVisible] = useState(true);
+    return (
+      <Demo
+        variant="coding"
+        hasAttachments={visible}
+        attachments={
+          visible && (
+            <div className="relative w-fit">
+              <Attachment size="sm" className="min-w-0">
+                <AttachmentMedia variant="image" className="w-28!">
+                  <img src="/avatars/shadcn-demo.jpg" alt="示例图片" />
+                </AttachmentMedia>
+              </Attachment>
+              <Button
+                variant="secondary"
+                size="icon-xs"
+                className="absolute right-1 top-1 rounded-full"
+                aria-label="移除示例图片"
+                onClick={() => setVisible(false)}
+              >
+                <X />
+              </Button>
+            </div>
+          )
+        }
+      />
+    );
+  },
+};
 
 export const DropFiles: Story = {
   render: () => {

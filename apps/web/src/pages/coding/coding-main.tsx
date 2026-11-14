@@ -1,11 +1,10 @@
 import type { CodexConnection, ReasoningEffort, v2 } from "@sololab/codex-protocol";
+import type { AttachmentKind } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CornerDownLeft,
-  FileText,
   Folder,
   FolderOpen,
-  Image,
   type LucideIcon,
   MessageSquare,
   Mic,
@@ -111,19 +110,12 @@ import {
   type GuardianDenialEntry,
   type PendingApproval,
 } from "./coding-approval.tsx";
+import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingMcpDialog, CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
-import { CodingTimeline } from "./coding-timeline.tsx";
+import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 import { AccountRateLimits, useCodexRateLimits } from "./rate-limit-badge.tsx";
-
-const attachmentKinds = {
-  folder: { icon: Folder, label: "文件夹" },
-  file: { icon: FileText, label: "文件" },
-  image: { icon: Image, label: "图片" },
-};
-
-type AttachmentKind = keyof typeof attachmentKinds;
 
 // 离底部这么近（px）就算「在底部」，开始跟着新内容往下滚。
 const STICK_THRESHOLD = 80;
@@ -808,6 +800,34 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
     }
   }
 
+  const attachmentContent = attachments.length > 0 && (
+    <ul
+      aria-label="附件"
+      className="flex w-full flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden py-1"
+    >
+      {attachments.map((attachment) => (
+        <li key={attachment.path} className="max-w-full shrink-0">
+          <CodingAttachmentCard
+            {...attachment}
+            disabled={sending}
+            onRemove={() =>
+              setAttachments((current) => current.filter((item) => item !== attachment))
+            }
+            preview={
+              attachment.kind === "image" ? (
+                <UserAttachment
+                  part={{ type: "localImage", path: attachment.path }}
+                  client={client}
+                  imageClassName="w-28!"
+                />
+              ) : undefined
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <section
       ref={sectionRef}
@@ -975,40 +995,6 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                   )}
                 </p>
               )}
-              {attachments.length > 0 && (
-                <ul aria-label="附件" className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
-                  {attachments.map((attachment) => {
-                    const { icon: Icon, label } = attachmentKinds[attachment.kind];
-                    return (
-                      <li
-                        key={attachment.path}
-                        title={`${label} · ${attachment.path}`}
-                        className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-xs"
-                      >
-                        <Icon
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                        <span className="sr-only">{label}：</span>
-                        <span className="truncate">{attachment.name}</span>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`移除 ${attachment.name}`}
-                          disabled={sending}
-                          onClick={() =>
-                            setAttachments((current) =>
-                              current.filter((item) => item !== attachment),
-                            )
-                          }
-                        >
-                          <X />
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
               {showDictationHint && (
                 <p role="status" className="text-xs text-muted-foreground">
                   在输入框中按 macOS 的听写快捷键。可在「系统设置 → 键盘 → 听写」查看或启用。
@@ -1099,6 +1085,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                     </div>
                   )}
                   <Composer
+                    attachments={attachmentContent}
                     onKeyDownBefore={slashKeyDown}
                     value={draft}
                     focusKey={composerFocus}

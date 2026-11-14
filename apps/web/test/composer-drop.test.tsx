@@ -46,7 +46,7 @@ function ChatDropFixture({
   );
 }
 
-async function fixture(disabled = false, chatArea = false) {
+async function fixture(disabled = false, chatArea = false, image = false) {
   const { createRoot } = await import("react-dom/client");
   const host = document.createElement("div");
   document.body.append(host);
@@ -59,13 +59,17 @@ async function fixture(disabled = false, chatArea = false) {
         <ChatDropFixture onFilesDrop={onFilesDrop} onSend={onSend} />
       ) : (
         <Composer
-          value="保留草稿"
+          value={image ? "" : "保留草稿"}
           onChange={() => {}}
           onSend={onSend}
           onStop={() => {}}
           generating={false}
           disabled={disabled}
           onFilesDrop={onFilesDrop}
+          hasAttachments={image}
+          attachments={
+            image ? <img src="data:image/png;base64,aGVsbG8=" alt="待发送图片" /> : undefined
+          }
         />
       ),
     ),
@@ -136,4 +140,13 @@ it("禁用状态阻止文件默认打开，但不添加附件", async () => {
   const { group, onFilesDrop } = await fixture(true);
   expect(drag(group, "drop", [new window.File(["text"], "notes.md")]).defaultPrevented).toBe(true);
   expect(onFilesDrop).not.toHaveBeenCalled();
+});
+
+it("待发送图片在输入框内部、文字输入区上方，空草稿也能发送附件", async () => {
+  const { group, input } = await fixture(false, false, true);
+  const image = group.querySelector('img[alt="待发送图片"]');
+  expect(image).not.toBeNull();
+  expect(image && image.compareDocumentPosition(input) & 4).toBe(4);
+  const send = group.querySelector('button[aria-label="发送"]');
+  expect(send?.hasAttribute("disabled")).toBe(false);
 });
