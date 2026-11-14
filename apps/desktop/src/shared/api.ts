@@ -201,6 +201,8 @@ export interface DesktopApi {
     onEvent(listener: (event: PagesEvent) => void): () => void;
   };
   app: {
+    /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
+    showEmojiPanel(): Promise<void>;
     /** 用系统浏览器打开链接，只接受 http 和 https。 */
     openExternal(url: string): Promise<void>;
     /** 让窗口外观（红绿灯等）跟界面的深浅色一致。 */
@@ -268,5 +270,6 @@ export const channels = {
   pagesReadExportImage: "pages:read-export-image",
   pagesEvent: "pages:event",
   appOpenExternal: "app:open-external",
+  appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
 } as const;
