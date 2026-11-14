@@ -3,7 +3,7 @@
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
  * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
- * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）也在这里。
+ * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）、笔记（notes-vault.ts）也在这里。
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -19,18 +19,22 @@ import {
   session,
   shell,
 } from "electron";
-import {
-  type AttachmentKind,
-  type BrowserRect,
-  channels,
-  type ThemeSource,
-} from "../shared/api.ts";
+import { type BrowserRect, channels, type NoteBlock, type ThemeSource } from "../shared/api.ts";
+import type { NotesAIRequest } from "../shared/notes-ai.ts";
 import { setAppIdentity } from "./app-identity.ts";
+import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
 import { EventBatcher } from "./event-batcher.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { checkNotesAI } from "./notes-ai-check.ts";
+import { NotesAIJobs } from "./notes-ai-jobs.ts";
+import { NotesAIKeychain } from "./notes-ai-keychain.ts";
+import { notesAIModel } from "./notes-ai-model.ts";
+import { NotesAISettingsStore } from "./notes-ai-settings.ts";
+import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
+import { NotesVault } from "./notes-vault.ts";
 import {
   APP_URL,
   handleAppProtocol,
@@ -43,6 +47,12 @@ import { ThreadOrigins } from "./thread-origins.ts";
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
+const notesAISettings = new NotesAISettingsStore(
+  join(app.getPath("userData"), "notes-ai.json"),
+  new NotesAIKeychain(`${app.getName()}.notes-ai`),
+);
+const notesAIJobs = new NotesAIJobs(async () => notesAIModel(await notesAISettings.credentials()));
+let testingNotesAI = false;
 // 自己的协议要在 app ready 之前登记。
 registerAppScheme();
 
@@ -56,9 +66,19 @@ const rendererRoot = app.isPackaged
 let mainWindow: BrowserWindow | undefined;
 let quitting = false;
 
+/** 笔记库。删除一律移到废纸篓，删错了还能找回来。 */
+const notes = new NotesVault(join(app.getPath("userData"), "notes.json"), {
+  trash: (path) => shell.trashItem(path),
+});
+/** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
+const notesMcp = new NotesMcp(() => notes.center());
+const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
+/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，Codex 照常能用，只是没有笔记工具。 */
+let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
 const runtime = new CodexRuntime(join(app.getPath("appData"), "app.sololab.desktop", "codex"));
 const codex = new CodexCenter({
-  launch: () => runtime.launch(),
+  launch: async () => withNotesMcp(await runtime.launch(), await notesMcpUrl),
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "codex-thread-origins.json")),
 });
@@ -73,7 +93,6 @@ let unsubscribeUi: (() => void) | undefined;
 
 const terminals = new Terminals();
 const browsers = new Browsers(() => mainWindow);
-
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
@@ -97,6 +116,14 @@ function createWindow() {
     // 隐藏系统标题栏，红绿灯放在界面自己画的标题栏里（高 43px，按钮竖直居中）。
     titleBarStyle: "hidden",
     trafficLightPosition: { x: 14, y: 15 },
+    ...(process.platform === "darwin"
+      ? {
+          vibrancy: "under-window" as const,
+          visualEffectState: "active" as const,
+          transparent: true,
+          backgroundColor: "#00000000",
+        }
+      : {}),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
       contextIsolation: true,
@@ -127,7 +154,12 @@ function createWindow() {
     }
   });
   window.on("closed", () => {
+    notesAIJobs.cancelAll();
     mainWindow = undefined;
+  });
+  window.webContents.on("render-process-gone", () => notesAIJobs.cancelAll());
+  window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
+    if (isMainFrame && !inPlace) notesAIJobs.cancelAll();
   });
 
   void window.loadURL(rendererUrl ?? APP_URL);
@@ -165,6 +197,24 @@ function handle<A extends unknown[], R>(
 }
 
 function registerIpc() {
+  handle(channels.notesAITest, async () => {
+    if (testingNotesAI) throw new Error("连接测试正在进行");
+    testingNotesAI = true;
+    try {
+      await checkNotesAI(notesAIModel(await notesAISettings.credentials()));
+    } finally {
+      testingNotesAI = false;
+    }
+  });
+  handle(channels.notesAIStart, (event, id: string, request: NotesAIRequest) => {
+    notesAIJobs.start(id, request, (value) => {
+      if (!event.sender.isDestroyed())
+        event.sender.send(channels.notesAIEvent, { id, event: value });
+    });
+  });
+  handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
+  handle(channels.notesAISettings, () => notesAISettings.load());
+  handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
   handle(channels.codexRuntimeStatus, () => runtime.status());
   handle(channels.codexInstallRuntime, (event) =>
     runtime.install((progress) => event.sender.send(channels.codexInstallProgress, progress)),
@@ -219,15 +269,9 @@ function registerIpc() {
       properties: ["openFile", "openDirectory", "multiSelections"],
     });
     if (result.canceled) return [];
-    const { stat } = await import("node:fs/promises");
-    return Promise.all(
-      result.filePaths.map(async (path): Promise<[string, AttachmentKind]> => {
-        const info = await stat(path);
-        if (info.isDirectory()) return [path, "folder"];
-        return [path, /\.(png|jpe?g|webp|gif)$/i.test(path) ? "image" : "file"];
-      }),
-    );
+    return resolveAttachments(result.filePaths);
   });
+  handle(channels.codexDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
   handle(channels.codexProjectlessThreads, async () => {
     let raw: string;
     try {
@@ -291,6 +335,75 @@ function registerIpc() {
   );
   handle(channels.filesReveal, (_event, path: unknown) => reveal(string(path)));
 
+  // ---- 笔记 ----
+  handle(channels.notesVault, () => notes.root());
+  handle(channels.notesPickVault, async () => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: "选择笔记库文件夹",
+      message: "笔记会存在这个文件夹里。可以选网盘里的文件夹，方便备份。",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    const root = result.canceled ? undefined : result.filePaths[0];
+    if (!root) return null;
+    await notes.open(root);
+    return root;
+  });
+  handle(channels.notesTree, async () => (await notes.center()).tree());
+  handle(channels.notesRead, async (_event, path: unknown) => {
+    const center = await notes.center();
+    const note = await center.read(string(path));
+    // 界面打开一篇笔记时，顺手把它已经没人引用的附件清掉。清不成不影响打开。
+    void center.cleanAssets(note.path).catch(() => {});
+    return note;
+  });
+  handle(channels.notesCreate, async (_event, input: unknown) => {
+    const { folder, title } = (input ?? {}) as { folder?: unknown; title?: unknown };
+    return (await notes.center()).create({
+      folder: folder === undefined ? undefined : string(folder),
+      title: title === undefined ? undefined : string(title),
+    });
+  });
+  handle(channels.notesSave, async (_event, path: unknown, blocks: unknown) => {
+    if (!Array.isArray(blocks)) throw new Error("笔记内容格式不对");
+    return (await notes.center()).save(string(path), blocks as NoteBlock[]);
+  });
+  handle(channels.notesRename, async (_event, path: unknown, title: unknown) =>
+    (await notes.center()).rename(string(path), string(title)),
+  );
+  handle(channels.notesRemove, async (_event, path: unknown) =>
+    (await notes.center()).remove(string(path)),
+  );
+  handle(channels.notesMove, async (_event, path: unknown, folder: unknown) =>
+    (await notes.center()).move(string(path), string(folder)),
+  );
+  handle(channels.notesCreateFolder, async (_event, path: unknown) =>
+    (await notes.center()).createFolder(string(path)),
+  );
+  handle(channels.notesRenameFolder, async (_event, path: unknown, name: unknown) =>
+    (await notes.center()).renameFolder(string(path), string(name)),
+  );
+  handle(channels.notesMoveFolder, async (_event, path: unknown, folder: unknown) =>
+    (await notes.center()).moveFolder(string(path), string(folder)),
+  );
+  handle(channels.notesRemoveFolder, async (_event, path: unknown) =>
+    (await notes.center()).removeFolder(string(path)),
+  );
+  handle(channels.notesSearch, async (_event, query: unknown) =>
+    (await notes.center()).search(string(query)),
+  );
+  handle(
+    channels.notesSaveAsset,
+    async (_event, path: unknown, fileName: unknown, bytes: unknown) => {
+      if (!(bytes instanceof Uint8Array)) throw new Error("附件内容格式不对");
+      return (await notes.center()).saveAsset(string(path), string(fileName), bytes);
+    },
+  );
+  handle(channels.notesReadAsset, async (_event, path: unknown, fileName: unknown) =>
+    (await notes.center()).readAsset(string(path), string(fileName)),
+  );
+
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
@@ -335,11 +448,20 @@ if (!app.requestSingleInstanceLock()) {
     if (!rendererUrl) handleAppProtocol(rendererRoot);
     // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
     if (app.isPackaged) await loadShellPath();
-    // 应用自己的页面不需要摄像头、定位、通知这些权限，一律拒绝。
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-      callback(false),
+    // 主窗口允许复制文本；剪贴板读取、摄像头、定位等权限仍拒绝。
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback) =>
+      callback(contents === mainWindow?.webContents && permission === "clipboard-sanitized-write"),
+    );
+    session.defaultSession.setPermissionCheckHandler(
+      (contents, permission) =>
+        contents === mainWindow?.webContents && permission === "clipboard-sanitized-write",
     );
     registerIpc();
+    notes.subscribe((event) => sendToUi(channels.notesEvent, event));
+    notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
+      console.error("笔记的 MCP 服务没起来：", error);
+      return undefined;
+    });
     createWindow();
   });
 
@@ -355,6 +477,8 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     terminals.stopAll();
     browsers.closeAll();
+    void notesMcp.stop();
+    notes.close();
     void codex.shutdown().finally(() => app.quit());
   });
 }

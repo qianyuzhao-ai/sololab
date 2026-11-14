@@ -57,6 +57,7 @@ export function SettingsLayout() {
         <SidebarProvider className="contents">
           <nav
             aria-label="偏好设置"
+            data-surface="sidebar"
             className="flex shrink-0 flex-col gap-1 bg-sidebar px-3 pt-10 pb-3 sm:w-56"
           >
             <h2 className="m-0 px-0 pb-3 text-2xl font-semibold">偏好设置</h2>
@@ -74,6 +75,9 @@ export function SettingsLayout() {
               </NavGroup>
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">编辑器</NavItem>
+              </NavGroup>
+              <NavGroup title="笔记">
+                <NavItem to="/settings/notes/ai">AI</NavItem>
               </NavGroup>
             </div>
           </nav>
@@ -106,7 +110,7 @@ function NavItem({
   to,
   children,
 }: {
-  to: "/settings/general" | "/settings/coding/editor";
+  to: "/settings/general" | "/settings/coding/editor" | "/settings/notes/ai";
   children: string;
 }) {
   const matchRoute = useMatchRoute();

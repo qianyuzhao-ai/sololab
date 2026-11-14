@@ -2,6 +2,11 @@ packages:
   - apps/*
   - packages/*
 
+# BlockNote AI 0.57.0 使用 SDK 6，前后端与插件内部保持同一份版本。
+overrides:
+  ai: 6.0.320
+  "@ai-sdk/react": 3.0.323
+
 # pnpm 默认不让依赖包跑安装脚本，下面是放行名单。
 # electron、esbuild、node-pty：安装脚本负责准备平台对应的二进制文件，必须放行。
 onlyBuiltDependencies:

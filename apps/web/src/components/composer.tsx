@@ -1,5 +1,6 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { useFileDrop } from "../lib/coding/use-file-drop.ts";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
@@ -20,11 +21,14 @@ export interface ComposerProps {
   leadingAction?: ReactNode;
   trailingAction?: (focusInput: () => void) => ReactNode;
   hasAttachments?: boolean;
+  attachments?: ReactNode;
   renderSendAction?: (canSend: boolean) => ReactNode;
   /** 先给外面处理按键（比如 / 命令面板接管方向键和 Enter）。返回 true 表示已处理，输入框不再发送。 */
   onKeyDownBefore?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** 这个值一变，就把光标放进输入框、移到最后。比如别的面板往里填了字，让人接着改、按回车发。 */
   focusKey?: number;
+  /** 本机文件拖入后交给附件流程，不改变草稿，也不发送。 */
+  onFilesDrop?: (files: File[]) => void;
 }
 
 /**
@@ -46,12 +50,23 @@ export function Composer({
   leadingAction,
   trailingAction,
   hasAttachments = false,
+  attachments,
   renderSendAction,
   onKeyDownBefore,
   focusKey,
+  onFilesDrop,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
+  const { draggingFiles, dropHandlers } = useFileDrop(
+    onFilesDrop
+      ? (files) => {
+          onFilesDrop(files);
+          ref.current?.focus();
+        }
+      : undefined,
+    !disabled && !sendPending,
+  );
   useEffect(() => {
     if (!focusKey) return;
     const input = ref.current;
@@ -79,69 +94,79 @@ export function Composer({
   return (
     <InputGroup
       aria-label="消息输入"
-      className={`h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 ${
+      data-dragging-files={draggingFiles || undefined}
+      {...dropHandlers}
+      className={`relative h-auto flex-col items-stretch gap-2 border border-border bg-muted py-1.5 pr-1.5 data-[dragging-files=true]:ring-2 data-[dragging-files=true]:ring-ring ${
         coding
           ? "rounded-xl! pl-1.5 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
           : "rounded-2xl! pl-5"
       } ${disabled ? "opacity-50" : ""}`}
     >
-      {leadingAction}
-      <InputGroupTextarea
-        ref={ref}
-        rows={1}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        aria-label="消息"
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        className={`field-sizing-content max-h-48 flex-1 resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${coding ? "min-h-8 px-0 py-1.5 leading-5" : "min-h-9 py-1.5"}`}
-      />
-      {generating && (
-        <InputGroupButton
-          variant={coding ? "ghost" : "default"}
-          aria-label="停止"
-          title="停止"
-          onClick={onStop}
-          disabled={disabled}
-          size="icon-sm"
-          className={coding ? undefined : "rounded-full"}
-          type="button"
-        >
-          <Square
-            size={20}
-            className={coding ? "size-3" : undefined}
-            aria-hidden="true"
-            fill="currentColor"
-          />
-        </InputGroupButton>
+      {draggingFiles && (
+        <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[inherit] bg-background/95 text-sm text-foreground">
+          松开以添加图片、文件或文件夹
+        </span>
       )}
-      {(!generating || allowSteer) &&
-        (!coding || hasContent) &&
-        (renderSendAction ? (
-          renderSendAction(canSend)
-        ) : (
+      {attachments && <div className="w-full px-2 pt-1.5">{attachments}</div>}
+      <div className="flex w-full min-w-0 items-end gap-2">
+        {leadingAction}
+        <InputGroupTextarea
+          ref={ref}
+          rows={1}
+          value={value}
+          disabled={disabled}
+          placeholder={placeholder}
+          aria-label="消息"
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          className={`field-sizing-content max-h-48 flex-1 resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${coding ? "min-h-8 px-0 py-1.5 leading-5" : "min-h-9 py-1.5"}`}
+        />
+        {generating && (
           <InputGroupButton
             variant={coding ? "ghost" : "default"}
-            aria-label={generating ? "插话" : "发送"}
-            title={generating ? "插话" : "发送"}
-            onClick={() => {
-              onSend();
-              ref.current?.focus();
-            }}
-            disabled={!canSend}
+            aria-label="停止"
+            title="停止"
+            onClick={onStop}
+            disabled={disabled}
             size="icon-sm"
-            className="rounded-full"
+            className={coding ? undefined : "rounded-full"}
             type="button"
           >
-            {coding ? (
-              <CornerDownLeft aria-hidden="true" />
-            ) : (
-              <ArrowUp size={20} aria-hidden="true" />
-            )}
+            <Square
+              size={20}
+              className={coding ? "size-3" : undefined}
+              aria-hidden="true"
+              fill="currentColor"
+            />
           </InputGroupButton>
-        ))}
-      {trailingAction?.(() => ref.current?.focus())}
+        )}
+        {(!generating || allowSteer) &&
+          (!coding || hasContent) &&
+          (renderSendAction ? (
+            renderSendAction(canSend)
+          ) : (
+            <InputGroupButton
+              variant={coding ? "ghost" : "default"}
+              aria-label={generating ? "插话" : "发送"}
+              title={generating ? "插话" : "发送"}
+              onClick={() => {
+                onSend();
+                ref.current?.focus();
+              }}
+              disabled={!canSend}
+              size="icon-sm"
+              className="rounded-full"
+              type="button"
+            >
+              {coding ? (
+                <CornerDownLeft aria-hidden="true" />
+              ) : (
+                <ArrowUp size={20} aria-hidden="true" />
+              )}
+            </InputGroupButton>
+          ))}
+        {trailingAction?.(() => ref.current?.focus())}
+      </div>
     </InputGroup>
   );
 }

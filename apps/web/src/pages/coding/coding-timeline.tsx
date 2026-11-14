@@ -713,12 +713,14 @@ function ToolOutput({ part }: { part: v2.DynamicToolCallOutputContentItem }) {
   return <MediaAttachment title="工具返回的音频" />;
 }
 
-function UserAttachment({
+export function UserAttachment({
   part,
   client,
+  imageClassName = "w-24!",
 }: {
   part: Exclude<v2.UserInput, { type: "text" }>;
   client?: CodexConnection;
+  imageClassName?: string;
 }) {
   const path = part.type === "localImage" ? part.path : undefined;
   const [preview, setPreview] = useState<{ path: string; image?: string; error?: boolean }>();
@@ -747,7 +749,7 @@ function UserAttachment({
           title={current?.error ? "无法预览图片" : "图片"}
           image={current?.image}
           icon={<Image aria-hidden="true" />}
-          imageClassName="w-24!"
+          imageClassName={imageClassName}
           thumbnailOnly
         />
       );
@@ -758,7 +760,7 @@ function UserAttachment({
           title="图片"
           image={"url" in part ? part.url : undefined}
           icon={<Image aria-hidden="true" />}
-          imageClassName="w-24!"
+          imageClassName={imageClassName}
           thumbnailOnly
         />
       );

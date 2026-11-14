@@ -1,12 +1,11 @@
 import type { CodexConnection, ReasoningEffort, v2 } from "@sololab/codex-protocol";
+import type { AttachmentKind } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CornerDownLeft,
-  FileText,
   Folder,
   FolderOpen,
-  Hand,
-  Image,
+  type LucideIcon,
   MessageSquare,
   Mic,
   Paperclip,
@@ -102,7 +101,8 @@ import {
 } from "../../lib/coding/slash-commands.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
-import { pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
+import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
+import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
 import { usePreferences } from "../../lib/preferences.ts";
 import {
   ApprovalCard,
@@ -110,30 +110,18 @@ import {
   type GuardianDenialEntry,
   type PendingApproval,
 } from "./coding-approval.tsx";
+import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingMcpDialog, CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
-import { CodingTimeline } from "./coding-timeline.tsx";
+import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
 import { projectName } from "./project-picker.tsx";
 import { AccountRateLimits, useCodexRateLimits } from "./rate-limit-badge.tsx";
-
-const attachmentKinds = {
-  folder: { icon: Folder, label: "文件夹" },
-  file: { icon: FileText, label: "文件" },
-  image: { icon: Image, label: "图片" },
-};
-
-type AttachmentKind = keyof typeof attachmentKinds;
 
 // 离底部这么近（px）就算「在底部」，开始跟着新内容往下滚。
 const STICK_THRESHOLD = 80;
 
 const EMPTY_TURNS: CodingTurn[] = [];
 const safetyModes = {
-  readOnly: {
-    icon: Hand,
-    label: "只读",
-    description: "可以查看文件，禁止写入和联网。",
-  },
   ask: {
     icon: UserCheck,
     label: "请求批准",
@@ -149,7 +137,7 @@ const safetyModes = {
     label: "完全访问权限",
     description: "可联网并访问本机任意文件，无沙箱限制，审批跟随 Codex 设置。",
   },
-} satisfies Record<CodingSafetyMode, { icon: typeof Hand; label: string; description: string }>;
+} satisfies Record<CodingSafetyMode, { icon: LucideIcon; label: string; description: string }>;
 
 // Codex 的思考等级是字符串，模型支持哪几档由 model/list 给。认不出的等级直接显示原文，不留空白。
 const effortLabels: Record<string, string> = {
@@ -258,11 +246,7 @@ function CodingMainContent({
     () => readProjectSafetyMode(project, defaultSafetyMode),
     [project, defaultSafetyMode],
   );
-  const selectedSafetyMode = safetyMode ?? projectSafetyMode;
-  const activeSafetyMode =
-    !project && (selectedSafetyMode === "automatic" || selectedSafetyMode === "ask")
-      ? "readOnly"
-      : selectedSafetyMode;
+  const activeSafetyMode = safetyMode ?? projectSafetyMode;
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const safetyTrigger = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);
@@ -622,7 +606,8 @@ function CodingMainContent({
   useEffect(
     () =>
       composerRequests.subscribe((request) => {
-        if (!project || request.project !== project || !request.text) return false;
+        if (!request.text) return false;
+        if (request.project !== undefined && request.project !== project) return false;
         setDraft((current) =>
           current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text,
         );
@@ -654,21 +639,45 @@ function CodingMainContent({
     [project],
   );
 
+  function addAttachments(paths: [string, AttachmentKind][]) {
+    setAttachments((current) => {
+      const existing = new Set(current.map(({ path }) => path));
+      return [
+        ...current,
+        ...paths
+          .filter(([path]) => {
+            if (existing.has(path)) return false;
+            existing.add(path);
+            return true;
+          })
+          .map(([path, kind]) => ({ path, kind, name: path.split("/").pop() || path })),
+      ];
+    });
+    setActionError(undefined);
+  }
+
+  async function dropAttachments(files: File[]) {
+    try {
+      addAttachments(await droppedAttachments(files));
+      setComposerFocus((value) => value + 1);
+    } catch (error) {
+      setActionError(`无法添加拖入的附件：${(error as Error).message}`);
+    }
+  }
+
+  const { draggingFiles, dropHandlers } = useFileDrop(
+    (files) => void dropAttachments(files),
+    hasComposer &&
+      !loading &&
+      !loadError &&
+      !sending &&
+      (Boolean(activeTurn) || !queuedTurns.length),
+  );
+
   async function pickAttachments() {
     setAttachmentMenuOpen(false);
     try {
-      const paths = await pickAttachmentPaths();
-      if (!paths.length) return;
-      setAttachments((current) => {
-        const existing = new Set(current.map(({ path }) => path));
-        return [
-          ...current,
-          ...paths
-            .filter(([path]) => !existing.has(path))
-            .map(([path, kind]) => ({ path, kind, name: path.split("/").pop() || path })),
-        ];
-      });
-      setActionError(undefined);
+      addAttachments(await pickAttachmentPaths());
     } catch {
       setActionError("无法打开文件和文件夹选择器，请重试。");
     }
@@ -791,12 +800,46 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
     }
   }
 
+  const attachmentContent = attachments.length > 0 && (
+    <ul
+      aria-label="附件"
+      className="flex w-full flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden py-1"
+    >
+      {attachments.map((attachment) => (
+        <li key={attachment.path} className="max-w-full shrink-0">
+          <CodingAttachmentCard
+            {...attachment}
+            disabled={sending}
+            onRemove={() =>
+              setAttachments((current) => current.filter((item) => item !== attachment))
+            }
+            preview={
+              attachment.kind === "image" ? (
+                <UserAttachment
+                  part={{ type: "localImage", path: attachment.path }}
+                  client={client}
+                  imageClassName="w-28!"
+                />
+              ) : undefined
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <section
       ref={sectionRef}
       aria-label="当前会话"
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      {...dropHandlers}
     >
+      {draggingFiles && (
+        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ring bg-background/90 text-sm text-foreground">
+          松开以添加图片、文件或文件夹
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-5 pt-3 text-sm text-destructive">
           {error}
@@ -952,40 +995,6 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                   )}
                 </p>
               )}
-              {attachments.length > 0 && (
-                <ul aria-label="附件" className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
-                  {attachments.map((attachment) => {
-                    const { icon: Icon, label } = attachmentKinds[attachment.kind];
-                    return (
-                      <li
-                        key={attachment.path}
-                        title={`${label} · ${attachment.path}`}
-                        className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-xs"
-                      >
-                        <Icon
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                        <span className="sr-only">{label}：</span>
-                        <span className="truncate">{attachment.name}</span>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`移除 ${attachment.name}`}
-                          disabled={sending}
-                          onClick={() =>
-                            setAttachments((current) =>
-                              current.filter((item) => item !== attachment),
-                            )
-                          }
-                        >
-                          <X />
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
               {showDictationHint && (
                 <p role="status" className="text-xs text-muted-foreground">
                   在输入框中按 macOS 的听写快捷键。可在「系统设置 → 键盘 → 听写」查看或启用。
@@ -1076,6 +1085,7 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
                     </div>
                   )}
                   <Composer
+                    attachments={attachmentContent}
                     onKeyDownBefore={slashKeyDown}
                     value={draft}
                     focusKey={composerFocus}

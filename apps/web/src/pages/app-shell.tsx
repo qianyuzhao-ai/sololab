@@ -1,6 +1,6 @@
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CodeXml, PanelLeft, Settings } from "lucide-react";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { ArrowLeft, ArrowRight, CodeXml, NotebookText, PanelLeft, Settings } from "lucide-react";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { Button } from "../components/ui/button.tsx";
 import {
   Tooltip,
@@ -22,6 +22,21 @@ const ShellContext = createContext<Shell>({
   codingTitlebar: null,
 });
 
+export type AppModule = "coding" | "notes";
+
+/**
+ * 现在在哪个功能里。看地址：/notes 开头是笔记，其他是 Coding。
+ * 设置是盖在上面的弹窗，开着的时候底下还是原来那个功能，所以在 /settings 时沿用之前的。
+ */
+export function useActiveModule(): AppModule {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const last = useRef<AppModule>("coding");
+  if (!pathname.startsWith("/settings")) {
+    last.current = pathname.startsWith("/notes") ? "notes" : "coding";
+  }
+  return last.current;
+}
+
 /** 工作台里的页面用它读外框的状态，比如左栏现在是不是收起来了；把左栏拖到底时也用它收起左栏。 */
 export function useShell() {
   return useContext(ShellContext);
@@ -30,25 +45,30 @@ export function useShell() {
 /**
  * Mac 端的窗口外框。
  *
- * - 外面一圈用 shadcn 的 sidebar 色：顶部标题栏（红绿灯、前进后退、收起左栏）和左边一列功能图标。
+ * - 外框在 Mac 上透出原生材质，并叠 sidebar 底色；内部侧栏保持实色。
  * - 里面是一块内容面板，页面放在里面。
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
+  const module = useActiveModule();
 
   return (
     <ShellContext value={{ sidebarOpen, setSidebarOpen, codingTitlebar }}>
       <TooltipProvider>
-        <div className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
+        <div data-window-shell className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
           <TitleBar
             sidebarOpen={sidebarOpen}
+            showCodingTitlebar={module === "coding"}
             onCodingTitlebar={setCodingTitlebar}
             onToggleSidebar={() => setSidebarOpen((open) => !open)}
           />
           <div className="flex min-h-0 flex-1">
-            <Rail />
-            <div className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border">
+            <Rail module={module} />
+            <div
+              data-workspace-frame
+              className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border"
+            >
               {children}
             </div>
           </div>
@@ -64,10 +84,13 @@ export function AppShell({ children }: { children: ReactNode }) {
  */
 function TitleBar({
   sidebarOpen,
+  showCodingTitlebar,
   onToggleSidebar,
   onCodingTitlebar,
 }: {
   sidebarOpen: boolean;
+  /** Coding 往标题栏里放的东西（当前会话、面板开关），切到别的功能时藏起来。 */
+  showCodingTitlebar: boolean;
   onToggleSidebar: () => void;
   onCodingTitlebar: (node: HTMLDivElement | null) => void;
 }) {
@@ -75,6 +98,8 @@ function TitleBar({
   const nav = useHistoryNav();
   return (
     <header
+      data-window-chrome
+      data-surface="sidebar"
       data-drag-region
       className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}`}
     >
@@ -93,6 +118,7 @@ function TitleBar({
       </ShellButton>
       <div
         ref={onCodingTitlebar}
+        hidden={!showCodingTitlebar}
         className="flex h-full min-w-0 flex-1 items-center"
         data-drag-region
       />
@@ -100,18 +126,23 @@ function TitleBar({
   );
 }
 
-/** 左边一列：上面是功能入口（现在只有 Coding），下面是设置。 */
-function Rail() {
+/** 左边一列：上面是功能入口，下面是设置。 */
+function Rail({ module }: { module: AppModule }) {
   const href = useLocation({ select: (location) => location.href });
 
   return (
     <nav
+      data-window-chrome
+      data-surface="sidebar"
       aria-label="功能"
       data-drag-region
       className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
     >
-      <RailLink label="Coding 工作台" to="/">
+      <RailLink label="Coding 工作台" to="/" active={module === "coding"}>
         <CodeXml />
+      </RailLink>
+      <RailLink label="笔记" to="/notes" active={module === "notes"}>
+        <NotebookText />
       </RailLink>
 
       <div className="mt-auto flex flex-col items-center gap-2.5">
@@ -130,12 +161,32 @@ function Rail() {
   );
 }
 
-function RailLink({ label, to, children }: { label: string; to: "/"; children: ReactNode }) {
+/** 功能入口。当前所在的那个是实心按钮，其他的跟设置按钮一个样子。 */
+function RailLink({
+  label,
+  to,
+  active,
+  children,
+}: {
+  label: string;
+  to: "/" | "/notes";
+  active: boolean;
+  children: ReactNode;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button size="icon" asChild>
-          <Link to={to} aria-label={label}>
+        <Button
+          size="icon"
+          variant={active ? "default" : "ghost"}
+          className={
+            active
+              ? "dark:bg-sidebar-accent dark:text-sidebar-accent-foreground"
+              : "hover:bg-foreground/20!"
+          }
+          asChild
+        >
+          <Link to={to} aria-label={label} aria-current={active ? "page" : undefined}>
             {children}
           </Link>
         </Button>

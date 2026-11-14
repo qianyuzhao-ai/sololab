@@ -14,6 +14,10 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
+    "@blocknote/core": "0.57.0",
+    "@blocknote/react": "0.57.0",
+    "@blocknote/shadcn": "0.57.0",
+    "@blocknote/xl-ai": "0.57.0",
     "@codemirror/commands": "6.11.1",
     "@codemirror/lang-css": "6.3.1",
     "@codemirror/lang-html": "6.4.12",
@@ -35,6 +39,7 @@
     "@tanstack/react-router": "1.170.45",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
+    "ai": "6.0.320",
     "class-variance-authority": "0.7.1",
     "cmdk": "1.1.1",
     "cn": "0.5.0",
@@ -58,6 +63,7 @@
     "vaul": "1.1.2"
   },
   "devDependencies": {
+    "@blocknote/server-util": "0.57.0",
     "@sololab/desktop": "workspace:*",
     "@storybook/react-vite": "10.6.3",
     "@tailwindcss/vite": "4.3.3",

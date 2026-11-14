@@ -3,6 +3,7 @@
  *
  * 1. 构建界面（apps/web）、主进程和预加载脚本；
  * 2. electron-builder 打包成 SoloLab.app 并签名（只出 App，不出 dmg，不公证）；
+ *    然后检查签名，再检查主进程用到的库在包里都加载得了（scripts/check-packaged.mjs）；
  * 3. 退出正在跑的 SoloLab，换掉 /Applications/SoloLab.app，重新打开。
  *
  * 第 3 步交给一个脱离当前终端的后台进程做：你很可能就是在 SoloLab 自己的终端里跑这个命令，
@@ -37,6 +38,16 @@ run(
   desktop,
 );
 run("检查签名", "codesign", ["--verify", "--deep", "--strict", built], desktop);
+// 用打好的 App 自己的程序跑：主进程用到的库在包里都加载得了，才往下装。
+console.log("\n▶ 检查主进程的依赖都打进去了");
+execFileSync(
+  join(built, "Contents", "MacOS", "SoloLab"),
+  [
+    join(desktop, "scripts", "check-packaged.mjs"),
+    join(built, "Contents", "Resources", "app.asar"),
+  ],
+  { cwd: desktop, stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } },
+);
 
 if (!existsSync(built)) {
   console.error(`没找到打包结果：${built}`);
