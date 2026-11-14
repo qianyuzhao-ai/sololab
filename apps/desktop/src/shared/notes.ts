@@ -37,6 +37,10 @@ export type NotesErrorCode = "not-found" | "invalid-name" | "corrupt" | "too-lar
  */
 export const ASSET_PREFIX = "asset:";
 
+export type NoteExportFormat = "md" | "pdf" | "html" | "docx";
+
+export type NoteExportAsset = { marker: string; name: string; bytes: Uint8Array };
+
 export type Page = {
   id: string;
   /** 上级页面的 id。最外层是 null。 */

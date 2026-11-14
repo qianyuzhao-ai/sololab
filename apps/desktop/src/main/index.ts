@@ -33,6 +33,7 @@ import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
 import { notesAIModel } from "./notes-ai-model.ts";
 import { NotesAISettingsStore } from "./notes-ai-settings.ts";
+import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
 import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
 import {
@@ -336,6 +337,14 @@ function registerIpc() {
   // ---- 笔记 ----
   const parent = (value: unknown) => (value === null || value === undefined ? null : string(value));
   handle(channels.pagesTree, () => pages.tree());
+  handle(channels.pagesReadExportImage, (_event, url: unknown) => readNoteExportImage(url));
+  handle(
+    channels.pagesExportFile,
+    async (_event, title: unknown, format: unknown, content: unknown, assets: unknown) => {
+      if (!mainWindow) throw new Error("窗口尚未就绪");
+      return saveNoteExport(mainWindow, title, format, content, assets);
+    },
+  );
   handle(channels.pagesRead, (_event, id: unknown) => {
     const page = pages.read(string(id));
     // 界面打开一页时，顺手把它已经没人引用的附件清掉。清不成不影响打开。
