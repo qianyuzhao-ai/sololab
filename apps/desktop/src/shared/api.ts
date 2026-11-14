@@ -74,6 +74,8 @@ export interface DesktopApi {
     /** app-server 最近的 stderr，排查问题用。 */
     stderr(): Promise<string[]>;
     pickProject(): Promise<string | null>;
+    /** 选一个文件夹，比如导入 Skill。title 显示在系统对话框上。 */
+    pickFolder(title: string): Promise<string | null>;
     pickAttachments(): Promise<[path: string, kind: AttachmentKind][]>;
     /** Codex 桌面端记的「不属于任何项目」的会话 id。 */
     listProjectlessThreads(): Promise<string[]>;
@@ -141,6 +143,7 @@ export const channels = {
   codexRestart: "codex:restart",
   codexStderr: "codex:stderr",
   codexPickProject: "codex:pick-project",
+  codexPickFolder: "codex:pick-folder",
   codexPickAttachments: "codex:pick-attachments",
   codexProjectlessThreads: "codex:projectless-threads",
   terminalStart: "terminal:start",

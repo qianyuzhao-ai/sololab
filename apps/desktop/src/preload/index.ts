@@ -62,6 +62,7 @@ const api: DesktopApi = {
     restart: () => invoke(channels.codexRestart),
     stderr: () => invoke(channels.codexStderr),
     pickProject: () => invoke(channels.codexPickProject),
+    pickFolder: (title) => invoke(channels.codexPickFolder, title),
     pickAttachments: () => invoke(channels.codexPickAttachments),
     listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),
   },

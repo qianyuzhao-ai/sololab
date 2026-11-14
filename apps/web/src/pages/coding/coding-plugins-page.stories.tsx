@@ -1,5 +1,6 @@
 import type { v2 } from "@sololab/codex-protocol";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import { CodingPluginsView } from "./coding-plugins-page.tsx";
 
 function skill(
@@ -60,7 +61,11 @@ const servers = [
     pluginId: "design",
     httpOrigin: "https://mcp.figma.com",
   }),
-  server("linear", [], { runtimeStatus: "authenticationRequired", authStatus: "notLoggedIn" }),
+  server("linear", [], {
+    runtimeStatus: "authenticationRequired",
+    authStatus: "notLoggedIn",
+    httpOrigin: "https://mcp.linear.app",
+  }),
   server("local-db", [], { runtimeStatus: "failed", toolsError: "连接被拒绝" }),
 ];
 
@@ -78,12 +83,23 @@ const meta = {
   args: {
     skills: { state: "ready", data: skills },
     servers: { state: "ready", data: servers },
+    actions: {
+      // github、linear、local-db 在用户自己的 config.toml 里，可以删；figma 是插件带来的，不能删。
+      removableServers: ["github", "linear", "local-db"],
+      createSkill: fn(async () => {}),
+      importSkill: fn(async () => "my-skill"),
+      addMcp: fn(async () => {}),
+      removeMcp: fn(async () => {}),
+      loginMcp: fn(async () => {}),
+    },
   },
 } satisfies Meta<typeof CodingPluginsView>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Ready: Story = {};
+/** 没传 actions 时只读：没有「添加」按钮，也没有行操作。 */
+export const ReadOnly: Story = { args: { actions: undefined } };
 export const Loading: Story = {
   args: { skills: { state: "loading" }, servers: { state: "loading" } },
 };
