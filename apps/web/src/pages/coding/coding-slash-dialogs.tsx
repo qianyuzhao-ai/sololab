@@ -41,7 +41,7 @@ export function CodingStatusDialog({
   );
 }
 
-const mcpStatusLabel: Record<v2.McpServerConnectionStatus, string> = {
+export const mcpStatusLabel: Record<v2.McpServerConnectionStatus, string> = {
   notStarted: "未启动",
   starting: "启动中",
   connected: "已连接",

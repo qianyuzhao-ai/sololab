@@ -14,6 +14,7 @@ import {
   LayoutList,
   Pencil,
   Plus,
+  Puzzle,
   RefreshCw,
   SquarePen,
   Terminal,
@@ -86,6 +87,7 @@ import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingPluginsPage } from "./coding-plugins-page.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
@@ -217,6 +219,8 @@ export function CodexProjects({
   const [deleteTarget, setDeleteTarget] = useState<v2.Thread>();
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
+  // 对话区的位置现在显示「插件」页。对话区只是藏起来，草稿和滚动位置都还在。
+  const [pluginsView, setPluginsView] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
   const threadSelection = useRef(0);
@@ -408,6 +412,7 @@ export function CodexProjects({
 
   async function openThread(thread: v2.Thread, isNew = false) {
     if (inFlight.current) return;
+    setPluginsView(false);
     const selection = ++threadSelection.current;
     setRestoring(false);
     if (thread.id === active?.id) return;
@@ -520,6 +525,7 @@ export function CodexProjects({
 
   /** 新聊天：回到空白页，可以换项目，发第一条消息才建会话。path 为 null 是不在项目里。 */
   function openDraft(path: string | null) {
+    setPluginsView(false);
     threadSelection.current += 1;
     setActive(undefined);
     onThreadChange();
@@ -863,7 +869,7 @@ export function CodexProjects({
                 <TooltipContent>新聊天</TooltipContent>
               </Tooltip>
             )}
-            {activeTitle && (
+            {activeTitle && !pluginsView && (
               <>
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
                 {currentProject && (
@@ -999,14 +1005,24 @@ export function CodexProjects({
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
               <header className="flex flex-col gap-3">
                 {account}
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start gap-2 hover:bg-foreground/20!"
-                  disabled={busy}
-                  onClick={() => openDraft(null)}
-                >
-                  <SquarePen /> 新聊天
-                </Button>
+                <div className="flex flex-col gap-1">
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start gap-2 hover:bg-foreground/20!"
+                    disabled={busy}
+                    onClick={() => openDraft(null)}
+                  >
+                    <SquarePen /> 新聊天
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className={`w-full justify-start gap-2 ${pluginsView ? "bg-accent hover:bg-foreground/25!" : "hover:bg-foreground/20!"}`}
+                    aria-current={pluginsView ? "page" : undefined}
+                    onClick={() => setPluginsView(true)}
+                  >
+                    <Puzzle /> 插件
+                  </Button>
+                </div>
               </header>
               <SidebarSection
                 label={archived ? "已归档" : "项目"}
@@ -1095,7 +1111,7 @@ export function CodexProjects({
                       archived={archived}
                       projectlessIds={projectlessIds}
                       started={started}
-                      activeId={active?.id}
+                      activeId={pluginsView ? undefined : active?.id}
                       busy={busy}
                       onOpen={openThread}
                       titleOf={titleOf}
@@ -1121,7 +1137,7 @@ export function CodexProjects({
                       <ThreadRow
                         key={thread.id}
                         title={titleOf(thread)}
-                        active={active?.id === thread.id}
+                        active={!pluginsView && active?.id === thread.id}
                         disabled={busy}
                         actions={threadActions(thread)}
                         onOpen={() =>
@@ -1160,66 +1176,72 @@ export function CodexProjects({
           minSize={MAIN_MIN_WIDTH}
           className="flex min-w-0"
         >
-          <CodingMain
-            key={
-              active && boundDraft?.threadId === active.id
-                ? boundDraft.key
-                : (active?.id ?? draft?.key ?? project)
-            }
-            client={client}
-            project={currentProject}
-            projectMenuDisabled={busy}
-            projects={projects}
-            onSelectProject={selectComposerProject}
-            onChooseProject={() =>
-              void run(async () => {
-                const path = await pickProject();
-                if (path) selectComposerProject(path);
-              }, "无法选择项目目录。")
-            }
-            onBranch={(turnId) => run(() => forkThread(active, turnId), "无法分支会话。")}
-            onCreateThread={
-              !active && draft ? () => startThread(draft.project, draft.key) : undefined
-            }
-            approvals={approvals}
-            denials={denials}
-            queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
-            onQueueTurn={turnQueue.enqueue}
-            onRemoveQueuedTurn={turnQueue.remove}
-            onRetryQueuedTurn={turnQueue.retry}
-            pendingQuestions={
-              activeQuestions.length
-                ? activeQuestions.map(({ id, params, answer }) => (
-                    <CodingQuestionnaire
-                      key={`${typeof id}:${id}`}
-                      questions={params.questions}
-                      onSubmit={answer}
-                    />
-                  ))
-                : undefined
-            }
-            thread={active}
-            isNew={started.some((thread) => thread.id === active?.id)}
-            error={error}
-            restoring={restoring}
-            onSlashAction={async (action) => {
-              if (action === "new") openDraft(currentProject ?? null);
-              else if (action === "fork") await forkThread();
-              else if (action === "archive" && active) await changeThread(active, "thread/archive");
-              else if (action === "diff") {
-                showRightPanel("diff");
-                setWorkspaceDiffRequest((count) => count + 1);
+          {pluginsView && (
+            <CodingPluginsPage client={client} project={currentProject} threadId={active?.id} />
+          )}
+          <div className={pluginsView ? "hidden" : "flex min-w-0 flex-1"}>
+            <CodingMain
+              key={
+                active && boundDraft?.threadId === active.id
+                  ? boundDraft.key
+                  : (active?.id ?? draft?.key ?? project)
               }
-            }}
-          />
-          {sessionOpen && (
-            <CodingSessionPanel
-              className="w-80 shrink-0 border-l border-border"
               client={client}
               project={currentProject}
-              threadId={active?.id}
+              projectMenuDisabled={busy}
+              projects={projects}
+              onSelectProject={selectComposerProject}
+              onChooseProject={() =>
+                void run(async () => {
+                  const path = await pickProject();
+                  if (path) selectComposerProject(path);
+                }, "无法选择项目目录。")
+              }
+              onBranch={(turnId) => run(() => forkThread(active, turnId), "无法分支会话。")}
+              onCreateThread={
+                !active && draft ? () => startThread(draft.project, draft.key) : undefined
+              }
+              approvals={approvals}
+              denials={denials}
+              queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
+              onQueueTurn={turnQueue.enqueue}
+              onRemoveQueuedTurn={turnQueue.remove}
+              onRetryQueuedTurn={turnQueue.retry}
+              pendingQuestions={
+                activeQuestions.length
+                  ? activeQuestions.map(({ id, params, answer }) => (
+                      <CodingQuestionnaire
+                        key={`${typeof id}:${id}`}
+                        questions={params.questions}
+                        onSubmit={answer}
+                      />
+                    ))
+                  : undefined
+              }
+              thread={active}
+              isNew={started.some((thread) => thread.id === active?.id)}
+              error={error}
+              restoring={restoring}
+              onSlashAction={async (action) => {
+                if (action === "new") openDraft(currentProject ?? null);
+                else if (action === "fork") await forkThread();
+                else if (action === "archive" && active)
+                  await changeThread(active, "thread/archive");
+                else if (action === "diff") {
+                  showRightPanel("diff");
+                  setWorkspaceDiffRequest((count) => count + 1);
+                }
+              }}
             />
-          )}
+            {sessionOpen && (
+              <CodingSessionPanel
+                className="w-80 shrink-0 border-l border-border"
+                client={client}
+                project={currentProject}
+                threadId={active?.id}
+              />
+            )}
+          </div>
         </ResizablePanel>
         <ResizableHandle
           aria-label="调整右侧面板宽度"
