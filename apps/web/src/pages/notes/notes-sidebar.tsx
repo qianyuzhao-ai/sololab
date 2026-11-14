@@ -1,16 +1,9 @@
 import type { PageSearchHit, PageTreeNode } from "@sololab/desktop/api";
-import {
-  ChevronsDownUp,
-  ChevronsUpDown,
-  FolderInput,
-  Plus,
-  Search,
-  SquarePen,
-  Trash2,
-} from "lucide-react";
-import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ChevronsDownUp, ChevronsUpDown, FolderInput, Plus, SquarePen, Trash2 } from "lucide-react";
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
+import { Kbd } from "../../components/ui/kbd.tsx";
 import {
   Tooltip,
   TooltipContent,
@@ -58,10 +51,10 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }): ReactN
 }
 
 /**
- * 笔记页的左栏：顶部是操作栏，中间是页面树，底部是废纸篓的入口；搜索框里有字时换成搜索结果。
+ * 笔记页的左栏：顶部是常驻搜索框和新页面入口，中间是页面树，底部是废纸篓的入口；搜索框里有字时换成搜索结果。
  * 只管显示和把操作报给外面，读写页面由 notes-page.tsx 做。
  *
- * 页面里能再放页面。有子页面的行前面有箭头，点箭头展开，点标题打开。
+ * 页面里能再放页面。有子页面的行悬停时图标变箭头，点箭头展开，点标题打开。
  * 挪动有两条路：右键「移到…」，或者直接拖。拖到一行的中间是放进它里面，
  * 拖到上、下边缘是排到它前面、后面，拖到空白处是挪到最外层的最后。
  */
@@ -128,9 +121,27 @@ export function NotesSidebar({
   const [drop, setDrop] = useState<{ id: string | null; zone: DropZone }>();
   const terms = query.trim().split(/\s+/).filter(Boolean);
 
-  const [searchOpen, setSearchOpen] = useState(Boolean(query));
-  const searchButton = useRef<HTMLButtonElement>(null);
-  const focusSearch = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== "k"
+      )
+        return;
+      const input = searchInput.current;
+      if (!input?.getClientRects().length) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
   const parentIds: string[] = [];
   const collectParents = (nodes: PageTreeNode[]) => {
     for (const node of nodes) {
@@ -142,11 +153,6 @@ export function NotesSidebar({
   collectParents(tree);
   const allExpanded = parentIds.length > 0 && parentIds.every((id) => expanded.has(id));
   const expandLabel = allExpanded ? "全部折叠" : "全部展开";
-  const closeSearch = () => {
-    onQueryChange("");
-    setSearchOpen(false);
-    searchButton.current?.focus();
-  };
   const endDrag = () => {
     setDragging(undefined);
     setDrop(undefined);
@@ -192,7 +198,7 @@ export function NotesSidebar({
       const zone = drop?.id === node.id ? drop.zone : undefined;
       const title = pageTitle(node.title);
       return (
-        <div key={node.id} className="flex flex-col gap-1">
+        <div key={node.id} className="flex flex-col gap-0.5">
           <RowContextMenu
             actions={[
               {
@@ -228,6 +234,7 @@ export function NotesSidebar({
               expanded={open}
               selected={node.id === selectedId}
               className={cn(
+                "h-8",
                 zone === "inside" && "bg-accent ring-1 ring-ring ring-inset",
                 // 排到前面、后面时，在这一行的上边或下边画一条线。
                 zone === "before" &&
@@ -270,73 +277,62 @@ export function NotesSidebar({
       aria-label="笔记列表"
       className={cn("flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar", className)}
     >
-      <div className="flex shrink-0 flex-col gap-2 px-3 pt-4 pb-4">
+      <div className="flex shrink-0 flex-col gap-3 px-3 pt-3 pb-4">
+        <InputGroup className="h-9">
+          <InputGroupInput
+            ref={searchInput}
+            type="search"
+            placeholder="搜索页面"
+            aria-label="搜索页面"
+            aria-keyshortcuts="Meta+K Control+K"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onQueryChange("");
+              }
+            }}
+          />
+          <InputGroupAddon align="inline-end">
+            <Kbd>⌘K</Kbd>
+          </InputGroupAddon>
+        </InputGroup>
+        <Button
+          variant="ghost"
+          aria-label="新页面"
+          className="h-9 w-full justify-start gap-2 px-1.5 font-normal"
+          onClick={() => onCreate()}
+        >
+          <SquarePen className="size-4" /> 新页面
+        </Button>
+      </div>
+      <div className="group/pages flex h-8 shrink-0 items-center justify-between px-4.5 pb-1">
+        <h2 className="text-xs font-medium text-muted-foreground">页面</h2>
         <TooltipProvider>
-          <fieldset className="flex items-center gap-1" aria-label="笔记操作">
-            <Button variant="default" size="sm" aria-label="新页面" onClick={() => onCreate()}>
-              <SquarePen /> 新页面
-            </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={expandLabel}
-                  disabled={!parentIds.length}
-                  onClick={() =>
-                    updateExpanded((ids) => {
-                      ids.clear();
-                      if (!allExpanded) for (const id of parentIds) ids.add(id);
-                    })
-                  }
-                >
-                  {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="whitespace-nowrap">
-                {expandLabel}
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  ref={searchButton}
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={searchOpen ? "收起搜索" : "搜索笔记"}
-                  aria-expanded={searchOpen}
-                  onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                >
-                  <Search />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="whitespace-nowrap">
-                {searchOpen ? "收起搜索" : "搜索笔记"}
-              </TooltipContent>
-            </Tooltip>
-          </fieldset>
-        </TooltipProvider>
-        {searchOpen && (
-          <InputGroup>
-            <InputGroupAddon>
-              <Search />
-            </InputGroupAddon>
-            <InputGroupInput
-              ref={focusSearch}
-              type="search"
-              placeholder="搜索笔记"
-              aria-label="搜索笔记"
-              value={query}
-              onChange={(event) => onQueryChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  closeSearch();
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={expandLabel}
+                disabled={!parentIds.length}
+                className="opacity-0 group-hover/pages:opacity-100 focus-visible:opacity-100"
+                onClick={() =>
+                  updateExpanded((ids) => {
+                    ids.clear();
+                    if (!allExpanded) for (const id of parentIds) ids.add(id);
+                  })
                 }
-              }}
-            />
-          </InputGroup>
-        )}
+              >
+                {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="whitespace-nowrap">
+              {expandLabel}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-3 pb-4">
         {results ? (
@@ -375,7 +371,7 @@ export function NotesSidebar({
           <section
             aria-label="页面树"
             className={cn(
-              "flex min-h-24 flex-1 flex-col gap-1 rounded-sm",
+              "flex min-h-24 flex-1 flex-col gap-0.5 rounded-sm",
               drop?.id === null && "ring-1 ring-ring ring-inset",
             )}
             onDragOver={(event) => {

@@ -48,6 +48,19 @@ export const SearchResults: Story = {
 
 export const SearchNoResults: Story = { args: { tree: [], query: "没有这个词", results: [] } };
 
+export const PageLayout: Story = {
+  args: {
+    tree: [
+      { id: "inbox", title: "收件箱", icon: "📥", children: [] },
+      { id: "wealth", title: "Wealth", icon: "💰", children: [] },
+      { id: "intelligence", title: "Intelligence", icon: "🧠", children: [] },
+      { id: "work", title: "Work", icon: "💼", children: [] },
+      { id: "design", title: "UI/UX", icon: "🎨", children: [] },
+      { id: "new", title: "新页面", children: [] },
+    ],
+  },
+};
+
 const page = (id: string, title: string, children: PageTreeNode[] = []): PageTreeNode => ({
   id,
   title,
