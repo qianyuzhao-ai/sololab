@@ -55,6 +55,7 @@ import { noteAITools } from "./note-ai-tools.ts";
 import { createNotesAITransport } from "./note-ai-transport.ts";
 import { noteCodeBlock } from "./note-code-block.tsx";
 import { noteSyntaxHighlighting } from "./note-code-languages.ts";
+import { collectNoteHeadings, type NoteHeading, scrollToNoteHeading } from "./note-outline.ts";
 
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
@@ -112,6 +113,7 @@ function useDark() {
 }
 
 export type NoteEditorHandle = {
+  scrollToHeading(id: string): void;
   /**
    * 把 agent 对这篇笔记的修改照着做一遍。只动它改的那几个块，人正在写的别的块不受影响。
    * 做完编辑器会像人改了一样触发 onChange，外面照常保存。
@@ -195,6 +197,7 @@ export function NoteEditor({
   onChange,
   uploadFile,
   resolveFileUrl,
+  onHeadingsChange,
   ref,
 }: {
   ref?: Ref<NoteEditorHandle>;
@@ -209,6 +212,7 @@ export function NoteEditor({
   initialContent?: unknown[];
   /** 文档每次变化都会调，参数是整篇文档的块（可以直接 JSON.stringify 存起来）。 */
   onChange?: (document: unknown[]) => void;
+  onHeadingsChange?: (headings: NoteHeading[]) => void;
 }) {
   const dark = useDark();
   const changeRef = useRef(onChange);
@@ -253,6 +257,19 @@ export function NoteEditor({
     if (!extension) throw new Error("笔记 AI 扩展未加载");
     return extension;
   }, [editor]);
+  useEffect(() => {
+    let previous = "";
+    const update = () => {
+      if (!onHeadingsChange) return;
+      const headings = collectNoteHeadings(editor.document);
+      const next = JSON.stringify(headings);
+      if (previous === next) return;
+      previous = next;
+      onHeadingsChange(headings);
+    };
+    update();
+    return editor.onChange(update);
+  }, [editor, onHeadingsChange]);
   const guard = useMemo(
     () =>
       new NoteAISaveGuard({
@@ -275,6 +292,9 @@ export function NoteEditor({
   }, [ai, guard]);
 
   useImperativeHandle(ref, () => ({
+    scrollToHeading(id) {
+      scrollToNoteHeading(editor.domElement, id);
+    },
     applyOps(ops) {
       const interrupted = ai.store.state.aiMenuState !== "closed";
       void guard

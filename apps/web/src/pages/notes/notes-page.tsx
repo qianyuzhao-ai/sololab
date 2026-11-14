@@ -26,6 +26,8 @@ import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
+import type { NoteHeading } from "./note-outline.ts";
+import { NotePaneLayout } from "./note-pane-layout.tsx";
 import { lastSegment, MoveDialog, type MoveItem, NameDialog, parentOf } from "./notes-dialogs.tsx";
 import { NotesSidebar } from "./notes-sidebar.tsx";
 
@@ -386,7 +388,7 @@ export function NotesWorkspace({
   );
 
   const content = (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-background">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
       {error && (
         <Alert variant="destructive" className="m-4 w-auto">
           <AlertDescription>{error}</AlertDescription>
@@ -397,6 +399,9 @@ export function NotesWorkspace({
           // 换一篇就整个重新挂载，上一篇没保存的内容在卸载时存掉。
           key={opened}
           path={selected}
+          vaultName={lastSegment(vault)}
+          tree={tree}
+          onSelect={select}
           editorRef={editor}
           discardRef={discardPending}
           focusTitle={selected === fresh}
@@ -479,6 +484,9 @@ export function NotesWorkspace({
  */
 function NotePane({
   path: currentPath,
+  vaultName,
+  tree,
+  onSelect,
   editorRef,
   discardRef,
   focusTitle,
@@ -488,6 +496,9 @@ function NotePane({
 }: {
   /** 现在的路径。改名、移动以后会变，这个组件不重新挂载。 */
   path: string;
+  vaultName: string;
+  tree: NoteTreeNode[];
+  onSelect: (path: string) => void;
   editorRef: Ref<NoteEditorHandle>;
   /** 这个组件把「丢掉还没保存的改动」放进去，外面在文件被别处改了、删了的时候调。 */
   discardRef: RefObject<(() => void) | null>;
@@ -498,6 +509,8 @@ function NotePane({
 }) {
   const [note, setNote] = useState<Note>();
   const [title, setTitle] = useState("");
+  const [headings, setHeadings] = useState<NoteHeading[]>([]);
+  const localEditor = useRef<NoteEditorHandle>(null);
   // 保存、改名都要用最新的路径，放在 ref 里，定时器里拿到的也是新的。
   const path = useRef(currentPath);
   path.current = currentPath;
@@ -615,30 +628,44 @@ function NotePane({
   if (!note) return null;
 
   return (
-    <article className="mx-auto flex w-full max-w-3xl flex-col gap-2 py-10">
-      <input
-        ref={titleInput}
-        aria-label="标题"
-        placeholder="未命名"
-        className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        onBlur={() => void commitTitle()}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !isImeKey(event.nativeEvent)) event.currentTarget.blur();
-        }}
-      />
-      <NoteEditor
-        ref={editorRef}
-        initialContent={note.blocks}
-        uploadFile={uploadFile}
-        resolveFileUrl={resolveFileUrl}
-        onChange={(document) => {
-          pending.current = document as NoteBlock[];
-          window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
-        }}
-      />
-    </article>
+    <NotePaneLayout
+      vaultName={vaultName}
+      path={currentPath}
+      tree={tree}
+      onSelect={onSelect}
+      headings={headings}
+      onNavigate={(id) => localEditor.current?.scrollToHeading(id)}
+    >
+      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 pt-32 pb-10">
+        <input
+          ref={titleInput}
+          aria-label="标题"
+          placeholder="未命名"
+          className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={() => void commitTitle()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isImeKey(event.nativeEvent)) event.currentTarget.blur();
+          }}
+        />
+        <NoteEditor
+          ref={(handle) => {
+            localEditor.current = handle;
+            if (typeof editorRef === "function") editorRef(handle);
+            else if (editorRef) editorRef.current = handle;
+          }}
+          onHeadingsChange={setHeadings}
+          initialContent={note.blocks}
+          uploadFile={uploadFile}
+          resolveFileUrl={resolveFileUrl}
+          onChange={(document) => {
+            pending.current = document as NoteBlock[];
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
+          }}
+        />
+      </article>
+    </NotePaneLayout>
   );
 }
