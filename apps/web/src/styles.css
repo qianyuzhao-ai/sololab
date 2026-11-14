@@ -43,6 +43,10 @@
   padding-inline: 0.5rem;
 }
 
+.bn-root .bn-block {
+  scroll-margin-top: 1rem;
+}
+
 .bn-root .bn-side-menu .bn-button svg {
   width: 1rem;
   height: 1rem;
