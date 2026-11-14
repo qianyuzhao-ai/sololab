@@ -11,10 +11,18 @@ import {
 import { useHistoryNav } from "../lib/history-nav.ts";
 import { isDesktop } from "../lib/platform.ts";
 
-type Shell = { sidebarOpen: boolean; codingTitlebar: HTMLDivElement | null };
-const ShellContext = createContext<Shell>({ sidebarOpen: true, codingTitlebar: null });
+type Shell = {
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
+  codingTitlebar: HTMLDivElement | null;
+};
+const ShellContext = createContext<Shell>({
+  sidebarOpen: true,
+  setSidebarOpen: () => {},
+  codingTitlebar: null,
+});
 
-/** 工作台里的页面用它读外框的状态，比如左栏现在是不是收起来了。 */
+/** 工作台里的页面用它读外框的状态，比如左栏现在是不是收起来了；把左栏拖到底时也用它收起左栏。 */
 export function useShell() {
   return useContext(ShellContext);
 }
@@ -30,7 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
 
   return (
-    <ShellContext value={{ sidebarOpen, codingTitlebar }}>
+    <ShellContext value={{ sidebarOpen, setSidebarOpen, codingTitlebar }}>
       <TooltipProvider>
         <div className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
           <TitleBar
