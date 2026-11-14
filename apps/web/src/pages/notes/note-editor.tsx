@@ -64,6 +64,7 @@ import {
   noteLink,
 } from "./note-link.tsx";
 import { collectNoteHeadings, type NoteHeading, scrollToNoteHeading } from "./note-outline.ts";
+import { syncNoteSideMenuBlock } from "./note-side-menu-sync.ts";
 import { PageIcon } from "./page-icon.tsx";
 
 /**
@@ -301,6 +302,7 @@ export function NoteEditor({
     if (!extension) throw new Error("笔记 AI 扩展未加载");
     return extension;
   }, [editor]);
+  useEffect(() => syncNoteSideMenuBlock(editor), [editor]);
   useEffect(() => {
     let previous = "";
     const update = () => {
