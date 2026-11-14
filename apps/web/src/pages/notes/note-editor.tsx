@@ -65,6 +65,7 @@ import {
 } from "./note-link.tsx";
 import { collectNoteHeadings, type NoteHeading, scrollToNoteHeading } from "./note-outline.ts";
 import { syncNoteSideMenuBlock } from "./note-side-menu-sync.ts";
+import { compactNoteSlashItem, groupNoteSlashItems } from "./note-slash-items.ts";
 import { PageIcon } from "./page-icon.tsx";
 
 /**
@@ -392,42 +393,44 @@ export function NoteEditor({
           triggerCharacter="/"
           getItems={async (query) =>
             filterSuggestionItems(
-              [
-                ...getDefaultReactSlashMenuItems(editor),
-                ...(isDesktop ? getAISlashMenuItems(editor) : []),
-                ...(onCreateSubpage
-                  ? [
-                      {
-                        title: "子页面",
-                        subtext: "在这一页下面新建一页，并在这里放一个链接",
-                        aliases: ["page", "subpage", "zi", "ziyemian", "页面"],
-                        group: "其他",
-                        icon: <FilePlus className="size-4" />,
-                        onItemClick: () => {
-                          void createSubpageRef.current?.().then((id) => {
-                            if (!id) return;
-                            // 链接单独占一行：光标所在的行是空的就用它，不是空的就在下面加一行。
-                            insertOrUpdateBlockForSlashMenu(editor, {
-                              type: "paragraph",
-                              content: [{ type: "noteLink", props: { id } }],
+              groupNoteSlashItems(
+                [
+                  ...getDefaultReactSlashMenuItems(editor),
+                  ...(isDesktop ? getAISlashMenuItems(editor) : []),
+                  ...(onCreateSubpage
+                    ? [
+                        {
+                          title: "子页面",
+                          subtext: "在这一页下面新建一页，并在这里放一个链接",
+                          aliases: ["page", "subpage", "zi", "ziyemian", "页面"],
+                          group: "其他",
+                          icon: <FilePlus className="size-4" />,
+                          onItemClick: () => {
+                            void createSubpageRef.current?.().then((id) => {
+                              if (!id) return;
+                              // 链接单独占一行：光标所在的行是空的就用它，不是空的就在下面加一行。
+                              insertOrUpdateBlockForSlashMenu(editor, {
+                                type: "paragraph",
+                                content: [{ type: "noteLink", props: { id } }],
+                              });
+                              // 先把带着新链接的正文交出去存，再打开新页面。
+                              changeRef.current?.(editor.document);
+                              openRef.current?.(id);
                             });
-                            // 先把带着新链接的正文交出去存，再打开新页面。
-                            changeRef.current?.(editor.document);
-                            openRef.current?.(id);
-                          });
+                          },
                         },
-                      },
-                    ]
-                  : []),
-                {
-                  title: "思维导图",
-                  subtext: "用缩进的列表写一张思维导图",
-                  aliases: ["mindmap", "siweidaotu", "导图"],
-                  group: "其他",
-                  icon: <Network className="size-4" />,
-                  onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "mindmap" }),
-                },
-              ],
+                      ]
+                    : []),
+                  {
+                    title: "思维导图",
+                    subtext: "用缩进的列表写一张思维导图",
+                    aliases: ["mindmap", "siweidaotu", "导图"],
+                    group: "其他",
+                    icon: <Network className="size-4" />,
+                    onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "mindmap" }),
+                  },
+                ].map(compactNoteSlashItem),
+              ),
               query,
             )
           }
