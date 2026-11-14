@@ -622,7 +622,8 @@ function CodingMainContent({
   useEffect(
     () =>
       composerRequests.subscribe((request) => {
-        if (!project || request.project !== project || !request.text) return false;
+        if (!request.text) return false;
+        if (request.project !== undefined && request.project !== project) return false;
         setDraft((current) =>
           current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text,
         );

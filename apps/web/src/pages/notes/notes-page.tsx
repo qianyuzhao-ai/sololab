@@ -57,11 +57,35 @@ export function NotesPage() {
       </Empty>
     );
   }
-  return <NotesWorkspace />;
+  return <NotesPageContent />;
 }
 
-function NotesWorkspace() {
+function NotesPageContent() {
   const { sidebarOpen } = useShell();
+  return (
+    <main className="flex min-h-0 min-w-0 flex-1">
+      <NotesWorkspace sidebarOpen={sidebarOpen} />
+    </main>
+  );
+}
+
+/**
+ * 笔记的「树 + 编辑器」。笔记页用它，Coding 右侧的笔记面板也用它。
+ *
+ * 同一时间只能有一个在屏幕上：两个编辑器同时开着同一篇，各存各的会互相盖掉。
+ * 笔记页在切去 Coding 时会卸载；Coding 那边的面板在切去笔记时自己不渲染它（见 coding-notes-panel.tsx）。
+ */
+export function NotesWorkspace({
+  sidebarOpen,
+  sidebarClassName,
+  onSelectedChange,
+}: {
+  sidebarOpen: boolean;
+  /** 左边那列的额外样式，比如在窄面板里把它调窄。 */
+  sidebarClassName?: string;
+  /** 开着的笔记变了（换一篇、改名、关掉）时告诉外面。 */
+  onSelectedChange?: (path: string | undefined) => void;
+}) {
   // undefined 是还在问主进程，null 是没选过笔记库。
   const [vault, setVault] = useState<string | null>();
   const [tree, setTree] = useState<NoteTreeNode[]>([]);
@@ -75,6 +99,7 @@ function NotesWorkspace() {
   const editor = useRef<NoteEditorHandle>(null);
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
+  useEffect(() => onSelectedChange?.(selected), [onSelectedChange, selected]);
 
   const remember = useCallback((path: string | undefined) => {
     setSelected(path);
@@ -170,9 +195,10 @@ function NotesWorkspace() {
   };
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1">
       {sidebarOpen && (
         <NotesSidebar
+          className={sidebarClassName}
           vaultName={vault.slice(vault.lastIndexOf("/") + 1)}
           tree={tree}
           selectedPath={selected}
@@ -219,7 +245,7 @@ function NotesWorkspace() {
           </Empty>
         )}
       </section>
-    </main>
+    </div>
   );
 }
 
