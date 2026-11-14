@@ -19,8 +19,15 @@ export const Default: Story = {
       <div className="flex max-w-2xl flex-col gap-6 p-6">
         <NoteBreadcrumbs trail={[{ id: "page", title: "新页面", icon }]} onSelect={() => {}} />
         <div>
-          <PageIconPicker icon={icon} onChange={async (next) => setIcon(next)} />
-          <h1 className="mt-2 text-4xl font-bold">新页面</h1>
+          <header className="group/note-title flex flex-col items-start gap-2 pt-16 pb-8">
+            <PageIconPicker
+              hideAddUntilHover
+              icon={icon}
+              onChange={async (next) => setIcon(next)}
+            />
+            <h1 className="text-4xl font-bold">新页面</h1>
+          </header>
+          <p>第一行正文。悬停标题或上方留白时显示添加图标。</p>
         </div>
         <PageTreeRow title="新页面" icon={icon} depth={0} hasChildren={false} onOpen={() => {}} />
       </div>

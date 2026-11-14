@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
+import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "./page-icon.tsx";
 
 const commonIcons = [
@@ -36,9 +37,12 @@ const commonIcons = [
 export function PageIconPicker({
   icon,
   onChange,
+  hideAddUntilHover = false,
 }: {
   icon?: string | null;
   onChange: (icon: string | null) => Promise<void>;
+  /** 由外层 group/note-title 的标题与留白区域控制添加入口。 */
+  hideAddUntilHover?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const openNow = useRef(open);
@@ -110,7 +114,11 @@ export function PageIconPicker({
             variant="ghost"
             size="sm"
             disabled={busy}
-            className="text-muted-foreground"
+            className={cn(
+              "text-muted-foreground",
+              hideAddUntilHover &&
+                "opacity-0 group-hover/note-title:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
+            )}
             aria-label="添加页面图标"
           >
             <PageIcon /> 添加图标
