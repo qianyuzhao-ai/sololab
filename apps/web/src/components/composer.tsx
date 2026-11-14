@@ -1,5 +1,6 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { useFileDrop } from "../lib/coding/use-file-drop.ts";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
@@ -25,6 +26,8 @@ export interface ComposerProps {
   onKeyDownBefore?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** 这个值一变，就把光标放进输入框、移到最后。比如别的面板往里填了字，让人接着改、按回车发。 */
   focusKey?: number;
+  /** 本机文件拖入后交给附件流程，不改变草稿，也不发送。 */
+  onFilesDrop?: (files: File[]) => void;
 }
 
 /**
@@ -49,9 +52,19 @@ export function Composer({
   renderSendAction,
   onKeyDownBefore,
   focusKey,
+  onFilesDrop,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
+  const { draggingFiles, dropHandlers } = useFileDrop(
+    onFilesDrop
+      ? (files) => {
+          onFilesDrop(files);
+          ref.current?.focus();
+        }
+      : undefined,
+    !disabled && !sendPending,
+  );
   useEffect(() => {
     if (!focusKey) return;
     const input = ref.current;
@@ -79,12 +92,19 @@ export function Composer({
   return (
     <InputGroup
       aria-label="消息输入"
-      className={`h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 ${
+      data-dragging-files={draggingFiles || undefined}
+      {...dropHandlers}
+      className={`relative h-auto items-end gap-2 border border-border bg-muted py-1.5 pr-1.5 data-[dragging-files=true]:ring-2 data-[dragging-files=true]:ring-ring ${
         coding
           ? "rounded-xl! pl-1.5 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
           : "rounded-2xl! pl-5"
       } ${disabled ? "opacity-50" : ""}`}
     >
+      {draggingFiles && (
+        <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[inherit] bg-background/95 text-sm text-foreground">
+          松开以添加图片、文件或文件夹
+        </span>
+      )}
       {leadingAction}
       <InputGroupTextarea
         ref={ref}

@@ -49,3 +49,15 @@ export const Multiline: Story = {
 };
 
 export const Disabled: Story = { render: () => <Demo disabled /> };
+
+export const DropFiles: Story = {
+  render: () => {
+    const [names, setNames] = useState<string[]>([]);
+    return (
+      <div className="flex flex-col gap-2">
+        <Demo variant="coding" onFilesDrop={(files) => setNames(files.map((file) => file.name))} />
+        <output>{names.join("、")}</output>
+      </div>
+    );
+  },
+};

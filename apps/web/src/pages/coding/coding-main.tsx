@@ -102,7 +102,8 @@ import {
 } from "../../lib/coding/slash-commands.ts";
 import { type CodingTurn, mergeTurns, type ReplyTiming } from "../../lib/coding/thread-reducer.ts";
 import type { QueuedTurn } from "../../lib/coding/turn-queue.ts";
-import { pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
+import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
+import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
 import { usePreferences } from "../../lib/preferences.ts";
 import {
   ApprovalCard,
@@ -646,21 +647,45 @@ function CodingMainContent({
     [project],
   );
 
+  function addAttachments(paths: [string, AttachmentKind][]) {
+    setAttachments((current) => {
+      const existing = new Set(current.map(({ path }) => path));
+      return [
+        ...current,
+        ...paths
+          .filter(([path]) => {
+            if (existing.has(path)) return false;
+            existing.add(path);
+            return true;
+          })
+          .map(([path, kind]) => ({ path, kind, name: path.split("/").pop() || path })),
+      ];
+    });
+    setActionError(undefined);
+  }
+
+  async function dropAttachments(files: File[]) {
+    try {
+      addAttachments(await droppedAttachments(files));
+      setComposerFocus((value) => value + 1);
+    } catch (error) {
+      setActionError(`无法添加拖入的附件：${(error as Error).message}`);
+    }
+  }
+
+  const { draggingFiles, dropHandlers } = useFileDrop(
+    (files) => void dropAttachments(files),
+    hasComposer &&
+      !loading &&
+      !loadError &&
+      !sending &&
+      (Boolean(activeTurn) || !queuedTurns.length),
+  );
+
   async function pickAttachments() {
     setAttachmentMenuOpen(false);
     try {
-      const paths = await pickAttachmentPaths();
-      if (!paths.length) return;
-      setAttachments((current) => {
-        const existing = new Set(current.map(({ path }) => path));
-        return [
-          ...current,
-          ...paths
-            .filter(([path]) => !existing.has(path))
-            .map(([path, kind]) => ({ path, kind, name: path.split("/").pop() || path })),
-        ];
-      });
-      setActionError(undefined);
+      addAttachments(await pickAttachmentPaths());
     } catch {
       setActionError("无法打开文件和文件夹选择器，请重试。");
     }
@@ -788,7 +813,13 @@ ${references.map(({ path }) => JSON.stringify(path)).join("\n")}`,
       ref={sectionRef}
       aria-label="当前会话"
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      {...dropHandlers}
     >
+      {draggingFiles && (
+        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ring bg-background/90 text-sm text-foreground">
+          松开以添加图片、文件或文件夹
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-5 pt-3 text-sm text-destructive">
           {error}
