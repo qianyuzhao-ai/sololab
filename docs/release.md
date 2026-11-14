@@ -221,3 +221,5 @@ APPLE_API_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 - pnpm 装的 node_modules 是软链接，担心 electron-builder 收不全。实际 26.18.1 能认出 pnpm 工作区，只收了 node-pty 一个依赖（`app.asar` 只有 440 KB），没出问题。
 - 改图标：在 Icon Composer 里改 `apps/desktop/resources/sololab-logo.icon`，再跑一次 `pnpm release:local` 就行。图标的背景（Fill）设成透明时，macOS 会垫一块系统默认的浅灰底（深色模式下是深灰）。
 - electron-builder 带了一个只给 Windows 用的 `electron-winstaller`，pnpm 每次装依赖都提示它的安装脚本被拦了。加进 `pnpm-workspace.yaml` 的 `ignoredBuiltDependencies`。
+- **装好的 App 一启动就弹「Cannot find package 'react'」（2026-11-14）。** 笔记用的 `@blocknote/server-util` 依赖 `@blocknote/react`，后者要 `react`，但只写成「请使用方自己装」（peerDependencies），不算它自己的依赖。开发时从仓库的 node_modules 里找得到；打包只带 `apps/desktop` 的 dependencies 列出来的那些，`react` 不在里面，装好的 App 主进程一加载就崩。修法：`apps/desktop` 的 dependencies 里加上 `react`、`react-dom`（版本跟 `apps/web` 一样）。
+- **为了不再把坏的 App 装进「应用程序」，`release:local` 多了一步检查。** 打完包、装之前，用打好的 App 自己的程序跑 `scripts/check-packaged.mjs`：把主进程运行时才去找的库挨个加载一遍，有一个加载不了就停下，不往下装。它查的是「包里有没有」，查不出「界面能不能用」。
