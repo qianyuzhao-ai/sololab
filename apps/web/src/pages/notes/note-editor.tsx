@@ -3,6 +3,7 @@ import "@blocknote/xl-ai/style.css";
 import {
   BlockNoteSchema,
   defaultBlockSpecs,
+  defaultInlineContentSpecs,
   filterSuggestionItems,
   insertOrUpdateBlockForSlashMenu,
   type PartialBlock,
@@ -36,8 +37,8 @@ import {
   getAISlashMenuItems,
 } from "@blocknote/xl-ai";
 import { zh as aiZh } from "@blocknote/xl-ai/locales";
-import type { NoteOp } from "@sololab/desktop/api";
-import { Columns3, Network, Palette, Rows3, Trash2 } from "lucide-react";
+import type { NoteExportFormat, NoteOp } from "@sololab/desktop/api";
+import { Columns3, FilePlus, Network, Palette, Rows3, Trash2 } from "lucide-react";
 import {
   type ComponentProps,
   type Ref,
@@ -55,6 +56,18 @@ import { noteAITools } from "./note-ai-tools.ts";
 import { createNotesAITransport } from "./note-ai-transport.ts";
 import { noteCodeBlock } from "./note-code-block.tsx";
 import { noteSyntaxHighlighting } from "./note-code-languages.ts";
+import { createNoteExport } from "./note-export.ts";
+import {
+  matchNoteLinkTargets,
+  NoteLinksContext,
+  type NoteLinkTarget,
+  noteLink,
+} from "./note-link.tsx";
+import { collectNoteHeadings, type NoteHeading, scrollToNoteHeading } from "./note-outline.ts";
+import { syncNoteSideMenuBlock } from "./note-side-menu-sync.ts";
+import { compactNoteSlashItem, groupNoteSlashItems } from "./note-slash-items.ts";
+import { countNoteBody } from "./note-word-count.ts";
+import { PageIcon } from "./page-icon.tsx";
 
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
@@ -90,6 +103,7 @@ const mindmapBlock = createReactBlockSpec(
 
 export const noteSchema = BlockNoteSchema.create({
   blockSpecs: { ...defaultBlockSpecs, codeBlock: noteCodeBlock, mindmap: mindmapBlock() },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, noteLink },
 });
 
 export type NoteBlock = PartialBlock<
@@ -112,6 +126,12 @@ function useDark() {
 }
 
 export type NoteEditorHandle = {
+  export(
+    format: NoteExportFormat,
+    title: string,
+    readAsset: (url: string) => Promise<string>,
+  ): Promise<string | Uint8Array>;
+  scrollToHeading(id: string): void;
   /**
    * 把 agent 对这篇笔记的修改照着做一遍。只动它改的那几个块，人正在写的别的块不受影响。
    * 做完编辑器会像人改了一样触发 onChange，外面照常保存。
@@ -195,6 +215,12 @@ export function NoteEditor({
   onChange,
   uploadFile,
   resolveFileUrl,
+  onHeadingsChange,
+  onWordCountChange,
+  linkTargets,
+  selfId,
+  onOpenNote,
+  onCreateSubpage,
   ref,
 }: {
   ref?: Ref<NoteEditorHandle>;
@@ -209,8 +235,35 @@ export function NoteEditor({
   initialContent?: unknown[];
   /** 文档每次变化都会调，参数是整篇文档的块（可以直接 JSON.stringify 存起来）。 */
   onChange?: (document: unknown[]) => void;
+  onHeadingsChange?: (headings: NoteHeading[]) => void;
+  onWordCountChange?: (count: number) => void;
+  /** 能链接的笔记。给了才有 @ 菜单；正文里的笔记链接也靠它显示现在的标题。 */
+  linkTargets?: NoteLinkTarget[];
+  /** 这篇笔记自己的 id，@ 菜单里不列它。 */
+  selfId?: string;
+  /** 点了正文里的笔记链接，参数是目标页面的 id。 */
+  onOpenNote?: (id: string) => void;
+  /**
+   * 在这一页下面新建一个子页面，返回它的 id；没建成返回 undefined。
+   * 给了才有 / 菜单里的「子页面」：建好以后在光标那一行放一个指向它的链接，然后打开它。
+   */
+  onCreateSubpage?: () => Promise<string | undefined>;
 }) {
   const dark = useDark();
+  const targetsRef = useRef(linkTargets);
+  targetsRef.current = linkTargets;
+  const openRef = useRef(onOpenNote);
+  openRef.current = onOpenNote;
+  const createSubpageRef = useRef(onCreateSubpage);
+  createSubpageRef.current = onCreateSubpage;
+  const links = useMemo(() => {
+    if (!linkTargets) return null;
+    const byId = new Map(linkTargets.map((target) => [target.id, target]));
+    return {
+      find: (id: string) => byId.get(id),
+      open: (id: string) => openRef.current?.(id),
+    };
+  }, [linkTargets]);
   const changeRef = useRef(onChange);
   changeRef.current = onChange;
   const transport = useMemo(
@@ -253,6 +306,27 @@ export function NoteEditor({
     if (!extension) throw new Error("笔记 AI 扩展未加载");
     return extension;
   }, [editor]);
+  useEffect(() => syncNoteSideMenuBlock(editor), [editor]);
+  useEffect(() => {
+    if (!onWordCountChange) return;
+    const update = () =>
+      onWordCountChange(countNoteBody(editor.document, (id) => links?.find(id)?.title));
+    update();
+    return editor.onChange(update);
+  }, [editor, links, onWordCountChange]);
+  useEffect(() => {
+    let previous = "";
+    const update = () => {
+      if (!onHeadingsChange) return;
+      const headings = collectNoteHeadings(editor.document);
+      const next = JSON.stringify(headings);
+      if (previous === next) return;
+      previous = next;
+      onHeadingsChange(headings);
+    };
+    update();
+    return editor.onChange(update);
+  }, [editor, onHeadingsChange]);
   const guard = useMemo(
     () =>
       new NoteAISaveGuard({
@@ -275,6 +349,16 @@ export function NoteEditor({
   }, [ai, guard]);
 
   useImperativeHandle(ref, () => ({
+    async export(format, title, readAsset) {
+      if (ai.store.state.aiMenuState !== "closed") {
+        throw new Error("请先接受或撤销 AI 建议，再导出笔记。");
+      }
+      const labels = new Map(targetsRef.current?.map((target) => [target.id, target.title]));
+      return createNoteExport(editor.document, format, title, (id) => labels.get(id), readAsset);
+    },
+    scrollToHeading(id) {
+      scrollToNoteHeading(editor.domElement, id);
+    },
     applyOps(ops) {
       const interrupted = ai.store.state.aiMenuState !== "closed";
       void guard
@@ -300,40 +384,85 @@ export function NoteEditor({
   }));
 
   return (
-    <BlockNoteView
-      data-selectable
-      shadCNComponents={noteUIComponents}
-      editor={editor}
-      theme={dark ? "dark" : "light"}
-      slashMenu={false}
-      sideMenu={false}
-      formattingToolbar={false}
-      onChange={() => guard.changed()}
-    >
-      <NoteBlockMenuHighlight />
-      <SideMenuController sideMenu={NoteSideMenu} />
-      <FormattingToolbarController formattingToolbar={NoteFormattingToolbar} />
-      {isDesktop && <AIMenuController aiMenu={NoteAIMenu} />}
-      <SuggestionMenuController
-        triggerCharacter="/"
-        getItems={async (query) =>
-          filterSuggestionItems(
-            [
-              ...getDefaultReactSlashMenuItems(editor),
-              ...(isDesktop ? getAISlashMenuItems(editor) : []),
-              {
-                title: "思维导图",
-                subtext: "用缩进的列表写一张思维导图",
-                aliases: ["mindmap", "siweidaotu", "导图"],
-                group: "其他",
-                icon: <Network className="size-4" />,
-                onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "mindmap" }),
-              },
-            ],
-            query,
-          )
-        }
-      />
-    </BlockNoteView>
+    <NoteLinksContext value={links}>
+      <BlockNoteView
+        data-selectable
+        shadCNComponents={noteUIComponents}
+        editor={editor}
+        theme={dark ? "dark" : "light"}
+        slashMenu={false}
+        sideMenu={false}
+        formattingToolbar={false}
+        onChange={() => guard.changed()}
+      >
+        <NoteBlockMenuHighlight />
+        <SideMenuController sideMenu={NoteSideMenu} />
+        <FormattingToolbarController formattingToolbar={NoteFormattingToolbar} />
+        {isDesktop && <AIMenuController aiMenu={NoteAIMenu} />}
+        <SuggestionMenuController
+          triggerCharacter="/"
+          getItems={async (query) =>
+            filterSuggestionItems(
+              groupNoteSlashItems(
+                [
+                  ...getDefaultReactSlashMenuItems(editor),
+                  ...(isDesktop ? getAISlashMenuItems(editor) : []),
+                  ...(onCreateSubpage
+                    ? [
+                        {
+                          title: "子页面",
+                          subtext: "在这一页下面新建一页，并在这里放一个链接",
+                          aliases: ["page", "subpage", "zi", "ziyemian", "页面"],
+                          group: "其他",
+                          icon: <FilePlus className="size-4" />,
+                          onItemClick: () => {
+                            void createSubpageRef.current?.().then((id) => {
+                              if (!id) return;
+                              // 链接单独占一行：光标所在的行是空的就用它，不是空的就在下面加一行。
+                              insertOrUpdateBlockForSlashMenu(editor, {
+                                type: "paragraph",
+                                content: [{ type: "noteLink", props: { id } }],
+                              });
+                              // 先把带着新链接的正文交出去存，再打开新页面。
+                              changeRef.current?.(editor.document);
+                              openRef.current?.(id);
+                            });
+                          },
+                        },
+                      ]
+                    : []),
+                  {
+                    title: "思维导图",
+                    subtext: "用缩进的列表写一张思维导图",
+                    aliases: ["mindmap", "siweidaotu", "导图"],
+                    group: "其他",
+                    icon: <Network className="size-4" />,
+                    onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "mindmap" }),
+                  },
+                ].map(compactNoteSlashItem),
+              ),
+              query,
+            )
+          }
+        />
+        {linkTargets && (
+          <SuggestionMenuController
+            triggerCharacter="@"
+            getItems={async (query) =>
+              matchNoteLinkTargets(
+                (targetsRef.current ?? []).filter((target) => target.id !== selfId),
+                query,
+              ).map((target) => ({
+                title: target.title,
+                subtext: target.trail || undefined,
+                icon: <PageIcon icon={target.icon} />,
+                onItemClick: () =>
+                  editor.insertInlineContent([{ type: "noteLink", props: { id: target.id } }, " "]),
+              }))
+            }
+          />
+        )}
+      </BlockNoteView>
+    </NoteLinksContext>
   );
 }

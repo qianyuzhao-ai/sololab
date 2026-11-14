@@ -1,0 +1,219 @@
+import { isPageIcon } from "@sololab/desktop/api";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "../../components/ui/button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { desktop, isDesktop } from "../../lib/platform.ts";
+import { cn } from "../../lib/utils.ts";
+import { PageIcon } from "./page-icon.tsx";
+
+const commonIcons = [
+  ["📝", "笔记"],
+  ["📚", "书籍"],
+  ["📌", "图钉"],
+  ["📁", "文件夹"],
+  ["💡", "想法"],
+  ["🎯", "目标"],
+  ["✅", "完成"],
+  ["📅", "日历"],
+  ["📊", "统计"],
+  ["🔍", "搜索"],
+  ["💻", "电脑"],
+  ["🛠️", "工具"],
+  ["🧠", "思考"],
+  ["🤖", "机器人"],
+  ["🎨", "设计"],
+  ["📷", "摄影"],
+  ["🎬", "视频"],
+  ["🎵", "音乐"],
+  ["🌱", "成长"],
+  ["🏠", "家"],
+  ["✈️", "旅行"],
+  ["☕", "咖啡"],
+  ["⭐", "星星"],
+  ["❤️", "喜欢"],
+] as const;
+
+export function PageIconPicker({
+  icon,
+  onChange,
+  hideAddUntilHover = false,
+}: {
+  icon?: string | null;
+  onChange: (icon: string | null) => Promise<void>;
+  /** 由外层 group/note-title 的标题与留白区域控制添加入口。 */
+  hideAddUntilHover?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const openNow = useRef(open);
+  openNow.current = open;
+  const [custom, setCustom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const composing = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const firstIcon = useRef<HTMLButtonElement>(null);
+  const nativeButton = useRef<HTMLButtonElement>(null);
+  async function openPanel() {
+    if (running.current) return;
+    composing.current = false;
+    setCustom("");
+    input.current?.focus();
+    input.current?.select();
+    if (!isDesktop) return;
+    try {
+      await desktop().app.showEmojiPanel();
+    } catch (error) {
+      nativeButton.current?.focus();
+      toast.error(
+        `无法打开系统表情面板：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  async function choose(next: string | null) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      await onChange(next);
+      setOpen(false);
+      setCustom("");
+    } catch (error) {
+      toast.error(`图标未保存：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) {
+          composing.current = false;
+          setOpen(next);
+          setCustom("");
+        }
+      }}
+    >
+      <PopoverTrigger asChild>
+        {icon ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="size-18 p-2"
+            disabled={busy}
+            aria-label="更换页面图标"
+            title="更换或移除图标"
+          >
+            <PageIcon icon={icon} className="size-14 text-5xl" />
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            className={cn(
+              "text-muted-foreground",
+              hideAddUntilHover &&
+                "opacity-0 group-hover/note-title:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
+            )}
+            aria-label="添加页面图标"
+          >
+            <PageIcon /> 添加图标
+          </Button>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-72 p-3"
+        aria-label="选择页面图标"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          firstIcon.current?.focus();
+        }}
+        onFocusOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          // 快速关闭再打开时，上一次关闭的延迟焦点恢复不能抢走新的输入焦点。
+          if (openNow.current) event.preventDefault();
+        }}
+      >
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-sm font-medium">页面图标</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy || !icon}
+            onClick={() => void choose(null)}
+          >
+            移除图标
+          </Button>
+        </div>
+        <fieldset aria-label="常用图标" className="grid grid-cols-6 gap-1">
+          <legend className="mb-2 text-xs text-muted-foreground">常用图标</legend>
+          {commonIcons.map(([emoji, label], index) => (
+            <Button
+              key={emoji}
+              ref={index === 0 ? firstIcon : undefined}
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={busy}
+              aria-label={label}
+              aria-pressed={icon === emoji}
+              title={label}
+              className={icon === emoji ? "bg-accent" : undefined}
+              onClick={() => void choose(emoji)}
+            >
+              <PageIcon icon={emoji} className="size-6 text-2xl" />
+            </Button>
+          ))}
+        </fieldset>
+        {/* 系统面板通过当前输入焦点插入字符；只在主动打开系统面板时聚焦。 */}
+        <input
+          ref={input}
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="页面图标 Emoji"
+          value={custom}
+          readOnly={busy}
+          autoComplete="off"
+          maxLength={64}
+          onChange={(event) => {
+            const value = event.target.value;
+            setCustom(value);
+            if (
+              !composing.current &&
+              !(event.nativeEvent as InputEvent).isComposing &&
+              isPageIcon(value)
+            )
+              void choose(value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={(event) => {
+            composing.current = false;
+            const value = event.currentTarget.value;
+            setCustom(value);
+            if (isPageIcon(value)) void choose(value);
+          }}
+        />
+        {isDesktop && (
+          <Button
+            ref={nativeButton}
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => void openPanel()}
+          >
+            打开系统表情面板
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}

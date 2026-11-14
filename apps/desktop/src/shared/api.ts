@@ -5,18 +5,32 @@ import type {
   RequestOutcome,
   ServerReply,
 } from "@sololab/codex-protocol";
-import type { Note, NoteBlock, NoteSearchHit, NotesEvent, NoteTreeNode } from "./notes.ts";
+import type {
+  NoteBlock,
+  NoteExportAsset,
+  NoteExportFormat,
+  Page,
+  PageBacklink,
+  PageSearchHit,
+  PagesEvent,
+  PageTreeNode,
+  TrashedPage,
+} from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
 
 export type {
-  Note,
   NoteBlock,
+  NoteExportAsset,
+  NoteExportFormat,
   NoteOp,
-  NoteSearchHit,
-  NotesEvent,
-  NoteTreeNode,
+  Page,
+  PageBacklink,
+  PageSearchHit,
+  PagesEvent,
+  PageTreeNode,
+  TrashedPage,
 } from "./notes.ts";
-export { ASSET_PREFIX } from "./notes.ts";
+export { ASSET_PREFIX, NOTE_LINK_TYPE } from "./notes.ts";
 export type {
   NotesAIEvent,
   NotesAIPort,
@@ -25,6 +39,7 @@ export type {
   NotesAISettings,
   NotesAISettingsInput,
 } from "./notes-ai.ts";
+export { isPageIcon } from "./page-icon.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -149,37 +164,45 @@ export interface DesktopApi {
     /** 在 Finder 里选中。 */
     reveal(path: string): Promise<void>;
   };
-  /** 笔记。路径都是相对笔记库的位置，见 shared/notes.ts。 */
-  notes: {
-    /** 现在的笔记库文件夹，没选过是 null。 */
-    vault(): Promise<string | null>;
-    /** 弹系统对话框选一个文件夹当笔记库。取消了返回 null。 */
-    pickVault(): Promise<string | null>;
-    tree(): Promise<NoteTreeNode[]>;
-    read(path: string): Promise<Note>;
-    create(input: { folder?: string; title?: string }): Promise<Note>;
-    save(path: string, blocks: NoteBlock[]): Promise<Note>;
-    /** 改标题，返回新路径。 */
-    rename(path: string, title: string): Promise<string>;
-    /** 把笔记挪到另一个文件夹（"" 是最外层），返回新路径。 */
-    move(path: string, folder: string): Promise<string>;
-    createFolder(path: string): Promise<void>;
-    /** 文件夹改名，返回新路径。 */
-    renameFolder(path: string, name: string): Promise<string>;
-    /** 把文件夹挪到另一个文件夹下面（"" 是最外层），返回新路径。 */
-    moveFolder(path: string, folder: string): Promise<string>;
-    /** 文件夹连里面的笔记一起移到废纸篓。 */
-    removeFolder(path: string): Promise<void>;
-    /** 移到废纸篓。 */
-    remove(path: string): Promise<void>;
-    /** 按标题和正文搜。 */
-    search(query: string): Promise<NoteSearchHit[]>;
-    /** 把图片等附件存到这篇笔记旁边，返回实际用的文件名。 */
-    saveAsset(path: string, fileName: string, bytes: Uint8Array): Promise<string>;
-    readAsset(path: string, fileName: string): Promise<Uint8Array>;
-    onEvent(listener: (event: NotesEvent) => void): () => void;
+  /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
+  pages: {
+    tree(): Promise<PageTreeNode[]>;
+    read(id: string): Promise<Page>;
+    /** 新建一页，放在那一层的最后。parentId 不给就建在最外层。 */
+    create(input: { parentId?: string | null; title?: string }): Promise<Page>;
+    save(id: string, blocks: NoteBlock[]): Promise<Page>;
+    /** 改标题。什么字都行，空的也行。 */
+    rename(id: string, title: string): Promise<Page>;
+    setIcon(id: string, icon: string | null): Promise<Page>;
+    /** 挪到另一页下面（null 是最外层），排在那一层的第 index 个；不给就排最后。 */
+    move(id: string, parentId: string | null, index?: number): Promise<void>;
+    /** 放进废纸篓，连它下面的页面一起。 */
+    remove(id: string): Promise<void>;
+    /** 废纸篓里有什么，刚删的在前面。 */
+    trash(): Promise<TrashedPage[]>;
+    /** 从废纸篓里放回来，连跟着它一起删的子页面。 */
+    restore(id: string): Promise<Page>;
+    /** 把废纸篓里的一页彻底删掉，连它下面的页面和附件。回不来。 */
+    purge(id: string): Promise<void>;
+    search(query: string): Promise<PageSearchHit[]>;
+    /** 哪些页面链到了这一页。 */
+    backlinks(id: string): Promise<PageBacklink[]>;
+    /** 把图片等附件存到这一页名下，返回实际用的文件名。 */
+    saveAsset(id: string, fileName: string, bytes: Uint8Array): Promise<string>;
+    readAsset(id: string, fileName: string): Promise<Uint8Array>;
+    readExportImage(url: string): Promise<{ bytes: Uint8Array; type: string }>;
+    /** 内容由编辑器快照生成；系统对话框决定保存位置。取消返回 null。PDF 的 content 是 HTML。 */
+    exportFile(
+      title: string,
+      format: NoteExportFormat,
+      content: string | Uint8Array,
+      assets?: NoteExportAsset[],
+    ): Promise<string | null>;
+    onEvent(listener: (event: PagesEvent) => void): () => void;
   };
   app: {
+    /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
+    showEmojiPanel(): Promise<void>;
     /** 用系统浏览器打开链接，只接受 http 和 https。 */
     openExternal(url: string): Promise<void>;
     /** 让窗口外观（红绿灯等）跟界面的深浅色一致。 */
@@ -228,23 +251,25 @@ export const channels = {
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",
-  notesVault: "notes:vault",
-  notesPickVault: "notes:pick-vault",
-  notesTree: "notes:tree",
-  notesRead: "notes:read",
-  notesCreate: "notes:create",
-  notesSave: "notes:save",
-  notesRename: "notes:rename",
-  notesRemove: "notes:remove",
-  notesMove: "notes:move",
-  notesCreateFolder: "notes:create-folder",
-  notesRenameFolder: "notes:rename-folder",
-  notesMoveFolder: "notes:move-folder",
-  notesRemoveFolder: "notes:remove-folder",
-  notesSearch: "notes:search",
-  notesSaveAsset: "notes:save-asset",
-  notesReadAsset: "notes:read-asset",
-  notesEvent: "notes:event",
+  pagesTree: "pages:tree",
+  pagesRead: "pages:read",
+  pagesCreate: "pages:create",
+  pagesSave: "pages:save",
+  pagesRename: "pages:rename",
+  pagesSetIcon: "pages:set-icon",
+  pagesMove: "pages:move",
+  pagesRemove: "pages:remove",
+  pagesTrash: "pages:trash",
+  pagesRestore: "pages:restore",
+  pagesPurge: "pages:purge",
+  pagesSearch: "pages:search",
+  pagesBacklinks: "pages:backlinks",
+  pagesSaveAsset: "pages:save-asset",
+  pagesReadAsset: "pages:read-asset",
+  pagesExportFile: "pages:export-file",
+  pagesReadExportImage: "pages:read-export-image",
+  pagesEvent: "pages:event",
   appOpenExternal: "app:open-external",
+  appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
 } as const;

@@ -3,7 +3,7 @@
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
  * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
- * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）、笔记（notes-vault.ts）也在这里。
+ * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）、笔记（notes-store.ts）也在这里。
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -33,8 +33,9 @@ import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
 import { notesAIModel } from "./notes-ai-model.ts";
 import { NotesAISettingsStore } from "./notes-ai-settings.ts";
+import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
 import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
-import { NotesVault } from "./notes-vault.ts";
+import { NotesStore } from "./notes-store.ts";
 import {
   APP_URL,
   handleAppProtocol,
@@ -66,12 +67,10 @@ const rendererRoot = app.isPackaged
 let mainWindow: BrowserWindow | undefined;
 let quitting = false;
 
-/** 笔记库。删除一律移到废纸篓，删错了还能找回来。 */
-const notes = new NotesVault(join(app.getPath("userData"), "notes.json"), {
-  trash: (path) => shell.trashItem(path),
-});
+/** 笔记中心：页面存在 App 数据目录的数据库里。界面和 agent 的工具都走它。 */
+const pages = new NotesStore(join(app.getPath("userData"), "notes"));
 /** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
-const notesMcp = new NotesMcp(() => notes.center());
+const notesMcp = new NotesMcp(() => pages);
 const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
 /** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，Codex 照常能用，只是没有笔记工具。 */
 let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
@@ -336,77 +335,66 @@ function registerIpc() {
   handle(channels.filesReveal, (_event, path: unknown) => reveal(string(path)));
 
   // ---- 笔记 ----
-  handle(channels.notesVault, () => notes.root());
-  handle(channels.notesPickVault, async () => {
-    const window = mainWindow;
-    if (!window) return null;
-    const result = await dialog.showOpenDialog(window, {
-      title: "选择笔记库文件夹",
-      message: "笔记会存在这个文件夹里。可以选网盘里的文件夹，方便备份。",
-      properties: ["openDirectory", "createDirectory"],
-    });
-    const root = result.canceled ? undefined : result.filePaths[0];
-    if (!root) return null;
-    await notes.open(root);
-    return root;
+  const parent = (value: unknown) => (value === null || value === undefined ? null : string(value));
+  handle(channels.pagesTree, () => pages.tree());
+  handle(channels.pagesSetIcon, (_event, id: unknown, icon: unknown) =>
+    pages.setIcon(string(id), icon),
+  );
+  handle(channels.pagesReadExportImage, (_event, url: unknown) => readNoteExportImage(url));
+  handle(
+    channels.pagesExportFile,
+    async (_event, title: unknown, format: unknown, content: unknown, assets: unknown) => {
+      if (!mainWindow) throw new Error("窗口尚未就绪");
+      return saveNoteExport(mainWindow, title, format, content, assets);
+    },
+  );
+  handle(channels.pagesRead, (_event, id: unknown) => {
+    const page = pages.read(string(id));
+    // 界面打开一页时，顺手把它已经没人引用的附件清掉。清不成不影响打开。
+    void pages.cleanAssets(page.id).catch(() => {});
+    return page;
   });
-  handle(channels.notesTree, async () => (await notes.center()).tree());
-  handle(channels.notesRead, async (_event, path: unknown) => {
-    const center = await notes.center();
-    const note = await center.read(string(path));
-    // 界面打开一篇笔记时，顺手把它已经没人引用的附件清掉。清不成不影响打开。
-    void center.cleanAssets(note.path).catch(() => {});
-    return note;
-  });
-  handle(channels.notesCreate, async (_event, input: unknown) => {
-    const { folder, title } = (input ?? {}) as { folder?: unknown; title?: unknown };
-    return (await notes.center()).create({
-      folder: folder === undefined ? undefined : string(folder),
+  handle(channels.pagesCreate, (_event, input: unknown) => {
+    const { parentId, title } = (input ?? {}) as { parentId?: unknown; title?: unknown };
+    return pages.create({
+      parentId: parent(parentId),
       title: title === undefined ? undefined : string(title),
     });
   });
-  handle(channels.notesSave, async (_event, path: unknown, blocks: unknown) => {
+  handle(channels.pagesSave, (_event, id: unknown, blocks: unknown) => {
     if (!Array.isArray(blocks)) throw new Error("笔记内容格式不对");
-    return (await notes.center()).save(string(path), blocks as NoteBlock[]);
+    return pages.save(string(id), blocks as NoteBlock[]);
   });
-  handle(channels.notesRename, async (_event, path: unknown, title: unknown) =>
-    (await notes.center()).rename(string(path), string(title)),
+  handle(channels.pagesRename, (_event, id: unknown, title: unknown) => {
+    if (typeof title !== "string") throw new Error("标题必须是字符串");
+    return pages.rename(string(id), title);
+  });
+  handle(channels.pagesMove, (_event, id: unknown, parentId: unknown, index: unknown) =>
+    pages.move(string(id), parent(parentId), typeof index === "number" ? index : undefined),
   );
-  handle(channels.notesRemove, async (_event, path: unknown) =>
-    (await notes.center()).remove(string(path)),
-  );
-  handle(channels.notesMove, async (_event, path: unknown, folder: unknown) =>
-    (await notes.center()).move(string(path), string(folder)),
-  );
-  handle(channels.notesCreateFolder, async (_event, path: unknown) =>
-    (await notes.center()).createFolder(string(path)),
-  );
-  handle(channels.notesRenameFolder, async (_event, path: unknown, name: unknown) =>
-    (await notes.center()).renameFolder(string(path), string(name)),
-  );
-  handle(channels.notesMoveFolder, async (_event, path: unknown, folder: unknown) =>
-    (await notes.center()).moveFolder(string(path), string(folder)),
-  );
-  handle(channels.notesRemoveFolder, async (_event, path: unknown) =>
-    (await notes.center()).removeFolder(string(path)),
-  );
-  handle(channels.notesSearch, async (_event, query: unknown) =>
-    (await notes.center()).search(string(query)),
-  );
-  handle(
-    channels.notesSaveAsset,
-    async (_event, path: unknown, fileName: unknown, bytes: unknown) => {
-      if (!(bytes instanceof Uint8Array)) throw new Error("附件内容格式不对");
-      return (await notes.center()).saveAsset(string(path), string(fileName), bytes);
-    },
-  );
-  handle(channels.notesReadAsset, async (_event, path: unknown, fileName: unknown) =>
-    (await notes.center()).readAsset(string(path), string(fileName)),
+  handle(channels.pagesRemove, (_event, id: unknown) => pages.remove(string(id)));
+  handle(channels.pagesTrash, () => pages.trash());
+  handle(channels.pagesRestore, (_event, id: unknown) => pages.restore(string(id)));
+  handle(channels.pagesPurge, (_event, id: unknown) => pages.purge(string(id)));
+  handle(channels.pagesSearch, (_event, query: unknown) => pages.search(string(query)));
+  handle(channels.pagesBacklinks, (_event, id: unknown) => pages.backlinks(string(id)));
+  handle(channels.pagesSaveAsset, (_event, id: unknown, fileName: unknown, bytes: unknown) => {
+    if (!(bytes instanceof Uint8Array)) throw new Error("附件内容格式不对");
+    return pages.saveAsset(string(id), string(fileName), bytes);
+  });
+  handle(channels.pagesReadAsset, (_event, id: unknown, fileName: unknown) =>
+    pages.readAsset(string(id), string(fileName)),
   );
 
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
+  });
+  handle(channels.appShowEmojiPanel, () => {
+    if (process.platform !== "darwin" || !app.isEmojiPanelSupported()) {
+      throw new Error("当前系统不支持 macOS 表情面板");
+    }
+    app.showEmojiPanel();
   });
   handle(channels.appSetTheme, (_event, theme: unknown) => {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
@@ -457,7 +445,9 @@ if (!app.requestSingleInstanceLock()) {
         contents === mainWindow?.webContents && permission === "clipboard-sanitized-write",
     );
     registerIpc();
-    notes.subscribe((event) => sendToUi(channels.notesEvent, event));
+    pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
+    // 进废纸篓满 30 天的，启动时清掉。清不成不影响用。
+    void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
     notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
       console.error("笔记的 MCP 服务没起来：", error);
       return undefined;
@@ -478,7 +468,7 @@ if (!app.requestSingleInstanceLock()) {
     terminals.stopAll();
     browsers.closeAll();
     void notesMcp.stop();
-    notes.close();
+    pages.close();
     void codex.shutdown().finally(() => app.quit());
   });
 }

@@ -22,6 +22,11 @@
   white-space: nowrap;
 }
 
+/* 分组标题只作辅助说明，视觉层级低于可选项目。 */
+.bn-root .bn-suggestion-menu-label {
+  @apply text-xs font-normal text-muted-foreground;
+}
+
 /* 颜色菜单按含勾选图标的完整行宽展开，避免中文选中项折行。 */
 .bn-root .bn-color-picker-dropdown {
   width: max-content;
@@ -41,6 +46,10 @@
 
 .bn-root .bn-block-content {
   padding-inline: 0.5rem;
+}
+
+.bn-root .bn-block {
+  scroll-margin-top: 1rem;
 }
 
 .bn-root .bn-side-menu .bn-button svg {
