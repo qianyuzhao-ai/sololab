@@ -194,7 +194,11 @@ describe("NotesCenter", () => {
     unsubscribe();
     await center.remove("新想法");
 
-    expect(events).toEqual([{ kind: "tree" }, { kind: "note", path: "想法" }, { kind: "tree" }]);
+    expect(events).toEqual([
+      { kind: "tree" },
+      { kind: "note", path: "想法" },
+      { kind: "tree", moved: { from: "想法", to: "新想法" } },
+    ]);
   });
 
   it("一个操作失败不会卡住后面的", async () => {

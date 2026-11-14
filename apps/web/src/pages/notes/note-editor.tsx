@@ -13,8 +13,9 @@ import {
   useCreateBlockNote,
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
+import type { NoteOp } from "@sololab/desktop/api";
 import { Network } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { type Ref, useImperativeHandle, useSyncExternalStore } from "react";
 
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
@@ -70,10 +71,20 @@ function useDark() {
   );
 }
 
+export type NoteEditorHandle = {
+  /**
+   * 把 agent 对这篇笔记的修改照着做一遍。只动它改的那几个块，人正在写的别的块不受影响。
+   * 做完编辑器会像人改了一样触发 onChange，外面照常保存。
+   */
+  applyOps(ops: NoteOp[]): void;
+};
+
 export function NoteEditor({
   initialContent,
   onChange,
+  ref,
 }: {
+  ref?: Ref<NoteEditorHandle>;
   /** 存下来的块，原样传回来。空的或者不传，就是一篇空笔记。 */
   initialContent?: unknown[];
   /** 文档每次变化都会调，参数是整篇文档的块（可以直接 JSON.stringify 存起来）。 */
@@ -85,6 +96,24 @@ export function NoteEditor({
     // BlockNote 不接受空数组。
     initialContent: initialContent?.length ? (initialContent as NoteBlock[]) : undefined,
   });
+
+  useImperativeHandle(ref, () => ({
+    applyOps(ops) {
+      for (const op of ops) {
+        try {
+          if (op.type === "remove") editor.removeBlocks([op.id]);
+          else if (op.type === "replace") editor.replaceBlocks([op.id], op.blocks as NoteBlock[]);
+          else {
+            // 编辑器里永远至少有一个块，所以「放在最后」就是放在最后一个块后面。
+            const after = op.afterId ?? editor.document.at(-1)?.id;
+            if (after) editor.insertBlocks(op.blocks as NoteBlock[], after, "after");
+          }
+        } catch {
+          // 要改的那个块已经被人删了：这一处跳过，别的照做。
+        }
+      }
+    },
+  }));
 
   return (
     <BlockNoteView

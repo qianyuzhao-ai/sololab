@@ -32,6 +32,7 @@ import { CodexCenter } from "./codex-center.ts";
 import { CodexRuntime } from "./codex-runtime.ts";
 import { EventBatcher } from "./event-batcher.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
 import { NotesVault } from "./notes-vault.ts";
 import {
   APP_URL,
@@ -58,9 +59,19 @@ const rendererRoot = app.isPackaged
 let mainWindow: BrowserWindow | undefined;
 let quitting = false;
 
+/** 笔记库。删除一律移到废纸篓，删错了还能找回来。 */
+const notes = new NotesVault(join(app.getPath("userData"), "notes.json"), {
+  trash: (path) => shell.trashItem(path),
+});
+/** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
+const notesMcp = new NotesMcp(() => notes.center());
+const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
+/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，Codex 照常能用，只是没有笔记工具。 */
+let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
 const runtime = new CodexRuntime(join(app.getPath("appData"), "app.sololab.desktop", "codex"));
 const codex = new CodexCenter({
-  launch: () => runtime.launch(),
+  launch: async () => withNotesMcp(await runtime.launch(), await notesMcpUrl),
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "codex-thread-origins.json")),
 });
@@ -75,11 +86,6 @@ let unsubscribeUi: (() => void) | undefined;
 
 const terminals = new Terminals();
 const browsers = new Browsers(() => mainWindow);
-/** 笔记库。删除一律移到废纸篓，删错了还能找回来。 */
-const notes = new NotesVault(join(app.getPath("userData"), "notes.json"), {
-  trash: (path) => shell.trashItem(path),
-});
-
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
@@ -384,6 +390,10 @@ if (!app.requestSingleInstanceLock()) {
     );
     registerIpc();
     notes.subscribe((event) => sendToUi(channels.notesEvent, event));
+    notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
+      console.error("笔记的 MCP 服务没起来：", error);
+      return undefined;
+    });
     createWindow();
   });
 
@@ -399,6 +409,7 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     terminals.stopAll();
     browsers.closeAll();
+    void notesMcp.stop();
     void codex.shutdown().finally(() => app.quit());
   });
 }
