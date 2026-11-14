@@ -12,6 +12,7 @@ import {
   GitFork,
   Globe,
   LayoutList,
+  NotebookText,
   Pencil,
   Plus,
   Puzzle,
@@ -87,6 +88,7 @@ import { useShell } from "../app-shell.tsx";
 import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingNotesPanel } from "./coding-notes-panel.tsx";
 import { CodingPluginsPage } from "./coding-plugins-page.tsx";
 import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
@@ -101,7 +103,7 @@ import {
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
 const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
-type RightPanel = "diff" | "terminal" | "files" | "browser";
+type RightPanel = "diff" | "terminal" | "files" | "browser" | "notes";
 // 编辑器（CodeMirror）比较大，打开文件面板时再加载。
 const CodingBrowserPanel = lazy(() =>
   import("./coding-browser-panel.tsx").then((module) => ({ default: module.CodingBrowserPanel })),
@@ -197,6 +199,8 @@ export function CodexProjects({
   const [lastTerminalProject, setLastTerminalProject] = useState<string>();
   // 文件面板跟终端一样，关掉后保持挂载，打开的文件和没保存的修改都还在。
   const [filesOpen, setFilesOpen] = useState(false);
+  // 笔记面板不跟项目走：笔记库是另一个文件夹，在哪个会话里都能开。
+  const [notesOpen, setNotesOpen] = useState(false);
   const [lastFilesProject, setLastFilesProject] = useState<string>();
   // 内置浏览器也一样：关掉面板时标签页和原生 WebView 都留着。
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -582,12 +586,14 @@ export function CodexProjects({
   useLayoutEffect(() => {
     if (visibleBrowserProject) setLastBrowserProject(visibleBrowserProject);
   }, [visibleBrowserProject]);
-  const rightPanelVisible = diffOpen || terminalVisible || filesVisible || browserVisible;
+  const rightPanelVisible =
+    diffOpen || terminalVisible || filesVisible || browserVisible || notesOpen;
   const expandedPanel =
     (rightFullscreen === "diff" && diffOpen) ||
     (rightFullscreen === "terminal" && terminalVisible) ||
     (rightFullscreen === "files" && filesVisible) ||
-    (rightFullscreen === "browser" && browserVisible)
+    (rightFullscreen === "browser" && browserVisible) ||
+    (rightFullscreen === "notes" && notesOpen)
       ? rightFullscreen
       : undefined;
   const rightExpanded = Boolean(expandedPanel);
@@ -638,6 +644,7 @@ export function CodexProjects({
     setFilesOpen(false);
     setBrowserOpen(false);
     setDiffOpen(false);
+    setNotesOpen(false);
     setRightFullscreen(undefined);
   }
 
@@ -646,6 +653,7 @@ export function CodexProjects({
     setFilesOpen(panel === "files");
     setBrowserOpen(panel === "browser");
     setDiffOpen(panel === "diff");
+    setNotesOpen(panel === "notes");
     setRightFullscreen(undefined);
   }
 
@@ -974,6 +982,22 @@ export function CodexProjects({
               </TooltipTrigger>
               <TooltipContent>{filesVisible ? "收起文件面板" : "展开文件面板"}</TooltipContent>
             </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                  aria-label={notesOpen ? "收起笔记面板" : "展开笔记面板"}
+                  aria-expanded={notesOpen}
+                  aria-controls={notesOpen ? "coding-notes" : undefined}
+                  onClick={() => (notesOpen ? hideRightPanel() : showRightPanel("notes"))}
+                >
+                  <NotebookText />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{notesOpen ? "收起笔记面板" : "展开笔记面板"}</TooltipContent>
+            </Tooltip>
           </div>,
           codingTitlebar,
         )}
@@ -1000,6 +1024,7 @@ export function CodexProjects({
           <aside
             inert={rightExpanded || !sidebarOpen}
             aria-label="项目和会话"
+            data-surface="sidebar"
             className="flex h-full min-h-0 flex-col bg-sidebar"
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
@@ -1174,7 +1199,7 @@ export function CodexProjects({
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className="flex min-w-0"
+          className="flex min-w-0 bg-background"
         >
           {pluginsView && (
             <CodingPluginsPage client={client} project={currentProject} threadId={active?.id} />
@@ -1333,6 +1358,14 @@ export function CodexProjects({
                 />
               </Suspense>
             </div>
+          )}
+          {notesOpen && (
+            <CodingNotesPanel
+              titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
+              expanded={expandedPanel === "notes"}
+              onToggleExpand={() => toggleRightFullscreen("notes")}
+              onClose={hideRightPanel}
+            />
           )}
           {terminalProject && (
             <div hidden={!terminalVisible} className="h-full min-h-0">

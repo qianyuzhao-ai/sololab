@@ -11,6 +11,8 @@ build/
 storybook-static/
 *.tsbuildinfo
 
+
+
 # 旧服务端留在本机的文件（含密钥），目录已经不在仓库里
 .wrangler/
 .dev.vars
@@ -37,3 +39,4 @@ pnpm-debug.log*
 # 本地下载的 Codex（pnpm --filter @sololab/codex-protocol codex:download）
 /.codex-runtime/
 
+/.pnpm-store/

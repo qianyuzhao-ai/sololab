@@ -1,7 +1,7 @@
 /*
  * 样式入口。
- * 主题用 shadcn/ui 默认的（radix-nova 风格、neutral 底色），颜色、字号、间距、圆角都用 Tailwind 默认值。
- * 主题变量照 shadcn 官方 registry 的 neutral 原样抄过来，不在这里自己调数值。
+ * 主题沿用 shadcn/ui 的 radix-nova 风格；字号、间距、圆角用 Tailwind 默认值。
+ * 浅色保持 shadcn neutral；深色使用 Hugo 指定的背景和文字色，仍通过语义变量提供。
  * 深浅色跟 shadcn 一样，用 <html> 上的 .dark class 切换（lib/preferences.ts 负责加减）。
  */
 @import "tailwindcss";
@@ -9,7 +9,72 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* BlockNote（笔记编辑器）的 shadcn 版界面用到的 Tailwind 类，要让 Tailwind 去它的包里扫。 */
+@source "../node_modules/@blocknote/shadcn";
+
 @custom-variant dark (&:is(.dark *));
+
+/* BlockNote 的提示框按内容撑开，中文和快捷键保持单行。 */
+.bn-root [data-slot="tooltip-content"] {
+  width: max-content;
+  max-width: none;
+  flex-direction: row;
+  white-space: nowrap;
+}
+
+/* 颜色菜单按含勾选图标的完整行宽展开，避免中文选中项折行。 */
+.bn-root .bn-color-picker-dropdown {
+  width: max-content;
+  white-space: nowrap;
+}
+
+.bn-root .bn-side-menu .bn-button {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+.bn-root .bn-block[data-background-color],
+.bn-root .bn-block-content {
+  border-radius: calc(var(--radius) - 2px);
+}
+
+.bn-root .bn-block-content {
+  padding-inline: 0.5rem;
+}
+
+.bn-root .bn-side-menu .bn-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.bn-root .bn-block-content[data-content-type="codeBlock"] {
+  padding: 0;
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.note-code-block {
+  width: 100%;
+  min-width: 0;
+}
+
+.bn-root .note-code-block pre {
+  margin: 0;
+  padding: 0.5rem;
+  overflow-x: auto;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.bn-root .note-code-block code {
+  white-space: inherit;
+}
+
+.bn-root .note-code-block[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 :root {
   --radius: 0.625rem;
@@ -47,20 +112,20 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
+  --background: oklch(0.213423 0 0);
+  --foreground: oklch(0.952339 0.00288 84.559);
+  --card: var(--sidebar);
+  --card-foreground: var(--foreground);
+  --popover: var(--sidebar);
+  --popover-foreground: var(--foreground);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
   --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
+  --secondary-foreground: var(--foreground);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
   --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --accent-foreground: var(--foreground);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
@@ -70,14 +135,40 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar: oklch(0.243535 0 0);
+  --sidebar-foreground: oklch(0.757207 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-primary-foreground: var(--foreground);
   --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-accent-foreground: var(--foreground);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* 侧栏内已有的 foreground/muted 用法也遵循侧栏文字色，弹出菜单仍使用全局主题。 */
+.dark [data-surface="sidebar"] {
+  --foreground: var(--sidebar-foreground);
+  --muted-foreground: var(--sidebar-foreground);
+  color: var(--sidebar-foreground);
+}
+
+.dark
+  [data-surface="sidebar"]
+  :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], [data-active="true"]) {
+  color: var(--sidebar-accent-foreground);
+}
+
+/* BlockNote 有自己的编辑器颜色变量，需要显式接到应用主题。 */
+.dark .bn-root[data-color-scheme="dark"] {
+  --bn-colors-editor-background: var(--background);
+  --bn-colors-editor-text: var(--foreground);
+  --bn-colors-menu-background: var(--popover);
+  --bn-colors-menu-text: var(--popover-foreground);
+  --bn-colors-tooltip-background: var(--popover);
+  --bn-colors-tooltip-text: var(--popover-foreground);
+  --bn-colors-hovered-background: var(--accent);
+  --bn-colors-hovered-text: var(--accent-foreground);
+  --bn-colors-selected-text: var(--foreground);
 }
 
 @theme inline {
@@ -140,6 +231,24 @@
  * 下面是 Mac App 的交互习惯，不是 token，所以保留。
  * 放在 layer 外，覆盖组件自带的选择和滚动条工具类。本地浏览器里不挂 data-platform，不生效。
  */
+/* 只有窗口外框露出 Electron vibrancy；内部侧栏和主区保持实色。 */
+:root[data-platform="macos"],
+:root[data-platform="macos"] body,
+:root[data-platform="macos"] [data-workspace-frame],
+:root[data-platform="macos"] [data-window-chrome] {
+  background-color: transparent;
+}
+
+:root[data-platform="macos"] [data-window-shell] {
+  background-color: color-mix(in oklab, var(--sidebar) 12%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-platform="macos"] [data-window-shell] {
+    background-color: var(--sidebar);
+  }
+}
+
 :root[data-platform="macos"],
 :root[data-platform="macos"] body {
   overscroll-behavior-y: none;

@@ -1,0 +1,91 @@
+import { useNavigate } from "@tanstack/react-router";
+import { List, MessageSquareQuote } from "lucide-react";
+import { useState } from "react";
+import { Button } from "../../components/ui/button.tsx";
+import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
+import { composerRequests } from "../../lib/coding/panel-requests.ts";
+import { isDesktop } from "../../lib/platform.ts";
+import { cn } from "../../lib/utils.ts";
+import { useActiveModule } from "../app-shell.tsx";
+import { NotesWorkspace } from "../notes/notes-page.tsx";
+import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
+
+/**
+ * Coding 右侧的「笔记」面板：对话在中间，笔记在右边，边聊边看、边改。
+ *
+ * 里面就是笔记页那套「树 + 编辑器」，开的是同一个笔记库、同一篇笔记。
+ * 笔记不属于任何项目，所以不管现在在哪个项目的会话里都能开。
+ */
+export function CodingNotesPanel(controls: CodingPanelControls) {
+  const module = useActiveModule();
+  const navigate = useNavigate();
+  const [listOpen, setListOpen] = useState(true);
+  const [current, setCurrent] = useState<string>();
+  const title = current?.slice(current.lastIndexOf("/") + 1);
+
+  return (
+    <aside id="coding-notes" aria-label="笔记" className="h-full min-h-0 bg-background">
+      <div className="flex h-full min-h-0 flex-col">
+        <CodingPanelHeader
+          title="笔记"
+          {...controls}
+          tabs={
+            title ? (
+              <h2 className="min-w-0 truncate text-sm font-medium" title={current}>
+                {title}
+              </h2>
+            ) : undefined
+          }
+          actions={
+            <>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="把这篇笔记引用到对话"
+                title="引用到对话"
+                disabled={!current}
+                onClick={() => {
+                  // 只往输入框里填一句指明是哪篇，人接着写要它干什么。Codex 自己用笔记工具去读。
+                  if (current) composerRequests.send({ text: `SoloLab 笔记「${current}」：` });
+                }}
+              >
+                <MessageSquareQuote aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="笔记列表"
+                aria-pressed={listOpen}
+                title="笔记列表"
+                className={cn(listOpen && "bg-accent")}
+                onClick={() => setListOpen((open) => !open)}
+              >
+                <List aria-hidden="true" />
+              </Button>
+            </>
+          }
+          menu={
+            <DropdownMenuItem onSelect={() => void navigate({ to: "/notes" })}>
+              在笔记页里打开
+            </DropdownMenuItem>
+          }
+        />
+        {!isDesktop ? (
+          <p className="p-3 text-sm text-muted-foreground">笔记只在 Mac App 里可用</p>
+        ) : (
+          // 切到笔记页时这里不渲染：Coding 页只是藏起来、没卸载，
+          // 两个编辑器同时开着同一篇会各存各的、互相盖掉。切回来时重新读一遍，内容是最新的。
+          module === "coding" && (
+            <NotesWorkspace
+              sidebarOpen={listOpen}
+              sidebarClassName="w-52"
+              onSelectedChange={setCurrent}
+            />
+          )
+        )}
+      </div>
+    </aside>
+  );
+}

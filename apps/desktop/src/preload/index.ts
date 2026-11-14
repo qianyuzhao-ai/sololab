@@ -4,12 +4,14 @@
  */
 
 import type { CenterEvent } from "@sololab/codex-protocol";
-import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
   type BrowserEvent,
   type CodexRuntimeProgress,
   channels,
   type DesktopApi,
+  type NotesAIEvent,
+  type NotesEvent,
   type TerminalEvent,
 } from "../shared/api.ts";
 
@@ -43,8 +45,36 @@ function onFor<T>(channel: string, id: string, listener: (event: T) => void): ()
 /** 终端标签 id → 取消订阅。shell 退出或 stop 以后就不再收它的事件。 */
 const terminals = new Map<string, () => void>();
 const browsers = new Map<string, () => void>();
+const noteAIListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
+  notesAI: {
+    async start(id, request, listener) {
+      const off = onFor<NotesAIEvent>(channels.notesAIEvent, id, (event) => {
+        listener(event);
+        if (event.type === "end" || event.type === "error") {
+          off();
+          noteAIListeners.delete(id);
+        }
+      });
+      noteAIListeners.set(id, off);
+      try {
+        await invoke(channels.notesAIStart, id, request);
+      } catch (error) {
+        off();
+        noteAIListeners.delete(id);
+        throw error;
+      }
+    },
+    async cancel(id) {
+      noteAIListeners.get(id)?.();
+      noteAIListeners.delete(id);
+      await invoke(channels.notesAICancel, id);
+    },
+    settings: () => invoke(channels.notesAISettings),
+    testConnection: () => invoke(channels.notesAITest),
+    saveSettings: (input) => invoke(channels.notesAISaveSettings, input),
+  },
   codex: {
     runtimeStatus: () => invoke(channels.codexRuntimeStatus),
     async installRuntime(onProgress) {
@@ -64,6 +94,11 @@ const api: DesktopApi = {
     pickProject: () => invoke(channels.codexPickProject),
     pickFolder: (title) => invoke(channels.codexPickFolder, title),
     pickAttachments: () => invoke(channels.codexPickAttachments),
+    droppedAttachments: (files) =>
+      invoke(
+        channels.codexDroppedAttachments,
+        files.map((file) => webUtils.getPathForFile(file)),
+      ),
     listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),
   },
   terminal: {
@@ -124,6 +159,25 @@ const api: DesktopApi = {
     openWithApps: () => invoke(channels.filesOpenWithApps),
     openWith: (path, app) => invoke(channels.filesOpenWith, path, app),
     reveal: (path) => invoke(channels.filesReveal, path),
+  },
+  notes: {
+    vault: () => invoke(channels.notesVault),
+    pickVault: () => invoke(channels.notesPickVault),
+    tree: () => invoke(channels.notesTree),
+    read: (path) => invoke(channels.notesRead, path),
+    create: (input) => invoke(channels.notesCreate, input),
+    save: (path, blocks) => invoke(channels.notesSave, path, blocks),
+    rename: (path, title) => invoke(channels.notesRename, path, title),
+    remove: (path) => invoke(channels.notesRemove, path),
+    move: (path, folder) => invoke(channels.notesMove, path, folder),
+    createFolder: (path) => invoke(channels.notesCreateFolder, path),
+    renameFolder: (path, name) => invoke(channels.notesRenameFolder, path, name),
+    moveFolder: (path, folder) => invoke(channels.notesMoveFolder, path, folder),
+    removeFolder: (path) => invoke(channels.notesRemoveFolder, path),
+    search: (query) => invoke(channels.notesSearch, query),
+    saveAsset: (path, fileName, bytes) => invoke(channels.notesSaveAsset, path, fileName, bytes),
+    readAsset: (path, fileName) => invoke(channels.notesReadAsset, path, fileName),
+    onEvent: (listener) => on<NotesEvent>(channels.notesEvent, listener),
   },
   app: {
     openExternal: (url) => invoke(channels.appOpenExternal, url),

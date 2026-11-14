@@ -5,6 +5,26 @@ import type {
   RequestOutcome,
   ServerReply,
 } from "@sololab/codex-protocol";
+import type { Note, NoteBlock, NoteSearchHit, NotesEvent, NoteTreeNode } from "./notes.ts";
+import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+
+export type {
+  Note,
+  NoteBlock,
+  NoteOp,
+  NoteSearchHit,
+  NotesEvent,
+  NoteTreeNode,
+} from "./notes.ts";
+export { ASSET_PREFIX } from "./notes.ts";
+export type {
+  NotesAIEvent,
+  NotesAIPort,
+  NotesAIProvider,
+  NotesAIRequest,
+  NotesAISettings,
+  NotesAISettingsInput,
+} from "./notes-ai.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -55,6 +75,11 @@ export type BrowserEvent =
 export type BrowserRect = { x: number; y: number; width: number; height: number };
 
 export interface DesktopApi {
+  notesAI: NotesAIPort & {
+    settings(): Promise<NotesAISettings>;
+    saveSettings(input: NotesAISettingsInput): Promise<NotesAISettings>;
+    testConnection(): Promise<void>;
+  };
   codex: {
     runtimeStatus(): Promise<CodexRuntimeStatus>;
     /** 下载、校验、解压固定版本的 Codex。进度通过回调报给界面。 */
@@ -77,6 +102,7 @@ export interface DesktopApi {
     /** 选一个文件夹，比如导入 Skill。title 显示在系统对话框上。 */
     pickFolder(title: string): Promise<string | null>;
     pickAttachments(): Promise<[path: string, kind: AttachmentKind][]>;
+    droppedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]>;
     /** Codex 桌面端记的「不属于任何项目」的会话 id。 */
     listProjectlessThreads(): Promise<string[]>;
   };
@@ -123,6 +149,36 @@ export interface DesktopApi {
     /** 在 Finder 里选中。 */
     reveal(path: string): Promise<void>;
   };
+  /** 笔记。路径都是相对笔记库的位置，见 shared/notes.ts。 */
+  notes: {
+    /** 现在的笔记库文件夹，没选过是 null。 */
+    vault(): Promise<string | null>;
+    /** 弹系统对话框选一个文件夹当笔记库。取消了返回 null。 */
+    pickVault(): Promise<string | null>;
+    tree(): Promise<NoteTreeNode[]>;
+    read(path: string): Promise<Note>;
+    create(input: { folder?: string; title?: string }): Promise<Note>;
+    save(path: string, blocks: NoteBlock[]): Promise<Note>;
+    /** 改标题，返回新路径。 */
+    rename(path: string, title: string): Promise<string>;
+    /** 把笔记挪到另一个文件夹（"" 是最外层），返回新路径。 */
+    move(path: string, folder: string): Promise<string>;
+    createFolder(path: string): Promise<void>;
+    /** 文件夹改名，返回新路径。 */
+    renameFolder(path: string, name: string): Promise<string>;
+    /** 把文件夹挪到另一个文件夹下面（"" 是最外层），返回新路径。 */
+    moveFolder(path: string, folder: string): Promise<string>;
+    /** 文件夹连里面的笔记一起移到废纸篓。 */
+    removeFolder(path: string): Promise<void>;
+    /** 移到废纸篓。 */
+    remove(path: string): Promise<void>;
+    /** 按标题和正文搜。 */
+    search(query: string): Promise<NoteSearchHit[]>;
+    /** 把图片等附件存到这篇笔记旁边，返回实际用的文件名。 */
+    saveAsset(path: string, fileName: string, bytes: Uint8Array): Promise<string>;
+    readAsset(path: string, fileName: string): Promise<Uint8Array>;
+    onEvent(listener: (event: NotesEvent) => void): () => void;
+  };
   app: {
     /** 用系统浏览器打开链接，只接受 http 和 https。 */
     openExternal(url: string): Promise<void>;
@@ -133,6 +189,12 @@ export interface DesktopApi {
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
 export const channels = {
+  notesAISettings: "notes-ai:settings",
+  notesAITest: "notes-ai:test",
+  notesAIStart: "notes-ai:start",
+  notesAICancel: "notes-ai:cancel",
+  notesAIEvent: "notes-ai:event",
+  notesAISaveSettings: "notes-ai:save-settings",
   codexRuntimeStatus: "codex:runtime-status",
   codexInstallRuntime: "codex:install-runtime",
   codexInstallProgress: "codex:install-progress",
@@ -145,6 +207,7 @@ export const channels = {
   codexPickProject: "codex:pick-project",
   codexPickFolder: "codex:pick-folder",
   codexPickAttachments: "codex:pick-attachments",
+  codexDroppedAttachments: "codex:dropped-attachments",
   codexProjectlessThreads: "codex:projectless-threads",
   terminalStart: "terminal:start",
   terminalWrite: "terminal:write",
@@ -165,6 +228,23 @@ export const channels = {
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",
+  notesVault: "notes:vault",
+  notesPickVault: "notes:pick-vault",
+  notesTree: "notes:tree",
+  notesRead: "notes:read",
+  notesCreate: "notes:create",
+  notesSave: "notes:save",
+  notesRename: "notes:rename",
+  notesRemove: "notes:remove",
+  notesMove: "notes:move",
+  notesCreateFolder: "notes:create-folder",
+  notesRenameFolder: "notes:rename-folder",
+  notesMoveFolder: "notes:move-folder",
+  notesRemoveFolder: "notes:remove-folder",
+  notesSearch: "notes:search",
+  notesSaveAsset: "notes:save-asset",
+  notesReadAsset: "notes:read-asset",
+  notesEvent: "notes:event",
   appOpenExternal: "app:open-external",
   appSetTheme: "app:set-theme",
 } as const;
