@@ -1,26 +1,15 @@
-import type { NoteSearchHit, NoteTreeNode } from "@sololab/desktop/api";
+import type { PageSearchHit, PageTreeNode } from "@sololab/desktop/api";
 import {
   ChevronsDownUp,
   ChevronsUpDown,
-  ChevronUp,
   FolderInput,
-  FolderOpen,
-  FolderPlus,
-  FolderSync,
-  Pencil,
+  Plus,
   Search,
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { type DragEvent, type ReactNode, useCallback, useRef, useState } from "react";
-import { FileTreeRow } from "../../components/file-tree.tsx";
+import { type DragEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
 import {
   Tooltip,
@@ -30,10 +19,22 @@ import {
 } from "../../components/ui/tooltip.tsx";
 import { cn } from "../../lib/utils.ts";
 import { RowContextMenu } from "../coding/row-actions.tsx";
-import { canMoveTo, type MoveItem } from "./notes-dialogs.tsx";
+import { type DropZone, dropPlacement, findTrail, pageTitle } from "./page-tree.ts";
+import { PageTreeRow } from "./page-tree-row.tsx";
 
 /** 拖动时带着的数据类型。只认自己的，别处拖进来的文字、文件不当成移动。 */
-const DRAG_TYPE = "application/x-sololab-note";
+const DRAG_TYPE = "application/x-sololab-page";
+// 展开了哪些页面记在本机，重开 App 还是原样。
+const EXPANDED_KEY = "sololab.notes.expanded";
+
+function readExpanded(): Set<string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "[]");
+    return new Set(Array.isArray(value) ? value.filter((id) => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
 
 /** 把命中的词标出来。terms 是搜索框里用空格隔开的那几个词。 */
 function Highlighted({ text, terms }: { text: string; terms: string[] }): ReactNode {
@@ -56,189 +57,157 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }): ReactN
 }
 
 /**
- * 笔记页的左栏：顶部是操作栏，中间是笔记树，底部是笔记库切换入口；搜索框里有字时换成搜索结果。
- * 只管显示和把操作报给外面，读写笔记由 notes-page.tsx 做。
+ * 笔记页的左栏：顶部是操作栏，中间是页面树，底部是废纸篓的入口；搜索框里有字时换成搜索结果。
+ * 只管显示和把操作报给外面，读写页面由 notes-page.tsx 做。
  *
- * 移动有两条路：右键「移到…」，或者直接把一行拖到某个文件夹上（拖到空白处是挪到最外层）。
+ * 页面里能再放页面。有子页面的行前面有箭头，点箭头展开，点标题打开。
+ * 挪动有两条路：右键「移到…」，或者直接拖。拖到一行的中间是放进它里面，
+ * 拖到上、下边缘是排到它前面、后面，拖到空白处是挪到最外层的最后。
  */
 export function NotesSidebar({
   className,
-  vaultName,
   tree,
-  selectedPath,
+  selectedId,
   query,
   onQueryChange,
   results,
   onSelect,
   onCreate,
   onRemove,
-  onCreateFolder,
-  onRenameFolder,
-  onRemoveFolder,
   onRequestMove,
   onMove,
-  onChangeVault,
-  onRevealVault,
+  trashOpen = false,
+  onOpenTrash,
 }: {
   className?: string;
-  /** 笔记库文件夹的名字，显示在树的上面。 */
-  vaultName: string;
-  tree: NoteTreeNode[];
-  selectedPath?: string;
+  tree: PageTreeNode[];
+  selectedId?: string;
   /** 搜索框里的字。 */
   query: string;
   onQueryChange: (query: string) => void;
-  /** 搜索结果。不传是没在搜，显示笔记树。 */
-  results?: NoteSearchHit[];
-  onSelect: (path: string) => void;
-  /** 新建笔记。folder 不传就建在笔记库最外层。 */
-  onCreate: (folder?: string) => void;
-  onRemove: (path: string) => void;
-  /** 新建文件夹。parent 不传就建在最外层。外面负责问名字。 */
-  onCreateFolder: (parent?: string) => void;
-  onRenameFolder: (path: string) => void;
-  onRemoveFolder: (path: string) => void;
-  /** 右键点了「移到…」，外面弹出选文件夹的弹窗。 */
-  onRequestMove: (item: MoveItem) => void;
-  /** 拖到了某个文件夹上（"" 是最外层），直接挪。 */
-  onMove: (item: MoveItem, folder: string) => void;
-  onChangeVault: () => void;
-  onRevealVault: () => void;
+  /** 搜索结果。不传是没在搜，显示页面树。 */
+  results?: PageSearchHit[];
+  onSelect: (id: string) => void;
+  /** 新建页面。parentId 不传就建在最外层。 */
+  onCreate: (parentId?: string) => void;
+  onRemove: (id: string) => void;
+  /** 右键点了「移到…」，外面弹出选页面的弹窗。 */
+  onRequestMove: (id: string) => void;
+  /** 拖完了：挪到 parentId 下面（null 是最外层），排第 index 个；不给就排最后。 */
+  onMove: (id: string, parentId: string | null, index?: number) => void;
+  /** 正文的位置现在显示的是不是废纸篓。是的话底部的入口显示成选中。 */
+  trashOpen?: boolean;
+  onOpenTrash: () => void;
 }) {
-  // 记的是收起来的文件夹：新出现的文件夹默认展开。
-  const [collapsed, setCollapsed] = useState(() => new Set<string>());
-  const toggle = (path: string) =>
-    setCollapsed((previous) => {
+  const [expanded, setExpanded] = useState(readExpanded);
+  const updateExpanded = (change: (ids: Set<string>) => void) =>
+    setExpanded((previous) => {
       const next = new Set(previous);
-      if (!next.delete(path)) next.add(path);
+      change(next);
+      try {
+        localStorage.setItem(EXPANDED_KEY, JSON.stringify([...next]));
+      } catch {
+        // 存不了就只在这次打开里记着。
+      }
       return next;
     });
-  // 正在拖的东西，和它现在悬在哪个文件夹上（"" 是最外层）。
-  const [dragging, setDragging] = useState<MoveItem>();
-  const [dropTarget, setDropTarget] = useState<string>();
+  // 开着的那一页要看得见：把它的上级页面都展开。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换了一页时展开一次，之后人可以自己收起来。
+  useEffect(() => {
+    const parents = selectedId ? findTrail(tree, selectedId)?.slice(0, -1) : undefined;
+    if (parents?.some((page) => !expanded.has(page.id))) {
+      updateExpanded((ids) => {
+        for (const page of parents) ids.add(page.id);
+      });
+    }
+  }, [selectedId, tree]);
+
+  // 正在拖的页面，和它现在悬在哪一行的哪个位置（id 是 null 表示悬在空白处）。
+  const [dragging, setDragging] = useState<string>();
+  const [drop, setDrop] = useState<{ id: string | null; zone: DropZone }>();
   const terms = query.trim().split(/\s+/).filter(Boolean);
 
   const [searchOpen, setSearchOpen] = useState(Boolean(query));
   const searchButton = useRef<HTMLButtonElement>(null);
   const focusSearch = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
-  const folderPaths: string[] = [];
-  const collectFolders = (nodes: NoteTreeNode[]) => {
+  const parentIds: string[] = [];
+  const collectParents = (nodes: PageTreeNode[]) => {
     for (const node of nodes) {
-      if (node.kind === "folder") {
-        folderPaths.push(node.path);
-        collectFolders(node.children);
-      }
+      if (!node.children.length) continue;
+      parentIds.push(node.id);
+      collectParents(node.children);
     }
   };
-  collectFolders(tree);
-  const allCollapsed = folderPaths.length > 0 && folderPaths.every((path) => collapsed.has(path));
-  const expandLabel = allCollapsed ? "全部展开" : "全部折叠";
+  collectParents(tree);
+  const allExpanded = parentIds.length > 0 && parentIds.every((id) => expanded.has(id));
+  const expandLabel = allExpanded ? "全部折叠" : "全部展开";
   const closeSearch = () => {
     onQueryChange("");
     setSearchOpen(false);
     searchButton.current?.focus();
   };
+  const endDrag = () => {
+    setDragging(undefined);
+    setDrop(undefined);
+  };
 
-  /** 一行能被拖走。 */
-  const draggable = (item: MoveItem) => ({
+  /** 一行能被拖走，也能接住拖过来的页面。 */
+  const dragProps = (id: string) => ({
     draggable: true,
     onDragStart: (event: DragEvent) => {
-      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(item));
+      event.dataTransfer.setData(DRAG_TYPE, id);
       event.dataTransfer.effectAllowed = "move";
-      setDragging(item);
+      setDragging(id);
     },
-    onDragEnd: () => {
-      setDragging(undefined);
-      setDropTarget(undefined);
-    },
-  });
-
-  /** 一个地方能接住拖过来的东西，挪进 folder。 */
-  const droppable = (folder: string) => ({
-    onDragOver: (event: DragEvent) => {
-      if (!dragging || !canMoveTo(dragging, folder)) return;
-      event.preventDefault();
+    onDragEnd: endDrag,
+    onDragOver: (event: DragEvent<HTMLElement>) => {
+      if (!dragging) return;
+      const box = event.currentTarget.getBoundingClientRect();
+      const offset = (event.clientY - box.top) / box.height;
+      const zone: DropZone = offset < 0.25 ? "before" : offset > 0.75 ? "after" : "inside";
       event.stopPropagation();
+      if (!dropPlacement(tree, dragging, id, zone)) return setDrop(undefined);
+      event.preventDefault();
       event.dataTransfer.dropEffect = "move";
-      setDropTarget(folder);
+      setDrop((current) => (current?.id === id && current.zone === zone ? current : { id, zone }));
     },
-    onDragLeave: () => setDropTarget((current) => (current === folder ? undefined : current)),
+    onDragLeave: () => setDrop((current) => (current?.id === id ? undefined : current)),
     onDrop: (event: DragEvent) => {
-      if (!dragging || !canMoveTo(dragging, folder)) return;
+      const placement =
+        dragging && drop?.id === id ? dropPlacement(tree, dragging, id, drop.zone) : undefined;
+      if (!dragging || !placement) return;
       event.preventDefault();
       event.stopPropagation();
-      onMove(dragging, folder);
-      setDragging(undefined);
-      setDropTarget(undefined);
+      onMove(dragging, placement.parentId, placement.index);
+      // 放进了一页里面：把它展开，不然刚挪进去的页面就看不见了。
+      if (drop?.zone === "inside") updateExpanded((ids) => ids.add(id));
+      endDrag();
     },
   });
 
-  const rows = (nodes: NoteTreeNode[], depth: number) =>
+  const rows = (nodes: PageTreeNode[], depth: number) =>
     nodes.map((node) => {
-      if (node.kind === "note") {
-        const item: MoveItem = { kind: "note", path: node.path };
-        return (
-          <RowContextMenu
-            key={node.path}
-            actions={[
-              {
-                key: "move",
-                label: "移到…",
-                icon: FolderInput,
-                onSelect: () => onRequestMove(item),
-              },
-              {
-                key: "remove",
-                label: "移到废纸篓",
-                icon: Trash2,
-                destructive: true,
-                separatorBefore: true,
-                onSelect: () => onRemove(node.path),
-              },
-            ]}
-          >
-            <FileTreeRow
-              name={node.title}
-              path={node.path}
-              depth={depth}
-              isDirectory={false}
-              selected={node.path === selectedPath}
-              onClick={() => onSelect(node.path)}
-              {...draggable(item)}
-            />
-          </RowContextMenu>
-        );
-      }
-      const item: MoveItem = { kind: "folder", path: node.path };
-      const expanded = !collapsed.has(node.path);
+      const open = expanded.has(node.id);
+      const zone = drop?.id === node.id ? drop.zone : undefined;
+      const title = pageTitle(node.title);
       return (
-        <div key={node.path} className="flex flex-col">
+        <div key={node.id} className="flex flex-col gap-1">
           <RowContextMenu
             actions={[
               {
                 key: "create",
-                label: "在这里新建笔记",
+                label: "新建子页面",
                 icon: SquarePen,
-                onSelect: () => onCreate(node.path),
-              },
-              {
-                key: "folder",
-                label: "新建子文件夹",
-                icon: FolderPlus,
-                onSelect: () => onCreateFolder(node.path),
-              },
-              {
-                key: "rename",
-                label: "重命名",
-                icon: Pencil,
-                separatorBefore: true,
-                onSelect: () => onRenameFolder(node.path),
+                onSelect: () => {
+                  updateExpanded((ids) => ids.add(node.id));
+                  onCreate(node.id);
+                },
               },
               {
                 key: "move",
                 label: "移到…",
                 icon: FolderInput,
-                onSelect: () => onRequestMove(item),
+                onSelect: () => onRequestMove(node.id),
               },
               {
                 key: "remove",
@@ -246,23 +215,49 @@ export function NotesSidebar({
                 icon: Trash2,
                 destructive: true,
                 separatorBefore: true,
-                onSelect: () => onRemoveFolder(node.path),
+                onSelect: () => onRemove(node.id),
               },
             ]}
           >
-            <FileTreeRow
-              name={node.name}
-              path={node.path}
+            <PageTreeRow
+              title={title}
               depth={depth}
-              isDirectory
-              expanded={expanded}
-              className={cn(dropTarget === node.path && "bg-accent ring-1 ring-ring ring-inset")}
-              onClick={() => toggle(node.path)}
-              {...draggable(item)}
-              {...droppable(node.path)}
+              hasChildren={node.children.length > 0}
+              expanded={open}
+              selected={node.id === selectedId}
+              className={cn(
+                zone === "inside" && "bg-accent ring-1 ring-ring ring-inset",
+                // 排到前面、后面时，在这一行的上边或下边画一条线。
+                zone === "before" &&
+                  "before:absolute before:inset-x-0 before:-top-0.5 before:h-0.5 before:rounded-full before:bg-ring",
+                zone === "after" &&
+                  "after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-ring",
+              )}
+              onToggle={() =>
+                updateExpanded((ids) => {
+                  if (!ids.delete(node.id)) ids.add(node.id);
+                })
+              }
+              onOpen={() => onSelect(node.id)}
+              action={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`在「${title}」里新建子页面`}
+                  title="新建子页面"
+                  className="hover:bg-foreground/10!"
+                  onClick={() => {
+                    updateExpanded((ids) => ids.add(node.id));
+                    onCreate(node.id);
+                  }}
+                >
+                  <Plus />
+                </Button>
+              }
+              {...dragProps(node.id)}
             />
           </RowContextMenu>
-          {expanded && rows(node.children, depth + 1)}
+          {open && node.children.length > 0 && rows(node.children, depth + 1)}
         </div>
       );
     });
@@ -276,34 +271,24 @@ export function NotesSidebar({
       <div className="flex shrink-0 flex-col gap-2 px-3 pt-4 pb-4">
         <TooltipProvider>
           <fieldset className="flex items-center gap-1" aria-label="笔记操作">
-            <Button variant="default" size="sm" aria-label="新笔记" onClick={() => onCreate()}>
-              <SquarePen /> 新笔记
+            <Button variant="default" size="sm" aria-label="新页面" onClick={() => onCreate()}>
+              <SquarePen /> 新页面
             </Button>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="新目录"
-                  onClick={() => onCreateFolder()}
-                >
-                  <FolderPlus />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="whitespace-nowrap">
-                {"新目录"}
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
                   aria-label={expandLabel}
-                  disabled={!folderPaths.length}
-                  onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(folderPaths))}
+                  disabled={!parentIds.length}
+                  onClick={() =>
+                    updateExpanded((ids) => {
+                      ids.clear();
+                      if (!allExpanded) for (const id of parentIds) ids.add(id);
+                    })
+                  }
                 >
-                  {allCollapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
+                  {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="whitespace-nowrap">
@@ -357,18 +342,17 @@ export function NotesSidebar({
             {results.length ? (
               results.map((hit) => (
                 <button
-                  key={hit.path}
+                  key={hit.id}
                   type="button"
-                  title={hit.path}
-                  aria-current={hit.path === selectedPath || undefined}
+                  aria-current={hit.id === selectedId || undefined}
                   className={cn(
                     "flex w-full min-w-0 flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent",
-                    hit.path === selectedPath && "bg-accent",
+                    hit.id === selectedId && "bg-accent",
                   )}
-                  onClick={() => onSelect(hit.path)}
+                  onClick={() => onSelect(hit.id)}
                 >
                   <span className="truncate text-sm">
-                    <Highlighted text={hit.title} terms={terms} />
+                    <Highlighted text={pageTitle(hit.title)} terms={terms} />
                   </span>
                   {hit.snippet && (
                     <span className="line-clamp-2 text-xs text-muted-foreground">
@@ -382,45 +366,45 @@ export function NotesSidebar({
             )}
           </section>
         ) : (
-          // 拖到树的空白处，就是挪到最外层。
+          // 拖到树的空白处，就是挪到最外层的最后。
           <section
-            aria-label="笔记树"
+            aria-label="页面树"
             className={cn(
               "flex min-h-24 flex-1 flex-col gap-1 rounded-sm",
-              dropTarget === "" && "ring-1 ring-ring ring-inset",
+              drop?.id === null && "ring-1 ring-ring ring-inset",
             )}
-            {...droppable("")}
+            onDragOver={(event) => {
+              if (!dragging) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              setDrop((current) => (current?.id === null ? current : { id: null, zone: "inside" }));
+            }}
+            onDragLeave={() => setDrop((current) => (current?.id === null ? undefined : current))}
+            onDrop={(event) => {
+              if (!dragging) return;
+              event.preventDefault();
+              onMove(dragging, null);
+              endDrag();
+            }}
           >
             {tree.length ? (
               rows(tree, 0)
             ) : (
-              <p className="px-2 py-1 text-sm text-muted-foreground">还没有笔记</p>
+              <p className="px-2 py-1 text-sm text-muted-foreground">还没有页面</p>
             )}
           </section>
         )}
       </div>
-      <div className="shrink-0 px-3 pb-3 pt-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="w-full justify-start" title={vaultName}>
-              <FolderOpen />
-              <span className="min-w-0 flex-1 truncate text-left">{vaultName}</span>
-              <ChevronUp />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            side="top"
-            align="start"
-            className="w-max min-w-44 whitespace-nowrap"
-          >
-            <DropdownMenuItem onSelect={onChangeVault}>
-              <FolderSync /> 切换笔记目录
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onRevealVault}>
-              <FolderOpen /> 在 Finder 里显示
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      <div className="shrink-0 px-3 pt-2 pb-3">
+        <Button
+          variant="ghost"
+          aria-current={trashOpen || undefined}
+          className={cn("w-full justify-start", trashOpen && "bg-accent")}
+          onClick={onOpenTrash}
+        >
+          <Trash2 />
+          废纸篓
+        </Button>
       </div>
     </aside>
   );

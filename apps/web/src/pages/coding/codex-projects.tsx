@@ -199,7 +199,7 @@ export function CodexProjects({
   const [lastTerminalProject, setLastTerminalProject] = useState<string>();
   // 文件面板跟终端一样，关掉后保持挂载，打开的文件和没保存的修改都还在。
   const [filesOpen, setFilesOpen] = useState(false);
-  // 笔记面板不跟项目走：笔记库是另一个文件夹，在哪个会话里都能开。
+  // 笔记面板不跟项目走：笔记存在 App 自己的数据里，不属于哪个项目，在哪个会话里都能开。
   const [notesOpen, setNotesOpen] = useState(false);
   const [lastFilesProject, setLastFilesProject] = useState<string>();
   // 内置浏览器也一样：关掉面板时标签页和原生 WebView 都留着。

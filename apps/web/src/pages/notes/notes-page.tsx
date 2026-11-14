@@ -1,12 +1,12 @@
 import {
   ASSET_PREFIX,
-  type Note,
   type NoteBlock,
-  type NoteSearchHit,
-  type NoteTreeNode,
+  type Page,
+  type PageSearchHit,
+  type PageTreeNode,
 } from "@sololab/desktop/api";
 import { NotebookText } from "lucide-react";
-import { type Ref, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type Ref, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -26,13 +26,16 @@ import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
+import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
 import { NotePaneLayout } from "./note-pane-layout.tsx";
-import { lastSegment, MoveDialog, type MoveItem, NameDialog, parentOf } from "./notes-dialogs.tsx";
+import { MoveDialog } from "./notes-dialogs.tsx";
 import { NotesSidebar } from "./notes-sidebar.tsx";
+import { NotesTrashPage } from "./notes-trash.tsx";
+import { findTrail, pageTitle, parentIdOf } from "./page-tree.ts";
 
-// 最后打开的那篇记在本机，切去 Coding 再回来、重开 App 都回到它。
-const LAST_NOTE_KEY = "sololab.notes.lastNote";
+// 最后打开的那一页记在本机，切去 Coding 再回来、重开 App 都回到它。
+const LAST_PAGE_KEY = "sololab.notes.lastPage";
 /** 停笔多久以后保存（毫秒）。 */
 const SAVE_DELAY = 600;
 // 笔记页左栏的宽度（像素），拖过以后记在本机。
@@ -46,13 +49,6 @@ function readSidebarWidth(): number {
   } catch {
     return SIDEBAR_WIDTH.initial;
   }
-}
-
-/** 这个路径的笔记在不在树里。 */
-function hasNote(nodes: NoteTreeNode[], path: string): boolean {
-  return nodes.some((node) =>
-    node.kind === "note" ? node.path === path : hasNote(node.children, path),
-  );
 }
 
 /** 搜索框里停手多久以后去搜（毫秒）。 */
@@ -76,18 +72,18 @@ const ASSET_TYPES: Record<string, string> = {
   pdf: "application/pdf",
 };
 
-function readLastNote(): string | undefined {
+function readLastPage(): string | undefined {
   try {
-    return localStorage.getItem(LAST_NOTE_KEY) ?? undefined;
+    return localStorage.getItem(LAST_PAGE_KEY) ?? undefined;
   } catch {
     return undefined;
   }
 }
 
-function writeLastNote(path: string | undefined) {
+function writeLastPage(id: string | undefined) {
   try {
-    if (path) localStorage.setItem(LAST_NOTE_KEY, path);
-    else localStorage.removeItem(LAST_NOTE_KEY);
+    if (id) localStorage.setItem(LAST_PAGE_KEY, id);
+    else localStorage.removeItem(LAST_PAGE_KEY);
   } catch {
     // 存不了就只在这次打开里记着。
   }
@@ -96,6 +92,14 @@ function writeLastNote(path: string | undefined) {
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** 开着的那一页对没保存的改动能做的两件事。 */
+type Pending = {
+  /** 马上存掉。要删这一页之前用：进了废纸篓的页面存不进去，恢复回来会少最后几个字。 */
+  flush(): Promise<void>;
+  /** 不要了。这一页已经不在了的时候用，不然会往一个没有的页面上存。 */
+  discard(): void;
+};
 
 export function NotesPage() {
   if (!isDesktop) {
@@ -106,7 +110,7 @@ export function NotesPage() {
             <NotebookText />
           </EmptyMedia>
           <EmptyTitle>笔记只在 Mac App 里可用</EmptyTitle>
-          <EmptyDescription>笔记存在本机的文件夹里，浏览器里读不到。</EmptyDescription>
+          <EmptyDescription>笔记存在 App 自己的数据里，浏览器里读不到。</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -124,9 +128,9 @@ function NotesPageContent() {
 }
 
 /**
- * 笔记的「树 + 编辑器」。笔记页用它，Coding 右侧的笔记面板也用它。
+ * 笔记的「页面树 + 编辑器」。笔记页用它，Coding 右侧的笔记面板也用它。
  *
- * 同一时间只能有一个在屏幕上：两个编辑器同时开着同一篇，各存各的会互相盖掉。
+ * 同一时间只能有一个在屏幕上：两个编辑器同时开着同一页，各存各的会互相盖掉。
  * 笔记页在切去 Coding 时会卸载；Coding 那边的面板在切去笔记时自己不渲染它（见 coding-notes-panel.tsx）。
  */
 export function NotesWorkspace({
@@ -140,106 +144,87 @@ export function NotesWorkspace({
   resizable?: boolean;
   /** 左边那列的额外样式，比如在窄面板里把它调窄。 */
   sidebarClassName?: string;
-  /** 开着的笔记变了（换一篇、改名、关掉）时告诉外面。 */
-  onSelectedChange?: (path: string | undefined) => void;
+  /** 开着的页面变了（换一页、改标题、关掉）时告诉外面。 */
+  onSelectedChange?: (page: { id: string; title: string } | undefined) => void;
 }) {
-  // undefined 是还在问主进程，null 是没选过笔记库。
-  const [vault, setVault] = useState<string | null>();
-  const [tree, setTree] = useState<NoteTreeNode[]>([]);
-  const [selected, setSelected] = useState(readLastNote);
-  // 每打开一篇加一。改标题只换路径不加，编辑器就不会因为改名重新加载。
+  // undefined 是还没读到。
+  const [tree, setTree] = useState<PageTreeNode[]>();
+  const [selected, setSelected] = useState(readLastPage);
+  // 每打开一页加一，编辑器跟着重新挂载。
   const [opened, setOpened] = useState(0);
-  // 刚新建的那篇：打开时把光标放进标题，直接改名。
+  // 刚新建的那一页：打开时把光标放进标题，直接起名字。
   const [fresh, setFresh] = useState<string>();
   const [error, setError] = useState<string>();
-  // 开着的那篇的编辑器。agent 改了这篇，就让它照着改。
+  // 开着的那一页的编辑器。agent 改了这一页，就让它照着改。
   const editor = useRef<NoteEditorHandle>(null);
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
-  // 开着的那篇把「丢掉还没保存的改动」这个动作放在这里。文件在外面被改了、被删了的时候用：
-  // 这时候再把编辑器里的旧内容存回去，要么盖掉外面的新内容，要么存到一个不存在的文件上。
-  const discardPending = useRef<(() => void) | null>(null);
+  const pending = useRef<Pending | null>(null);
   const [initialSidebarWidth] = useState(readSidebarWidth);
-  // 正开着的弹窗：新建文件夹、文件夹改名、移到…。
-  const [dialog, setDialog] = useState<
-    | { type: "newFolder"; parent: string }
-    | { type: "renameFolder"; path: string }
-    | { type: "move"; item: MoveItem }
-  >();
+  // 正文的位置显示的是不是废纸篓。打开任何一页就回到页面。
+  const [trashOpen, setTrashOpen] = useState(false);
+  // 正在「移到…」的页面。
+  const [moving, setMoving] = useState<string>();
   const [query, setQuery] = useState("");
-  // undefined 是没在搜，显示笔记树；有值（哪怕是空的）就显示搜索结果。
-  const [results, setResults] = useState<NoteSearchHit[]>();
-  useEffect(() => onSelectedChange?.(selected), [onSelectedChange, selected]);
+  // undefined 是没在搜，显示页面树；有值（哪怕是空的）就显示搜索结果。
+  const [results, setResults] = useState<PageSearchHit[]>();
 
-  const remember = useCallback((path: string | undefined) => {
-    selectedNow.current = path;
-    setSelected(path);
-    writeLastNote(path);
-  }, []);
-  const select = useCallback(
-    (path: string | undefined) => {
-      remember(path);
-      setOpened((count) => count + 1);
-    },
-    [remember],
+  const trail = useMemo(
+    () => (tree && selected ? findTrail(tree, selected) : undefined),
+    [tree, selected],
   );
-
+  const selectedTitle = trail?.at(-1)?.title;
   useEffect(() => {
-    desktop()
-      .notes.vault()
-      .then(setVault, (reason) => setError(message(reason)));
+    onSelectedChange?.(
+      selected && selectedTitle !== undefined
+        ? { id: selected, title: pageTitle(selectedTitle) }
+        : undefined,
+    );
+  }, [onSelectedChange, selected, selectedTitle]);
+
+  const select = useCallback((id: string | undefined) => {
+    selectedNow.current = id;
+    setSelected(id);
+    writeLastPage(id);
+    setTrashOpen(false);
+    setOpened((count) => count + 1);
   }, []);
 
-  // 笔记库定了以后读树；之后结构有变化（增删、改名）主进程会通知，再读一次。
+  // 读页面树；之后结构有变化（新建、改标题、挪动、删除）主进程会通知，再读一次。
   useEffect(() => {
-    if (!vault) return;
     const load = () =>
       desktop()
-        .notes.tree()
+        .pages.tree()
         .then(
           (next) => {
             setTree(next);
-            // 开着的那篇不在了（在 Finder 里删了、整个文件夹被删了）：关掉它，没保存的改动不要了。
+            // 开着的那一页不在了（进了废纸篓）：关掉它，没保存的改动不要了。
             const open = selectedNow.current;
-            if (open && !hasNote(next, open)) {
-              discardPending.current?.();
+            if (open && !findTrail(next, open)) {
+              pending.current?.discard();
               select(undefined);
             }
           },
           (reason) => setError(message(reason)),
         );
     void load();
-    return desktop().notes.onEvent((event) => {
-      const open = selectedNow.current;
-      if (event.kind === "tree") {
-        // 开着的那篇被改名或挪走了，或者它所在的文件夹被改名、挪走了：跟过去，不然下次保存会找不到文件。
-        if (event.moved && open) {
-          const { from, to, folder } = event.moved;
-          if (!folder && open === from) remember(to);
-          else if (folder && open.startsWith(`${from}/`)) remember(to + open.slice(from.length));
-        }
-        void load();
-      } else if (event.path !== open) {
-        // 不是开着的那篇，不用管。
-      } else if (event.ops) {
-        // agent 改了开着的这篇。编辑器还没加载出来的话，重新打开一次，读到的就是改完的。
+    return desktop().pages.onEvent((event) => {
+      if (event.kind === "tree") void load();
+      else if (event.id === selectedNow.current && event.ops) {
+        // agent 改了开着的这一页。编辑器还没加载出来的话，重新打开一次，读到的就是改完的。
         if (editor.current) editor.current.applyOps(event.ops);
         else setOpened((count) => count + 1);
-      } else if (event.external) {
-        // 在 SoloLab 外面改的（网盘同步下来新版本、别的编辑器改的）：以文件为准，重新读。
-        discardPending.current?.();
-        setOpened((count) => count + 1);
       }
     });
-  }, [vault, remember, select]);
+  }, [select]);
 
   // 搜索框里有字就搜。停手一小会儿再搜，免得每敲一个字都搜一次。
   useEffect(() => {
-    if (!vault || !query.trim()) return setResults(undefined);
+    if (!query.trim()) return setResults(undefined);
     let cancelled = false;
     const timer = window.setTimeout(() => {
       desktop()
-        .notes.search(query)
+        .pages.search(query)
         .then(
           (hits) => !cancelled && setResults(hits),
           (reason) => !cancelled && setError(message(reason)),
@@ -249,142 +234,85 @@ export function NotesWorkspace({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [vault, query]);
+  }, [query]);
 
-  const pickVault = async () => {
+  const loadTrash = useCallback(() => desktop().pages.trash(), []);
+
+  if (!tree) return null;
+
+  const create = async (parentId?: string) => {
     try {
-      const picked = await desktop().notes.pickVault();
-      if (!picked) return;
+      const page = await desktop().pages.create({ parentId });
       setError(undefined);
-      select(undefined);
-      setVault(picked);
+      setFresh(page.id);
+      select(page.id);
     } catch (reason) {
       setError(message(reason));
     }
   };
 
-  if (vault === undefined) return null;
-
-  if (vault === null) {
-    return (
-      <Empty className="bg-background">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <NotebookText />
-          </EmptyMedia>
-          <EmptyTitle>先选一个笔记库文件夹</EmptyTitle>
-          <EmptyDescription>
-            笔记会存在这个文件夹里，一篇一个文件。可以放在网盘里，方便备份。
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={() => void pickVault()}>选择文件夹</Button>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-        </EmptyContent>
-      </Empty>
-    );
-  }
-
-  const create = async (folder?: string) => {
+  /** 正文里的「/子页面」用：只建，不打开。链接插好以后编辑器自己会打开它。 */
+  const createChild = async (parentId: string) => {
     try {
-      const note = await desktop().notes.create({ folder });
+      const page = await desktop().pages.create({ parentId });
       setError(undefined);
-      setFresh(note.path);
-      select(note.path);
+      setFresh(page.id);
+      return page.id;
     } catch (reason) {
       setError(message(reason));
+      return undefined;
     }
   };
 
-  const remove = async (path: string) => {
+  const remove = async (id: string) => {
     try {
-      // 删的是开着的那篇：没保存的改动不要了，不然会往一个已经删掉的文件上存。
-      if (path === selected) discardPending.current?.();
-      await desktop().notes.remove(path);
-      if (path === selected) select(undefined);
-    } catch (reason) {
-      setError(message(reason));
-    }
-  };
-
-  const removeFolder = async (path: string) => {
-    try {
-      if (selected?.startsWith(`${path}/`)) discardPending.current?.();
-      await desktop().notes.removeFolder(path);
+      // 开着的那一页要跟着进废纸篓（删的是它，或者它的上级页面）：先把没保存的存掉。
+      const open = selectedNow.current;
+      if (open && findTrail(tree, open)?.some((page) => page.id === id)) {
+        await pending.current?.flush();
+      }
+      await desktop().pages.remove(id);
       setError(undefined);
     } catch (reason) {
       setError(message(reason));
     }
   };
 
-  // 挪笔记或文件夹。开着的那篇跟着换路径，是在上面收到通知时做的。
-  const moveItem = (item: MoveItem, folder: string) =>
-    item.kind === "note"
-      ? desktop().notes.move(item.path, folder)
-      : desktop().notes.moveFolder(item.path, folder);
+  const move = (id: string, parentId: string | null, index?: number) =>
+    desktop()
+      .pages.move(id, parentId, index)
+      .then(
+        () => setError(undefined),
+        (reason) => setError(message(reason)),
+      );
 
   const sidebar = (
     <NotesSidebar
       className={resizable ? "w-full" : sidebarClassName}
-      vaultName={lastSegment(vault)}
       tree={tree}
-      selectedPath={selected}
+      selectedId={trashOpen ? undefined : selected}
       query={query}
       onQueryChange={setQuery}
       results={results}
       onSelect={select}
-      onCreate={(folder) => void create(folder)}
-      onRemove={(path) => void remove(path)}
-      onCreateFolder={(parent = "") => setDialog({ type: "newFolder", parent })}
-      onRenameFolder={(path) => setDialog({ type: "renameFolder", path })}
-      onRemoveFolder={(path) => void removeFolder(path)}
-      onRequestMove={(item) => setDialog({ type: "move", item })}
-      onMove={(item, folder) =>
-        void moveItem(item, folder).then(
-          () => setError(undefined),
-          (reason) => setError(message(reason)),
-        )
-      }
-      onChangeVault={() => void pickVault()}
-      onRevealVault={() => void desktop().files.reveal(vault)}
+      onCreate={(parentId) => void create(parentId)}
+      onRemove={(id) => void remove(id)}
+      onRequestMove={setMoving}
+      onMove={(id, parentId, index) => void move(id, parentId, index)}
+      trashOpen={trashOpen}
+      onOpenTrash={() => setTrashOpen(true)}
     />
   );
 
   const dialogs = (
-    <>
-      <NameDialog
-        open={dialog?.type === "newFolder"}
-        title="新建文件夹"
-        initial=""
-        submitLabel="新建"
-        onOpenChange={(open) => !open && setDialog(undefined)}
-        onSubmit={async (name) => {
-          if (dialog?.type !== "newFolder") return;
-          await desktop().notes.createFolder(dialog.parent ? `${dialog.parent}/${name}` : name);
-        }}
-      />
-      <NameDialog
-        open={dialog?.type === "renameFolder"}
-        title="重命名文件夹"
-        initial={dialog?.type === "renameFolder" ? lastSegment(dialog.path) : ""}
-        submitLabel="保存"
-        onOpenChange={(open) => !open && setDialog(undefined)}
-        onSubmit={async (name) => {
-          if (dialog?.type !== "renameFolder") return;
-          if (name !== lastSegment(dialog.path)) {
-            await desktop().notes.renameFolder(dialog.path, name);
-          }
-        }}
-      />
-      <MoveDialog
-        item={dialog?.type === "move" ? dialog.item : undefined}
-        tree={tree}
-        onOpenChange={(open) => !open && setDialog(undefined)}
-        onMove={async (item, folder) => {
-          if (parentOf(item.path) !== folder) await moveItem(item, folder);
-        }}
-      />
-    </>
+    <MoveDialog
+      pageId={moving}
+      tree={tree}
+      onOpenChange={(open) => !open && setMoving(undefined)}
+      onMove={async (id, parentId) => {
+        if (parentIdOf(tree, id) !== parentId) await desktop().pages.move(id, parentId);
+      }}
+    />
   );
 
   const content = (
@@ -394,21 +322,31 @@ export function NotesWorkspace({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {selected ? (
+      {trashOpen ? (
+        <NotesTrashPage
+          load={loadTrash}
+          // 页面树一变（在左栏里又删了一页）就重新查。
+          revision={tree}
+          onRestore={async (id) => {
+            await desktop().pages.restore(id);
+            // 放回来以后直接打开它，一眼能看到回到哪了。
+            select(id);
+          }}
+          onPurge={(id) => desktop().pages.purge(id)}
+        />
+      ) : selected && trail ? (
         <NotePane
-          // 换一篇就整个重新挂载，上一篇没保存的内容在卸载时存掉。
+          // 换一页就整个重新挂载，上一页没保存的内容在卸载时存掉。
           key={opened}
-          path={selected}
-          vaultName={lastSegment(vault)}
+          id={selected}
+          trail={trail}
           tree={tree}
           onSelect={select}
+          onCreateChild={createChild}
           editorRef={editor}
-          discardRef={discardPending}
+          pendingRef={pending}
           focusTitle={selected === fresh}
-          onRenamed={(path) => {
-            setFresh(undefined);
-            remember(path);
-          }}
+          onTitleCommitted={() => setFresh(undefined)}
           onMissing={() => select(undefined)}
           onError={setError}
         />
@@ -418,11 +356,11 @@ export function NotesWorkspace({
             <EmptyMedia variant="icon">
               <NotebookText />
             </EmptyMedia>
-            <EmptyTitle>选一篇笔记，或者新建一篇</EmptyTitle>
+            <EmptyTitle>选一页，或者新建一页</EmptyTitle>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={() => void create()}>
-              新笔记
+              新页面
             </Button>
           </EmptyContent>
         </Empty>
@@ -477,71 +415,80 @@ export function NotesWorkspace({
 }
 
 /**
- * 一篇笔记：上面是标题，下面是正文。
+ * 一页笔记：上面是标题，下面是正文。
  *
  * - 正文停笔 0.6 秒自动保存；切走、关掉之前把没存的存掉。
- * - 标题就是文件名。改完按回车或者点到别处才生效，重名、不能用的名字会报错并改回去。
+ * - 标题改完按回车或者点到别处就存。什么字都行，留空也行（显示成「未命名」）。
  */
 function NotePane({
-  path: currentPath,
-  vaultName,
+  id,
+  trail,
   tree,
   onSelect,
+  onCreateChild,
   editorRef,
-  discardRef,
+  pendingRef,
   focusTitle,
-  onRenamed,
+  onTitleCommitted,
   onMissing,
   onError,
 }: {
-  /** 现在的路径。改名、移动以后会变，这个组件不重新挂载。 */
-  path: string;
-  vaultName: string;
-  tree: NoteTreeNode[];
-  onSelect: (path: string) => void;
+  id: string;
+  /** 从最外层到这一页。标题改了、被挪走了会变，这个组件不重新挂载。 */
+  trail: PageTreeNode[];
+  tree: PageTreeNode[];
+  onSelect: (id: string) => void;
+  /** 在某一页下面新建一个子页面，返回它的 id。 */
+  onCreateChild: (parentId: string) => Promise<string | undefined>;
   editorRef: Ref<NoteEditorHandle>;
-  /** 这个组件把「丢掉还没保存的改动」放进去，外面在文件被别处改了、删了的时候调。 */
-  discardRef: RefObject<(() => void) | null>;
+  /** 这个组件把「存掉／丢掉还没保存的改动」放进去，外面在要删这一页、这一页没了的时候调。 */
+  pendingRef: RefObject<Pending | null>;
   focusTitle: boolean;
-  onRenamed: (path: string) => void;
+  onTitleCommitted: () => void;
   onMissing: () => void;
   onError: (message: string | undefined) => void;
 }) {
-  const [note, setNote] = useState<Note>();
+  const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [headings, setHeadings] = useState<NoteHeading[]>([]);
   const localEditor = useRef<NoteEditorHandle>(null);
-  // 保存、改名都要用最新的路径，放在 ref 里，定时器里拿到的也是新的。
-  const path = useRef(currentPath);
-  path.current = currentPath;
-  const pending = useRef<NoteBlock[] | undefined>(undefined);
+  const unsaved = useRef<NoteBlock[] | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
   const titleInput = useRef<HTMLInputElement>(null);
+  // 页面树变了（新建、改标题、挪动、删除）这里跟着变，正文里的链接就显示成最新的标题。
+  const linkTargets = useMemo(() => collectNoteLinkTargets(tree), [tree]);
+  const loadBacklinks = useCallback(() => desktop().pages.backlinks(id), [id]);
 
-  // 附件（图片等）：文件存在笔记旁边，正文里只记 `asset:文件名`。
+  // 附件（图片等）：文件存在这一页名下，正文里只记 `asset:文件名`。
   // 显示的时候把文件读进来，做成一个页面里临时用的地址（blob:），读过的记着不重复读。
   const assetUrls = useRef(new Map<string, string>());
-  const uploadFile = useCallback(async (file: File) => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const name = await desktop().notes.saveAsset(path.current, file.name || "附件", bytes);
-    return ASSET_PREFIX + encodeURIComponent(name);
-  }, []);
-  const resolveFileUrl = useCallback(async (url: string) => {
-    if (!url.startsWith(ASSET_PREFIX)) return url;
-    const cached = assetUrls.current.get(url);
-    if (cached) return cached;
-    try {
-      const name = decodeURIComponent(url.slice(ASSET_PREFIX.length));
-      const bytes = await desktop().notes.readAsset(path.current, name);
-      const type = ASSET_TYPES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()];
-      const blobUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
-      assetUrls.current.set(url, blobUrl);
-      return blobUrl;
-    } catch {
-      // 文件不在了：原样返回，显示成一张坏图，正文里的记录不动。
-      return url;
-    }
-  }, []);
+  const uploadFile = useCallback(
+    async (file: File) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const name = await desktop().pages.saveAsset(id, file.name || "附件", bytes);
+      return ASSET_PREFIX + encodeURIComponent(name);
+    },
+    [id],
+  );
+  const resolveFileUrl = useCallback(
+    async (url: string) => {
+      if (!url.startsWith(ASSET_PREFIX)) return url;
+      const cached = assetUrls.current.get(url);
+      if (cached) return cached;
+      try {
+        const name = decodeURIComponent(url.slice(ASSET_PREFIX.length));
+        const bytes = await desktop().pages.readAsset(id, name);
+        const type = ASSET_TYPES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()];
+        const blobUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
+        assetUrls.current.set(url, blobUrl);
+        return blobUrl;
+      } catch {
+        // 文件不在了：原样返回，显示成一张坏图，正文里的记录不动。
+        return url;
+      }
+    },
+    [id],
+  );
   useEffect(() => {
     const urls = assetUrls.current;
     return () => {
@@ -549,15 +496,15 @@ function NotePane({
     };
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次；换一篇笔记外面会换 key 重新挂载。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次；换一页外面会换 key 重新挂载。
   useEffect(() => {
     let cancelled = false;
     desktop()
-      .notes.read(currentPath)
+      .pages.read(id)
       .then(
         (loaded) => {
           if (cancelled) return;
-          setNote(loaded);
+          setPage(loaded);
           setTitle(loaded.title);
         },
         (reason) => {
@@ -572,71 +519,68 @@ function NotePane({
   }, []);
 
   useEffect(() => {
-    if (note && focusTitle) titleInput.current?.select();
-  }, [note, focusTitle]);
+    if (page && focusTitle) titleInput.current?.focus();
+  }, [page, focusTitle]);
 
-  // 路径变了（自己改的标题，或者 agent 改名、挪走了）：标题跟着变。
-  const loadedPath = note?.path;
+  // 标题在别处被改了（agent 改的）：跟着变。自己正在打字的时候不动。
+  const savedTitle = trail.at(-1)?.title;
   useEffect(() => {
-    if (loadedPath === undefined || loadedPath === currentPath) return;
-    const nextTitle = currentPath.slice(currentPath.lastIndexOf("/") + 1);
-    setNote((previous) => previous && { ...previous, path: currentPath, title: nextTitle });
-    setTitle(nextTitle);
-  }, [currentPath, loadedPath]);
+    if (savedTitle === undefined || document.activeElement === titleInput.current) return;
+    setTitle(savedTitle);
+  }, [savedTitle]);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
-    const blocks = pending.current;
+    const blocks = unsaved.current;
     if (!blocks) return;
-    pending.current = undefined;
+    unsaved.current = undefined;
     try {
-      await desktop().notes.save(path.current, blocks);
+      await desktop().pages.save(id, blocks);
     } catch (reason) {
       onError(`没保存上：${message(reason)}`);
     }
-  }, [onError]);
+  }, [id, onError]);
 
-  // 卸载（换一篇、切去 Coding）时把没存的存掉。
+  // 卸载（换一页、切去 Coding）时把没存的存掉。
   useEffect(() => () => void flush(), [flush]);
 
   useEffect(() => {
-    const discard = () => {
-      window.clearTimeout(timer.current);
-      pending.current = undefined;
+    const handle: Pending = {
+      flush,
+      discard() {
+        window.clearTimeout(timer.current);
+        unsaved.current = undefined;
+      },
     };
-    discardRef.current = discard;
+    pendingRef.current = handle;
     return () => {
-      if (discardRef.current === discard) discardRef.current = null;
+      if (pendingRef.current === handle) pendingRef.current = null;
     };
-  }, [discardRef]);
+  }, [pendingRef, flush]);
 
   const commitTitle = async () => {
-    if (!note) return;
-    const wanted = title.trim();
-    if (wanted === note.title) return setTitle(note.title);
+    onTitleCommitted();
+    if (!page || title === savedTitle) return;
     try {
-      await flush();
-      const next = await desktop().notes.rename(path.current, wanted);
+      await desktop().pages.rename(id, title.trim());
       onError(undefined);
-      onRenamed(next);
     } catch (reason) {
-      setTitle(note.title);
+      setTitle(savedTitle ?? page.title);
       onError(message(reason));
     }
   };
 
-  if (!note) return null;
+  if (!page) return null;
 
   return (
     <NotePaneLayout
-      vaultName={vaultName}
-      path={currentPath}
-      tree={tree}
+      trail={trail}
       onSelect={onSelect}
       headings={headings}
-      onNavigate={(id) => localEditor.current?.scrollToHeading(id)}
+      onNavigate={(heading) => localEditor.current?.scrollToHeading(heading)}
+      loadBacklinks={loadBacklinks}
     >
-      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 pt-32 pb-10">
+      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 pt-16 pb-10">
         <input
           ref={titleInput}
           aria-label="标题"
@@ -656,11 +600,15 @@ function NotePane({
             else if (editorRef) editorRef.current = handle;
           }}
           onHeadingsChange={setHeadings}
-          initialContent={note.blocks}
+          linkTargets={linkTargets}
+          selfId={id}
+          onOpenNote={onSelect}
+          onCreateSubpage={() => onCreateChild(id)}
+          initialContent={page.blocks}
           uploadFile={uploadFile}
           resolveFileUrl={resolveFileUrl}
           onChange={(document) => {
-            pending.current = document as NoteBlock[];
+            unsaved.current = document as NoteBlock[];
             window.clearTimeout(timer.current);
             timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
           }}

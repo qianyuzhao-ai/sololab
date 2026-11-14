@@ -1,7 +1,4 @@
-import type { NoteTreeNode } from "@sololab/desktop/api";
-import { FileText, Folder } from "lucide-react";
 import { Fragment } from "react";
-import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -10,98 +7,43 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "../../components/ui/breadcrumb.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu.tsx";
+import { pageTitle } from "./page-tree.ts";
 
-function FolderItems({
-  nodes,
-  onSelect,
-}: {
-  nodes: NoteTreeNode[];
-  onSelect: (path: string) => void;
-}) {
-  if (!nodes.length) return <DropdownMenuItem disabled>文件夹为空</DropdownMenuItem>;
-  return nodes.map((node) =>
-    node.kind === "note" ? (
-      <DropdownMenuItem key={node.path} onSelect={() => onSelect(node.path)}>
-        <FileText aria-hidden="true" />
-        <span className="truncate">{node.title}</span>
-      </DropdownMenuItem>
-    ) : (
-      <DropdownMenuSub key={node.path}>
-        <DropdownMenuSubTrigger>
-          <Folder aria-hidden="true" />
-          <span className="truncate">{node.name}</span>
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent>
-          <ScrollShadow className="max-h-72 max-w-80 [--scroll-shadow-color:var(--popover)]">
-            <FolderItems nodes={node.children} onSelect={onSelect} />
-          </ScrollShadow>
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-    ),
-  );
-}
-
+/** 顶部的面包屑：上级页面一路排过来，最后是当前这一页。点上级页面就打开它。 */
 export function NoteBreadcrumbs({
-  vaultName,
-  path,
-  tree,
+  trail,
   onSelect,
 }: {
-  vaultName: string;
-  path: string;
-  tree: NoteTreeNode[];
-  onSelect: (path: string) => void;
+  /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
+  trail: { id: string; title: string }[];
+  onSelect: (id: string) => void;
 }) {
-  const segments = path.split("/");
-  let nodes = tree;
-  const parents = [{ name: vaultName, path: "", nodes }];
-  for (const [index, name] of segments.slice(0, -1).entries()) {
-    const folder = nodes.find((node) => node.kind === "folder" && node.name === name);
-    nodes = folder?.kind === "folder" ? folder.children : [];
-    parents.push({ name, path: segments.slice(0, index + 1).join("/"), nodes });
-  }
+  const current = trail.at(-1);
+  const label = trail.map((page) => pageTitle(page.title)).join(" / ");
   return (
-    <Breadcrumb aria-label="笔记路径" className="min-w-0 flex-1" title={`${vaultName}/${path}`}>
+    <Breadcrumb aria-label="页面位置" className="min-w-0 flex-1" title={label}>
       <BreadcrumbList className="flex-nowrap gap-1 overflow-hidden">
-        {parents.map((parent) => (
-          <Fragment key={parent.path}>
+        {trail.slice(0, -1).map((page) => (
+          <Fragment key={page.id}>
             <BreadcrumbItem className="min-w-0 shrink">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <BreadcrumbLink asChild>
-                    <button
-                      type="button"
-                      className="truncate rounded-sm px-1 py-1 focus-visible:outline-2 focus-visible:outline-ring"
-                      title={parent.name}
-                    >
-                      {parent.name}
-                    </button>
-                  </BreadcrumbLink>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <ScrollShadow className="max-h-72 max-w-80 [--scroll-shadow-color:var(--popover)]">
-                    <FolderItems nodes={parent.nodes} onSelect={onSelect} />
-                  </ScrollShadow>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <BreadcrumbLink asChild>
+                <button
+                  type="button"
+                  className="truncate rounded-sm px-1 py-1 focus-visible:outline-2 focus-visible:outline-ring"
+                  onClick={() => onSelect(page.id)}
+                >
+                  {pageTitle(page.title)}
+                </button>
+              </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator className="shrink-0">/</BreadcrumbSeparator>
           </Fragment>
         ))}
-        <BreadcrumbItem className="min-w-12 flex-1">
-          <BreadcrumbPage className="truncate" title={segments.at(-1)}>
-            {segments.at(-1)}
-          </BreadcrumbPage>
-        </BreadcrumbItem>
+        {current && (
+          <BreadcrumbItem className="min-w-12 flex-1">
+            <BreadcrumbPage className="truncate">{pageTitle(current.title)}</BreadcrumbPage>
+          </BreadcrumbItem>
+        )}
       </BreadcrumbList>
     </Breadcrumb>
   );

@@ -30,21 +30,16 @@ export const Editable: Story = {
     return (
       <div className="flex h-[80dvh] bg-background text-foreground">
         <NotePaneLayout
-          vaultName="我的笔记"
-          path="项目/笔记体验优化"
-          tree={[
-            {
-              kind: "folder",
-              name: "项目",
-              path: "项目",
-              children: [{ kind: "note", title: "笔记体验优化", path: "项目/笔记体验优化" }],
-            },
+          trail={[
+            { id: "1", title: "项目" },
+            { id: "2", title: "笔记体验优化" },
           ]}
           onSelect={() => {}}
           headings={headings}
           onNavigate={(id) => editor.current?.scrollToHeading(id)}
+          loadBacklinks={async () => [{ id: "3", title: "周会记录" }]}
         >
-          <div className="mx-auto min-w-0 max-w-3xl flex-1 pt-32 pb-10">
+          <div className="mx-auto min-w-0 max-w-3xl flex-1 pt-16 pb-10">
             <NoteEditor
               ref={editor}
               onHeadingsChange={setHeadings}
