@@ -2,8 +2,7 @@ import type { v2 } from "@sololab/codex-protocol";
 import { useSyncExternalStore } from "react";
 
 /**
- * Coding 的四种安全模式（2026-11-08 定）：
- * - 只读：只能看，不能写、不能联网，也不弹审批。
+ * Coding 的三种安全模式（2026-11-08 定了四种，2026-11-14 去掉「只读」）：
  * - 请求批准：工作区内随便改；越界的请求按 Codex 的规则发给用户审批。
  * - 自动：工作区内随便改；越界的请求先交给 Codex 自带的审核 agent（auto_review），
  *   它批准就直接执行，它拒绝的会显示在界面上，用户可以再批准。
@@ -12,11 +11,14 @@ import { useSyncExternalStore } from "react";
  * 审批交给谁要每次显式传：用户的 ~/.codex/config.toml 里可能设了 approvals_reviewer，
  * SoloLab 共用这份配置；老会话也可能是在 Codex 桌面端按别的设置开的。
  * 所以 thread/start、thread/resume、turn/start 都从这里取参数。
+ *
+ * 默认是「自动」。不在项目里的聊天也一样，不再强制只读：只读下 Codex 连笔记这类工具都用不了。
+ * 以前存下来的「只读」认不出来了，会按默认的「自动」算。
  */
-export type SavedSafetyMode = "readOnly" | "ask" | "automatic";
+export type SavedSafetyMode = "ask" | "automatic";
 export type CodingSafetyMode = SavedSafetyMode | "fullAccess";
 
-const SAVED_MODES: readonly string[] = ["readOnly", "ask", "automatic"];
+const SAVED_MODES: readonly string[] = ["ask", "automatic"];
 const isSavedMode = (value: unknown): value is SavedSafetyMode =>
   typeof value === "string" && SAVED_MODES.includes(value);
 
@@ -35,14 +37,6 @@ type TurnSafety = Pick<
 type ThreadSafety = Pick<v2.ThreadStartParams, "approvalPolicy" | "approvalsReviewer" | "sandbox">;
 
 const policies: Record<CodingSafetyMode, { turn: TurnSafety; thread: ThreadSafety }> = {
-  readOnly: {
-    turn: {
-      approvalPolicy: "never",
-      approvalsReviewer: "user",
-      sandboxPolicy: { type: "readOnly", networkAccess: false },
-    },
-    thread: { approvalPolicy: "never", approvalsReviewer: "user", sandbox: "read-only" },
-  },
   ask: {
     turn: {
       approvalPolicy: "on-request",
@@ -111,7 +105,7 @@ export function readProjectSafetyMode(
   project?: string,
   defaultMode = readDefaultCodingSafetyMode(),
 ): SavedSafetyMode {
-  if (!project) return "readOnly";
+  if (!project) return defaultMode;
   try {
     const mode = localStorage.getItem(storagePrefix + project);
     if (isSavedMode(mode)) return mode;
