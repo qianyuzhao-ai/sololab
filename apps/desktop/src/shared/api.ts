@@ -7,7 +7,7 @@ import type {
 } from "@sololab/codex-protocol";
 import type { Note, NoteBlock, NotesEvent, NoteTreeNode } from "./notes.ts";
 
-export type { Note, NoteBlock, NotesEvent, NoteTreeNode } from "./notes.ts";
+export type { Note, NoteBlock, NoteOp, NotesEvent, NoteTreeNode } from "./notes.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。

@@ -9,7 +9,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import type { Note, NoteBlock, NotesErrorCode, NotesEvent, NoteTreeNode } from "../shared/notes.ts";
+import type {
+  Note,
+  NoteBlock,
+  NoteOp,
+  NotesErrorCode,
+  NotesEvent,
+  NoteTreeNode,
+} from "../shared/notes.ts";
 
 const NOTE_SUFFIX = ".note.json";
 const ASSETS_SUFFIX = ".assets";
@@ -123,6 +130,24 @@ export class NotesCenter {
     });
   }
 
+  /**
+   * 读出最新的正文，改完存回去，中间不会被别的保存插进来。agent 的修改走这个。
+   * change 返回改完的正文，和这次具体改了哪几处（发给界面，让开着的编辑器照着改）。
+   */
+  edit(
+    path: string,
+    change: (blocks: NoteBlock[]) => { blocks: NoteBlock[]; ops: NoteOp[] },
+  ): Promise<Note> {
+    return this.#enqueue(async () => {
+      const previous = await this.#readFile(path);
+      const { blocks, ops } = change(previous.blocks);
+      const file: NoteFile = { ...previous, updatedAt: new Date().toISOString(), blocks };
+      await this.#writeFile(this.#abs(path) + NOTE_SUFFIX, file);
+      this.#emit({ kind: "note", path, ops });
+      return this.#toNote(path, file);
+    });
+  }
+
   /** 改标题，返回新路径。 */
   async rename(path: string, title: string): Promise<string> {
     return this.#relocate(path, [...splitPath(path).slice(0, -1), checkName(title)], true);
@@ -201,7 +226,7 @@ export class NotesCenter {
       for (const suffix of suffixes) {
         if (await exists(source + suffix)) await rename(source + suffix, target + suffix);
       }
-      this.#emit({ kind: "tree" });
+      this.#emit(isNote ? { kind: "tree", moved: { from, to } } : { kind: "tree" });
       return to;
     });
   }

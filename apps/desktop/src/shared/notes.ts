@@ -29,7 +29,23 @@ export type NoteTreeNode =
   | { kind: "folder"; name: string; path: string; children: NoteTreeNode[] }
   | { kind: "note"; title: string; path: string };
 
-/** 笔记库有变化时发给界面：tree 是结构变了（增删、改名、移动），note 是某一篇的内容变了。 */
-export type NotesEvent = { kind: "tree" } | { kind: "note"; path: string };
+/**
+ * 对一篇笔记正文的一处修改，只动最外层的块。agent 改笔记就是一串这个：
+ * 文件里照着改一遍；这篇笔记正开着的话，界面在编辑器里也照着改一遍，人没保存的内容不会被盖掉。
+ */
+export type NoteOp =
+  /** 在某个块后面插入；afterId 是 null 就放在最后。 */
+  | { type: "insert"; afterId: string | null; blocks: NoteBlock[] }
+  | { type: "replace"; id: string; blocks: NoteBlock[] }
+  | { type: "remove"; id: string };
+
+/**
+ * 笔记库有变化时发给界面。
+ * - tree：结构变了（增删、改名、移动）。是某一篇笔记换了位置的话，moved 里是从哪到哪。
+ * - note：某一篇的内容变了。ops 有值说明是 agent 改的，界面要照着改；没有就是界面自己保存的。
+ */
+export type NotesEvent =
+  | { kind: "tree"; moved?: { from: string; to: string } }
+  | { kind: "note"; path: string; ops?: NoteOp[] };
 
 export type NotesErrorCode = "not-found" | "exists" | "invalid-name" | "corrupt";

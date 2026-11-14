@@ -1,6 +1,6 @@
 import type { Note, NoteBlock, NoteTreeNode } from "@sololab/desktop/api";
 import { NotebookText } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -14,7 +14,7 @@ import {
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
-import { NoteEditor } from "./note-editor.tsx";
+import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { NotesSidebar } from "./notes-sidebar.tsx";
 
 // 最后打开的那篇记在本机，切去 Coding 再回来、重开 App 都回到它。
@@ -71,6 +71,10 @@ function NotesWorkspace() {
   // 刚新建的那篇：打开时把光标放进标题，直接改名。
   const [fresh, setFresh] = useState<string>();
   const [error, setError] = useState<string>();
+  // 开着的那篇的编辑器。agent 改了这篇，就让它照着改。
+  const editor = useRef<NoteEditorHandle>(null);
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
 
   const remember = useCallback((path: string | undefined) => {
     setSelected(path);
@@ -99,9 +103,17 @@ function NotesWorkspace() {
         .then(setTree, (reason) => setError(message(reason)));
     void load();
     return desktop().notes.onEvent((event) => {
-      if (event.kind === "tree") void load();
+      if (event.kind === "tree") {
+        void load();
+        // 开着的那篇被改名或挪走了（比如 agent 干的）：跟过去，不然下次保存会找不到文件。
+        if (event.moved && event.moved.from === selectedNow.current) remember(event.moved.to);
+      } else if (event.ops && event.path === selectedNow.current) {
+        // agent 改了开着的这篇。编辑器还没加载出来的话，重新打开一次，读到的就是改完的。
+        if (editor.current) editor.current.applyOps(event.ops);
+        else setOpened((count) => count + 1);
+      }
     });
-  }, [vault]);
+  }, [vault, remember]);
 
   const pickVault = async () => {
     try {
@@ -182,6 +194,7 @@ function NotesWorkspace() {
             // 换一篇就整个重新挂载，上一篇没保存的内容在卸载时存掉。
             key={opened}
             path={selected}
+            editorRef={editor}
             focusTitle={selected === fresh}
             onRenamed={(path) => {
               setFresh(undefined);
@@ -217,13 +230,16 @@ function NotesWorkspace() {
  * - 标题就是文件名。改完按回车或者点到别处才生效，重名、不能用的名字会报错并改回去。
  */
 function NotePane({
-  path: initialPath,
+  path: currentPath,
+  editorRef,
   focusTitle,
   onRenamed,
   onMissing,
   onError,
 }: {
+  /** 现在的路径。改名、移动以后会变，这个组件不重新挂载。 */
   path: string;
+  editorRef: Ref<NoteEditorHandle>;
   focusTitle: boolean;
   onRenamed: (path: string) => void;
   onMissing: () => void;
@@ -231,8 +247,9 @@ function NotePane({
 }) {
   const [note, setNote] = useState<Note>();
   const [title, setTitle] = useState("");
-  // 改名以后路径会变，但这个组件不重新挂载，所以现在的路径自己记。
-  const path = useRef(initialPath);
+  // 保存、改名都要用最新的路径，放在 ref 里，定时器里拿到的也是新的。
+  const path = useRef(currentPath);
+  path.current = currentPath;
   const pending = useRef<NoteBlock[] | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -241,7 +258,7 @@ function NotePane({
   useEffect(() => {
     let cancelled = false;
     desktop()
-      .notes.read(initialPath)
+      .notes.read(currentPath)
       .then(
         (loaded) => {
           if (cancelled) return;
@@ -262,6 +279,15 @@ function NotePane({
   useEffect(() => {
     if (note && focusTitle) titleInput.current?.select();
   }, [note, focusTitle]);
+
+  // 路径变了（自己改的标题，或者 agent 改名、挪走了）：标题跟着变。
+  const loadedPath = note?.path;
+  useEffect(() => {
+    if (loadedPath === undefined || loadedPath === currentPath) return;
+    const nextTitle = currentPath.slice(currentPath.lastIndexOf("/") + 1);
+    setNote((previous) => previous && { ...previous, path: currentPath, title: nextTitle });
+    setTitle(nextTitle);
+  }, [currentPath, loadedPath]);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
@@ -285,9 +311,6 @@ function NotePane({
     try {
       await flush();
       const next = await desktop().notes.rename(path.current, wanted);
-      path.current = next;
-      setNote({ ...note, path: next, title: wanted });
-      setTitle(wanted);
       onError(undefined);
       onRenamed(next);
     } catch (reason) {
@@ -313,6 +336,7 @@ function NotePane({
         }}
       />
       <NoteEditor
+        ref={editorRef}
         initialContent={note.blocks}
         onChange={(document) => {
           pending.current = document as NoteBlock[];
