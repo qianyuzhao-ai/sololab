@@ -265,7 +265,7 @@ export function NotesWorkspace({
 
   if (vault === null) {
     return (
-      <Empty>
+      <Empty className="bg-background">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <NotebookText />
@@ -386,7 +386,7 @@ export function NotesWorkspace({
   );
 
   const content = (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-background">
       {error && (
         <Alert variant="destructive" className="m-4 w-auto">
           <AlertDescription>{error}</AlertDescription>

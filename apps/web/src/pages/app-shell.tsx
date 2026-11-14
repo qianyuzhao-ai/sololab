@@ -45,7 +45,7 @@ export function useShell() {
 /**
  * Mac 端的窗口外框。
  *
- * - 外面一圈用 shadcn 的 sidebar 色：顶部标题栏（红绿灯、前进后退、收起左栏）和左边一列功能图标。
+ * - 外框在 Mac 上透出原生材质，并叠 sidebar 底色；内部侧栏保持实色。
  * - 里面是一块内容面板，页面放在里面。
  */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -56,7 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <ShellContext value={{ sidebarOpen, setSidebarOpen, codingTitlebar }}>
       <TooltipProvider>
-        <div className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
+        <div data-window-shell className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
           <TitleBar
             sidebarOpen={sidebarOpen}
             showCodingTitlebar={module === "coding"}
@@ -65,7 +65,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
           <div className="flex min-h-0 flex-1">
             <Rail module={module} />
-            <div className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border">
+            <div
+              data-workspace-frame
+              className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border"
+            >
               {children}
             </div>
           </div>
@@ -95,6 +98,8 @@ function TitleBar({
   const nav = useHistoryNav();
   return (
     <header
+      data-window-chrome
+      data-surface="sidebar"
       data-drag-region
       className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}`}
     >
@@ -127,6 +132,8 @@ function Rail({ module }: { module: AppModule }) {
 
   return (
     <nav
+      data-window-chrome
+      data-surface="sidebar"
       aria-label="功能"
       data-drag-region
       className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
@@ -172,7 +179,11 @@ function RailLink({
         <Button
           size="icon"
           variant={active ? "default" : "ghost"}
-          className={active ? undefined : "hover:bg-foreground/20!"}
+          className={
+            active
+              ? "dark:bg-sidebar-accent dark:text-sidebar-accent-foreground"
+              : "hover:bg-foreground/20!"
+          }
           asChild
         >
           <Link to={to} aria-label={label} aria-current={active ? "page" : undefined}>

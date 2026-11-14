@@ -245,6 +245,7 @@ export function NotesSidebar({
 
   return (
     <aside
+      data-surface="sidebar"
       aria-label="笔记列表"
       className={cn("flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar", className)}
     >

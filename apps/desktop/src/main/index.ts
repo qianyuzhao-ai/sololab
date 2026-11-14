@@ -121,6 +121,14 @@ function createWindow() {
     // 隐藏系统标题栏，红绿灯放在界面自己画的标题栏里（高 43px，按钮竖直居中）。
     titleBarStyle: "hidden",
     trafficLightPosition: { x: 14, y: 15 },
+    ...(process.platform === "darwin"
+      ? {
+          vibrancy: "under-window" as const,
+          visualEffectState: "active" as const,
+          transparent: true,
+          backgroundColor: "#00000000",
+        }
+      : {}),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
       contextIsolation: true,
