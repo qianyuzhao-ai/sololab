@@ -39,11 +39,13 @@ import {
   type SetSessionModeResponse,
 } from "@sololab/agent-protocol";
 import type {
+  AgentArchiveSessionParams,
   AgentCancelParams,
   AgentCloseSessionParams,
   AgentConfigInput,
   AgentConfigSnapshot,
   AgentConnectResult,
+  AgentDeleteSessionParams,
   AgentForkSessionParams,
   AgentInstanceStatus,
   AgentListSessionsParams,
@@ -60,10 +62,13 @@ import type {
   AgentSetConfigOptionParams,
   AgentSetModeParams,
   AgentStatus,
+  AgentUnarchiveSessionParams,
+  ArchivedAgentSession,
 } from "../shared/agent.ts";
 import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
 import { AgentBridge, type AgentLaunch } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
+import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
@@ -121,6 +126,8 @@ export type AgentCenterOptions = {
   config: AgentConfigStore;
   clientInfo: Implementation;
   origins: ThreadOrigins;
+  /** 可选：本地会话归档与永久隐藏状态存储。 */
+  sessionStates?: AgentSessionsStateStore;
   /** 可选：读取当前本机 sololab_notes HTTP MCP 地址。 */
   getNotesMcpUrl?: () => Promise<string | undefined>;
   /** 可选：读取当前本机 sololab_memory HTTP MCP 地址。 */
@@ -601,6 +608,9 @@ export class AgentCenter {
 
   async listSessions(params: AgentListSessionsParams = {}): Promise<AgentListSessionsResult> {
     const snapshot = await this.#options.config.load();
+    const hiddenKeys = this.#options.sessionStates
+      ? await this.#options.sessionStates.getHiddenKeys()
+      : undefined;
     if (params.presetId) {
       const targetPresetId = params.presetId;
       const { client } = await this.#ensureClient(targetPresetId);
@@ -610,10 +620,12 @@ export class AgentCenter {
           cursor: params.cursor,
         }),
       );
-      const sessions: AgentSessionInfo[] = response.sessions.map((session) => {
+      const sessions: AgentSessionInfo[] = [];
+      for (const session of response.sessions) {
         this.#sessionOwners.set(session.sessionId, targetPresetId);
-        return { ...session, presetId: targetPresetId };
-      });
+        if (hiddenKeys?.has(sessionStateKey(targetPresetId, session.sessionId))) continue;
+        sessions.push({ ...session, presetId: targetPresetId });
+      }
       return { ...response, sessions };
     }
 
@@ -627,10 +639,12 @@ export class AgentCenter {
           cursor: params.cursor,
         }),
       );
-      const sessions: AgentSessionInfo[] = response.sessions.map((session) => {
+      const sessions: AgentSessionInfo[] = [];
+      for (const session of response.sessions) {
         this.#sessionOwners.set(session.sessionId, targetId);
-        return { ...session, presetId: targetId };
-      });
+        if (hiddenKeys?.has(sessionStateKey(targetId, session.sessionId))) continue;
+        sessions.push({ ...session, presetId: targetId });
+      }
       return { ...response, sessions };
     }
 
@@ -644,8 +658,9 @@ export class AgentCenter {
     for (const outcome of results) {
       if (outcome.status !== "fulfilled") continue;
       for (const session of outcome.value) {
-        const key = `${session.presetId ?? ""}:${session.sessionId}`;
-        if (seen.has(key)) continue;
+        const ownerPresetId = session.presetId ?? snapshot.activePreset.id;
+        const key = sessionStateKey(ownerPresetId, session.sessionId);
+        if (seen.has(key) || hiddenKeys?.has(key)) continue;
         seen.add(key);
         merged.push(session);
       }
@@ -767,16 +782,77 @@ export class AgentCenter {
     const response = await this.#runRpc(presetId, () =>
       client.closeSession({ sessionId: params.sessionId }),
     );
-    this.#sessionOwners.delete(params.sessionId);
-    this.#sessionModelIds.delete(params.sessionId);
-    this.#grokSessionModes.delete(params.sessionId);
-    this.#lastContextUsage.delete(params.sessionId);
-    this.#injectedMemoryBySession.delete(params.sessionId);
+    this.#cleanupSessionMemory(params.sessionId);
     return response;
+  }
+
+  async listArchivedSessions(): Promise<ArchivedAgentSession[]> {
+    if (!this.#options.sessionStates) return [];
+    return this.#options.sessionStates.listArchived();
+  }
+
+  async archiveSession(params: AgentArchiveSessionParams): Promise<ArchivedAgentSession> {
+    const presetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    if (!this.#options.sessionStates) {
+      return {
+        presetId,
+        sessionId: params.sessionId,
+        archivedAt: new Date().toISOString(),
+        title: params.title,
+        cwd: params.cwd,
+        updatedAt: params.updatedAt,
+      };
+    }
+    return this.#options.sessionStates.archive({
+      presetId,
+      sessionId: params.sessionId,
+      title: params.title,
+      cwd: params.cwd,
+      updatedAt: params.updatedAt,
+    });
+  }
+
+  async unarchiveSession(params: AgentUnarchiveSessionParams): Promise<void> {
+    const presetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    await this.#options.sessionStates?.unarchive(presetId, params.sessionId);
+  }
+
+  async deleteSession(params: AgentDeleteSessionParams): Promise<void> {
+    const presetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    // 统一走标准 ACP：仅当该会话所属 Agent 声明支持 session/close 时尽力关闭，失败不阻断本地永久隐藏。
+    try {
+      const { client } = await this.#ensureClient(presetId);
+      const canClose = Boolean(
+        this.#slots.get(presetId)?.initialized?.agentCapabilities?.sessionCapabilities?.close,
+      );
+      if (canClose) {
+        await this.#runRpc(presetId, () => client.closeSession({ sessionId: params.sessionId }));
+      }
+    } catch {
+      // 忽略底层关闭失败（如 Agent 未运行、会话已不存在或不支持 close）
+    }
+    await this.#options.sessionStates?.markDeleted(presetId, params.sessionId);
+    this.#cleanupSessionMemory(params.sessionId);
+  }
+
+  #cleanupSessionMemory(sessionId: string): void {
+    this.#sessionOwners.delete(sessionId);
+    this.#sessionModelIds.delete(sessionId);
+    this.#grokSessionModes.delete(sessionId);
+    this.#lastContextUsage.delete(sessionId);
+    this.#injectedMemoryBySession.delete(sessionId);
   }
 
   async prompt(params: AgentPromptParams): Promise<PromptResponse> {
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    if (this.#options.sessionStates) {
+      if (await this.#options.sessionStates.isArchived(targetPresetId, params.sessionId)) {
+        throw new Error("该对话已归档，请先在设置中恢复后再发送消息");
+      }
+      if (await this.#options.sessionStates.isDeleted(targetPresetId, params.sessionId)) {
+        throw new Error("该对话已删除，无法发送消息");
+      }
+    }
     const { client, presetId } = await this.#ensureClient(targetPresetId);
     const blocks = await resolvePromptBlocks(params.prompt);
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";

@@ -272,6 +272,34 @@ export type AgentCloseSessionParams = {
   presetId?: AgentPresetId;
 };
 
+/** 本地归档的 Coding 会话记录（持久化在 userData/agent-sessions.json）。 */
+export type ArchivedAgentSession = {
+  sessionId: SessionId;
+  presetId: AgentPresetId;
+  archivedAt: string;
+  title?: string | null;
+  cwd?: string;
+  updatedAt?: string | null;
+};
+
+export type AgentArchiveSessionParams = {
+  sessionId: SessionId;
+  presetId?: AgentPresetId;
+  title?: string | null;
+  cwd?: string;
+  updatedAt?: string | null;
+};
+
+export type AgentUnarchiveSessionParams = {
+  sessionId: SessionId;
+  presetId?: AgentPresetId;
+};
+
+export type AgentDeleteSessionParams = {
+  sessionId: SessionId;
+  presetId?: AgentPresetId;
+};
+
 export type AgentPromptParams = {
   sessionId: SessionId;
   prompt: AgentPromptInput[];
@@ -332,6 +360,14 @@ export interface AgentApi {
   loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse>;
   forkSession(params: AgentForkSessionParams): Promise<ForkSessionResponse>;
   closeSession(params: AgentCloseSessionParams): Promise<CloseSessionResponse>;
+  /** 列出本地已归档会话（按归档时间倒序）。 */
+  listArchivedSessions(): Promise<ArchivedAgentSession[]>;
+  /** 归档会话：移出 Coding 侧栏并阻止继续发送，直到在设置里恢复。 */
+  archiveSession(params: AgentArchiveSessionParams): Promise<ArchivedAgentSession>;
+  /** 取消归档会话：恢复回 Coding 侧栏对应项目或「最近」列表。 */
+  unarchiveSession(params: AgentUnarchiveSessionParams): Promise<void>;
+  /** 删除会话：若所属 Agent 支持 session/close 则尽力关闭，并记入本地永久隐藏列表。 */
+  deleteSession(params: AgentDeleteSessionParams): Promise<void>;
   prompt(params: AgentPromptParams): Promise<PromptResponse>;
   cancel(params: AgentCancelParams): Promise<void>;
   setConfigOption(params: AgentSetConfigOptionParams): Promise<SetSessionConfigOptionResponse>;

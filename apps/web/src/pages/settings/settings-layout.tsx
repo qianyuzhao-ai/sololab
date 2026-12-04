@@ -77,6 +77,7 @@ export function SettingsLayout() {
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">ACP Agent</NavItem>
                 <NavItem to="/settings/coding/usage">用量</NavItem>
+                <NavItem to="/settings/coding/archived">已归档对话</NavItem>
               </NavGroup>
               <NavGroup title="笔记">
                 <NavItem to="/settings/notes/ai">AI</NavItem>
@@ -117,6 +118,7 @@ function NavItem({
     | "/settings/memory"
     | "/settings/coding/editor"
     | "/settings/coding/usage"
+    | "/settings/coding/archived"
     | "/settings/notes/ai";
   children: string;
 }) {

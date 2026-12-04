@@ -34,6 +34,7 @@ import { AgentEventBatcher } from "./agent-batcher.ts";
 import { AgentCenter } from "./agent-center.ts";
 import { AgentConfigStore } from "./agent-config.ts";
 import { AgentProjectsStore } from "./agent-projects.ts";
+import { AgentSessionsStateStore } from "./agent-sessions-state.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
@@ -122,6 +123,9 @@ let canvasMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
+const agentSessionStates = new AgentSessionsStateStore(
+  join(app.getPath("userData"), "agent-sessions.json"),
+);
 const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
 const usageTracker = new UsageTracker(usageStore);
 const usageQuota = new UsageQuotaService({
@@ -140,6 +144,7 @@ const agentCenter = new AgentCenter({
   config: agentConfig,
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
+  sessionStates: agentSessionStates,
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => notesMcpUrl,
   getMemoryMcpUrl: () => memoryMcpUrl,
@@ -382,6 +387,45 @@ function registerIpc() {
     const obj = record(params, "关闭会话参数不对");
     return runAgentOutcome(() =>
       agentCenter.closeSession({
+        sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentListArchivedSessions, () =>
+    runAgentOutcome(() => agentCenter.listArchivedSessions()),
+  );
+  handle(channels.agentArchiveSession, (_event, params: unknown) => {
+    const obj = record(params, "归档会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.archiveSession({
+        sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
+        title:
+          obj.title === undefined || obj.title === null
+            ? (obj.title as null | undefined)
+            : string(obj.title),
+        cwd: obj.cwd === undefined ? undefined : string(obj.cwd),
+        updatedAt:
+          obj.updatedAt === undefined || obj.updatedAt === null
+            ? (obj.updatedAt as null | undefined)
+            : string(obj.updatedAt),
+      }),
+    );
+  });
+  handle(channels.agentUnarchiveSession, (_event, params: unknown) => {
+    const obj = record(params, "恢复会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.unarchiveSession({
+        sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentDeleteSession, (_event, params: unknown) => {
+    const obj = record(params, "删除会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.deleteSession({
         sessionId: string(obj.sessionId),
         presetId: optionalPresetId(obj.presetId),
       }),

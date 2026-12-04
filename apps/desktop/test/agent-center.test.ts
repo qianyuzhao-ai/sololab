@@ -10,6 +10,7 @@ import {
   isMemoryMcpToolCall,
 } from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
+import { AgentSessionsStateStore } from "../src/main/agent-sessions-state.ts";
 import { ThreadOrigins } from "../src/main/thread-origins.ts";
 import { unwrapAgentOutcome } from "../src/shared/agent.ts";
 
@@ -503,5 +504,54 @@ describe("AgentEventBatcher", () => {
     expect(isMemoryMcpToolCall({ name: "mcp_sololab_memory_remember" })).toBe(true);
     expect(isMemoryMcpToolCall({ name: "mcp__sololab_memory__recall" })).toBe(true);
     expect(isMemoryMcpToolCall({ name: "mcp_sololab_notes_notes_read" })).toBe(false);
+  });
+
+  it("支持会话归档、拦截已归档发送、恢复以及删除永久隐藏", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-archive-delete-"));
+    const sessionStates = new AgentSessionsStateStore(join(dir, "agent-sessions.json"));
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      sessionStates,
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+    });
+    centers.push(center);
+
+    await center.connect();
+    const { sessionId: s1 } = await center.newSession({ cwd: "/repo" });
+    const { sessionId: s2 } = await center.newSession({ cwd: "/repo" });
+
+    // 归档 s1 后：活跃列表不再出现，已归档列表出现，且禁止发送消息
+    await center.archiveSession({ sessionId: s1, title: "对话一", cwd: "/repo" });
+    const afterArchive = await center.listSessions();
+    expect(afterArchive.sessions.map((s) => s.sessionId)).toEqual([s2]);
+    const archived = await center.listArchivedSessions();
+    expect(archived).toHaveLength(1);
+    expect(archived[0]?.sessionId).toBe(s1);
+    expect(archived[0]?.title).toBe("对话一");
+
+    await expect(
+      center.prompt({ sessionId: s1, prompt: [{ type: "text", text: "hi" }] }),
+    ).rejects.toThrow("该对话已归档");
+
+    // 恢复 s1 后：重新出现在活跃列表，且可正常发送消息
+    await center.unarchiveSession({ sessionId: s1 });
+    const afterRestore = await center.listSessions();
+    expect(afterRestore.sessions.map((s) => s.sessionId)).toContain(s1);
+    expect(await center.listArchivedSessions()).toEqual([]);
+    const promptRes = await center.prompt({
+      sessionId: s1,
+      prompt: [{ type: "text", text: "恢复后继续聊" }],
+    });
+    expect(promptRes.stopReason).toBe("end_turn");
+
+    // 删除 s2 后：尽力调 session/close + 本地永久隐藏，且禁止继续发送
+    await center.deleteSession({ sessionId: s2 });
+    const afterDelete = await center.listSessions();
+    expect(afterDelete.sessions.map((s) => s.sessionId)).not.toContain(s2);
+    await expect(
+      center.prompt({ sessionId: s2, prompt: [{ type: "text", text: "hi" }] }),
+    ).rejects.toThrow("该对话已删除");
   });
 });

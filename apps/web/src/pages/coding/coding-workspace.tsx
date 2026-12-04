@@ -13,6 +13,7 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  Archive,
   Clock,
   Copy,
   Ellipsis,
@@ -121,6 +122,14 @@ import {
   resetSessionTimeline,
   startLocalTurn,
 } from "../../lib/coding/session-reducer.ts";
+import {
+  markSessionRead,
+  markSessionUnread,
+  readUnreadSessionIds,
+  resolveSessionIndicator,
+  type SessionIndicator,
+  writeUnreadSessionIds,
+} from "../../lib/coding/session-unread.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { fileReveal, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
@@ -276,12 +285,6 @@ export function CodingWorkspace({
       Boolean(connectResult.agentCapabilities?.sessionCapabilities?.fork),
     [connectResult.agentCapabilities, enabledAgents],
   );
-  const canCloseSession = useMemo(
-    () =>
-      enabledAgents.some((item) => Boolean(item.agentCapabilities?.sessionCapabilities?.close)) ||
-      Boolean(connectResult.agentCapabilities?.sessionCapabilities?.close),
-    [connectResult.agentCapabilities, enabledAgents],
-  );
 
   const enabledAgentsKey = enabledAgents.map((item) => `${item.presetId}:${item.state}`).join(",");
 
@@ -360,6 +363,21 @@ export function CodingWorkspace({
         }
       : undefined,
   );
+  const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() =>
+    readUnreadSessionIds(),
+  );
+  const activeSessionIdRef = useRef<string | undefined>(active?.sessionId);
+  activeSessionIdRef.current = active?.sessionId;
+
+  useEffect(() => {
+    writeUnreadSessionIds(unreadSessionIds);
+  }, [unreadSessionIds]);
+
+  useEffect(() => {
+    const sid = active?.sessionId;
+    if (!sid) return;
+    setUnreadSessionIds((current) => markSessionRead(current, sid));
+  }, [active?.sessionId]);
   const [draft, setDraft] = useState<
     { key: string; project: string | null; presetId: AgentPresetId } | undefined
   >(() =>
@@ -388,7 +406,7 @@ export function CodingWorkspace({
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
-  const [closeTarget, setCloseTarget] = useState<AgentSessionInfo>();
+  const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
 
   // 右侧面板状态。
   const [sessionOpen, setSessionOpen] = useState(false);
@@ -952,6 +970,7 @@ export function CodingWorkspace({
   const executePrompt = useCallback(
     async (sessionId: string, blocks: AgentPromptInput[]): Promise<boolean> => {
       const turnId = crypto.randomUUID();
+      setUnreadSessionIds((current) => markSessionRead(current, sessionId));
       setSessions((current) => {
         const base = current[sessionId] ?? createSessionState();
         return { ...current, [sessionId]: startLocalTurn(base, { id: turnId, blocks }) };
@@ -964,6 +983,11 @@ export function CodingWorkspace({
           if (!base) return current;
           return { ...current, [sessionId]: finishLocalTurn(base, turnId, { ok: true, response }) };
         });
+        if (response.stopReason !== "cancelled") {
+          setUnreadSessionIds((current) =>
+            markSessionUnread(current, sessionId, activeSessionIdRef.current),
+          );
+        }
         void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
         return true;
       } catch (err) {
@@ -976,6 +1000,9 @@ export function CodingWorkspace({
             [sessionId]: finishLocalTurn(base, turnId, { ok: false, error: message }),
           };
         });
+        setUnreadSessionIds((current) =>
+          markSessionUnread(current, sessionId, activeSessionIdRef.current),
+        );
         if (isAgentAuthRequiredError(err)) {
           onAuthRequired(message);
         }
@@ -1030,11 +1057,16 @@ export function CodingWorkspace({
     await queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
   }
 
-  async function closeSession(target: AgentSessionInfo) {
-    if (!canCloseSession) return;
+  function cleanupLocalSession(target: AgentSessionInfo, options: { clearDraft: boolean }) {
     const targetPresetId = target.presetId ?? defaultPresetId;
-    await api.closeSession({ sessionId: target.sessionId, presetId: targetPresetId });
-    clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
+    for (const entry of promptQueue.queue) {
+      if (entry.sessionId === target.sessionId) {
+        promptQueue.remove(entry.id);
+      }
+    }
+    if (options.clearDraft) {
+      clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
+    }
     removeSessionSnapshot(targetPresetId, target.sessionId);
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
     setPreviewSnapshots((current) => {
@@ -1052,7 +1084,40 @@ export function CodingWorkspace({
       setActive(undefined);
       onSessionChange();
     }
-    await queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+  }
+
+  async function archiveSession(target: AgentSessionInfo) {
+    const targetPresetId = target.presetId ?? defaultPresetId;
+    const state = sessions[target.sessionId];
+    if (isSessionRunning(state)) {
+      await api.cancel({ sessionId: target.sessionId, presetId: targetPresetId }).catch(() => {});
+    }
+    await api.archiveSession({
+      sessionId: target.sessionId,
+      presetId: targetPresetId,
+      title: state?.title ?? target.title ?? null,
+      cwd: target.cwd,
+      updatedAt: state?.updatedAt ?? target.updatedAt ?? null,
+    });
+    cleanupLocalSession(target, { clearDraft: false });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+    ]);
+  }
+
+  async function deleteSession(target: AgentSessionInfo) {
+    const targetPresetId = target.presetId ?? defaultPresetId;
+    const state = sessions[target.sessionId];
+    if (isSessionRunning(state)) {
+      await api.cancel({ sessionId: target.sessionId, presetId: targetPresetId }).catch(() => {});
+    }
+    await api.deleteSession({ sessionId: target.sessionId, presetId: targetPresetId });
+    cleanupLocalSession(target, { clearDraft: true });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+    ]);
   }
 
   // 右侧面板状态派生（与之前完全一致）。
@@ -1348,16 +1413,20 @@ export function CodingWorkspace({
           .writeText(info.sessionId)
           .catch(() => setError("无法复制会话 ID。")),
     });
-    if (canCloseSession) {
-      actions.push({
-        key: "close",
-        label: "关闭会话",
-        icon: Trash2,
-        destructive: true,
-        separatorBefore: true,
-        onSelect: () => setCloseTarget(info),
-      });
-    }
+    actions.push({
+      key: "archive",
+      label: "归档",
+      icon: Archive,
+      separatorBefore: true,
+      onSelect: () => void runAction(() => archiveSession(info), "无法归档对话。"),
+    });
+    actions.push({
+      key: "delete",
+      label: "删除对话",
+      icon: Trash2,
+      destructive: true,
+      onSelect: () => setDeleteTarget(info),
+    });
     return actions;
   }
 
@@ -1592,6 +1661,7 @@ export function CodingWorkspace({
                       onRetry={() => void allSessionsQuery.refetch()}
                       sessions={sessions}
                       pendingApprovalSessionIds={pendingApprovalSessionIds}
+                      unreadSessionIds={unreadSessionIds}
                       activeId={active?.sessionId}
                       busy={busy}
                       onOpen={(info) =>
@@ -1625,13 +1695,11 @@ export function CodingWorkspace({
                         key={info.sessionId}
                         title={sessionDisplayTitle(info, sessions[info.sessionId])}
                         active={active?.sessionId === info.sessionId}
-                        indicator={
-                          pendingApprovalSessionIds.has(info.sessionId)
-                            ? "approval"
-                            : isSessionRunning(sessions[info.sessionId])
-                              ? "running"
-                              : undefined
-                        }
+                        indicator={resolveSessionIndicator({
+                          hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
+                          isRunning: isSessionRunning(sessions[info.sessionId]),
+                          isUnread: unreadSessionIds.has(info.sessionId),
+                        })}
                         disabled={busy}
                         actions={sessionActions(info)}
                         onOpen={() =>
@@ -1734,11 +1802,7 @@ export function CodingWorkspace({
                   ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
                   : undefined
               }
-              onCloseSession={
-                active && canCloseSession && activeInfo
-                  ? () => setCloseTarget(activeInfo)
-                  : undefined
-              }
+              onDeleteSession={active && activeInfo ? () => setDeleteTarget(activeInfo) : undefined}
               error={error}
               approvals={approvals}
               onRespondPermission={respondPermission}
@@ -1855,18 +1919,20 @@ export function CodingWorkspace({
       </ResizablePanelGroup>
 
       <AlertDialog
-        open={Boolean(closeTarget)}
+        open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) setCloseTarget(undefined);
+          if (!open) setDeleteTarget(undefined);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>关闭会话？</AlertDialogTitle>
+            <AlertDialogTitle>删除对话？</AlertDialogTitle>
             <AlertDialogDescription>
               「
-              {closeTarget ? sessionDisplayTitle(closeTarget, sessions[closeTarget.sessionId]) : ""}
-              」将被关闭。
+              {deleteTarget
+                ? sessionDisplayTitle(deleteTarget, sessions[deleteTarget.sessionId])
+                : ""}
+              」将从 SoloLab 中永久移除，此操作无法撤销。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1874,10 +1940,12 @@ export function CodingWorkspace({
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                if (closeTarget) void runAction(() => closeSession(closeTarget), "无法关闭会话。");
+                if (deleteTarget) {
+                  void runAction(() => deleteSession(deleteTarget), "无法删除对话。");
+                }
               }}
             >
-              关闭会话
+              删除对话
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1968,6 +2036,7 @@ function ProjectSessions({
   onRetry,
   sessions,
   pendingApprovalSessionIds,
+  unreadSessionIds,
   activeId,
   busy,
   onOpen,
@@ -1979,6 +2048,7 @@ function ProjectSessions({
   onRetry: () => void;
   sessions: Record<string, AgentSessionState>;
   pendingApprovalSessionIds: ReadonlySet<string>;
+  unreadSessionIds: ReadonlySet<string>;
   activeId?: string;
   busy: boolean;
   onOpen: (info: AgentSessionInfo) => void;
@@ -2010,13 +2080,11 @@ function ProjectSessions({
             key={info.sessionId}
             title={sessionDisplayTitle(info, sessions[info.sessionId])}
             active={activeId === info.sessionId}
-            indicator={
-              pendingApprovalSessionIds.has(info.sessionId)
-                ? "approval"
-                : isSessionRunning(sessions[info.sessionId])
-                  ? "running"
-                  : undefined
-            }
+            indicator={resolveSessionIndicator({
+              hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
+              isRunning: isSessionRunning(sessions[info.sessionId]),
+              isUnread: unreadSessionIds.has(info.sessionId),
+            })}
             indent
             disabled={busy}
             actions={actions(info)}
@@ -2039,7 +2107,7 @@ function SessionRow({
 }: {
   title: string;
   active: boolean;
-  indicator?: "approval" | "running";
+  indicator?: SessionIndicator;
   indent?: boolean;
   disabled: boolean;
   actions: RowAction[];
@@ -2077,8 +2145,21 @@ function SessionRow({
                 title="正在回复"
                 className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
               />
+            ) : indicator === "unread" ? (
+              <span
+                role="img"
+                aria-label="回复完成，未读"
+                title="回复完成（未读）"
+                className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
+              />
             ) : null}
-            <span className="truncate">{title}</span>
+            <span
+              className={
+                indicator === "unread" ? "truncate font-medium text-foreground" : "truncate"
+              }
+            >
+              {title}
+            </span>
           </Button>
           {actions.length > 0 && (
             <div className="flex shrink-0 items-center pr-1 opacity-0 group-hover/thread:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
