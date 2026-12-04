@@ -98,6 +98,7 @@ const agentCenter = new AgentCenter({
   config: agentConfig,
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
+  defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => notesMcpUrl,
 });
 

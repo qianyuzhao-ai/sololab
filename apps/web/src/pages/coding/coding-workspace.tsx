@@ -88,6 +88,11 @@ import {
 } from "../../lib/coding/panel-requests.ts";
 import { parseFileLink } from "../../lib/coding/project-files.ts";
 import {
+  canonicalProjectPath,
+  fetchAllAgentSessions,
+  groupProjectsAndSessions,
+} from "../../lib/coding/project-grouping.ts";
+import {
   type AgentSessionState,
   type AgentTierInfo,
   applySessionMetadata,
@@ -108,14 +113,7 @@ import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingNotesPanel } from "./coding-notes-panel.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
-import {
-  forgetProject,
-  ProjectPicker,
-  projectName,
-  readHiddenProjects,
-  readRecentProjects,
-  rememberProject,
-} from "./project-picker.tsx";
+import { ProjectPicker, projectName } from "./project-picker.tsx";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
 const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
@@ -196,9 +194,7 @@ export function CodingWorkspace({
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
 
-  // 本地最近项目（兼容旧 localStorage）+ 主进程持久化的项目目录列表。
-  const [localRecent, setLocalRecent] = useState(readRecentProjects);
-  const [hiddenProjects, setHiddenProjects] = useState(readHiddenProjects);
+  // 项目列表与隐藏列表统一由主进程 agent-projects.json 作为唯一数据源。
   const savedProjectsQuery = useQuery({
     queryKey: ["agent", "projects"],
     queryFn: () => api.listProjects(),
@@ -210,11 +206,11 @@ export function CodingWorkspace({
   const canForkSession = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.fork);
   const canCloseSession = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.close);
 
-  // 全局拉一次最近会话用于发现项目与「最近」区域。
+  // 全量分页拉一次会话，在前端按归一化 cwd 严格分组（兼容忽略 cwd 参数的 ACP 服务端如 agy acp）。
   const allSessionsQuery = useQuery({
     queryKey: ["agent", "sessions", "all"],
     enabled: canListSessions,
-    queryFn: () => api.listSessions({}),
+    queryFn: () => fetchAllAgentSessions(api),
     refetchOnWindowFocus: true,
     staleTime: 30_000,
     retry: false,
@@ -226,10 +222,8 @@ export function CodingWorkspace({
   const [active, setActive] = useState<ActiveSession>();
   const [draft, setDraft] = useState<{ key: string; project: string | null }>();
   const [boundDraft, setBoundDraft] = useState<{ key: string; sessionId: string }>();
-  const [project, setProject] = useState<string | undefined>(() => localRecent[0]);
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(
-    () => new Set(localRecent.slice(0, 1)),
-  );
+  const [project, setProject] = useState<string | undefined>();
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set());
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
 
@@ -291,21 +285,24 @@ export function CodingWorkspace({
     [api],
   );
 
-  // 同步项目列表默认选中/展开状态。
-  const savedProjectPaths = useMemo(
-    () => (savedProjectsQuery.data ?? []).map((entry) => entry.path),
-    [savedProjectsQuery.data],
-  );
-  const discoveredSessions = allSessionsQuery.data?.sessions ?? [];
-  const hiddenSet = useMemo(() => new Set(hiddenProjects), [hiddenProjects]);
+  // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及「最近」无项目会话。
+  const savedProjects = savedProjectsQuery.data?.projects ?? [];
+  const hiddenProjects = savedProjectsQuery.data?.hidden ?? [];
+  const listedSessions = allSessionsQuery.data ?? [];
+  const scratchCwd = connectResult.scratchCwd ?? agentStatus.scratchCwd;
 
-  const projects = useMemo(() => {
-    const discoveredCwds = discoveredSessions
-      .map((s) => s.cwd)
-      .filter((cwd) => cwd.startsWith("/"));
-    const merged = [...new Set([...savedProjectPaths, ...localRecent, ...discoveredCwds])];
-    return merged.filter((path) => !hiddenSet.has(path));
-  }, [savedProjectPaths, localRecent, discoveredSessions, hiddenSet]);
+  const { projects, sessionsByProject, recentSessions, allSessions } = useMemo(
+    () =>
+      groupProjectsAndSessions({
+        savedProjects,
+        hiddenProjects,
+        listedSessions,
+        createdSessions,
+        scratchCwd,
+        sessionStates: sessions,
+      }),
+    [savedProjects, hiddenProjects, listedSessions, createdSessions, scratchCwd, sessions],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 首次拿到项目列表时自动展开第一个项目。
   useEffect(() => {
@@ -315,12 +312,10 @@ export function CodingWorkspace({
     }
   }, [projects]);
 
-  const projectSet = useMemo(() => new Set(projects), [projects]);
-  const recentSessions = useMemo(() => {
-    const all = [...createdSessions, ...discoveredSessions];
-    const deduped = [...new Map(all.map((entry) => [entry.sessionId, entry])).values()];
-    return deduped.filter((entry) => !projectSet.has(entry.cwd));
-  }, [createdSessions, discoveredSessions, projectSet]);
+  const projectPathByKey = useMemo(
+    () => new Map(projects.map((path) => [canonicalProjectPath(path), path])),
+    [projects],
+  );
 
   // 合并标题栏宽度 CSS 变量。
   useLayoutEffect(() => {
@@ -466,11 +461,11 @@ export function CodingWorkspace({
     try {
       const path = await pickProjectFolder();
       if (path) {
-        await api.addProject(path);
-        setLocalRecent((recent) => rememberProject(recent, path));
-        setHiddenProjects(readHiddenProjects());
-        expandProject(path);
-        await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+        const snapshot = await api.addProject(path);
+        queryClient.setQueryData(["agent", "projects"], snapshot);
+        const normalized = snapshot.projects[0]?.path ?? canonicalProjectPath(path);
+        expandProject(normalized);
+        return normalized;
       }
       return path;
     } finally {
@@ -479,15 +474,30 @@ export function CodingWorkspace({
   }
 
   async function removeProject(path: string) {
-    await api.removeProject(path).catch(() => {});
-    setLocalRecent((recent) => forgetProject(recent, path));
-    setHiddenProjects(readHiddenProjects());
+    const snapshot = await api.removeProject(path).catch(() => undefined);
+    if (snapshot) {
+      queryClient.setQueryData(["agent", "projects"], snapshot);
+    } else {
+      await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+    }
     setExpandedProjects((paths) => {
       const next = new Set(paths);
       next.delete(path);
       return next;
     });
-    await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+    if (project === path) {
+      const remaining = projects.filter((item) => item !== path);
+      setProject(remaining[0]);
+    }
+  }
+
+  function ensureSavedProject(path: string) {
+    const key = canonicalProjectPath(path);
+    if (savedProjects.some((entry) => canonicalProjectPath(entry.path) === key)) return;
+    void api
+      .addProject(path)
+      .then((snapshot) => queryClient.setQueryData(["agent", "projects"], snapshot))
+      .catch(() => {});
   }
 
   function openDraft(path: string | null) {
@@ -499,7 +509,7 @@ export function CodingWorkspace({
     setError(undefined);
     setDraft({ key: `draft-${crypto.randomUUID()}`, project: path });
     if (path) {
-      setLocalRecent((recent) => (recent.includes(path) ? recent : rememberProject(recent, path)));
+      ensureSavedProject(path);
       expandProject(path);
     }
   }
@@ -508,9 +518,7 @@ export function CodingWorkspace({
     if (!active && draft) {
       setDraft({ ...draft, project: path });
       if (path) {
-        setLocalRecent((recent) =>
-          recent.includes(path) ? recent : rememberProject(recent, path),
-        );
+        ensureSavedProject(path);
         expandProject(path);
       }
       return;
@@ -630,7 +638,7 @@ export function CodingWorkspace({
     if (!target) return;
     const cwd = target.cwd;
     const targetProject =
-      "project" in target ? target.project : projectSet.has(cwd) ? cwd : undefined;
+      "project" in target ? target.project : projectPathByKey.get(canonicalProjectPath(cwd));
     const result = await api.forkSession({ sessionId: target.sessionId, cwd });
     const tier = extractAgentTier(result._meta);
     if (tier) setKnownTier(tier);
@@ -816,10 +824,7 @@ export function CodingWorkspace({
   const activeTier = activeSessionState?.tier ?? knownTier;
   const agentDisplayName =
     connectResult.agentInfo?.name || agentStatus.activePreset.name || "ACP Agent";
-  const activeInfo = active
-    ? (createdSessions.find((s) => s.sessionId === active.sessionId) ??
-      discoveredSessions.find((s) => s.sessionId === active.sessionId))
-    : undefined;
+  const activeInfo = active ? allSessions.find((s) => s.sessionId === active.sessionId) : undefined;
   const activeTitle = active
     ? sessionDisplayTitle(
         activeInfo ?? { sessionId: active.sessionId, title: null },
@@ -875,7 +880,7 @@ export function CodingWorkspace({
         label: "刷新会话",
         icon: RefreshCw,
         onSelect: () =>
-          void queryClient.invalidateQueries({ queryKey: ["agent", "sessions", path] }),
+          void queryClient.invalidateQueries({ queryKey: ["agent", "sessions", "all"] }),
       },
       {
         key: "forget",
@@ -1271,10 +1276,10 @@ export function CodingWorkspace({
                   actions={projectActions}
                   renderThreads={(path) => (
                     <ProjectSessions
-                      api={api}
-                      project={path}
-                      canList={canListSessions}
-                      created={createdSessions}
+                      items={sessionsByProject[path] ?? []}
+                      loading={canListSessions && allSessionsQuery.isPending}
+                      error={canListSessions && allSessionsQuery.isError}
+                      onRetry={() => void allSessionsQuery.refetch()}
                       sessions={sessions}
                       activeId={active?.sessionId}
                       busy={busy}
@@ -1647,64 +1652,48 @@ function SidebarSection({
 }
 
 function ProjectSessions({
-  api,
-  project,
-  canList,
-  created,
+  items,
+  loading,
+  error,
+  onRetry,
   sessions,
   activeId,
   busy,
   onOpen,
   actions,
 }: {
-  api: AgentApi;
-  project: string;
-  canList: boolean;
-  created: SessionInfo[];
+  items: SessionInfo[];
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
   sessions: Record<string, AgentSessionState>;
   activeId?: string;
   busy: boolean;
   onOpen: (info: SessionInfo) => void;
   actions: (info: SessionInfo) => RowAction[];
 }) {
-  const list = useQuery({
-    queryKey: ["agent", "sessions", project],
-    enabled: canList,
-    queryFn: () => api.listSessions({ cwd: project }),
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
-
-  const listed = list.data?.sessions ?? [];
-  const local = created.filter(
-    (entry) => entry.cwd === project && !listed.some((item) => item.sessionId === entry.sessionId),
-  );
-  const merged = [
-    ...new Map([...local, ...listed].map((entry) => [entry.sessionId, entry])).values(),
-  ];
-
   return (
     <>
-      {canList && list.isPending && (
+      {loading && !items.length && (
         <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
           正在读取会话…
         </p>
       )}
-      {canList && list.isError && (
-        <div className="flex flex-col items-start gap-1">
+      {error && !items.length && (
+        <div className="flex flex-col items-start gap-1 px-2.5 py-1">
           <p role="alert" className="text-sm text-destructive">
             无法读取会话。
           </p>
-          <Button size="sm" variant="outline" onClick={() => void list.refetch()}>
+          <Button size="sm" variant="outline" onClick={onRetry}>
             重试
           </Button>
         </div>
       )}
-      {(!canList || list.isSuccess) && !merged.length && (
+      {!loading && !error && !items.length && (
         <p className="px-2.5 py-1 text-sm text-muted-foreground">此项目还没有会话</p>
       )}
       <ul aria-label="项目会话" className="flex flex-col gap-1">
-        {merged.map((info) => (
+        {items.map((info) => (
           <SessionRow
             key={info.sessionId}
             title={sessionDisplayTitle(info, sessions[info.sessionId])}

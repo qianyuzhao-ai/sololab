@@ -36,6 +36,7 @@ export type {
   AgentPresetOverride,
   AgentProbeResult,
   AgentProject,
+  AgentProjectsSnapshot,
   AgentPromptInput,
   AgentPromptParams,
   AgentRequestOutcome,
