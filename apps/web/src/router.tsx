@@ -15,6 +15,7 @@ import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
+import { MemoryPage } from "./pages/settings/memory-page.tsx";
 import { NotesAIPage } from "./pages/settings/notes-ai-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { UsageSettingsPage } from "./pages/settings/usage-settings-page.tsx";
@@ -88,6 +89,12 @@ const generalRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/general",
   component: GeneralPage,
+});
+
+const memoryRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/memory",
+  component: MemoryPage,
 });
 
 const codingSettingsRoute = createRoute({
@@ -166,6 +173,7 @@ export const router = createRouter({
     settingsRoute.addChildren([
       settingsIndexRoute,
       generalRoute,
+      memoryRoute,
       codingSettingsRoute,
       codingEditorSettingsRoute,
       codingUsageSettingsRoute,

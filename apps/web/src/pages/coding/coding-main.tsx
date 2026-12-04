@@ -200,6 +200,7 @@ type CodingMainProps = {
   onManageAgents?: () => void;
   capabilities?: AgentCapabilities | null;
   notesMcp?: AgentMcpStatus;
+  memoryMcp?: AgentMcpStatus;
   project?: string;
   projectMenuDisabled: boolean;
   projects?: string[];
@@ -251,6 +252,7 @@ function CodingMainContent({
   onManageAgents,
   capabilities,
   notesMcp,
+  memoryMcp,
   project,
   projectMenuDisabled,
   projects = [],
@@ -1723,6 +1725,12 @@ function CodingMainContent({
                     "笔记 MCP",
                     notesMcp
                       ? `${notesMcp.name}（${notesMcp.running ? "已连接" : "未启动"}）`
+                      : "—",
+                  ],
+                  [
+                    "记忆 MCP",
+                    memoryMcp
+                      ? `${memoryMcp.name}（${memoryMcp.running ? "已连接" : "未启动"}）`
                       : "—",
                   ],
                 ]}

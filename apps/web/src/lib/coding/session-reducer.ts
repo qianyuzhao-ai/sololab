@@ -1,24 +1,29 @@
-import type {
-  AgentPromptInput,
-  AvailableCommand,
-  ContentBlock,
-  PlanEntry,
-  PromptResponse,
-  SessionConfigOption,
-  SessionModeState,
-  SessionUpdate,
-  StopReason,
-  ToolCallContent,
-  ToolCallLocation,
-  ToolCallStatus,
-  ToolKind,
-  UsageUpdate,
+import {
+  type AgentPromptInput,
+  type AvailableCommand,
+  type ContentBlock,
+  MEMORY_TAG_OPEN,
+  type PlanEntry,
+  type PromptResponse,
+  type SessionConfigOption,
+  type SessionModeState,
+  type SessionUpdate,
+  type StopReason,
+  stripInjectedMemoryText,
+  type ToolCallContent,
+  type ToolCallLocation,
+  type ToolCallStatus,
+  type ToolKind,
+  type UsageUpdate,
 } from "@sololab/desktop/api";
+import { toolLabel } from "../tool-labels.ts";
 
 export type AgentUserItem = {
   id: string;
   type: "userMessage";
   blocks: AgentPromptInput[];
+  /** 重放合并分片时保留原始文本，避免跨分片的 `<sololab_memory>` 闭合标签残留。 */
+  rawBlocks?: AgentPromptInput[];
 };
 
 export type AgentThoughtItem = {
@@ -336,6 +341,41 @@ function appendReplyBlock(blocks: ContentBlock[], incoming: ContentBlock): Conte
   return [...blocks, incoming];
 }
 
+function sanitizeUserBlocks(blocks: AgentPromptInput[]): AgentPromptInput[] {
+  const result: AgentPromptInput[] = [];
+  for (const block of blocks) {
+    if (block.type !== "text") {
+      result.push(block);
+      continue;
+    }
+    const cleaned = stripInjectedMemoryText(block.text);
+    if (!cleaned && block.text.includes(MEMORY_TAG_OPEN)) {
+      continue;
+    }
+    result.push(cleaned === block.text ? block : { ...block, text: cleaned });
+  }
+  return result;
+}
+
+function resolveToolTitle(
+  title: string | null | undefined,
+  name: string | null | undefined,
+): string {
+  const rawName = name?.trim() ?? "";
+  const rawTitle = title?.trim() ?? "";
+  if (!rawTitle || rawTitle === rawName || /^(?:mcp__?|sololab_)/i.test(rawTitle)) {
+    if (rawName) {
+      const labeled = toolLabel(rawName);
+      if (labeled !== rawName) return labeled;
+    }
+    if (rawTitle) {
+      const labeled = toolLabel(rawTitle);
+      if (labeled !== rawTitle) return labeled;
+    }
+  }
+  return rawTitle || (rawName ? toolLabel(rawName) : "") || "工具调用";
+}
+
 function ensureActiveTurn(
   state: AgentSessionState,
   nowMs: number,
@@ -389,15 +429,32 @@ export function applySessionUpdate(
       // 重放场景下，上一轮只有 userMessage 且还没出现任何助手项时，把连续分片合并到同一条用户消息。
       const lastItem = lastTurn?.items.at(-1);
       if (lastTurn && lastTurn.items.length === 1 && lastItem?.type === "userMessage") {
+        const nextRawBlocks = appendContentBlock(
+          lastItem.rawBlocks ?? lastItem.blocks,
+          update.content,
+        );
+        const sanitizedBlocks = sanitizeUserBlocks(nextRawBlocks);
+        if (sanitizedBlocks.length === 0) {
+          return {
+            ...state,
+            turns: state.turns.slice(0, -1),
+          };
+        }
         const updatedItem: AgentUserItem = {
           ...lastItem,
-          blocks: appendContentBlock(lastItem.blocks, update.content),
+          blocks: sanitizedBlocks,
+          rawBlocks: nextRawBlocks,
         };
         const updatedTurn: AgentTurn = { ...lastTurn, items: [updatedItem] };
         return {
           ...state,
           turns: [...state.turns.slice(0, -1), updatedTurn],
         };
+      }
+      const rawNewBlocks: AgentPromptInput[] = [update.content];
+      const sanitizedNewBlocks = sanitizeUserBlocks(rawNewBlocks);
+      if (sanitizedNewBlocks.length === 0) {
+        return state;
       }
       // 否则开启新一轮，同时把前一轮收尾为 completed。
       const seq = state.nextSeq;
@@ -413,7 +470,8 @@ export function applySessionUpdate(
           {
             id: `item-${seq}-user`,
             type: "userMessage",
-            blocks: [update.content],
+            blocks: sanitizedNewBlocks,
+            rawBlocks: rawNewBlocks,
           },
         ],
       };
@@ -508,7 +566,7 @@ export function applySessionUpdate(
         id: `tool-${update.toolCallId}`,
         type: "toolCall",
         toolCallId: update.toolCallId,
-        title: update.title || update.name || "工具调用",
+        title: resolveToolTitle(update.title, update.name),
         name: update.name,
         kind: update.kind,
         status: update.status ?? "in_progress",
@@ -547,10 +605,15 @@ export function applySessionUpdate(
       if (targetTurnIndex >= 0 && targetItemIndex >= 0) {
         const targetTurn = turns[targetTurnIndex] as AgentTurn;
         const previous = targetTurn.items[targetItemIndex] as AgentToolCallItem;
+        const nextName =
+          update.name !== undefined && update.name !== null ? update.name : previous.name;
         const merged: AgentToolCallItem = {
           ...previous,
-          title: update.title ?? previous.title,
-          name: update.name !== undefined && update.name !== null ? update.name : previous.name,
+          title:
+            update.title !== undefined || update.name !== undefined
+              ? resolveToolTitle(update.title ?? previous.title, nextName)
+              : previous.title,
+          name: nextName,
           kind: update.kind !== undefined && update.kind !== null ? update.kind : previous.kind,
           status:
             update.status !== undefined && update.status !== null ? update.status : previous.status,
@@ -582,7 +645,7 @@ export function applySessionUpdate(
         id: `tool-${update.toolCallId}`,
         type: "toolCall",
         toolCallId: update.toolCallId,
-        title: update.title ?? update.name ?? "工具调用",
+        title: resolveToolTitle(update.title, update.name),
         name: update.name,
         kind: update.kind ?? undefined,
         status: update.status ?? "in_progress",

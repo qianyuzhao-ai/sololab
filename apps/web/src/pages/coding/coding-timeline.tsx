@@ -1,10 +1,11 @@
-import type {
-  AgentPromptInput,
-  ContentBlock,
-  PendingPermission,
-  RequestPermissionOutcome,
-  ToolCallContent,
-  ToolKind,
+import {
+  type AgentPromptInput,
+  type ContentBlock,
+  type PendingPermission,
+  type RequestPermissionOutcome,
+  stripInjectedMemoryText,
+  type ToolCallContent,
+  type ToolKind,
 } from "@sololab/desktop/api";
 import {
   AudioLines,
@@ -245,11 +246,14 @@ function UserMessage({
   resendDisabled?: boolean;
 }) {
   const [edit, setEdit] = useState<string>();
-  const text = blocks
-    .filter((part): part is Extract<AgentPromptInput, { type: "text" }> => part.type === "text")
-    .map((part) => part.text)
-    .join("\n");
+  const text = stripInjectedMemoryText(
+    blocks
+      .filter((part): part is Extract<AgentPromptInput, { type: "text" }> => part.type === "text")
+      .map((part) => part.text)
+      .join("\n"),
+  );
   const nonText = blocks.filter((part) => part.type !== "text");
+  if (!text && nonText.length === 0) return null;
   const time = startedAtMs == null ? undefined : new Date(startedAtMs);
 
   async function resend() {

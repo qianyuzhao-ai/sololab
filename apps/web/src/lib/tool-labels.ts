@@ -10,10 +10,33 @@ const NAMES: Record<string, string> = {
   recall: "查找记忆",
   forget: "删除记忆",
   load_skill: "加载 Skill",
+  notes_list: "列出笔记",
+  notes_search: "搜索笔记",
+  notes_read: "读取笔记",
+  notes_create: "新建笔记",
+  notes_append: "追加笔记内容",
+  notes_replace_block: "修改笔记块",
+  notes_delete_block: "删除笔记块",
+  notes_rename: "重命名笔记",
+  notes_move: "移动笔记",
 };
 
+const MEMORY_MCP_TOOL_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
+const NOTES_MCP_TOOL_RE =
+  /^(?:mcp__?)?sololab_notes(?:__|[_:/.])(notes_(?:list|search|read|create|append|replace_block|delete_block|rename|move))$/i;
+
 export function toolLabel(toolName: string): string {
-  return NAMES[toolName] ?? toolName;
+  const direct = NAMES[toolName];
+  if (direct) return direct;
+  const memoryMatch = MEMORY_MCP_TOOL_RE.exec(toolName);
+  if (memoryMatch?.[1]) {
+    return NAMES[memoryMatch[1].toLowerCase()] ?? toolName;
+  }
+  const notesMatch = NOTES_MCP_TOOL_RE.exec(toolName);
+  if (notesMatch?.[1]) {
+    return NAMES[notesMatch[1].toLowerCase()] ?? toolName;
+  }
+  return toolName;
 }
 
 /** 摘要：参数里的字符串和数字，用「、」连起来，最多 40 个字。没有就是空。 */

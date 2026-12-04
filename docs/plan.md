@@ -1,6 +1,6 @@
 # SoloLab 总计划
 
-版本 **v2.1** · 2026-12-04
+版本 **v2.2** · 2026-12-04
 
 这份文档只管大方向：目标和原则、整体结构、做什么不做什么、版本路线图。具体怎么做写在每个版本的执行文档里（`docs/v2.0-acp.md` ……）。
 
@@ -9,6 +9,12 @@ v1.0 – v1.18 的历史计划与早期执行记录已统一归档到 `docs/arch
 ---
 
 ## 更新记录
+
+### v2.2（2026-12-04，全局个人记忆中心 + sololab_memory MCP）
+
+- **全局个人记忆中心（SQLite）**：在主进程新增独立的本地记忆数据库（`userData/memories/memories.db`），跨项目、跨对话、跨所有已启用的 ACP Agent 共享用户的个人习惯、沟通风格与技术偏好。
+- **双层交付机制**：常驻记忆会在新建/首轮对话时自动注入 Agent 上下文（优先走 ACP `systemPrompt`，不支持时走末尾隐式文本块并在时间线剥离展示）；同时向所有 ACP 会话挂载本机 `sololab_memory` HTTP MCP（提供 `remember`、`recall`、`forget` 三个工具），用于对话中随时沉淀新习惯与按需检索历史细节。
+- **免弹窗自动放行**：`AgentCenter` 自动放行 `sololab_memory` 的 MCP 工具调用权限请求，不打断正常编码对话；「偏好设置 → 个人 → 记忆」支持随时开关、搜索、手动增删改、切换常驻与清空。
 
 ### v2.1（2026-12-04，Coding 多 Agent 聚合工作台 + Grok Build 接入）
 
@@ -53,6 +59,7 @@ Mac 应用（Electron，apps/desktop）
 │   ├─ Agent 中心（ACP，packages/agent-protocol）：拉起并管理用户选定的本机 ACP Agent（默认 agy acp），统一管握手、流式事件、权限审批与崩溃重启
 │   ├─ 工作区文件与只读 Git（workspace-files）：本地目录读写、文件监听、模糊搜索、只读 Git 白名单
 │   ├─ 笔记中心（SQLite + 本机 HTTP MCP 服务 sololab_notes）：页面套页面、废纸篓、双向链接、全文搜索、多格式导出
+│   ├─ 记忆中心（SQLite + 本机 HTTP MCP 服务 sololab_memory）：跨项目与跨 Agent 的个人习惯与偏好记忆
 │   ├─ 笔记 AI（Vercel AI SDK）：直连用户配置的独立模型 API Key，密钥存 macOS 钥匙串，与 Coding 订阅隔离
 │   ├─ 终端（node-pty）
 │   ├─ 内置浏览器（WebContentsView，独立登录分区 persist:browser）
@@ -113,3 +120,5 @@ v3.0 以后只写方向，开工前再写详细设计，顺序可以按日常痛
 | 清理 Codex 专属功能 | 彻底删除 `packages/codex-protocol`、ChatGPT 登录面板、Codex 额度条和读写 `~/.codex/` 的插件管理页，登录改为检测本机 CLI 并给出官方登录命令引导；插件页待多 Agent 使用稳定后再按需决定 | v2.0 |
 | 多 ACP Agent 聚合与独立 Agent/模型选择 | `AgentCenter` 从单实例升级为按 `presetId` 管理的多连接池，设置页支持同时启用多个官方 CLI（新增内置 `grok` 预设 `grok agent stdio`）；侧栏汇总展示所有已启用 Agent 的纯标题会话列表，新建聊天时在输入框模型选择器左侧先选 Agent，右侧只展示对应 Agent 的模型列表。理由：同一项目下可随时混用 Antigravity 和 Grok，同时保持模型列表清爽 | v2.1 |
 | 权限模式按各 CLI 原样展示 | 不强行做跨 Agent 的统一权限翻译层，直接按当前 Agent 官方 CLI 提供的原生模式名展示（如 Antigravity 的 `Default / Accept Edits / Auto / Plan`、Grok 的 `default / always-approve / plan / ask`），每项附一行以内的简短中文注释；运行中敏感操作仍通过 ACP 标准审批卡统一交给人确认。理由：最诚实、零语义失真，新接 CLI 无需额外适配 | v2.1 |
+| 全局个人记忆中心与双层交付 | 使用独立本地 SQLite 数据库存全局个人记忆，不与长文笔记混用；采用「常驻记忆自动注入会话 + 本机 `sololab_memory` HTTP MCP（`remember` / `recall` / `forget`）」双层交付，只管跨项目与跨 Agent 通用的个人偏好，单项目规范仍交给 `CLAUDE.md` / `AGENTS.md`。理由：保证所有 Agent 第一句话就懂用户习惯，同时避免占用过多上下文并留给 v3.0 Personal Agent 直接复用 | v2.2 |
+| `sololab_memory` 工具免弹窗自动放行 | `AgentCenter` 在收到 `sololab_memory` 的 `remember` / `recall` / `forget` 权限请求时自动批准放行，不弹审批卡；同时在「偏好设置 → 个人 → 记忆」提供完整的查看、编辑、切换常驻与清空能力。理由：记忆读写属于低风险偏好沉淀，免打断才能让 Agent 自然地边聊边记 | v2.2 |

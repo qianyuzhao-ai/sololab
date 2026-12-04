@@ -233,4 +233,48 @@ describe("ACP session-reducer", () => {
     });
     expect(state.turns.some((turn) => turn.status === "inProgress")).toBe(false);
   });
+
+  it("历史重放时自动剥离 <sololab_memory> 注入块并格式化记忆工具中文标题", () => {
+    let state = createSessionState();
+    // 单条消息跨分片重放：先用户正文，后半段分片里带了 <sololab_memory>
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "帮我改一下路由\n<sololab_memory>\n偏好：用中文" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "\n</sololab_memory>" },
+    });
+    const firstTurn = state.turns[0];
+    expect(firstTurn?.items[0]).toMatchObject({
+      type: "userMessage",
+      blocks: [{ type: "text", text: "帮我改一下路由" }],
+    });
+
+    // 工具调用使用中文名称
+    state = applySessionUpdate(state, {
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-mem-1",
+      name: "mcp_sololab_memory_remember",
+      title: "mcp_sololab_memory_remember",
+      status: "completed",
+    });
+    expect(firstTurn?.items.length).toBe(1);
+    expect(state.turns[0]?.items[1]).toMatchObject({
+      type: "toolCall",
+      title: "保存记忆",
+    });
+
+    // 纯记忆注入块重放时不应产生空白用户消息
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "好的" },
+    });
+    const countBefore = state.turns.length;
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "<sololab_memory>\n偏好：用中文\n</sololab_memory>" },
+    });
+    expect(state.turns).toHaveLength(countBefore);
+  });
 });

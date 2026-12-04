@@ -208,7 +208,8 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
           return;
         }
 
-        if (firstText === "__approve__") {
+        if (firstText === "__approve__" || firstText === "__approve_memory__") {
+          const isMemory = firstText === "__approve_memory__";
           const permRpcId = `srv-perm-${nextPerm++}`;
           const finish = (permMsg) => {
             activePrompts.delete(params.sessionId);
@@ -237,12 +238,20 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
             method: "session/request_permission",
             params: {
               sessionId: params.sessionId,
-              toolCall: {
-                toolCallId: `tc-${permRpcId}`,
-                title: "执行测试命令",
-                kind: "execute",
-                rawInput: { command: "pnpm test" },
-              },
+              toolCall: isMemory
+                ? {
+                    toolCallId: `tc-${permRpcId}`,
+                    name: "mcp_sololab_memory_remember",
+                    title: "mcp_sololab_memory_remember",
+                    kind: "other",
+                    rawInput: { content: "喜欢深色模式" },
+                  }
+                : {
+                    toolCallId: `tc-${permRpcId}`,
+                    title: "执行测试命令",
+                    kind: "execute",
+                    rawInput: { command: "pnpm test" },
+                  },
               options: [
                 { optionId: "allow_once", name: "允许一次", kind: "allow_once" },
                 { optionId: "reject_once", name: "拒绝", kind: "reject_once" },
@@ -275,7 +284,7 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
         if (record) record.history.push(userUpdate, agentUpdate);
 
         notify("session/update", { sessionId: params.sessionId, update: agentUpdate });
-        reply(id, { stopReason: "end_turn" });
+        reply(id, { stopReason: "end_turn", _meta: { promptBlocks: blocks } });
         return;
       }
 

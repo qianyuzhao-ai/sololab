@@ -11,6 +11,7 @@ import {
   channels,
   type DesktopApi,
   type FileWatchEvent,
+  type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
   type TerminalEvent,
@@ -205,6 +206,17 @@ const api: DesktopApi = {
     exportFile: (title, format, content, assets) =>
       invoke(channels.pagesExportFile, title, format, content, assets),
     onEvent: (listener) => on<PagesEvent>(channels.pagesEvent, listener),
+  },
+  memories: {
+    list: () => invoke(channels.memoriesList),
+    search: (query) => invoke(channels.memoriesSearch, query),
+    create: (input) => invoke(channels.memoriesCreate, input),
+    update: (id, input) => invoke(channels.memoriesUpdate, id, input),
+    remove: (id) => invoke(channels.memoriesRemove, id),
+    clear: () => invoke(channels.memoriesClear),
+    settings: () => invoke(channels.memoriesGetSettings),
+    saveSettings: (input) => invoke(channels.memoriesSaveSettings, input),
+    onEvent: (listener) => on<MemoryEvent>(channels.memoriesEvent, listener),
   },
   usage: {
     getQuota: () => invoke(channels.usageGetQuota),
