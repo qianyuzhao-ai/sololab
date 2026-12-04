@@ -56,3 +56,7 @@ export const composerRequests = mailbox<ComposerRequest>();
 
 /** 把本地 MCP 或具体笔记挂到当前会话输入框上方的 `@` 标签里。 */
 export const mentionRequests = mailbox<CodingMention>();
+
+/** 点击系统通知后切回指定 Coding 对话。 */
+export type SessionFocusRequest = { sessionId: string };
+export const sessionFocusRequests = mailbox<SessionFocusRequest>();

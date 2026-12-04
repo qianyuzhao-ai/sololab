@@ -14,6 +14,7 @@ import {
   dialog,
   type IpcMainInvokeEvent,
   ipcMain,
+  Notification,
   nativeTheme,
   session,
   shell,
@@ -25,6 +26,8 @@ import {
   type AgentRequestOutcome,
   type BrowserRect,
   channels,
+  type DesktopNotificationInput,
+  type DesktopNotificationKind,
   type NoteBlock,
   type RequestPermissionOutcome,
   type ThemeSource,
@@ -62,6 +65,7 @@ import { NotesAISettingsStore } from "./notes-ai-settings.ts";
 import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
 import { NotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
+import { DesktopNotificationManager } from "./notifications.ts";
 import {
   APP_URL,
   handleAppProtocol,
@@ -201,10 +205,47 @@ function sendUsageEvent(event: UsageEvent) {
   if (trayContents) trayContents.send(channels.usageEvent, event);
 }
 
+const desktopNotifications = new DesktopNotificationManager({
+  isSupported: () => Notification.isSupported(),
+  createNotification: (options) => new Notification(options),
+  isMainWindowForeground: () =>
+    Boolean(
+      mainWindow &&
+        !mainWindow.isDestroyed() &&
+        mainWindow.isVisible() &&
+        !mainWindow.isMinimized() &&
+        mainWindow.isFocused(),
+    ),
+  onActivate: (event) => {
+    usageTray.hide();
+    const existed = Boolean(mainWindow);
+    if (!mainWindow) createWindow();
+    const target = mainWindow;
+    if (!target) return;
+    if (process.platform === "darwin") app.show();
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+    if (event.sessionId || event.tag) {
+      const dispatch = () => sendToUi(channels.notificationsClick, event);
+      if (!existed || target.webContents.isLoading()) {
+        target.webContents.once("did-finish-load", dispatch);
+      } else {
+        dispatch();
+      }
+    }
+  },
+});
+
 function attachAgentUi() {
   unsubscribeAgentUi?.();
   agentBatcher.clear();
-  unsubscribeAgentUi = agentCenter.subscribe((event) => agentBatcher.push(event));
+  unsubscribeAgentUi = agentCenter.subscribe((event) => {
+    if (event.kind === "permissionResolved") {
+      desktopNotifications.dismiss({ tag: `perm:${event.requestId}` });
+    }
+    agentBatcher.push(event);
+  });
 }
 
 async function runAgentOutcome<T>(op: () => Promise<T>): Promise<AgentRequestOutcome<T>> {
@@ -840,6 +881,16 @@ function registerIpc() {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
     nativeTheme.themeSource = theme satisfies ThemeSource;
   });
+  handle(channels.notificationsShow, (_event, input: unknown) =>
+    desktopNotifications.show(notificationInput(input)),
+  );
+  handle(channels.notificationsDismiss, (_event, target: unknown) => {
+    const obj = optionalRecord(target);
+    desktopNotifications.dismiss({
+      tag: optionalString(obj.tag),
+      sessionId: optionalString(obj.sessionId),
+    });
+  });
   handle(channels.updaterState, () => appUpdater.getState());
   handle(channels.updaterCheck, () => appUpdater.check());
   handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
@@ -877,6 +928,48 @@ function optionalStringArray(value: unknown): string[] | undefined {
     throw new Error("参数必须是字符串数组");
   }
   return value as string[];
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new Error("参数必须是布尔值");
+  return value;
+}
+
+function notificationKind(value: unknown): DesktopNotificationKind {
+  if (
+    value === "completed" ||
+    value === "failed" ||
+    value === "permission" ||
+    value === "decision" ||
+    value === "test"
+  ) {
+    return value;
+  }
+  throw new Error(`未知通知类型：${String(value)}`);
+}
+
+function notificationInput(value: unknown): DesktopNotificationInput {
+  const obj = record(value, "通知参数必须是对象");
+  const tag = optionalString(obj.tag);
+  const subtitle = optionalString(obj.subtitle);
+  const sessionId = optionalString(obj.sessionId);
+  const isSessionActiveInUi = optionalBoolean(obj.isSessionActiveInUi);
+  const silent = optionalBoolean(obj.silent);
+  const force = optionalBoolean(obj.force);
+  const oncePerTag = optionalBoolean(obj.oncePerTag);
+  return {
+    ...(tag !== undefined ? { tag } : {}),
+    kind: notificationKind(obj.kind),
+    title: string(obj.title),
+    ...(subtitle !== undefined ? { subtitle } : {}),
+    body: string(obj.body),
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(isSessionActiveInUi !== undefined ? { isSessionActiveInUi } : {}),
+    ...(silent !== undefined ? { silent } : {}),
+    ...(force !== undefined ? { force } : {}),
+    ...(oncePerTag !== undefined ? { oncePerTag } : {}),
+  };
 }
 
 function optionalPresetId(value: unknown): AgentPresetId | undefined {
@@ -1023,6 +1116,7 @@ function prepareForQuit(): Promise<void> {
   if (!cleanupPromise) {
     cleanupPromise = (async () => {
       appUpdater.stop();
+      desktopNotifications.closeAll();
       terminals.stopAll();
       browsers.closeAll();
       fileWatchers.closeAll();

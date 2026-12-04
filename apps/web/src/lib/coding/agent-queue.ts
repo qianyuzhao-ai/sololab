@@ -38,6 +38,8 @@ export type PromptQueueController = {
     execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
   ): Promise<void>;
   isRunning(sessionId: string): boolean;
+  hasWaiting(sessionId: string): boolean;
+  isSteering(sessionId: string): boolean;
 };
 
 /**
@@ -180,6 +182,9 @@ export function createPromptQueueController(
     launch,
     drain,
     isRunning: (sessionId) => running.has(sessionId),
+    hasWaiting: (sessionId) =>
+      queue.some((item) => item.sessionId === sessionId && item.status === "waiting"),
+    isSteering: (sessionId) => steering.has(sessionId),
   };
 }
 
@@ -221,6 +226,14 @@ export function useAgentPromptQueue() {
     ) => controller.drain(sessionId, execute),
     [controller],
   );
+  const hasWaiting = useCallback(
+    (sessionId: string) => controller.hasWaiting(sessionId),
+    [controller],
+  );
+  const isSteering = useCallback(
+    (sessionId: string) => controller.isSteering(sessionId),
+    [controller],
+  );
 
-  return { queue, enqueue, steer, remove, retry, launch, drain };
+  return { queue, enqueue, steer, remove, retry, launch, drain, hasWaiting, isSteering };
 }

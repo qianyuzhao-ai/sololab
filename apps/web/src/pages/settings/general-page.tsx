@@ -3,6 +3,8 @@ import { Button } from "../../components/ui/button.tsx";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
+import { showDesktopNotification } from "../../lib/desktop.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useAppUpdater } from "../../lib/use-app-updater.ts";
 
@@ -34,6 +36,7 @@ export function GeneralPage() {
   const { state: updater, checkForUpdates, quitAndInstall } = useAppUpdater();
   const [error, setError] = useState("");
   const [installing, setInstalling] = useState(false);
+  const [testingNotification, setTestingNotification] = useState(false);
 
   function change(value: Partial<Preferences>) {
     try {
@@ -41,6 +44,28 @@ export function GeneralPage() {
       setError("");
     } catch {
       setError("偏好设置没有保存成功，请检查浏览器存储权限。");
+    }
+  }
+
+  async function handleTestNotification() {
+    setError("");
+    setTestingNotification(true);
+    try {
+      const result = await showDesktopNotification({
+        kind: "test",
+        tag: "test-notification",
+        title: "SoloLab 通知测试",
+        body: "桌面通知已就绪，Agent 完成任务或需要确认时会提醒你。",
+        silent: !preferences.codingDesktopNotificationSound,
+        force: true,
+      });
+      if (!result.shown && result.reason === "unsupported") {
+        setError("当前系统环境不支持桌面通知。");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "发送测试通知失败，请检查系统通知权限。");
+    } finally {
+      setTestingNotification(false);
     }
   }
 
@@ -151,6 +176,42 @@ export function GeneralPage() {
             <NativeSelectOption value="steer">立即插话</NativeSelectOption>
           </NativeSelect>
         </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup title="通知">
+        <SettingRow
+          title="桌面通知"
+          description="当 Agent 完成任务、需要权限审批或等待决策，且窗口不在当前对话时推送系统通知。"
+        >
+          <Switch
+            aria-label="桌面通知"
+            checked={preferences.codingDesktopNotifications}
+            onCheckedChange={(checked) => change({ codingDesktopNotifications: checked })}
+          />
+        </SettingRow>
+        <SettingRow title="通知提示音" description="发送桌面通知时播放系统默认提示音。">
+          <Switch
+            aria-label="通知提示音"
+            disabled={!preferences.codingDesktopNotifications}
+            checked={preferences.codingDesktopNotificationSound}
+            onCheckedChange={(checked) => change({ codingDesktopNotificationSound: checked })}
+          />
+        </SettingRow>
+        {isDesktop && (
+          <SettingRow
+            title="测试系统通知"
+            description="立即发送一条测试通知，确认 macOS 已允许 SoloLab 显示通知横幅。"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!preferences.codingDesktopNotifications || testingNotification}
+              onClick={() => void handleTestNotification()}
+            >
+              {testingNotification ? "发送中…" : "发送测试"}
+            </Button>
+          </SettingRow>
+        )}
       </SettingsGroup>
       <SettingsGroup title="关于与更新">
         <SettingRow

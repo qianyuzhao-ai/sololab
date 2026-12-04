@@ -46,6 +46,8 @@ describe("ACP prompt 调度与排队发送", () => {
       label: "第三条",
       prompt: [{ type: "text", text: "第三条" }],
     });
+    expect(controller.hasWaiting("sess-1")).toBe(true);
+    expect(controller.hasWaiting("sess-other")).toBe(false);
     expect(controller.getQueue().map((q) => [q.id, q.status])).toEqual([
       ["q-2", "waiting"],
       ["q-3", "waiting"],
@@ -57,6 +59,7 @@ describe("ACP prompt 调度与排队发送", () => {
     await Promise.resolve();
     expect(calls).toHaveLength(2);
     expect(calls[1]?.text).toBe("第二条");
+    expect(controller.hasWaiting("sess-1")).toBe(true);
     expect(controller.getQueue().map((q) => [q.id, q.status])).toEqual([
       ["q-2", "sending"],
       ["q-3", "waiting"],
@@ -68,6 +71,7 @@ describe("ACP prompt 调度与排队发送", () => {
     await Promise.resolve();
     expect(calls).toHaveLength(3);
     expect(calls[2]?.text).toBe("第三条");
+    expect(controller.hasWaiting("sess-1")).toBe(false);
 
     // 第三轮结束 → 队列清空、running 释放。
     calls[2]?.gate.resolve(true);
@@ -141,6 +145,8 @@ describe("ACP prompt 调度与排队发送", () => {
       execute,
     );
     expect(cancelCount).toBe(1);
+    expect(controller.isSteering("sess-3")).toBe(true);
+    expect(controller.isSteering("sess-other")).toBe(false);
     expect(controller.getQueue().map((q) => [q.id, q.priority, q.status])).toEqual([
       ["q-steer", "steer", "waiting"],
       ["q-normal", "queue", "waiting"],
@@ -150,6 +156,7 @@ describe("ACP prompt 调度与排队发送", () => {
     calls[0]?.gate.reject(new Error("cancelled"));
     await Promise.resolve();
     await Promise.resolve();
+    expect(controller.isSteering("sess-3")).toBe(false);
     expect(calls.map((c) => c.text)).toEqual(["第一轮", "紧急插话"]);
 
     calls[1]?.gate.resolve(true);

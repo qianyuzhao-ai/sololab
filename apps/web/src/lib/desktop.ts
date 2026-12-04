@@ -7,6 +7,9 @@ import type {
   BrowserControlEvent,
   BrowserEvent,
   BrowserRect,
+  DesktopNotificationClickEvent,
+  DesktopNotificationInput,
+  DesktopNotificationResult,
   FileDirectoryEntry,
   FileReadResult,
   FileSearchHit,
@@ -50,6 +53,28 @@ export function openExternal(url: string): Promise<void> {
 /** 让窗口外观（红绿灯、标题栏）跟界面的深浅色一致。 */
 export function syncWindowTheme(theme: Preferences["theme"]): Promise<void> {
   return desktop().app.setTheme(theme);
+}
+
+/** 请求主进程发起原生桌面通知。 */
+export function showDesktopNotification(
+  input: DesktopNotificationInput,
+): Promise<DesktopNotificationResult> {
+  return desktop().notifications.show(input);
+}
+
+/** 主动收起指定 tag 或关联会话的系统通知。 */
+export function dismissDesktopNotification(target: {
+  tag?: string;
+  sessionId?: string;
+}): Promise<void> {
+  return desktop().notifications.dismiss(target);
+}
+
+/** 监听用户点击系统通知事件。 */
+export function onDesktopNotificationClick(
+  listener: (event: DesktopNotificationClickEvent) => void,
+): () => void {
+  return desktop().notifications.onClick(listener);
 }
 
 // ---- 终端 ----

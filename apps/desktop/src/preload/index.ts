@@ -12,6 +12,7 @@ import {
   type CanvasEvent,
   channels,
   type DesktopApi,
+  type DesktopNotificationClickEvent,
   type FileWatchEvent,
   type MemoryEvent,
   type NotesAIEvent,
@@ -286,6 +287,11 @@ const api: DesktopApi = {
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
     onNavigate: (listener) => on<string>(channels.appNavigate, listener),
+  },
+  notifications: {
+    show: (input) => invoke(channels.notificationsShow, input),
+    dismiss: (target) => invoke(channels.notificationsDismiss, target),
+    onClick: (listener) => on<DesktopNotificationClickEvent>(channels.notificationsClick, listener),
   },
   updater: {
     state: () => invoke(channels.updaterState),

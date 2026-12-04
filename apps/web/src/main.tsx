@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { router } from "./router.tsx";
 import "./styles.css";
 import "./lib/preferences.ts";
+import { sessionFocusRequests } from "./lib/coding/panel-requests.ts";
 import { AgentProvider } from "./lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "./lib/platform.ts";
 import { TrayUsagePage } from "./pages/tray/tray-usage-page.tsx";
@@ -31,6 +32,11 @@ if (isTrayUsage) {
     if (path.startsWith("/") && !path.startsWith("//")) {
       void router.navigate({ href: path });
     }
+  });
+  desktop().notifications.onClick((event) => {
+    if (!event.sessionId) return;
+    void router.navigate({ to: "/" });
+    sessionFocusRequests.send({ sessionId: event.sessionId });
   });
 }
 

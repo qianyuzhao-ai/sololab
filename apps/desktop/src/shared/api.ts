@@ -19,6 +19,11 @@ import type {
   TrashedPage,
 } from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+import type {
+  DesktopNotificationClickEvent,
+  DesktopNotificationInput,
+  DesktopNotificationResult,
+} from "./notifications.ts";
 import type { UpdateState } from "./updater.ts";
 import type {
   QuotaSnapshot,
@@ -163,6 +168,12 @@ export type {
   NotesAISettings,
   NotesAISettingsInput,
 } from "./notes-ai.ts";
+export type {
+  DesktopNotificationClickEvent,
+  DesktopNotificationInput,
+  DesktopNotificationKind,
+  DesktopNotificationResult,
+} from "./notifications.ts";
 export { isPageIcon } from "./page-icon.ts";
 export type { UpdatePhase, UpdateState } from "./updater.ts";
 export type {
@@ -495,6 +506,12 @@ export interface DesktopApi {
     /** 主进程请求主窗口跳转到指定站内路径（例如菜单栏点击打开用量详情）。 */
     onNavigate(listener: (path: string) => void): () => void;
   };
+  /** macOS 原生桌面通知（主进程托管，点击可唤回窗口并跳回对应对话）。 */
+  notifications: {
+    show(input: DesktopNotificationInput): Promise<DesktopNotificationResult>;
+    dismiss(target: { tag?: string; sessionId?: string }): Promise<void>;
+    onClick(listener: (event: DesktopNotificationClickEvent) => void): () => void;
+  };
   /** 应用内自动更新（基于 GitHub Releases + electron-updater）。 */
   updater: {
     state(): Promise<UpdateState>;
@@ -628,6 +645,9 @@ export const channels = {
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
   appNavigate: "app:navigate",
+  notificationsShow: "notifications:show",
+  notificationsDismiss: "notifications:dismiss",
+  notificationsClick: "notifications:click",
   updaterState: "updater:state",
   updaterCheck: "updater:check",
   updaterQuitAndInstall: "updater:quit-and-install",

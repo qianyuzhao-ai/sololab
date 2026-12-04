@@ -9,12 +9,16 @@ export type Preferences = {
   codingFollowUp: "steer" | "queue";
   codingRestoreLastSession: boolean;
   codingDefaultPermission: CodingDefaultPermission;
+  codingDesktopNotifications: boolean;
+  codingDesktopNotificationSound: boolean;
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   codingFollowUp: "queue",
   codingRestoreLastSession: true,
   codingDefaultPermission: "agent",
+  codingDesktopNotifications: true,
+  codingDesktopNotificationSound: true,
 };
 
 const VALID_CODING_DEFAULT_PERMISSIONS = new Set<CodingDefaultPermission>([
@@ -41,6 +45,14 @@ export function parsePreferences(raw: string | null): Preferences {
           ? value.codingRestoreLastSession
           : true,
       codingDefaultPermission,
+      codingDesktopNotifications:
+        typeof value?.codingDesktopNotifications === "boolean"
+          ? value.codingDesktopNotifications
+          : true,
+      codingDesktopNotificationSound:
+        typeof value?.codingDesktopNotificationSound === "boolean"
+          ? value.codingDesktopNotificationSound
+          : true,
     };
   } catch {
     return DEFAULT_PREFERENCES;

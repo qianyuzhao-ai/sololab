@@ -7,11 +7,12 @@ import type {
   AgentSessionInfo,
   AgentStatus,
   AvailableCommand,
+  PendingPermission,
   SessionConfigOption,
   SessionModeState,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   Clock,
@@ -95,10 +96,17 @@ import {
 import { shellQuote } from "../../lib/coding/launch-config.ts";
 import { extractLocalMcpStatuses } from "../../lib/coding/local-mcps.ts";
 import {
+  buildPermissionNotification,
+  buildTurnNotification,
+  isCancelledPromptError,
+  isSessionVisibleInUi,
+} from "../../lib/coding/notifications.ts";
+import {
   attachmentRequests,
   composerRequests,
   fileRequests,
   mentionRequests,
+  sessionFocusRequests,
 } from "../../lib/coding/panel-requests.ts";
 import { parseFileLink } from "../../lib/coding/project-files.ts";
 import {
@@ -134,9 +142,11 @@ import {
 } from "../../lib/coding/session-unread.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import {
+  dismissDesktopNotification,
   fileReveal,
   onBrowserControl,
   pickProject as pickProjectFolder,
+  showDesktopNotification,
 } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
@@ -434,6 +444,27 @@ export function CodingWorkspace({
   activeRef.current = active;
   const loadErrorRef = useRef(loadError);
   loadErrorRef.current = loadError;
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const uiViewRef = useRef({
+    pathname,
+    activeSessionId: active?.sessionId,
+    rightExpanded,
+  });
+  uiViewRef.current = {
+    pathname,
+    activeSessionId: active?.sessionId,
+    rightExpanded,
+  };
+  const allSessionsRef = useRef<AgentSessionInfo[]>([]);
+  const projectPathByKeyRef = useRef(new Map<string, string>());
+  const pendingCompletionNotifyRef = useRef(
+    new Map<
+      string,
+      { turnId: string; outcome: "completed" | "failed"; error?: string; isAuthRequired?: boolean }
+    >(),
+  );
+  const discardedSessionsRef = useRef(new Set<string>());
+  const pendingJumpSessionIdRef = useRef<string | undefined>(undefined);
 
   const rememberConfigTemplate = useCallback(
     (
@@ -517,11 +548,44 @@ export function CodingWorkspace({
     [allApprovals],
   );
   const promptQueue = useAgentPromptQueue();
+  const { hasWaiting: hasWaitingPrompt, isSteering: isSteeringPrompt } = promptQueue;
 
-  // 订阅 ACP session/update 批量事件流。
+  const resolveSessionTitle = useCallback((sessionId: string) => {
+    const info = allSessionsRef.current.find((item) => item.sessionId === sessionId);
+    return sessionDisplayTitle(info ?? { sessionId, title: null }, sessionsRef.current[sessionId]);
+  }, []);
+
+  const notifyPermission = useCallback(
+    (permission: PendingPermission) => {
+      if (!isDesktop) return;
+      const prefs = getPreferences();
+      if (!prefs.codingDesktopNotifications) return;
+      const payload = buildPermissionNotification({
+        permission,
+        sessionTitle: resolveSessionTitle(permission.sessionId),
+        isSessionActiveInUi: isSessionVisibleInUi(permission.sessionId, uiViewRef.current),
+        silent: !prefs.codingDesktopNotificationSound,
+      });
+      void showDesktopNotification(payload).catch(() => {});
+    },
+    [resolveSessionTitle],
+  );
+
+  useEffect(() => {
+    for (const permission of connectResult.pendingPermissions) {
+      notifyPermission(permission);
+    }
+  }, [connectResult.pendingPermissions, notifyPermission]);
+
+  // 订阅 ACP session/update 批量事件流，同时捕捉权限审批请求发出桌面通知。
   useEffect(
     () =>
       api.onEvents((events) => {
+        for (const event of events) {
+          if (event.kind === "permissionRequested") {
+            notifyPermission(event.permission);
+          }
+        }
         const updates = events.filter((event) => event.kind === "sessionUpdate");
         if (!updates.length) return;
         const now = Date.now();
@@ -549,7 +613,7 @@ export function CodingWorkspace({
           return next;
         });
       }),
-    [api, defaultPresetId, rememberConfigTemplate],
+    [api, defaultPresetId, notifyPermission, rememberConfigTemplate],
   );
 
   // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及「最近」无项目会话。
@@ -570,6 +634,7 @@ export function CodingWorkspace({
       }),
     [savedProjects, hiddenProjects, listedSessions, createdSessions, scratchCwd, sessions],
   );
+  allSessionsRef.current = allSessions;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 首次拿到项目列表时自动展开第一个项目。
   useEffect(() => {
@@ -583,6 +648,7 @@ export function CodingWorkspace({
     () => new Map(projects.map((path) => [canonicalProjectPath(path), path])),
     [projects],
   );
+  projectPathByKeyRef.current = projectPathByKey;
 
   // 合并标题栏宽度 CSS 变量。
   useLayoutEffect(() => {
@@ -776,6 +842,75 @@ export function CodingWorkspace({
       rememberConfigTemplate,
     ],
   );
+
+  const jumpToSession = useCallback(
+    (targetSessionId: string): boolean => {
+      setRightExpanded(false);
+      setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
+      if (activeRef.current?.sessionId === targetSessionId) {
+        pendingJumpSessionIdRef.current = undefined;
+        return true;
+      }
+      const info = allSessionsRef.current.find((item) => item.sessionId === targetSessionId);
+      if (!info) return false;
+      pendingJumpSessionIdRef.current = undefined;
+      const targetProject = projectPathByKeyRef.current.get(canonicalProjectPath(info.cwd));
+      void loadExistingSession(
+        {
+          sessionId: info.sessionId,
+          cwd: info.cwd,
+          project: targetProject,
+          presetId: info.presetId,
+        },
+        info,
+      );
+      return true;
+    },
+    [loadExistingSession],
+  );
+
+  useEffect(() => {
+    return sessionFocusRequests.subscribe(({ sessionId }) => {
+      if (!jumpToSession(sessionId)) {
+        pendingJumpSessionIdRef.current = sessionId;
+      }
+      return true;
+    });
+  }, [jumpToSession]);
+
+  useEffect(() => {
+    const targetSessionId = pendingJumpSessionIdRef.current;
+    if (!targetSessionId) return;
+    if (!allSessions.some((item) => item.sessionId === targetSessionId)) return;
+    jumpToSession(targetSessionId);
+  }, [allSessions, jumpToSession]);
+
+  const activeVisibleInUi = Boolean(
+    active?.sessionId &&
+      isSessionVisibleInUi(active.sessionId, {
+        pathname,
+        activeSessionId: active.sessionId,
+        rightExpanded,
+      }),
+  );
+
+  useEffect(() => {
+    if (!isDesktop || !active?.sessionId || !activeVisibleInUi) return;
+    void dismissDesktopNotification({ sessionId: active.sessionId }).catch(() => {});
+  }, [active?.sessionId, activeVisibleInUi]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onFocus = () => {
+      const currentActive = activeRef.current;
+      if (!currentActive) return;
+      if (isSessionVisibleInUi(currentActive.sessionId, uiViewRef.current)) {
+        void dismissDesktopNotification({ sessionId: currentActive.sessionId }).catch(() => {});
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
   // 首次挂载尝试恢复上次打开的会话。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在挂载时恢复一次。
@@ -989,6 +1124,8 @@ export function CodingWorkspace({
   const executePrompt = useCallback(
     async (sessionId: string, blocks: AgentPromptInput[]): Promise<boolean> => {
       const turnId = crypto.randomUUID();
+      discardedSessionsRef.current.delete(sessionId);
+      pendingCompletionNotifyRef.current.delete(sessionId);
       setUnreadSessionIds((current) => markSessionRead(current, sessionId));
       setSessions((current) => {
         const base = current[sessionId] ?? createSessionState();
@@ -1006,6 +1143,12 @@ export function CodingWorkspace({
           setUnreadSessionIds((current) =>
             markSessionUnread(current, sessionId, activeSessionIdRef.current),
           );
+          if (!hasWaitingPrompt(sessionId) && !discardedSessionsRef.current.has(sessionId)) {
+            pendingCompletionNotifyRef.current.set(sessionId, {
+              turnId,
+              outcome: "completed",
+            });
+          }
         }
         void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
         return true;
@@ -1022,14 +1165,52 @@ export function CodingWorkspace({
         setUnreadSessionIds((current) =>
           markSessionUnread(current, sessionId, activeSessionIdRef.current),
         );
+        if (
+          !isSteeringPrompt(sessionId) &&
+          !isCancelledPromptError(err) &&
+          !discardedSessionsRef.current.has(sessionId)
+        ) {
+          pendingCompletionNotifyRef.current.set(sessionId, {
+            turnId,
+            outcome: "failed",
+            error: message,
+            isAuthRequired: isAgentAuthRequiredError(err),
+          });
+        }
         if (isAgentAuthRequiredError(err)) {
           onAuthRequired(message);
         }
         throw err;
       }
     },
-    [api, onAuthRequired, queryClient],
+    [api, hasWaitingPrompt, isSteeringPrompt, onAuthRequired, queryClient],
   );
+
+  useEffect(() => {
+    if (pendingCompletionNotifyRef.current.size === 0) return;
+    for (const [sessionId, pending] of [...pendingCompletionNotifyRef.current.entries()]) {
+      const sessionState = sessions[sessionId];
+      const turn = sessionState?.turns.find((item) => item.id === pending.turnId);
+      if (!turn || turn.status === "inProgress") continue;
+      pendingCompletionNotifyRef.current.delete(sessionId);
+      if (!isDesktop) continue;
+      const prefs = getPreferences();
+      if (!prefs.codingDesktopNotifications) continue;
+      const payload = buildTurnNotification({
+        sessionId,
+        sessionTitle: resolveSessionTitle(sessionId),
+        turn,
+        outcome: pending.outcome,
+        error: pending.error,
+        isAuthRequired: pending.isAuthRequired,
+        isSessionActiveInUi: isSessionVisibleInUi(sessionId, uiViewRef.current),
+        silent: !prefs.codingDesktopNotificationSound,
+      });
+      if (payload) {
+        void showDesktopNotification(payload).catch(() => {});
+      }
+    }
+  }, [resolveSessionTitle, sessions]);
 
   async function handleSendPrompt(blocks: AgentPromptInput[]): Promise<boolean> {
     let target = active;
@@ -1083,6 +1264,11 @@ export function CodingWorkspace({
 
   function cleanupLocalSession(target: AgentSessionInfo, options: { clearDraft: boolean }) {
     const targetPresetId = target.presetId ?? defaultPresetId;
+    discardedSessionsRef.current.add(target.sessionId);
+    pendingCompletionNotifyRef.current.delete(target.sessionId);
+    if (isDesktop) {
+      void dismissDesktopNotification({ sessionId: target.sessionId }).catch(() => {});
+    }
     for (const entry of promptQueue.queue) {
       if (entry.sessionId === target.sessionId) {
         promptQueue.remove(entry.id);
