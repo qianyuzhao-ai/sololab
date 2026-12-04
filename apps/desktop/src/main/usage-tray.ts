@@ -1,84 +1,29 @@
 /**
  * macOS 菜单栏用量 Popover（Electron Tray + 无边框透明弹窗）。
  *
- * - 图标使用纯代码生成的 @2x Retina Template PNG（四角星），自动适配深浅色菜单栏；
+ * - 图标使用由 `resources/sololab-logo.icon/Assets/Avatar.svg` 栅格化的 @2x Retina Template PNG（36×36，逻辑 18×18），自动适配深浅色菜单栏；
  * - 点击图标在正下方弹出精简配额面板（订阅等级、5 小时 / 本周剩余百分比、重置倒计时）；
  * - 失焦自动收起，不抢 Dock 焦点；
  * - 支持在设置里实时开关，不需要重启应用。
  */
 import { join } from "node:path";
-import { deflateSync } from "node:zlib";
 import { BrowserWindow, nativeImage, screen, Tray } from "electron";
 
 const POPOVER_WIDTH = 308;
 const POPOVER_HEIGHT = 296;
 
-/** 计算 PNG 标准 CRC32。 */
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i += 1) {
-    crc ^= bytes[i] ?? 0;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Uint8Array): Buffer {
-  const header = Buffer.alloc(8);
-  header.writeUInt32BE(data.length, 0);
-  header.write(type, 4, 4, "ascii");
-  const body = Buffer.concat([header.subarray(4), data]);
-  const footer = Buffer.alloc(4);
-  footer.writeUInt32BE(crc32(body), 0);
-  return Buffer.concat([header, data, footer]);
-}
-
 /**
- * 生成 36×36（@2x，逻辑 18×18）单色抗锯齿四角星 Template PNG。
+ * 由 `resources/sololab-logo.icon/Assets/Avatar.svg` 生成的 36×36（@2x，逻辑 18×18）单色抗锯齿 Template PNG。
  * macOS 会按像素 alpha 自动渲染为浅色/深色菜单栏图标。
  */
+const TRAY_AVATAR_TEMPLATE_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAAAXNSR0IArs4c6QAAADhlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAAqACAAQAAAABAAAAJKADAAQAAAABAAAAJAAAAAAJxsHGAAACWUlEQVRYCe2XT0hVQRTGX7mQShBNwlBXrhQUSygo2gStdCchLlon6CZw476dq3AftCmiRdCmhYvgrcKICpRCXKhUFqVYlJZF9vuoibnHuX9evnlQeOBj5sx8c+a7c+fMnVsq7ds/tgIH9qi3nvFt4Dg4Cg6BLfAaPAefQVRrIvoIuAHmwDewk4LvtM+CSSDBVbXTRLsFsgSkCVP7F3ANNII9WSujb4KsySrpe0Wss3+r6AQD31RRjBOu1RqsVNRJBnyMIMaJ2iS25ihkypRF4AbHKpWFytJcuwIjlggbdzxXDYRnNRS0kCdIh5t9ijQ/7QhYIsYQmC4Yqxdeqp2hJ02Aa/8B5wI4DG4H+Jdoc3aHihuXVo46cqg8XyCATl9nDVTeA3+yHtdJWeQBpzx+6aDvUP9g/JD71mv8RP2e56uq1+7siatklM1+nxW04nem1DtN+7LxBzy/SFonPvBW0DuC6amzrIvOUx6hw6urOgbcRh02fSE390agA8vfE6H6CzgS1g/0AJajSR6A7UCf5U7AyTRtWjsopq+M/WP2lalD6Vwr053pYd5koVcQa4XKVoxdoWMQjlhSRP++jW0FtVhCZH/GxreCvlpCRF9zPbXxraCXEJSqtTBdZ7WpE2YFSfXjBCOeo9vCLrOCRLi+ixWnIfENy5pC3595ECvVXVwdL4WtD+YGcINjlI8Kq/lN1F/BSkRRFysVJL4Oyaugmv9nWvnLIGiJu0iQ8auxjuIc0KrpP13jdFNcAvplUrkOlCTtQLdGXVG6gTav0nsVlMFdsAb27f9YgZ/XiczlcAsZIgAAAABJRU5ErkJggg==";
+
 function createTrayTemplateIcon() {
-  const size = 36;
-  const center = (size - 1) / 2;
-  const radius = 13.5;
-  const raw = Buffer.alloc(size * (1 + size * 4));
-
-  for (let y = 0; y < size; y += 1) {
-    const rowOffset = y * (1 + size * 4);
-    raw[rowOffset] = 0; // filter: None
-    for (let x = 0; x < size; x += 1) {
-      // 4 点星形隐式方程（超椭圆 |dx|^0.55 + |dy|^0.55 <= r^0.55），边缘平滑抗锯齿。
-      const dx = Math.abs(x - center) / radius;
-      const dy = Math.abs(y - center) / radius;
-      const dist = dx ** 0.58 + dy ** 0.58;
-      const alpha = Math.max(0, Math.min(1, (1.0 - dist) / 0.14));
-      const pixel = rowOffset + 1 + x * 4;
-      raw[pixel] = 0;
-      raw[pixel + 1] = 0;
-      raw[pixel + 2] = 0;
-      raw[pixel + 3] = Math.round(alpha * 255);
-    }
-  }
-
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  const png = Buffer.concat([
-    signature,
-    pngChunk("IHDR", ihdr),
-    pngChunk("IDAT", deflateSync(raw)),
-    pngChunk("IEND", Buffer.alloc(0)),
-  ]);
-  const image = nativeImage.createFromBuffer(png, { scaleFactor: 2 });
+  const image = nativeImage.createFromBuffer(
+    Buffer.from(TRAY_AVATAR_TEMPLATE_PNG_BASE64, "base64"),
+    { scaleFactor: 2 },
+  );
   image.setTemplateImage(true);
   return image;
 }
