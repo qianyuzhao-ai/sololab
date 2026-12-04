@@ -28,6 +28,7 @@ import {
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
 import { AgentIcon, ModelIcon } from "../../components/provider-icon.tsx";
+import { SoloLabMascot } from "../../components/sololab-mascot.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -1072,11 +1073,17 @@ function CodingMainContent({
                       }
                     />
                     {turn === activeTurn && (
-                      <p role="status" className="mt-3 w-fit text-sm text-muted-foreground">
+                      <p
+                        role="status"
+                        className="mt-3 flex w-fit items-center gap-2 text-sm text-muted-foreground"
+                      >
                         {approvals.length ? (
                           "等待审批"
                         ) : (
-                          <span className="shimmer motion-reduce:shimmer-none">模型回复中</span>
+                          <>
+                            <SoloLabMascot animated className="size-5 shrink-0" />
+                            <span className="shimmer motion-reduce:shimmer-none">模型回复中</span>
+                          </>
                         )}
                       </p>
                     )}

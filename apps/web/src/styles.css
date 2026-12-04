@@ -334,3 +334,76 @@
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
+
+/* 模型回复中的 SoloLab 小人动效：轻跳挤压 + 眼神打量 + 自然眨眼。 */
+@keyframes sololab-mascot-body {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1, 1);
+  }
+  14% {
+    transform: translateY(1px) rotate(-4deg) scale(1.07, 0.92);
+  }
+  36% {
+    transform: translateY(-7px) rotate(5deg) scale(0.95, 1.06);
+  }
+  54% {
+    transform: translateY(1px) rotate(3deg) scale(1.06, 0.93);
+  }
+  72% {
+    transform: translateY(-3.5px) rotate(-4deg) scale(0.97, 1.03);
+  }
+  88% {
+    transform: translateY(0.5px) rotate(-1deg) scale(1.02, 0.98);
+  }
+}
+
+@keyframes sololab-mascot-gaze {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  25% {
+    transform: translate(2.5px, -1.5px);
+  }
+  55% {
+    transform: translate(-2px, -1px);
+  }
+  80% {
+    transform: translate(1px, 1px);
+  }
+}
+
+@keyframes sololab-mascot-blink {
+  0%,
+  84%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  88% {
+    transform: scaleY(0.1);
+  }
+}
+
+.sololab-mascot-body {
+  transform-origin: 36px 64px;
+  animation: sololab-mascot-body 1.4s ease-in-out infinite;
+}
+
+.sololab-mascot-gaze {
+  animation: sololab-mascot-gaze 3.6s ease-in-out infinite;
+}
+
+.sololab-mascot-blink {
+  transform-origin: 36px 31px;
+  animation: sololab-mascot-blink 3.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sololab-mascot-body,
+  .sololab-mascot-gaze,
+  .sololab-mascot-blink {
+    animation: none;
+  }
+}
