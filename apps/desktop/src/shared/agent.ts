@@ -103,7 +103,7 @@ export function unwrapAgentOutcome<T>(outcome: AgentRequestOutcome<T>): T {
 }
 
 /** 内置与自定义 ACP Agent 预设标识。 */
-export type AgentPresetId = "agy" | "grok" | "codex" | "claude" | "gemini" | "custom";
+export type AgentPresetId = "agy" | "grok" | "codex" | "claude" | "custom";
 
 /** 单个 ACP Agent 预设定义。SoloLab 只拉起本机官方 CLI，绝不触碰任何 OAuth token。 */
 export type AgentPreset = {

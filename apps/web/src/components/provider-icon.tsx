@@ -174,8 +174,6 @@ export function AgentIcon({
       return <ClaudeIcon className={className} />;
     case "codex":
       return <OpenAIIcon className={className} />;
-    case "gemini":
-      return <GeminiStarIcon className={className} />;
     default:
       return <Cpu aria-hidden="true" className={cn("size-3.5 shrink-0", className)} />;
   }
