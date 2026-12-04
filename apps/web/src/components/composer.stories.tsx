@@ -96,3 +96,18 @@ export const DropFiles: Story = {
     );
   },
 };
+
+/** 语音识别出的未处理文字以灰色显示，整理完成后恢复正常颜色。 */
+export const PendingVoiceText: Story = {
+  render: () => {
+    const prefix = "帮我改一下这个组件，";
+    const pending = "嗯那个就是把 voice input 的按钮加上然后去掉口水词";
+    return (
+      <Demo
+        variant="coding"
+        value={`${prefix}${pending}`}
+        pendingRange={{ start: prefix.length, end: prefix.length + pending.length }}
+      />
+    );
+  },
+};

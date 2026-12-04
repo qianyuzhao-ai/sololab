@@ -13,15 +13,18 @@ import type {
   SessionModeState,
   UsageDailyPoint,
 } from "@sololab/desktop/api";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Folder,
   FolderOpen,
+  Loader2,
   MessageSquare,
   Mic,
   Minimize2,
   Paperclip,
   Plus,
   Settings,
+  Square,
   Terminal,
   X,
 } from "lucide-react";
@@ -111,6 +114,7 @@ import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
 import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
+import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
@@ -340,7 +344,6 @@ function CodingMainContent({
     writeComposerDraft(draftKey, { text: draft, attachments, mentions });
   }, [draftKey, draft, attachments, mentions]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
-  const [showDictationHint, setShowDictationHint] = useState(false);
   const [sending, setSending] = useState(false);
   const [updatingConfig, setUpdatingConfig] = useState(false);
   const [actionError, setActionError] = useState<string>();
@@ -348,6 +351,34 @@ function CodingMainContent({
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashSelected, setSlashSelected] = useState<string>();
   const [mentionDismissed, setMentionDismissed] = useState(false);
+  const navigate = useNavigate();
+
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const cursorPosRef = useRef(cursorPos);
+  cursorPosRef.current = cursorPos;
+
+  const voice = useVoiceInput({
+    getDraftSnapshot: () => ({ text: draftRef.current, cursor: cursorPosRef.current }),
+    applyDraft: (nextText, nextCursor) => {
+      setDraft(nextText);
+      setCursorPos(nextCursor);
+      setComposerCursorOffset(nextCursor);
+      setComposerFocus((count) => count + 1);
+    },
+  });
+
+  useEffect(() => {
+    if (voice.status !== "recording") return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        voice.cancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [voice.status, voice.cancel]);
   const [mentionSelected, setMentionSelected] = useState<string>();
   const [noteTargets, setNoteTargets] = useState<NoteLinkTarget[]>([]);
   const [noteSearchHits, setNoteSearchHits] = useState<PageSearchHit[]>([]);
@@ -602,6 +633,8 @@ function CodingMainContent({
     mentionList[0];
 
   function changeDraft(value: string, selectionStart?: number | null) {
+    voice.notifyManualEdit();
+    voice.clearError();
     if (!slashOpen) setSlashSelected(undefined);
     if (!mentionOpen) setMentionSelected(undefined);
     setDraft(value);
@@ -1175,10 +1208,63 @@ function CodingMainContent({
                   {notice}
                 </p>
               )}
-              {showDictationHint && (
-                <p role="status" className="text-xs text-muted-foreground">
-                  在输入框中按 macOS 的听写快捷键。可在「系统设置 → 键盘 → 听写」查看或启用。
-                </p>
+              {voice.status !== "idle" && (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
+                >
+                  <span className="flex items-center gap-1.5">
+                    {voice.status === "recording" && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block size-2 animate-pulse rounded-full bg-destructive"
+                      />
+                    )}
+                    {voice.status === "recording"
+                      ? `正在录音 ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · 再次点击麦克风结束，Esc 取消`
+                      : voice.status === "transcribing"
+                        ? "正在识别语音…"
+                        : "正在整理口述、去掉口水词…"}
+                  </span>
+                  <Button type="button" size="xs" variant="ghost" onClick={() => voice.cancel()}>
+                    取消
+                  </Button>
+                </div>
+              )}
+              {voice.error && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 text-xs text-destructive"
+                >
+                  <span>{voice.error}</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {voice.needsSetup && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          voice.clearError();
+                          void navigate({
+                            to: "/settings/voice",
+                            state: { settingsReturnTo: "/" },
+                          });
+                        }}
+                      >
+                        去配置
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="关闭语音提示"
+                      onClick={() => voice.clearError()}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                </div>
               )}
               {queuedPrompts.length > 0 && (
                 <ul aria-label="排队消息" className="max-h-32 overflow-y-auto">
@@ -1250,6 +1336,7 @@ function CodingMainContent({
                     attachments={attachmentContent}
                     onKeyDownBefore={inputKeyDownBefore}
                     value={draft}
+                    pendingRange={voice.pendingRange}
                     focusKey={composerFocus}
                     cursorOffset={composerCursorOffset}
                     onChange={changeDraft}
@@ -1279,18 +1366,37 @@ function CodingMainContent({
                     trailingAction={(focusInput) => (
                       <InputGroupButton
                         type="button"
-                        variant="ghost"
+                        variant={voice.status === "recording" ? "destructive" : "ghost"}
                         size="icon-sm"
-                        aria-label="语音转文字"
-                        title="使用 macOS 听写"
-                        aria-pressed={showDictationHint}
+                        className={voice.status === "recording" ? "rounded-full" : undefined}
+                        aria-label={
+                          voice.status === "recording"
+                            ? "停止录音并转文字"
+                            : voice.status === "idle"
+                              ? "语音输入"
+                              : "取消语音处理"
+                        }
+                        title={
+                          voice.status === "recording"
+                            ? "停止录音并转文字"
+                            : voice.status === "idle"
+                              ? "语音输入（中英混合，自动去口水词）"
+                              : "正在处理语音，点击取消"
+                        }
+                        aria-pressed={voice.status !== "idle"}
                         disabled={Boolean(loading) || Boolean(loadError)}
                         onClick={() => {
-                          setShowDictationHint((shown) => !shown);
+                          voice.toggle();
                           focusInput();
                         }}
                       >
-                        <Mic />
+                        {voice.status === "recording" ? (
+                          <Square className="size-3" aria-hidden="true" fill="currentColor" />
+                        ) : voice.status === "transcribing" || voice.status === "polishing" ? (
+                          <Loader2 className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Mic aria-hidden="true" />
+                        )}
                       </InputGroupButton>
                     )}
                     placeholder={

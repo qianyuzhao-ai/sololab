@@ -31,6 +31,8 @@ export interface ComposerProps {
   cursorOffset?: number;
   /** 本机文件拖入后交给附件流程，不改变草稿，也不发送。 */
   onFilesDrop?: (files: File[]) => void;
+  /** 语音未处理完的文字区间：该区间以灰色显示，处理完成后清除即恢复正常颜色。 */
+  pendingRange?: { start: number; end: number } | null;
 }
 
 /**
@@ -59,9 +61,11 @@ export function Composer({
   focusKey,
   cursorOffset,
   onFilesDrop,
+  pendingRange,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
   const cursorOffsetRef = useRef(cursorOffset);
   cursorOffsetRef.current = cursorOffset;
   const { draggingFiles, dropHandlers } = useFileDrop(
@@ -86,6 +90,19 @@ export function Composer({
   }, [focusKey]);
   const hasContent = Boolean(value.trim()) || hasAttachments;
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
+  const activePending =
+    pendingRange &&
+    pendingRange.start >= 0 &&
+    pendingRange.end > pendingRange.start &&
+    pendingRange.start < value.length
+      ? {
+          start: pendingRange.start,
+          end: Math.min(pendingRange.end, value.length),
+        }
+      : null;
+  const textLayoutClass = coding
+    ? "min-h-8 px-0 py-1.5 text-base leading-5 md:text-sm"
+    : "min-h-9 px-2.5 py-1.5 text-base md:text-sm";
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (isImeKey(e.nativeEvent)) return;
@@ -120,18 +137,41 @@ export function Composer({
       {attachments && <div className="w-full px-2 pt-1.5">{attachments}</div>}
       <div className="flex w-full min-w-0 items-end gap-2">
         {leadingAction}
-        <InputGroupTextarea
-          ref={ref}
-          rows={1}
-          value={value}
-          disabled={disabled}
-          placeholder={placeholder}
-          aria-label="消息"
-          onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
-          onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart)}
-          onKeyDown={onKeyDown}
-          className={`field-sizing-content max-h-48 flex-1 resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${coding ? "min-h-8 px-0 py-1.5 leading-5" : "min-h-9 py-1.5"}`}
-        />
+        <div className="relative min-w-0 flex-1">
+          {activePending && (
+            <div
+              ref={mirrorRef}
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words ${textLayoutClass}`}
+            >
+              <span className="text-foreground">{value.slice(0, activePending.start)}</span>
+              <span className="text-muted-foreground">
+                {value.slice(activePending.start, activePending.end)}
+              </span>
+              <span className="text-foreground">{value.slice(activePending.end)}</span>
+              {value.endsWith("\n") ? "\n" : null}
+            </div>
+          )}
+          <InputGroupTextarea
+            ref={ref}
+            rows={1}
+            value={value}
+            disabled={disabled}
+            placeholder={placeholder}
+            aria-label="消息"
+            onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
+            onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart)}
+            onScroll={(e) => {
+              if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
+            }}
+            onKeyDown={onKeyDown}
+            className={`field-sizing-content max-h-48 w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${textLayoutClass} ${
+              activePending
+                ? "text-transparent caret-foreground selection:bg-primary/20"
+                : "text-foreground"
+            }`}
+          />
+        </div>
         {generating && (
           <InputGroupButton
             variant="destructive"

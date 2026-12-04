@@ -31,6 +31,12 @@ import type {
   UsageSummary,
   UsageTurnLog,
 } from "./usage.ts";
+import type {
+  VoiceEvent,
+  VoiceSettings,
+  VoiceSettingsInput,
+  VoiceTranscribeRequest,
+} from "./voice.ts";
 
 export type {
   AgentApi,
@@ -177,6 +183,12 @@ export type {
   UsageSummary,
   UsageTurnLog,
 } from "./usage.ts";
+export type {
+  VoiceEvent,
+  VoiceSettings,
+  VoiceSettingsInput,
+  VoiceTranscribeRequest,
+} from "./voice.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -392,6 +404,19 @@ export interface DesktopApi {
     resizeTray(height: number): Promise<void>;
     onEvent(listener: (event: UsageEvent) => void): () => void;
   };
+  /** 语音输入（DashScope qwen3-asr-flash 识别 + 轻量模型去口水词）。 */
+  voice: {
+    settings(): Promise<VoiceSettings>;
+    saveSettings(input: VoiceSettingsInput): Promise<VoiceSettings>;
+    testConnection(): Promise<void>;
+    requestMicrophonePermission(): Promise<boolean>;
+    start(
+      id: string,
+      request: VoiceTranscribeRequest,
+      listener: (event: VoiceEvent) => void,
+    ): Promise<void>;
+    cancel(id: string): Promise<void>;
+  };
   app: {
     /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
     showEmojiPanel(): Promise<void>;
@@ -513,6 +538,13 @@ export const channels = {
   usageOpenDetails: "usage:open-details",
   usageResizeTray: "usage:resize-tray",
   usageEvent: "usage:event",
+  voiceSettings: "voice:settings",
+  voiceSaveSettings: "voice:save-settings",
+  voiceTest: "voice:test",
+  voiceRequestMic: "voice:request-mic",
+  voiceStart: "voice:start",
+  voiceCancel: "voice:cancel",
+  voiceEvent: "voice:event",
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",

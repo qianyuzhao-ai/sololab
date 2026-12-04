@@ -26,6 +26,11 @@
     "category": "public.app-category.developer-tools",
     "minimumSystemVersion": "13.0",
     "hardenedRuntime": true,
+    "entitlements": "resources/entitlements.mac.plist",
+    "entitlementsInherit": "resources/entitlements.mac.plist",
+    "extendInfo": {
+      "NSMicrophoneUsageDescription": "SoloLab 需要访问麦克风以进行语音转文字输入。"
+    },
     "notarize": false,
     "timestamp": "none"
   },

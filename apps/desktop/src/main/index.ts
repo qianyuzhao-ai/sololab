@@ -16,6 +16,7 @@ import {
   nativeTheme,
   session,
   shell,
+  systemPreferences,
 } from "electron";
 import {
   type AgentPresetId,
@@ -30,6 +31,7 @@ import {
   type UsageRange,
 } from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
+import type { VoiceTranscribeRequest } from "../shared/voice.ts";
 import { AgentEventBatcher } from "./agent-batcher.ts";
 import { AgentCenter } from "./agent-center.ts";
 import { AgentConfigStore } from "./agent-config.ts";
@@ -70,6 +72,8 @@ import { UsageQuotaService } from "./usage-quota.ts";
 import { UsageStore } from "./usage-store.ts";
 import { UsageTracker } from "./usage-tracker.ts";
 import { UsageTrayController } from "./usage-tray.ts";
+import { testVoiceConnection, VoiceJobs } from "./voice-service.ts";
+import { VoiceSettingsStore } from "./voice-settings.ts";
 import {
   createWorkspaceDirectory,
   FileWatchers,
@@ -88,6 +92,12 @@ const notesAISettings = new NotesAISettingsStore(
 );
 const notesAIJobs = new NotesAIJobs(async () => notesAIModel(await notesAISettings.credentials()));
 let testingNotesAI = false;
+const voiceSettings = new VoiceSettingsStore(
+  join(app.getPath("userData"), "voice.json"),
+  new NotesAIKeychain(`${app.getName()}.voice`),
+);
+const voiceJobs = new VoiceJobs(() => voiceSettings.credentials());
+let testingVoice = false;
 // 自己的协议要在 app ready 之前登记。
 registerAppScheme();
 
@@ -244,16 +254,19 @@ function createWindow() {
   });
   window.on("closed", () => {
     notesAIJobs.cancelAll();
+    voiceJobs.cancelAll();
     fileWatchers.closeAll();
     mainWindow = undefined;
   });
   window.webContents.on("render-process-gone", () => {
     notesAIJobs.cancelAll();
+    voiceJobs.cancelAll();
     fileWatchers.closeAll();
   });
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) {
       notesAIJobs.cancelAll();
+      voiceJobs.cancelAll();
       fileWatchers.closeAll();
     }
   });
@@ -514,6 +527,43 @@ function registerIpc() {
   handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
   handle(channels.notesAISettings, () => notesAISettings.load());
   handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
+
+  // ---- 语音输入 ----
+  handle(channels.voiceSettings, () => voiceSettings.load());
+  handle(channels.voiceSaveSettings, (_event, input: unknown) => voiceSettings.save(input));
+  handle(channels.voiceTest, async () => {
+    if (testingVoice) throw new Error("连接测试正在进行");
+    testingVoice = true;
+    try {
+      await testVoiceConnection(await voiceSettings.credentials());
+    } finally {
+      testingVoice = false;
+    }
+  });
+  handle(channels.voiceRequestMic, async () => {
+    if (process.platform !== "darwin") return true;
+    const status = systemPreferences.getMediaAccessStatus("microphone");
+    if (status === "granted") return true;
+    if (status === "not-determined") {
+      return systemPreferences.askForMediaAccess("microphone");
+    }
+    return false;
+  });
+  handle(channels.voiceStart, (event, id: unknown, request: unknown) => {
+    const req = request as VoiceTranscribeRequest;
+    voiceJobs.start(
+      string(id),
+      {
+        audioBase64: string(req?.audioBase64),
+        ...(typeof req?.mimeType === "string" ? { mimeType: req.mimeType } : {}),
+      },
+      (value) => {
+        if (!event.sender.isDestroyed())
+          event.sender.send(channels.voiceEvent, { id, event: value });
+      },
+    );
+  });
+  handle(channels.voiceCancel, (_event, id: unknown) => voiceJobs.cancel(string(id)));
   // ---- 终端 ----
   handle(
     channels.terminalStart,
@@ -837,14 +887,35 @@ if (!app.requestSingleInstanceLock()) {
     if (!rendererUrl) handleAppProtocol(rendererRoot);
     // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
     if (app.isPackaged) await loadShellPath();
-    // 主窗口允许复制文本；剪贴板读取、摄像头、定位等权限仍拒绝。
-    session.defaultSession.setPermissionRequestHandler((contents, permission, callback) =>
-      callback(contents === mainWindow?.webContents && permission === "clipboard-sanitized-write"),
+    // 主窗口允许复制文本和麦克风音频采集；剪贴板读取、摄像头、定位等权限仍拒绝。
+    session.defaultSession.setPermissionRequestHandler(
+      (contents, permission, callback, details) => {
+        if (contents !== mainWindow?.webContents) {
+          callback(false);
+          return;
+        }
+        if (permission === "clipboard-sanitized-write") {
+          callback(true);
+          return;
+        }
+        if (permission === "media") {
+          const mediaTypes =
+            "mediaTypes" in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+          callback(mediaTypes.length > 0 && mediaTypes.every((type) => type === "audio"));
+          return;
+        }
+        callback(false);
+      },
     );
-    session.defaultSession.setPermissionCheckHandler(
-      (contents, permission) =>
-        contents === mainWindow?.webContents && permission === "clipboard-sanitized-write",
-    );
+    session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => {
+      if (contents !== mainWindow?.webContents) return false;
+      if (permission === "clipboard-sanitized-write") return true;
+      if (permission === "media") {
+        const mediaType = "mediaType" in details ? details.mediaType : undefined;
+        return mediaType === "audio" || mediaType === "unknown";
+      }
+      return false;
+    });
     registerIpc();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
     memories.subscribe((event) => sendToUi(channels.memoriesEvent, event));

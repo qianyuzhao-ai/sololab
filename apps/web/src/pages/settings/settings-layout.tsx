@@ -64,6 +64,7 @@ export function SettingsLayout() {
             <div className="flex gap-6 overflow-auto sm:flex-col">
               <NavGroup title="个人">
                 <NavItem to="/settings/general">外观与使用</NavItem>
+                <NavItem to="/settings/voice">语音输入</NavItem>
                 <NavItem to="/settings/memory">记忆</NavItem>
                 <SidebarMenuItem>
                   <SidebarMenuButton
@@ -115,6 +116,7 @@ function NavItem({
 }: {
   to:
     | "/settings/general"
+    | "/settings/voice"
     | "/settings/memory"
     | "/settings/coding/editor"
     | "/settings/coding/usage"
