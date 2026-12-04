@@ -11,7 +11,7 @@
  * - 进程意外退出时自动退避重启（最多连续 5 次，稳定运行 60 秒后计数清零）；
  * - 检测到 ACP `auth_required`（-32000）错误时推送 `authRequired` 事件，引导用户用官方 CLI 登录。
  */
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, isAbsolute, resolve } from "node:path";
 import {
@@ -194,6 +194,7 @@ export class AgentCenter {
         running: Boolean(mcpUrl),
         url: mcpUrl ?? null,
       },
+      scratchCwd: this.#scratchCwd(),
     };
   }
 
@@ -215,7 +216,13 @@ export class AgentCenter {
     const mcpServers = await this.#mcpServers();
     const rawCwd = params.cwd?.trim();
     if (rawCwd && !isAbsolute(rawCwd)) throw new Error("会话工作目录必须是绝对路径");
-    const cwd = rawCwd ? resolve(rawCwd) : resolve(this.#options.defaultCwd ?? homedir());
+    let cwd: string;
+    if (rawCwd) {
+      cwd = resolve(rawCwd);
+    } else {
+      cwd = this.#scratchCwd();
+      await mkdir(cwd, { recursive: true });
+    }
     const response = await this.#runRpc(() =>
       client.newSession({
         cwd,
@@ -607,6 +614,10 @@ export class AgentCenter {
     ];
   }
 
+  #scratchCwd(): string {
+    return resolve(this.#options.defaultCwd ?? homedir());
+  }
+
   #connectResult(initialized: InitializeResponse, activePreset: AgentPreset): AgentConnectResult {
     return {
       protocolVersion: initialized.protocolVersion,
@@ -615,6 +626,7 @@ export class AgentCenter {
       authMethods: initialized.authMethods ?? [],
       activePreset,
       pendingPermissions: this.pendingPermissions(),
+      scratchCwd: this.#scratchCwd(),
     };
   }
 

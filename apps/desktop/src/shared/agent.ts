@@ -172,6 +172,8 @@ export type AgentConnectResult = {
   authMethods: AuthMethod[];
   activePreset: AgentPreset;
   pendingPermissions: PendingPermission[];
+  /** 「无项目新聊天」使用的专属工作目录，用来精准区分无项目会话与普通项目会话。 */
+  scratchCwd: string;
 };
 
 /** status() 返回的完整状态快照。 */
@@ -184,6 +186,7 @@ export type AgentStatus = {
   agentCapabilities: AgentCapabilities | null;
   authMethods: AuthMethod[];
   notesMcp: AgentMcpStatus;
+  scratchCwd: string;
 };
 
 /** 发给 session/prompt 的单个内容块；localImage 由主进程读盘并转成 ACP image base64 块。 */
@@ -195,7 +198,7 @@ export type AgentListSessionsParams = {
 };
 
 export type AgentNewSessionParams = {
-  /** 可选：不传时主进程自动回退到用户主目录（用于「无项目新聊天」）。 */
+  /** 可选：不传时主进程自动回退到专属无项目目录（scratchCwd）。 */
   cwd?: string;
   additionalDirectories?: string[];
 };
@@ -247,6 +250,12 @@ export type AgentProject = {
   addedAt: string;
 };
 
+/** 主进程持久化的项目分组状态：手动添加的项目 + 显式移除（隐藏）的目录。 */
+export type AgentProjectsSnapshot = {
+  projects: AgentProject[];
+  hidden: string[];
+};
+
 export type AgentAttachmentKind = "folder" | "file" | "image";
 
 /**
@@ -280,10 +289,10 @@ export interface AgentApi {
   /** 订阅主进程推送的批量事件（sessionUpdate 16ms 合并，其余事件立刻送达）。 */
   onEvents(listener: (events: AgentEvent[]) => void): () => void;
 
-  /** 本地项目目录管理。 */
-  listProjects(): Promise<AgentProject[]>;
-  addProject(path: string): Promise<AgentProject[]>;
-  removeProject(path: string): Promise<AgentProject[]>;
+  /** 本地项目目录管理（单一数据源：包含已保存项目与已隐藏项目）。 */
+  listProjects(): Promise<AgentProjectsSnapshot>;
+  addProject(path: string): Promise<AgentProjectsSnapshot>;
+  removeProject(path: string): Promise<AgentProjectsSnapshot>;
 
   /** 系统文件/目录选择与拖拽附件解析。 */
   pickProject(): Promise<string | null>;
