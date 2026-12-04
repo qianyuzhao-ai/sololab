@@ -33,7 +33,7 @@ export function CodingPanelHeader({
   tabs?: ReactNode;
   /** 放在「更多」按钮左边的面板专属按钮。 */
   actions?: ReactNode;
-  menu: ReactNode;
+  menu?: ReactNode;
 }) {
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
   const expandLabel = expanded ? "退出全屏" : "全屏";
@@ -48,22 +48,24 @@ export function CodingPanelHeader({
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {actions}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={`${title}更多操作`}
-                title="更多"
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-max">
-              {menu}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {menu && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={`${title}更多操作`}
+                  title="更多"
+                >
+                  <Ellipsis aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-max">
+                {menu}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             type="button"
             size="icon-xs"

@@ -86,9 +86,13 @@ function gitViewKey(view: GitView) {
 /** 只看项目工作区的 git 改动。标题栏显示「主分支 → 当前分支」。 */
 export function CodingDiffPanel({
   project,
+  showHeader = true,
+  headerTabs,
   ...controls
 }: {
   project?: string;
+  showHeader?: boolean;
+  headerTabs?: ReactNode;
 } & CodingPanelControls) {
   const [gitView, setGitView] = useState<GitView>({ type: "uncommitted" });
   const [prefs, setPrefs] = useState(readPrefs);
@@ -240,118 +244,129 @@ export function CodingDiffPanel({
   return (
     <aside id="coding-diff" aria-label="改动" className="h-full min-h-0 bg-background">
       <div className="flex h-full min-h-0 flex-col">
-        <CodingPanelHeader
-          title="改动"
-          {...controls}
-          tabs={
-            branch.data ? <BranchLabel base={base.data?.name} branch={branch.data} /> : undefined
-          }
-          actions={
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-label="改动文件列表"
-              aria-pressed={listOpen}
-              title="文件列表"
-              className={cn(listOpen && "bg-accent")}
-              onClick={() => setPref("listOpen", !listOpen)}
-            >
-              <List aria-hidden="true" />
-            </Button>
-          }
-          menu={
-            <>
-              <DropdownMenuCheckboxItem
-                checked={listOpen}
-                onCheckedChange={(checked) => setPref("listOpen", checked === true)}
+        {showHeader && (
+          <CodingPanelHeader
+            title="改动"
+            closeLabel="收起右边栏"
+            {...controls}
+            tabs={
+              headerTabs ??
+              (branch.data ? (
+                <BranchLabel base={base.data?.name} branch={branch.data} />
+              ) : undefined)
+            }
+            actions={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="改动文件列表"
+                aria-pressed={listOpen}
+                title="文件列表"
+                className={cn(listOpen && "bg-accent")}
+                onClick={() => setPref("listOpen", !listOpen)}
               >
-                显示文件
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  文件列表位置
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {LIST_POSITION_LABEL[prefs.listPosition]}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={prefs.listPosition}
-                    onValueChange={(value) =>
-                      setPref(
-                        "listPosition",
-                        value === "left" || value === "right" ? value : "auto",
-                      )
-                    }
-                  >
-                    {(["auto", "left", "right"] as const).map((position) => (
-                      <DropdownMenuRadioItem key={position} value={position}>
-                        {LIST_POSITION_LABEL[position]}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuCheckboxItem
-                checked={prefs.groupByFolder}
-                onCheckedChange={(checked) => setPref("groupByFolder", checked === true)}
-              >
-                按文件夹分组文件
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.separateKinds}
-                onCheckedChange={(checked) => setPref("separateKinds", checked === true)}
-              >
-                分离测试文件、构建文件和生成的文件
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(false)}>
-                折叠所有文件
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(true)}>
-                展开所有文件
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.sideBySide}
-                onCheckedChange={(checked) => setPref("sideBySide", checked === true)}
-              >
-                并排
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.wrap}
-                onCheckedChange={(checked) => setPref("wrap", checked === true)}
-              >
-                自动换行
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.wordDiff}
-                onCheckedChange={(checked) => setPref("wordDiff", checked === true)}
-              >
-                突出显示更改的字词
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.ignoreWhitespace}
-                onCheckedChange={(checked) => setPref("ignoreWhitespace", checked === true)}
-              >
-                隐藏空白字符更改
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={!project || workspace.isFetching}
-                onSelect={() => {
-                  void branch.refetch();
-                  void base.refetch();
-                  void commits.refetch();
-                  void workspace.refetch();
-                }}
-              >
-                刷新
-              </DropdownMenuItem>
-            </>
-          }
-        />
+                <List aria-hidden="true" />
+              </Button>
+            }
+            menu={
+              <>
+                <DropdownMenuCheckboxItem
+                  checked={listOpen}
+                  onCheckedChange={(checked) => setPref("listOpen", checked === true)}
+                >
+                  显示文件
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    文件列表位置
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {LIST_POSITION_LABEL[prefs.listPosition]}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={prefs.listPosition}
+                      onValueChange={(value) =>
+                        setPref(
+                          "listPosition",
+                          value === "left" || value === "right" ? value : "auto",
+                        )
+                      }
+                    >
+                      {(["auto", "left", "right"] as const).map((position) => (
+                        <DropdownMenuRadioItem key={position} value={position}>
+                          {LIST_POSITION_LABEL[position]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.groupByFolder}
+                  onCheckedChange={(checked) => setPref("groupByFolder", checked === true)}
+                >
+                  按文件夹分组文件
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.separateKinds}
+                  onCheckedChange={(checked) => setPref("separateKinds", checked === true)}
+                >
+                  分离测试文件、构建文件和生成的文件
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(false)}>
+                  折叠所有文件
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(true)}>
+                  展开所有文件
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.sideBySide}
+                  onCheckedChange={(checked) => setPref("sideBySide", checked === true)}
+                >
+                  并排
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.wrap}
+                  onCheckedChange={(checked) => setPref("wrap", checked === true)}
+                >
+                  自动换行
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.wordDiff}
+                  onCheckedChange={(checked) => setPref("wordDiff", checked === true)}
+                >
+                  突出显示更改的字词
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.ignoreWhitespace}
+                  onCheckedChange={(checked) => setPref("ignoreWhitespace", checked === true)}
+                >
+                  隐藏空白字符更改
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={!project || workspace.isFetching}
+                  onSelect={() => {
+                    void branch.refetch();
+                    void base.refetch();
+                    void commits.refetch();
+                    void workspace.refetch();
+                  }}
+                >
+                  刷新
+                </DropdownMenuItem>
+              </>
+            }
+          />
+        )}
+        {headerTabs && branch.data && (
+          <div className="flex h-9 shrink-0 items-center border-b border-border px-3">
+            <BranchLabel base={base.data?.name} branch={branch.data} />
+          </div>
+        )}
         <div className="@container relative flex min-h-0 flex-1">
           <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
             {!project ? (

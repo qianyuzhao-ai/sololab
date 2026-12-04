@@ -2,7 +2,7 @@ import type { Text } from "@codemirror/state";
 import type { GitExecResult } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CodeEditor,
   type CodeEditorOptions,
@@ -120,11 +120,15 @@ type Tab = { path: string; preview: boolean };
 export function CodingFilesPanel({
   project,
   onOpenInTerminal,
+  showHeader = true,
+  headerTabs,
   ...controls
 }: {
   project: string;
   /** 右键「在终端中打开」：在终端面板新开标签进到这个目录。 */
   onOpenInTerminal?: (dir: string) => void;
+  showHeader?: boolean;
+  headerTabs?: ReactNode;
 } & CodingPanelControls) {
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
@@ -310,144 +314,148 @@ export function CodingFilesPanel({
   return (
     <aside id="coding-files" aria-label="文件" className="h-full min-h-0 bg-background">
       <div className="flex h-full min-h-0 flex-col">
-        <CodingPanelHeader
-          title="文件"
-          {...controls}
-          actions={
-            <>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label="折叠所有文件夹"
-                title="折叠所有文件夹"
-                disabled={!expanded.size}
-                onClick={() => setExpanded(new Set())}
-              >
-                <ChevronsDownUp aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label="文件树"
-                aria-pressed={prefs.treeOpen}
-                title="文件树"
-                className={cn(prefs.treeOpen && "bg-accent")}
-                onClick={() => setPref("treeOpen", !prefs.treeOpen)}
-              >
-                <List aria-hidden="true" />
-              </Button>
-            </>
-          }
-          menu={
-            <>
-              <DropdownMenuItem onSelect={focusFilter}>转到文件或搜索</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.treeOpen}
-                onCheckedChange={(checked) => setPref("treeOpen", checked === true)}
-              >
-                显示文件树
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  文件树位置
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {POSITION_LABEL[prefs.treePosition]}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={prefs.treePosition}
-                    onValueChange={(value) =>
-                      setPref(
-                        "treePosition",
-                        value === "left" || value === "right" ? value : "auto",
-                      )
-                    }
-                  >
-                    {(["auto", "left", "right"] as const).map((position) => (
-                      <DropdownMenuRadioItem key={position} value={position}>
-                        {POSITION_LABEL[position]}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!expanded.size} onSelect={() => setExpanded(new Set())}>
-                折叠所有文件夹
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.previewTabs}
-                onCheckedChange={(checked) => setPref("previewTabs", checked === true)}
-              >
-                预览标签页
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.autoSave}
-                onCheckedChange={(checked) => setPref("autoSave", checked === true)}
-              >
-                自动保存
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.tabIndents}
-                onCheckedChange={(checked) => setPref("tabIndents", checked === true)}
-              >
-                按 Tab 键缩进
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.wrap}
-                onCheckedChange={(checked) => setPref("wrap", checked === true)}
-              >
-                自动换行
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.indentGuides}
-                onCheckedChange={(checked) => setPref("indentGuides", checked === true)}
-              >
-                缩进参考线
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.showWhitespace}
-                onCheckedChange={(checked) => setPref("showWhitespace", checked === true)}
-              >
-                显示空白字符
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.scrollPastEnd}
-                onCheckedChange={(checked) => setPref("scrollPastEnd", checked === true)}
-              >
-                滚动超出末尾
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  制表符宽度
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {prefs.tabSize}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={String(prefs.tabSize)}
-                    onValueChange={(value) =>
-                      setPref("tabSize", value === "2" ? 2 : value === "8" ? 8 : 4)
-                    }
-                  >
-                    {["2", "4", "8"].map((size) => (
-                      <DropdownMenuRadioItem key={size} value={size}>
-                        {size}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </>
-          }
-        />
+        {showHeader && (
+          <CodingPanelHeader
+            title="文件"
+            closeLabel="收起右边栏"
+            {...controls}
+            tabs={headerTabs}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="折叠所有文件夹"
+                  title="折叠所有文件夹"
+                  disabled={!expanded.size}
+                  onClick={() => setExpanded(new Set())}
+                >
+                  <ChevronsDownUp aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="文件树"
+                  aria-pressed={prefs.treeOpen}
+                  title="文件树"
+                  className={cn(prefs.treeOpen && "bg-accent")}
+                  onClick={() => setPref("treeOpen", !prefs.treeOpen)}
+                >
+                  <List aria-hidden="true" />
+                </Button>
+              </>
+            }
+            menu={
+              <>
+                <DropdownMenuItem onSelect={focusFilter}>转到文件或搜索</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.treeOpen}
+                  onCheckedChange={(checked) => setPref("treeOpen", checked === true)}
+                >
+                  显示文件树
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    文件树位置
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {POSITION_LABEL[prefs.treePosition]}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={prefs.treePosition}
+                      onValueChange={(value) =>
+                        setPref(
+                          "treePosition",
+                          value === "left" || value === "right" ? value : "auto",
+                        )
+                      }
+                    >
+                      {(["auto", "left", "right"] as const).map((position) => (
+                        <DropdownMenuRadioItem key={position} value={position}>
+                          {POSITION_LABEL[position]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!expanded.size} onSelect={() => setExpanded(new Set())}>
+                  折叠所有文件夹
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.previewTabs}
+                  onCheckedChange={(checked) => setPref("previewTabs", checked === true)}
+                >
+                  预览标签页
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.autoSave}
+                  onCheckedChange={(checked) => setPref("autoSave", checked === true)}
+                >
+                  自动保存
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.tabIndents}
+                  onCheckedChange={(checked) => setPref("tabIndents", checked === true)}
+                >
+                  按 Tab 键缩进
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.wrap}
+                  onCheckedChange={(checked) => setPref("wrap", checked === true)}
+                >
+                  自动换行
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.indentGuides}
+                  onCheckedChange={(checked) => setPref("indentGuides", checked === true)}
+                >
+                  缩进参考线
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.showWhitespace}
+                  onCheckedChange={(checked) => setPref("showWhitespace", checked === true)}
+                >
+                  显示空白字符
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.scrollPastEnd}
+                  onCheckedChange={(checked) => setPref("scrollPastEnd", checked === true)}
+                >
+                  滚动超出末尾
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    制表符宽度
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {prefs.tabSize}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={String(prefs.tabSize)}
+                      onValueChange={(value) =>
+                        setPref("tabSize", value === "2" ? 2 : value === "8" ? 8 : 4)
+                      }
+                    >
+                      {["2", "4", "8"].map((size) => (
+                        <DropdownMenuRadioItem key={size} value={size}>
+                          {size}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              </>
+            }
+          />
+        )}
         <div className="@container relative flex min-h-0 flex-1">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {tabs.length ? (
