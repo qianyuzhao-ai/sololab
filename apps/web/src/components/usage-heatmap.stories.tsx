@@ -35,14 +35,25 @@ const SAMPLE_DAILY = buildSampleDaily();
 function HeatmapDemo({
   daily,
   initialMetric = "totalTokens",
+  weeks = 53,
+  variant = "default",
 }: {
   daily: UsageDailyPoint[];
   initialMetric?: HeatmapMetric;
+  weeks?: number;
+  variant?: "default" | "compact";
 }) {
   const [metric, setMetric] = useState<HeatmapMetric>(initialMetric);
   return (
-    <div className="max-w-4xl p-6">
-      <UsageHeatmap daily={daily} metric={metric} onMetricChange={setMetric} nowMs={NOW_MS} />
+    <div className={variant === "compact" ? "max-w-[720px] p-6" : "max-w-4xl p-6"}>
+      <UsageHeatmap
+        daily={daily}
+        metric={metric}
+        onMetricChange={setMetric}
+        nowMs={NOW_MS}
+        weeks={weeks}
+        variant={variant}
+      />
     </div>
   );
 }
@@ -73,5 +84,14 @@ export const Empty: Story = {
   args: {
     daily: [],
     initialMetric: "totalTokens",
+  },
+};
+
+export const CompactNewChat: Story = {
+  args: {
+    daily: SAMPLE_DAILY,
+    initialMetric: "totalTokens",
+    weeks: 36,
+    variant: "compact",
   },
 };
