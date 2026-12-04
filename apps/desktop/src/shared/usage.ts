@@ -47,11 +47,26 @@ export type UsageSettingsInput = Partial<UsageSettings>;
 
 export type ActiveUsageTask = {
   sessionId: string;
+  presetId?: string;
   title?: string;
   modelId?: string;
   startedAt: number;
   firstTokenAt?: number;
   streaming: boolean;
+};
+
+export type UsagePresetStats = {
+  presetId: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedReadTokens: number;
+  cachedWriteTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+  cacheHitRate: number | null;
+  estimatedCostUsd: number;
+  savedByCacheUsd: number;
 };
 
 export type UsageRange = "today" | "7d" | "30d" | "all";
@@ -102,6 +117,7 @@ export type UsageSummary = {
   latestModelId: string | null;
   daily: UsageDailyPoint[];
   byModel: UsageModelStats[];
+  byPreset: UsagePresetStats[];
   activeTasks: ActiveUsageTask[];
 };
 

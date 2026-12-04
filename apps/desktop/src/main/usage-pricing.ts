@@ -49,6 +49,15 @@ const PRICE_RULES: readonly PriceRule[] = [
     match: /haiku/i,
     price: { inputPerM: 0.8, outputPerM: 4.0, cachedReadPerM: 0.08, cachedWritePerM: 1.0 },
   },
+  // xAI Grok 系列（与 grok agent stdio 返回的 costUsdTicks 口径一致）
+  {
+    match: /grok.*fast/i,
+    price: { inputPerM: 4.0, outputPerM: 12.0, cachedReadPerM: 1.0, cachedWritePerM: 4.0 },
+  },
+  {
+    match: /grok/i,
+    price: { inputPerM: 2.0, outputPerM: 6.0, cachedReadPerM: 0.5, cachedWritePerM: 2.0 },
+  },
   // OpenAI GPT / o 系列
   {
     match: /gpt-5|gpt-4\.1|o3|o4/i,

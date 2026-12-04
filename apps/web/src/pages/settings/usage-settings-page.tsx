@@ -53,6 +53,19 @@ const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
   { value: "all", label: "全部" },
 ];
 
+const PRESET_LABELS: Record<string, string> = {
+  agy: "Antigravity",
+  grok: "Grok Build",
+  codex: "Codex",
+  claude: "Claude Code",
+  gemini: "Gemini CLI",
+  custom: "自定义 Agent",
+};
+
+function formatPresetLabel(presetId: string): string {
+  return PRESET_LABELS[presetId] ?? presetId;
+}
+
 const CHART_CONFIG = {
   estimatedCostUsd: {
     label: "估算费用 (USD)",
@@ -181,6 +194,11 @@ export function UsageSettingsPage() {
                     <span className="truncate font-medium">
                       {task.title || task.sessionId.slice(0, 12)}
                     </span>
+                    {task.presetId && (
+                      <Badge variant="secondary" className="shrink-0 text-xs font-normal">
+                        {formatPresetLabel(task.presetId)}
+                      </Badge>
+                    )}
                     {task.modelId && (
                       <Badge variant="outline" className="shrink-0 text-xs font-normal">
                         {task.modelId}
@@ -338,6 +356,38 @@ export function UsageSettingsPage() {
             </Card>
           </section>
 
+          {/* 按 Agent 分布 */}
+          {summary && summary.byPreset.length > 0 && (
+            <section aria-label="按 Agent 分布" className="flex flex-col gap-3">
+              <h2 className="m-0 text-base font-medium">按 Agent 分布</h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {summary.byPreset.map((item) => {
+                  const hitRate =
+                    item.cacheHitRate !== null ? `${(item.cacheHitRate * 100).toFixed(1)}%` : "—";
+                  return (
+                    <Card key={item.presetId} className="border border-border bg-muted py-0 ring-0">
+                      <CardContent className="flex flex-col gap-1.5 py-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium">
+                            {formatPresetLabel(item.presetId)}
+                          </span>
+                          <span className="font-mono text-sm font-semibold tabular-nums">
+                            {formatUsd(item.estimatedCostUsd)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
+                          <span>{item.requests} 次请求</span>
+                          <span>{formatTokens(item.totalTokens)} tokens</span>
+                          <span>缓存 {hitRate}</span>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* 按模型统计 */}
           <section aria-label="按模型分布" className="flex flex-col gap-3">
             <h2 className="m-0 text-base font-medium">按模型分布</h2>
@@ -396,7 +446,7 @@ export function UsageSettingsPage() {
             <SettingsGroup title="macOS 菜单栏">
               <SettingRow
                 title="在菜单栏显示配额"
-                description="常驻系统顶部菜单栏，点击查看 Antigravity 5 小时与本周剩余限额及重置倒计时。"
+                description="常驻系统顶部菜单栏，点击查看 Antigravity 剩余限额与 Grok Build 今日用量。"
               >
                 <Switch
                   aria-label="在菜单栏显示配额"

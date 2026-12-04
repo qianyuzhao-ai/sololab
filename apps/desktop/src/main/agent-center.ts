@@ -32,6 +32,7 @@ import {
   type RequestPermissionOutcome,
   type RequestPermissionResponse,
   type SessionConfigOption,
+  type SessionModeState,
   type SetSessionConfigOptionRequest,
   type SetSessionConfigOptionResponse,
   type SetSessionModeResponse,
@@ -102,6 +103,7 @@ type AgentSlot = {
   client: AcpClient | undefined;
   initialized: InitializeResponse | undefined;
   preset: AgentPreset | undefined;
+  modelContextSizes: Map<string, number>;
   connecting: Promise<InitializeResponse> | undefined;
   state: AgentConnectionState;
   lastReason: string | undefined;
@@ -127,6 +129,96 @@ export type AgentCenterOptions = {
   restartDelaysMs?: number[];
   stableMs?: number;
 };
+
+const GROK_DEFAULT_CONTEXT_TOKENS = 256_000;
+const COST_USD_TICKS_PER_USD = 1e10;
+
+/**
+ * Grok Build CLI 在 session/new 中暂不返回标准 modes，但服务端支持 session/set_mode
+ * （default / plan / ask）以及 `/always-approve on|off`。在这里补齐统一的模式列表。
+ */
+export const GROK_DEFAULT_MODES: SessionModeState = {
+  currentModeId: "default",
+  availableModes: [
+    { id: "default", name: "默认审批", description: "敏感操作和命令执行前由你审批。" },
+    { id: "auto", name: "自动模式", description: "自动批准工具执行，减少审批中断。" },
+    { id: "plan", name: "规划模式", description: "先分析与制定计划，不直接修改文件。" },
+    { id: "ask", name: "仅提问", description: "只读分析与问答，不执行修改或命令。" },
+  ],
+};
+
+function cloneGrokModes(currentModeId = "default"): SessionModeState {
+  return {
+    currentModeId,
+    availableModes: GROK_DEFAULT_MODES.availableModes.map((mode) => ({ ...mode })),
+  };
+}
+
+function extractModelContextSizesFromRaw(rawModels: unknown, target: Map<string, number>): void {
+  if (!Array.isArray(rawModels)) return;
+  for (const item of rawModels) {
+    if (!isRecord(item)) continue;
+    const modelId = typeof item.modelId === "string" ? item.modelId.trim() : "";
+    const meta = isRecord(item._meta) ? item._meta : undefined;
+    const total = meta?.totalContextTokens;
+    if (modelId && typeof total === "number" && Number.isFinite(total) && total > 0) {
+      target.set(modelId, Math.round(total));
+    }
+  }
+}
+
+function extractCurrentModelValue(
+  configOptions?: SessionConfigOption[] | null,
+  models?: unknown,
+): string | undefined {
+  if (configOptions?.length) {
+    const modelOption =
+      configOptions.find((option) => option.category === "model") ??
+      configOptions.find((option) => option.id === "model");
+    if (
+      modelOption &&
+      modelOption.type !== "boolean" &&
+      typeof modelOption.currentValue === "string" &&
+      modelOption.currentValue.trim()
+    ) {
+      return modelOption.currentValue.trim();
+    }
+  }
+  if (
+    isRecord(models) &&
+    typeof models.currentModelId === "string" &&
+    models.currentModelId.trim()
+  ) {
+    return models.currentModelId.trim();
+  }
+  return undefined;
+}
+
+function extractResponseModels(response: unknown): unknown {
+  return isRecord(response) ? response.models : undefined;
+}
+
+function hasModeOption(
+  configOptions?: SessionConfigOption[] | null,
+  modes?: SessionModeState | null,
+): boolean {
+  if (modes?.availableModes?.length) return true;
+  return Boolean(
+    configOptions?.some(
+      (option) => option.type === "select" && (option.category === "mode" || option.id === "mode"),
+    ),
+  );
+}
+
+/** 为不返回初始 modes 的预设（例如 Grok）提供握手阶段模式预览。 */
+export function extractInitialModes(
+  presetId: AgentPresetId,
+  initialized: InitializeResponse | undefined,
+): SessionModeState | undefined {
+  if (!initialized) return undefined;
+  if (presetId === "grok") return cloneGrokModes("default");
+  return undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -246,6 +338,9 @@ export class AgentCenter {
   readonly #options: AgentCenterOptions;
   readonly #slots = new Map<AgentPresetId, AgentSlot>();
   readonly #sessionOwners = new Map<string, AgentPresetId>();
+  readonly #sessionModelIds = new Map<string, string>();
+  readonly #grokSessionModes = new Map<string, string>();
+  readonly #lastContextUsage = new Map<string, string>();
   readonly #listeners = new Set<(event: AgentEvent) => void>();
   readonly #pending = new Map<string, PendingPermissionEntry>();
   #nextPermissionId = 1;
@@ -395,15 +490,26 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(response.sessionId, presetId);
+    this.#recordSessionModels(
+      presetId,
+      response.sessionId,
+      response.configOptions,
+      extractResponseModels(response),
+    );
     this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
-    return { ...response, cwd, presetId };
+    const modes =
+      presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
+        ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
+        : response.modes;
+    return { ...response, ...(modes ? { modes } : {}), cwd, presetId };
   }
 
   async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     const { client, presetId } = await this.#ensureClient(targetPresetId);
     const mcpServers = await this.#mcpServers();
+    this.#lastContextUsage.delete(params.sessionId);
     const response = await this.#runRpc(presetId, () =>
       client.loadSession({
         sessionId: params.sessionId,
@@ -413,8 +519,18 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(params.sessionId, presetId);
+    this.#recordSessionModels(
+      presetId,
+      params.sessionId,
+      response.configOptions,
+      extractResponseModels(response),
+    );
     this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
-    return response;
+    const modes =
+      presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
+        ? cloneGrokModes(this.#grokSessionModes.get(params.sessionId) ?? "default")
+        : response.modes;
+    return modes ? { ...response, modes } : response;
   }
 
   async forkSession(
@@ -433,9 +549,19 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(response.sessionId, presetId);
+    this.#recordSessionModels(
+      presetId,
+      response.sessionId,
+      response.configOptions,
+      extractResponseModels(response),
+    );
     this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
-    return response;
+    const modes =
+      presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
+        ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
+        : response.modes;
+    return modes ? { ...response, modes } : response;
   }
 
   async closeSession(params: AgentCloseSessionParams): Promise<CloseSessionResponse> {
@@ -445,6 +571,9 @@ export class AgentCenter {
       client.closeSession({ sessionId: params.sessionId }),
     );
     this.#sessionOwners.delete(params.sessionId);
+    this.#sessionModelIds.delete(params.sessionId);
+    this.#grokSessionModes.delete(params.sessionId);
+    this.#lastContextUsage.delete(params.sessionId);
     return response;
   }
 
@@ -461,6 +590,7 @@ export class AgentCenter {
         }),
       );
       finish?.(response);
+      this.#emitPromptContextUsage(presetId, params.sessionId, response);
       return response;
     } catch (error) {
       finish?.();
@@ -495,6 +625,7 @@ export class AgentCenter {
             value: params.value,
           };
     const response = await this.#runRpc(presetId, () => client.setConfigOption(request));
+    this.#recordSessionModels(presetId, params.sessionId, response.configOptions, undefined);
     this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
     return response;
   }
@@ -502,6 +633,46 @@ export class AgentCenter {
   async setMode(params: AgentSetModeParams): Promise<SetSessionModeResponse> {
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     const { client, presetId } = await this.#ensureClient(targetPresetId);
+    if (presetId === "grok") {
+      const previous = this.#grokSessionModes.get(params.sessionId) ?? "default";
+      if (params.modeId === "auto") {
+        await this.#runRpc(presetId, () =>
+          client.setMode({ sessionId: params.sessionId, modeId: "default" }),
+        );
+        await this.#runRpc(presetId, () =>
+          client.prompt({
+            sessionId: params.sessionId,
+            prompt: [{ type: "text", text: "/always-approve on" }],
+          }),
+        );
+        this.#grokSessionModes.set(params.sessionId, "auto");
+        this.#emit({
+          kind: "sessionUpdate",
+          presetId,
+          notification: {
+            sessionId: params.sessionId,
+            update: { sessionUpdate: "current_mode_update", currentModeId: "auto" },
+          },
+        });
+        return {};
+      }
+      if (previous === "auto") {
+        await this.#runRpc(presetId, () =>
+          client.prompt({
+            sessionId: params.sessionId,
+            prompt: [{ type: "text", text: "/always-approve off" }],
+          }),
+        );
+      }
+      const response = await this.#runRpc(presetId, () =>
+        client.setMode({
+          sessionId: params.sessionId,
+          modeId: params.modeId,
+        }),
+      );
+      this.#grokSessionModes.set(params.sessionId, params.modeId);
+      return response;
+    }
     return this.#runRpc(presetId, () =>
       client.setMode({
         sessionId: params.sessionId,
@@ -645,6 +816,7 @@ export class AgentCenter {
       client: undefined,
       initialized: undefined,
       preset: undefined,
+      modelContextSizes: new Map(),
       connecting: undefined,
       state: "idle",
       lastReason: undefined,
@@ -785,8 +957,23 @@ export class AgentCenter {
 
     client.onSessionUpdate((notification) => {
       this.#sessionOwners.set(notification.sessionId, slot.presetId);
+      if (notification.update.sessionUpdate === "config_option_update") {
+        this.#recordSessionModels(
+          slot.presetId,
+          notification.sessionId,
+          notification.update.configOptions,
+          undefined,
+        );
+      } else if (
+        slot.presetId === "grok" &&
+        notification.update.sessionUpdate === "current_mode_update" &&
+        this.#grokSessionModes.get(notification.sessionId) !== "auto"
+      ) {
+        this.#grokSessionModes.set(notification.sessionId, notification.update.currentModeId);
+      }
       this.#options.usageTracker?.onSessionUpdate(notification);
       this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
+      this.#maybeEmitMetaContextUsage(slot, notification);
     });
 
     client.onPermissionRequest((request, { signal }) => {
@@ -852,6 +1039,13 @@ export class AgentCenter {
 
     slot.initialized = initialized;
     slot.preset = launchPreset;
+    slot.modelContextSizes.clear();
+    if (isRecord(initialized._meta) && isRecord(initialized._meta.modelState)) {
+      extractModelContextSizesFromRaw(
+        initialized._meta.modelState.availableModels,
+        slot.modelContextSizes,
+      );
+    }
     slot.startedAt = Date.now();
     this.#setSlotState(slot, "ready");
     return initialized;
@@ -966,6 +1160,7 @@ export class AgentCenter {
           agentCapabilities: slot?.initialized?.agentCapabilities ?? null,
           authMethods: slot?.initialized?.authMethods ?? [],
           initialConfigOptions: extractInitialConfigOptions(slot?.initialized),
+          initialModes: extractInitialModes(preset.id, slot?.initialized),
         };
       }),
     );
@@ -1000,6 +1195,111 @@ export class AgentCenter {
       state,
       ...(reason !== undefined ? { reason } : {}),
     });
+  }
+
+  #recordSessionModels(
+    presetId: AgentPresetId,
+    sessionId: string,
+    configOptions?: SessionConfigOption[] | null,
+    models?: unknown,
+  ): void {
+    const slot = this.#slots.get(presetId);
+    if (slot && isRecord(models)) {
+      extractModelContextSizesFromRaw(models.availableModels, slot.modelContextSizes);
+    }
+    const modelId = extractCurrentModelValue(configOptions, models);
+    if (modelId) this.#sessionModelIds.set(sessionId, modelId);
+  }
+
+  #resolveContextWindowSize(
+    slot: AgentSlot | undefined,
+    sessionId: string,
+    modelId?: string,
+  ): number | undefined {
+    const resolvedModel = modelId ?? this.#sessionModelIds.get(sessionId);
+    if (slot) {
+      if (resolvedModel) {
+        const matched = slot.modelContextSizes.get(resolvedModel);
+        if (matched && matched > 0) return matched;
+      }
+      const first = slot.modelContextSizes.values().next().value;
+      if (typeof first === "number" && first > 0) return first;
+      if (slot.presetId === "grok") return GROK_DEFAULT_CONTEXT_TOKENS;
+    }
+    return undefined;
+  }
+
+  #emitSyntheticUsageUpdate(
+    slot: AgentSlot | undefined,
+    sessionId: string,
+    used: number,
+    costUsd?: number,
+    modelId?: string,
+  ): void {
+    if (!slot || !Number.isFinite(used) || used <= 0) return;
+    const size = this.#resolveContextWindowSize(slot, sessionId, modelId);
+    if (!size || size <= 0) return;
+    const roundedUsed = Math.round(used);
+    const dedupeKey = `${roundedUsed}:${size}:${costUsd !== undefined ? costUsd.toFixed(6) : ""}`;
+    if (this.#lastContextUsage.get(sessionId) === dedupeKey) return;
+    this.#lastContextUsage.set(sessionId, dedupeKey);
+    this.#emit({
+      kind: "sessionUpdate",
+      presetId: slot.presetId,
+      notification: {
+        sessionId,
+        update: {
+          sessionUpdate: "usage_update",
+          used: roundedUsed,
+          size,
+          ...(costUsd !== undefined ? { cost: { amount: costUsd, currency: "USD" } } : {}),
+        },
+      },
+    });
+  }
+
+  #maybeEmitMetaContextUsage(
+    slot: AgentSlot,
+    notification: { sessionId: string; update: { sessionUpdate: string }; _meta?: unknown },
+  ): void {
+    if (notification.update.sessionUpdate === "usage_update") {
+      this.#lastContextUsage.delete(notification.sessionId);
+      return;
+    }
+    if (!isRecord(notification._meta)) return;
+    const totalTokens = notification._meta.totalTokens;
+    if (typeof totalTokens === "number" && Number.isFinite(totalTokens) && totalTokens > 0) {
+      this.#emitSyntheticUsageUpdate(slot, notification.sessionId, totalTokens);
+    }
+  }
+
+  #emitPromptContextUsage(
+    presetId: AgentPresetId,
+    sessionId: string,
+    response: PromptResponse,
+  ): void {
+    if (!isRecord(response._meta)) return;
+    const meta = response._meta;
+    const totalTokens = meta.totalTokens;
+    if (typeof totalTokens !== "number" || !Number.isFinite(totalTokens) || totalTokens <= 0) {
+      return;
+    }
+    const modelId =
+      typeof meta.modelId === "string" && meta.modelId.trim() ? meta.modelId.trim() : undefined;
+    if (modelId) this.#sessionModelIds.set(sessionId, modelId);
+    const metaUsage = isRecord(meta.usage) ? meta.usage : undefined;
+    const costTicks = metaUsage?.costUsdTicks;
+    const costUsd =
+      typeof costTicks === "number" && Number.isFinite(costTicks) && costTicks >= 0
+        ? costTicks / COST_USD_TICKS_PER_USD
+        : undefined;
+    this.#emitSyntheticUsageUpdate(
+      this.#slots.get(presetId),
+      sessionId,
+      totalTokens,
+      costUsd,
+      modelId,
+    );
   }
 
   #emit(event: AgentEvent): void {

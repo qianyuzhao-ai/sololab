@@ -15,6 +15,122 @@ import type {
 import type { ActiveUsageTask } from "../shared/usage.ts";
 import type { UsageStore } from "./usage-store.ts";
 
+const COST_USD_TICKS_PER_USD = 1e10;
+
+type ExtractedPromptUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  cachedReadTokens: number;
+  cachedWriteTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+  reportedCostUsd?: number;
+  modelId?: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function finiteNonNeg(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * 从 ACP `PromptResponse` 提取单轮 Token 拆解与费用。
+ *
+ * - 优先读取标准 `response.usage`（例如 Antigravity CLI）；
+ * - 若缺失，则兼容读取 `response._meta.usage` / `response._meta`（例如 Grok Build CLI），
+ *   并将 Grok 包含缓存读取的 `inputTokens` 与包含思考的 `outputTokens` 折算为与 UsageStore 一致的非重叠拆解。
+ */
+export function extractPromptUsage(response?: PromptResponse): ExtractedPromptUsage | null {
+  if (!response) return null;
+
+  const standard = response.usage;
+  if (standard) {
+    const inputTokens = finiteNonNeg(standard.inputTokens);
+    const outputTokens = finiteNonNeg(standard.outputTokens);
+    const cachedReadTokens = finiteNonNeg(standard.cachedReadTokens);
+    const cachedWriteTokens = finiteNonNeg(standard.cachedWriteTokens);
+    const thoughtTokens = finiteNonNeg(standard.thoughtTokens);
+    const totalTokens = finiteNonNeg(standard.totalTokens);
+    if (
+      totalTokens > 0 ||
+      inputTokens > 0 ||
+      outputTokens > 0 ||
+      cachedReadTokens > 0 ||
+      thoughtTokens > 0
+    ) {
+      return {
+        inputTokens,
+        outputTokens,
+        cachedReadTokens,
+        cachedWriteTokens,
+        thoughtTokens,
+        totalTokens,
+      };
+    }
+  }
+
+  const meta = isRecord(response._meta) ? response._meta : undefined;
+  if (!meta) return null;
+  const metaUsage = isRecord(meta.usage) ? meta.usage : undefined;
+  const src = metaUsage ?? meta;
+
+  const rawInput = finiteNonNeg(src.inputTokens);
+  const rawOutput = finiteNonNeg(src.outputTokens);
+  const cachedReadTokens = finiteNonNeg(src.cachedReadTokens);
+  const cachedWriteTokens = finiteNonNeg(src.cacheCreationTokens ?? src.cachedWriteTokens);
+  const thoughtTokens = finiteNonNeg(src.reasoningTokens ?? src.thoughtTokens);
+  const rawTotal = finiteNonNeg(src.totalTokens);
+
+  if (
+    rawTotal <= 0 &&
+    rawInput <= 0 &&
+    rawOutput <= 0 &&
+    cachedReadTokens <= 0 &&
+    thoughtTokens <= 0
+  ) {
+    return null;
+  }
+
+  // Grok 的 _meta.usage.inputTokens 包含 cachedReadTokens，outputTokens 包含 reasoningTokens。
+  const inputIncludesCache =
+    cachedReadTokens > 0 && rawInput >= cachedReadTokens && rawInput + rawOutput >= rawTotal;
+  const inputTokens = inputIncludesCache ? rawInput - cachedReadTokens : rawInput;
+
+  const outputIncludesThought =
+    thoughtTokens > 0 &&
+    rawOutput >= thoughtTokens &&
+    (rawTotal === 0 || rawInput + rawOutput === rawTotal);
+  const outputTokens = outputIncludesThought ? rawOutput - thoughtTokens : rawOutput;
+
+  const totalTokens =
+    rawTotal > 0
+      ? rawTotal
+      : inputTokens + outputTokens + cachedReadTokens + cachedWriteTokens + thoughtTokens;
+
+  const costTicks = src.costUsdTicks;
+  const reportedCostUsd =
+    typeof costTicks === "number" && Number.isFinite(costTicks) && costTicks >= 0
+      ? costTicks / COST_USD_TICKS_PER_USD
+      : undefined;
+
+  const modelId =
+    typeof meta.modelId === "string" && meta.modelId.trim() ? meta.modelId.trim() : undefined;
+
+  return {
+    inputTokens,
+    outputTokens,
+    cachedReadTokens,
+    cachedWriteTokens,
+    thoughtTokens,
+    totalTokens,
+    reportedCostUsd,
+    modelId,
+  };
+}
+
 function extractModelId(configOptions?: SessionConfigOption[] | null): string | undefined {
   if (!configOptions?.length) return undefined;
   const modelOption =
@@ -67,6 +183,7 @@ export class UsageTracker {
   activeTasks(): ActiveUsageTask[] {
     return Array.from(this.#active.values(), (entry) => ({
       sessionId: entry.sessionId,
+      presetId: entry.presetId,
       title: entry.title,
       modelId: entry.modelId,
       startedAt: entry.startedAt,
@@ -147,15 +264,8 @@ export class UsageTracker {
         this.#active.delete(sessionId);
         this.#emit();
       }
-      const usage = response?.usage;
+      const usage = extractPromptUsage(response);
       if (!usage) return;
-      const hasTokens =
-        usage.totalTokens > 0 ||
-        usage.inputTokens > 0 ||
-        usage.outputTokens > 0 ||
-        (usage.cachedReadTokens ?? 0) > 0 ||
-        (usage.thoughtTokens ?? 0) > 0;
-      if (!hasTokens) return;
 
       const finishedAt = this.#now();
       const ttftMs =
@@ -166,18 +276,19 @@ export class UsageTracker {
       this.#store.recordTurn({
         sessionId,
         presetId,
-        modelId: entry.modelId ?? this.#models.get(sessionId) ?? presetId,
+        modelId: entry.modelId ?? this.#models.get(sessionId) ?? usage.modelId ?? presetId,
         startedAt: entry.startedAt,
         finishedAt,
         ttftMs,
         genDurationMs,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
-        cachedReadTokens: usage.cachedReadTokens ?? 0,
-        cachedWriteTokens: usage.cachedWriteTokens ?? 0,
-        thoughtTokens: usage.thoughtTokens ?? 0,
+        cachedReadTokens: usage.cachedReadTokens,
+        cachedWriteTokens: usage.cachedWriteTokens,
+        thoughtTokens: usage.thoughtTokens,
         totalTokens: usage.totalTokens,
-        stopReason: response.stopReason,
+        reportedCostUsd: usage.reportedCostUsd,
+        stopReason: response?.stopReason,
       });
     };
   }

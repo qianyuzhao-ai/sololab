@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { BrowserWindow, nativeImage, screen, Tray } from "electron";
 
 const POPOVER_WIDTH = 308;
-const POPOVER_HEIGHT = 296;
+const POPOVER_HEIGHT = 396;
 
 /**
  * 由 `resources/sololab-logo.icon/Assets/Avatar.svg` 生成的 36×36（@2x，逻辑 18×18）单色抗锯齿 Template PNG。
@@ -78,7 +78,7 @@ export class UsageTrayController {
 
   #createTray(): void {
     const tray = new Tray(createTrayTemplateIcon());
-    tray.setToolTip("SoloLab · Antigravity 用量");
+    tray.setToolTip("SoloLab · Coding 用量");
     tray.setIgnoreDoubleClickEvents(true);
     tray.on("click", () => this.#togglePopover());
     this.#tray = tray;

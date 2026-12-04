@@ -123,6 +123,7 @@ export type {
   UsageDailyPoint,
   UsageEvent,
   UsageModelStats,
+  UsagePresetStats,
   UsageRange,
   UsageSettings,
   UsageSettingsInput,
