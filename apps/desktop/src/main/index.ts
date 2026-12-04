@@ -2,13 +2,11 @@
  * SoloLab 的 Mac App（Electron 版）主进程。
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
- * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
- * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）、笔记（notes-store.ts）也在这里。
+ * ACP Agent 中心（agent-center.ts）在这里，界面经 IPC 用它；
+ * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts / workspace-files.ts）、笔记（notes-store.ts）也在这里。
  */
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { type RequestId, type ServerReply, serializeError } from "@sololab/codex-protocol";
+import { serializeAgentError } from "@sololab/agent-protocol";
 import {
   app,
   BrowserWindow,
@@ -19,22 +17,43 @@ import {
   session,
   shell,
 } from "electron";
-import { type BrowserRect, channels, type NoteBlock, type ThemeSource } from "../shared/api.ts";
+import {
+  type AgentPresetId,
+  type AgentPromptInput,
+  type AgentRequestOutcome,
+  type BrowserRect,
+  channels,
+  type NoteBlock,
+  type RequestPermissionOutcome,
+  type ThemeSource,
+  type UsageEvent,
+  type UsageRange,
+} from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
+import { AgentEventBatcher } from "./agent-batcher.ts";
+import { AgentCenter } from "./agent-center.ts";
+import { AgentConfigStore } from "./agent-config.ts";
+import { AgentProjectsStore } from "./agent-projects.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
-import { CodexCenter } from "./codex-center.ts";
-import { CodexRuntime } from "./codex-runtime.ts";
-import { EventBatcher } from "./event-batcher.ts";
+import { CanvasMcp } from "./canvas-mcp.ts";
+import { CanvasStore } from "./canvas-store.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { MemoryMcp } from "./memory-mcp.ts";
+import {
+  MemoryStore,
+  parseMemoryCreateInput,
+  parseMemorySettingsInput,
+  parseMemoryUpdateInput,
+} from "./memory-store.ts";
 import { checkNotesAI } from "./notes-ai-check.ts";
 import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
 import { notesAIModel } from "./notes-ai-model.ts";
 import { NotesAISettingsStore } from "./notes-ai-settings.ts";
 import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
-import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
+import { NotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
 import {
   APP_URL,
@@ -45,6 +64,20 @@ import {
 import { loadShellPath } from "./shell-path.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
+import { listModelPrices } from "./usage-pricing.ts";
+import { UsageQuotaService } from "./usage-quota.ts";
+import { UsageStore } from "./usage-store.ts";
+import { UsageTracker } from "./usage-tracker.ts";
+import { UsageTrayController } from "./usage-tray.ts";
+import {
+  createWorkspaceDirectory,
+  FileWatchers,
+  gitExec,
+  readDirectory,
+  readWorkspaceFile,
+  searchWorkspaceFiles,
+  writeWorkspaceFile,
+} from "./workspace-files.ts";
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
@@ -72,36 +105,88 @@ const pages = new NotesStore(join(app.getPath("userData"), "notes"));
 /** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
 const notesMcp = new NotesMcp(() => pages);
 const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
-/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，Codex 照常能用，只是没有笔记工具。 */
+/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，ACP Agent 照常能用，只是没有笔记工具。 */
 let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
-const runtime = new CodexRuntime(join(app.getPath("appData"), "app.sololab.desktop", "codex"));
-const codex = new CodexCenter({
-  launch: async () => withNotesMcp(await runtime.launch(), await notesMcpUrl),
+/** 全局个人记忆：存在 App 数据目录的数据库里，跨项目与跨 Agent 共享。 */
+const memories = new MemoryStore(join(app.getPath("userData"), "memories"));
+const memoryMcp = new MemoryMcp(() => memories);
+const MEMORY_MCP_PORT = app.isPackaged ? 47823 : 47824;
+let memoryMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
+/** 内置 Excalidraw 画布：存在 App 数据目录的 SQLite 里，通过 MCP 暴露给 Coding Agent。 */
+const canvases = new CanvasStore(join(app.getPath("userData"), "canvases"));
+const canvasMcp = new CanvasMcp(() => canvases);
+const CANVAS_MCP_PORT = app.isPackaged ? 47825 : 47826;
+let canvasMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
+const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
+const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
+const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
+const usageTracker = new UsageTracker(usageStore);
+const usageQuota = new UsageQuotaService({
+  getCommand: async () => {
+    const snapshot = await agentConfig.load();
+    return snapshot.config.overrides?.agy?.command?.trim() || "agy";
+  },
+});
+const usageTray = new UsageTrayController({
+  getUrl: () => new URL("tray/usage", rendererUrl ?? APP_URL).toString(),
+  onOpen: () => {
+    void usageQuota.refreshIfStale();
+  },
+});
+const agentCenter = new AgentCenter({
+  config: agentConfig,
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
-  origins: new ThreadOrigins(join(app.getPath("userData"), "codex-thread-origins.json")),
+  origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
+  defaultCwd: join(app.getPath("userData"), "agent-scratch"),
+  getNotesMcpUrl: () => notesMcpUrl,
+  getMemoryMcpUrl: () => memoryMcpUrl,
+  getCanvasMcpUrl: () => canvasMcpUrl,
+  getMemoryPrompt: () => memories.promptContext(),
+  usageTracker,
 });
 
 /** 中心的事件攒一帧再发给界面。 */
-const batcher = new EventBatcher((events) => {
+const agentBatcher = new AgentEventBatcher((events) => {
   const contents = mainWindow?.webContents;
-  if (contents && !contents.isDestroyed()) contents.send(channels.codexEvents, events);
+  if (contents && !contents.isDestroyed()) contents.send(channels.agentEvents, events);
 });
 /** 界面这边的订阅。页面每次（重新）连接都换一个新的，中心会补发还没回答的审批。 */
-let unsubscribeUi: (() => void) | undefined;
+let unsubscribeAgentUi: (() => void) | undefined;
 
 const terminals = new Terminals();
 const browsers = new Browsers(() => mainWindow);
+const fileWatchers = new FileWatchers();
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
   if (contents && !contents.isDestroyed()) contents.send(channel, message);
 }
 
-function attachUi() {
-  unsubscribeUi?.();
-  batcher.clear();
-  unsubscribeUi = codex.subscribe((event) => batcher.push(event));
+/** 用量事件同时推给主窗口和菜单栏 Popover。 */
+function sendUsageEvent(event: UsageEvent) {
+  sendToUi(channels.usageEvent, event);
+  const trayContents = usageTray.webContents;
+  if (trayContents) trayContents.send(channels.usageEvent, event);
+}
+
+function attachAgentUi() {
+  unsubscribeAgentUi?.();
+  agentBatcher.clear();
+  unsubscribeAgentUi = agentCenter.subscribe((event) => agentBatcher.push(event));
+}
+
+async function runAgentOutcome<T>(op: () => Promise<T>): Promise<AgentRequestOutcome<T>> {
+  try {
+    return { ok: true, result: await op() };
+  } catch (error) {
+    return { ok: false, error: serializeAgentError(error) };
+  } finally {
+    // 确保 session/load 重放的 session/update 等通知先送到界面，再返回 RPC 结果。
+    agentBatcher.flush();
+  }
 }
 
 function createWindow() {
@@ -154,11 +239,18 @@ function createWindow() {
   });
   window.on("closed", () => {
     notesAIJobs.cancelAll();
+    fileWatchers.closeAll();
     mainWindow = undefined;
   });
-  window.webContents.on("render-process-gone", () => notesAIJobs.cancelAll());
+  window.webContents.on("render-process-gone", () => {
+    notesAIJobs.cancelAll();
+    fileWatchers.closeAll();
+  });
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
-    if (isMainFrame && !inPlace) notesAIJobs.cancelAll();
+    if (isMainFrame && !inPlace) {
+      notesAIJobs.cancelAll();
+      fileWatchers.closeAll();
+    }
   });
 
   void window.loadURL(rendererUrl ?? APP_URL);
@@ -175,16 +267,17 @@ async function openExternal(url: string) {
   await shell.openExternal(url);
 }
 
-/** 只认主窗口自己的页面发来的请求，别的（比如以后的内置浏览器）一律拒绝。 */
+/** 只认主窗口和菜单栏 Popover 发来的请求，别的（比如内置浏览器）一律拒绝。 */
 function handle<A extends unknown[], R>(
   channel: string,
   handler: (event: IpcMainInvokeEvent, ...args: A) => R,
 ) {
   ipcMain.handle(channel, (event, ...args) => {
     const frame = event.senderFrame;
+    const isMain = Boolean(mainWindow && event.sender === mainWindow.webContents);
+    const isTray = Boolean(usageTray.webContents && event.sender === usageTray.webContents);
     if (
-      !mainWindow ||
-      event.sender !== mainWindow.webContents ||
+      (!isMain && !isTray) ||
       !frame ||
       frame !== event.sender.mainFrame ||
       !isAppUrl(frame.url)
@@ -196,6 +289,169 @@ function handle<A extends unknown[], R>(
 }
 
 function registerIpc() {
+  const pickProjectDialog = async (): Promise<string | null> => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: "选择 Coding 项目目录",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+  const pickFolderDialog = async (title: unknown): Promise<string | null> => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: typeof title === "string" ? title : undefined,
+      properties: ["openDirectory"],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+  const pickAttachmentsDialog = async () => {
+    const window = mainWindow;
+    if (!window) return [];
+    const result = await dialog.showOpenDialog(window, {
+      properties: ["openFile", "openDirectory", "multiSelections"],
+    });
+    if (result.canceled) return [];
+    return resolveAttachments(result.filePaths);
+  };
+
+  // ---- ACP Agent ----
+  handle(channels.agentConnect, (_event, presetId: unknown) => {
+    attachAgentUi();
+    return runAgentOutcome(() => agentCenter.connect(optionalPresetId(presetId)));
+  });
+  handle(channels.agentStatus, () => runAgentOutcome(() => agentCenter.status()));
+  handle(channels.agentRestart, (_event, presetId: unknown) => {
+    attachAgentUi();
+    return runAgentOutcome(() => agentCenter.restart(optionalPresetId(presetId)));
+  });
+  handle(channels.agentStderr, (_event, presetId: unknown) =>
+    agentCenter.stderr(optionalPresetId(presetId)),
+  );
+  handle(channels.agentListSessions, (_event, params: unknown) => {
+    const obj = optionalRecord(params);
+    return runAgentOutcome(() =>
+      agentCenter.listSessions({
+        cwd: optionalString(obj.cwd),
+        cursor: optionalString(obj.cursor),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentNewSession, (_event, params: unknown) => {
+    const obj = optionalRecord(params);
+    return runAgentOutcome(() =>
+      agentCenter.newSession(
+        {
+          cwd: optionalString(obj.cwd),
+          additionalDirectories: optionalStringArray(obj.additionalDirectories),
+          presetId: optionalPresetId(obj.presetId),
+        },
+        "user",
+      ),
+    );
+  });
+  handle(channels.agentLoadSession, (_event, params: unknown) => {
+    const obj = record(params, "加载会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.loadSession({
+        sessionId: string(obj.sessionId),
+        cwd: string(obj.cwd),
+        additionalDirectories: optionalStringArray(obj.additionalDirectories),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentForkSession, (_event, params: unknown) => {
+    const obj = record(params, "分叉会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.forkSession(
+        {
+          sessionId: string(obj.sessionId),
+          cwd: string(obj.cwd),
+          additionalDirectories: optionalStringArray(obj.additionalDirectories),
+          presetId: optionalPresetId(obj.presetId),
+        },
+        "user",
+      ),
+    );
+  });
+  handle(channels.agentCloseSession, (_event, params: unknown) => {
+    const obj = record(params, "关闭会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.closeSession({
+        sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentPrompt, (_event, params: unknown) => {
+    const obj = record(params, "发送消息参数不对");
+    if (!Array.isArray(obj.prompt)) throw new Error("prompt 必须是内容块数组");
+    return runAgentOutcome(() =>
+      agentCenter.prompt({
+        sessionId: string(obj.sessionId),
+        prompt: obj.prompt as AgentPromptInput[],
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentCancel, (_event, params: unknown) => {
+    const obj = record(params, "取消会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.cancel({
+        sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentSetConfigOption, (_event, params: unknown) => {
+    const obj = record(params, "配置项参数不对");
+    const value = obj.value;
+    if (typeof value !== "string" && typeof value !== "boolean") {
+      throw new Error("配置项值必须是字符串或布尔值");
+    }
+    return runAgentOutcome(() =>
+      agentCenter.setConfigOption({
+        sessionId: string(obj.sessionId),
+        configId: string(obj.configId),
+        value,
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentSetMode, (_event, params: unknown) => {
+    const obj = record(params, "模式参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.setMode({
+        sessionId: string(obj.sessionId),
+        modeId: string(obj.modeId),
+        presetId: optionalPresetId(obj.presetId),
+      }),
+    );
+  });
+  handle(channels.agentRespondPermission, (_event, requestId: unknown, outcome: unknown) => {
+    agentCenter.respondPermission(string(requestId), permissionOutcome(outcome));
+  });
+  handle(channels.agentListProjects, () => agentProjects.list());
+  handle(channels.agentAddProject, (_event, path: unknown) => agentProjects.add(string(path)));
+  handle(channels.agentRemoveProject, (_event, path: unknown) =>
+    agentProjects.remove(string(path)),
+  );
+  handle(channels.agentPickProject, () => pickProjectDialog());
+  handle(channels.agentPickFolder, (_event, title: unknown) => pickFolderDialog(title));
+  handle(channels.agentPickAttachments, () => pickAttachmentsDialog());
+  handle(channels.agentDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
+  handle(channels.agentGetConfig, () => runAgentOutcome(() => agentCenter.getConfig()));
+  handle(channels.agentSaveConfig, (_event, input: unknown) =>
+    runAgentOutcome(() => agentCenter.saveConfig(input)),
+  );
+  handle(channels.agentProbe, (_event, presetId: unknown) =>
+    runAgentOutcome(() => agentCenter.probeAgent(optionalPresetId(presetId))),
+  );
+
   handle(channels.notesAITest, async () => {
     if (testingNotesAI) throw new Error("连接测试正在进行");
     testingNotesAI = true;
@@ -214,78 +470,6 @@ function registerIpc() {
   handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
   handle(channels.notesAISettings, () => notesAISettings.load());
   handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
-  handle(channels.codexRuntimeStatus, () => runtime.status());
-  handle(channels.codexInstallRuntime, (event) =>
-    runtime.install((progress) => event.sender.send(channels.codexInstallProgress, progress)),
-  );
-  handle(channels.codexConnect, async () => {
-    attachUi();
-    return codex.ready();
-  });
-  handle(channels.codexRequest, async (_event, method: unknown, params: unknown) => {
-    if (typeof method !== "string") throw new Error("Codex 方法名必须是字符串");
-    try {
-      const result = await codex.request(method, params, "user");
-      return { ok: true, result };
-    } catch (error) {
-      return { ok: false, error: serializeError(error) };
-    } finally {
-      // 先把攒着的通知发出去，再回结果，界面看到的顺序跟 app-server 发的一样。
-      batcher.flush();
-    }
-  });
-  handle(channels.codexRespond, (_event, id: unknown, reply: unknown) => {
-    if (typeof id !== "string" && typeof id !== "number") throw new Error("请求 id 不对");
-    if (typeof reply !== "object" || reply === null) throw new Error("回复格式不对");
-    codex.respond(id as RequestId, reply as ServerReply);
-  });
-  handle(channels.codexRestart, async () => {
-    await codex.restart();
-  });
-  handle(channels.codexStderr, () => codex.stderr());
-  handle(channels.codexPickProject, async () => {
-    const window = mainWindow;
-    if (!window) return null;
-    const result = await dialog.showOpenDialog(window, {
-      title: "选择 Coding 项目目录",
-      properties: ["openDirectory", "createDirectory"],
-    });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
-  });
-  handle(channels.codexPickFolder, async (_event, title: unknown) => {
-    const window = mainWindow;
-    if (!window) return null;
-    const result = await dialog.showOpenDialog(window, {
-      title: typeof title === "string" ? title : undefined,
-      properties: ["openDirectory"],
-    });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
-  });
-  handle(channels.codexPickAttachments, async () => {
-    const window = mainWindow;
-    if (!window) return [];
-    const result = await dialog.showOpenDialog(window, {
-      properties: ["openFile", "openDirectory", "multiSelections"],
-    });
-    if (result.canceled) return [];
-    return resolveAttachments(result.filePaths);
-  });
-  handle(channels.codexDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
-  handle(channels.codexProjectlessThreads, async () => {
-    let raw: string;
-    try {
-      raw = await readFile(join(homedir(), ".codex", ".codex-global-state.json"), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw new Error("无法读取本机 Codex 会话归属");
-    }
-    try {
-      const ids = JSON.parse(raw)["projectless-thread-ids"] ?? [];
-      return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
-    } catch {
-      throw new Error("无法解析本机 Codex 会话归属");
-    }
-  });
   // ---- 终端 ----
   handle(
     channels.terminalStart,
@@ -333,6 +517,35 @@ function registerIpc() {
     openWith(string(path), app === null ? null : string(app)),
   );
   handle(channels.filesReveal, (_event, path: unknown) => reveal(string(path)));
+  handle(channels.filesReadDirectory, (_event, path: unknown) => readDirectory(string(path)));
+  handle(channels.filesReadFile, (_event, path: unknown) => readWorkspaceFile(string(path)));
+  handle(
+    channels.filesWriteFile,
+    (_event, path: unknown, dataBase64: unknown, options: unknown) => {
+      const opts = optionalRecord(options);
+      return writeWorkspaceFile(string(path), string(dataBase64), {
+        mkdirp: opts.mkdirp === true,
+      });
+    },
+  );
+  handle(channels.filesCreateDirectory, (_event, path: unknown) =>
+    createWorkspaceDirectory(string(path)),
+  );
+  handle(channels.filesWatch, (_event, watchId: unknown, path: unknown) => {
+    fileWatchers.watch(string(watchId), string(path), (event) =>
+      sendToUi(channels.filesChanged, event),
+    );
+  });
+  handle(channels.filesUnwatch, (_event, watchId: unknown) =>
+    fileWatchers.unwatch(string(watchId)),
+  );
+  handle(channels.filesSearch, (_event, root: unknown, query: unknown) =>
+    searchWorkspaceFiles(string(root), string(query)),
+  );
+  handle(channels.filesGitExec, (_event, cwd: unknown, args: unknown) => {
+    if (!Array.isArray(args)) throw new Error("Git 参数必须是数组");
+    return gitExec(string(cwd), args as string[]);
+  });
 
   // ---- 笔记 ----
   const parent = (value: unknown) => (value === null || value === undefined ? null : string(value));
@@ -386,6 +599,101 @@ function registerIpc() {
     pages.readAsset(string(id), string(fileName)),
   );
 
+  // ---- 个人记忆 ----
+  handle(channels.memoriesList, () => memories.list());
+  handle(channels.memoriesSearch, (_event, query: unknown) => memories.search(string(query)));
+  handle(channels.memoriesCreate, (_event, input: unknown) =>
+    memories.create(parseMemoryCreateInput(input)),
+  );
+  handle(channels.memoriesUpdate, (_event, id: unknown, input: unknown) =>
+    memories.update(string(id), parseMemoryUpdateInput(input)),
+  );
+  handle(channels.memoriesRemove, (_event, id: unknown) => memories.remove(string(id)));
+  handle(channels.memoriesClear, () => memories.clear());
+  handle(channels.memoriesGetSettings, () => memories.getSettings());
+  handle(channels.memoriesSaveSettings, (_event, input: unknown) =>
+    memories.saveSettings(parseMemorySettingsInput(input)),
+  );
+
+  // ---- 内置 Excalidraw 画布 ----
+  handle(channels.canvasList, () => canvases.list());
+  handle(channels.canvasRead, (_event, id: unknown) => canvases.read(string(id)));
+  handle(channels.canvasCreate, (_event, title: unknown) =>
+    canvases.create({ title: optionalString(title) }, "user"),
+  );
+  handle(channels.canvasSave, (_event, id: unknown, input: unknown) => {
+    const obj = record(input, "画布保存参数格式不对");
+    return canvases.save(
+      string(id),
+      {
+        title: optionalString(obj.title),
+        elements: Array.isArray(obj.elements) ? (obj.elements as Record<string, unknown>[]) : [],
+        appState:
+          obj.appState && typeof obj.appState === "object" && !Array.isArray(obj.appState)
+            ? (obj.appState as Record<string, unknown>)
+            : undefined,
+        files:
+          obj.files && typeof obj.files === "object" && !Array.isArray(obj.files)
+            ? (obj.files as Record<string, unknown>)
+            : undefined,
+      },
+      "user",
+    );
+  });
+  handle(channels.canvasRename, (_event, id: unknown, title: unknown) =>
+    canvases.rename(string(id), string(title), "user"),
+  );
+  handle(channels.canvasRemove, (_event, id: unknown) => canvases.remove(string(id)));
+
+  handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
+  handle(channels.usageRefreshQuota, () => usageQuota.refresh());
+  handle(channels.usageSummary, (_event, range: unknown, filter: unknown) => {
+    const valid = usageRange(range);
+    const obj = optionalRecord(filter);
+    return usageStore.summary(valid, usageTracker.activeTasks(), {
+      presetId: optionalString(obj.presetId),
+      modelId: optionalString(obj.modelId),
+    });
+  });
+  handle(channels.usageLogs, (_event, query: unknown) => {
+    const obj = optionalRecord(query);
+    return usageStore.recentTurns({
+      range: obj.range === undefined ? "all" : usageRange(obj.range),
+      presetId: optionalString(obj.presetId),
+      modelId: optionalString(obj.modelId),
+      limit: typeof obj.limit === "number" && Number.isFinite(obj.limit) ? obj.limit : undefined,
+    });
+  });
+  handle(channels.usagePricing, () => listModelPrices());
+  handle(channels.usageGetSettings, () => usageStore.getSettings());
+  handle(channels.usageSaveSettings, (_event, input: unknown) => {
+    const obj = record(input, "用量设置必须是对象");
+    const saved = usageStore.saveSettings(obj);
+    usageTray.setEnabled(saved.menuBarEnabled);
+    if (saved.menuBarEnabled) usageQuota.startPolling();
+    else usageQuota.stopPolling();
+    return saved;
+  });
+  handle(channels.usageResizeTray, (_event, height: unknown) => {
+    usageTray.setContentHeight(number(height));
+  });
+  handle(channels.usageOpenDetails, () => {
+    usageTray.hide();
+    const existed = Boolean(mainWindow);
+    if (!mainWindow) createWindow();
+    const target = mainWindow;
+    if (!target) return;
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+    const go = () => sendToUi(channels.appNavigate, "/settings/coding/usage");
+    if (!existed || target.webContents.isLoading()) {
+      target.webContents.once("did-finish-load", go);
+    } else {
+      go();
+    }
+  });
+
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
@@ -411,6 +719,52 @@ function string(value: unknown): string {
 function number(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("参数必须是数字");
   return value;
+}
+
+function record(value: unknown, message = "参数必须是对象"): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(message);
+  return value as Record<string, unknown>;
+}
+
+function optionalRecord(value: unknown): Record<string, unknown> {
+  if (value === undefined || value === null) return {};
+  return record(value);
+}
+
+function optionalString(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return string(value);
+}
+
+function optionalStringArray(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    throw new Error("参数必须是字符串数组");
+  }
+  return value as string[];
+}
+
+function optionalPresetId(value: unknown): AgentPresetId | undefined {
+  if (value === undefined || value === null) return undefined;
+  const id = string(value);
+  if (id !== "agy" && id !== "grok" && id !== "codex" && id !== "claude" && id !== "custom") {
+    throw new Error(`未知 Agent 预设：${id}`);
+  }
+  return id;
+}
+
+function permissionOutcome(value: unknown): RequestPermissionOutcome {
+  const obj = record(value, "权限回复格式不对");
+  if (obj.outcome === "cancelled") return { outcome: "cancelled" };
+  if (obj.outcome === "selected" && typeof obj.optionId === "string" && obj.optionId.trim()) {
+    return { outcome: "selected", optionId: obj.optionId };
+  }
+  throw new Error("权限回复必须是 selected 或 cancelled");
+}
+
+function usageRange(value: unknown): UsageRange {
+  if (value === "today" || value === "7d" || value === "30d" || value === "all") return value;
+  throw new Error(`未知统计范围：${String(value)}`);
 }
 
 function browserRect(value: unknown): BrowserRect {
@@ -446,12 +800,32 @@ if (!app.requestSingleInstanceLock()) {
     );
     registerIpc();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
+    memories.subscribe((event) => sendToUi(channels.memoriesEvent, event));
+    canvases.subscribe((event) => sendToUi(channels.canvasEvent, event));
+    usageStore.subscribe((event) => sendUsageEvent(event));
+    usageTracker.subscribe((tasks) => sendUsageEvent({ kind: "activeTasksChanged", tasks }));
+    usageQuota.subscribe((quota) => sendUsageEvent({ kind: "quotaUpdated", quota }));
+    const initialUsageSettings = usageStore.getSettings();
+    usageTray.setEnabled(initialUsageSettings.menuBarEnabled);
+    if (initialUsageSettings.menuBarEnabled) {
+      usageQuota.startPolling();
+    }
     // 进废纸篓满 30 天的，启动时清掉。清不成不影响用。
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
     notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
       console.error("笔记的 MCP 服务没起来：", error);
       return undefined;
     });
+    memoryMcpUrl = memoryMcp.start(MEMORY_MCP_PORT).catch((error) => {
+      console.error("记忆的 MCP 服务没起来：", error);
+      return undefined;
+    });
+    canvasMcpUrl = canvasMcp.start(CANVAS_MCP_PORT).catch((error) => {
+      console.error("画布的 MCP 服务没起来：", error);
+      return undefined;
+    });
+    // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
+    void agentCenter.connect().catch(() => {});
     createWindow();
   });
 
@@ -460,15 +834,23 @@ if (!app.requestSingleInstanceLock()) {
     else createWindow();
   });
 
-  // 退出前先把 Codex 停干净，再真正退出。
+  // 退出前先把子进程停干净，再真正退出。
   app.on("before-quit", (event) => {
     if (quitting) return;
     quitting = true;
     event.preventDefault();
     terminals.stopAll();
     browsers.closeAll();
+    fileWatchers.closeAll();
+    usageQuota.stopPolling();
+    usageTray.destroy();
+    usageStore.close();
     void notesMcp.stop();
     pages.close();
-    void codex.shutdown().finally(() => app.quit());
+    void memoryMcp.stop();
+    memories.close();
+    void canvasMcp.stop();
+    canvases.close();
+    void agentCenter.shutdown().finally(() => app.quit());
   });
 }

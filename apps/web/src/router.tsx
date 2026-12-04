@@ -10,14 +10,16 @@ import {
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./components/ui/button.tsx";
-import { trackHistory } from "./lib/history-nav.ts";
 import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
+import { CanvasPage } from "./pages/canvas/canvas-page.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
+import { MemoryPage } from "./pages/settings/memory-page.tsx";
 import { NotesAIPage } from "./pages/settings/notes-ai-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
+import { UsageSettingsPage } from "./pages/settings/usage-settings-page.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -39,6 +41,7 @@ function RootLayout() {
           <CodingPage />
         </div>
         {module === "notes" && <NotesPage />}
+        {module === "canvas" && <CanvasPage />}
       </AppShell>
       <Outlet />
     </>
@@ -57,6 +60,13 @@ const indexRoute = createRoute({
 const notesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/notes",
+  component: () => null,
+});
+
+/** 画布。页面本身在 RootLayout 里按地址显示，这里只占个地址。 */
+const canvasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/canvas",
   component: () => null,
 });
 
@@ -90,6 +100,12 @@ const generalRoute = createRoute({
   component: GeneralPage,
 });
 
+const memoryRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/memory",
+  component: MemoryPage,
+});
+
 const codingSettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/coding",
@@ -102,6 +118,12 @@ const codingEditorSettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/coding/editor",
   component: CodingEditorSettingsPage,
+});
+
+const codingUsageSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding/usage",
+  component: UsageSettingsPage,
 });
 
 const notesAISettingsRoute = createRoute({
@@ -156,19 +178,19 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
     notesRoute,
+    canvasRoute,
     legacyCodingRoute,
     settingsRoute.addChildren([
       settingsIndexRoute,
       generalRoute,
+      memoryRoute,
       codingSettingsRoute,
       codingEditorSettingsRoute,
+      codingUsageSettingsRoute,
       notesAISettingsRoute,
     ]),
   ]),
 });
-
-// 标题栏的前进、后退按钮要知道还能不能走，从一开始就跟踪历史记录。
-trackHistory(router.history);
 
 // 让 Link 的 to 参数有类型检查
 declare module "@tanstack/react-router" {

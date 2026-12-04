@@ -5,8 +5,9 @@ import { createRoot } from "react-dom/client";
 import { router } from "./router.tsx";
 import "./styles.css";
 import "./lib/preferences.ts";
-import { CodexProvider } from "./lib/coding/use-codex.tsx";
-import { isDesktop } from "./lib/platform.ts";
+import { AgentProvider } from "./lib/coding/use-agent.tsx";
+import { desktop, isDesktop } from "./lib/platform.ts";
+import { TrayUsagePage } from "./pages/tray/tray-usage-page.tsx";
 
 if (isDesktop && navigator.platform.startsWith("Mac")) {
   document.documentElement.dataset.platform = "macos";
@@ -20,12 +21,29 @@ const queryClient = new QueryClient({
 const root = document.getElementById("root");
 if (!root) throw new Error("找不到 #root 节点");
 
+const isTrayUsage = window.location.pathname === "/tray/usage";
+
+if (isTrayUsage) {
+  document.documentElement.style.background = "transparent";
+  document.body.style.background = "transparent";
+} else if (isDesktop) {
+  desktop().app.onNavigate((path) => {
+    if (path.startsWith("/") && !path.startsWith("//")) {
+      void router.navigate({ href: path });
+    }
+  });
+}
+
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <CodexProvider>
-        <RouterProvider router={router} />
-      </CodexProvider>
-    </QueryClientProvider>
+    {isTrayUsage ? (
+      <TrayUsagePage />
+    ) : (
+      <QueryClientProvider client={queryClient}>
+        <AgentProvider>
+          <RouterProvider router={router} />
+        </AgentProvider>
+      </QueryClientProvider>
+    )}
   </StrictMode>,
 );

@@ -1,8 +1,0 @@
-{
-  "version": "0.164.0",
-  "target": "aarch64-apple-darwin",
-  "package": "@openai/codex@0.164.0-darwin-arm64",
-  "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.164.0-darwin-arm64.tgz",
-  "downloadBytes": 140709294,
-  "integrity": "sha512-pDizgOUAtq3/k3AbUFHbaU19WpYKCja+oFpNSTLKrDQj4lTUNSDuTPJip4uQVn2/1EipQdpQrGMOQBVuI1znAA=="
-}

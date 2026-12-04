@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
 
@@ -54,6 +55,16 @@ export function GeneralPage() {
           <NativeSelect aria-label="语言" disabled className="w-46">
             <NativeSelectOption>简体中文</NativeSelectOption>
           </NativeSelect>
+        </SettingRow>
+        <SettingRow
+          title="启动时恢复上次会话"
+          description="开启后会用本地缓存秒开上次对话并在后台同步；关闭后每次启动直接进入新聊天。"
+        >
+          <Switch
+            aria-label="启动时恢复上次会话"
+            checked={preferences.codingRestoreLastSession}
+            onCheckedChange={(checked) => change({ codingRestoreLastSession: checked })}
+          />
         </SettingRow>
       </SettingsGroup>
       {error && (

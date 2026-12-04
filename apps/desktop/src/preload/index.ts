@@ -3,16 +3,21 @@
  * 窗口开了 sandbox 和 contextIsolation，界面拿不到 ipcRenderer，只能调这里给的方法。
  */
 
-import type { CenterEvent } from "@sololab/codex-protocol";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
+  type AgentEvent,
+  type AgentRequestOutcome,
   type BrowserEvent,
-  type CodexRuntimeProgress,
+  type CanvasEvent,
   channels,
   type DesktopApi,
+  type FileWatchEvent,
+  type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
   type TerminalEvent,
+  type UsageEvent,
+  unwrapAgentOutcome,
 } from "../shared/api.ts";
 
 /**
@@ -26,6 +31,12 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
     const text = error instanceof Error ? error.message : String(error);
     throw new Error(text.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ""));
   }
+}
+
+/** 调主进程 ACP 通道，使用 AgentRequestOutcome 保留结构化错误（如 -32000 认证错误）。 */
+async function invokeAgent<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const outcome = await invoke<AgentRequestOutcome<T>>(channel, ...args);
+  return unwrapAgentOutcome(outcome);
 }
 
 /** 订阅主进程推过来的事件，返回取消订阅的函数。 */
@@ -48,6 +59,38 @@ const browsers = new Map<string, () => void>();
 const noteAIListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
+  agent: {
+    connect: (presetId) => invokeAgent(channels.agentConnect, presetId),
+    status: () => invokeAgent(channels.agentStatus),
+    restart: (presetId) => invokeAgent(channels.agentRestart, presetId),
+    stderr: (presetId) => invoke(channels.agentStderr, presetId),
+    listSessions: (params) => invokeAgent(channels.agentListSessions, params),
+    newSession: (params) => invokeAgent(channels.agentNewSession, params),
+    loadSession: (params) => invokeAgent(channels.agentLoadSession, params),
+    forkSession: (params) => invokeAgent(channels.agentForkSession, params),
+    closeSession: (params) => invokeAgent(channels.agentCloseSession, params),
+    prompt: (params) => invokeAgent(channels.agentPrompt, params),
+    cancel: (params) => invokeAgent(channels.agentCancel, params),
+    setConfigOption: (params) => invokeAgent(channels.agentSetConfigOption, params),
+    setMode: (params) => invokeAgent(channels.agentSetMode, params),
+    respondPermission: (requestId, outcome) =>
+      invoke(channels.agentRespondPermission, requestId, outcome),
+    onEvents: (listener) => on<AgentEvent[]>(channels.agentEvents, listener),
+    listProjects: () => invoke(channels.agentListProjects),
+    addProject: (path) => invoke(channels.agentAddProject, path),
+    removeProject: (path) => invoke(channels.agentRemoveProject, path),
+    pickProject: () => invoke(channels.agentPickProject),
+    pickFolder: (title) => invoke(channels.agentPickFolder, title),
+    pickAttachments: () => invoke(channels.agentPickAttachments),
+    droppedAttachments: (files) =>
+      invoke(
+        channels.agentDroppedAttachments,
+        files.map((file) => webUtils.getPathForFile(file)),
+      ),
+    getConfig: () => invokeAgent(channels.agentGetConfig),
+    saveConfig: (input) => invokeAgent(channels.agentSaveConfig, input),
+    probeAgent: (presetId) => invokeAgent(channels.agentProbe, presetId),
+  },
   notesAI: {
     async start(id, request, listener) {
       const off = onFor<NotesAIEvent>(channels.notesAIEvent, id, (event) => {
@@ -74,32 +117,6 @@ const api: DesktopApi = {
     settings: () => invoke(channels.notesAISettings),
     testConnection: () => invoke(channels.notesAITest),
     saveSettings: (input) => invoke(channels.notesAISaveSettings, input),
-  },
-  codex: {
-    runtimeStatus: () => invoke(channels.codexRuntimeStatus),
-    async installRuntime(onProgress) {
-      const off = on<CodexRuntimeProgress>(channels.codexInstallProgress, onProgress);
-      try {
-        await invoke(channels.codexInstallRuntime);
-      } finally {
-        off();
-      }
-    },
-    connect: () => invoke(channels.codexConnect),
-    request: (method, params) => invoke(channels.codexRequest, method, params),
-    respond: (id, reply) => invoke(channels.codexRespond, id, reply),
-    onEvents: (listener) => on<CenterEvent[]>(channels.codexEvents, listener),
-    restart: () => invoke(channels.codexRestart),
-    stderr: () => invoke(channels.codexStderr),
-    pickProject: () => invoke(channels.codexPickProject),
-    pickFolder: (title) => invoke(channels.codexPickFolder, title),
-    pickAttachments: () => invoke(channels.codexPickAttachments),
-    droppedAttachments: (files) =>
-      invoke(
-        channels.codexDroppedAttachments,
-        files.map((file) => webUtils.getPathForFile(file)),
-      ),
-    listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),
   },
   terminal: {
     async start(id, cwd, cols, rows, onEvent) {
@@ -159,6 +176,16 @@ const api: DesktopApi = {
     openWithApps: () => invoke(channels.filesOpenWithApps),
     openWith: (path, app) => invoke(channels.filesOpenWith, path, app),
     reveal: (path) => invoke(channels.filesReveal, path),
+    readDirectory: (path) => invoke(channels.filesReadDirectory, path),
+    readFile: (path) => invoke(channels.filesReadFile, path),
+    writeFile: (path, dataBase64, options) =>
+      invoke(channels.filesWriteFile, path, dataBase64, options),
+    createDirectory: (path) => invoke(channels.filesCreateDirectory, path),
+    watch: (watchId, path) => invoke(channels.filesWatch, watchId, path),
+    unwatch: (watchId) => invoke(channels.filesUnwatch, watchId),
+    onChanged: (listener) => on<FileWatchEvent>(channels.filesChanged, listener),
+    searchFiles: (root, query) => invoke(channels.filesSearch, root, query),
+    gitExec: (cwd, args) => invoke(channels.filesGitExec, cwd, args),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),
@@ -181,10 +208,43 @@ const api: DesktopApi = {
       invoke(channels.pagesExportFile, title, format, content, assets),
     onEvent: (listener) => on<PagesEvent>(channels.pagesEvent, listener),
   },
+  memories: {
+    list: () => invoke(channels.memoriesList),
+    search: (query) => invoke(channels.memoriesSearch, query),
+    create: (input) => invoke(channels.memoriesCreate, input),
+    update: (id, input) => invoke(channels.memoriesUpdate, id, input),
+    remove: (id) => invoke(channels.memoriesRemove, id),
+    clear: () => invoke(channels.memoriesClear),
+    settings: () => invoke(channels.memoriesGetSettings),
+    saveSettings: (input) => invoke(channels.memoriesSaveSettings, input),
+    onEvent: (listener) => on<MemoryEvent>(channels.memoriesEvent, listener),
+  },
+  canvas: {
+    list: () => invoke(channels.canvasList),
+    read: (id) => invoke(channels.canvasRead, id),
+    create: (title) => invoke(channels.canvasCreate, title),
+    save: (id, input) => invoke(channels.canvasSave, id, input),
+    rename: (id, title) => invoke(channels.canvasRename, id, title),
+    remove: (id) => invoke(channels.canvasRemove, id),
+    onEvent: (listener) => on<CanvasEvent>(channels.canvasEvent, listener),
+  },
+  usage: {
+    getQuota: () => invoke(channels.usageGetQuota),
+    refreshQuota: () => invoke(channels.usageRefreshQuota),
+    summary: (range, filter) => invoke(channels.usageSummary, range, filter),
+    logs: (query) => invoke(channels.usageLogs, query),
+    pricing: () => invoke(channels.usagePricing),
+    settings: () => invoke(channels.usageGetSettings),
+    saveSettings: (input) => invoke(channels.usageSaveSettings, input),
+    openDetails: () => invoke(channels.usageOpenDetails),
+    resizeTray: (height) => invoke(channels.usageResizeTray, height),
+    onEvent: (listener) => on<UsageEvent>(channels.usageEvent, listener),
+  },
   app: {
     showEmojiPanel: () => invoke(channels.appShowEmojiPanel),
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
+    onNavigate: (listener) => on<string>(channels.appNavigate, listener),
   },
 };
 

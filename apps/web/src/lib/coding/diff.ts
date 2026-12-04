@@ -1,6 +1,4 @@
-import type { CodingTurn } from "./thread-reducer.ts";
-
-/** kind 只在 Codex 的新建、删除文件时有：这时 patch 是整个文件的内容，不是 unified diff。 */
+/** kind 在新建、删除文件且 patch 为全文（非 unified diff）时使用。 */
 export type DiffFile = { path: string; patch: string; kind?: "add" | "delete" };
 
 export type DiffLine = {
@@ -36,30 +34,6 @@ export function splitUnifiedDiff(diff: string): DiffFile[] {
     files.set(path, previous ? `${previous}\n${patch}` : patch);
   }
   return [...files].map(([path, patch]) => ({ path, patch }));
-}
-
-export function latestTurnDiff(turns: CodingTurn[]): DiffFile[] {
-  for (const turn of [...turns].reverse()) {
-    if (turn.diff !== undefined) return splitUnifiedDiff(turn.diff);
-    const changes = new Map<string, { patches: string[]; kinds: Set<string> }>();
-    for (const item of turn.items) {
-      if (item.type !== "fileChange" || item.status === "failed" || item.status === "declined")
-        continue;
-      for (const { path, diff, kind } of item.changes) {
-        const change = changes.get(path) ?? { patches: [], kinds: new Set() };
-        if (!change.patches.includes(diff)) change.patches.push(diff);
-        change.kinds.add(kind.type);
-        changes.set(path, change);
-      }
-    }
-    if (changes.size)
-      return [...changes].map(([path, { patches, kinds }]) => {
-        const [only] = kinds;
-        const kind = kinds.size === 1 && (only === "add" || only === "delete") ? only : undefined;
-        return { path, patch: patches.join("\n"), ...(kind && { kind }) };
-      });
-  }
-  return [];
 }
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;

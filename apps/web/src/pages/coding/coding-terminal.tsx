@@ -1,9 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { Plus, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { Button } from "../../components/ui/button.tsx";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
@@ -14,8 +12,6 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
-import { terminalRequests } from "../../lib/coding/panel-requests.ts";
 import {
   type TerminalEvent,
   terminalResize,
@@ -64,113 +60,54 @@ function readTerminalSettings(): TerminalSettings {
   }
 }
 
-type TerminalTab = { id: number; attempt: number; title?: string; command?: string };
+const settingsListeners = new Set<(next: TerminalSettings) => void>();
 
-function revealTab(trigger: HTMLButtonElement | null) {
-  trigger?.scrollIntoView({ block: "nearest", inline: "nearest" });
+function useTerminalSettings() {
+  const [settings, setSettings] = useState(readTerminalSettings);
+
+  useEffect(() => {
+    settingsListeners.add(setSettings);
+    return () => {
+      settingsListeners.delete(setSettings);
+    };
+  }, []);
+
+  const updateSettings = (updater: (current: TerminalSettings) => TerminalSettings) => {
+    const next = updater(settings);
+    try {
+      localStorage.setItem(terminalSettingsKey, JSON.stringify(next));
+    } catch {
+      // 存储不可用时，设置仍应用到当前终端。
+    }
+    for (const listener of settingsListeners) listener(next);
+  };
+
+  return [settings, updateSettings] as const;
 }
 
 export default function CodingTerminal({
   project,
+  command,
   visible,
+  showHeader = true,
+  headerTabs,
   ...controls
-}: { project: string; visible: boolean } & CodingPanelControls) {
-  const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, attempt: 0 }]);
-  const [selected, setSelected] = useState(1);
-  const [settings, setSettings] = useState(readTerminalSettings);
+}: {
+  project: string;
+  command?: string;
+  visible: boolean;
+  showHeader?: boolean;
+  headerTabs?: ReactNode;
+} & CodingPanelControls) {
+  const [attempt, setAttempt] = useState(0);
+  const [settings, setSettings] = useTerminalSettings();
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(terminalSettingsKey, JSON.stringify(settings));
-    } catch {
-      // 存储不可用时，设置仍应用到当前终端。
-    }
-  }, [settings]);
-  const nextId = useRef(2);
-
-  function addTab(run?: { title: string; command: string }) {
-    const id = nextId.current++;
-    setTabs((current) => [...current, { id, attempt: 0, ...run }]);
-    setSelected(id);
-  }
-
-  // 别的面板（比如内置浏览器启动服务）要在这个项目里跑命令时，开一个新标签去跑。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: addTab 只用到 ref 和 setState，订阅一次即可。
-  useEffect(
-    () =>
-      terminalRequests.subscribe((request) => {
-        if (request.project !== project) return false;
-        addTab({ title: request.title, command: request.command });
-        return true;
-      }),
-    [project],
-  );
-
-  function closeTab(id: number) {
-    const index = tabs.findIndex((tab) => tab.id === id);
-    const remaining = tabs.filter((tab) => tab.id !== id);
-    const neighbor = remaining[index] ?? remaining.at(-1);
-    if (!neighbor) {
-      controls.onClose();
-      return;
-    }
-    setTabs(remaining);
-    if (selected === id) setSelected(neighbor.id);
-  }
-
-  const header = (
+  const header = showHeader ? (
     <CodingPanelHeader
       title="终端"
-      closeLabel="隐藏终端面板"
+      closeLabel="收起右边栏"
       {...controls}
-      tabs={
-        <>
-          <TabsList
-            aria-label="终端标签"
-            className="min-w-0 justify-start gap-1 overflow-x-auto bg-transparent p-0"
-          >
-            {tabs.map(({ id, title }) => (
-              <div
-                key={id}
-                className={`flex shrink-0 items-center rounded-md pr-1 ${selected === id ? "bg-accent" : ""}`}
-              >
-                <TabsTrigger
-                  ref={selected === id ? revealTab : undefined}
-                  value={String(id)}
-                  className="px-2 font-normal data-active:bg-transparent! data-active:shadow-none! data-active:not-focus-visible:border-transparent!"
-                  onKeyDown={(event) => {
-                    if (event.key !== "Delete" || tabs.length === 1) return;
-                    event.preventDefault();
-                    closeTab(id);
-                  }}
-                >
-                  {title ?? (tabs.length === 1 ? "终端" : `终端 ${id}`)}
-                </TabsTrigger>
-                {tabs.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`关闭${title ?? `终端 ${id}`}`}
-                    onClick={() => closeTab(id)}
-                  >
-                    <X aria-hidden="true" />
-                  </Button>
-                )}
-              </div>
-            ))}
-          </TabsList>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="新建终端"
-            onClick={() => addTab()}
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-        </>
-      }
+      tabs={headerTabs}
       menu={
         <>
           <DropdownMenuSub>
@@ -232,49 +169,27 @@ export default function CodingTerminal({
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() =>
-              setTabs((current) =>
-                current.map((tab) =>
-                  tab.id === selected ? { ...tab, attempt: tab.attempt + 1 } : tab,
-                ),
-              )
-            }
-          >
+          <DropdownMenuItem onSelect={() => setAttempt((n) => n + 1)}>
             重新启动当前终端
           </DropdownMenuItem>
         </>
       }
     />
-  );
+  ) : null;
 
   return (
-    <Tabs
-      id="coding-terminal"
-      aria-label="内置终端"
-      value={String(selected)}
-      onValueChange={(value) => setSelected(Number(value))}
-      activationMode="manual"
-      className="h-full min-h-0 min-w-0 gap-0 bg-background"
-    >
+    <div id="coding-terminal" className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       {header}
-      {tabs.map(({ id, attempt, command }) => (
-        <TabsContent
-          key={id}
-          value={String(id)}
-          forceMount
-          className="min-h-0 min-w-0 data-[state=inactive]:hidden"
-        >
-          <TerminalSession
-            key={attempt}
-            project={project}
-            command={command}
-            active={visible && id === selected}
-            settings={settings}
-          />
-        </TabsContent>
-      ))}
-    </Tabs>
+      <div className="min-h-0 min-w-0 flex-1">
+        <TerminalSession
+          key={attempt}
+          project={project}
+          command={command}
+          active={visible}
+          settings={settings}
+        />
+      </div>
+    </div>
   );
 }
 

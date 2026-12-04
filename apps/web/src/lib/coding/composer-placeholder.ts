@@ -21,5 +21,5 @@ export function composerPlaceholder({
       ? "按 ↩ 加入队列稍后发送，按 ⌘↩ 发送"
       : "按 ↩ 发送，按 ⌘↩ 加入队列稍后发送";
   }
-  return hasConversation ? "输入 / 以使用命令" : "描述任务或提出问题";
+  return hasConversation ? "输入 / 以使用命令，@ 调用笔记或记忆" : "描述任务或提出问题";
 }

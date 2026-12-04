@@ -1,4 +1,3 @@
-import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronRight, GitBranch, List } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -27,11 +26,12 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { parseFilePatch, splitUnifiedDiff } from "../../lib/coding/diff.ts";
+import { gitExec } from "../../lib/desktop.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
-const WORKSPACE_DIFF_LIMIT = 512 * 1024;
 const COMMIT_LIMIT = 30;
 // 默认展开的上限：单个文件行数太多、或者累计太多时先收起，免得一次渲染几万行。
 const OPEN_FILE_LINES = 1000;
@@ -41,7 +41,6 @@ const OPEN_TOTAL_LINES = 4000;
 type GitView = { type: "uncommitted" } | { type: "all" } | { type: "commit"; sha: string };
 type Commit = { short: string; sha: string; subject: string; author: string; time: number };
 
-const GIT = ["git", "--no-pager", "-c", "core.quotePath=false"];
 const DIFF_OPTIONS = ["--no-ext-diff", "--no-textconv", "--no-color"];
 
 type ListPosition = "auto" | "left" | "right";
@@ -86,12 +85,14 @@ function gitViewKey(view: GitView) {
 
 /** 只看项目工作区的 git 改动。标题栏显示「主分支 → 当前分支」。 */
 export function CodingDiffPanel({
-  client,
   project,
+  showHeader = true,
+  headerTabs,
   ...controls
 }: {
-  client: CodexConnection;
   project?: string;
+  showHeader?: boolean;
+  headerTabs?: ReactNode;
 } & CodingPanelControls) {
   const [gitView, setGitView] = useState<GitView>({ type: "uncommitted" });
   const [prefs, setPrefs] = useState(readPrefs);
@@ -119,20 +120,14 @@ export function CodingDiffPanel({
 
   const git = async (args: string[], error: string) => {
     if (!project) throw new Error(error);
-    const result = await client.request<v2.CommandExecResponse>("command/exec", {
-      command: [...GIT, ...args],
-      cwd: project,
-      sandboxPolicy: { type: "readOnly", networkAccess: false },
-      timeoutMs: 5000,
-      outputBytesCap: WORKSPACE_DIFF_LIMIT,
-    });
+    const result = await gitExec(project, args);
     if (result.exitCode !== 0) throw new Error(error);
     return result.stdout;
   };
 
-  const gitEnabled = Boolean(project);
+  const gitEnabled = isDesktop && Boolean(project);
   const branch = useQuery({
-    queryKey: ["codex", "workspace-branch", project],
+    queryKey: ["workspace", "diff-branch", project],
     enabled: gitEnabled,
     retry: false,
     queryFn: async () => {
@@ -143,7 +138,7 @@ export function CodingDiffPanel({
   });
   // 主分支跟当前分支的分叉点，「所有更改」从这里算。找不到（没有远端、也没有 main/master）就不显示这一项。
   const base = useQuery({
-    queryKey: ["codex", "workspace-base", project],
+    queryKey: ["workspace", "diff-base", project],
     enabled: gitEnabled,
     retry: false,
     queryFn: async () => {
@@ -162,7 +157,7 @@ export function CodingDiffPanel({
     },
   });
   const commits = useQuery({
-    queryKey: ["codex", "workspace-commits", project],
+    queryKey: ["workspace", "diff-commits", project],
     enabled: gitEnabled,
     retry: false,
     queryFn: async () => {
@@ -181,8 +176,8 @@ export function CodingDiffPanel({
   });
   const workspace = useQuery({
     queryKey: [
-      "codex",
-      "workspace-diff",
+      "workspace",
+      "diff-content",
       project,
       gitViewKey(gitView),
       base.data?.sha,
@@ -249,118 +244,129 @@ export function CodingDiffPanel({
   return (
     <aside id="coding-diff" aria-label="改动" className="h-full min-h-0 bg-background">
       <div className="flex h-full min-h-0 flex-col">
-        <CodingPanelHeader
-          title="改动"
-          {...controls}
-          tabs={
-            branch.data ? <BranchLabel base={base.data?.name} branch={branch.data} /> : undefined
-          }
-          actions={
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-label="改动文件列表"
-              aria-pressed={listOpen}
-              title="文件列表"
-              className={cn(listOpen && "bg-accent")}
-              onClick={() => setPref("listOpen", !listOpen)}
-            >
-              <List aria-hidden="true" />
-            </Button>
-          }
-          menu={
-            <>
-              <DropdownMenuCheckboxItem
-                checked={listOpen}
-                onCheckedChange={(checked) => setPref("listOpen", checked === true)}
+        {showHeader && (
+          <CodingPanelHeader
+            title="改动"
+            closeLabel="收起右边栏"
+            {...controls}
+            tabs={
+              headerTabs ??
+              (branch.data ? (
+                <BranchLabel base={base.data?.name} branch={branch.data} />
+              ) : undefined)
+            }
+            actions={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="改动文件列表"
+                aria-pressed={listOpen}
+                title="文件列表"
+                className={cn(listOpen && "bg-accent")}
+                onClick={() => setPref("listOpen", !listOpen)}
               >
-                显示文件
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  文件列表位置
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {LIST_POSITION_LABEL[prefs.listPosition]}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={prefs.listPosition}
-                    onValueChange={(value) =>
-                      setPref(
-                        "listPosition",
-                        value === "left" || value === "right" ? value : "auto",
-                      )
-                    }
-                  >
-                    {(["auto", "left", "right"] as const).map((position) => (
-                      <DropdownMenuRadioItem key={position} value={position}>
-                        {LIST_POSITION_LABEL[position]}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuCheckboxItem
-                checked={prefs.groupByFolder}
-                onCheckedChange={(checked) => setPref("groupByFolder", checked === true)}
-              >
-                按文件夹分组文件
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.separateKinds}
-                onCheckedChange={(checked) => setPref("separateKinds", checked === true)}
-              >
-                分离测试文件、构建文件和生成的文件
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(false)}>
-                折叠所有文件
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(true)}>
-                展开所有文件
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.sideBySide}
-                onCheckedChange={(checked) => setPref("sideBySide", checked === true)}
-              >
-                并排
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.wrap}
-                onCheckedChange={(checked) => setPref("wrap", checked === true)}
-              >
-                自动换行
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.wordDiff}
-                onCheckedChange={(checked) => setPref("wordDiff", checked === true)}
-              >
-                突出显示更改的字词
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.ignoreWhitespace}
-                onCheckedChange={(checked) => setPref("ignoreWhitespace", checked === true)}
-              >
-                隐藏空白字符更改
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={!project || workspace.isFetching}
-                onSelect={() => {
-                  void branch.refetch();
-                  void base.refetch();
-                  void commits.refetch();
-                  void workspace.refetch();
-                }}
-              >
-                刷新
-              </DropdownMenuItem>
-            </>
-          }
-        />
+                <List aria-hidden="true" />
+              </Button>
+            }
+            menu={
+              <>
+                <DropdownMenuCheckboxItem
+                  checked={listOpen}
+                  onCheckedChange={(checked) => setPref("listOpen", checked === true)}
+                >
+                  显示文件
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    文件列表位置
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {LIST_POSITION_LABEL[prefs.listPosition]}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={prefs.listPosition}
+                      onValueChange={(value) =>
+                        setPref(
+                          "listPosition",
+                          value === "left" || value === "right" ? value : "auto",
+                        )
+                      }
+                    >
+                      {(["auto", "left", "right"] as const).map((position) => (
+                        <DropdownMenuRadioItem key={position} value={position}>
+                          {LIST_POSITION_LABEL[position]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.groupByFolder}
+                  onCheckedChange={(checked) => setPref("groupByFolder", checked === true)}
+                >
+                  按文件夹分组文件
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.separateKinds}
+                  onCheckedChange={(checked) => setPref("separateKinds", checked === true)}
+                >
+                  分离测试文件、构建文件和生成的文件
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(false)}>
+                  折叠所有文件
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!files.length} onSelect={() => setAllOpen(true)}>
+                  展开所有文件
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.sideBySide}
+                  onCheckedChange={(checked) => setPref("sideBySide", checked === true)}
+                >
+                  并排
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.wrap}
+                  onCheckedChange={(checked) => setPref("wrap", checked === true)}
+                >
+                  自动换行
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.wordDiff}
+                  onCheckedChange={(checked) => setPref("wordDiff", checked === true)}
+                >
+                  突出显示更改的字词
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.ignoreWhitespace}
+                  onCheckedChange={(checked) => setPref("ignoreWhitespace", checked === true)}
+                >
+                  隐藏空白字符更改
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={!project || workspace.isFetching}
+                  onSelect={() => {
+                    void branch.refetch();
+                    void base.refetch();
+                    void commits.refetch();
+                    void workspace.refetch();
+                  }}
+                >
+                  刷新
+                </DropdownMenuItem>
+              </>
+            }
+          />
+        )}
+        {headerTabs && branch.data && (
+          <div className="flex h-9 shrink-0 items-center border-b border-border px-3">
+            <BranchLabel base={base.data?.name} branch={branch.data} />
+          </div>
+        )}
         <div className="@container relative flex min-h-0 flex-1">
           <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain">
             {!project ? (

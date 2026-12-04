@@ -4,6 +4,10 @@ import { formatDuration, formatValue, toolLabel, toolSummary } from "../src/lib/
 describe("工具的显示", () => {
   it("认识的工具用中文名，不认识的显示原名", () => {
     expect(toolLabel("current_time")).toBe("查时间");
+    expect(toolLabel("mcp_sololab_memory_remember")).toBe("保存记忆");
+    expect(toolLabel("mcp__sololab_memory__recall")).toBe("查找记忆");
+    expect(toolLabel("sololab_memory/forget")).toBe("删除记忆");
+    expect(toolLabel("mcp_sololab_notes_notes_read")).toBe("读取笔记");
     expect(toolLabel("github_search")).toBe("github_search");
   });
 

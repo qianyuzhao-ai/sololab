@@ -1,8 +1,8 @@
 import type { Text } from "@codemirror/state";
-import type { CodexConnection, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
+import type { GitExecResult } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CodeEditor,
   type CodeEditorOptions,
@@ -52,13 +52,26 @@ import {
   type GitStatus,
   isIgnored,
   joinPath,
+  MAX_EDITABLE_BYTES,
   parentPath,
   parseGitStatus,
   parseGrep,
   relativePath,
   sortEntries,
 } from "../../lib/coding/project-files.ts";
-import { fileOpenWith, fileOpenWithApps, fileReveal } from "../../lib/desktop.ts";
+import {
+  fileOpenWith,
+  fileOpenWithApps,
+  fileReveal,
+  gitExec,
+  onWorkspaceFilesChanged,
+  readDirectory,
+  readWorkspaceFile,
+  searchWorkspaceFiles,
+  unwatchWorkspaceFiles,
+  watchWorkspaceFiles,
+  writeWorkspaceFile,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
@@ -105,15 +118,17 @@ type Tab = { path: string; preview: boolean };
 
 /** 当前项目的文件：右边文件树，左边多标签编辑器。路径都用相对项目根的写法。 */
 export function CodingFilesPanel({
-  client,
   project,
   onOpenInTerminal,
+  showHeader = true,
+  headerTabs,
   ...controls
 }: {
-  client: CodexConnection;
   project: string;
   /** 右键「在终端中打开」：在终端面板新开标签进到这个目录。 */
   onOpenInTerminal?: (dir: string) => void;
+  showHeader?: boolean;
+  headerTabs?: ReactNode;
 } & CodingPanelControls) {
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
@@ -154,19 +169,11 @@ export function CodingFilesPanel({
   const savers = useRef(new Map<string, () => Promise<void>>());
   const filterInput = useRef<HTMLInputElement>(null);
 
-  const git = async (args: string[]) => {
-    const result = await client.request<v2.CommandExecResponse>("command/exec", {
-      command: ["git", "--no-pager", "-c", "core.quotePath=false", ...args],
-      cwd: project,
-      sandboxPolicy: { type: "readOnly", networkAccess: false },
-      timeoutMs: 5000,
-      outputBytesCap: 2 * 1024 * 1024,
-    });
-    return result;
-  };
+  const git = async (args: string[]) => gitExec(project, args);
 
   const status = useQuery({
-    queryKey: ["codex", "fs-git-status", project],
+    queryKey: ["workspace", "fs-git-status", project],
+    enabled: isDesktop,
     retry: false,
     queryFn: async (): Promise<GitStatus | null> => {
       const result = await git(["status", "--porcelain=v1", "-z", "--ignored=traditional"]);
@@ -177,6 +184,7 @@ export function CodingFilesPanel({
 
   // 监听整个项目目录。文件变了就刷新对应的目录、git 状态和打开的文件；短时间内的多次变化合并成一次。
   useEffect(() => {
+    if (!isDesktop) return;
     const watchId = `files-${crypto.randomUUID()}`;
     const dirs = new Set<string>();
     const files = new Set<string>();
@@ -184,14 +192,14 @@ export function CodingFilesPanel({
     const flush = () => {
       timer = undefined;
       for (const dir of dirs)
-        void queryClient.invalidateQueries({ queryKey: ["codex", "fs-dir", project, dir] });
+        void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-dir", project, dir] });
       for (const file of files)
-        void queryClient.invalidateQueries({ queryKey: ["codex", "fs-file", project, file] });
-      void queryClient.invalidateQueries({ queryKey: ["codex", "fs-git-status", project] });
+        void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-file", project, file] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-git-status", project] });
       dirs.clear();
       files.clear();
     };
-    const off = client.on("fs/changed", (params) => {
+    const off = onWorkspaceFilesChanged((params) => {
       if (params.watchId !== watchId) return;
       for (const changed of params.changedPaths) {
         const relative = relativePath(project, changed);
@@ -202,13 +210,13 @@ export function CodingFilesPanel({
       }
       timer ??= setTimeout(flush, FS_REFRESH_DELAY);
     });
-    client.request("fs/watch", { watchId, path: project }).catch(() => {});
+    watchWorkspaceFiles(watchId, project).catch(() => {});
     return () => {
       off();
       if (timer) clearTimeout(timer);
-      client.request("fs/unwatch", { watchId }).catch(() => {});
+      unwatchWorkspaceFiles(watchId).catch(() => {});
     };
-  }, [client, project, queryClient]);
+  }, [project, queryClient]);
 
   const openFile = (path: string, { pin = false, line }: { pin?: boolean; line?: number } = {}) => {
     setTabs((previous) => {
@@ -306,144 +314,148 @@ export function CodingFilesPanel({
   return (
     <aside id="coding-files" aria-label="文件" className="h-full min-h-0 bg-background">
       <div className="flex h-full min-h-0 flex-col">
-        <CodingPanelHeader
-          title="文件"
-          {...controls}
-          actions={
-            <>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label="折叠所有文件夹"
-                title="折叠所有文件夹"
-                disabled={!expanded.size}
-                onClick={() => setExpanded(new Set())}
-              >
-                <ChevronsDownUp aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label="文件树"
-                aria-pressed={prefs.treeOpen}
-                title="文件树"
-                className={cn(prefs.treeOpen && "bg-accent")}
-                onClick={() => setPref("treeOpen", !prefs.treeOpen)}
-              >
-                <List aria-hidden="true" />
-              </Button>
-            </>
-          }
-          menu={
-            <>
-              <DropdownMenuItem onSelect={focusFilter}>转到文件或搜索</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.treeOpen}
-                onCheckedChange={(checked) => setPref("treeOpen", checked === true)}
-              >
-                显示文件树
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  文件树位置
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {POSITION_LABEL[prefs.treePosition]}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={prefs.treePosition}
-                    onValueChange={(value) =>
-                      setPref(
-                        "treePosition",
-                        value === "left" || value === "right" ? value : "auto",
-                      )
-                    }
-                  >
-                    {(["auto", "left", "right"] as const).map((position) => (
-                      <DropdownMenuRadioItem key={position} value={position}>
-                        {POSITION_LABEL[position]}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!expanded.size} onSelect={() => setExpanded(new Set())}>
-                折叠所有文件夹
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.previewTabs}
-                onCheckedChange={(checked) => setPref("previewTabs", checked === true)}
-              >
-                预览标签页
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.autoSave}
-                onCheckedChange={(checked) => setPref("autoSave", checked === true)}
-              >
-                自动保存
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.tabIndents}
-                onCheckedChange={(checked) => setPref("tabIndents", checked === true)}
-              >
-                按 Tab 键缩进
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.wrap}
-                onCheckedChange={(checked) => setPref("wrap", checked === true)}
-              >
-                自动换行
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.indentGuides}
-                onCheckedChange={(checked) => setPref("indentGuides", checked === true)}
-              >
-                缩进参考线
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.showWhitespace}
-                onCheckedChange={(checked) => setPref("showWhitespace", checked === true)}
-              >
-                显示空白字符
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={prefs.scrollPastEnd}
-                onCheckedChange={(checked) => setPref("scrollPastEnd", checked === true)}
-              >
-                滚动超出末尾
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  制表符宽度
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {prefs.tabSize}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={String(prefs.tabSize)}
-                    onValueChange={(value) =>
-                      setPref("tabSize", value === "2" ? 2 : value === "8" ? 8 : 4)
-                    }
-                  >
-                    {["2", "4", "8"].map((size) => (
-                      <DropdownMenuRadioItem key={size} value={size}>
-                        {size}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </>
-          }
-        />
+        {showHeader && (
+          <CodingPanelHeader
+            title="文件"
+            closeLabel="收起右边栏"
+            {...controls}
+            tabs={headerTabs}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="折叠所有文件夹"
+                  title="折叠所有文件夹"
+                  disabled={!expanded.size}
+                  onClick={() => setExpanded(new Set())}
+                >
+                  <ChevronsDownUp aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="文件树"
+                  aria-pressed={prefs.treeOpen}
+                  title="文件树"
+                  className={cn(prefs.treeOpen && "bg-accent")}
+                  onClick={() => setPref("treeOpen", !prefs.treeOpen)}
+                >
+                  <List aria-hidden="true" />
+                </Button>
+              </>
+            }
+            menu={
+              <>
+                <DropdownMenuItem onSelect={focusFilter}>转到文件或搜索</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.treeOpen}
+                  onCheckedChange={(checked) => setPref("treeOpen", checked === true)}
+                >
+                  显示文件树
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    文件树位置
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {POSITION_LABEL[prefs.treePosition]}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={prefs.treePosition}
+                      onValueChange={(value) =>
+                        setPref(
+                          "treePosition",
+                          value === "left" || value === "right" ? value : "auto",
+                        )
+                      }
+                    >
+                      {(["auto", "left", "right"] as const).map((position) => (
+                        <DropdownMenuRadioItem key={position} value={position}>
+                          {POSITION_LABEL[position]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!expanded.size} onSelect={() => setExpanded(new Set())}>
+                  折叠所有文件夹
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.previewTabs}
+                  onCheckedChange={(checked) => setPref("previewTabs", checked === true)}
+                >
+                  预览标签页
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.autoSave}
+                  onCheckedChange={(checked) => setPref("autoSave", checked === true)}
+                >
+                  自动保存
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.tabIndents}
+                  onCheckedChange={(checked) => setPref("tabIndents", checked === true)}
+                >
+                  按 Tab 键缩进
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.wrap}
+                  onCheckedChange={(checked) => setPref("wrap", checked === true)}
+                >
+                  自动换行
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.indentGuides}
+                  onCheckedChange={(checked) => setPref("indentGuides", checked === true)}
+                >
+                  缩进参考线
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.showWhitespace}
+                  onCheckedChange={(checked) => setPref("showWhitespace", checked === true)}
+                >
+                  显示空白字符
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.scrollPastEnd}
+                  onCheckedChange={(checked) => setPref("scrollPastEnd", checked === true)}
+                >
+                  滚动超出末尾
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    制表符宽度
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {prefs.tabSize}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={String(prefs.tabSize)}
+                      onValueChange={(value) =>
+                        setPref("tabSize", value === "2" ? 2 : value === "8" ? 8 : 4)
+                      }
+                    >
+                      {["2", "4", "8"].map((size) => (
+                        <DropdownMenuRadioItem key={size} value={size}>
+                          {size}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              </>
+            }
+          />
+        )}
         <div className="@container relative flex min-h-0 flex-1">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {tabs.length ? (
@@ -468,7 +480,6 @@ export function CodingFilesPanel({
                 {tabs.map((tab) => (
                   <FileEditor
                     key={tab.path}
-                    client={client}
                     project={project}
                     path={tab.path}
                     visible={tab.path === active}
@@ -529,13 +540,11 @@ export function CodingFilesPanel({
                   <NameSearch
                     query={query}
                     project={project}
-                    client={client}
                     status={status.data ?? undefined}
                     onOpen={(path, pin) => openFile(path, { pin })}
                   />
                 ) : (
                   <DirectoryChildren
-                    client={client}
                     project={project}
                     dir=""
                     depth={0}
@@ -660,7 +669,6 @@ function FileTabButton({
 
 /** 一个打开的文件：读内容、编辑、保存，处理磁盘上被别人改了的情况。 */
 function FileEditor({
-  client,
   project,
   path,
   visible,
@@ -671,7 +679,6 @@ function FileEditor({
   onDirtyChange,
   registerSave,
 }: {
-  client: CodexConnection;
   project: string;
   path: string;
   visible: boolean;
@@ -683,13 +690,14 @@ function FileEditor({
   registerSave: (save: (() => Promise<void>) | undefined) => void;
 }) {
   const file = useQuery({
-    queryKey: ["codex", "fs-file", project, path],
+    queryKey: ["workspace", "fs-file", project, path],
+    enabled: isDesktop,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      const result = await client.request<v2.FsReadFileResponse>("fs/readFile", {
-        path: joinPath(project, path),
-      });
+      const result = await readWorkspaceFile(joinPath(project, path));
+      if (result.bytes > MAX_EDITABLE_BYTES)
+        return { kind: "tooLarge" as const, bytes: result.bytes };
       return decodeFile(result.dataBase64);
     },
   });
@@ -733,10 +741,7 @@ function FileEditor({
     const text = doc.current?.toString();
     if (text === undefined || text === saved.current) return;
     try {
-      await client.request("fs/writeFile", {
-        path: joinPath(project, path),
-        dataBase64: encodeText(text),
-      });
+      await writeWorkspaceFile(joinPath(project, path), encodeText(text));
       saved.current = text;
       setSaveError(false);
       setConflict(false);
@@ -748,7 +753,7 @@ function FileEditor({
       setSaveError(true);
       throw error;
     }
-  }, [client, onDirtyChange, path, project]);
+  }, [onDirtyChange, path, project]);
 
   useEffect(() => {
     registerSave(save);
@@ -832,7 +837,6 @@ function FileEditor({
 type DirectoryProps = {
   /** 在终端面板新开一个标签，进到这个目录（绝对路径）。 */
   onOpenInTerminal?: (dir: string) => void;
-  client: CodexConnection;
   project: string;
   dir: string;
   depth: number;
@@ -845,19 +849,18 @@ type DirectoryProps = {
 
 /** 一层目录的内容。展开的子目录递归渲染，每层各自读取。 */
 function DirectoryChildren(props: DirectoryProps) {
-  const { client, project, dir, depth, expanded, status, selected, onToggle, onOpen } = props;
+  const { project, dir, depth, expanded, status, selected, onToggle, onOpen } = props;
   const listing = useQuery({
-    queryKey: ["codex", "fs-dir", project, dir],
+    queryKey: ["workspace", "fs-dir", project, dir],
+    enabled: isDesktop,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      const result = await client.request<v2.FsReadDirectoryResponse>("fs/readDirectory", {
-        path: joinPath(project, dir),
-      });
+      const entries = await readDirectory(joinPath(project, dir));
       return sortEntries(
-        result.entries
-          .filter((entry) => entry.fileName !== ".git" && (entry.isDirectory || entry.isFile))
-          .map((entry) => ({ name: entry.fileName, isDirectory: entry.isDirectory })),
+        entries
+          .filter((entry) => entry.name !== ".git" && (entry.isDirectory || entry.isFile))
+          .map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory })),
       );
     },
   });
@@ -994,29 +997,23 @@ function FileContextMenu({
   );
 }
 
-/** 按文件名模糊筛选，用 Codex 自带的文件搜索（会跳过 .gitignore 里的文件）。 */
+/** 按文件名模糊筛选，由主进程扫描项目文件（跳过 .git 和 .gitignore 里的文件）。 */
 function NameSearch({
   query,
   project,
-  client,
   status,
   onOpen,
 }: {
   query: string;
   project: string;
-  client: CodexConnection;
   status?: GitStatus;
   onOpen: (path: string, pin: boolean) => void;
 }) {
   const result = useQuery({
-    queryKey: ["codex", "fs-fuzzy", project, query],
+    queryKey: ["workspace", "fs-fuzzy", project, query],
+    enabled: isDesktop,
     retry: false,
-    queryFn: () =>
-      client.request<FuzzyFileSearchResponse>("fuzzyFileSearch", {
-        query,
-        roots: [project],
-        cancellationToken: null,
-      }),
+    queryFn: () => searchWorkspaceFiles(project, query),
   });
   if (result.isLoading) return <PanelNote role="status">正在查找…</PanelNote>;
   if (result.isError)
@@ -1025,7 +1022,7 @@ function NameSearch({
         文件搜索失败。
       </PanelNote>
     );
-  const files = result.data?.files ?? [];
+  const files = result.data ?? [];
   if (!files.length) return <PanelNote>没有匹配的文件。</PanelNote>;
   return (
     <ul aria-label="匹配的文件">
@@ -1047,7 +1044,7 @@ function NameSearch({
                   fileMark(status, file.path) && "text-amber-600 dark:text-amber-400",
                 )}
               >
-                {file.file_name}
+                {file.fileName}
               </span>
               {dir && <span className="min-w-0 truncate text-xs text-muted-foreground">{dir}</span>}
             </button>
@@ -1067,12 +1064,12 @@ function ContentSearch({
 }: {
   query: string;
   project: string;
-  git: (args: string[]) => Promise<v2.CommandExecResponse>;
+  git: (args: string[]) => Promise<GitExecResult>;
   onOpen: (path: string, line: number) => void;
 }) {
   const result = useQuery({
-    queryKey: ["codex", "fs-grep", project, query],
-    enabled: Boolean(query),
+    queryKey: ["workspace", "fs-grep", project, query],
+    enabled: isDesktop && Boolean(query),
     retry: false,
     queryFn: async () => {
       const out = await git([

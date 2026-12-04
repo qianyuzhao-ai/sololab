@@ -1,7 +1,7 @@
 /**
- * 记每个 Codex 会话是谁发起的：人（界面），还是以后的 personal agent。
+ * 记每个 Coding 会话是谁发起的：人（界面），还是以后的 personal agent。
  *
- * V1 只有「人」这一种，界面上也先不显示。现在就记，是为了以后 agent 调 Codex 时，
+ * V1 只有「人」这一种，界面上也先不显示。现在就记，是为了以后 personal agent 调 ACP Agent 时，
  * 已有的会话不用补数据。存在应用数据目录的一个 JSON 文件里，写的时候先写临时文件再改名，不会写坏。
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -47,7 +47,7 @@ export class ThreadOrigins {
           ? (value as Record<string, Entry>)
           : {};
       },
-      // 文件还没有，或者坏了：从空的开始，不影响用 Codex。
+      // 文件还没有，或者坏了：从空的开始，不影响使用。
       () => ({}),
     );
     return this.#entries;

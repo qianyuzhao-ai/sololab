@@ -109,14 +109,14 @@ pnpm release:local
 | 问题 | 原因 | 打算怎么做 |
 | --- | --- | --- |
 | 正式版加载不了界面 | 开发时窗口加载 Vite 的 `http://localhost:5173`。正式版要加载打包进去的网页；用 `file://` 打开时地址变成 `/Users/.../index.html`，路由（TanStack Router）认不出来 | 注册一个自己的协议 `app://sololab/`，主进程从包里读 `apps/web` 的构建产物；找不到的路径都回 `index.html`。主进程的安全检查（`isAppUrl`）跟着改成认这个协议 |
-| 开发版和正式版会互相挡 | 两个都叫 SoloLab、用同一个数据目录；「只能开一个」的锁是按数据目录算的，开着正式版就起不来开发版。V1 正是要「用正式版开发 SoloLab」 | 开发版改名 SoloLab Dev，用自己的数据目录。Codex 运行时的目录可以共用 |
-| pnpm 跟 electron-builder 不太合 | pnpm 的 `node_modules` 全是软链接，electron-builder 26 收集依赖时出过好几次 bug | 主进程、预加载脚本已经被 electron-vite 打成单文件，运行时只剩 node-pty 一个真依赖。`@sololab/codex-protocol` 挪到 devDependencies（已经打进主进程了），打包只收 node-pty。先试 electron-builder 自己收；不行就退到「临时目录 + npm 装 node-pty」 |
+| 开发版和正式版会互相挡 | 两个都叫 SoloLab、用同一个数据目录；「只能开一个」的锁是按数据目录算的，开着正式版就起不来开发版。自用阶段正是要「用正式版开发 SoloLab」 | 开发版改名 SoloLab Dev，用自己的数据目录；本机 ACP CLI（如 `agy`）由系统共用 |
+| pnpm 跟 electron-builder 不太合 | pnpm 的 `node_modules` 全是软链接，electron-builder 26 收集依赖时出过好几次 bug | 主进程、预加载脚本已经被 electron-vite 打成单文件，运行时只剩 `node-pty` 一个原生依赖。`@sololab/agent-protocol` 已经打进主进程，打包只收 `node-pty`。先试 electron-builder 自己收；不行就退到「临时目录 + npm 装 node-pty」 |
 | node-pty 是原生模块 | `.node` 文件和 `spawn-helper` 不能放在 asar 里 | `asarUnpack` 解出 node-pty；electron-builder 会给解出来的二进制也签名。只留 `darwin-arm64` 的预编译文件 |
-| 从 Finder 启动拿不到 PATH | 从 Finder、Dock 打开的 App 只有系统默认的 PATH，没有 Homebrew、nvm 这些。终端是登录 shell 不受影响，但 Codex 跑命令时可能找不到 `pnpm`、`node` | 启动时跑一次 `$SHELL -ilc env`，把 PATH 并进主进程的环境变量 |
+| 从 Finder 启动拿不到 PATH | 从 Finder、Dock 打开的 App 只有系统默认的 PATH，没有 Homebrew、nvm、`~/.local/bin` 这些。终端是登录 shell 不受影响，但拉起 ACP CLI（如 `agy`）或跑命令时可能找不到 | 启动时跑一次 `$SHELL -ilc env`，把 PATH 并进主进程的环境变量，同时在查找本机 CLI 时兜底检查 `~/.local/bin` |
 | 签名的权限声明 | 开了「强化运行时」（hardened runtime，公证必须开）以后，App 能做的事要事先声明 | electron-builder 26 的默认声明（允许 JIT）对普通 Electron App 就够了。先不写自己的声明文件，出问题再加 |
 | 签名太慢 | 签名时默认每个文件都去苹果的时间戳服务器盖一个时间戳，一个大约 3.5 秒。Electron 有几百个要签的文件，第一次打包签了 18 分钟还没完 | 本机发布不要时间戳：`electron-builder.json` 里 `mac.timestamp` 设成 `"none"`，打包降到大约 11 秒。时间戳只有公证才要，B 部分发布时去掉这个设置 |
 | 图标 | 新版 macOS 的图标是 Icon Composer 做的 `.icon` 文件，要用苹果的 `actool` 编译 | `apps/desktop/resources/sololab-logo.icon`（Hugo 用 Icon Composer 做的）。electron-builder 26.18.1 认 `.icon`：打包时调 `actool` 编出 `Assets.car`（macOS 26 以上用，带玻璃效果）和一份 `icon.icns`（老系统用）。要装 Xcode 26 以上 |
-| Codex 本体 | 不打进安装包 | 跟现在一样，第一次用时下载到 `~/Library/Application Support/app.sololab.desktop/codex/` |
+| ACP CLI 本体（如 `agy`） | 不打进安装包 | v2.0 起直接调用用户本机安装的官方未修改 CLI，SoloLab 不下载也不打包任何厂商的二进制 |
 
 ### 4. 现在的做法（2026-11-14）
 
@@ -179,8 +179,8 @@ APPLE_API_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ### 3. App 里的自动更新
 
 - 用 electron-updater：启动时查一次，之后每 4 小时查一次。
-- 有新版本就在后台下载，下载完在界面上提示「有新版本，重启更新」。不自动重启，因为 Codex 可能正在跑一轮。
-- 点「重启更新」走正常的退出流程：先停 Codex、关终端，再换版本。
+- 有新版本就在后台下载，下载完在界面上提示「有新版本，重启更新」。不自动重启，因为 ACP Agent 可能正在跑一轮。
+- 点「重启更新」走正常的退出流程：先停 ACP Agent、关终端，再换版本。
 
 ### 4. 在哪构建
 
@@ -198,7 +198,7 @@ APPLE_API_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 | 单独开一个公开仓库放 Release | 最省事，GitHub 免费 | 安装包公开，谁都能在 GitHub 上看到 |
 | 不做自动更新 | 什么都不用配 | 每台机器都要手动装 |
 
-安装包公开的意思是：打包后的 JS 能被解开，等于代码半公开。App 里没有任何密钥，Codex 的登录也在 `~/.codex` 里，不在包里。
+安装包公开的意思是：打包后的 JS 能被解开，等于代码半公开。App 里没有任何密钥，各家 ACP CLI 的登录态由用户本机各自维护，笔记 AI 密钥存在 macOS 钥匙串里，都不在包里。
 
 ---
 
