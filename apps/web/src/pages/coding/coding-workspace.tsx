@@ -7,7 +7,6 @@ import type {
   AgentSessionInfo,
   AgentStatus,
   SessionConfigOption,
-  SessionConfigSelectGroup,
   SessionModeState,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -79,10 +78,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
   applyConfigChoicesToTemplate,
-  decodeUnifiedModelValue,
-  encodeUnifiedModelValue,
-  flattenSelectOptions,
-  partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
   readProjectAgentPreset,
@@ -185,9 +180,6 @@ type ActiveSession = {
   /** 该会话归属的 ACP Agent 预设。 */
   presetId?: AgentPresetId;
 };
-
-const UNIFIED_MODEL_CONFIG_ID = "__unified_model__";
-const UNIFIED_DEFAULT_MODEL_VALUE = "__default__";
 
 function sessionDisplayTitle(
   session: Pick<AgentSessionInfo, "sessionId" | "title">,
@@ -1223,81 +1215,9 @@ export function CodingWorkspace({
       ? draft.presetId
       : defaultPresetId;
     const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+    if (!activeTemplate) return undefined;
     const activeChoices = readProjectConfigChoices(draft.project ?? undefined, activeDraftPresetId);
-    const appliedActive = activeTemplate
-      ? applyConfigChoicesToTemplate(activeTemplate, activeChoices)
-      : { configOptions: [], modes: undefined };
-
-    if (enabledAgents.length <= 1) {
-      if (!activeTemplate) return undefined;
-      return appliedActive;
-    }
-
-    // 多 Agent 模式：把所有已启用 Agent 的模型合并到一个按 Agent 分组的模型选择器里。
-    const groups: SessionConfigSelectGroup[] = [];
-    let currentUnifiedModel = encodeUnifiedModelValue(
-      activeDraftPresetId,
-      UNIFIED_DEFAULT_MODEL_VALUE,
-    );
-
-    for (const agent of enabledAgents) {
-      const template = effectiveTemplatesByPreset[agent.presetId];
-      const choices = readProjectConfigChoices(draft.project ?? undefined, agent.presetId);
-      const applied = template ? applyConfigChoicesToTemplate(template, choices) : undefined;
-      const partitioned = applied
-        ? partitionConfigOptions(applied.configOptions, applied.modes)
-        : undefined;
-      const modelOption = partitioned?.model;
-      const flatOptions = modelOption ? flattenSelectOptions(modelOption.options) : [];
-      if (flatOptions.length > 0 && modelOption) {
-        groups.push({
-          group: agent.presetId,
-          name: agent.preset.name,
-          options: flatOptions.map((opt) => ({
-            ...opt,
-            value: encodeUnifiedModelValue(agent.presetId, opt.value),
-          })),
-        });
-        if (agent.presetId === activeDraftPresetId) {
-          currentUnifiedModel = encodeUnifiedModelValue(agent.presetId, modelOption.currentValue);
-        }
-      } else {
-        const fallbackValue = encodeUnifiedModelValue(agent.presetId, UNIFIED_DEFAULT_MODEL_VALUE);
-        groups.push({
-          group: agent.presetId,
-          name: agent.preset.name,
-          options: [
-            {
-              value: fallbackValue,
-              name: `${agent.preset.name}（默认模型）`,
-              description: agent.preset.description,
-            },
-          ],
-        });
-        if (agent.presetId === activeDraftPresetId) {
-          currentUnifiedModel = fallbackValue;
-        }
-      }
-    }
-
-    const unifiedModelOption: SessionConfigOption = {
-      id: UNIFIED_MODEL_CONFIG_ID,
-      name: "模型",
-      category: "model",
-      type: "select",
-      currentValue: currentUnifiedModel,
-      options: groups,
-    };
-
-    const nonModelOptions = appliedActive.configOptions.filter(
-      (option) =>
-        !(option.type === "select" && (option.category === "model" || option.id === "model")),
-    );
-
-    return {
-      configOptions: [unifiedModelOption, ...nonModelOptions],
-      modes: appliedActive.modes,
-    };
+    return applyConfigChoicesToTemplate(activeTemplate, activeChoices);
   }, [
     active,
     defaultPresetId,
@@ -1305,8 +1225,12 @@ export function CodingWorkspace({
     draftConfigRevision,
     effectiveTemplatesByPreset,
     enabledAgentById,
-    enabledAgents,
   ]);
+
+  const agentOptions = useMemo(
+    () => enabledAgents.map((agent) => ({ id: agent.presetId, name: agent.preset.name })),
+    [enabledAgents],
+  );
 
   const activeTier = activeSessionState?.tier ?? knownTier;
   const activeAgentInstance = enabledAgentById.get(activeSessionPresetId);
@@ -1870,6 +1794,14 @@ export function CodingWorkspace({
               }
               api={api}
               agentName={agentDisplayName}
+              agentOptions={agentOptions}
+              selectedAgentId={activeSessionPresetId}
+              onSelectAgent={(nextPresetId) => {
+                if (!draft || active) return;
+                setDraft((current) => (current ? { ...current, presetId: nextPresetId } : current));
+                saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
+                setDraftConfigRevision((n) => n + 1);
+              }}
               capabilities={capabilitiesForPreset(activeSessionPresetId)}
               notesMcp={agentStatus.notesMcp}
               project={currentProject}
@@ -1889,30 +1821,6 @@ export function CodingWorkspace({
               draftModes={draftConfig?.modes}
               onDraftConfigChange={(configId, value) => {
                 if (!draft) return;
-                if (configId === UNIFIED_MODEL_CONFIG_ID && typeof value === "string") {
-                  const decoded = decodeUnifiedModelValue(value);
-                  if (decoded) {
-                    setDraft((current) =>
-                      current ? { ...current, presetId: decoded.presetId } : current,
-                    );
-                    saveProjectAgentPreset(draft.project ?? undefined, decoded.presetId);
-                    if (decoded.modelValue !== UNIFIED_DEFAULT_MODEL_VALUE) {
-                      const targetTemplate = effectiveTemplatesByPreset[decoded.presetId];
-                      const targetModelOption = targetTemplate
-                        ? partitionConfigOptions(targetTemplate.configOptions, targetTemplate.modes)
-                            .model
-                        : undefined;
-                      saveProjectConfigChoice(
-                        draft.project ?? undefined,
-                        targetModelOption?.id ?? "model",
-                        decoded.modelValue,
-                        decoded.presetId,
-                      );
-                    }
-                    setDraftConfigRevision((n) => n + 1);
-                  }
-                  return;
-                }
                 saveProjectConfigChoice(
                   draft.project ?? undefined,
                   configId,

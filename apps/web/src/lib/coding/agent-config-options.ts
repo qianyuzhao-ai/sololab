@@ -18,24 +18,6 @@ export type GroupedSelectOptions = {
 const STORAGE_PREFIX = "sololab.coding.agentConfig:";
 const PRESET_STORAGE_PREFIX = "sololab.coding.projectPreset:";
 const PROJECTLESS_STORAGE_KEY = "__projectless__";
-const UNIFIED_MODEL_SEPARATOR = "::";
-
-/** 把 (presetId, modelValue) 编码成统一模型选择器的单选值。 */
-export function encodeUnifiedModelValue(presetId: AgentPresetId, modelValue: string): string {
-  return `${presetId}${UNIFIED_MODEL_SEPARATOR}${modelValue}`;
-}
-
-/** 解析统一模型选择器的单选值，返回归属 presetId 与模型值。 */
-export function decodeUnifiedModelValue(
-  encoded: string,
-): { presetId: AgentPresetId; modelValue: string } | null {
-  const index = encoded.indexOf(UNIFIED_MODEL_SEPARATOR);
-  if (index <= 0) return null;
-  const presetId = encoded.slice(0, index) as AgentPresetId;
-  const modelValue = encoded.slice(index + UNIFIED_MODEL_SEPARATOR.length);
-  if (!modelValue) return null;
-  return { presetId, modelValue };
-}
 
 export function readProjectAgentPreset(project?: string): AgentPresetId | undefined {
   try {
