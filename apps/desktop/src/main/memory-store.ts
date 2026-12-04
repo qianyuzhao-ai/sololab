@@ -89,6 +89,58 @@ export type MemoryRecordOutcome = {
   pinnedDemoted: boolean;
 };
 
+function requireObject(raw: unknown, message: string): Record<string, unknown> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(message);
+  }
+  return raw as Record<string, unknown>;
+}
+
+function optionalBoolean(raw: unknown): boolean | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "boolean") throw new Error("参数必须是布尔值");
+  return raw;
+}
+
+/** 校验并归一化 IPC 传入的新增记忆参数，合法来源为 "user" | "agent"（省略默认 "user"）。 */
+export function parseMemoryCreateInput(raw: unknown): MemoryCreateInput {
+  const obj = requireObject(raw, "记忆参数必须是对象");
+  if (typeof obj.content !== "string") throw new Error("记忆内容必须是字符串");
+  let source: MemorySource;
+  if (obj.source === undefined || obj.source === "user") {
+    source = "user";
+  } else if (obj.source === "agent") {
+    source = "agent";
+  } else {
+    throw new Error("记忆来源格式不对");
+  }
+  return {
+    content: obj.content,
+    pinned: optionalBoolean(obj.pinned),
+    source,
+  };
+}
+
+/** 校验并归一化 IPC 传入的更新记忆参数。 */
+export function parseMemoryUpdateInput(raw: unknown): MemoryUpdateInput {
+  const obj = requireObject(raw, "记忆更新参数必须是对象");
+  if (obj.content !== undefined && obj.content !== null && typeof obj.content !== "string") {
+    throw new Error("记忆内容必须是字符串");
+  }
+  return {
+    content: typeof obj.content === "string" ? obj.content : undefined,
+    pinned: optionalBoolean(obj.pinned),
+  };
+}
+
+/** 校验并归一化 IPC 传入的记忆设置参数。 */
+export function parseMemorySettingsInput(raw: unknown): Partial<MemorySettings> {
+  const obj = requireObject(raw, "记忆设置必须是对象");
+  return {
+    enabled: optionalBoolean(obj.enabled),
+  };
+}
+
 export class MemoryStore {
   readonly #db: DatabaseSync;
   readonly #now: () => Date;
