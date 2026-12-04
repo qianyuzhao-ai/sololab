@@ -152,4 +152,62 @@ describe("ACP configOptions 辅助函数", () => {
     expect(pendingLegacyModeOverride(modes, [], { mode: "default" })).toBeUndefined();
     expect(pendingLegacyModeOverride(modes, sampleOptions, { mode: "auto" })).toBeUndefined();
   });
+
+  it("按当前选中模型切换思考强度范围（不支持思考的模型隐藏该项）", () => {
+    const template = {
+      configOptions: sampleOptions,
+      thoughtLevelByModel: {
+        "gemini-4-neon": {
+          id: "thought_level",
+          name: "思考等级",
+          category: "thought_level" as const,
+          type: "select" as const,
+          currentValue: "high",
+          options: [
+            { value: "low", name: "Low" },
+            { value: "medium", name: "Medium" },
+            { value: "high", name: "High" },
+            { value: "xhigh", name: "Extra High" },
+          ],
+        },
+        "claude-opus-5.5": {
+          id: "thought_level",
+          name: "思考等级",
+          category: "thought_level" as const,
+          type: "select" as const,
+          currentValue: "high",
+          options: [
+            { value: "low", name: "Low" },
+            { value: "medium", name: "Medium" },
+            { value: "high", name: "High" },
+          ],
+        },
+        "gemini-4-flash": null,
+      },
+    };
+
+    // 切到只有 3 档的模型时，即使旧偏好是 xhigh，也回落到该模型合法默认值且只显示 3 档。
+    const threeStop = applyConfigChoicesToTemplate(template, {
+      model: "claude-opus-5.5",
+      thought_level: "xhigh",
+    });
+    const threeParts = partitionConfigOptions(threeStop.configOptions);
+    expect(threeParts.thoughtLevel?.options).toHaveLength(3);
+    expect(threeParts.thoughtLevel?.currentValue).toBe("high");
+
+    const noThought = applyConfigChoicesToTemplate(
+      {
+        ...template,
+        thoughtLevelByModel: {
+          ...template.thoughtLevelByModel,
+          "claude-opus-5.5": null,
+        },
+      },
+      {
+        model: "claude-opus-5.5",
+        thought_level: "high",
+      },
+    );
+    expect(partitionConfigOptions(noThought.configOptions).thoughtLevel).toBeUndefined();
+  });
 });

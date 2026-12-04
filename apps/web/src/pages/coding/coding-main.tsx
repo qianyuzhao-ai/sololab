@@ -667,7 +667,11 @@ function CodingMainContent({
     const found = thoughtStops.findIndex((entry) => entry.value === thoughtLevel.currentValue);
     return Math.max(found, 0);
   }, [thoughtLevel, thoughtStops]);
-  const displayedThoughtIndex = slidingThoughtIndex ?? currentThoughtIndex;
+  const clampedSlidingIndex =
+    slidingThoughtIndex !== null && slidingThoughtIndex < thoughtStops.length
+      ? slidingThoughtIndex
+      : null;
+  const displayedThoughtIndex = clampedSlidingIndex ?? currentThoughtIndex;
   const displayedThoughtOption = thoughtStops[displayedThoughtIndex] ?? currentThoughtOption;
   const modeOptions = mode ? groupSelectOptions(mode.options) : [];
 

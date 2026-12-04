@@ -248,12 +248,67 @@ export function saveProjectConfigChoice(
   }
 }
 
-/** 把已保存或草稿临时选中的配置值叠加到 Agent 配置模板上，用于新聊天草稿窗口渲染。 */
+/** 把已保存或草稿临时选中的配置值叠加到 Agent 配置模板上，用于新聊天草稿窗口渲染（含按模型切换思考强度范围）。 */
 export function applyConfigChoicesToTemplate(
-  template: { configOptions: SessionConfigOption[]; modes?: SessionModeState },
+  template: {
+    configOptions: SessionConfigOption[];
+    modes?: SessionModeState;
+    thoughtLevelByModel?: Record<string, SelectConfigOption | null>;
+  },
   choices: SavedProjectConfigChoices,
 ): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
-  const configOptions = template.configOptions.map((option) => {
+  // 1. 先解析当前选中的模型，决定该模型对应的思考强度范围。
+  let selectedModelValue: string | undefined;
+  for (const option of template.configOptions) {
+    if (option.type === "select" && (option.category === "model" || option.id === "model")) {
+      const desired = choices[option.id];
+      const valid =
+        typeof desired === "string" &&
+        flattenSelectOptions(option.options).some((entry) => entry.value === desired);
+      selectedModelValue = valid ? desired : option.currentValue;
+      break;
+    }
+  }
+
+  const hasPerModelThought = Boolean(
+    selectedModelValue &&
+      template.thoughtLevelByModel &&
+      Object.hasOwn(template.thoughtLevelByModel, selectedModelValue),
+  );
+  const perModelThought =
+    hasPerModelThought && selectedModelValue
+      ? template.thoughtLevelByModel?.[selectedModelValue]
+      : undefined;
+
+  let baseOptions = template.configOptions;
+  if (hasPerModelThought) {
+    const withoutThought = baseOptions.filter(
+      (option) =>
+        !(
+          option.type === "select" &&
+          (option.category === "thought_level" || option.id === "thought_level")
+        ),
+    );
+    if (perModelThought) {
+      const modelIndex = withoutThought.findIndex(
+        (option) =>
+          option.type === "select" && (option.category === "model" || option.id === "model"),
+      );
+      if (modelIndex >= 0) {
+        baseOptions = [
+          ...withoutThought.slice(0, modelIndex + 1),
+          perModelThought,
+          ...withoutThought.slice(modelIndex + 1),
+        ];
+      } else {
+        baseOptions = [...withoutThought, perModelThought];
+      }
+    } else {
+      baseOptions = withoutThought;
+    }
+  }
+
+  const configOptions = baseOptions.map((option) => {
     const desired = choices[option.id];
     if (desired === undefined) return option;
     if (option.type === "boolean") {

@@ -224,9 +224,69 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function extractThoughtOptionFromModelMeta(
+  rawMeta: Record<string, unknown> | undefined,
+): Extract<SessionConfigOption, { type: "select" }> | null {
+  if (!rawMeta || rawMeta.supportsReasoningEffort === false) return null;
+  const efforts = Array.isArray(rawMeta.reasoningEfforts) ? rawMeta.reasoningEfforts : [];
+  const effortOptions = efforts
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .map((item) => {
+      const value =
+        typeof item.value === "string" ? item.value : typeof item.id === "string" ? item.id : "";
+      const name =
+        typeof item.label === "string" && item.label.trim()
+          ? item.label
+          : typeof item.name === "string" && item.name.trim()
+            ? item.name
+            : value;
+      const description = typeof item.description === "string" ? item.description : undefined;
+      return value ? { value, name, ...(description ? { description } : {}) } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const firstEffort = effortOptions[0];
+  if (!firstEffort) return null;
+  const currentEffort =
+    typeof rawMeta.reasoningEffort === "string" &&
+    effortOptions.some((item) => item.value === rawMeta.reasoningEffort)
+      ? rawMeta.reasoningEffort
+      : firstEffort.value;
+  return {
+    id: "reasoning_effort",
+    name: "Reasoning Effort",
+    category: "thought_level",
+    type: "select",
+    currentValue: currentEffort,
+    options: effortOptions,
+  };
+}
+
+/**
+ * 从 initialize._meta.modelState 提取每个模型各自的思考强度范围（例如 Grok 4.7 有 4 档，Grok 4.5 有 3 档）。
+ */
+export function extractInitialThoughtLevelsByModel(
+  initialized: InitializeResponse | undefined,
+): Record<string, Extract<SessionConfigOption, { type: "select" }> | null> | undefined {
+  const meta = initialized?._meta;
+  if (!isRecord(meta)) return undefined;
+  const modelState = meta.modelState;
+  if (!isRecord(modelState)) return undefined;
+  const available = Array.isArray(modelState.availableModels) ? modelState.availableModels : [];
+  const map: Record<string, Extract<SessionConfigOption, { type: "select" }> | null> = {};
+  let hasEntry = false;
+  for (const item of available) {
+    if (!isRecord(item) || typeof item.modelId !== "string" || !item.modelId) continue;
+    const rawMeta = isRecord(item._meta) ? item._meta : undefined;
+    map[item.modelId] = extractThoughtOptionFromModelMeta(rawMeta);
+    hasEntry = true;
+  }
+  return hasEntry ? map : undefined;
+}
+
 /**
  * 从 initialize._meta.modelState 提取标准 SessionConfigOption[] 预览（例如 Grok Build CLI）。
- * 这样在新建聊天草稿态、还没建过会话之前，前端就能把该 Agent 的模型列表放进统一模型选择器。
+ * 这样在新建聊天草稿态、还没建过会话之前，前端就能把该 Agent 的模型列表放进模型选择器。
  */
 export function extractInitialConfigOptions(
   initialized: InitializeResponse | undefined,
@@ -271,39 +331,9 @@ export function extractInitialConfigOptions(
 
   const currentRaw = modelOptions.find((item) => item.value === currentModelId)?._raw;
   const rawMeta = currentRaw && isRecord(currentRaw._meta) ? currentRaw._meta : undefined;
-  const efforts =
-    rawMeta && Array.isArray(rawMeta.reasoningEfforts) ? rawMeta.reasoningEfforts : [];
-  const effortOptions = efforts
-    .filter((item): item is Record<string, unknown> => isRecord(item))
-    .map((item) => {
-      const value =
-        typeof item.value === "string" ? item.value : typeof item.id === "string" ? item.id : "";
-      const name =
-        typeof item.label === "string" && item.label.trim()
-          ? item.label
-          : typeof item.name === "string" && item.name.trim()
-            ? item.name
-            : value;
-      const description = typeof item.description === "string" ? item.description : undefined;
-      return value ? { value, name, ...(description ? { description } : {}) } : null;
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null);
-
-  const firstEffort = effortOptions[0];
-  if (firstEffort) {
-    const currentEffort =
-      typeof rawMeta?.reasoningEffort === "string" &&
-      effortOptions.some((item) => item.value === rawMeta.reasoningEffort)
-        ? rawMeta.reasoningEffort
-        : firstEffort.value;
-    result.push({
-      id: "reasoning_effort",
-      name: "Reasoning Effort",
-      category: "thought_level",
-      type: "select",
-      currentValue: currentEffort,
-      options: effortOptions,
-    });
+  const currentThought = extractThoughtOptionFromModelMeta(rawMeta);
+  if (currentThought) {
+    result.push(currentThought);
   }
 
   return result;
@@ -1160,6 +1190,7 @@ export class AgentCenter {
           agentCapabilities: slot?.initialized?.agentCapabilities ?? null,
           authMethods: slot?.initialized?.authMethods ?? [],
           initialConfigOptions: extractInitialConfigOptions(slot?.initialized),
+          initialThoughtLevelsByModel: extractInitialThoughtLevelsByModel(slot?.initialized),
           initialModes: extractInitialModes(preset.id, slot?.initialized),
         };
       }),

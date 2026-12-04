@@ -180,6 +180,11 @@ export type AgentInstanceStatus = {
   authMethods: AuthMethod[];
   /** 握手阶段附带的模型/思考深度配置预览（例如 Grok 的 _meta.modelState）。 */
   initialConfigOptions?: SessionConfigOption[];
+  /** 按模型 ID 区分的思考强度选项（null 表示该模型不支持思考强度调节）。 */
+  initialThoughtLevelsByModel?: Record<
+    string,
+    Extract<SessionConfigOption, { type: "select" }> | null
+  >;
   initialModes?: SessionModeState;
 };
 
