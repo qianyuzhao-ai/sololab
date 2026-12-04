@@ -299,9 +299,12 @@ function CodingMainContent({
   const [notice, setNotice] = useState<string>();
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashSelected, setSlashSelected] = useState<string>();
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<"project" | "agent" | "model" | "mode" | null>(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
-  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const handleMenuOpenChange =
+    (menu: "project" | "agent" | "model" | "mode") => (open: boolean) => {
+      setOpenMenu((current) => (open ? menu : current === menu ? null : current));
+    };
   const [usageOpen, setUsageOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const sendLock = useRef(false);
@@ -1045,7 +1048,11 @@ function CodingMainContent({
               </Popover>
 
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 px-1">
-                <DropdownMenu>
+                <DropdownMenu
+                  modal={false}
+                  open={openMenu === "project"}
+                  onOpenChange={handleMenuOpenChange("project")}
+                >
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
@@ -1085,7 +1092,11 @@ function CodingMainContent({
                 </DropdownMenu>
 
                 {agentOptions && agentOptions.length > 0 && (
-                  <DropdownMenu>
+                  <DropdownMenu
+                    modal={false}
+                    open={openMenu === "agent"}
+                    onOpenChange={handleMenuOpenChange("agent")}
+                  >
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
@@ -1138,7 +1149,11 @@ function CodingMainContent({
                 )}
 
                 {(model || thoughtLevel || extras.length > 0) && (
-                  <DropdownMenu open={modelMenuOpen} onOpenChange={setModelMenuOpen}>
+                  <DropdownMenu
+                    modal={false}
+                    open={openMenu === "model"}
+                    onOpenChange={handleMenuOpenChange("model")}
+                  >
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
@@ -1190,6 +1205,7 @@ function CodingMainContent({
                                       key={entry.value}
                                       value={entry.value}
                                       title={entry.description ?? undefined}
+                                      onSelect={(event) => event.preventDefault()}
                                     >
                                       <ModelIcon
                                         modelId={entry.value}
@@ -1230,6 +1246,7 @@ function CodingMainContent({
                                             key={child.value}
                                             value={child.value}
                                             title={child.description ?? undefined}
+                                            onSelect={(event) => event.preventDefault()}
                                           >
                                             <ModelIcon
                                               modelId={variantLabel}
@@ -1357,7 +1374,11 @@ function CodingMainContent({
                 )}
 
                 {mode && (
-                  <DropdownMenu modal={false} open={modeMenuOpen} onOpenChange={setModeMenuOpen}>
+                  <DropdownMenu
+                    modal={false}
+                    open={openMenu === "mode"}
+                    onOpenChange={handleMenuOpenChange("mode")}
+                  >
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
