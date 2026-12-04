@@ -129,14 +129,14 @@ export function CodingPage() {
     <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {state.status === "ready" ? (
         <CodingWorkspace
-          key={state.connectResult.activePreset.id}
           api={state.api}
           connectResult={state.connectResult}
           agentStatus={state.agentStatus}
           restoreSession={
             restoreOnStart &&
             selection &&
-            (!selection.presetId || selection.presetId === state.connectResult.activePreset.id)
+            (!selection.presetId ||
+              state.agentStatus.agents.some((agent) => agent.presetId === selection.presetId))
               ? selection
               : undefined
           }

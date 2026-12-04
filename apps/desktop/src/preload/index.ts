@@ -58,10 +58,10 @@ const noteAIListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
   agent: {
-    connect: () => invokeAgent(channels.agentConnect),
+    connect: (presetId) => invokeAgent(channels.agentConnect, presetId),
     status: () => invokeAgent(channels.agentStatus),
-    restart: () => invokeAgent(channels.agentRestart),
-    stderr: () => invoke(channels.agentStderr),
+    restart: (presetId) => invokeAgent(channels.agentRestart, presetId),
+    stderr: (presetId) => invoke(channels.agentStderr, presetId),
     listSessions: (params) => invokeAgent(channels.agentListSessions, params),
     newSession: (params) => invokeAgent(channels.agentNewSession, params),
     loadSession: (params) => invokeAgent(channels.agentLoadSession, params),

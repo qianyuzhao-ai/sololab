@@ -2,6 +2,7 @@ import type {
   AgentApi,
   AgentCapabilities,
   AgentMcpStatus,
+  AgentPresetId,
   AgentPromptInput,
   AttachmentKind,
   PendingPermission,
@@ -105,6 +106,7 @@ type CodingMainProps = {
   onSelectProject: (project: string | null) => void;
   onChooseProject: () => void;
   sessionId?: string;
+  sessionPresetId?: AgentPresetId;
   sessionState?: AgentSessionState;
   draftConfigOptions?: SessionConfigOption[];
   draftModes?: SessionModeState;
@@ -150,6 +152,7 @@ function CodingMainContent({
   onSelectProject,
   onChooseProject,
   sessionId,
+  sessionPresetId,
   sessionState,
   draftConfigOptions,
   draftModes,
@@ -285,9 +288,14 @@ function CodingMainContent({
     setUpdatingConfig(true);
     setActionError(undefined);
     try {
-      const response = await api.setConfigOption({ sessionId, configId, value });
+      const response = await api.setConfigOption({
+        sessionId,
+        configId,
+        value,
+        presetId: sessionPresetId,
+      });
       onConfigOptionsUpdated(sessionId, response.configOptions);
-      saveProjectConfigChoice(project, configId, value);
+      saveProjectConfigChoice(project, configId, value, sessionPresetId);
     } catch (err) {
       if (isAgentAuthRequiredError(err)) {
         onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
@@ -314,9 +322,9 @@ function CodingMainContent({
     setUpdatingConfig(true);
     setActionError(undefined);
     try {
-      await api.setMode({ sessionId, modeId });
+      await api.setMode({ sessionId, modeId, presetId: sessionPresetId });
       onModeUpdated(sessionId, modeId);
-      saveProjectConfigChoice(project, "mode", modeId);
+      saveProjectConfigChoice(project, "mode", modeId, sessionPresetId);
     } catch (err) {
       if (isAgentAuthRequiredError(err)) {
         onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");

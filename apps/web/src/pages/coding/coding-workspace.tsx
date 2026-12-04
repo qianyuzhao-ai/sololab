@@ -1,10 +1,13 @@
 import type {
   AgentApi,
   AgentConnectResult,
+  AgentInstanceStatus,
+  AgentPresetId,
   AgentPromptInput,
+  AgentSessionInfo,
   AgentStatus,
   SessionConfigOption,
-  SessionInfo,
+  SessionConfigSelectGroup,
   SessionModeState,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,9 +79,15 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
   applyConfigChoicesToTemplate,
+  decodeUnifiedModelValue,
+  encodeUnifiedModelValue,
+  flattenSelectOptions,
+  partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
+  readProjectAgentPreset,
   readProjectConfigChoices,
+  saveProjectAgentPreset,
   saveProjectConfigChoice,
 } from "../../lib/coding/agent-config-options.ts";
 import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
@@ -173,10 +182,15 @@ type ActiveSession = {
   cwd: string;
   /** 用户是否是在具体项目里打开的（undefined 表示无项目聊天）。 */
   project?: string;
+  /** 该会话归属的 ACP Agent 预设。 */
+  presetId?: AgentPresetId;
 };
 
+const UNIFIED_MODEL_CONFIG_ID = "__unified_model__";
+const UNIFIED_DEFAULT_MODEL_VALUE = "__default__";
+
 function sessionDisplayTitle(
-  session: Pick<SessionInfo, "sessionId" | "title">,
+  session: Pick<AgentSessionInfo, "sessionId" | "title">,
   state?: AgentSessionState,
 ): string {
   const fromState = state?.title?.trim();
@@ -229,14 +243,74 @@ export function CodingWorkspace({
     retry: false,
   });
 
-  const canListSessions = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.list);
-  const canLoadSession = Boolean(connectResult.agentCapabilities?.loadSession);
-  const canForkSession = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.fork);
-  const canCloseSession = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.close);
+  const enabledAgents: AgentInstanceStatus[] = useMemo(() => {
+    if (agentStatus.agents.length > 0) return agentStatus.agents;
+    if (connectResult.agents.length > 0) return connectResult.agents;
+    return [
+      {
+        presetId: connectResult.activePreset.id,
+        preset: connectResult.activePreset,
+        state: agentStatus.state,
+        reason: agentStatus.reason,
+        probe: agentStatus.probe,
+        agentInfo: connectResult.agentInfo,
+        agentCapabilities: connectResult.agentCapabilities,
+        authMethods: connectResult.authMethods,
+      },
+    ];
+  }, [agentStatus, connectResult]);
 
-  // 全量分页拉一次会话，在前端按归一化 cwd 严格分组（兼容忽略 cwd 参数的 ACP 服务端如 agy acp）。
+  const enabledAgentById = useMemo(
+    () => new Map(enabledAgents.map((item) => [item.presetId, item])),
+    [enabledAgents],
+  );
+
+  const defaultPresetId: AgentPresetId = agentStatus.activePreset.id;
+
+  const resolveDraftPresetId = useCallback(
+    (projectPath?: string | null): AgentPresetId => {
+      const remembered = readProjectAgentPreset(projectPath ?? undefined);
+      if (remembered && enabledAgentById.has(remembered)) return remembered;
+      return defaultPresetId;
+    },
+    [defaultPresetId, enabledAgentById],
+  );
+
+  const capabilitiesForPreset = useCallback(
+    (targetPresetId?: AgentPresetId) => {
+      if (targetPresetId) {
+        const instance = enabledAgentById.get(targetPresetId);
+        if (instance?.agentCapabilities) return instance.agentCapabilities;
+      }
+      return connectResult.agentCapabilities;
+    },
+    [connectResult.agentCapabilities, enabledAgentById],
+  );
+
+  const canListSessions = useMemo(
+    () =>
+      enabledAgents.some((item) => Boolean(item.agentCapabilities?.sessionCapabilities?.list)) ||
+      Boolean(connectResult.agentCapabilities?.sessionCapabilities?.list),
+    [connectResult.agentCapabilities, enabledAgents],
+  );
+  const canForkSession = useMemo(
+    () =>
+      enabledAgents.some((item) => Boolean(item.agentCapabilities?.sessionCapabilities?.fork)) ||
+      Boolean(connectResult.agentCapabilities?.sessionCapabilities?.fork),
+    [connectResult.agentCapabilities, enabledAgents],
+  );
+  const canCloseSession = useMemo(
+    () =>
+      enabledAgents.some((item) => Boolean(item.agentCapabilities?.sessionCapabilities?.close)) ||
+      Boolean(connectResult.agentCapabilities?.sessionCapabilities?.close),
+    [connectResult.agentCapabilities, enabledAgents],
+  );
+
+  const enabledAgentsKey = enabledAgents.map((item) => `${item.presetId}:${item.state}`).join(",");
+
+  // 全量分页拉一次汇总会话，在前端按归一化 cwd 严格分组（兼容忽略 cwd 参数的 ACP 服务端如 agy acp）。
   const allSessionsQuery = useQuery({
-    queryKey: ["agent", "sessions", "all"],
+    queryKey: ["agent", "sessions", "all", enabledAgentsKey],
     enabled: canListSessions,
     queryFn: () => fetchAllAgentSessions(api),
     refetchOnWindowFocus: true,
@@ -244,10 +318,14 @@ export function CodingWorkspace({
     retry: false,
   });
 
-  const presetId = connectResult.activePreset.id;
   const [restoreTarget] = useState(restoreSession);
   const [initialRestoreSnapshot] = useState(() =>
-    restoreSession ? readSessionSnapshot(presetId, restoreSession.sessionId) : undefined,
+    restoreSession
+      ? readSessionSnapshot(
+          (restoreSession.presetId as AgentPresetId | undefined) ?? defaultPresetId,
+          restoreSession.sessionId,
+        )
+      : undefined,
   );
   const [sessions, setSessions] = useState<Record<string, AgentSessionState>>({});
   const [previewSnapshots, setPreviewSnapshots] = useState<Record<string, AgentSessionState>>(() =>
@@ -255,19 +333,44 @@ export function CodingWorkspace({
       ? { [restoreSession.sessionId]: initialRestoreSnapshot }
       : {},
   );
-  const [configTemplate, setConfigTemplate] = useState<AgentConfigTemplate | undefined>(() =>
-    readAgentConfigTemplate(presetId),
-  );
+  const [configTemplates, setConfigTemplates] = useState<
+    Partial<Record<AgentPresetId, AgentConfigTemplate>>
+  >(() => {
+    const initial: Partial<Record<AgentPresetId, AgentConfigTemplate>> = {};
+    for (const agent of enabledAgents) {
+      const cached = readAgentConfigTemplate(agent.presetId);
+      if (cached) {
+        initial[agent.presetId] = cached;
+      } else if (agent.initialConfigOptions?.length || agent.initialModes?.availableModes?.length) {
+        initial[agent.presetId] = {
+          configOptions: agent.initialConfigOptions ?? [],
+          modes: agent.initialModes,
+        };
+      }
+    }
+    return initial;
+  });
   const [draftConfigRevision, setDraftConfigRevision] = useState(0);
-  const [createdSessions, setCreatedSessions] = useState<SessionInfo[]>([]);
+  const [createdSessions, setCreatedSessions] = useState<AgentSessionInfo[]>([]);
   const [knownTier, setKnownTier] = useState<AgentTierInfo | null>(null);
   const [active, setActive] = useState<ActiveSession | undefined>(() =>
-    restoreSession && initialRestoreSnapshot ? restoreSession : undefined,
+    restoreSession && initialRestoreSnapshot
+      ? {
+          ...restoreSession,
+          presetId: (restoreSession.presetId as AgentPresetId | undefined) ?? defaultPresetId,
+        }
+      : undefined,
   );
-  const [draft, setDraft] = useState<{ key: string; project: string | null } | undefined>(() =>
+  const [draft, setDraft] = useState<
+    { key: string; project: string | null; presetId: AgentPresetId } | undefined
+  >(() =>
     restoreSession
       ? undefined
-      : { key: `draft-${crypto.randomUUID()}`, project: defaultDraftProject ?? null },
+      : {
+          key: `draft-${crypto.randomUUID()}`,
+          project: defaultDraftProject ?? null,
+          presetId: resolveDraftPresetId(defaultDraftProject ?? null),
+        },
   );
   const [boundDraft, setBoundDraft] = useState<{ key: string; sessionId: string }>();
   const [project, setProject] = useState<string | undefined>(
@@ -286,7 +389,7 @@ export function CodingWorkspace({
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
-  const [closeTarget, setCloseTarget] = useState<SessionInfo>();
+  const [closeTarget, setCloseTarget] = useState<AgentSessionInfo>();
 
   // 右侧面板状态（全部完整保留）。
   const [sessionOpen, setSessionOpen] = useState(false);
@@ -314,21 +417,35 @@ export function CodingWorkspace({
   loadErrorRef.current = loadError;
 
   const rememberConfigTemplate = useCallback(
-    (configOptions?: SessionConfigOption[], modes?: SessionModeState | null) => {
+    (
+      targetPresetId: AgentPresetId,
+      configOptions?: SessionConfigOption[],
+      modes?: SessionModeState | null,
+    ) => {
       const nextOptions = configOptions?.length ? configOptions : undefined;
       const nextModes = modes?.availableModes?.length ? modes : undefined;
       if (!nextOptions && !nextModes) return;
-      setConfigTemplate((prev) => {
+      setConfigTemplates((prevMap) => {
+        const prev = prevMap[targetPresetId];
         const merged: AgentConfigTemplate = {
           configOptions: nextOptions ?? prev?.configOptions ?? [],
           modes: nextModes ?? prev?.modes,
         };
-        writeAgentConfigTemplate(presetId, merged);
-        return merged;
+        writeAgentConfigTemplate(targetPresetId, merged);
+        return { ...prevMap, [targetPresetId]: merged };
       });
     },
-    [presetId],
+    [],
   );
+
+  // 当新启用的 Agent 握手完成并带有 initialConfigOptions（例如 Grok）时，补进模板缓存。
+  useEffect(() => {
+    for (const agent of enabledAgents) {
+      if (agent.initialConfigOptions?.length || agent.initialModes?.availableModes?.length) {
+        rememberConfigTemplate(agent.presetId, agent.initialConfigOptions, agent.initialModes);
+      }
+    }
+  }, [enabledAgents, rememberConfigTemplate]);
 
   const {
     approvals,
@@ -428,17 +545,20 @@ export function CodingWorkspace({
   const loadExistingSession = useCallback(
     async (
       target: CodingSessionSelection,
-      info?: SessionInfo,
+      info?: AgentSessionInfo,
       options?: { forceReload?: boolean },
     ) => {
       const forceReload = options?.forceReload ?? false;
+      const targetPresetId: AgentPresetId =
+        info?.presetId ?? (target.presetId as AgentPresetId | undefined) ?? defaultPresetId;
       const selectionWithPreset: CodingSessionSelection = {
         ...target,
-        presetId,
+        presetId: targetPresetId,
       };
+      const targetCanLoad = Boolean(capabilitiesForPreset(targetPresetId)?.loadSession);
       const existing = sessionsRef.current[target.sessionId];
       const needsServerLoad = shouldLoadSessionFromServer(existing, {
-        canLoadSession,
+        canLoadSession: targetCanLoad,
         forceReload,
       });
 
@@ -460,7 +580,7 @@ export function CodingWorkspace({
       setError(undefined);
       setLoadError(undefined);
       setDraft(undefined);
-      setActive(target);
+      setActive({ ...target, presetId: targetPresetId });
       if (target.project) {
         setProject(target.project);
         setExpandedProjects((current) => new Set([...current, target.project as string]));
@@ -482,7 +602,7 @@ export function CodingWorkspace({
               createSessionState({
                 title: info?.title ?? undefined,
                 updatedAt: info?.updatedAt ?? undefined,
-                hydrated: !canLoadSession,
+                hydrated: !targetCanLoad,
               }),
             {
               title: info?.title ?? undefined,
@@ -494,7 +614,9 @@ export function CodingWorkspace({
       }
 
       // 若本地已有快照（且非手动强制重试），先用快照秒开展示，后台静默同步服务端历史。
-      const cached = forceReload ? undefined : readSessionSnapshot(presetId, target.sessionId);
+      const cached = forceReload
+        ? undefined
+        : readSessionSnapshot(targetPresetId, target.sessionId);
       setPreviewSnapshots((current) => {
         if (cached) return { ...current, [target.sessionId]: cached };
         if (!(target.sessionId in current)) return current;
@@ -503,7 +625,7 @@ export function CodingWorkspace({
         return next;
       });
       if (cached) {
-        rememberConfigTemplate(cached.configOptions, cached.modes);
+        rememberConfigTemplate(targetPresetId, cached.configOptions, cached.modes);
       }
 
       setLoadingSessionId(target.sessionId);
@@ -520,11 +642,15 @@ export function CodingWorkspace({
 
       const runLoad = (async () => {
         try {
-          const loaded = await api.loadSession({ sessionId: target.sessionId, cwd: target.cwd });
+          const loaded = await api.loadSession({
+            sessionId: target.sessionId,
+            cwd: target.cwd,
+            presetId: targetPresetId,
+          });
           if (selectionNonce.current !== nonce) return;
           const tier = extractAgentTier(loaded._meta);
           if (tier) setKnownTier(tier);
-          rememberConfigTemplate(loaded.configOptions ?? undefined, loaded.modes);
+          rememberConfigTemplate(targetPresetId, loaded.configOptions ?? undefined, loaded.modes);
           setSessions((current) => {
             const base = current[target.sessionId] ?? createSessionState();
             const nextState = finishSessionReplay(
@@ -536,7 +662,7 @@ export function CodingWorkspace({
                 _meta: loaded._meta,
               }),
             );
-            writeSessionSnapshot(presetId, target.sessionId, nextState);
+            writeSessionSnapshot(targetPresetId, target.sessionId, nextState);
             return {
               ...current,
               [target.sessionId]: nextState,
@@ -574,7 +700,14 @@ export function CodingWorkspace({
         }
       }
     },
-    [api, canLoadSession, onAuthRequired, onSessionChange, presetId, rememberConfigTemplate],
+    [
+      api,
+      capabilitiesForPreset,
+      defaultPresetId,
+      onAuthRequired,
+      onSessionChange,
+      rememberConfigTemplate,
+    ],
   );
 
   // 首次挂载尝试恢复上次打开的会话。
@@ -667,7 +800,11 @@ export function CodingWorkspace({
     setActive(undefined);
     onSessionChange();
     setError(undefined);
-    setDraft({ key: `draft-${crypto.randomUUID()}`, project: path });
+    setDraft({
+      key: `draft-${crypto.randomUUID()}`,
+      project: path,
+      presetId: resolveDraftPresetId(path),
+    });
     if (path) {
       ensureSavedProject(path);
       expandProject(path);
@@ -689,19 +826,24 @@ export function CodingWorkspace({
   async function createSessionForDraft(
     projectPath: string | null,
     draftKey?: string,
+    targetPresetId: AgentPresetId = defaultPresetId,
   ): Promise<ActiveSession> {
-    const result = await api.newSession(projectPath ? { cwd: projectPath } : {});
+    const result = await api.newSession({
+      ...(projectPath ? { cwd: projectPath } : {}),
+      presetId: targetPresetId,
+    });
+    const sessionPresetId = result.presetId ?? targetPresetId;
     const tier = extractAgentTier(result._meta);
     if (tier) setKnownTier(tier);
-    rememberConfigTemplate(result.configOptions ?? undefined, result.modes);
+    rememberConfigTemplate(sessionPresetId, result.configOptions ?? undefined, result.modes);
     let initialState = createSessionState({
       configOptions: result.configOptions,
       modes: result.modes,
       meta: result._meta,
       hydrated: true,
     });
-    // 按项目（或无项目）记住的偏好自动同步模型 / 思考等级 / 权限模式。
-    const savedChoices = readProjectConfigChoices(projectPath ?? undefined);
+    // 按项目 + Agent 记住的偏好自动同步模型 / 思考等级 / 权限模式。
+    const savedChoices = readProjectConfigChoices(projectPath ?? undefined, sessionPresetId);
     const overrides = pendingConfigOverrides(initialState.configOptions, savedChoices);
     for (const override of overrides) {
       try {
@@ -709,11 +851,12 @@ export function CodingWorkspace({
           sessionId: result.sessionId,
           configId: override.configId,
           value: override.value,
+          presetId: sessionPresetId,
         });
         initialState = applySessionMetadata(initialState, {
           configOptions: updated.configOptions,
         });
-        rememberConfigTemplate(updated.configOptions, initialState.modes);
+        rememberConfigTemplate(sessionPresetId, updated.configOptions, initialState.modes);
       } catch {
         // 单个偏好应用失败不阻断发送。
       }
@@ -725,21 +868,26 @@ export function CodingWorkspace({
     );
     if (legacyMode) {
       try {
-        await api.setMode({ sessionId: result.sessionId, modeId: legacyMode });
+        await api.setMode({
+          sessionId: result.sessionId,
+          modeId: legacyMode,
+          presetId: sessionPresetId,
+        });
         initialState = applySessionUpdate(initialState, {
           sessionUpdate: "current_mode_update",
           currentModeId: legacyMode,
         });
-        rememberConfigTemplate(initialState.configOptions, initialState.modes);
+        rememberConfigTemplate(sessionPresetId, initialState.configOptions, initialState.modes);
       } catch {
         // 单个偏好应用失败不阻断发送。
       }
     }
-    const created: SessionInfo = {
+    const created: AgentSessionInfo = {
       sessionId: result.sessionId,
       cwd: result.cwd,
       title: null,
       updatedAt: new Date().toISOString(),
+      presetId: sessionPresetId,
     };
     setSessions((current) => ({ ...current, [result.sessionId]: initialState }));
     setCreatedSessions((items) => [
@@ -752,12 +900,13 @@ export function CodingWorkspace({
       sessionId: result.sessionId,
       cwd: result.cwd,
       project: projectPath ?? undefined,
+      presetId: sessionPresetId,
     };
     if (projectPath) {
       expandProject(projectPath);
     }
     setActive(nextActive);
-    onSessionChange({ ...nextActive, presetId });
+    onSessionChange({ ...nextActive, presetId: sessionPresetId });
     void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
     return nextActive;
   }
@@ -802,7 +951,7 @@ export function CodingWorkspace({
     let target = active;
     if (!target) {
       if (!draft) return false;
-      target = await createSessionForDraft(draft.project, draft.key);
+      target = await createSessionForDraft(draft.project, draft.key, draft.presetId);
     } else {
       // 若该会话正通过本地快照秒开并在后台同步 session/load，先等同步结束再发消息，避免撞车。
       const pendingLoad = loadingPromisesRef.current.get(target.sessionId);
@@ -815,35 +964,42 @@ export function CodingWorkspace({
     return true;
   }
 
-  async function forkSession(source?: SessionInfo | ActiveSession) {
+  async function forkSession(source?: AgentSessionInfo | ActiveSession) {
     if (!canForkSession) return;
     const target = source ?? active;
     if (!target) return;
+    const targetPresetId = target.presetId ?? defaultPresetId;
     const cwd = target.cwd;
     const targetProject =
       "project" in target ? target.project : projectPathByKey.get(canonicalProjectPath(cwd));
-    const result = await api.forkSession({ sessionId: target.sessionId, cwd });
+    const result = await api.forkSession({
+      sessionId: target.sessionId,
+      cwd,
+      presetId: targetPresetId,
+    });
     const tier = extractAgentTier(result._meta);
     if (tier) setKnownTier(tier);
-    const created: SessionInfo = {
+    const created: AgentSessionInfo = {
       sessionId: result.sessionId,
       cwd,
       title: null,
       updatedAt: new Date().toISOString(),
+      presetId: targetPresetId,
     };
     setCreatedSessions((items) => [created, ...items]);
     await loadExistingSession(
-      { sessionId: result.sessionId, cwd, project: targetProject },
+      { sessionId: result.sessionId, cwd, project: targetProject, presetId: targetPresetId },
       created,
     );
     await queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
   }
 
-  async function closeSession(target: SessionInfo) {
+  async function closeSession(target: AgentSessionInfo) {
     if (!canCloseSession) return;
-    await api.closeSession({ sessionId: target.sessionId });
+    const targetPresetId = target.presetId ?? defaultPresetId;
+    await api.closeSession({ sessionId: target.sessionId, presetId: targetPresetId });
     clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
-    removeSessionSnapshot(presetId, target.sessionId);
+    removeSessionSnapshot(targetPresetId, target.sessionId);
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
     setPreviewSnapshots((current) => {
       if (!(target.sessionId in current)) return current;
@@ -1018,36 +1174,150 @@ export function CodingWorkspace({
   );
   const activeSessionState = isBackgroundSyncing ? previewSnapshot : liveSessionState;
 
+  const activeSessionPresetId: AgentPresetId =
+    active?.presetId ?? draft?.presetId ?? defaultPresetId;
+
   // 当前会话完成同步且不在生成中时，更新本地快照供下次秒开。
   useEffect(() => {
     if (!active || !liveSessionState?.hydrated || isSessionRunning(liveSessionState)) return;
-    writeSessionSnapshot(presetId, active.sessionId, liveSessionState);
-  }, [active, liveSessionState, presetId]);
+    writeSessionSnapshot(active.presetId ?? defaultPresetId, active.sessionId, liveSessionState);
+  }, [active, defaultPresetId, liveSessionState]);
 
-  // 为新聊天草稿窗口合成可用的模型 / 思考强度 / 权限模式选项。
-  const effectiveConfigTemplate = useMemo(() => {
-    if (configTemplate) return configTemplate;
-    for (const candidate of Object.values(sessions)) {
-      if (candidate.configOptions.length > 0 || candidate.modes?.availableModes?.length) {
-        return {
+  // 为每个已启用的 Agent 合成可用配置模板（优先缓存/握手初始模型，其次从当前已知会话提取）。
+  const effectiveTemplatesByPreset = useMemo(() => {
+    const map: Partial<Record<AgentPresetId, AgentConfigTemplate>> = {};
+    for (const agent of enabledAgents) {
+      const fromCache = configTemplates[agent.presetId];
+      if (fromCache) {
+        map[agent.presetId] = fromCache;
+        continue;
+      }
+      if (agent.initialConfigOptions?.length || agent.initialModes?.availableModes?.length) {
+        map[agent.presetId] = {
+          configOptions: agent.initialConfigOptions ?? [],
+          modes: agent.initialModes,
+        };
+      }
+    }
+    for (const info of allSessions) {
+      const ownerId = info.presetId ?? defaultPresetId;
+      if (map[ownerId]) continue;
+      const candidate = sessions[info.sessionId];
+      if (
+        candidate &&
+        (candidate.configOptions.length > 0 || candidate.modes?.availableModes?.length)
+      ) {
+        map[ownerId] = {
           configOptions: candidate.configOptions,
           modes: candidate.modes ?? undefined,
         };
       }
     }
-    return undefined;
-  }, [configTemplate, sessions]);
+    return map;
+  }, [allSessions, configTemplates, defaultPresetId, enabledAgents, sessions]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: draftConfigRevision 用于在草稿修改偏好后重新读取。
   const draftConfig = useMemo(() => {
-    if (active || !draft || !effectiveConfigTemplate) return undefined;
-    const choices = readProjectConfigChoices(draft.project ?? undefined);
-    return applyConfigChoicesToTemplate(effectiveConfigTemplate, choices);
-  }, [active, draft, effectiveConfigTemplate, draftConfigRevision]);
+    if (active || !draft) return undefined;
+    const activeDraftPresetId = enabledAgentById.has(draft.presetId)
+      ? draft.presetId
+      : defaultPresetId;
+    const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+    const activeChoices = readProjectConfigChoices(draft.project ?? undefined, activeDraftPresetId);
+    const appliedActive = activeTemplate
+      ? applyConfigChoicesToTemplate(activeTemplate, activeChoices)
+      : { configOptions: [], modes: undefined };
+
+    if (enabledAgents.length <= 1) {
+      if (!activeTemplate) return undefined;
+      return appliedActive;
+    }
+
+    // 多 Agent 模式：把所有已启用 Agent 的模型合并到一个按 Agent 分组的模型选择器里。
+    const groups: SessionConfigSelectGroup[] = [];
+    let currentUnifiedModel = encodeUnifiedModelValue(
+      activeDraftPresetId,
+      UNIFIED_DEFAULT_MODEL_VALUE,
+    );
+
+    for (const agent of enabledAgents) {
+      const template = effectiveTemplatesByPreset[agent.presetId];
+      const choices = readProjectConfigChoices(draft.project ?? undefined, agent.presetId);
+      const applied = template ? applyConfigChoicesToTemplate(template, choices) : undefined;
+      const partitioned = applied
+        ? partitionConfigOptions(applied.configOptions, applied.modes)
+        : undefined;
+      const modelOption = partitioned?.model;
+      const flatOptions = modelOption ? flattenSelectOptions(modelOption.options) : [];
+      if (flatOptions.length > 0 && modelOption) {
+        groups.push({
+          group: agent.presetId,
+          name: agent.preset.name,
+          options: flatOptions.map((opt) => ({
+            ...opt,
+            value: encodeUnifiedModelValue(agent.presetId, opt.value),
+          })),
+        });
+        if (agent.presetId === activeDraftPresetId) {
+          currentUnifiedModel = encodeUnifiedModelValue(agent.presetId, modelOption.currentValue);
+        }
+      } else {
+        const fallbackValue = encodeUnifiedModelValue(agent.presetId, UNIFIED_DEFAULT_MODEL_VALUE);
+        groups.push({
+          group: agent.presetId,
+          name: agent.preset.name,
+          options: [
+            {
+              value: fallbackValue,
+              name: `${agent.preset.name}（默认模型）`,
+              description: agent.preset.description,
+            },
+          ],
+        });
+        if (agent.presetId === activeDraftPresetId) {
+          currentUnifiedModel = fallbackValue;
+        }
+      }
+    }
+
+    const unifiedModelOption: SessionConfigOption = {
+      id: UNIFIED_MODEL_CONFIG_ID,
+      name: "模型",
+      category: "model",
+      type: "select",
+      currentValue: currentUnifiedModel,
+      options: groups,
+    };
+
+    const nonModelOptions = appliedActive.configOptions.filter(
+      (option) =>
+        !(option.type === "select" && (option.category === "model" || option.id === "model")),
+    );
+
+    return {
+      configOptions: [unifiedModelOption, ...nonModelOptions],
+      modes: appliedActive.modes,
+    };
+  }, [
+    active,
+    defaultPresetId,
+    draft,
+    draftConfigRevision,
+    effectiveTemplatesByPreset,
+    enabledAgentById,
+    enabledAgents,
+  ]);
 
   const activeTier = activeSessionState?.tier ?? knownTier;
+  const activeAgentInstance = enabledAgentById.get(activeSessionPresetId);
   const agentDisplayName =
-    connectResult.agentInfo?.name || agentStatus.activePreset.name || "ACP Agent";
+    activeAgentInstance?.preset.name ||
+    activeAgentInstance?.agentInfo?.name ||
+    connectResult.agentInfo?.name ||
+    agentStatus.activePreset.name ||
+    "ACP Agent";
+  const sidebarAgentLabel =
+    enabledAgents.length > 1 ? `${enabledAgents.length} 个 Agent` : agentStatus.activePreset.name;
   const activeInfo = active ? allSessions.find((s) => s.sessionId === active.sessionId) : undefined;
   const activeTitle = active
     ? sessionDisplayTitle(
@@ -1118,7 +1388,7 @@ export function CodingWorkspace({
     return actions;
   }
 
-  function sessionActions(info: SessionInfo): RowAction[] {
+  function sessionActions(info: AgentSessionInfo): RowAction[] {
     const actions: RowAction[] = [];
     if (canForkSession) {
       actions.push({
@@ -1166,36 +1436,47 @@ export function CodingWorkspace({
           title={agentDisplayName}
         >
           <Cpu className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-left">{agentStatus.activePreset.name}</span>
+          <span className="min-w-0 flex-1 truncate text-left">{sidebarAgentLabel}</span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded/agent:rotate-180" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="当前 ACP Agent"
+        aria-label="已启用的 ACP Agent"
         className="w-64 items-start gap-0 px-3 pt-3 pb-2"
       >
-        <div className="flex w-full flex-col gap-1 pb-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <p className="text-sm font-medium">{agentDisplayName}</p>
-            {connectResult.agentInfo?.version && (
-              <span className="text-xs text-muted-foreground">
-                v{connectResult.agentInfo.version}
-              </span>
-            )}
-          </div>
+        <div className="flex w-full flex-col gap-2 pb-2">
+          {enabledAgents.map((agent) => (
+            <div key={agent.presetId} className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-sm font-medium">{agent.preset.name}</p>
+                <Badge
+                  variant={
+                    agent.state === "ready"
+                      ? "secondary"
+                      : agent.state === "connecting"
+                        ? "outline"
+                        : "destructive"
+                  }
+                >
+                  {agent.state === "ready"
+                    ? "已就绪"
+                    : agent.state === "connecting"
+                      ? "连接中"
+                      : "未连接"}
+                </Badge>
+              </div>
+              {agent.probe.version && (
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  v{agent.probe.version}
+                </p>
+              )}
+            </div>
+          ))}
           {activeTier && (
             <div className="pt-0.5">
               <Badge variant="secondary">{activeTier.name}</Badge>
             </div>
-          )}
-          {agentStatus.probe.resolvedPath && (
-            <p
-              className="truncate font-mono text-xs text-muted-foreground"
-              title={agentStatus.probe.resolvedPath}
-            >
-              {agentStatus.probe.resolvedPath}
-            </p>
           )}
           <p className="text-xs text-muted-foreground">
             笔记 MCP：{agentStatus.notesMcp.running ? "已连接" : "未启动"}
@@ -1510,7 +1791,12 @@ export function CodingWorkspace({
                       busy={busy}
                       onOpen={(info) =>
                         void loadExistingSession(
-                          { sessionId: info.sessionId, cwd: info.cwd, project: path },
+                          {
+                            sessionId: info.sessionId,
+                            cwd: info.cwd,
+                            project: path,
+                            presetId: info.presetId,
+                          },
                           info,
                         )
                       }
@@ -1545,7 +1831,12 @@ export function CodingWorkspace({
                         actions={sessionActions(info)}
                         onOpen={() =>
                           void loadExistingSession(
-                            { sessionId: info.sessionId, cwd: info.cwd, project: undefined },
+                            {
+                              sessionId: info.sessionId,
+                              cwd: info.cwd,
+                              project: undefined,
+                              presetId: info.presetId,
+                            },
                             info,
                           )
                         }
@@ -1579,7 +1870,7 @@ export function CodingWorkspace({
               }
               api={api}
               agentName={agentDisplayName}
-              capabilities={connectResult.agentCapabilities}
+              capabilities={capabilitiesForPreset(activeSessionPresetId)}
               notesMcp={agentStatus.notesMcp}
               project={currentProject}
               projectMenuDisabled={busy}
@@ -1592,11 +1883,42 @@ export function CodingWorkspace({
                 }, "无法选择项目目录。")
               }
               sessionId={active?.sessionId}
+              sessionPresetId={active?.presetId}
               sessionState={activeSessionState}
               draftConfigOptions={draftConfig?.configOptions}
               draftModes={draftConfig?.modes}
               onDraftConfigChange={(configId, value) => {
-                saveProjectConfigChoice(draft?.project ?? undefined, configId, value);
+                if (!draft) return;
+                if (configId === UNIFIED_MODEL_CONFIG_ID && typeof value === "string") {
+                  const decoded = decodeUnifiedModelValue(value);
+                  if (decoded) {
+                    setDraft((current) =>
+                      current ? { ...current, presetId: decoded.presetId } : current,
+                    );
+                    saveProjectAgentPreset(draft.project ?? undefined, decoded.presetId);
+                    if (decoded.modelValue !== UNIFIED_DEFAULT_MODEL_VALUE) {
+                      const targetTemplate = effectiveTemplatesByPreset[decoded.presetId];
+                      const targetModelOption = targetTemplate
+                        ? partitionConfigOptions(targetTemplate.configOptions, targetTemplate.modes)
+                            .model
+                        : undefined;
+                      saveProjectConfigChoice(
+                        draft.project ?? undefined,
+                        targetModelOption?.id ?? "model",
+                        decoded.modelValue,
+                        decoded.presetId,
+                      );
+                    }
+                    setDraftConfigRevision((n) => n + 1);
+                  }
+                  return;
+                }
+                saveProjectConfigChoice(
+                  draft.project ?? undefined,
+                  configId,
+                  value,
+                  draft.presetId,
+                );
                 setDraftConfigRevision((n) => n + 1);
               }}
               draftKey={composerDraftKey({
@@ -1631,7 +1953,8 @@ export function CodingWorkspace({
               }}
               onSendPrompt={handleSendPrompt}
               onConfigOptionsUpdated={(sid, configOptions) => {
-                rememberConfigTemplate(configOptions);
+                const ownerPreset = active?.presetId ?? defaultPresetId;
+                rememberConfigTemplate(ownerPreset, configOptions);
                 setSessions((current) => ({
                   ...current,
                   [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
@@ -1647,7 +1970,11 @@ export function CodingWorkspace({
                     sessionUpdate: "current_mode_update",
                     currentModeId: modeId,
                   });
-                  rememberConfigTemplate(next.configOptions, next.modes);
+                  rememberConfigTemplate(
+                    active?.presetId ?? defaultPresetId,
+                    next.configOptions,
+                    next.modes,
+                  );
                   return {
                     ...current,
                     [sid]: next,
@@ -1918,7 +2245,7 @@ function ProjectSessions({
   onOpen,
   actions,
 }: {
-  items: SessionInfo[];
+  items: AgentSessionInfo[];
   loading: boolean;
   error: boolean;
   onRetry: () => void;
@@ -1926,8 +2253,8 @@ function ProjectSessions({
   pendingApprovalSessionIds: ReadonlySet<string>;
   activeId?: string;
   busy: boolean;
-  onOpen: (info: SessionInfo) => void;
-  actions: (info: SessionInfo) => RowAction[];
+  onOpen: (info: AgentSessionInfo) => void;
+  actions: (info: AgentSessionInfo) => RowAction[];
 }) {
   return (
     <>

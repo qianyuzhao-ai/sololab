@@ -35,6 +35,15 @@ export const DEFAULT_AGY_PRESET: AgentPreset = {
 export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   DEFAULT_AGY_PRESET,
   {
+    id: "grok",
+    name: "Grok Build",
+    description: "xAI 官方 Grok Build CLI（使用 X / SuperGrok 订阅）",
+    command: "grok",
+    args: ["agent", "stdio"],
+    loginCommand: "grok login",
+    versionArgs: ["--version"],
+  },
+  {
     id: "codex",
     name: "Codex ACP",
     description: "OpenAI Codex 官方 ACP 适配器",
@@ -72,7 +81,7 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   },
 ] as const;
 
-const presetIdSchema = z.enum(["agy", "codex", "claude", "gemini", "custom"]);
+const presetIdSchema = z.enum(["agy", "grok", "codex", "claude", "gemini", "custom"]);
 
 const overrideSchema = z.object({
   command: z.string().trim().max(512).optional(),
@@ -88,9 +97,11 @@ const customSchema = z.object({
 
 const configSchema = z.object({
   activePresetId: presetIdSchema.default("agy"),
+  enabledPresetIds: z.array(presetIdSchema).max(16).optional(),
   overrides: z
     .object({
       agy: overrideSchema.optional(),
+      grok: overrideSchema.optional(),
       codex: overrideSchema.optional(),
       claude: overrideSchema.optional(),
       gemini: overrideSchema.optional(),
@@ -101,8 +112,28 @@ const configSchema = z.object({
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   activePresetId: "agy",
+  enabledPresetIds: ["agy"],
   custom: { command: "", args: [] },
 };
+
+/** 归一化已启用列表：去重，且保证默认 Agent（activePresetId）一定处于启用状态。 */
+export function normalizeEnabledPresetIds(
+  activePresetId: AgentPresetId,
+  enabledPresetIds?: readonly AgentPresetId[],
+): AgentPresetId[] {
+  const seen = new Set<AgentPresetId>();
+  const result: AgentPresetId[] = [];
+  for (const id of enabledPresetIds ?? []) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  if (!seen.has(activePresetId)) {
+    result.unshift(activePresetId);
+  }
+  return result;
+}
 
 const PROBE_TIMEOUT_MS = 4000;
 
@@ -222,8 +253,17 @@ export class AgentConfigStore {
     const run = this.#writes.then(async () => {
       const current = await this.#readConfig();
       const raw = typeof input === "object" && input !== null ? (input as AgentConfigInput) : {};
+      const activePresetId = raw.activePresetId ?? current.activePresetId;
       const merged = {
-        activePresetId: raw.activePresetId ?? current.activePresetId,
+        activePresetId,
+        enabledPresetIds:
+          raw.enabledPresetIds !== undefined
+            ? raw.enabledPresetIds
+            : raw.activePresetId !== undefined && raw.activePresetId !== current.activePresetId
+              ? current.enabledPresetIds.includes(raw.activePresetId)
+                ? current.enabledPresetIds
+                : [...current.enabledPresetIds, raw.activePresetId]
+              : current.enabledPresetIds,
         overrides:
           raw.overrides !== undefined
             ? { ...current.overrides, ...raw.overrides }
@@ -234,10 +274,17 @@ export class AgentConfigStore {
       if (!parsed.success) {
         throw new Error("ACP Agent 配置格式不对，请检查命令和参数");
       }
-      if (parsed.data.activePresetId === "custom" && !parsed.data.custom.command.trim()) {
+      const normalizedEnabled = normalizeEnabledPresetIds(
+        parsed.data.activePresetId,
+        parsed.data.enabledPresetIds,
+      );
+      if (normalizedEnabled.includes("custom") && !parsed.data.custom.command.trim()) {
         throw new Error("使用自定义 ACP Agent 时必须填写命令");
       }
-      saved = parsed.data;
+      saved = {
+        ...parsed.data,
+        enabledPresetIds: normalizedEnabled,
+      };
       await mkdir(dirname(this.#file), { recursive: true });
       const temp = `${this.#file}.${process.pid}.tmp`;
       await writeFile(temp, JSON.stringify(saved, null, 2), { mode: 0o600 });
@@ -287,10 +334,12 @@ export class AgentConfigStore {
     };
   }
 
-  /** 解析当前生效的 ACP 启动参数（带补全后的 PATH 和自定义 env）。 */
-  async resolveLaunch(): Promise<ResolvedAgentLaunch> {
+  /** 解析指定（或默认）预设的 ACP 启动参数（带补全后的 PATH 和自定义 env）。 */
+  async resolveLaunch(presetId?: AgentPresetId): Promise<ResolvedAgentLaunch> {
     const snapshot = await this.load();
-    const preset = snapshot.activePreset;
+    const preset = presetId
+      ? (snapshot.presets.find((item) => item.id === presetId) ?? snapshot.activePreset)
+      : snapshot.activePreset;
     if (!preset.command.trim()) {
       throw new Error("尚未配置 ACP Agent 启动命令，请在设置里选择预设或填写命令");
     }
@@ -330,14 +379,29 @@ export class AgentConfigStore {
     const presets = resolvePresets(config);
     const activePreset =
       presets.find((item) => item.id === config.activePresetId) ?? DEFAULT_AGY_PRESET;
-    return { config, presets, activePreset };
+    const enabledPresets = config.enabledPresetIds
+      .map((id) => presets.find((item) => item.id === id))
+      .filter((item): item is AgentPreset => item !== undefined);
+    return {
+      config,
+      presets,
+      activePreset,
+      enabledPresets: enabledPresets.length > 0 ? enabledPresets : [activePreset],
+    };
   }
 
   async #readConfig(): Promise<AgentConfig> {
     try {
       const raw = await readFile(this.#file, "utf8");
       const parsed = configSchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : DEFAULT_AGENT_CONFIG;
+      if (!parsed.success) return DEFAULT_AGENT_CONFIG;
+      return {
+        ...parsed.data,
+        enabledPresetIds: normalizeEnabledPresetIds(
+          parsed.data.activePresetId,
+          parsed.data.enabledPresetIds,
+        ),
+      };
     } catch {
       return DEFAULT_AGENT_CONFIG;
     }

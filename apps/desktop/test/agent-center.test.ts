@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type AgentEvent, isAuthRequiredError, serializeAgentError } from "@sololab/agent-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentEventBatcher } from "../src/main/agent-batcher.ts";
-import { AgentCenter } from "../src/main/agent-center.ts";
+import { AgentCenter, extractInitialConfigOptions } from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
 import { ThreadOrigins } from "../src/main/thread-origins.ts";
 import { unwrapAgentOutcome } from "../src/shared/agent.ts";
@@ -296,6 +296,91 @@ describe("AgentCenter", () => {
     expect((unwrapped as Error).name).toBe("AgentAuthRequiredError");
     expect(isAuthRequiredError(unwrapped)).toBe(true);
     expect((unwrapped as Error).message).toContain("agy acp --login");
+  });
+
+  it("多 Agent 并行连接、汇总会话列表并按会话归属路由 RPC", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-multi-"));
+    const launchedPresets: string[] = [];
+    const configStore = new AgentConfigStore(join(dir, "agent-config.json"));
+    await configStore.save({
+      activePresetId: "agy",
+      enabledPresetIds: ["agy", "grok"],
+    });
+
+    const center = new AgentCenter({
+      config: configStore,
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      defaultCwd: dir,
+      launchOverride: async (presetId) => {
+        launchedPresets.push(presetId ?? "unknown");
+        return { bin: process.execPath, args: [fakeAcpServer] };
+      },
+    });
+    centers.push(center);
+
+    const connected = await center.connect();
+    expect(launchedPresets.sort()).toEqual(["agy", "grok"]);
+    expect(connected.agents.map((item) => item.presetId)).toEqual(["agy", "grok"]);
+    expect(connected.agents.every((item) => item.state === "ready")).toBe(true);
+
+    // 同一项目下分别用 agy 和 grok 创建会话
+    const agySession = await center.newSession({ cwd: "/repo", presetId: "agy" });
+    const grokSession = await center.newSession({ cwd: "/repo", presetId: "grok" });
+    expect(agySession.presetId).toBe("agy");
+    expect(grokSession.presetId).toBe("grok");
+
+    // 汇总列表同时包含两个 Agent 的会话并保留 presetId
+    const listed = await center.listSessions();
+    expect(
+      listed.sessions.some((s) => s.sessionId === agySession.sessionId && s.presetId === "agy"),
+    ).toBe(true);
+    expect(
+      listed.sessions.some((s) => s.sessionId === grokSession.sessionId && s.presetId === "grok"),
+    ).toBe(true);
+
+    // 发消息时按 sessionId 自动路由到对应 Agent
+    const reply = await center.prompt({
+      sessionId: grokSession.sessionId,
+      prompt: [{ type: "text", text: "hello grok" }],
+    });
+    expect(reply.stopReason).toBe("end_turn");
+  });
+
+  it("extractInitialConfigOptions 能从 Grok 的 initialize._meta.modelState 提取模型与思考深度", () => {
+    const options = extractInitialConfigOptions({
+      protocolVersion: 1,
+      _meta: {
+        modelState: {
+          currentModelId: "grok-4.7",
+          availableModels: [
+            {
+              modelId: "grok-4.7",
+              name: "Grok 4.7",
+              _meta: {
+                reasoningEffort: "high",
+                reasoningEfforts: [
+                  { id: "high", value: "high", label: "High" },
+                  { id: "medium", value: "medium", label: "Medium" },
+                ],
+              },
+            },
+            { modelId: "grok-4.7-build-fast", name: "Grok 4.7 Fast" },
+          ],
+        },
+      },
+    });
+    expect(options).toHaveLength(2);
+    expect(options?.[0]).toMatchObject({
+      id: "model",
+      category: "model",
+      currentValue: "grok-4.7",
+    });
+    expect(options?.[1]).toMatchObject({
+      id: "reasoning_effort",
+      category: "thought_level",
+      currentValue: "high",
+    });
   });
 });
 

@@ -1,6 +1,6 @@
 # SoloLab 总计划
 
-版本 **v2.0** · 2026-12-04
+版本 **v2.1** · 2026-12-04
 
 这份文档只管大方向：目标和原则、整体结构、做什么不做什么、版本路线图。具体怎么做写在每个版本的执行文档里（`docs/v2.0-acp.md` ……）。
 
@@ -9,6 +9,12 @@ v1.0 – v1.18 的历史计划与早期执行记录已统一归档到 `docs/arch
 ---
 
 ## 更新记录
+
+### v2.1（2026-12-04，Coding 多 Agent 聚合工作台 + Grok Build 接入）
+
+- **Coding 工作台升级为多 ACP Agent 聚合架构**：不再限制全局同时只能连一个 ACP Agent。主进程 `AgentCenter` 升级为多连接池，支持同时启用多个本机官方 CLI（如 Antigravity CLI 与 Grok Build），汇总所有已启用 Agent 的项目会话到同一个侧栏列表，按会话归属自动路由 RPC 与权限审批。
+- **内置 Grok Build（`grok agent stdio`）ACP 预设**：直接复用本机官方 `grok` CLI 与 X / SuperGrok 订阅登录态，严守不碰 OAuth token 的合规红线。
+- **统一模型选择器自动切换 Agent**：在任意项目新建聊天时，输入框底部的模型下拉按已启用 Agent 分组展示模型；选择哪个 Agent 下的模型就自动用该 Agent 发起会话，无需去设置页全局切换。
 
 ### v2.0（2026-12-04，大版本更新）
 
@@ -105,3 +111,4 @@ v3.0 以后只写方向，开工前再写详细设计，顺序可以按日常痛
 | 订阅合规红线 | 严守官方条款（如 Google Antigravity 2026-12-01 更新的 Clause 6）：只拉起未修改官方 CLI 的 ACP 接口，绝不提取/转发 OAuth token，不做通用模型反代，不拼车，也不把订阅额度混给笔记 AI（笔记 AI 保持独立 API Key） | v2.0 |
 | 右侧面板脱离 Agent 协议 | 文件树、编辑器、Diff、内置浏览器、会话 Git 状态与图片预览全部改由 Electron 主进程原生 IPC（`window.sololab.files`，带文件大小上限与只读 Git 白名单）提供，不再依赖任何 Agent 的私有 RPC | v2.0 |
 | 清理 Codex 专属功能 | 彻底删除 `packages/codex-protocol`、ChatGPT 登录面板、Codex 额度条和读写 `~/.codex/` 的插件管理页，登录改为检测本机 CLI 并给出官方登录命令引导；插件页待多 Agent 使用稳定后再按需决定 | v2.0 |
+| 多 ACP Agent 聚合与统一模型选择 | `AgentCenter` 从单实例升级为按 `presetId` 管理的多连接池，设置页支持同时启用多个官方 CLI（新增内置 `grok` 预设 `grok agent stdio`）；侧栏汇总展示所有已启用 Agent 的纯标题会话列表，新建聊天时在输入框模型选择器中按 Agent 分组选模型并自动路由。理由：同一项目下可随时混用 Antigravity 和 Grok 模型，不必切来切去 | v2.1 |

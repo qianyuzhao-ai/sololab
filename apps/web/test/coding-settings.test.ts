@@ -23,6 +23,7 @@ describe("Coding ACP Agent 设置辅助函数", () => {
       }),
     ).toEqual({
       activePresetId: "agy",
+      enabledPresetIds: ["agy"],
       custom: {
         command: "my-agent",
         args: ["--acp"],
@@ -32,12 +33,14 @@ describe("Coding ACP Agent 设置辅助函数", () => {
     expect(
       buildAgentConfigInput({
         presetId: "custom",
+        enabledPresetIds: ["agy", "grok"],
         customCommand: "agy",
         customArgs: "acp",
         customLoginCommand: "agy acp --login",
       }),
     ).toEqual({
       activePresetId: "custom",
+      enabledPresetIds: ["custom", "agy", "grok"],
       custom: {
         command: "agy",
         args: ["acp"],

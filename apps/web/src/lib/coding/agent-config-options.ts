@@ -1,4 +1,5 @@
 import type {
+  AgentPresetId,
   SessionConfigOption,
   SessionConfigSelectGroup,
   SessionConfigSelectOption,
@@ -15,7 +16,48 @@ export type GroupedSelectOptions = {
 };
 
 const STORAGE_PREFIX = "sololab.coding.agentConfig:";
+const PRESET_STORAGE_PREFIX = "sololab.coding.projectPreset:";
 const PROJECTLESS_STORAGE_KEY = "__projectless__";
+const UNIFIED_MODEL_SEPARATOR = "::";
+
+/** 把 (presetId, modelValue) 编码成统一模型选择器的单选值。 */
+export function encodeUnifiedModelValue(presetId: AgentPresetId, modelValue: string): string {
+  return `${presetId}${UNIFIED_MODEL_SEPARATOR}${modelValue}`;
+}
+
+/** 解析统一模型选择器的单选值，返回归属 presetId 与模型值。 */
+export function decodeUnifiedModelValue(
+  encoded: string,
+): { presetId: AgentPresetId; modelValue: string } | null {
+  const index = encoded.indexOf(UNIFIED_MODEL_SEPARATOR);
+  if (index <= 0) return null;
+  const presetId = encoded.slice(0, index) as AgentPresetId;
+  const modelValue = encoded.slice(index + UNIFIED_MODEL_SEPARATOR.length);
+  if (!modelValue) return null;
+  return { presetId, modelValue };
+}
+
+export function readProjectAgentPreset(project?: string): AgentPresetId | undefined {
+  try {
+    const raw = localStorage.getItem(
+      PRESET_STORAGE_PREFIX + (project?.trim() || PROJECTLESS_STORAGE_KEY),
+    );
+    return raw ? (raw as AgentPresetId) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveProjectAgentPreset(project: string | undefined, presetId: AgentPresetId): void {
+  try {
+    localStorage.setItem(
+      PRESET_STORAGE_PREFIX + (project?.trim() || PROJECTLESS_STORAGE_KEY),
+      presetId,
+    );
+  } catch {
+    // 存不了不影响本次生效。
+  }
+}
 
 const THOUGHT_LABELS: Record<string, string> = {
   none: "无",
@@ -155,13 +197,19 @@ export function formatModeOption(option: SessionConfigSelectOption): {
 
 export type SavedProjectConfigChoices = Record<string, string | boolean>;
 
-function projectChoiceStorageKey(project?: string): string {
-  return STORAGE_PREFIX + (project?.trim() || PROJECTLESS_STORAGE_KEY);
+function projectChoiceStorageKey(project?: string, presetId?: AgentPresetId): string {
+  const base = STORAGE_PREFIX + (project?.trim() || PROJECTLESS_STORAGE_KEY);
+  return presetId ? `${base}:${presetId}` : base;
 }
 
-export function readProjectConfigChoices(project?: string): SavedProjectConfigChoices {
+export function readProjectConfigChoices(
+  project?: string,
+  presetId?: AgentPresetId,
+): SavedProjectConfigChoices {
   try {
-    const raw = localStorage.getItem(projectChoiceStorageKey(project));
+    const raw =
+      localStorage.getItem(projectChoiceStorageKey(project, presetId)) ??
+      (presetId ? localStorage.getItem(projectChoiceStorageKey(project)) : null);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -179,11 +227,12 @@ export function saveProjectConfigChoice(
   project: string | undefined,
   configId: string,
   value: string | boolean,
+  presetId?: AgentPresetId,
 ): void {
   try {
-    const current = readProjectConfigChoices(project);
+    const current = readProjectConfigChoices(project, presetId);
     localStorage.setItem(
-      projectChoiceStorageKey(project),
+      projectChoiceStorageKey(project, presetId),
       JSON.stringify({ ...current, [configId]: value }),
     );
   } catch {

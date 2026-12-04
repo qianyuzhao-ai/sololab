@@ -275,13 +275,14 @@ export type PendingPermission = {
 
 /** AgentCenter 推给订阅方（界面、后续 personal agent 等）的事件。 */
 export type AgentEvent =
-  | { kind: "sessionUpdate"; notification: SessionNotification }
-  | { kind: "permissionRequested"; permission: PendingPermission }
+  | { kind: "sessionUpdate"; presetId?: string; notification: SessionNotification }
+  | { kind: "permissionRequested"; presetId?: string; permission: PendingPermission }
   | {
       kind: "permissionResolved";
+      presetId?: string;
       requestId: string;
       sessionId: SessionId;
       reason: "responded" | "cancelled" | "closed";
     }
-  | { kind: "stateChanged"; state: AgentConnectionState; reason?: string }
-  | { kind: "authRequired"; message: string; data?: unknown };
+  | { kind: "stateChanged"; presetId?: string; state: AgentConnectionState; reason?: string }
+  | { kind: "authRequired"; presetId?: string; message: string; data?: unknown };

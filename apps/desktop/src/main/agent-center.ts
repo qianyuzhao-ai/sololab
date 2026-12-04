@@ -1,15 +1,15 @@
 /**
- * ACP Agent 中心：全应用统一管理当前活跃的 ACP Agent 连接与会话。
+ * ACP Agent 中心：全应用统一管理多个已启用的 ACP Agent 连接与会话路由。
  *
- * 界面经 IPC（Block 2 接入）是第一个使用方，以后的 personal agent 可以直接在主进程里调。
+ * 界面经 IPC 使用它，以后的 personal agent 也可以直接在主进程里调。
  * 中心负责：
- * - 按 `AgentConfigStore` 选中的预设（默认 `agy acp`）拉起子进程并完成 ACP 握手；
- * - 转发会话 RPC（new/list/load/fork/close/prompt/cancel/setConfigOption/setMode），
- *   并在 new/load/fork 时自动挂载本机 `sololab_notes` HTTP MCP；
+ * - 按 `AgentConfigStore` 的 `enabledPresetIds` 为每个已启用 Agent 维护独立子进程与 ACP 握手；
+ * - 汇总所有已启用 Agent 的会话列表（打上 `presetId` 来源标记），并按会话归属精准路由
+ *   new/load/fork/close/prompt/cancel/setConfigOption/setMode，且在 new/load/fork 时自动挂载本机 `sololab_notes` HTTP MCP；
  * - 暂存尚未答复的 `session/request_permission` 请求，界面刷新或重新订阅时自动补发；
  * - 记录每个新建/分叉会话的发起方（`ThreadOrigins`）；
- * - 进程意外退出时自动退避重启（最多连续 5 次，稳定运行 60 秒后计数清零）；
- * - 检测到 ACP `auth_required`（-32000）错误时推送 `authRequired` 事件，引导用户用官方 CLI 登录。
+ * - 单个 Agent 进程意外退出时独立退避重启（最多连续 5 次，稳定运行 60 秒后计数清零），不影响其他 Agent；
+ * - 检测到 ACP `auth_required`（-32000）错误时推送带 `presetId` 的 `authRequired` 事件，引导用户用官方 CLI 登录。
  */
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -25,13 +25,13 @@ import {
   type InitializeResponse,
   isAuthRequiredError,
   type LineTransport,
-  type ListSessionsResponse,
   type LoadSessionResponse,
   type McpServer,
   type PendingPermission,
   type PromptResponse,
   type RequestPermissionOutcome,
   type RequestPermissionResponse,
+  type SessionConfigOption,
   type SetSessionConfigOptionRequest,
   type SetSessionConfigOptionResponse,
   type SetSessionModeResponse,
@@ -43,7 +43,9 @@ import type {
   AgentConfigSnapshot,
   AgentConnectResult,
   AgentForkSessionParams,
+  AgentInstanceStatus,
   AgentListSessionsParams,
+  AgentListSessionsResult,
   AgentLoadSessionParams,
   AgentNewSessionParams,
   AgentNewSessionResult,
@@ -52,6 +54,7 @@ import type {
   AgentProbeResult,
   AgentPromptInput,
   AgentPromptParams,
+  AgentSessionInfo,
   AgentSetConfigOptionParams,
   AgentSetModeParams,
   AgentStatus,
@@ -68,6 +71,8 @@ const RESTART_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
 const STABLE_MS = 60_000;
 /** 单张本地图片附件最大 5 MB，避免 base64 编码后超过 stdio 8 MB 单行消息限制。 */
 const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
+/** 多 Agent 汇总拉取会话时，单个 Agent 最多翻页数，防止坏游标死循环。 */
+const MAX_LIST_PAGES_PER_AGENT = 20;
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",
@@ -81,9 +86,29 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
 };
 
 type PendingPermissionEntry = {
+  presetId: AgentPresetId;
   permission: PendingPermission;
   resolve: (response: RequestPermissionResponse) => void;
   cleanup: () => void;
+};
+
+type AgentSlot = {
+  presetId: AgentPresetId;
+  bridge: AgentBridge;
+  transport: {
+    messages: Set<(line: string) => void>;
+    closes: Set<(reason: string) => void>;
+  };
+  client: AcpClient | undefined;
+  initialized: InitializeResponse | undefined;
+  preset: AgentPreset | undefined;
+  connecting: Promise<InitializeResponse> | undefined;
+  state: AgentConnectionState;
+  lastReason: string | undefined;
+  startedAt: number;
+  restartAttempts: number;
+  restartTimer: NodeJS.Timeout | undefined;
+  stopping: boolean;
 };
 
 export type AgentCenterOptions = {
@@ -97,11 +122,100 @@ export type AgentCenterOptions = {
   /** 可选：ACP 会话用量与活跃任务跟踪器。 */
   usageTracker?: UsageTracker;
   /** 测试用：自定义子进程启动命令，跳过本机 CLI 路径解析。 */
-  launchOverride?: () => Promise<AgentLaunch & { preset?: AgentPreset }>;
+  launchOverride?: (presetId?: AgentPresetId) => Promise<AgentLaunch & { preset?: AgentPreset }>;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
   restartDelaysMs?: number[];
   stableMs?: number;
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 从 initialize._meta.modelState 提取标准 SessionConfigOption[] 预览（例如 Grok Build CLI）。
+ * 这样在新建聊天草稿态、还没建过会话之前，前端就能把该 Agent 的模型列表放进统一模型选择器。
+ */
+export function extractInitialConfigOptions(
+  initialized: InitializeResponse | undefined,
+): SessionConfigOption[] | undefined {
+  const meta = initialized?._meta;
+  if (!isRecord(meta)) return undefined;
+  const modelState = meta.modelState;
+  if (!isRecord(modelState)) return undefined;
+  const available = Array.isArray(modelState.availableModels) ? modelState.availableModels : [];
+  const modelOptions = available
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .map((item) => {
+      const value = typeof item.modelId === "string" ? item.modelId : "";
+      const name = typeof item.name === "string" && item.name.trim() ? item.name : value;
+      const description = typeof item.description === "string" ? item.description : undefined;
+      return value ? { value, name, ...(description ? { description } : {}), _raw: item } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const firstModel = modelOptions[0];
+  if (!firstModel) return undefined;
+
+  const currentModelId =
+    typeof modelState.currentModelId === "string" &&
+    modelOptions.some((item) => item.value === modelState.currentModelId)
+      ? modelState.currentModelId
+      : firstModel.value;
+
+  const result: SessionConfigOption[] = [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: currentModelId,
+      options: modelOptions.map(({ value, name, description }) => ({
+        value,
+        name,
+        ...(description ? { description } : {}),
+      })),
+    },
+  ];
+
+  const currentRaw = modelOptions.find((item) => item.value === currentModelId)?._raw;
+  const rawMeta = currentRaw && isRecord(currentRaw._meta) ? currentRaw._meta : undefined;
+  const efforts =
+    rawMeta && Array.isArray(rawMeta.reasoningEfforts) ? rawMeta.reasoningEfforts : [];
+  const effortOptions = efforts
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .map((item) => {
+      const value =
+        typeof item.value === "string" ? item.value : typeof item.id === "string" ? item.id : "";
+      const name =
+        typeof item.label === "string" && item.label.trim()
+          ? item.label
+          : typeof item.name === "string" && item.name.trim()
+            ? item.name
+            : value;
+      const description = typeof item.description === "string" ? item.description : undefined;
+      return value ? { value, name, ...(description ? { description } : {}) } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const firstEffort = effortOptions[0];
+  if (firstEffort) {
+    const currentEffort =
+      typeof rawMeta?.reasoningEffort === "string" &&
+      effortOptions.some((item) => item.value === rawMeta.reasoningEffort)
+        ? rawMeta.reasoningEffort
+        : firstEffort.value;
+    result.push({
+      id: "reasoning_effort",
+      name: "Reasoning Effort",
+      category: "thought_level",
+      type: "select",
+      currentValue: currentEffort,
+      options: effortOptions,
+    });
+  }
+
+  return result;
+}
 
 async function resolvePromptBlocks(inputs: AgentPromptInput[]): Promise<ContentBlock[]> {
   const blocks: ContentBlock[] = [];
@@ -130,68 +244,70 @@ async function resolvePromptBlocks(inputs: AgentPromptInput[]): Promise<ContentB
 
 export class AgentCenter {
   readonly #options: AgentCenterOptions;
-  readonly #bridge: AgentBridge;
+  readonly #slots = new Map<AgentPresetId, AgentSlot>();
+  readonly #sessionOwners = new Map<string, AgentPresetId>();
   readonly #listeners = new Set<(event: AgentEvent) => void>();
   readonly #pending = new Map<string, PendingPermissionEntry>();
-  #transport: {
-    messages: Set<(line: string) => void>;
-    closes: Set<(reason: string) => void>;
-  } = {
-    messages: new Set(),
-    closes: new Set(),
-  };
-  #client: AcpClient | undefined;
-  #initialized: InitializeResponse | undefined;
-  #activePreset: AgentPreset | undefined;
-  #connecting: Promise<AgentConnectResult> | undefined;
-  #state: AgentConnectionState = "idle";
-  #lastReason: string | undefined;
-  #startedAt = 0;
-  #restartAttempts = 0;
-  #restartTimer: NodeJS.Timeout | undefined;
   #nextPermissionId = 1;
-  #stopping = false;
   #shuttingDown = false;
 
   constructor(options: AgentCenterOptions) {
     this.#options = options;
-    this.#bridge = new AgentBridge({
-      onMessage: (line) => {
-        for (const listener of this.#transport.messages) listener(line);
-      },
-      onClose: (reason) => this.#onClosed(reason),
-    });
   }
 
-  /** 确保当前 ACP Agent 进程已拉起并完成握手。并发调用共用同一次启动。 */
-  connect(): Promise<AgentConnectResult> {
-    if (this.#shuttingDown) return Promise.reject(new Error("SoloLab 正在退出"));
-    if (this.#client && !this.#client.closed && this.#initialized && this.#activePreset) {
-      return Promise.resolve(this.#connectResult(this.#initialized, this.#activePreset));
+  /**
+   * 确保已启用的（或指定 presetId 的）ACP Agent 进程已拉起并完成握手。
+   * 多 Agent 模式下并行启动，只要至少一个成功就返回聚合结果；全部失败时抛出默认 Agent 的错误。
+   */
+  async connect(presetId?: AgentPresetId): Promise<AgentConnectResult> {
+    if (this.#shuttingDown) throw new Error("SoloLab 正在退出");
+    const snapshot = await this.#options.config.load();
+    if (presetId) {
+      await this.#connectSlot(presetId, snapshot);
+      return this.#buildConnectResult(snapshot, presetId);
     }
-    this.#connecting ??= this.#start().catch((error: unknown) => {
-      this.#connecting = undefined;
-      this.#setState("error", error instanceof Error ? error.message : String(error));
-      throw error;
-    });
-    return this.#connecting;
+
+    const targets = snapshot.enabledPresets.map((preset) => preset.id);
+    const settled = await Promise.allSettled(targets.map((id) => this.#connectSlot(id, snapshot)));
+    const primaryIndex = Math.max(0, targets.indexOf(snapshot.activePreset.id));
+    const anyReady = settled.some((item) => item.status === "fulfilled");
+    if (!anyReady) {
+      const primaryFailure = settled[primaryIndex] ?? settled[0];
+      if (primaryFailure && primaryFailure.status === "rejected") {
+        throw primaryFailure.reason;
+      }
+      throw new Error("无法连接任何已启用的 ACP Agent");
+    }
+    const primaryTargetId = targets[primaryIndex] ?? snapshot.activePreset.id;
+    const readyPresetId =
+      settled[primaryIndex]?.status === "fulfilled"
+        ? primaryTargetId
+        : (targets.find((_id, index) => settled[index]?.status === "fulfilled") ??
+          snapshot.activePreset.id);
+    return this.#buildConnectResult(snapshot, readyPresetId);
   }
 
-  /** 返回当前连接状态、预设、CLI 探测结果和 sololab_notes MCP 状态。 */
+  /** 返回当前聚合连接状态、所有已启用 Agent 快照、CLI 探测结果和 sololab_notes MCP 状态。 */
   async status(): Promise<AgentStatus> {
-    const [snapshot, probe, mcpUrl] = await Promise.all([
+    const [snapshot, mcpUrl] = await Promise.all([
       this.#options.config.load(),
-      this.#options.config.probe(),
       this.#notesMcpUrl(),
     ]);
+    const agents = await this.#buildAgentStatuses(snapshot);
+    const primary = agents.find((item) => item.presetId === snapshot.activePreset.id) ?? agents[0];
+    const readyAgent =
+      primary?.state === "ready"
+        ? primary
+        : (agents.find((item) => item.state === "ready") ?? primary);
     return {
-      state: this.#state,
-      reason: this.#lastReason,
-      activePreset: this.#activePreset ?? snapshot.activePreset,
-      probe,
-      agentInfo: this.#initialized?.agentInfo ?? null,
-      agentCapabilities: this.#initialized?.agentCapabilities ?? null,
-      authMethods: this.#initialized?.authMethods ?? [],
+      state: readyAgent?.state ?? "idle",
+      reason: readyAgent?.reason,
+      activePreset: primary?.preset ?? snapshot.activePreset,
+      probe: primary?.probe ?? (await this.#options.config.probe(snapshot.activePreset.id)),
+      agentInfo: readyAgent?.agentInfo ?? null,
+      agentCapabilities: readyAgent?.agentCapabilities ?? null,
+      authMethods: readyAgent?.authMethods ?? [],
+      agents,
       notesMcp: {
         name: NOTES_MCP_NAME,
         running: Boolean(mcpUrl),
@@ -201,21 +317,66 @@ export class AgentCenter {
     };
   }
 
-  async listSessions(params: AgentListSessionsParams = {}): Promise<ListSessionsResponse> {
-    const client = await this.#ensureClient();
-    return this.#runRpc(() =>
-      client.listSessions({
-        cwd: params.cwd,
-        cursor: params.cursor,
-      }),
+  async listSessions(params: AgentListSessionsParams = {}): Promise<AgentListSessionsResult> {
+    const snapshot = await this.#options.config.load();
+    if (params.presetId) {
+      const targetPresetId = params.presetId;
+      const { client } = await this.#ensureClient(targetPresetId);
+      const response = await this.#runRpc(targetPresetId, () =>
+        client.listSessions({
+          cwd: params.cwd,
+          cursor: params.cursor,
+        }),
+      );
+      const sessions: AgentSessionInfo[] = response.sessions.map((session) => {
+        this.#sessionOwners.set(session.sessionId, targetPresetId);
+        return { ...session, presetId: targetPresetId };
+      });
+      return { ...response, sessions };
+    }
+
+    const enabledIds = snapshot.enabledPresets.map((preset) => preset.id);
+    if (enabledIds.length === 1) {
+      const targetId = enabledIds[0] ?? snapshot.activePreset.id;
+      const { client } = await this.#ensureClient(targetId);
+      const response = await this.#runRpc(targetId, () =>
+        client.listSessions({
+          cwd: params.cwd,
+          cursor: params.cursor,
+        }),
+      );
+      const sessions: AgentSessionInfo[] = response.sessions.map((session) => {
+        this.#sessionOwners.set(session.sessionId, targetId);
+        return { ...session, presetId: targetId };
+      });
+      return { ...response, sessions };
+    }
+
+    // 多 Agent 汇总模式：并行拉取所有已启用且可用的 Agent 全部分页会话，合并返回。
+    await this.connect().catch(() => {});
+    const results = await Promise.allSettled(
+      enabledIds.map((presetId) => this.#fetchAllSessionsForSlot(presetId, params.cwd)),
     );
+    const merged: AgentSessionInfo[] = [];
+    const seen = new Set<string>();
+    for (const outcome of results) {
+      if (outcome.status !== "fulfilled") continue;
+      for (const session of outcome.value) {
+        const key = `${session.presetId ?? ""}:${session.sessionId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(session);
+      }
+    }
+    return { sessions: merged };
   }
 
   async newSession(
     params: AgentNewSessionParams = {},
     origin: ThreadOrigin = "user",
   ): Promise<AgentNewSessionResult> {
-    const client = await this.#ensureClient();
+    const targetPresetId = params.presetId ?? (await this.#defaultPresetId());
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
     const mcpServers = await this.#mcpServers();
     const rawCwd = params.cwd?.trim();
     if (rawCwd && !isAbsolute(rawCwd)) throw new Error("会话工作目录必须是绝对路径");
@@ -226,22 +387,24 @@ export class AgentCenter {
       cwd = this.#scratchCwd();
       await mkdir(cwd, { recursive: true });
     }
-    const response = await this.#runRpc(() =>
+    const response = await this.#runRpc(presetId, () =>
       client.newSession({
         cwd,
         additionalDirectories: params.additionalDirectories,
         mcpServers,
       }),
     );
+    this.#sessionOwners.set(response.sessionId, presetId);
     this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
-    return { ...response, cwd };
+    return { ...response, cwd, presetId };
   }
 
   async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
-    const client = await this.#ensureClient();
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
     const mcpServers = await this.#mcpServers();
-    const response = await this.#runRpc(() =>
+    const response = await this.#runRpc(presetId, () =>
       client.loadSession({
         sessionId: params.sessionId,
         cwd: params.cwd,
@@ -249,6 +412,7 @@ export class AgentCenter {
         mcpServers,
       }),
     );
+    this.#sessionOwners.set(params.sessionId, presetId);
     this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
     return response;
   }
@@ -257,9 +421,10 @@ export class AgentCenter {
     params: AgentForkSessionParams,
     origin: ThreadOrigin = "user",
   ): Promise<ForkSessionResponse> {
-    const client = await this.#ensureClient();
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
     const mcpServers = await this.#mcpServers();
-    const response = await this.#runRpc(() =>
+    const response = await this.#runRpc(presetId, () =>
       client.forkSession({
         sessionId: params.sessionId,
         cwd: params.cwd,
@@ -267,25 +432,29 @@ export class AgentCenter {
         mcpServers,
       }),
     );
+    this.#sessionOwners.set(response.sessionId, presetId);
     this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
     return response;
   }
 
   async closeSession(params: AgentCloseSessionParams): Promise<CloseSessionResponse> {
-    const client = await this.#ensureClient();
-    return this.#runRpc(() => client.closeSession({ sessionId: params.sessionId }));
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const response = await this.#runRpc(presetId, () =>
+      client.closeSession({ sessionId: params.sessionId }),
+    );
+    this.#sessionOwners.delete(params.sessionId);
+    return response;
   }
 
   async prompt(params: AgentPromptParams): Promise<PromptResponse> {
-    const client = await this.#ensureClient();
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
     const blocks = await resolvePromptBlocks(params.prompt);
-    const finish = this.#options.usageTracker?.beginPrompt(
-      params.sessionId,
-      this.#activePreset?.id ?? "agy",
-    );
+    const finish = this.#options.usageTracker?.beginPrompt(params.sessionId, presetId);
     try {
-      const response = await this.#runRpc(() =>
+      const response = await this.#runRpc(presetId, () =>
         client.prompt({
           sessionId: params.sessionId,
           prompt: blocks,
@@ -300,15 +469,18 @@ export class AgentCenter {
   }
 
   async cancel(params: AgentCancelParams): Promise<void> {
-    const client = this.#client;
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const slot = this.#slots.get(targetPresetId);
+    const client = slot?.client;
     if (!client || client.closed) return;
-    await this.#runRpc(() => client.cancel({ sessionId: params.sessionId }));
+    await this.#runRpc(targetPresetId, () => client.cancel({ sessionId: params.sessionId }));
   }
 
   async setConfigOption(
     params: AgentSetConfigOptionParams,
   ): Promise<SetSessionConfigOptionResponse> {
-    const client = await this.#ensureClient();
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
     const request: SetSessionConfigOptionRequest =
       typeof params.value === "boolean"
         ? {
@@ -322,14 +494,15 @@ export class AgentCenter {
             configId: params.configId,
             value: params.value,
           };
-    const response = await this.#runRpc(() => client.setConfigOption(request));
+    const response = await this.#runRpc(presetId, () => client.setConfigOption(request));
     this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
     return response;
   }
 
   async setMode(params: AgentSetModeParams): Promise<SetSessionModeResponse> {
-    const client = await this.#ensureClient();
-    return this.#runRpc(() =>
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    return this.#runRpc(presetId, () =>
       client.setMode({
         sessionId: params.sessionId,
         modeId: params.modeId,
@@ -346,6 +519,7 @@ export class AgentCenter {
     entry.resolve({ outcome });
     this.#emit({
       kind: "permissionResolved",
+      presetId: entry.presetId,
       requestId,
       sessionId: entry.permission.sessionId,
       reason: "responded",
@@ -361,13 +535,22 @@ export class AgentCenter {
   subscribe(listener: (event: AgentEvent) => void): () => void {
     this.#listeners.add(listener);
     for (const entry of this.#pending.values()) {
-      listener({ kind: "permissionRequested", permission: entry.permission });
+      listener({
+        kind: "permissionRequested",
+        presetId: entry.presetId,
+        permission: entry.permission,
+      });
     }
     return () => this.#listeners.delete(listener);
   }
 
-  stderr(): string[] {
-    return this.#bridge.stderr();
+  stderr(presetId?: AgentPresetId): string[] {
+    if (presetId) return this.#slots.get(presetId)?.bridge.stderr() ?? [];
+    for (const slot of this.#slots.values()) {
+      const lines = slot.bridge.stderr();
+      if (lines.length > 0) return lines;
+    }
+    return [];
   }
 
   getConfig(): Promise<AgentConfigSnapshot> {
@@ -377,15 +560,29 @@ export class AgentCenter {
   async saveConfig(input: AgentConfigInput | unknown): Promise<AgentConfigSnapshot> {
     const before = await this.#options.config.load();
     const after = await this.#options.config.save(input);
-    const launchChanged =
-      before.activePreset.id !== after.activePreset.id ||
-      before.activePreset.command !== after.activePreset.command ||
-      JSON.stringify(before.activePreset.args) !== JSON.stringify(after.activePreset.args) ||
-      JSON.stringify(before.config.custom.env ?? {}) !==
-        JSON.stringify(after.config.custom.env ?? {});
-    if (launchChanged && (this.#bridge.running || this.#connecting)) {
-      await this.#stopCurrent("已切换 ACP Agent 配置");
+    const enabledAfter = new Set(after.config.enabledPresetIds);
+    const beforeById = new Map(before.presets.map((preset) => [preset.id, preset]));
+    const afterById = new Map(after.presets.map((preset) => [preset.id, preset]));
+
+    const stops: Promise<void>[] = [];
+    for (const [id, slot] of this.#slots) {
+      if (!slot.bridge.running && !slot.connecting) continue;
+      const disabled = !enabledAfter.has(id);
+      const prevPreset = beforeById.get(id);
+      const nextPreset = afterById.get(id);
+      const launchChanged =
+        !prevPreset ||
+        !nextPreset ||
+        prevPreset.command !== nextPreset.command ||
+        JSON.stringify(prevPreset.args) !== JSON.stringify(nextPreset.args) ||
+        (id === "custom" &&
+          JSON.stringify(before.config.custom.env ?? {}) !==
+            JSON.stringify(after.config.custom.env ?? {}));
+      if (disabled || launchChanged) {
+        stops.push(this.#stopSlot(slot, "已切换 ACP Agent 配置"));
+      }
     }
+    await Promise.all(stops);
     return after;
   }
 
@@ -393,61 +590,170 @@ export class AgentCenter {
     return this.#options.config.probe(presetId);
   }
 
-  /** 主动重启当前 ACP Agent，不算崩溃，不触发退避。 */
-  async restart(): Promise<AgentConnectResult> {
-    clearTimeout(this.#restartTimer);
-    this.#restartTimer = undefined;
-    this.#restartAttempts = 0;
-    await this.#stopCurrent("正在重启 ACP Agent");
+  /** 主动重启指定（或全部已启用）ACP Agent，不算崩溃，不触发退避。 */
+  async restart(presetId?: AgentPresetId): Promise<AgentConnectResult> {
+    if (presetId) {
+      const slot = this.#slots.get(presetId);
+      if (slot) {
+        clearTimeout(slot.restartTimer);
+        slot.restartTimer = undefined;
+        slot.restartAttempts = 0;
+        await this.#stopSlot(slot, "正在重启 ACP Agent");
+      }
+      return this.connect(presetId);
+    }
+
+    const stops: Promise<void>[] = [];
+    for (const slot of this.#slots.values()) {
+      clearTimeout(slot.restartTimer);
+      slot.restartTimer = undefined;
+      slot.restartAttempts = 0;
+      stops.push(this.#stopSlot(slot, "正在重启 ACP Agent"));
+    }
+    await Promise.all(stops);
     return this.connect();
   }
 
   async shutdown(): Promise<void> {
     this.#shuttingDown = true;
-    clearTimeout(this.#restartTimer);
-    this.#restartTimer = undefined;
+    const shutdowns: Promise<void>[] = [];
+    for (const slot of this.#slots.values()) {
+      clearTimeout(slot.restartTimer);
+      slot.restartTimer = undefined;
+      shutdowns.push(slot.bridge.shutdown());
+    }
     this.#clearPending("closed");
     this.#options.usageTracker?.clearActive();
-    await this.#bridge.shutdown();
+    await Promise.all(shutdowns);
   }
 
-  async #ensureClient(): Promise<AcpClient> {
-    await this.connect();
-    const client = this.#client;
+  #getOrCreateSlot(presetId: AgentPresetId): AgentSlot {
+    const existing = this.#slots.get(presetId);
+    if (existing) return existing;
+    const slot: AgentSlot = {
+      presetId,
+      bridge: new AgentBridge({
+        onMessage: (line) => {
+          for (const listener of slot.transport.messages) listener(line);
+        },
+        onClose: (reason) => this.#onSlotClosed(slot, reason),
+      }),
+      transport: {
+        messages: new Set(),
+        closes: new Set(),
+      },
+      client: undefined,
+      initialized: undefined,
+      preset: undefined,
+      connecting: undefined,
+      state: "idle",
+      lastReason: undefined,
+      startedAt: 0,
+      restartAttempts: 0,
+      restartTimer: undefined,
+      stopping: false,
+    };
+    this.#slots.set(presetId, slot);
+    return slot;
+  }
+
+  async #defaultPresetId(): Promise<AgentPresetId> {
+    const snapshot = await this.#options.config.load();
+    return snapshot.activePreset.id;
+  }
+
+  async #resolveSessionPresetId(
+    sessionId: string,
+    explicit?: AgentPresetId,
+  ): Promise<AgentPresetId> {
+    if (explicit) return explicit;
+    const known = this.#sessionOwners.get(sessionId);
+    if (known) return known;
+    return this.#defaultPresetId();
+  }
+
+  async #ensureClient(
+    presetId: AgentPresetId,
+  ): Promise<{ client: AcpClient; presetId: AgentPresetId }> {
+    const snapshot = await this.#options.config.load();
+    await this.#connectSlot(presetId, snapshot);
+    const slot = this.#slots.get(presetId);
+    const client = slot?.client;
     if (!client || client.closed) throw new Error("ACP Agent 没有运行");
-    return client;
+    return { client, presetId };
   }
 
-  async #stopCurrent(reason: string): Promise<void> {
-    if (!this.#bridge.running && !this.#connecting) return;
-    this.#stopping = true;
+  async #fetchAllSessionsForSlot(
+    presetId: AgentPresetId,
+    cwd?: string,
+  ): Promise<AgentSessionInfo[]> {
+    const slot = this.#slots.get(presetId);
+    if (!slot?.client || slot.client.closed) return [];
+    const client = slot.client;
+    const sessions: AgentSessionInfo[] = [];
+    let cursor: string | undefined;
+    const seenCursors = new Set<string>();
+    for (let page = 0; page < MAX_LIST_PAGES_PER_AGENT; page++) {
+      const response = await this.#runRpc(presetId, () => client.listSessions({ cwd, cursor }));
+      for (const session of response.sessions) {
+        this.#sessionOwners.set(session.sessionId, presetId);
+        sessions.push({ ...session, presetId });
+      }
+      const next = response.nextCursor ?? undefined;
+      if (!next || seenCursors.has(next)) break;
+      seenCursors.add(next);
+      cursor = next;
+    }
+    return sessions;
+  }
+
+  async #stopSlot(slot: AgentSlot, reason: string): Promise<void> {
+    if (!slot.bridge.running && !slot.connecting) return;
+    slot.stopping = true;
     try {
-      await this.#bridge.stop(reason);
+      await slot.bridge.stop(reason);
     } finally {
-      this.#stopping = false;
+      slot.stopping = false;
     }
   }
 
-  async #start(): Promise<AgentConnectResult> {
-    this.#stopping = false;
-    this.#setState("connecting");
+  #connectSlot(
+    presetId: AgentPresetId,
+    snapshot: AgentConfigSnapshot,
+  ): Promise<InitializeResponse> {
+    if (this.#shuttingDown) return Promise.reject(new Error("SoloLab 正在退出"));
+    const slot = this.#getOrCreateSlot(presetId);
+    if (slot.client && !slot.client.closed && slot.initialized && slot.preset) {
+      return Promise.resolve(slot.initialized);
+    }
+    slot.connecting ??= this.#startSlot(slot, snapshot).catch((error: unknown) => {
+      slot.connecting = undefined;
+      this.#setSlotState(slot, "error", error instanceof Error ? error.message : String(error));
+      throw error;
+    });
+    return slot.connecting;
+  }
 
-    const snapshot = await this.#options.config.load();
-    let launchPreset: AgentPreset = snapshot.activePreset;
+  async #startSlot(slot: AgentSlot, snapshot: AgentConfigSnapshot): Promise<InitializeResponse> {
+    slot.stopping = false;
+    this.#setSlotState(slot, "connecting");
+
+    let launchPreset: AgentPreset =
+      snapshot.presets.find((item) => item.id === slot.presetId) ?? snapshot.activePreset;
 
     const transportChannel = {
       messages: new Set<(line: string) => void>(),
       closes: new Set<(reason: string) => void>(),
     };
-    this.#transport = transportChannel;
+    slot.transport = transportChannel;
 
-    await this.#bridge.start(async () => {
+    await slot.bridge.start(async () => {
       if (this.#options.launchOverride) {
-        const overridden = await this.#options.launchOverride();
+        const overridden = await this.#options.launchOverride(slot.presetId);
         if (overridden.preset) launchPreset = overridden.preset;
         return overridden;
       }
-      const resolved = await this.#options.config.resolveLaunch();
+      const resolved = await this.#options.config.resolveLaunch(slot.presetId);
       launchPreset = resolved.preset;
       return {
         bin: resolved.bin,
@@ -456,7 +762,7 @@ export class AgentCenter {
       };
     });
 
-    const bridge = this.#bridge;
+    const bridge = slot.bridge;
     const lineTransport: LineTransport = {
       send: (line) =>
         bridge.send(line).catch(() => {
@@ -478,8 +784,9 @@ export class AgentCenter {
     });
 
     client.onSessionUpdate((notification) => {
+      this.#sessionOwners.set(notification.sessionId, slot.presetId);
       this.#options.usageTracker?.onSessionUpdate(notification);
-      this.#emit({ kind: "sessionUpdate", notification });
+      this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
     });
 
     client.onPermissionRequest((request, { signal }) => {
@@ -497,6 +804,7 @@ export class AgentCenter {
           resolve({ outcome: { outcome: "cancelled" } });
           this.#emit({
             kind: "permissionResolved",
+            presetId: slot.presetId,
             requestId,
             sessionId: request.sessionId,
             reason: "cancelled",
@@ -508,18 +816,19 @@ export class AgentCenter {
         }
         signal.addEventListener("abort", onAbort, { once: true });
         this.#pending.set(requestId, {
+          presetId: slot.presetId,
           permission,
           resolve,
           cleanup: () => signal.removeEventListener("abort", onAbort),
         });
-        this.#emit({ kind: "permissionRequested", permission });
+        this.#emit({ kind: "permissionRequested", presetId: slot.presetId, permission });
       });
     });
 
-    this.#client = client;
+    slot.client = client;
     let initialized: InitializeResponse;
     try {
-      initialized = await this.#runRpc(() =>
+      initialized = await this.#runRpc(slot.presetId, () =>
         client.initialize({
           clientInfo: this.#options.clientInfo,
           clientCapabilities: {},
@@ -529,77 +838,78 @@ export class AgentCenter {
         throw new Error("ACP Agent 在握手期间退出");
       }
     } catch (error) {
-      this.#client = undefined;
-      this.#initialized = undefined;
-      this.#stopping = true;
+      slot.client = undefined;
+      slot.initialized = undefined;
+      slot.stopping = true;
       try {
         client.close("ACP 握手失败");
-        await this.#bridge.stop("ACP 握手失败");
+        await slot.bridge.stop("ACP 握手失败");
       } finally {
-        this.#stopping = false;
+        slot.stopping = false;
       }
       throw error;
     }
 
-    this.#initialized = initialized;
-    this.#activePreset = launchPreset;
-    this.#startedAt = Date.now();
-    this.#setState("ready");
-    return this.#connectResult(initialized, launchPreset);
+    slot.initialized = initialized;
+    slot.preset = launchPreset;
+    slot.startedAt = Date.now();
+    this.#setSlotState(slot, "ready");
+    return initialized;
   }
 
-  #onClosed(reason: string): void {
-    for (const listener of this.#transport.closes) listener(reason);
-    this.#client = undefined;
-    this.#initialized = undefined;
-    this.#connecting = undefined;
-    this.#clearPending("closed");
-    this.#options.usageTracker?.clearActive();
-    this.#setState("closed", reason);
+  #onSlotClosed(slot: AgentSlot, reason: string): void {
+    for (const listener of slot.transport.closes) listener(reason);
+    slot.client = undefined;
+    slot.initialized = undefined;
+    slot.connecting = undefined;
+    this.#clearPending("closed", slot.presetId);
+    this.#setSlotState(slot, "closed", reason);
 
-    if (this.#stopping || this.#shuttingDown) {
-      this.#stopping = false;
+    if (slot.stopping || this.#shuttingDown) {
+      slot.stopping = false;
       return;
     }
     if (
-      this.#startedAt > 0 &&
-      Date.now() - this.#startedAt >= (this.#options.stableMs ?? STABLE_MS)
+      slot.startedAt > 0 &&
+      Date.now() - slot.startedAt >= (this.#options.stableMs ?? STABLE_MS)
     ) {
-      this.#restartAttempts = 0;
+      slot.restartAttempts = 0;
     }
-    this.#scheduleRestart();
+    this.#scheduleRestart(slot);
   }
 
-  #scheduleRestart(): void {
+  #scheduleRestart(slot: AgentSlot): void {
     const delays = this.#options.restartDelaysMs ?? RESTART_DELAYS_MS;
-    if (this.#restartTimer || this.#shuttingDown) return;
-    const delay = delays[this.#restartAttempts];
+    if (slot.restartTimer || this.#shuttingDown) return;
+    const delay = delays[slot.restartAttempts];
     if (delay === undefined) return;
-    this.#restartAttempts += 1;
-    this.#restartTimer = setTimeout(() => {
-      this.#restartTimer = undefined;
-      this.connect().catch(() => {
+    slot.restartAttempts += 1;
+    slot.restartTimer = setTimeout(() => {
+      slot.restartTimer = undefined;
+      this.connect(slot.presetId).catch(() => {
         // 启动前失败不会触发 bridge onClose，在这里继续排下一次退避。
-        this.#scheduleRestart();
+        this.#scheduleRestart(slot);
       });
     }, delay);
   }
 
-  #clearPending(reason: "cancelled" | "closed"): void {
+  #clearPending(reason: "cancelled" | "closed", presetId?: AgentPresetId): void {
     for (const [requestId, entry] of this.#pending) {
+      if (presetId && entry.presetId !== presetId) continue;
+      this.#pending.delete(requestId);
       entry.cleanup();
       entry.resolve({ outcome: { outcome: "cancelled" } });
       this.#emit({
         kind: "permissionResolved",
+        presetId: entry.presetId,
         requestId,
         sessionId: entry.permission.sessionId,
         reason,
       });
     }
-    this.#pending.clear();
   }
 
-  async #runRpc<T>(op: () => Promise<T>): Promise<T> {
+  async #runRpc<T>(presetId: AgentPresetId, op: () => Promise<T>): Promise<T> {
     try {
       return await op();
     } catch (error) {
@@ -609,7 +919,7 @@ export class AgentCenter {
           typeof error === "object" && error !== null && "data" in error
             ? (error as { data?: unknown }).data
             : undefined;
-        this.#emit({ kind: "authRequired", message, data });
+        this.#emit({ kind: "authRequired", presetId, message, data });
       }
       throw error;
     }
@@ -641,23 +951,55 @@ export class AgentCenter {
     return resolve(this.#options.defaultCwd ?? homedir());
   }
 
-  #connectResult(initialized: InitializeResponse, activePreset: AgentPreset): AgentConnectResult {
+  async #buildAgentStatuses(snapshot: AgentConfigSnapshot): Promise<AgentInstanceStatus[]> {
+    return Promise.all(
+      snapshot.enabledPresets.map(async (preset) => {
+        const probe = await this.#options.config.probe(preset.id);
+        const slot = this.#slots.get(preset.id);
+        return {
+          presetId: preset.id,
+          preset: slot?.preset ?? preset,
+          state: slot?.state ?? "idle",
+          reason: slot?.lastReason,
+          probe,
+          agentInfo: slot?.initialized?.agentInfo ?? null,
+          agentCapabilities: slot?.initialized?.agentCapabilities ?? null,
+          authMethods: slot?.initialized?.authMethods ?? [],
+          initialConfigOptions: extractInitialConfigOptions(slot?.initialized),
+        };
+      }),
+    );
+  }
+
+  async #buildConnectResult(
+    snapshot: AgentConfigSnapshot,
+    focusPresetId: AgentPresetId,
+  ): Promise<AgentConnectResult> {
+    const agents = await this.#buildAgentStatuses(snapshot);
+    const focusSlot = this.#slots.get(focusPresetId);
+    const activePreset = focusSlot?.preset ?? snapshot.activePreset;
     return {
-      protocolVersion: initialized.protocolVersion,
-      agentInfo: initialized.agentInfo ?? null,
-      agentCapabilities: initialized.agentCapabilities ?? null,
-      authMethods: initialized.authMethods ?? [],
+      protocolVersion: focusSlot?.initialized?.protocolVersion ?? 1,
+      agentInfo: focusSlot?.initialized?.agentInfo ?? null,
+      agentCapabilities: focusSlot?.initialized?.agentCapabilities ?? null,
+      authMethods: focusSlot?.initialized?.authMethods ?? [],
       activePreset,
+      agents,
       pendingPermissions: this.pendingPermissions(),
       scratchCwd: this.#scratchCwd(),
     };
   }
 
-  #setState(state: AgentConnectionState, reason?: string): void {
-    if (this.#state === state && this.#lastReason === reason) return;
-    this.#state = state;
-    this.#lastReason = reason;
-    this.#emit({ kind: "stateChanged", state, ...(reason !== undefined ? { reason } : {}) });
+  #setSlotState(slot: AgentSlot, state: AgentConnectionState, reason?: string): void {
+    if (slot.state === state && slot.lastReason === reason) return;
+    slot.state = state;
+    slot.lastReason = reason;
+    this.#emit({
+      kind: "stateChanged",
+      presetId: slot.presetId,
+      state,
+      ...(reason !== undefined ? { reason } : {}),
+    });
   }
 
   #emit(event: AgentEvent): void {

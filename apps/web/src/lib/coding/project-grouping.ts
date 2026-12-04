@@ -9,7 +9,7 @@
  *    也不会污染项目列表（但用户手动添加的目录不受自动发现过滤限制）；
  * 4. 所有分组内会话严格按 updatedAt 倒序排列，并兼容 URL 编码路径（如 %E6%A1%88%E4%BE%8B）。
  */
-import type { AgentApi, AgentProject, SessionInfo } from "@sololab/desktop/api";
+import type { AgentApi, AgentProject, AgentSessionInfo } from "@sololab/desktop/api";
 
 const MAX_SESSION_PAGES = 20;
 
@@ -107,7 +107,7 @@ function parseTimestamp(value?: string | null): number {
 }
 
 function effectiveSessionTime(
-  session: SessionInfo,
+  session: AgentSessionInfo,
   sessionStates?: Record<string, { updatedAt?: string }>,
 ): number {
   const fromState = parseTimestamp(sessionStates?.[session.sessionId]?.updatedAt);
@@ -115,20 +115,21 @@ function effectiveSessionTime(
   return Math.max(fromState, fromInfo);
 }
 
-/** 全量分页拉取 ACP 会话列表（防游标死循环，自动按 sessionId 去重）。 */
+/** 全量分页拉取 ACP 会话列表（防游标死循环，自动去重并保留来源 presetId）。 */
 export async function fetchAllAgentSessions(
   api: Pick<AgentApi, "listSessions">,
   maxPages = MAX_SESSION_PAGES,
-): Promise<SessionInfo[]> {
-  const byId = new Map<string, SessionInfo>();
+): Promise<AgentSessionInfo[]> {
+  const byId = new Map<string, AgentSessionInfo>();
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
 
   for (let page = 0; page < maxPages; page += 1) {
     const response = await api.listSessions(cursor ? { cursor } : {});
     for (const entry of response.sessions ?? []) {
-      if (!byId.has(entry.sessionId)) {
-        byId.set(entry.sessionId, entry);
+      const key = `${entry.presetId ?? ""}:${entry.sessionId}`;
+      if (!byId.has(key)) {
+        byId.set(key, entry);
       }
     }
     const next = response.nextCursor?.trim();
@@ -143,8 +144,8 @@ export async function fetchAllAgentSessions(
 export type ProjectGroupingInput = {
   savedProjects: readonly AgentProject[];
   hiddenProjects: readonly string[];
-  listedSessions: readonly SessionInfo[];
-  createdSessions: readonly SessionInfo[];
+  listedSessions: readonly AgentSessionInfo[];
+  createdSessions: readonly AgentSessionInfo[];
   scratchCwd?: string;
   sessionStates?: Record<string, { updatedAt?: string }>;
 };
@@ -153,11 +154,11 @@ export type ProjectGroupingResult = {
   /** 左栏「项目」分区要展示的规范化项目路径列表。 */
   projects: string[];
   /** 每个项目路径对应的会话列表（严格按归一化 cwd 匹配，按 updatedAt 倒序）。 */
-  sessionsByProject: Record<string, SessionInfo[]>;
+  sessionsByProject: Record<string, AgentSessionInfo[]>;
   /** 左栏「最近」分区的无项目对话列表（按 updatedAt 倒序，不含隐藏项目的会话）。 */
-  recentSessions: SessionInfo[];
+  recentSessions: AgentSessionInfo[];
   /** 合并去重后的全部已知会话（方便按 sessionId 查元数据）。 */
-  allSessions: SessionInfo[];
+  allSessions: AgentSessionInfo[];
 };
 
 export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGroupingResult {
@@ -171,7 +172,7 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
   } = input;
 
   // 1. 合并远端列表与本轮刚新建的会话：若服务端已返回同 sessionId，以服务端为主（保留更新的 updatedAt/title）。
-  const sessionMap = new Map<string, SessionInfo>();
+  const sessionMap = new Map<string, AgentSessionInfo>();
   for (const entry of listedSessions) {
     sessionMap.set(entry.sessionId, entry);
   }
@@ -182,6 +183,7 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
     } else if (parseTimestamp(entry.updatedAt) > parseTimestamp(existing.updatedAt)) {
       sessionMap.set(entry.sessionId, {
         ...existing,
+        presetId: existing.presetId ?? entry.presetId,
         title: existing.title ?? entry.title,
         updatedAt: entry.updatedAt,
       });
@@ -229,11 +231,11 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
   const projects = orderedKeys.map((key) => projectKeyToPath.get(key) ?? key);
 
   // 4. 严格按归一化 cwd 把会话分桶到对应项目，并单独筛出无项目会话。
-  const sessionsByProject: Record<string, SessionInfo[]> = {};
+  const sessionsByProject: Record<string, AgentSessionInfo[]> = {};
   for (const path of projects) {
     sessionsByProject[path] = [];
   }
-  const recentSessions: SessionInfo[] = [];
+  const recentSessions: AgentSessionInfo[] = [];
 
   for (const session of allSessions) {
     const key = canonicalProjectPath(session.cwd);
@@ -247,7 +249,7 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
     }
   }
 
-  const sortByRecent = (a: SessionInfo, b: SessionInfo) => {
+  const sortByRecent = (a: AgentSessionInfo, b: AgentSessionInfo) => {
     const diff = effectiveSessionTime(b, sessionStates) - effectiveSessionTime(a, sessionStates);
     if (diff !== 0) return diff;
     return a.sessionId.localeCompare(b.sessionId);
