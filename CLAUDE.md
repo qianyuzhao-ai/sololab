@@ -1,6 +1,6 @@
 # SoloLab
 
-个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 是 Mac 上用 Codex 写代码，V2 是笔记，本地存储、不部署自己的云端后端；笔记 AI 调用用户配置的模型 API。以后再加 personal agent、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端（Electron，`apps/desktop`）当界面，浏览器只在本地开发时用。
+个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 是 Mac 上用编码 Agent 写代码（第一阶段用 Codex，现已划界迁移到标准 ACP 协议，默认接本机 Antigravity CLI `agy acp`），V2 是笔记，本地存储、不部署自己的云端后端；笔记 AI 调用用户配置的模型 API。以后再加 personal agent、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端（Electron，`apps/desktop`）当界面，浏览器只在本地开发时用。
 
 ## 文档规范
 
@@ -40,7 +40,7 @@
 
 ## 代码相关
 
-- 当前 V1（写代码，Codex）在自用打磨，施工顺序和状态见 `docs/v1.md`；V2（笔记，本地存储的 Mac 版）并行开工，见 `docs/v2.md`。总计划 `docs/plan.md` v1.17。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
+- 当前 V1（写代码）正在从 Codex 迁移到标准 ACP 协议（默认 `agy acp`），新方案施工顺序和状态见 `docs/v1-acp.md`（原 Codex 阶段记录归档在 `docs/v1.md`）；V2（笔记，本地存储的 Mac 版）在自用打磨，见 `docs/v2.md`。总计划 `docs/plan.md` v1.18。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/旧版方案/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。

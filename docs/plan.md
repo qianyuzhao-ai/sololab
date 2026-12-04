@@ -1,10 +1,18 @@
 # SoloLab 总计划
 
-版本 v1.17 · 2026-11-15
+版本 v1.18 · 2026-12-04
 
-这份文档只管大方向：做什么、不做什么、按什么顺序做。具体怎么做写在每个版本的执行文档里（`docs/v1.md`、`docs/v2.md` ……）。
+这份文档只管大方向：做什么、不做什么、按什么顺序做。具体怎么做写在每个版本的执行文档里（`docs/v1.md`、`docs/v1-acp.md`、`docs/v2.md` ……）。
 
 ## 更新记录
+
+### v1.18（2026-12-04）
+
+- **新方案分界**：Coding 模块的底层引擎从绑定 Codex app-server 迁移到标准 **ACP（Agent Client Protocol，编辑器和编码 agent 之间的通用通信协议）**。原因是 Hugo 已停掉 Codex 订阅、主力切到 Google AI Ultra（Antigravity），继续绑死单一厂商协议会导致每次换订阅 Coding 就作废。
+- 默认接入本机官方 **Antigravity CLI（`agy acp`）**，直接走用户自己的 Google AI Ultra 订阅额度和模型；同时预留多 Agent 切换入口，以后换回 ChatGPT（`codex-acp`）、Claude（`claude-code-acp`）或按量 API Key（`gemini --acp` 等）只需换后端启动配置，不用再重写 Coding 界面。
+- 运行时策略调整：不再由 SoloLab 自己下载、锁死单个厂商的二进制文件，改为调用用户本机安装的官方未修改 CLI。
+- 明确账号合规红线：SoloLab 只作为标准 ACP 前端 UI 拉起官方未修改的 CLI，绝不提取或转发 OAuth token，不做通用模型反代，也不把订阅额度混给笔记 AI 用（笔记 AI 继续走独立 API Key）。
+- 原 V1（Codex 阶段）文档 `docs/v1.md` 划界归档，其做完的 Electron 壳、终端、内置浏览器、文件树、Diff、笔记面板和打包流程全部保留；ACP 迁移作为新方案单独写在 `docs/v1-acp.md`。
 
 ### v1.17（2026-11-15）
 
@@ -144,7 +152,9 @@ V1 只有一个 Mac 应用，不连任何服务端。
 ```text
 Mac 应用（Electron）
 ├─ 主进程（Node）
-│   ├─ Codex 中心：拉起并管理一份固定版本的 codex app-server，所有 Codex 会话都经过它
+│   ├─ Agent 中心（ACP）：拉起并管理用户选定的本机 ACP Agent（默认 agy acp），所有 Coding 会话都经过它
+│   ├─ 笔记中心（SQLite + 本机 MCP 服务 sololab_notes）
+│   ├─ 笔记 AI（Vercel AI SDK，走独立 API Key，不与 Coding 订阅混用）
 │   ├─ 终端（node-pty）
 │   ├─ 内置浏览器（WebContentsView，独立的登录分区）
 │   └─ 本地设置
@@ -154,14 +164,14 @@ Mac 应用（Electron）
 
 V2（笔记）还是这一个 Mac 应用，笔记本地存储，不部署 SoloLab 云端后端。主进程里加一个「笔记中心」管笔记的存取，界面和 agent（通过 MCP）都走它。笔记存在 App 数据目录的一个 SQLite 数据库里，按页面套页面组织，备份靠 Mac 的时间机器。V3 之后要加云端后端和手机端。后端放哪里（Cloudflare 还是 VPS）、手机端怎么做，到 V3 开工前再定。
 
-笔记内的 AI 使用 BlockNote 官方插件，提供选区工具栏和斜杠菜单入口，使用官方流式修改、接受与拒绝建议的机制。主进程通过 Vercel AI SDK 直连用户配置的模型 API，不要求 Vercel 托管或 AI Gateway。第一版只处理当前笔记，不做全库检索、跨笔记 agent、长期记忆或新的聊天面板；不做 OAuth，也不自动切换付费凭据。这条链路独立于 Codex 和笔记 MCP。具体实现和验收见 `docs/v2.md` 第十五节。
+笔记内的 AI 使用 BlockNote 官方插件，提供选区工具栏和斜杠菜单入口，使用官方流式修改、接受与拒绝建议的机制。主进程通过 Vercel AI SDK 直连用户配置的模型 API，不要求 Vercel 托管或 AI Gateway。第一版只处理当前笔记，不做全库检索、跨笔记 agent、长期记忆或新的聊天面板；不做 OAuth，也不自动切换付费凭据。这条链路独立于 Coding（ACP）和笔记 MCP。具体实现和验收见 `docs/v2.md` 第十五节。
 
-### Codex 模块的三条方向
+### Coding 模块的三条方向（v1.18 迁移到 ACP）
 
-1. **Codex 锁定版本。** 版本只写在 `codex.json`，下载时校验，不用用户自己装的 Codex。升级 Codex 是一件单独的事，要走升级流程。
-2. **控制台报错一键发给 Codex。** 内置浏览器收集页面报错，可以一键填进当前会话的输入框，由人确认后再发。
-3. **给 personal agent 留好调用 Codex 的位置。** 以后 personal agent 要能让 Codex 干活。现在不写这个功能，只把结构摆对：
-   - Codex 进程和会话由主进程里的「Codex 中心」统一管，界面只是它的第一个使用方。以后 agent 通过同一个中心开会话、发消息、读结果，不用另起一份 Codex。
+1. **走标准 ACP 协议，不绑死单一厂商。** 不再锁死并内置 Codex，改为调用用户本机安装的官方未修改 ACP Agent（当前默认 `agy acp`，后续可切 `codex-acp`、`claude-code-acp`、`gemini --acp` 等）。登录态和额度完全交给官方 CLI 自己管，SoloLab 绝不碰 OAuth token。
+2. **控制台报错一键发给 Agent。** 内置浏览器收集页面报错，可以一键填进当前会话的输入框，由人确认后再发。
+3. **给 personal agent 留好调用 Coding Agent 的位置。** 以后 personal agent 要能让编码 agent 干活。现在不写这个功能，只把结构摆对：
+   - ACP 进程和会话由主进程里的「Agent 中心」统一管，界面只是它的第一个使用方。以后 personal agent 通过同一个中心开会话、发消息、读结果，不用另起一份进程。
    - 每个会话记下是谁发起的（人，或者以后的 agent），界面上能区分。
    - 审批永远交给人。agent 发起的会话遇到审批，也在界面上等人点。
 
@@ -169,13 +179,13 @@ V2（笔记）还是这一个 Mac 应用，笔记本地存储，不部署 SoloLa
 
 V3 以后只写方向，开工前再写详细设计。顺序可以调整。
 
-V1 的功能已经做完，还在自用打磨；V2 跟它并行开工（例外，见决策记录）。
+V1 的基座（Electron 壳、右侧四大面板、打包）已完成，但原 Codex 订阅已停，当前正在进行 **V1-ACP 迁移**（把 Coding 引擎换成标准 ACP，见 `docs/v1-acp.md`）；V2（笔记）已进入自用打磨，与 V1-ACP 并行。
 
 | 版本 | 模块 | 范围 | 怎样算进了日常使用 | 能停掉的订阅 |
 | --- | --- | --- | --- | --- |
-| V1 | 写代码（Codex） | 推倒旧代码、样式改回默认、Electron 壳、Codex 体验打磨、控制台报错发给 Codex | 连续两周用它开发 SoloLab 本身，期间不打开 Codex 桌面端 | 其他 AI 编码客户端 |
+| V1 | 写代码（基座 + ACP 迁移） | 第一阶段已完成推倒旧代码、样式改回默认、Electron 壳、终端/浏览器/文件/Diff/打包（见 `docs/v1.md`）；新阶段把引擎从 Codex 迁移到标准 ACP（默认 `agy acp`，支持切换其他 ACP Agent），保留全部工作台体验（见 `docs/v1-acp.md`） | 连续两周用它开发 SoloLab 本身，期间不打开其他编码客户端桌面端 | 其他 AI 编码客户端 |
 | V2 | 笔记 | 只做 Mac，本地存储：单独的笔记入口；BlockNote 块编辑器；页面套页面，笔记存在 App 自己的数据库里；笔记之间的链接；MCP 工具让 agent 读写笔记；搜索；官方编辑器 AI，通过用户自己的模型 API 调用。不迁移旧笔记，支持当前页导出 Markdown、PDF、HTML、Word，不做多端同步 | 连续两周，新笔记只写在这里，agent 也只往这里写 | Notion（旧内容留在 Notion 里当存档，不再往里写） |
-| V3 | Personal agent | 云端后端、对话、多模型、写操作先确认、调用 Codex、读写笔记 | 每天的问答和任务沟通都在这里完成 | 聊天类 AI |
+| V3 | Personal agent | 云端后端、对话、多模型、写操作先确认、调用 Coding Agent、读写笔记 | 每天的问答和任务沟通都在这里完成 | 聊天类 AI |
 | V4 | 日历与待办 | 跟 iCloud 日历双向同步、自己的待办 | 两周没回到其他日历、待办应用 | 日历、待办工具 |
 | V5 | 外部服务 | 接远程 MCP，比如 Google 套件 | agent 能稳定完成跨服务的任务 | 无 |
 | V6 | 邮箱 | 先做 agent 读信和起草，再做完整收发界面 | 主邮箱的日常处理都在这里 | 邮箱客户端 |
@@ -231,3 +241,7 @@ V1 的功能已经做完，还在自用打磨；V2 跟它并行开工（例外�
 | 设计体系（改） | 去掉自己定义的 token，改回 Tailwind 默认值和 shadcn/ui 原版组件、原版主题；Figma 不再是样式源头。原来的 token 留下的问题太多，修不动，先回到默认，用出问题再定制 | v1.1 |
 | 笔记的导出（改 v1.8） | Hugo 要先支持 Markdown、PDF、HTML、Word（`.docx`）。导出当前一页的标题和最新正文，存到用户选的位置；不递归导出子页面。原始块仍在 SQLite 中，不用导出文件覆盖原始数据 | v1.16 |
 | 页面图标 | 支持添加、更换和移除 Emoji 图标；新建、未设置和移除后显示默认文件图标。图标跟着页面保存，各处入口保持一致 | v1.17 |
+| Coding 引擎（改 v1.0） | 放弃 Codex 专有 app-server 协议，改用标准 ACP（Agent Client Protocol）。默认接入本机 Antigravity CLI（`agy acp`，走 Google AI Ultra 订阅），同时允许在设置里切到 `codex-acp`、`claude-code-acp`、`gemini --acp` 等其他 ACP Agent。理由：停掉 Codex 订阅后原 Coding 直接作废，迁到 ACP 后换订阅不用再重写工作台 | v1.18 |
+| Agent 运行时策略（改 v1.0） | 不再由 SoloLab 下载并锁死单一厂商的二进制文件，改为调用用户本机安装的官方未修改 CLI（由 `loadShellPath()` 与配置路径查找）。理由：各家 CLI 认证和协议演进节奏不同，多 Agent 场景下由用户本机维护官方 CLI 更稳也更合规 | v1.18 |
+| 订阅合规边界 | 严守官方条款（如 Google Antigravity 2026-12-01 更新的 Clause 6）：只拉起未修改的官方 CLI 的 ACP 接口，不提取/转发 OAuth token，不做通用模型反代，不拼车，也不把订阅额度混给笔记 AI（笔记 AI 继续用独立 API Key） | v1.18 |
+| Codex 独有功能的取舍（改 v1.3、v1.4） | 原 Codex 专属的 ChatGPT 登录面板、额度进度条、读写 `~/.codex/` 的插件页不再作为 ACP 核心阻塞项；登录改为检测本机 CLI 状态或引导在终端完成登录，插件管理页先暂停/下线，等 ACP 主链路稳定后再按各家 CLI 能力决定是否重做 | v1.18 |
