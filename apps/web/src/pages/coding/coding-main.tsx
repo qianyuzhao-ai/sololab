@@ -10,7 +10,17 @@ import type {
   SessionConfigOption,
   SessionModeState,
 } from "@sololab/desktop/api";
-import { Folder, FolderOpen, MessageSquare, Mic, Paperclip, Plus, Terminal, X } from "lucide-react";
+import {
+  Cpu,
+  Folder,
+  FolderOpen,
+  MessageSquare,
+  Mic,
+  Paperclip,
+  Plus,
+  Terminal,
+  X,
+} from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -98,6 +108,9 @@ function usageStroke(percent: number | undefined): string {
 type CodingMainProps = {
   api: AgentApi;
   agentName: string;
+  agentOptions?: Array<{ id: AgentPresetId; name: string }>;
+  selectedAgentId?: AgentPresetId;
+  onSelectAgent?: (presetId: AgentPresetId) => void;
   capabilities?: AgentCapabilities | null;
   notesMcp?: AgentMcpStatus;
   project?: string;
@@ -144,6 +157,9 @@ export function CodingMain(props: CodingMainProps) {
 function CodingMainContent({
   api,
   agentName,
+  agentOptions,
+  selectedAgentId,
+  onSelectAgent,
   capabilities,
   notesMcp,
   project,
@@ -978,6 +994,54 @@ function CodingMainContent({
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
+
+                {agentOptions && agentOptions.length > 1 && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={
+                          Boolean(sessionId) ||
+                          settingsDisabled ||
+                          Boolean(syncing) ||
+                          !canCreateDraft ||
+                          !onSelectAgent
+                        }
+                        title={
+                          sessionId
+                            ? `当前会话使用 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}（新建聊天时可切换）`
+                            : "选择新建聊天使用的 Agent"
+                        }
+                        aria-label={`选择 Agent，当前 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}`}
+                      >
+                        <Cpu aria-hidden="true" className="size-3.5 shrink-0" />
+                        <span className="max-w-32 truncate">
+                          {agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent side="top" align="start" className="w-max min-w-40">
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">
+                        选择 Agent
+                      </DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={selectedAgentId ?? ""}
+                        onValueChange={(value) => {
+                          if (value && value !== selectedAgentId) {
+                            onSelectAgent?.(value as AgentPresetId);
+                          }
+                        }}
+                      >
+                        {agentOptions.map((option) => (
+                          <DropdownMenuRadioItem key={option.id} value={option.id}>
+                            {option.name}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
 
                 {(model || thoughtLevel || extras.length > 0) && (
                   <DropdownMenu open={modelMenuOpen} onOpenChange={setModelMenuOpen}>
