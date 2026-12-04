@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { BrowserWindow, nativeImage, screen, Tray } from "electron";
 
 const POPOVER_WIDTH = 308;
-const POPOVER_HEIGHT = 396;
+const INITIAL_POPOVER_HEIGHT = 420;
+const MIN_POPOVER_HEIGHT = 160;
 
 /**
  * 由 `resources/sololab-logo.icon/Assets/Avatar.svg` 生成的 36×36（@2x，逻辑 18×18）单色抗锯齿 Template PNG。
@@ -39,6 +40,7 @@ export class UsageTrayController {
   readonly #options: UsageTrayOptions;
   #tray: Tray | undefined;
   #window: BrowserWindow | undefined;
+  #contentHeight = INITIAL_POPOVER_HEIGHT;
   #lastBlurAt = 0;
 
   constructor(options: UsageTrayOptions) {
@@ -65,6 +67,23 @@ export class UsageTrayController {
     }
   }
 
+  /** 根据渲染内容的实际高度直接撑开 Popover 窗口，避免出现内部滚动条。 */
+  setContentHeight(height: number): void {
+    if (!Number.isFinite(height) || height <= 0) return;
+    const window = this.#window;
+    const display =
+      window && !window.isDestroyed()
+        ? screen.getDisplayMatching(window.getBounds())
+        : screen.getPrimaryDisplay();
+    const maxHeight = Math.max(MIN_POPOVER_HEIGHT, display.workArea.height - 24);
+    const nextHeight = Math.min(maxHeight, Math.max(MIN_POPOVER_HEIGHT, Math.ceil(height)));
+    if (nextHeight === this.#contentHeight) return;
+    this.#contentHeight = nextHeight;
+    if (window && !window.isDestroyed()) {
+      window.setContentSize(POPOVER_WIDTH, nextHeight, false);
+    }
+  }
+
   destroy(): void {
     if (this.#window && !this.#window.isDestroyed()) {
       this.#window.destroy();
@@ -88,7 +107,7 @@ export class UsageTrayController {
     if (this.#window && !this.#window.isDestroyed()) return this.#window;
     const window = new BrowserWindow({
       width: POPOVER_WIDTH,
-      height: POPOVER_HEIGHT,
+      height: this.#contentHeight,
       show: false,
       frame: false,
       resizable: false,

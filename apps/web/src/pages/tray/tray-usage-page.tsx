@@ -13,7 +13,7 @@ import type {
   UsageSummary,
 } from "@sololab/desktop/api";
 import { RefreshCw, Settings2, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
@@ -133,6 +133,7 @@ function GrokTodaySection({
 }
 
 export function TrayUsagePage() {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
   const [todaySummary, setTodaySummary] = useState<UsageSummary | null>(null);
   const [grokEnabled, setGrokEnabled] = useState(false);
@@ -196,9 +197,29 @@ export function TrayUsagePage() {
     todaySummary?.activeTasks.filter((task) => task.presetId === "grok").length ?? 0;
   const showGrokSection = grokEnabled || Boolean(grokToday) || grokActiveCount > 0;
 
+  useLayoutEffect(() => {
+    if (!isDesktop) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      if (height > 0)
+        void desktop()
+          .usage.resizeTray(height)
+          .catch(() => {});
+    };
+    syncHeight();
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="flex h-dvh w-full flex-col justify-between bg-background/85 p-3.5 text-foreground select-none">
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+    <div
+      ref={containerRef}
+      className="flex w-full flex-col gap-3 bg-background/85 p-3.5 text-foreground select-none"
+    >
+      <div className="flex flex-col gap-3">
         <header className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
