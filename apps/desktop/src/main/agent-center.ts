@@ -18,6 +18,7 @@ import {
   AcpClient,
   type AgentConnectionState,
   type AgentEvent,
+  type AvailableCommand,
   type CloseSessionResponse,
   type ContentBlock,
   type ForkSessionResponse,
@@ -302,6 +303,55 @@ function buildAgyFallbackThoughtLevels(): Record<
     "claude-opus-5-5": agyThoughtOption("medium", AGY_THREE_STOP_OPTIONS),
     "claude-sonnet-5-5": agyThoughtOption("medium", AGY_THREE_STOP_OPTIONS),
   };
+}
+
+/**
+ * Antigravity CLI（agy acp）握手阶段不返回 availableCommands，
+ * 提供官方实测的核心斜杠命令作为草稿态预览；会话建立后收到 available_commands_update 会自动覆盖。
+ */
+const AGY_FALLBACK_COMMANDS: AvailableCommand[] = [
+  { name: "swarm", description: "启动蜂群多 Agent 并行协作处理复杂任务" },
+  { name: "plan", description: "先深入分析并制定执行计划，再动手修改" },
+  { name: "goal", description: "持续执行直到指定目标彻底完成" },
+  { name: "compact", description: "压缩当前对话历史，释放上下文空间" },
+  { name: "teamwork", description: "调用多 Agent 团队自主推进大型项目" },
+  { name: "boost", description: "开启深度思考、多视角规划与严格验证" },
+  { name: "browser", description: "调用内置浏览器 Agent 执行网页任务" },
+  { name: "grill-me", description: "通过交互式提问对齐方案与设计细节" },
+  { name: "learn", description: "从最近对话沉淀可复用的规则或 Skill" },
+  { name: "schedule", description: "设置定时循环或一次性延时任务" },
+];
+
+/**
+ * 从 initialize._meta.availableCommands 提取 Agent 斜杠命令预览（如 Grok Build CLI）；
+ * 对 agy 预设提供官方核心命令作为草稿态预览。
+ */
+export function extractInitialAvailableCommands(
+  initialized: InitializeResponse | undefined,
+  presetId?: AgentPresetId,
+): AvailableCommand[] | undefined {
+  const meta = initialized?._meta;
+  if (isRecord(meta) && Array.isArray(meta.availableCommands)) {
+    const commands: AvailableCommand[] = [];
+    for (const item of meta.availableCommands) {
+      if (!isRecord(item) || typeof item.name !== "string" || !item.name.trim()) continue;
+      const description = typeof item.description === "string" ? item.description : "";
+      const input =
+        isRecord(item.input) && typeof item.input.hint === "string"
+          ? { hint: item.input.hint }
+          : undefined;
+      commands.push({
+        name: item.name.trim(),
+        description,
+        ...(input ? { input } : {}),
+      });
+    }
+    if (commands.length > 0) return commands;
+  }
+  if (presetId === "agy") {
+    return AGY_FALLBACK_COMMANDS.map((cmd) => ({ ...cmd }));
+  }
+  return undefined;
 }
 
 /**
@@ -1245,6 +1295,7 @@ export class AgentCenter {
             preset.id,
           ),
           initialModes: extractInitialModes(preset.id, slot?.initialized),
+          initialAvailableCommands: extractInitialAvailableCommands(slot?.initialized, preset.id),
         };
       }),
     );

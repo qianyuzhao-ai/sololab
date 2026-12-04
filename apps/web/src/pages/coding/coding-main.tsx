@@ -5,6 +5,7 @@ import type {
   AgentPresetId,
   AgentPromptInput,
   AttachmentKind,
+  AvailableCommand,
   PendingPermission,
   RequestPermissionOutcome,
   SessionConfigOption,
@@ -206,6 +207,7 @@ type CodingMainProps = {
   sessionState?: AgentSessionState;
   draftConfigOptions?: SessionConfigOption[];
   draftModes?: SessionModeState;
+  draftAvailableCommands?: AvailableCommand[];
   onDraftConfigChange?: (configId: string, value: string | boolean) => void;
   loading?: boolean;
   syncing?: boolean;
@@ -256,6 +258,7 @@ function CodingMainContent({
   sessionState,
   draftConfigOptions,
   draftModes,
+  draftAvailableCommands,
   onDraftConfigChange,
   loading,
   syncing,
@@ -450,9 +453,12 @@ function CodingMainContent({
 
   // ---- / 命令面板 ----
   const slashOpen = agentSlashText(draft) !== undefined && !slashDismissed && hasComposer;
-  const slashFiltered = filterAgentSlash(draft, sessionState?.availableCommands ?? []);
+  const effectiveAvailableCommands = sessionState?.availableCommands?.length
+    ? sessionState.availableCommands
+    : (draftAvailableCommands ?? []);
+  const slashFiltered = filterAgentSlash(draft, effectiveAvailableCommands, { canFork });
   const slashList = slashOpen
-    ? slashEntries(slashFiltered.local, slashFiltered.agent, (command) =>
+    ? slashEntries(slashFiltered.core, slashFiltered.local, slashFiltered.skills, (command) =>
         localSlashUnavailable(command, {
           running: Boolean(activeTurn),
           hasProject: Boolean(project),
@@ -537,14 +543,6 @@ function CodingMainContent({
           break;
         case "status":
           setStatusOpen(true);
-          break;
-        case "model":
-          if (model) setOpenMenu("model");
-          else setNotice("当前会话没有可切换的模型选项。");
-          break;
-        case "mode":
-          if (mode) setOpenMenu("mode");
-          else setNotice("当前会话没有可切换的模式选项。");
           break;
         case "init":
           await send([{ type: "text", text: AGENT_INIT_PROMPT }]);
@@ -989,6 +987,8 @@ function CodingMainContent({
                       <CodingSlashMenu
                         entries={slashList}
                         selected={slashCurrent?.key}
+                        agentName={agentName}
+                        hiddenSkillCount={slashFiltered.hiddenSkillCount}
                         onSelect={setSlashSelected}
                         onPick={pickSlash}
                       />

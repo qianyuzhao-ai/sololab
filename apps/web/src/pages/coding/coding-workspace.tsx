@@ -6,6 +6,7 @@ import type {
   AgentPromptInput,
   AgentSessionInfo,
   AgentStatus,
+  AvailableCommand,
   SessionConfigOption,
   SessionModeState,
 } from "@sololab/desktop/api";
@@ -336,13 +337,23 @@ export function CodingWorkspace({
                 },
               }
             : {}),
+          ...(agent.initialAvailableCommands?.length && !cached.availableCommands?.length
+            ? { availableCommands: agent.initialAvailableCommands }
+            : {}),
         };
-      } else if (agent.initialConfigOptions?.length || agent.initialModes?.availableModes?.length) {
+      } else if (
+        agent.initialConfigOptions?.length ||
+        agent.initialModes?.availableModes?.length ||
+        agent.initialAvailableCommands?.length
+      ) {
         initial[agent.presetId] = {
           configOptions: agent.initialConfigOptions ?? [],
           modes: agent.initialModes,
           ...(agent.initialThoughtLevelsByModel
             ? { thoughtLevelByModel: agent.initialThoughtLevelsByModel }
+            : {}),
+          ...(agent.initialAvailableCommands?.length
+            ? { availableCommands: agent.initialAvailableCommands }
             : {}),
         };
       }
@@ -423,10 +434,12 @@ export function CodingWorkspace({
         string,
         Extract<SessionConfigOption, { type: "select" }> | null
       >,
+      availableCommands?: AvailableCommand[],
     ) => {
       const nextOptions = configOptions?.length ? configOptions : undefined;
       const nextModes = modes?.availableModes?.length ? modes : undefined;
-      if (!nextOptions && !nextModes && !thoughtLevelsOverride) return;
+      const nextCommands = availableCommands?.length ? availableCommands : undefined;
+      if (!nextOptions && !nextModes && !thoughtLevelsOverride && !nextCommands) return;
       // 如果本次 configOptions 里带有 model，顺手记录该模型对应的思考强度范围（无则记 null）。
       let observedThoughtByModel:
         | Record<string, Extract<SessionConfigOption, { type: "select" }> | null>
@@ -453,6 +466,9 @@ export function CodingWorkspace({
           configOptions: nextOptions ?? prev?.configOptions ?? [],
           modes: nextModes ?? prev?.modes,
           ...(mergedThought ? { thoughtLevelByModel: mergedThought } : {}),
+          ...((nextCommands ?? prev?.availableCommands)
+            ? { availableCommands: nextCommands ?? prev?.availableCommands }
+            : {}),
         };
         writeAgentConfigTemplate(targetPresetId, merged);
         return { ...prevMap, [targetPresetId]: merged };
@@ -467,13 +483,15 @@ export function CodingWorkspace({
       if (
         agent.initialConfigOptions?.length ||
         agent.initialModes?.availableModes?.length ||
-        agent.initialThoughtLevelsByModel
+        agent.initialThoughtLevelsByModel ||
+        agent.initialAvailableCommands?.length
       ) {
         rememberConfigTemplate(
           agent.presetId,
           agent.initialConfigOptions,
           agent.initialModes,
           agent.initialThoughtLevelsByModel,
+          agent.initialAvailableCommands,
         );
       }
     }
@@ -501,6 +519,16 @@ export function CodingWorkspace({
           let next = current;
           for (const event of updates) {
             const sid = event.notification.sessionId;
+            if (event.notification.update.sessionUpdate === "available_commands_update") {
+              const ownerId = (event.presetId as AgentPresetId | undefined) ?? defaultPresetId;
+              rememberConfigTemplate(
+                ownerId,
+                undefined,
+                undefined,
+                undefined,
+                event.notification.update.availableCommands,
+              );
+            }
             const prev = next[sid] ?? createSessionState();
             const updated = applySessionUpdate(prev, event.notification.update, now);
             if (updated !== prev) {
@@ -511,7 +539,7 @@ export function CodingWorkspace({
           return next;
         });
       }),
-    [api],
+    [api, defaultPresetId, rememberConfigTemplate],
   );
 
   // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及「最近」无项目会话。
@@ -1780,6 +1808,9 @@ export function CodingWorkspace({
               sessionState={activeSessionState}
               draftConfigOptions={draftConfig?.configOptions}
               draftModes={draftConfig?.modes}
+              draftAvailableCommands={
+                effectiveTemplatesByPreset[activeSessionPresetId]?.availableCommands
+              }
               onDraftConfigChange={(configId, value) => {
                 if (!draft) return;
                 saveProjectConfigChoice(
