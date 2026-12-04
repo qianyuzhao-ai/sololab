@@ -1,0 +1,299 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentEvent } from "@sololab/agent-protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AgentEventBatcher } from "../src/main/agent-batcher.ts";
+import { AgentCenter } from "../src/main/agent-center.ts";
+import { AgentConfigStore } from "../src/main/agent-config.ts";
+import { ThreadOrigins } from "../src/main/thread-origins.ts";
+
+const fakeAcpServer = join(import.meta.dirname, "fixtures", "fake-acp-server.mjs");
+const centers: AgentCenter[] = [];
+
+function makeCenter(options: { restartDelaysMs?: number[]; notesMcpUrl?: string } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "sololab-agent-center-"));
+  const originsFile = join(dir, "origins.json");
+  const configFile = join(dir, "agent-config.json");
+  let launches = 0;
+
+  const center = new AgentCenter({
+    config: new AgentConfigStore(configFile),
+    clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+    origins: new ThreadOrigins(originsFile),
+    getNotesMcpUrl: async () => options.notesMcpUrl,
+    launchOverride: async () => {
+      launches += 1;
+      return { bin: process.execPath, args: [fakeAcpServer] };
+    },
+    restartDelaysMs: options.restartDelaysMs ?? [10, 10],
+  });
+  centers.push(center);
+
+  const events: AgentEvent[] = [];
+  center.subscribe((event) => events.push(event));
+  return { center, events, dir, originsFile, launches: () => launches };
+}
+
+async function until(check: () => boolean, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("等待超时");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+afterEach(async () => {
+  await Promise.all(centers.splice(0).map((center) => center.shutdown()));
+});
+
+describe("AgentCenter", () => {
+  it("完成握手、自动挂载 sololab_notes MCP、记录 ThreadOrigins、支持完整会话 RPC 与本地图片", async () => {
+    const { center, events, dir, originsFile } = makeCenter({
+      notesMcpUrl: "http://127.0.0.1:47822/mcp",
+    });
+
+    const [c1, c2] = await Promise.all([center.connect(), center.connect()]);
+    expect(c1.agentInfo?.name).toBe("Fake ACP Server");
+    expect(c2.agentInfo?.name).toBe("Fake ACP Server");
+
+    const status = await center.status();
+    expect(status.state).toBe("ready");
+    expect(status.notesMcp).toEqual({
+      name: "sololab_notes",
+      running: true,
+      url: "http://127.0.0.1:47822/mcp",
+    });
+
+    const created = await center.newSession({ cwd: "/repo-a" });
+    expect(created.sessionId).toBe("s1");
+    expect(created.cwd).toBe("/repo-a");
+    expect((created._meta as { mcpServers?: unknown[] } | undefined)?.mcpServers).toEqual([
+      {
+        type: "http",
+        name: "sololab_notes",
+        url: "http://127.0.0.1:47822/mcp",
+        headers: [],
+      },
+    ]);
+    expect(JSON.parse(readFileSync(originsFile, "utf8")).s1.origin).toBe("user");
+
+    // 写入一张本地假 PNG，验证 localImage 自动转成 ACP image base64 块
+    const imgPath = join(dir, "shot.png");
+    writeFileSync(imgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const promptRes = await center.prompt({
+      sessionId: "s1",
+      prompt: [
+        { type: "text", text: "看看这张图" },
+        { type: "localImage", path: imgPath },
+      ],
+    });
+    expect(promptRes.stopReason).toBe("end_turn");
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "sessionUpdate" &&
+          e.notification.update.sessionUpdate === "agent_message_chunk" &&
+          e.notification.update.content.type === "text" &&
+          e.notification.update.content.text.includes("image:image/png:"),
+      ),
+    ).toBe(true);
+
+    // listSessions / loadSession（带历史重放）/ forkSession / setConfigOption / setMode / closeSession
+    const listed = await center.listSessions({ cwd: "/repo-a" });
+    expect(listed.sessions.map((s) => s.sessionId)).toEqual(["s1"]);
+
+    events.length = 0;
+    await center.loadSession({ sessionId: "s1", cwd: "/repo-a" });
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "sessionUpdate" &&
+          e.notification.update.sessionUpdate === "user_message_chunk",
+      ),
+    ).toBe(true);
+
+    const forked = await center.forkSession({ sessionId: "s1", cwd: "/repo-a" }, "agent");
+    expect(forked.sessionId).toBe("s2");
+    expect(JSON.parse(readFileSync(originsFile, "utf8")).s2.origin).toBe("agent");
+
+    const cfgRes = await center.setConfigOption({
+      sessionId: "s1",
+      configId: "model",
+      value: "claude-sonnet-5.5",
+    });
+    expect(cfgRes.configOptions[0]?.currentValue).toBe("claude-sonnet-5.5");
+
+    await center.setMode({ sessionId: "s1", modeId: "plan" });
+    await center.closeSession({ sessionId: "s2" });
+  });
+
+  it("暂存未答复的权限审批，后订阅方重连自动补发，答复后不再补发", async () => {
+    const { center, events } = makeCenter();
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo" });
+
+    const promptPromise = center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__approve__" }],
+    });
+    await until(() => events.some((e) => e.kind === "permissionRequested"));
+
+    // 模拟界面刷新后重新订阅，必须立刻补发未答复审批。
+    const lateEvents: AgentEvent[] = [];
+    center.subscribe((event) => lateEvents.push(event));
+    const replayed = lateEvents.find((e) => e.kind === "permissionRequested");
+    expect(replayed).toBeDefined();
+    if (replayed?.kind !== "permissionRequested") throw new Error("missing replay");
+
+    center.respondPermission(replayed.permission.requestId, {
+      outcome: "selected",
+      optionId: "allow_once",
+    });
+    const res = await promptPromise;
+    expect(res.stopReason).toBe("end_turn");
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "permissionResolved" &&
+          e.requestId === replayed.permission.requestId &&
+          e.reason === "responded",
+      ),
+    ).toBe(true);
+
+    // 答复后新订阅方不应再收到补发
+    const afterEvents: AgentEvent[] = [];
+    center.subscribe((event) => afterEvents.push(event));
+    expect(afterEvents).toEqual([]);
+  });
+
+  it("取消会话时可通过 session/cancel 终止在途 prompt 与待审批请求", async () => {
+    const { center, events } = makeCenter();
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo" });
+
+    const promptPromise = center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__approve__" }],
+    });
+    await until(() => events.some((e) => e.kind === "permissionRequested"));
+
+    await center.cancel({ sessionId });
+    const res = await promptPromise;
+    expect(res.stopReason).toBe("cancelled");
+    await until(() =>
+      events.some((e) => e.kind === "permissionResolved" && e.reason === "cancelled"),
+    );
+  });
+
+  it("遇到 ACP auth_required (-32000) 时推送 authRequired 事件", async () => {
+    const { center, events } = makeCenter();
+    await center.connect();
+
+    await expect(center.newSession({ cwd: "/auth-required" })).rejects.toThrow("agy acp --login");
+    expect(events.some((e) => e.kind === "authRequired")).toBe(true);
+  });
+
+  it("子进程意外崩溃时清理挂起审批、报 closed 并自动退避重启；超次数后停止", async () => {
+    const { center, events, launches } = makeCenter({ restartDelaysMs: [10] });
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo" });
+
+    // 第一次崩溃：触发自动重启（总共 2 次拉起）
+    const crashed = center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__crash__" }],
+    });
+    await expect(crashed).rejects.toThrow();
+    await until(
+      () => events.filter((e) => e.kind === "stateChanged" && e.state === "ready").length === 2,
+    );
+    expect(launches()).toBe(2);
+
+    // 第二次崩溃：退避表已耗尽，不再自动重启
+    const { sessionId: s2 } = await center.newSession({ cwd: "/repo" });
+    await expect(
+      center.prompt({ sessionId: s2, prompt: [{ type: "text", text: "__crash__" }] }),
+    ).rejects.toThrow();
+    await until(
+      () => events.filter((e) => e.kind === "stateChanged" && e.state === "closed").length === 2,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(launches()).toBe(2);
+  });
+
+  it("主动 restart 不算崩溃，不触发额外自动重启", async () => {
+    const { center, launches } = makeCenter();
+    await center.connect();
+    await center.restart();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(launches()).toBe(2);
+  });
+
+  it("握手失败时主动停止残留子进程且不触发退避，下次 connect 重新拉起", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-init-fail-"));
+    let launches = 0;
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      launchOverride: async () => {
+        launches += 1;
+        return {
+          bin: process.execPath,
+          args: [fakeAcpServer],
+          env: {
+            ...process.env,
+            FAKE_ACP_FAIL_INIT: launches === 1 ? "1" : "0",
+          },
+        };
+      },
+      restartDelaysMs: [10, 10],
+    });
+    centers.push(center);
+
+    await expect(center.connect()).rejects.toThrow("模拟握手失败");
+    // 握手失败不算崩溃，不会触发自动退避重启
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(launches).toBe(1);
+
+    // 再次 connect 必须重新拉起新子进程，不能复用残留进程
+    const connected = await center.connect();
+    expect(connected.agentInfo?.name).toBe("Fake ACP Server");
+    expect(launches).toBe(2);
+  });
+});
+
+describe("AgentEventBatcher", () => {
+  it("sessionUpdate 按 16ms 合并，其余事件立刻 flush 并保持顺序", () => {
+    vi.useFakeTimers();
+    try {
+      const sent: AgentEvent[][] = [];
+      const batcher = new AgentEventBatcher((events) => sent.push(events));
+      const update: AgentEvent = {
+        kind: "sessionUpdate",
+        notification: {
+          sessionId: "s1",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "hi" },
+          },
+        },
+      };
+      batcher.push(update);
+      batcher.push(update);
+      expect(sent).toEqual([]);
+      vi.advanceTimersByTime(16);
+      expect(sent).toEqual([[update, update]]);
+
+      const stateEvent: AgentEvent = { kind: "stateChanged", state: "closed", reason: "exit" };
+      batcher.push(update);
+      batcher.push(stateEvent);
+      expect(sent[1]).toEqual([update, stateEvent]);
+      vi.advanceTimersByTime(100);
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -12,6 +12,7 @@
     "release:local": "node scripts/release-local.mjs"
   },
   "devDependencies": {
+    "@sololab/agent-protocol": "workspace:*",
     "@sololab/codex-protocol": "workspace:*",
     "@types/node": "22.20.5",
     "electron": "44.10.0",

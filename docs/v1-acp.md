@@ -65,7 +65,7 @@
 | 块 | 内容 | 做完的标志 | 状态 |
 | --- | --- | --- | --- |
 | 0 | 存档 + `agy acp` 协议 Spike 摸底 | 当前 Codex 版代码打好 git tag（`archive/v1-codex`）；最小 Node 脚本连上本机 `agy acp`，实测 `initialize`、`session/new`、`session/prompt`、`session/update`、`session/request_permission`、会话恢复和挂载 HTTP MCP，把真实报文和限制记进本文档 | ✅ 完成（2026-12-04） |
-| 1 | 协议包与主进程 `AgentCenter` | 新建 `packages/agent-protocol`；主进程实现 `AgentBridge` + `AgentCenter` + 本地会话索引（按 Spike 结论定）；配有 fake ACP server 的单元测试全绿 | 未开始 |
+| 1 | 协议包与主进程 `AgentCenter` | 新建 `packages/agent-protocol`；主进程实现 `AgentBridge` + `AgentCenter` + 本地会话索引（按 Spike 结论定）；配有 fake ACP server 的单元测试全绿 | ✅ 完成（2026-12-04） |
 | 2 | IPC 与预加载接口切换 | `apps/desktop/src/shared/api.ts`、`preload/index.ts`、`main/index.ts` 接上 `agent` 命名空间，保持严格 `sender`/`mainFrame`/`isAppUrl` 校验 | 未开始 |
 | 3 | 前端 Coding 工作台接入 ACP | 项目与会话列表、流式对话时间线、工具调用展示、审批卡片、打断/停止、附件发送在 Electron 窗口里跑通 | 未开始 |
 | 4 | 打通右侧面板联动与笔记 MCP | 内置浏览器报错一键填进输入框可用；在 Coding 对话里让 `agy acp` 读写 SoloLab 笔记（经 `sololab_notes` MCP）正常；文件树/Diff/终端照常 | 未开始 |
@@ -102,4 +102,5 @@
 
 ## 七、踩坑记录
 
-（施工过程中遇到的问题和解法记在这里。）
+1. **`@agentclientprotocol/sdk@2.8.0` 的 `ClientApp` 会严格用 Zod 校验每条 `session/update`**：即使没有使用 `ActiveSession`，SDK 内置的 `SessionUpdateRouter` 也会对所有 `session/update` 跑 `zSessionNotification.parse`。一旦本机 CLI（例如新版本 `agy acp`）发来扩展更新类型，整条通知就会报 `-32602` 被吞掉。解法：在 `packages/agent-protocol` 的 `AcpClient` 中用 `TransformStream` 在进 `ClientApp` 之前先截获 `session/update` 做轻量结构校验并按到达顺序分发，既保留了 SDK 的请求/审批/取消机制，又做到前向兼容。
+2. **右侧面板原来通过 Codex RPC 访问本地文件与只读 Git**：文件树、代码编辑器、Diff、内置浏览器读取 `.claude/launch.json`、会话栏 git 分支和图片预览此前调的是 Codex 的 `fs/*`、`fuzzyFileSearch`、`command/exec`。标准 ACP 服务端不提供这些 IDE 侧 RPC，因此在第 2 块统一补进主进程 `window.sololab.files`（带只读 git 白名单和文件大小上限），让右侧面板彻底脱离 Codex。
