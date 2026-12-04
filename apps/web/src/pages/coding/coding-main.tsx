@@ -103,6 +103,7 @@ import {
 } from "../../lib/coding/composer-drafts.ts";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
 import { buildContextUsageDetails, formatTokenDelta } from "../../lib/coding/context-usage.ts";
+import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
   attachmentRequests,
   composerRequests,
@@ -223,9 +224,7 @@ type CodingMainProps = {
   onSelectAgent?: (presetId: AgentPresetId) => void;
   onManageAgents?: () => void;
   capabilities?: AgentCapabilities | null;
-  notesMcp?: AgentMcpStatus;
-  memoryMcp?: AgentMcpStatus;
-  canvasMcp?: AgentMcpStatus;
+  localMcps?: readonly AgentMcpStatus[];
   project?: string;
   projectMenuDisabled: boolean;
   projects?: string[];
@@ -277,9 +276,7 @@ function CodingMainContent({
   onSelectAgent,
   onManageAgents,
   capabilities,
-  notesMcp,
-  memoryMcp,
-  canvasMcp,
+  localMcps,
   project,
   projectMenuDisabled,
   projects = [],
@@ -613,6 +610,7 @@ function CodingMainContent({
     };
   }, [mentionOpen, mentionQuery]);
 
+  const resolvedLocalMcps = useMemo(() => resolveLocalMcps(localMcps), [localMcps]);
   const mentionFiltered = useMemo(
     () =>
       mentionOpen
@@ -621,11 +619,10 @@ function CodingMainContent({
             pages: noteTargets,
             searchHits: noteSearchHits,
             isDesktop,
-            notesMcpRunning: notesMcp?.running,
-            memoryMcpRunning: memoryMcp?.running,
+            localMcps,
           })
         : { mcps: [], notes: [] },
-    [mentionOpen, mentionQuery, noteTargets, noteSearchHits, notesMcp?.running, memoryMcp?.running],
+    [mentionOpen, mentionQuery, noteTargets, noteSearchHits, localMcps],
   );
   const mentionList: MentionMenuEntry[] = useMemo(
     () => [...mentionFiltered.mcps, ...mentionFiltered.notes],
@@ -2087,24 +2084,10 @@ function CodingMainContent({
                       ? `${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens`
                       : "暂无数据",
                   ],
-                  [
-                    "笔记 MCP",
-                    notesMcp
-                      ? `${notesMcp.name}（${notesMcp.running ? "已连接" : "未启动"}）`
-                      : "—",
-                  ],
-                  [
-                    "记忆 MCP",
-                    memoryMcp
-                      ? `${memoryMcp.name}（${memoryMcp.running ? "已连接" : "未启动"}）`
-                      : "—",
-                  ],
-                  [
-                    "画布 MCP",
-                    canvasMcp
-                      ? `${canvasMcp.name}（${canvasMcp.running ? "已连接" : "未启动"}）`
-                      : "—",
-                  ],
+                  ...resolvedLocalMcps.map((mcp): [string, string] => [
+                    `${mcp.label} MCP`,
+                    `${mcp.server}（${mcp.running ? "已连接" : "未启动"}）`,
+                  ]),
                 ]}
               />
             </div>

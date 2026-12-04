@@ -93,6 +93,7 @@ import {
   shouldLoadSessionFromServer,
 } from "../../lib/coding/composer-drafts.ts";
 import { shellQuote } from "../../lib/coding/launch-config.ts";
+import { extractLocalMcpStatuses } from "../../lib/coding/local-mcps.ts";
 import {
   attachmentRequests,
   composerRequests,
@@ -1788,9 +1789,7 @@ export function CodingWorkspace({
                 })
               }
               capabilities={capabilitiesForPreset(activeSessionPresetId)}
-              notesMcp={agentStatus.notesMcp}
-              memoryMcp={agentStatus.memoryMcp}
-              canvasMcp={agentStatus.canvasMcp}
+              localMcps={extractLocalMcpStatuses(agentStatus)}
               project={currentProject}
               projectMenuDisabled={busy}
               projects={projects}
@@ -1912,9 +1911,7 @@ export function CodingWorkspace({
                 project={currentProject}
                 sessionId={active?.sessionId}
                 sessionState={activeSessionState}
-                notesMcp={agentStatus.notesMcp}
-                memoryMcp={agentStatus.memoryMcp}
-                canvasMcp={agentStatus.canvasMcp}
+                localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
               />
             )}

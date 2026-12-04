@@ -1,4 +1,4 @@
-import { Brain, NotebookText } from "lucide-react";
+import { Brain, NotebookText, PenTool, Plug } from "lucide-react";
 import { useEffect, useRef } from "react";
 import {
   Command,
@@ -9,20 +9,30 @@ import {
   CommandSeparator,
 } from "../../components/ui/command.tsx";
 import type { LocalMcpServerId, MentionMenuEntry } from "../../lib/coding/agent-mentions.ts";
+import { findLocalMcp, type LocalMcpIconName } from "../../lib/coding/local-mcps.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 
 const itemClass = "data-selected:bg-accent data-selected:text-accent-foreground";
 
-export function McpMentionIcon({ server }: { server: LocalMcpServerId }) {
-  if (server === "sololab_memory") {
-    return <Brain aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
-  }
-  return <NotebookText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
+export function McpMentionIcon({
+  server,
+  icon,
+  className = "size-4 shrink-0 text-muted-foreground",
+}: {
+  server: LocalMcpServerId;
+  icon?: LocalMcpIconName;
+  className?: string;
+}) {
+  const resolved = icon ?? findLocalMcp(server)?.icon ?? "plug";
+  if (resolved === "notes") return <NotebookText aria-hidden="true" className={className} />;
+  if (resolved === "memory") return <Brain aria-hidden="true" className={className} />;
+  if (resolved === "canvas") return <PenTool aria-hidden="true" className={className} />;
+  return <Plug aria-hidden="true" className={className} />;
 }
 
 /**
  * 输入框上方的 `@` 菜单：
- * 第一组是本地 MCP 服务（`@笔记`、`@个人记忆`），第二组是可直接搜选的 SoloLab 笔记页面。
+ * 第一组是统一的本地 MCP 注册表（`@笔记`、`@个人记忆`、`@画布` 等），第二组是可直接搜选的 SoloLab 笔记页面。
  * 焦点留在输入框内，由方向键、Enter、Tab、Esc 驱动。
  */
 export function CodingMentionMenu({
@@ -64,7 +74,7 @@ export function CodingMentionMenu({
                 title={entry.unavailable ?? entry.mcp.description}
                 className={`${itemClass} ${entry.unavailable ? "opacity-50" : ""}`}
               >
-                <McpMentionIcon server={entry.mcp.server} />
+                <McpMentionIcon server={entry.mcp.server} icon={entry.mcp.icon} />
                 <span className="shrink-0 font-medium">@{entry.mcp.label}</span>
                 <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
                   {entry.unavailable ?? entry.mcp.description}

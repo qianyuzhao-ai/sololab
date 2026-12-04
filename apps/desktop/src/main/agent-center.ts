@@ -51,6 +51,7 @@ import type {
   AgentListSessionsParams,
   AgentListSessionsResult,
   AgentLoadSessionParams,
+  AgentMcpStatus,
   AgentNewSessionParams,
   AgentNewSessionResult,
   AgentPreset,
@@ -578,6 +579,21 @@ export class AgentCenter {
       primary?.state === "ready"
         ? primary
         : (agents.find((item) => item.state === "ready") ?? primary);
+    const notesMcp: AgentMcpStatus = {
+      name: NOTES_MCP_NAME,
+      running: Boolean(notesUrl),
+      url: notesUrl ?? null,
+    };
+    const memoryMcp: AgentMcpStatus = {
+      name: MEMORY_MCP_NAME,
+      running: Boolean(memoryUrl),
+      url: memoryUrl ?? null,
+    };
+    const canvasMcp: AgentMcpStatus = {
+      name: CANVAS_MCP_NAME,
+      running: Boolean(canvasUrl),
+      url: canvasUrl ?? null,
+    };
     return {
       state: readyAgent?.state ?? "idle",
       reason: readyAgent?.reason,
@@ -587,21 +603,10 @@ export class AgentCenter {
       agentCapabilities: readyAgent?.agentCapabilities ?? null,
       authMethods: readyAgent?.authMethods ?? [],
       agents,
-      notesMcp: {
-        name: NOTES_MCP_NAME,
-        running: Boolean(notesUrl),
-        url: notesUrl ?? null,
-      },
-      memoryMcp: {
-        name: MEMORY_MCP_NAME,
-        running: Boolean(memoryUrl),
-        url: memoryUrl ?? null,
-      },
-      canvasMcp: {
-        name: CANVAS_MCP_NAME,
-        running: Boolean(canvasUrl),
-        url: canvasUrl ?? null,
-      },
+      notesMcp,
+      memoryMcp,
+      canvasMcp,
+      localMcps: [notesMcp, memoryMcp, canvasMcp],
       scratchCwd: this.#scratchCwd(),
     };
   }

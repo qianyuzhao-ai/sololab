@@ -1,12 +1,13 @@
 import type { AgentMcpStatus } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Folder, GitBranch, Laptop, LoaderCircle, Plug } from "lucide-react";
+import { ChevronRight, Folder, GitBranch, Laptop, LoaderCircle } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../components/ui/collapsible.tsx";
+import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
   type AgentSessionState,
   type AgentToolCallItem,
@@ -17,6 +18,7 @@ import {
 import { gitExec } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
+import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
 /** 把 /Users/名字/xxx 写成 ~/xxx，路径短一点。 */
 function shortenHome(path: string) {
@@ -92,24 +94,20 @@ function aggregateTurnUsage(turns: AgentTurn[]) {
 
 /**
  * 会话栏：在对话区和右侧面板之间单独的一栏，可以跟右侧面板同时开。
- * 环境（Agent、项目、分支）、上下文用量、连接器（sololab_notes / sololab_memory / sololab_canvas MCP）、正在执行的工具调用。
+ * 环境（Agent、项目、分支）、上下文用量、连接器（统一本地 MCP 列表）、正在执行的工具调用。
  */
 export function CodingSessionPanel({
   project,
   sessionId,
   sessionState,
-  notesMcp,
-  memoryMcp,
-  canvasMcp,
+  localMcps,
   agentName,
   className,
 }: {
   project?: string;
   sessionId?: string;
   sessionState?: AgentSessionState;
-  notesMcp?: AgentMcpStatus;
-  memoryMcp?: AgentMcpStatus;
-  canvasMcp?: AgentMcpStatus;
+  localMcps?: readonly AgentMcpStatus[];
   agentName?: string;
   className?: string;
 }) {
@@ -141,10 +139,7 @@ export function CodingSessionPanel({
   const projectParent = project
     ? shortenHome(project.slice(0, project.lastIndexOf("/")) || "/")
     : "";
-  const mcps = useMemo(
-    () => [notesMcp, memoryMcp, canvasMcp].filter((item): item is AgentMcpStatus => Boolean(item)),
-    [notesMcp, memoryMcp, canvasMcp],
-  );
+  const mcps = useMemo(() => resolveLocalMcps(localMcps), [localMcps]);
   const connectedMcpCount = mcps.filter((item) => item.running).length;
 
   return (
@@ -213,12 +208,12 @@ export function CodingSessionPanel({
           <ul className="pb-2">
             {mcps.map((mcp) => (
               <li
-                key={mcp.name}
+                key={mcp.server}
                 className="flex h-8 min-w-0 items-center gap-3 text-sm"
-                title={mcp.url ?? undefined}
+                title={mcp.url ? `${mcp.server} · ${mcp.url}` : mcp.server}
               >
-                <Plug aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">{mcp.name}</span>
+                <McpMentionIcon server={mcp.server} icon={mcp.icon} />
+                <span className="min-w-0 flex-1 truncate">{mcp.label}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {mcp.running ? "已连接" : "未启动"}
                 </span>

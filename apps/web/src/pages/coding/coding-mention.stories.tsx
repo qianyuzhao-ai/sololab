@@ -9,6 +9,12 @@ const samplePages = [
   { id: "p-3", title: "待整理想法", icon: null, trail: "" },
 ];
 
+const sampleMcps = [
+  { name: "sololab_notes", running: true, url: "http://127.0.0.1:47822/mcp" },
+  { name: "sololab_memory", running: true, url: "http://127.0.0.1:47824/mcp" },
+  { name: "sololab_canvas", running: true, url: "http://127.0.0.1:47826/mcp" },
+];
+
 const meta = {
   title: "Coding/@ 本地 MCP 菜单与标签",
   component: CodingMentionMenu,
@@ -17,8 +23,7 @@ const meta = {
       query: "",
       pages: samplePages,
       isDesktop: true,
-      notesMcpRunning: true,
-      memoryMcpRunning: true,
+      localMcps: sampleMcps,
     }),
     selected: "mcp:sololab_notes",
     onSelect: () => {},
@@ -43,8 +48,11 @@ export const UnavailableMcp: Story = {
       query: "",
       pages: samplePages,
       isDesktop: true,
-      notesMcpRunning: false,
-      memoryMcpRunning: true,
+      localMcps: [
+        { name: "sololab_notes", running: false, url: null },
+        { name: "sololab_memory", running: true, url: "http://127.0.0.1:47824/mcp" },
+        { name: "sololab_canvas", running: true, url: "http://127.0.0.1:47826/mcp" },
+      ],
     });
     return (
       <div className="max-w-lg">
@@ -77,6 +85,10 @@ export const UpperTagCards: Story = {
       />
       <CodingMentionCard
         mention={{ kind: "mcp", server: "sololab_memory", label: "个人记忆" }}
+        onRemove={() => {}}
+      />
+      <CodingMentionCard
+        mention={{ kind: "mcp", server: "sololab_canvas", label: "画布" }}
         onRemove={() => {}}
       />
       <CodingMentionCard

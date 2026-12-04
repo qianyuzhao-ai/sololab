@@ -1,4 +1,4 @@
-import { Brain, NotebookText, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   Attachment,
   AttachmentContent,
@@ -9,6 +9,7 @@ import {
 import { Button } from "../../components/ui/button.tsx";
 import type { CodingMention } from "../../lib/coding/agent-mentions.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
+import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
 export function mentionDisplayMeta(mention: CodingMention): {
   title: string;
@@ -34,11 +35,7 @@ export function mentionDisplayMeta(mention: CodingMention): {
 
 export function MentionVisualIcon({ mention }: { mention: CodingMention }) {
   if (mention.kind === "mcp") {
-    return mention.server === "sololab_memory" ? (
-      <Brain aria-hidden="true" />
-    ) : (
-      <NotebookText aria-hidden="true" />
-    );
+    return <McpMentionIcon server={mention.server} className="" />;
   }
   return <PageIcon icon={mention.icon} />;
 }

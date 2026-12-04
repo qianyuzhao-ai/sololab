@@ -7,10 +7,18 @@
  * - 发送时把明确的工具调用指令与页面 id 包进 `<sololab_mentions>...</sololab_mentions>` 随消息发给 ACP Agent；
  * - 对话时间线与 `session/load` 历史重放时自动剥离指令正文，还原成清爽的已发送标签卡片。
  */
-import type { PageSearchHit } from "@sololab/desktop/api";
+import type { AgentMcpStatus, PageSearchHit } from "@sololab/desktop/api";
 import { matchNoteLinkTargets, type NoteLinkTarget } from "../../pages/notes/note-link.tsx";
+import {
+  buildLocalMcpInstruction,
+  LOCAL_MCP_REGISTRY,
+  type LocalMcpDescriptor,
+  type LocalMcpServerId,
+  resolveLocalMcps,
+} from "./local-mcps.ts";
 
-export type LocalMcpServerId = "sololab_notes" | "sololab_memory";
+export type { LocalMcpDescriptor, LocalMcpServerId };
+export const LOCAL_MCP_SERVERS = LOCAL_MCP_REGISTRY;
 
 export type CodingMention =
   | {
@@ -25,28 +33,6 @@ export type CodingMention =
       icon?: string | null;
       trail?: string;
     };
-
-export type LocalMcpDescriptor = {
-  server: LocalMcpServerId;
-  label: string;
-  description: string;
-  keywords: readonly string[];
-};
-
-export const LOCAL_MCP_SERVERS: readonly LocalMcpDescriptor[] = [
-  {
-    server: "sololab_notes",
-    label: "笔记",
-    description: "调用 SoloLab 笔记 MCP 搜索、读取、新建或按块修改笔记",
-    keywords: ["笔记", "biji", "notes", "note", "sololab_notes", "mcp"],
-  },
-  {
-    server: "sololab_memory",
-    label: "个人记忆",
-    description: "调用个人记忆 MCP 检索、保存或删除跨项目偏好",
-    keywords: ["个人记忆", "记忆", "jiyi", "memory", "memories", "sololab_memory", "mcp"],
-  },
-];
 
 export const MENTIONS_TAG_OPEN = "<sololab_mentions>";
 export const MENTIONS_TAG_CLOSE = "</sololab_mentions>";
@@ -136,8 +122,7 @@ export function filterMentionEntries(input: {
   pages: readonly NoteLinkTarget[];
   searchHits?: readonly PageSearchHit[];
   isDesktop?: boolean;
-  notesMcpRunning?: boolean;
-  memoryMcpRunning?: boolean;
+  localMcps?: readonly AgentMcpStatus[];
   noteLimit?: number;
 }): {
   mcps: Extract<MentionMenuEntry, { kind: "mcp" }>[];
@@ -146,35 +131,36 @@ export function filterMentionEntries(input: {
   const wanted = input.query.trim().toLowerCase();
   const noteLimit = input.noteLimit ?? 20;
   const desktopAvailable = input.isDesktop !== false;
+  const resolvedMcps = resolveLocalMcps(input.localMcps);
 
-  const mcpUnavailable = (server: LocalMcpDescriptor["server"]): string | undefined => {
-    if (!desktopAvailable) return "只在 Mac App 里可用";
-    if (server === "sololab_notes" && input.notesMcpRunning === false) return "笔记 MCP 未运行";
-    if (server === "sololab_memory" && input.memoryMcpRunning === false) return "记忆 MCP 未运行";
-    return undefined;
-  };
-
-  const matchedMcps = LOCAL_MCP_SERVERS.filter((item) => {
-    if (!wanted) return true;
-    return (
-      item.label.toLowerCase().includes(wanted) ||
-      item.description.toLowerCase().includes(wanted) ||
-      item.keywords.some((kw) => kw.toLowerCase().includes(wanted))
+  const matchedMcps = resolvedMcps
+    .filter((item) => {
+      if (!wanted) return true;
+      return (
+        item.label.toLowerCase().includes(wanted) ||
+        item.description.toLowerCase().includes(wanted) ||
+        item.keywords.some((kw) => kw.toLowerCase().includes(wanted))
+      );
+    })
+    .map(
+      (mcp): Extract<MentionMenuEntry, { kind: "mcp" }> => ({
+        kind: "mcp",
+        key: `mcp:${mcp.server}`,
+        mcp,
+        unavailable: !desktopAvailable
+          ? "只在 Mac App 里可用"
+          : mcp.running === false
+            ? mcp.unavailableLabel
+            : undefined,
+      }),
     );
-  }).map(
-    (mcp): Extract<MentionMenuEntry, { kind: "mcp" }> => ({
-      kind: "mcp",
-      key: `mcp:${mcp.server}`,
-      mcp,
-      unavailable: mcpUnavailable(mcp.server),
-    }),
-  );
 
   if (!desktopAvailable) {
     return { mcps: matchedMcps, notes: [] };
   }
 
-  const noteUnavailable = input.notesMcpRunning === false ? "笔记 MCP 未运行" : undefined;
+  const notesMcp = resolvedMcps.find((item) => item.server === "sololab_notes");
+  const noteUnavailable = notesMcp?.running === false ? notesMcp.unavailableLabel : undefined;
   const byId = new Map(input.pages.map((page) => [page.id, page]));
   const orderedNotes: Array<NoteLinkTarget & { snippet?: string }> = [];
   const seen = new Set<string>();
@@ -236,10 +222,7 @@ export function mentionEntryToModel(entry: MentionMenuEntry): CodingMention {
 
 function buildInstructionLine(mention: CodingMention): string {
   if (mention.kind === "mcp") {
-    if (mention.server === "sololab_notes") {
-      return "- 本地 MCP「sololab_notes」（SoloLab 笔记）：请主动调用 `sololab_notes` 的工具（`notes_list`、`notes_search`、`notes_read`、`notes_create`、`notes_append`、`notes_replace_block`、`notes_delete_block`、`notes_rename`、`notes_move`）来搜索、读取、新建或按块修改用户的 SoloLab 笔记；修改已有页面时按 `<!-- block:ID -->` 局部修改，不要整页重写。";
-    }
-    return "- 本地 MCP「sololab_memory」（SoloLab 个人记忆）：请主动调用 `sololab_memory` 的工具（`recall`、`remember`、`forget`）来检索、记录或删除跨项目共享的个人习惯与偏好。";
+    return buildLocalMcpInstruction(mention.server, mention.label);
   }
   const location = mention.trail ? `路径：${mention.trail} / ${mention.title}，` : "";
   return `- SoloLab 笔记页面「${mention.title}」（${location}id: \`${mention.id}\`）：请主动调用 \`sololab_notes\` 的 \`notes_read\`（传入 \`id: "${mention.id}"\`）读取该页内容；如需修改，按 \`notes_read\` 返回的 \`<!-- block:ID -->\` 使用 \`notes_replace_block\`、\`notes_append\` 或 \`notes_delete_block\` 局部更新，不要整页重写。`;
@@ -277,13 +260,14 @@ function parseSingleMention(raw: unknown): CodingMention | null {
   const record = raw as Record<string, unknown>;
   if (
     record.kind === "mcp" &&
-    (record.server === "sololab_notes" || record.server === "sololab_memory") &&
+    typeof record.server === "string" &&
+    record.server.trim() &&
     typeof record.label === "string" &&
     record.label.trim()
   ) {
     return {
       kind: "mcp",
-      server: record.server,
+      server: record.server.trim(),
       label: record.label.trim(),
     };
   }

@@ -56,14 +56,23 @@ describe("Coding @ 本地 MCP 与笔记引用", () => {
       { id: "n2", title: "周会记录", icon: null, trail: "工作 / 2026" },
     ];
 
+    const runningMcps = [
+      { name: "sololab_notes", running: true, url: "http://127.0.0.1:47822/mcp" },
+      { name: "sololab_memory", running: true, url: "http://127.0.0.1:47824/mcp" },
+      { name: "sololab_canvas", running: true, url: "http://127.0.0.1:47826/mcp" },
+    ];
+
     const all = filterMentionEntries({
       query: "",
       pages,
       isDesktop: true,
-      notesMcpRunning: true,
-      memoryMcpRunning: true,
+      localMcps: runningMcps,
     });
-    expect(all.mcps.map((m) => m.mcp.server)).toEqual(["sololab_notes", "sololab_memory"]);
+    expect(all.mcps.map((m) => m.mcp.server)).toEqual([
+      "sololab_notes",
+      "sololab_memory",
+      "sololab_canvas",
+    ]);
     expect(all.notes.map((n) => n.note.id)).toEqual(["n1", "n2"]);
 
     // 搜关键词既能命中笔记标题，也能追加正文 FTS 搜索命中且自动按 id 去重
@@ -75,8 +84,7 @@ describe("Coding @ 本地 MCP 与笔记引用", () => {
         { id: "n3", title: "后端踩坑", icon: "🐛", snippet: "调整了缓存架构与连接池" },
       ],
       isDesktop: true,
-      notesMcpRunning: true,
-      memoryMcpRunning: true,
+      localMcps: runningMcps,
     });
     expect(byKeyword.mcps).toEqual([]);
     expect(byKeyword.notes.map((n) => ({ id: n.note.id, snippet: n.note.snippet }))).toEqual([
@@ -89,21 +97,46 @@ describe("Coding @ 本地 MCP 与笔记引用", () => {
       query: "memory",
       pages,
       isDesktop: true,
-      notesMcpRunning: true,
-      memoryMcpRunning: false,
+      localMcps: [
+        { name: "sololab_notes", running: true, url: "http://127.0.0.1:47822/mcp" },
+        { name: "sololab_memory", running: false, url: null },
+        { name: "sololab_canvas", running: true, url: "http://127.0.0.1:47826/mcp" },
+      ],
     });
     expect(memoryStopped.mcps).toHaveLength(1);
     expect(memoryStopped.mcps[0]?.mcp.server).toBe("sololab_memory");
     expect(memoryStopped.mcps[0]?.unavailable).toBe("记忆 MCP 未运行");
+
+    // 搜画布或后端新增的自定义本地 MCP 都能通过统一列表命中
+    const byCanvas = filterMentionEntries({
+      query: "画布",
+      pages,
+      isDesktop: true,
+      localMcps: runningMcps,
+    });
+    expect(byCanvas.mcps.map((m) => m.mcp.server)).toEqual(["sololab_canvas"]);
+
+    const withExtra = filterMentionEntries({
+      query: "calendar",
+      pages,
+      isDesktop: true,
+      localMcps: [
+        ...runningMcps,
+        { name: "sololab_calendar", running: true, url: "http://127.0.0.1:47828/mcp" },
+      ],
+    });
+    expect(withExtra.mcps.map((m) => m.mcp.server)).toEqual(["sololab_calendar"]);
   });
 
   it("编码 <sololab_mentions> 指令块后可完整还原标签并干净剥离提示词正文", () => {
     const mentions: CodingMention[] = [
       { kind: "mcp", server: "sololab_memory", label: "个人记忆" },
+      { kind: "mcp", server: "sololab_canvas", label: "画布" },
       { kind: "note", id: "page-42", title: "发布清单", icon: "🚀", trail: "SoloLab" },
     ];
     const block = formatMentionsPromptBlock(mentions);
     expect(block).toContain("sololab_memory");
+    expect(block).toContain("sololab_canvas");
     expect(block).toContain("sololab_notes");
     expect(block).toContain('id: "page-42"');
 
