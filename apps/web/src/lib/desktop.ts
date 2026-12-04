@@ -4,6 +4,7 @@
  */
 import type {
   AttachmentKind,
+  BrowserControlEvent,
   BrowserEvent,
   BrowserRect,
   FileDirectoryEntry,
@@ -126,6 +127,10 @@ export function portOpen(port: number): Promise<boolean> {
 
 export function openInChrome(url: string): Promise<void> {
   return desktop().browser.openInChrome(url);
+}
+
+export function onBrowserControl(listener: (event: BrowserControlEvent) => void): () => void {
+  return desktop().browser.onControl(listener);
 }
 
 // ---- 文件 ----

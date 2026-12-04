@@ -70,6 +70,7 @@ import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
 import { AgentBridge, type AgentLaunch } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
+import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
@@ -135,6 +136,8 @@ export type AgentCenterOptions = {
   getMemoryMcpUrl?: () => Promise<string | undefined>;
   /** 可选：读取当前本机 sololab_canvas HTTP MCP 地址。 */
   getCanvasMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取当前本机 sololab_browser HTTP MCP 地址。 */
+  getBrowserMcpUrl?: () => Promise<string | undefined>;
   /** 可选：读取需要自动带入新会话的常驻记忆提示文本。 */
   getMemoryPrompt?: () => string;
   /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
@@ -567,11 +570,12 @@ export class AgentCenter {
 
   /** 返回当前聚合连接状态、所有已启用 Agent 快照、CLI 探测结果和本机 MCP 状态。 */
   async status(): Promise<AgentStatus> {
-    const [snapshot, notesUrl, memoryUrl, canvasUrl] = await Promise.all([
+    const [snapshot, notesUrl, memoryUrl, canvasUrl, browserUrl] = await Promise.all([
       this.#options.config.load(),
       this.#notesMcpUrl(),
       this.#memoryMcpUrl(),
       this.#canvasMcpUrl(),
+      this.#browserMcpUrl(),
     ]);
     const agents = await this.#buildAgentStatuses(snapshot);
     const primary = agents.find((item) => item.presetId === snapshot.activePreset.id) ?? agents[0];
@@ -594,6 +598,11 @@ export class AgentCenter {
       running: Boolean(canvasUrl),
       url: canvasUrl ?? null,
     };
+    const browserMcp: AgentMcpStatus = {
+      name: BROWSER_MCP_NAME,
+      running: Boolean(browserUrl),
+      url: browserUrl ?? null,
+    };
     return {
       state: readyAgent?.state ?? "idle",
       reason: readyAgent?.reason,
@@ -606,7 +615,8 @@ export class AgentCenter {
       notesMcp,
       memoryMcp,
       canvasMcp,
-      localMcps: [notesMcp, memoryMcp, canvasMcp],
+      browserMcp,
+      localMcps: [notesMcp, memoryMcp, canvasMcp, browserMcp],
       scratchCwd: this.#scratchCwd(),
     };
   }
@@ -1467,11 +1477,21 @@ export class AgentCenter {
     }
   }
 
+  async #browserMcpUrl(): Promise<string | undefined> {
+    if (!this.#options.getBrowserMcpUrl) return undefined;
+    try {
+      return await this.#options.getBrowserMcpUrl();
+    } catch {
+      return undefined;
+    }
+  }
+
   async #mcpServers(): Promise<McpServer[]> {
-    const [notesUrl, memoryUrl, canvasUrl] = await Promise.all([
+    const [notesUrl, memoryUrl, canvasUrl, browserUrl] = await Promise.all([
       this.#notesMcpUrl(),
       this.#memoryMcpUrl(),
       this.#canvasMcpUrl(),
+      this.#browserMcpUrl(),
     ]);
     const servers: McpServer[] = [];
     if (notesUrl) {
@@ -1495,6 +1515,14 @@ export class AgentCenter {
         type: "http",
         name: CANVAS_MCP_NAME,
         url: canvasUrl,
+        headers: [],
+      });
+    }
+    if (browserUrl) {
+      servers.push({
+        type: "http",
+        name: BROWSER_MCP_NAME,
+        url: browserUrl,
         headers: [],
       });
     }

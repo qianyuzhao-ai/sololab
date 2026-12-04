@@ -1,4 +1,4 @@
-import { Brain, NotebookText, PenTool, Plug } from "lucide-react";
+import { Brain, Globe, NotebookText, PenTool, Plug } from "lucide-react";
 import { useEffect, useRef } from "react";
 import {
   Command,
@@ -30,6 +30,7 @@ export function McpMentionIcon({
   if (resolved === "notes") return <NotebookText aria-hidden="true" className={className} />;
   if (resolved === "memory") return <Brain aria-hidden="true" className={className} />;
   if (resolved === "canvas") return <PenTool aria-hidden="true" className={className} />;
+  if (resolved === "browser") return <Globe aria-hidden="true" className={className} />;
   return <Plug aria-hidden="true" className={className} />;
 }
 

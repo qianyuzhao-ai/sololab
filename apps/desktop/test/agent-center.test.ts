@@ -22,6 +22,8 @@ function makeCenter(
     restartDelaysMs?: number[];
     notesMcpUrl?: string;
     memoryMcpUrl?: string;
+    canvasMcpUrl?: string;
+    browserMcpUrl?: string;
     getMemoryPrompt?: () => string;
   } = {},
 ) {
@@ -36,6 +38,8 @@ function makeCenter(
     origins: new ThreadOrigins(originsFile),
     getNotesMcpUrl: async () => options.notesMcpUrl,
     getMemoryMcpUrl: async () => options.memoryMcpUrl,
+    getCanvasMcpUrl: async () => options.canvasMcpUrl,
+    getBrowserMcpUrl: async () => options.browserMcpUrl,
     getMemoryPrompt: options.getMemoryPrompt,
     launchOverride: async () => {
       launches += 1;
@@ -553,5 +557,36 @@ describe("AgentEventBatcher", () => {
     await expect(
       center.prompt({ sessionId: s2, prompt: [{ type: "text", text: "hi" }] }),
     ).rejects.toThrow("该对话已删除");
+  });
+
+  it("同时挂载 sololab_canvas 与 sololab_browser MCP 并列入 status().localMcps", async () => {
+    const { center } = makeCenter({
+      notesMcpUrl: "http://127.0.0.1:47822/mcp",
+      memoryMcpUrl: "http://127.0.0.1:47824/mcp",
+      canvasMcpUrl: "http://127.0.0.1:47826/mcp",
+      browserMcpUrl: "http://127.0.0.1:47828/mcp",
+    });
+    await center.connect();
+
+    const status = await center.status();
+    expect(status.browserMcp).toEqual({
+      name: "sololab_browser",
+      running: true,
+      url: "http://127.0.0.1:47828/mcp",
+    });
+    expect(status.localMcps?.map((item) => item.name)).toEqual([
+      "sololab_notes",
+      "sololab_memory",
+      "sololab_canvas",
+      "sololab_browser",
+    ]);
+
+    const created = await center.newSession({ cwd: "/repo-browser" });
+    expect((created._meta as { mcpServers?: unknown[] } | undefined)?.mcpServers).toEqual([
+      { type: "http", name: "sololab_notes", url: "http://127.0.0.1:47822/mcp", headers: [] },
+      { type: "http", name: "sololab_memory", url: "http://127.0.0.1:47824/mcp", headers: [] },
+      { type: "http", name: "sololab_canvas", url: "http://127.0.0.1:47826/mcp", headers: [] },
+      { type: "http", name: "sololab_browser", url: "http://127.0.0.1:47828/mcp", headers: [] },
+    ]);
   });
 });

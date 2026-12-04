@@ -200,7 +200,7 @@ export function CodingSessionPanel({
         }
       >
         {mcps.length === 0 ? (
-          <Detail>SoloLab 会话会自动挂载本机笔记、个人记忆与画布 MCP 服务。</Detail>
+          <Detail>SoloLab 会话会自动挂载本机笔记、个人记忆、画布与内置浏览器 MCP 服务。</Detail>
         ) : (
           <ul className="pb-2">
             {mcps.map((mcp) => (

@@ -19,6 +19,7 @@ const sampleMcps = [
   { name: "sololab_notes", running: true, url: "http://127.0.0.1:47822/mcp" },
   { name: "sololab_memory", running: true, url: "http://127.0.0.1:47824/mcp" },
   { name: "sololab_canvas", running: true, url: "http://127.0.0.1:47826/mcp" },
+  { name: "sololab_browser", running: true, url: "http://127.0.0.1:47828/mcp" },
 ];
 
 const meta = {
@@ -58,6 +59,7 @@ export const UnavailableMcp: Story = {
         { name: "sololab_notes", running: false, url: null },
         { name: "sololab_memory", running: true, url: "http://127.0.0.1:47824/mcp" },
         { name: "sololab_canvas", running: true, url: "http://127.0.0.1:47826/mcp" },
+        { name: "sololab_browser", running: true, url: "http://127.0.0.1:47828/mcp" },
       ],
     });
     return (
@@ -95,6 +97,10 @@ export const UpperTagCards: Story = {
       />
       <CodingMentionCard
         mention={{ kind: "mcp", server: "sololab_canvas", label: "画布" }}
+        onRemove={() => {}}
+      />
+      <CodingMentionCard
+        mention={{ kind: "mcp", server: "sololab_browser", label: "浏览器" }}
         onRemove={() => {}}
       />
       <CodingMentionCard

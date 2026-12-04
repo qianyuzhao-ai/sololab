@@ -7,6 +7,7 @@ import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "ele
 import {
   type AgentEvent,
   type AgentRequestOutcome,
+  type BrowserControlEvent,
   type BrowserEvent,
   type CanvasEvent,
   channels,
@@ -178,6 +179,7 @@ const api: DesktopApi = {
     clearData: () => invoke(channels.browserClearData),
     portOpen: (port) => invoke(channels.browserPortOpen, port),
     openInChrome: (url) => invoke(channels.browserOpenInChrome, url),
+    onControl: (listener) => on<BrowserControlEvent>(channels.browserControl, listener),
   },
   files: {
     openWithApps: () => invoke(channels.filesOpenWithApps),

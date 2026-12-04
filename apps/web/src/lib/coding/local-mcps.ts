@@ -6,7 +6,7 @@
  */
 import type { AgentMcpStatus, AgentStatus } from "@sololab/desktop/api";
 
-export type LocalMcpIconName = "notes" | "memory" | "canvas" | "plug";
+export type LocalMcpIconName = "notes" | "memory" | "canvas" | "browser" | "plug";
 
 export type LocalMcpServerId = string;
 
@@ -64,6 +64,26 @@ export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
       "- 本地 MCP「sololab_canvas」（SoloLab 画布 / Excalidraw）：请主动调用 `sololab_canvas` 的工具（`canvas_list`、`canvas_read`、`canvas_create`、`canvas_set_elements`、`canvas_add_elements`、`canvas_update_elements`、`canvas_delete_elements`、`canvas_rename`）来查看、新建或编辑用户的 Excalidraw 画布。",
     icon: "canvas",
   },
+  {
+    server: "sololab_browser",
+    label: "浏览器",
+    description: "调用右侧栏内置浏览器打开网页、查看页面内容、截图、点击或读取报错",
+    keywords: [
+      "浏览器",
+      "liulanqi",
+      "browser",
+      "网页",
+      "页面",
+      "预览",
+      "截图",
+      "sololab_browser",
+      "mcp",
+    ],
+    unavailableLabel: "浏览器 MCP 未运行",
+    promptInstruction:
+      "- 本地 MCP「sololab_browser」（SoloLab 内置浏览器）：请主动调用 `sololab_browser` 的工具（`browser_list_tabs`、`browser_open`、`browser_select_tab`、`browser_close_tab`、`browser_navigate`、`browser_snapshot`、`browser_screenshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`、`browser_console`、`browser_evaluate`）查看或操作用户右侧栏里的内置浏览器（保留当前登录态）；查看页面内容优先用 `browser_snapshot`，需要确认排版或视觉效果再调用 `browser_screenshot`。",
+    icon: "browser",
+  },
 ];
 
 const BY_SERVER = new Map<string, LocalMcpDescriptor>(
@@ -76,11 +96,14 @@ export function findLocalMcp(server: string): LocalMcpDescriptor | undefined {
 
 /** 从 `AgentStatus` 提取统一的本地 MCP 运行时状态列表。 */
 export function extractLocalMcpStatuses(
-  status?: Pick<AgentStatus, "localMcps" | "notesMcp" | "memoryMcp" | "canvasMcp"> | null,
+  status?: Pick<
+    AgentStatus,
+    "localMcps" | "notesMcp" | "memoryMcp" | "canvasMcp" | "browserMcp"
+  > | null,
 ): AgentMcpStatus[] {
   if (!status) return [];
   if (status.localMcps?.length) return [...status.localMcps];
-  return [status.notesMcp, status.memoryMcp, status.canvasMcp].filter(
+  return [status.notesMcp, status.memoryMcp, status.canvasMcp, status.browserMcp].filter(
     (item): item is AgentMcpStatus => Boolean(item),
   );
 }

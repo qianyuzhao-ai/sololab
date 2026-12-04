@@ -42,6 +42,7 @@ import { setAppIdentity } from "./app-identity.ts";
 import { AppUpdater } from "./app-updater.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
+import { BrowserMcp } from "./browser-mcp.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
@@ -136,6 +137,14 @@ const canvasMcp = new CanvasMcp(() => canvases);
 const CANVAS_MCP_PORT = app.isPackaged ? 47825 : 47826;
 let canvasMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
+const browsers = new Browsers(
+  () => mainWindow,
+  (event) => sendToUi(channels.browserControl, event),
+);
+const browserMcp = new BrowserMcp(() => browsers);
+const BROWSER_MCP_PORT = app.isPackaged ? 47827 : 47828;
+let browserMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
 const agentSessionStates = new AgentSessionsStateStore(
@@ -164,6 +173,7 @@ const agentCenter = new AgentCenter({
   getNotesMcpUrl: () => notesMcpUrl,
   getMemoryMcpUrl: () => memoryMcpUrl,
   getCanvasMcpUrl: () => canvasMcpUrl,
+  getBrowserMcpUrl: () => browserMcpUrl,
   getMemoryPrompt: () => memories.promptContext(),
   usageTracker,
 });
@@ -177,7 +187,6 @@ const agentBatcher = new AgentEventBatcher((events) => {
 let unsubscribeAgentUi: (() => void) | undefined;
 
 const terminals = new Terminals();
-const browsers = new Browsers(() => mainWindow);
 const fileWatchers = new FileWatchers();
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
@@ -973,6 +982,10 @@ if (!app.requestSingleInstanceLock()) {
       console.error("画布的 MCP 服务没起来：", error);
       return undefined;
     });
+    browserMcpUrl = browserMcp.start(BROWSER_MCP_PORT).catch((error) => {
+      console.error("内置浏览器的 MCP 服务没起来：", error);
+      return undefined;
+    });
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
     void agentCenter.connect().catch(() => {});
     createWindow();
@@ -1023,6 +1036,7 @@ function prepareForQuit(): Promise<void> {
         notesMcp.stop(),
         memoryMcp.stop(),
         canvasMcp.stop(),
+        browserMcp.stop(),
         agentCenter.shutdown(),
       ]);
       cleanedUp = true;

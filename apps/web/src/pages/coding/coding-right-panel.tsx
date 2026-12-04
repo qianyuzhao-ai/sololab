@@ -17,6 +17,7 @@ import {
   Suspense,
   useCallback,
   useImperativeHandle,
+  useRef,
   useState,
 } from "react";
 import { Button } from "../../components/ui/button.tsx";
@@ -43,7 +44,7 @@ export type RightTab =
   | {
       id: string;
       kind: "browser";
-      project: string;
+      project?: string;
       initialUrl?: string;
       title?: string;
       url?: string;
@@ -53,6 +54,7 @@ export type RightTab =
   | { id: string; kind: "notes"; title?: string; icon?: string | null };
 
 export type OpenFeatureOptions = {
+  id?: string;
   project?: string;
   url?: string;
   title?: string;
@@ -62,6 +64,8 @@ export type OpenFeatureOptions = {
 
 export type CodingRightPanelHandle = {
   openFeature: (kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) => void;
+  focusTab: (id: string) => boolean;
+  closeTab: (id: string) => void;
 };
 
 type PanelState = {
@@ -146,6 +150,8 @@ export function CodingRightPanel({
     const initial = createBlankTab();
     return { tabs: [initial], activeTabId: initial.id };
   });
+  const tabsRef = useRef(state.tabs);
+  tabsRef.current = state.tabs;
 
   const openFeature = useCallback(
     (kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) => {
@@ -185,8 +191,46 @@ export function CodingRightPanel({
         }
 
         if (kind === "browser") {
-          if (!targetProject) return prev;
+          const requestedId = options?.id;
           const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
+          if (requestedId) {
+            const existing = prev.tabs.find((tab) => tab.id === requestedId);
+            if (existing) {
+              const updated =
+                existing.kind === "browser" && options?.url && !existing.url && !existing.initialUrl
+                  ? { ...existing, initialUrl: options.url }
+                  : undefined;
+              return focusExistingTab(prev, existing.id, activate, updated);
+            }
+            if (
+              activate &&
+              activeTab?.kind === "browser" &&
+              !activeTab.url &&
+              !activeTab.initialUrl
+            ) {
+              const replacement: RightTab = {
+                id: requestedId,
+                kind: "browser",
+                project: targetProject,
+                initialUrl: options?.url,
+              };
+              return {
+                tabs: prev.tabs.map((tab) => (tab.id === activeTab.id ? replacement : tab)),
+                activeTabId: requestedId,
+              };
+            }
+            return replaceActiveBlankOrAppend(
+              prev,
+              {
+                id: requestedId,
+                kind: "browser",
+                project: targetProject,
+                initialUrl: options?.url,
+              },
+              activate,
+            );
+          }
+
           if (
             options?.url &&
             activeTab?.kind === "browser" &&
@@ -261,18 +305,15 @@ export function CodingRightPanel({
     [currentProject],
   );
 
-  useImperativeHandle(panelRef, () => ({ openFeature }), [openFeature]);
+  const focusTab = useCallback((id: string) => {
+    if (!tabsRef.current.some((tab) => tab.id === id)) return false;
+    setState((prev) =>
+      prev.tabs.some((tab) => tab.id === id) ? { ...prev, activeTabId: id } : prev,
+    );
+    return true;
+  }, []);
 
-  const addBlankTab = () => {
-    setState((prev) => {
-      const active = prev.tabs.find((tab) => tab.id === prev.activeTabId);
-      if (active?.kind === "blank") return prev;
-      const blank = createBlankTab();
-      return { tabs: [...prev.tabs, blank], activeTabId: blank.id };
-    });
-  };
-
-  const closeTab = (id: string) => {
+  const closeTab = useCallback((id: string) => {
     setState((prev) => {
       const index = prev.tabs.findIndex((tab) => tab.id === id);
       if (index < 0) return prev;
@@ -287,6 +328,21 @@ export function CodingRightPanel({
           ? (remaining[index]?.id ?? remaining.at(-1)?.id ?? prev.activeTabId)
           : prev.activeTabId;
       return { tabs: remaining, activeTabId: nextActiveId };
+    });
+  }, []);
+
+  useImperativeHandle(panelRef, () => ({ openFeature, focusTab, closeTab }), [
+    openFeature,
+    focusTab,
+    closeTab,
+  ]);
+
+  const addBlankTab = () => {
+    setState((prev) => {
+      const active = prev.tabs.find((tab) => tab.id === prev.activeTabId);
+      if (active?.kind === "blank") return prev;
+      const blank = createBlankTab();
+      return { tabs: [...prev.tabs, blank], activeTabId: blank.id };
     });
   };
 
@@ -533,16 +589,23 @@ export function CodingRightPanel({
                   visible={open && isActive}
                   showHeader={isActive}
                   headerTabs={headerTabs}
-                  onRunCommand={(title, command) =>
-                    openFeature("terminal", {
-                      project: tab.project,
-                      title,
-                      command,
-                      activate: false,
-                    })
+                  onRunCommand={
+                    tab.project
+                      ? (title, command) =>
+                          openFeature("terminal", {
+                            project: tab.project,
+                            title,
+                            command,
+                            activate: false,
+                          })
+                      : undefined
                   }
                   onOpenUrl={(url) =>
-                    openFeature("browser", { project: tab.project, url, activate: true })
+                    openFeature("browser", {
+                      ...(tab.project ? { project: tab.project } : {}),
+                      url,
+                      activate: true,
+                    })
                   }
                   onMetaChange={(meta) =>
                     setState((prev) => ({
@@ -640,7 +703,7 @@ const LAUNCHER_ITEMS: LauncherItem[] = [
     title: "浏览器",
     description: "预览本地服务或打开网页",
     icon: Globe,
-    requiresProject: true,
+    requiresProject: false,
   },
   {
     kind: "files",

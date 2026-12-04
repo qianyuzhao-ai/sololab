@@ -133,7 +133,11 @@ import {
   writeUnreadSessionIds,
 } from "../../lib/coding/session-unread.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
-import { fileReveal, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
+import {
+  fileReveal,
+  onBrowserControl,
+  pickProject as pickProjectFolder,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
@@ -1243,25 +1247,60 @@ export function CodingWorkspace({
     rightPanelContent.current?.openFeature(kind, options);
   }
 
+  useEffect(() => {
+    if (!isDesktop) return;
+    return onBrowserControl((event) => {
+      if (event.type === "openTab") {
+        if (event.activate) {
+          setRightPanelOpen(true);
+          setRightExpanded(false);
+        }
+        rightPanelContent.current?.openFeature("browser", {
+          id: event.tabId,
+          url: event.url,
+          activate: event.activate,
+        });
+      } else if (event.type === "focusTab") {
+        setRightPanelOpen(true);
+        setRightExpanded(false);
+        const focused = rightPanelContent.current?.focusTab(event.tabId);
+        if (!focused) {
+          rightPanelContent.current?.openFeature("browser", {
+            id: event.tabId,
+            url: event.url,
+            activate: true,
+          });
+        }
+      } else {
+        rightPanelContent.current?.closeTab(event.tabId);
+      }
+    });
+  }, []);
+
   function openLinksInBrowser(event: MouseEvent) {
-    if (!isDesktop || !currentProject || event.defaultPrevented) return;
+    if (!isDesktop || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
       return;
     const link = (event.target as Element).closest?.("a[href]");
     if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
-    const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
-    if (file !== undefined) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!file) return;
-      fileRequests.send({ project: currentProject, ...file });
-      openRightFeature("files", { project: currentProject });
-      return;
+    if (currentProject) {
+      const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
+      if (file !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!file) return;
+        fileRequests.send({ project: currentProject, ...file });
+        openRightFeature("files", { project: currentProject });
+        return;
+      }
     }
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
     event.stopPropagation();
-    openRightFeature("browser", { project: currentProject, url: link.href });
+    openRightFeature("browser", {
+      ...(currentProject ? { project: currentProject } : {}),
+      url: link.href,
+    });
   }
 
   const liveSessionState = active ? sessions[active.sessionId] : undefined;

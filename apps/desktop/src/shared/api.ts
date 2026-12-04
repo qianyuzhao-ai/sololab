@@ -230,6 +230,12 @@ export type BrowserEvent =
   /** 页面跳走了（不是页内跳转），之前的报错清空。 */
   | { type: "consoleCleared" };
 
+/** 主进程（如 MCP）要求界面打开、切换或关闭内置浏览器标签的控制事件。 */
+export type BrowserControlEvent =
+  | { type: "openTab"; tabId: string; url: string; activate: boolean }
+  | { type: "focusTab"; tabId: string; url: string }
+  | { type: "closeTab"; tabId: string };
+
 /** 浏览器视图在窗口里的位置和大小，单位是 CSS 像素。 */
 export type BrowserRect = { x: number; y: number; width: number; height: number };
 
@@ -359,6 +365,8 @@ export interface DesktopApi {
     portOpen(port: number): Promise<boolean>;
     /** 用 Chrome 打开，没装就用系统默认浏览器。 */
     openInChrome(url: string): Promise<void>;
+    /** 接收主进程（如 MCP）发来的标签页控制指令。 */
+    onControl(listener: (event: BrowserControlEvent) => void): () => void;
   };
   files: {
     /** 本机装了的「打开方式」应用。 */
@@ -549,6 +557,7 @@ export const channels = {
   browserPortOpen: "browser:port-open",
   browserOpenInChrome: "browser:open-in-chrome",
   browserEvent: "browser:event",
+  browserControl: "browser:control",
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",

@@ -218,6 +218,7 @@ export type AgentStatus = {
   notesMcp: AgentMcpStatus;
   memoryMcp: AgentMcpStatus;
   canvasMcp?: AgentMcpStatus;
+  browserMcp?: AgentMcpStatus;
   /** 本机内置 MCP 服务统一状态列表（按展示顺序排列）。 */
   localMcps?: AgentMcpStatus[];
   scratchCwd: string;
