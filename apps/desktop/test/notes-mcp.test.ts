@@ -165,4 +165,26 @@ describe("笔记的 MCP 服务", () => {
     cleanups.push(() => second.stop());
     expect(Number(new URL(url).port)).not.toBe(port);
   });
+
+  it("兼容 agy acp 握手前的 server/discover 与 OAuth 探测，不阻断后续工具调用", async () => {
+    const { store, url, call } = await connect();
+    store.create({ title: "联调笔记" });
+
+    const discover = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "server/discover", params: {} }),
+    });
+    expect(discover.status).toBe(200);
+    expect(await discover.text()).toContain("-32601");
+
+    const wellKnown = await fetch(url.replace("/mcp", "/.well-known/oauth-protected-resource"));
+    expect(wellKnown.status).toBe(404);
+
+    // 探测之后正常 MCP 工具调用不受影响
+    expect((await call("notes_list")).text).toContain("联调笔记");
+  });
 });

@@ -402,41 +402,40 @@ function CodingMainContent({
   }
 
   // 浏览器「发给 AI」和右侧笔记「引用到对话」：填进输入框，由人确认再发。
-  useEffect(
-    () =>
-      composerRequests.subscribe((request) => {
-        if (!request.text) return false;
-        if (request.project !== undefined && request.project !== project) return false;
-        setDraft((current) =>
-          current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text,
-        );
-        setComposerFocus((value) => value + 1);
-        return true;
-      }),
-    [project],
-  );
+  // 输入框未显示时不消费消息，让外层工作台自动打开新聊天草稿后再由新挂载的输入框接走。
+  useEffect(() => {
+    if (!hasComposer) return;
+    return composerRequests.subscribe((request) => {
+      if (!request.text) return false;
+      if (request.project !== undefined && request.project !== project) return false;
+      setDraft((current) =>
+        current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text,
+      );
+      setComposerFocus((value) => value + 1);
+      return true;
+    });
+  }, [hasComposer, project]);
 
   // 文件树右键「作为上下文附加」：只收当前项目的。
-  useEffect(
-    () =>
-      attachmentRequests.subscribe((request) => {
-        if (!project || request.project !== project) return false;
-        setAttachments((current) =>
-          current.some(({ path }) => path === request.path)
-            ? current
-            : [
-                ...current,
-                {
-                  path: request.path,
-                  kind: request.kind,
-                  name: request.path.split("/").pop() || request.path,
-                },
-              ],
-        );
-        return true;
-      }),
-    [project],
-  );
+  useEffect(() => {
+    if (!hasComposer) return;
+    return attachmentRequests.subscribe((request) => {
+      if (!project || request.project !== project) return false;
+      setAttachments((current) =>
+        current.some(({ path }) => path === request.path)
+          ? current
+          : [
+              ...current,
+              {
+                path: request.path,
+                kind: request.kind,
+                name: request.path.split("/").pop() || request.path,
+              },
+            ],
+      );
+      return true;
+    });
+  }, [hasComposer, project]);
 
   function addAttachments(paths: [string, AttachmentKind][]) {
     setAttachments((current) => {

@@ -80,7 +80,9 @@ import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
 import { shellQuote } from "../../lib/coding/launch-config.ts";
 import {
+  attachmentRequests,
   browserRequests,
+  composerRequests,
   fileRequests,
   terminalRequests,
 } from "../../lib/coding/panel-requests.ts";
@@ -664,6 +666,35 @@ export function CodingWorkspace({
 
   // 右侧面板状态派生（与之前完全一致）。
   const currentProject = active ? active.project : draft ? (draft.project ?? undefined) : project;
+
+  // 右侧面板（浏览器报错「发给 AI」、笔记「引用到对话」、文件树「作为上下文附加」）触发时：
+  // 如果右侧面板正处于全屏则先退回分栏，如果当前还没有活跃会话或草稿则自动打开新聊天草稿，
+  // 返回 false 不截留消息，交由挂载好的 CodingMain 消费并填入输入框。
+  const autoDraftContext = useRef({ active, draft, currentProject, openDraft });
+  autoDraftContext.current = { active, draft, currentProject, openDraft };
+  useEffect(() => {
+    const offComposer = composerRequests.subscribe((request) => {
+      if (!request.text) return false;
+      setRightFullscreen(undefined);
+      const ctx = autoDraftContext.current;
+      if (!ctx.active && !ctx.draft) {
+        ctx.openDraft(request.project ?? ctx.currentProject ?? null);
+      }
+      return false;
+    });
+    const offAttachment = attachmentRequests.subscribe((request) => {
+      setRightFullscreen(undefined);
+      const ctx = autoDraftContext.current;
+      if (!ctx.active && !ctx.draft) {
+        ctx.openDraft(request.project);
+      }
+      return false;
+    });
+    return () => {
+      offComposer();
+      offAttachment();
+    };
+  }, []);
 
   const visibleTerminalProject = terminalOpen ? currentProject : undefined;
   const terminalProject = visibleTerminalProject ?? lastTerminalProject;
