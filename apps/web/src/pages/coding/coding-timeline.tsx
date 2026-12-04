@@ -64,11 +64,18 @@ import {
   TraceLine,
   TraceTitle,
 } from "../../components/ui/trace.tsx";
+import {
+  extractInjectedMentions,
+  formatMentionsPromptBlock,
+  mentionKey,
+  stripInjectedMentionsText,
+} from "../../lib/coding/agent-mentions.ts";
 import type { AgentTimelineItem, AgentToolCallItem } from "../../lib/coding/session-reducer.ts";
 import { readWorkspaceFile } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
+import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
 
 type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
 
@@ -246,19 +253,25 @@ function UserMessage({
   resendDisabled?: boolean;
 }) {
   const [edit, setEdit] = useState<string>();
-  const text = stripInjectedMemoryText(
-    blocks
-      .filter((part): part is Extract<AgentPromptInput, { type: "text" }> => part.type === "text")
-      .map((part) => part.text)
-      .join("\n"),
-  );
+  const rawText = blocks
+    .filter((part): part is Extract<AgentPromptInput, { type: "text" }> => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
+  const mentions = extractInjectedMentions(rawText);
+  const text = stripInjectedMentionsText(stripInjectedMemoryText(rawText));
   const nonText = blocks.filter((part) => part.type !== "text");
-  if (!text && nonText.length === 0) return null;
+  if (!text && nonText.length === 0 && mentions.length === 0) return null;
   const time = startedAtMs == null ? undefined : new Date(startedAtMs);
 
   async function resend() {
     if (!onResend || resendDisabled || !edit?.trim()) return;
-    const input: AgentPromptInput[] = [{ type: "text", text: edit.trim() }, ...nonText];
+    const input: AgentPromptInput[] = [
+      { type: "text", text: edit.trim() },
+      ...(mentions.length > 0
+        ? [{ type: "text" as const, text: formatMentionsPromptBlock(mentions) }]
+        : []),
+      ...nonText,
+    ];
     if (await onResend(input)) setEdit(undefined);
   }
 
@@ -270,8 +283,20 @@ function UserMessage({
             <Bubble align="end" variant="muted" className="max-w-full">
               <BubbleContent className="rounded-2xl! border-0 [&_p]:whitespace-pre-line">
                 {text && <Markdown text={text} />}
-                {nonText.length > 0 && (
+                {(mentions.length > 0 || nonText.length > 0) && (
                   <ul aria-label="已发送的附件" className="flex flex-wrap gap-2">
+                    {mentions.map((mention) => {
+                      const meta = mentionDisplayMeta(mention);
+                      return (
+                        <li key={mentionKey(mention)} className="min-w-0 max-w-full">
+                          <MediaAttachment
+                            title={meta.title}
+                            description={meta.description}
+                            icon={<MentionVisualIcon mention={mention} />}
+                          />
+                        </li>
+                      );
+                    })}
                     {nonText.map((part, index) => (
                       <li key={attachmentKey(part, index)} className="min-w-0 max-w-full">
                         <UserAttachment part={part} />

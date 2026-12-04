@@ -1,3 +1,5 @@
+import type { CodingMention } from "./agent-mentions.ts";
+
 /**
  * 右侧面板之间互相喊话用的小信箱：浏览器要在终端里启动服务、对话里点链接要在浏览器里打开。
  * 收的一方可能还没挂载，先存着，等它订阅时一次交出去。
@@ -51,3 +53,6 @@ export const attachmentRequests = mailbox<AttachmentRequest>();
  */
 export type ComposerRequest = { project?: string; text: string };
 export const composerRequests = mailbox<ComposerRequest>();
+
+/** 把本地 MCP 或具体笔记挂到当前会话输入框上方的 `@` 标签里。 */
+export const mentionRequests = mailbox<CodingMention>();

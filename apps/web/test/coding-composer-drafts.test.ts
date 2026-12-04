@@ -45,6 +45,20 @@ describe("coding-composer-drafts & session switching", () => {
     expect(readComposerDraft(draftKey).text).toBe("无项目草稿");
   });
 
+  it("草稿中挂载的 @ 标签在切换会话时同样保留", () => {
+    const key = composerDraftKey({ sessionId: "sess-mentions" });
+    writeComposerDraft(key, {
+      text: "",
+      attachments: [],
+      mentions: [{ kind: "mcp", server: "sololab_notes", label: "笔记" }],
+    });
+    expect(readComposerDraft(key)).toEqual({
+      text: "",
+      attachments: [],
+      mentions: [{ kind: "mcp", server: "sololab_notes", label: "笔记" }],
+    });
+  });
+
   it("已加载或正在运行的会话切回来不再向服务端重发 session/load", () => {
     expect(shouldLoadSessionFromServer(undefined, { canLoadSession: true })).toBe(true);
     expect(shouldLoadSessionFromServer(undefined, { canLoadSession: false })).toBe(false);

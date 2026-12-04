@@ -6,6 +6,7 @@ import type {
   AgentPromptInput,
   AttachmentKind,
   AvailableCommand,
+  PageSearchHit,
   PendingPermission,
   RequestPermissionOutcome,
   SessionConfigOption,
@@ -73,6 +74,16 @@ import {
   saveProjectConfigChoice,
   sortThoughtLevelOptions,
 } from "../../lib/coding/agent-config-options.ts";
+import {
+  type CodingMention,
+  filterMentionEntries,
+  findActiveMentionQuery,
+  formatMentionsPromptBlock,
+  type MentionMenuEntry,
+  mentionEntryToModel,
+  mentionKey,
+  removeMentionQueryFromDraft,
+} from "../../lib/coding/agent-mentions.ts";
 import type { QueuedPrompt } from "../../lib/coding/agent-queue.ts";
 import {
   AGENT_INIT_PROMPT,
@@ -89,15 +100,22 @@ import {
 } from "../../lib/coding/composer-drafts.ts";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
 import { buildContextUsageDetails, formatTokenDelta } from "../../lib/coding/context-usage.ts";
-import { attachmentRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
+import {
+  attachmentRequests,
+  composerRequests,
+  mentionRequests,
+} from "../../lib/coding/panel-requests.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
 import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
+import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
+import { CodingMentionCard, mentionDisplayMeta } from "./coding-mention-card.tsx";
+import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
@@ -306,14 +324,19 @@ function CodingMainContent({
   }, [hasComposer]);
 
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey).text);
+  const [cursorPos, setCursorPos] = useState(() => draft.length);
   const [composerFocus, setComposerFocus] = useState(0);
+  const [composerCursorOffset, setComposerCursorOffset] = useState<number>();
   const [attachments, setAttachments] = useState<
     { path: string; name: string; kind: AttachmentKind }[]
   >(() => readComposerDraft(draftKey).attachments);
+  const [mentions, setMentions] = useState<CodingMention[]>(
+    () => readComposerDraft(draftKey).mentions ?? [],
+  );
 
   useEffect(() => {
-    writeComposerDraft(draftKey, { text: draft, attachments });
-  }, [draftKey, draft, attachments]);
+    writeComposerDraft(draftKey, { text: draft, attachments, mentions });
+  }, [draftKey, draft, attachments, mentions]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [showDictationHint, setShowDictationHint] = useState(false);
   const [sending, setSending] = useState(false);
@@ -322,6 +345,10 @@ function CodingMainContent({
   const [notice, setNotice] = useState<string>();
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashSelected, setSlashSelected] = useState<string>();
+  const [mentionDismissed, setMentionDismissed] = useState(false);
+  const [mentionSelected, setMentionSelected] = useState<string>();
+  const [noteTargets, setNoteTargets] = useState<NoteLinkTarget[]>([]);
+  const [noteSearchHits, setNoteSearchHits] = useState<PageSearchHit[]>([]);
   const [openMenu, setOpenMenu] = useState<"project" | "agent" | "model" | "mode" | null>(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
   const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
@@ -479,7 +506,7 @@ function CodingMainContent({
     }
   }
 
-  // ---- / 命令面板 ----
+  // ---- / 命令面板与 @ 本地 MCP 面板 ----
   const slashOpen = agentSlashText(draft) !== undefined && !slashDismissed && hasComposer;
   const effectiveAvailableCommands = sessionState?.availableCommands?.length
     ? sessionState.availableCommands
@@ -499,11 +526,150 @@ function CodingMainContent({
   const slashCurrent =
     slashList.find((entry) => entry.key === slashSelected) ?? slashUsable[0] ?? slashList[0];
 
-  function changeDraft(value: string) {
+  const mentionMatch = useMemo(
+    () => (!slashOpen && hasComposer ? findActiveMentionQuery(draft, cursorPos) : undefined),
+    [slashOpen, hasComposer, draft, cursorPos],
+  );
+  const mentionOpen = mentionMatch !== undefined && !mentionDismissed;
+  const mentionQuery = mentionMatch?.query ?? "";
+
+  useEffect(() => {
+    if (!isDesktop || !hasComposer) return;
+    let active = true;
+    const loadPages = () => {
+      void desktop()
+        .pages.tree()
+        .then((tree) => {
+          if (active) setNoteTargets(collectNoteLinkTargets(tree));
+        })
+        .catch(() => {});
+    };
+    loadPages();
+    const off = desktop().pages.onEvent((event) => {
+      if (event.kind === "tree") loadPages();
+    });
+    return () => {
+      active = false;
+      off();
+    };
+  }, [hasComposer]);
+
+  useEffect(() => {
+    const trimmed = mentionQuery.trim();
+    if (!isDesktop || !mentionOpen || !trimmed) {
+      setNoteSearchHits([]);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      void desktop()
+        .pages.search(trimmed)
+        .then((hits) => {
+          if (active) setNoteSearchHits(hits);
+        })
+        .catch(() => {});
+    }, 80);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [mentionOpen, mentionQuery]);
+
+  const mentionFiltered = useMemo(
+    () =>
+      mentionOpen
+        ? filterMentionEntries({
+            query: mentionQuery,
+            pages: noteTargets,
+            searchHits: noteSearchHits,
+            isDesktop,
+            notesMcpRunning: notesMcp?.running,
+            memoryMcpRunning: memoryMcp?.running,
+          })
+        : { mcps: [], notes: [] },
+    [mentionOpen, mentionQuery, noteTargets, noteSearchHits, notesMcp?.running, memoryMcp?.running],
+  );
+  const mentionList: MentionMenuEntry[] = useMemo(
+    () => [...mentionFiltered.mcps, ...mentionFiltered.notes],
+    [mentionFiltered.mcps, mentionFiltered.notes],
+  );
+  const mentionUsable = mentionList.filter((entry) => !entry.unavailable);
+  const mentionCurrent =
+    mentionList.find((entry) => entry.key === mentionSelected) ??
+    mentionUsable[0] ??
+    mentionList[0];
+
+  function changeDraft(value: string, selectionStart?: number | null) {
     if (!slashOpen) setSlashSelected(undefined);
+    if (!mentionOpen) setMentionSelected(undefined);
     setDraft(value);
+    setCursorPos(selectionStart ?? value.length);
     setSlashDismissed(false);
+    setMentionDismissed(false);
     setNotice(undefined);
+  }
+
+  function handleCursorChange(selectionStart: number | null) {
+    if (selectionStart === null) return;
+    setCursorPos((prev) => {
+      if (prev !== selectionStart) setMentionDismissed(false);
+      return selectionStart;
+    });
+  }
+
+  function addMention(item: CodingMention) {
+    const key = mentionKey(item);
+    setMentions((current) =>
+      current.some((existing) => mentionKey(existing) === key) ? current : [...current, item],
+    );
+  }
+
+  function moveMention(step: number) {
+    if (!mentionUsable.length) return;
+    const index = mentionCurrent ? mentionUsable.indexOf(mentionCurrent) : -1;
+    const next = mentionUsable[(index + step + mentionUsable.length) % mentionUsable.length];
+    if (next) setMentionSelected(next.key);
+  }
+
+  function pickMention(entry: MentionMenuEntry) {
+    if (entry.unavailable) {
+      const label = entry.kind === "mcp" ? `@${entry.mcp.label}` : entry.note.title;
+      setNotice(`${label}：${entry.unavailable}`);
+      setMentionDismissed(true);
+      return;
+    }
+    addMention(mentionEntryToModel(entry));
+    if (mentionMatch) {
+      const next = removeMentionQueryFromDraft(draft, mentionMatch);
+      setDraft(next.text);
+      setCursorPos(next.cursor);
+      setComposerCursorOffset(next.cursor);
+    } else {
+      setComposerCursorOffset(undefined);
+    }
+    setMentionSelected(undefined);
+    setMentionDismissed(false);
+    setNotice(undefined);
+    setComposerFocus((value) => value + 1);
+  }
+
+  function mentionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!mentionOpen) return false;
+    if (event.key === "ArrowDown") moveMention(1);
+    else if (event.key === "ArrowUp") moveMention(-1);
+    else if (event.key === "Escape") setMentionDismissed(true);
+    else if (
+      (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) &&
+      mentionCurrent
+    ) {
+      pickMention(mentionCurrent);
+    } else return false;
+    return true;
+  }
+
+  function inputKeyDownBefore(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (slashKeyDown(event)) return true;
+    return mentionKeyDown(event);
   }
 
   function moveSlash(step: number) {
@@ -583,20 +749,37 @@ function CodingMainContent({
     }
   }
 
-  // 浏览器「发给 AI」和右侧笔记「引用到对话」：填进输入框，由人确认再发。
+  // 浏览器「发给 AI」：填进输入框，由人确认再发。
   // 输入框未显示时不消费消息，让外层工作台自动打开新聊天草稿后再由新挂载的输入框接走。
   useEffect(() => {
     if (!hasComposer) return;
     return composerRequests.subscribe((request) => {
       if (!request.text) return false;
       if (request.project !== undefined && request.project !== project) return false;
-      setDraft((current) =>
-        current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text,
-      );
+      setDraft((current) => {
+        const next = current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text;
+        setCursorPos(next.length);
+        return next;
+      });
+      setComposerCursorOffset(undefined);
       setComposerFocus((value) => value + 1);
       return true;
     });
   }, [hasComposer, project]);
+
+  // 右侧笔记「引用到对话」：把页面作为 @ 标签挂到输入框上方。
+  useEffect(() => {
+    if (!hasComposer) return;
+    return mentionRequests.subscribe((mention) => {
+      const key = mentionKey(mention);
+      setMentions((current) =>
+        current.some((existing) => mentionKey(existing) === key) ? current : [...current, mention],
+      );
+      setComposerCursorOffset(undefined);
+      setComposerFocus((value) => value + 1);
+      return true;
+    });
+  }, [hasComposer]);
 
   // 文件树右键「作为上下文附加」：只收当前项目的。
   useEffect(() => {
@@ -639,6 +822,7 @@ function CodingMainContent({
   async function dropAttachments(files: File[]) {
     try {
       addAttachments(await droppedAttachments(files));
+      setComposerCursorOffset(undefined);
       setComposerFocus((value) => value + 1);
     } catch (err) {
       setActionError(`无法添加拖入的附件：${err instanceof Error ? err.message : String(err)}`);
@@ -662,7 +846,7 @@ function CodingMainContent({
   async function send(editedInput?: AgentPromptInput[]): Promise<boolean> {
     const text = draft.trim();
     if (
-      (!editedInput && !text && !attachments.length) ||
+      (!editedInput && !text && !attachments.length && !mentions.length) ||
       !hasComposer ||
       loading ||
       loadError ||
@@ -675,6 +859,9 @@ function CodingMainContent({
     const blocks: AgentPromptInput[] = editedInput ? [...editedInput] : [];
     if (!editedInput) {
       if (text) blocks.push({ type: "text", text });
+      if (mentions.length > 0) {
+        blocks.push({ type: "text", text: formatMentionsPromptBlock(mentions) });
+      }
       const fileRefs = attachments.filter(({ kind }) => kind !== "image" || !supportsImage);
       if (fileRefs.length) {
         blocks.push({
@@ -689,18 +876,21 @@ function CodingMainContent({
       }
     }
 
+    const firstMentionTitle = mentions[0] ? mentionDisplayMeta(mentions[0]).title : undefined;
+
     // 模型正在回复时，ACP 协议按轮次执行，新消息加入队列在当前轮结束后自动发出。
     if (activeTurn && sessionId) {
       onQueuePrompt({
         id: crypto.randomUUID(),
         sessionId,
-        label: text || attachments[0]?.name || "附件",
+        label: text || firstMentionTitle || attachments[0]?.name || "附件",
         prompt: blocks,
       });
       if (!editedInput) {
         clearComposerDraft(draftKey);
         setDraft((value) => (value === draft ? "" : value));
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
+        setMentions((current) => current.filter((item) => !mentions.includes(item)));
       }
       return true;
     }
@@ -715,6 +905,7 @@ function CodingMainContent({
         clearComposerDraft(draftKey);
         setDraft((value) => (value === draft ? "" : value));
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
+        setMentions((current) => current.filter((item) => !mentions.includes(item)));
       }
       stickToBottom.current = true;
       scrollToEnd({ behavior: "auto" });
@@ -745,11 +936,25 @@ function CodingMainContent({
     }
   }
 
-  const attachmentContent = attachments.length > 0 && (
+  const attachmentContent = (mentions.length > 0 || attachments.length > 0) && (
     <ul
       aria-label="附件"
       className="flex w-full flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden py-1"
     >
+      {mentions.map((mention) => {
+        const key = mentionKey(mention);
+        return (
+          <li key={key} className="max-w-full shrink-0">
+            <CodingMentionCard
+              mention={mention}
+              disabled={sending}
+              onRemove={() =>
+                setMentions((current) => current.filter((item) => mentionKey(item) !== key))
+              }
+            />
+          </li>
+        );
+      })}
       {attachments.map((attachment) => (
         <li key={attachment.path} className="max-w-full shrink-0">
           <CodingAttachmentCard
@@ -1027,12 +1232,25 @@ function CodingMainContent({
                       />
                     </div>
                   )}
+                  {mentionOpen && (
+                    <div className="absolute inset-x-0 bottom-full z-20 mb-2">
+                      <CodingMentionMenu
+                        mcps={mentionFiltered.mcps}
+                        notes={mentionFiltered.notes}
+                        selected={mentionCurrent?.key}
+                        onSelect={setMentionSelected}
+                        onPick={pickMention}
+                      />
+                    </div>
+                  )}
                   <Composer
                     attachments={attachmentContent}
-                    onKeyDownBefore={slashKeyDown}
+                    onKeyDownBefore={inputKeyDownBefore}
                     value={draft}
                     focusKey={composerFocus}
+                    cursorOffset={composerCursorOffset}
                     onChange={changeDraft}
+                    onCursorChange={handleCursorChange}
                     onSend={() => void send()}
                     onStop={() => void stop()}
                     generating={Boolean(activeTurn)}
@@ -1040,7 +1258,7 @@ function CodingMainContent({
                     sendPending={sending}
                     disabled={Boolean(loading) || Boolean(loadError)}
                     variant="coding"
-                    hasAttachments={attachments.length > 0}
+                    hasAttachments={attachments.length > 0 || mentions.length > 0}
                     leadingAction={
                       <PopoverTrigger asChild>
                         <InputGroupButton

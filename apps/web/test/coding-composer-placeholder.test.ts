@@ -19,7 +19,7 @@ describe("Coding 输入框占位文本", () => {
 
   it("会话里、模型已经回复完", () => {
     expect(composerPlaceholder({ running: false, hasConversation: true, followUp: "queue" })).toBe(
-      "输入 / 以使用命令",
+      "输入 / 以使用命令，@ 调用笔记或记忆",
     );
   });
 });

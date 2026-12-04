@@ -3,12 +3,13 @@ import { List, MessageSquareQuote } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
-import { composerRequests } from "../../lib/coding/panel-requests.ts";
+import { mentionRequests } from "../../lib/coding/panel-requests.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useActiveModule } from "../app-shell.tsx";
 import { NotesWorkspace } from "../notes/notes-page.tsx";
 import { PageIcon } from "../notes/page-icon.tsx";
+import { pageTitle } from "../notes/page-tree.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 /**
@@ -60,11 +61,13 @@ export function CodingNotesPanel({
                   title="引用到对话"
                   disabled={!current}
                   onClick={() => {
-                    // 只往输入框里填一句指明是哪一页，人接着写要它干什么。Agent 自己用笔记工具去读。
-                    // 标题可能重名，所以带上页面的 id。
+                    // 把当前笔记作为 @ 标签挂到输入框上方，发送时自动带上页面 id 让 Agent 走笔记 MCP 读写。
                     if (current) {
-                      composerRequests.send({
-                        text: `SoloLab 笔记「${current.title}」（id：${current.id}）：`,
+                      mentionRequests.send({
+                        kind: "note",
+                        id: current.id,
+                        title: pageTitle(current.title),
+                        ...(current.icon !== undefined ? { icon: current.icon } : {}),
                       });
                     }
                   }}
