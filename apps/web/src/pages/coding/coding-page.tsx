@@ -20,6 +20,7 @@ function readSelection(): CodingSessionSelection | undefined {
       sessionId: value.sessionId,
       cwd: value.cwd,
       project: typeof value.project === "string" ? value.project : undefined,
+      presetId: typeof value.presetId === "string" ? value.presetId : undefined,
     };
   } catch {
     return undefined;
@@ -126,10 +127,16 @@ export function CodingPage() {
     <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {state.status === "ready" ? (
         <CodingWorkspace
+          key={state.connectResult.activePreset.id}
           api={state.api}
           connectResult={state.connectResult}
           agentStatus={state.agentStatus}
-          restoreSession={selection}
+          restoreSession={
+            selection &&
+            (!selection.presetId || selection.presetId === state.connectResult.activePreset.id)
+              ? selection
+              : undefined
+          }
           onSessionChange={changeSelection}
           onRestart={() => void restart().catch(() => {})}
           onAuthRequired={markAuthRequired}
