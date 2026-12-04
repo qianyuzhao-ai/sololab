@@ -2,7 +2,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MemoryError, MemoryStore } from "../src/main/memory-store.ts";
+import {
+  MemoryError,
+  MemoryStore,
+  parseMemoryCreateInput,
+  parseMemorySettingsInput,
+  parseMemoryUpdateInput,
+} from "../src/main/memory-store.ts";
 import {
   MAX_MEMORY_CONTENT_LENGTH,
   MAX_PINNED_MEMORIES,
@@ -119,5 +125,33 @@ describe("MemoryStore", () => {
     expect(stripInjectedMemoryText(wrapped)).toBe("");
     expect(stripInjectedMemoryText("普通消息\n第二行")).toBe("普通消息\n第二行");
     expect(stripInjectedMemoryText("你好\n<sololab_memory>\n尚未闭合的流")).toBe("你好");
+  });
+
+  it("parseMemoryCreateInput / Update / Settings 正确校验 source 与可选字段", () => {
+    expect(
+      parseMemoryCreateInput({ content: "习惯及时 commit", pinned: true, source: "user" }),
+    ).toEqual({
+      content: "习惯及时 commit",
+      pinned: true,
+      source: "user",
+    });
+    expect(parseMemoryCreateInput({ content: "agent 记的", source: "agent" })).toEqual({
+      content: "agent 记的",
+      pinned: undefined,
+      source: "agent",
+    });
+    expect(parseMemoryCreateInput({ content: "省略来源" })).toEqual({
+      content: "省略来源",
+      pinned: undefined,
+      source: "user",
+    });
+    expect(() => parseMemoryCreateInput({ content: "非法来源", source: "unknown" })).toThrowError(
+      "记忆来源格式不对",
+    );
+    expect(parseMemoryUpdateInput({ content: "改", pinned: false })).toEqual({
+      content: "改",
+      pinned: false,
+    });
+    expect(parseMemorySettingsInput({ enabled: false })).toEqual({ enabled: false });
   });
 });

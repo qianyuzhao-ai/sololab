@@ -198,6 +198,12 @@ export function MemoryPage() {
         </p>
       </header>
 
+      {error && (
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
       {!isDesktop ? (
         <p className="m-0 text-sm text-muted-foreground">请在 Mac App 中管理个人记忆。</p>
       ) : loading ? (
@@ -454,12 +460,6 @@ export function MemoryPage() {
             </Card>
           </section>
         </>
-      )}
-
-      {error && (
-        <p role="alert" className="m-0 text-sm text-destructive">
-          {error}
-        </p>
       )}
 
       <AlertDialog open={confirmClearOpen} onOpenChange={setConfirmClearOpen}>

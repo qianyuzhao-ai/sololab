@@ -39,7 +39,12 @@ import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
-import { MemoryStore } from "./memory-store.ts";
+import {
+  MemoryStore,
+  parseMemoryCreateInput,
+  parseMemorySettingsInput,
+  parseMemoryUpdateInput,
+} from "./memory-store.ts";
 import { checkNotesAI } from "./notes-ai-check.ts";
 import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
@@ -588,32 +593,18 @@ function registerIpc() {
   // ---- 个人记忆 ----
   handle(channels.memoriesList, () => memories.list());
   handle(channels.memoriesSearch, (_event, query: unknown) => memories.search(string(query)));
-  handle(channels.memoriesCreate, (_event, input: unknown) => {
-    const obj = record(input, "记忆参数必须是对象");
-    const source = obj.source === "agent" ? "agent" : obj.source === undefined ? "user" : undefined;
-    if (!source) throw new Error("记忆来源格式不对");
-    return memories.create({
-      content: string(obj.content),
-      pinned: optionalBoolean(obj.pinned),
-      source,
-    });
-  });
-  handle(channels.memoriesUpdate, (_event, id: unknown, input: unknown) => {
-    const obj = record(input, "记忆更新参数必须是对象");
-    return memories.update(string(id), {
-      content: optionalString(obj.content),
-      pinned: optionalBoolean(obj.pinned),
-    });
-  });
+  handle(channels.memoriesCreate, (_event, input: unknown) =>
+    memories.create(parseMemoryCreateInput(input)),
+  );
+  handle(channels.memoriesUpdate, (_event, id: unknown, input: unknown) =>
+    memories.update(string(id), parseMemoryUpdateInput(input)),
+  );
   handle(channels.memoriesRemove, (_event, id: unknown) => memories.remove(string(id)));
   handle(channels.memoriesClear, () => memories.clear());
   handle(channels.memoriesGetSettings, () => memories.getSettings());
-  handle(channels.memoriesSaveSettings, (_event, input: unknown) => {
-    const obj = record(input, "记忆设置必须是对象");
-    return memories.saveSettings({
-      enabled: optionalBoolean(obj.enabled),
-    });
-  });
+  handle(channels.memoriesSaveSettings, (_event, input: unknown) =>
+    memories.saveSettings(parseMemorySettingsInput(input)),
+  );
 
   handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
   handle(channels.usageRefreshQuota, () => usageQuota.refresh());
@@ -704,12 +695,6 @@ function optionalRecord(value: unknown): Record<string, unknown> {
 function optionalString(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   return string(value);
-}
-
-function optionalBoolean(value: unknown): boolean | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "boolean") throw new Error("参数必须是布尔值");
-  return value;
 }
 
 function optionalStringArray(value: unknown): string[] | undefined {
