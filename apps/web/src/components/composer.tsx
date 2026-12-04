@@ -6,7 +6,8 @@ import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-gro
 
 export interface ComposerProps {
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, selectionStart?: number | null) => void;
+  onCursorChange?: (selectionStart: number | null) => void;
   onSend: () => void;
   onAlternateSend?: () => void;
   onStop: () => void;
@@ -25,8 +26,9 @@ export interface ComposerProps {
   renderSendAction?: (canSend: boolean) => ReactNode;
   /** 先给外面处理按键（比如 / 命令面板接管方向键和 Enter）。返回 true 表示已处理，输入框不再发送。 */
   onKeyDownBefore?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  /** 这个值一变，就把光标放进输入框、移到最后。比如别的面板往里填了字，让人接着改、按回车发。 */
+  /** 这个值一变，就把光标放进输入框；传了 cursorOffset 就放到指定位置，否则移到最后。 */
   focusKey?: number;
+  cursorOffset?: number;
   /** 本机文件拖入后交给附件流程，不改变草稿，也不发送。 */
   onFilesDrop?: (files: File[]) => void;
 }
@@ -38,6 +40,7 @@ export interface ComposerProps {
 export function Composer({
   value,
   onChange,
+  onCursorChange,
   onSend,
   onAlternateSend,
   onStop,
@@ -54,10 +57,13 @@ export function Composer({
   renderSendAction,
   onKeyDownBefore,
   focusKey,
+  cursorOffset,
   onFilesDrop,
 }: ComposerProps) {
   const coding = variant === "coding";
   const ref = useRef<HTMLTextAreaElement>(null);
+  const cursorOffsetRef = useRef(cursorOffset);
+  cursorOffsetRef.current = cursorOffset;
   const { draggingFiles, dropHandlers } = useFileDrop(
     onFilesDrop
       ? (files) => {
@@ -72,7 +78,11 @@ export function Composer({
     const input = ref.current;
     if (!input) return;
     input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    const pos =
+      cursorOffsetRef.current !== undefined
+        ? Math.max(0, Math.min(cursorOffsetRef.current, input.value.length))
+        : input.value.length;
+    input.setSelectionRange(pos, pos);
   }, [focusKey]);
   const hasContent = Boolean(value.trim()) || hasAttachments;
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
@@ -117,7 +127,8 @@ export function Composer({
           disabled={disabled}
           placeholder={placeholder}
           aria-label="消息"
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
+          onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           className={`field-sizing-content max-h-48 flex-1 resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${coding ? "min-h-8 px-0 py-1.5 leading-5" : "min-h-9 py-1.5"}`}
         />

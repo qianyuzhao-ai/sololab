@@ -5,6 +5,7 @@
  * 3. 格式化 session/load 的真实报错原因，不再吞掉服务端返回的具体错误。
  */
 import type { AttachmentKind } from "@sololab/desktop/api";
+import type { CodingMention } from "./agent-mentions.ts";
 import type { AgentSessionState } from "./session-reducer.ts";
 
 export type ComposerDraftAttachment = {
@@ -16,6 +17,7 @@ export type ComposerDraftAttachment = {
 export type ComposerDraftEntry = {
   text: string;
   attachments: ComposerDraftAttachment[];
+  mentions?: CodingMention[];
 };
 
 const EMPTY_DRAFT: ComposerDraftEntry = { text: "", attachments: [] };
@@ -37,18 +39,21 @@ export function readComposerDraft(key?: string): ComposerDraftEntry {
   return {
     text: entry.text,
     attachments: [...entry.attachments],
+    ...(entry.mentions?.length ? { mentions: [...entry.mentions] } : {}),
   };
 }
 
 export function writeComposerDraft(key: string | undefined, entry: ComposerDraftEntry): void {
   if (!key) return;
-  if (!entry.text && entry.attachments.length === 0) {
+  const mentions = entry.mentions ?? [];
+  if (!entry.text && entry.attachments.length === 0 && mentions.length === 0) {
     drafts.delete(key);
     return;
   }
   drafts.set(key, {
     text: entry.text,
     attachments: [...entry.attachments],
+    ...(mentions.length > 0 ? { mentions: [...mentions] } : {}),
   });
 }
 

@@ -1,0 +1,108 @@
+import { Brain, NotebookText } from "lucide-react";
+import { useEffect, useRef } from "react";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+} from "../../components/ui/command.tsx";
+import type { LocalMcpServerId, MentionMenuEntry } from "../../lib/coding/agent-mentions.ts";
+import { PageIcon } from "../notes/page-icon.tsx";
+
+const itemClass = "data-selected:bg-accent data-selected:text-accent-foreground";
+
+export function McpMentionIcon({ server }: { server: LocalMcpServerId }) {
+  if (server === "sololab_memory") {
+    return <Brain aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
+  }
+  return <NotebookText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
+}
+
+/**
+ * 输入框上方的 `@` 菜单：
+ * 第一组是本地 MCP 服务（`@笔记`、`@个人记忆`），第二组是可直接搜选的 SoloLab 笔记页面。
+ * 焦点留在输入框内，由方向键、Enter、Tab、Esc 驱动。
+ */
+export function CodingMentionMenu({
+  mcps,
+  notes,
+  selected,
+  onSelect,
+  onPick,
+}: {
+  mcps: Extract<MentionMenuEntry, { kind: "mcp" }>[];
+  notes: Extract<MentionMenuEntry, { kind: "note" }>[];
+  selected?: string;
+  onSelect: (key: string) => void;
+  onPick: (entry: MentionMenuEntry) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selected) return;
+    list.current?.querySelector(`[data-value="${selected}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
+  return (
+    <Command
+      shouldFilter={false}
+      value={selected ?? ""}
+      onValueChange={onSelect}
+      className="h-auto border border-border shadow-md"
+      aria-label="调用本地 MCP 或引用笔记"
+    >
+      <CommandList ref={list} className="max-h-72">
+        <CommandEmpty>没有匹配的本地 MCP 或笔记页面</CommandEmpty>
+        {mcps.length > 0 && (
+          <CommandGroup heading="本地 MCP">
+            {mcps.map((entry) => (
+              <CommandItem
+                key={entry.key}
+                value={entry.key}
+                onSelect={() => onPick(entry)}
+                title={entry.unavailable ?? entry.mcp.description}
+                className={`${itemClass} ${entry.unavailable ? "opacity-50" : ""}`}
+              >
+                <McpMentionIcon server={entry.mcp.server} />
+                <span className="shrink-0 font-medium">@{entry.mcp.label}</span>
+                <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
+                  {entry.unavailable ?? entry.mcp.description}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {mcps.length > 0 && notes.length > 0 && <CommandSeparator />}
+        {notes.length > 0 && (
+          <CommandGroup heading="笔记页面">
+            {notes.map((entry) => {
+              const hint = entry.unavailable ?? entry.note.trail ?? entry.note.snippet;
+              return (
+                <CommandItem
+                  key={entry.key}
+                  value={entry.key}
+                  onSelect={() => onPick(entry)}
+                  title={
+                    entry.note.trail
+                      ? `${entry.note.trail} / ${entry.note.title}`
+                      : entry.note.title
+                  }
+                  className={`${itemClass} ${entry.unavailable ? "opacity-50" : ""}`}
+                >
+                  <PageIcon icon={entry.note.icon} />
+                  <span className="min-w-0 truncate">{entry.note.title}</span>
+                  {hint && (
+                    <span className="ml-auto max-w-56 shrink-0 truncate text-right text-xs text-muted-foreground">
+                      {hint}
+                    </span>
+                  )}
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
+      </CommandList>
+    </Command>
+  );
+}

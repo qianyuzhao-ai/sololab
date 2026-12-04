@@ -95,6 +95,7 @@ import {
   attachmentRequests,
   composerRequests,
   fileRequests,
+  mentionRequests,
 } from "../../lib/coding/panel-requests.ts";
 import { parseFileLink } from "../../lib/coding/project-files.ts";
 import {
@@ -1080,9 +1081,18 @@ export function CodingWorkspace({
       }
       return false;
     });
+    const offMention = mentionRequests.subscribe(() => {
+      setRightExpanded(false);
+      const ctx = autoDraftContext.current;
+      if (!ctx.active && !ctx.draft) {
+        ctx.openDraft(ctx.currentProject ?? null);
+      }
+      return false;
+    });
     return () => {
       offComposer();
       offAttachment();
+      offMention();
     };
   }, []);
 
