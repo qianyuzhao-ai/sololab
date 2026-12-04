@@ -186,15 +186,33 @@ export function TrayUsagePage() {
       }
     });
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    const clearButtonFocus = () => {
+      if (
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== containerRef.current
+      ) {
+        document.activeElement.blur();
+      }
+      containerRef.current?.focus({ preventScroll: true });
+    };
     const onFocus = () => {
       setNowMs(Date.now());
       void loadTodaySummary();
+      clearButtonFocus();
+      window.requestAnimationFrame(clearButtonFocus);
+    };
+    const onBlur = () => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
     };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
     return () => {
       off();
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
     };
   }, [loadInitial, loadTodaySummary]);
 
@@ -226,7 +244,8 @@ export function TrayUsagePage() {
   return (
     <div
       ref={containerRef}
-      className="flex w-full flex-col gap-3 bg-background/85 p-3.5 text-foreground select-none"
+      tabIndex={-1}
+      className="flex w-full flex-col gap-3 bg-background/85 p-3.5 text-foreground outline-none select-none"
     >
       <div className="flex flex-col gap-3">
         <header className="flex items-center justify-between gap-2">
