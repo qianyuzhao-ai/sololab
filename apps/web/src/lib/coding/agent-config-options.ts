@@ -258,9 +258,11 @@ export function applyConfigChoicesToTemplate(
   choices: SavedProjectConfigChoices,
 ): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
   // 1. 先解析当前选中的模型，决定该模型对应的思考强度范围。
+  let templateDefaultModelValue: string | undefined;
   let selectedModelValue: string | undefined;
   for (const option of template.configOptions) {
     if (option.type === "select" && (option.category === "model" || option.id === "model")) {
+      templateDefaultModelValue = option.currentValue;
       const desired = choices[option.id];
       const valid =
         typeof desired === "string" &&
@@ -306,6 +308,19 @@ export function applyConfigChoicesToTemplate(
     } else {
       baseOptions = withoutThought;
     }
+  } else if (
+    selectedModelValue &&
+    templateDefaultModelValue &&
+    selectedModelValue !== templateDefaultModelValue
+  ) {
+    // 草稿态切到了尚未获知真实思考范围的另一个模型：不借用旧模型的思考档位（避免把 Neon 的 4 档误显在 Carbon 上）。
+    baseOptions = baseOptions.filter(
+      (option) =>
+        !(
+          option.type === "select" &&
+          (option.category === "thought_level" || option.id === "thought_level")
+        ),
+    );
   }
 
   const configOptions = baseOptions.map((option) => {

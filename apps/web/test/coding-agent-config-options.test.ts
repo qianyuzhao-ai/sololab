@@ -135,7 +135,8 @@ describe("ACP configOptions 辅助函数", () => {
     );
     const parts = partitionConfigOptions(applied.configOptions, applied.modes);
     expect(parts.model?.currentValue).toBe("claude-opus-5.5");
-    expect(parts.thoughtLevel?.currentValue).toBe("high");
+    // 未记录 claude-opus-5.5 的思考档位时，不借用 gemini-4-neon 的 thought_level。
+    expect(parts.thoughtLevel).toBeUndefined();
     expect(parts.mode?.currentValue).toBe("plan");
     expect(applied.modes?.currentModeId).toBe("plan");
   });
