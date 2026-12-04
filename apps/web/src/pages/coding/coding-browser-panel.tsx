@@ -10,9 +10,8 @@ import {
   Plus,
   RotateCw,
   Server,
-  X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { TextField } from "../../components/text-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -53,7 +52,7 @@ import {
   splitCommandLine,
   upsertLaunchServer,
 } from "../../lib/coding/launch-config.ts";
-import { browserRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
+import { composerRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
 import {
   browserClearData,
@@ -71,17 +70,7 @@ import {
   writeWorkspaceFile,
 } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
-import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
-
-type BrowserTab = {
-  id: string;
-  url: string;
-  title: string;
-  loading: boolean;
-  /** 这个标签当前页面的报错。跳到别的页面时清空。 */
-  errors: ConsoleError[];
-};
 
 // 原生 WebView 叠在网页上面，会挡住菜单和弹窗。只要页面上有这些东西开着，就先把它藏起来。
 const OVERLAY = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]';
@@ -89,19 +78,33 @@ const SERVER_WAIT_MS = 90_000;
 const PORT_POLL_MS = 1000;
 
 /**
- * 内置浏览器：多标签，每个标签是 Rust 那边的一个原生子 WebView。
- * 这里只渲染外壳（标签、地址栏、空白占位），每帧把占位区域的位置同步给 Rust。
+ * 内置浏览器：单个标签页，对应 Rust 那边的一个原生子 WebView。
+ * 这里只渲染外壳（地址栏、空白占位），每帧把占位区域的位置同步给 Rust。
  */
 export function CodingBrowserPanel({
+  tabId,
   project,
+  initialUrl,
   visible,
+  showHeader = true,
+  headerTabs,
   onRunCommand,
+  onOpenUrl,
+  onMetaChange,
   ...controls
 }: {
+  tabId: string;
   project: string;
+  initialUrl?: string;
   visible: boolean;
+  showHeader?: boolean;
+  headerTabs?: ReactNode;
   /** 在终端面板里新开一个标签跑命令（启动服务用）。 */
   onRunCommand: (title: string, command: string) => void;
+  /** 网页内请求新开标签时由外层面板创建新标签。 */
+  onOpenUrl?: (url: string) => void;
+  /** 同步当前标签的网址、标题、加载状态给外层标签栏。 */
+  onMetaChange?: (meta: { url: string; title: string; loading: boolean }) => void;
 } & CodingPanelControls) {
   const [prefs, setPrefs] = useState(readBrowserPrefs);
   useEffect(() => {
@@ -112,161 +115,137 @@ export function CodingBrowserPanel({
     }
   }, [prefs]);
   // url 为空的是「新建标签页」：还没开网页，不建原生 WebView，显示本机服务列表。
-  const [tabs, setTabs] = useState<BrowserTab[]>(() => [blankTab()]);
-  const [active, setActive] = useState<string | undefined>(() => tabs[0]?.id);
-  const [address, setAddress] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
+  const [title, setTitle] = useState("");
+  const [loading, setLoading] = useState(Boolean(initialUrl));
+  const [errors, setErrors] = useState<ConsoleError[]>([]);
+  const [address, setAddress] = useState(initialUrl ?? "");
   const [error, setError] = useState<string>();
   const [starting, setStarting] = useState<string>();
   const [adding, setAdding] = useState(false);
   const placeholder = useRef<HTMLDivElement>(null);
-  const created = useRef(new Set<string>());
-  const sent = useRef(new Map<string, string>());
-  const activeTab = tabs.find((tab) => tab.id === active);
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const created = useRef(false);
+  const sent = useRef<string>(undefined);
+  const onOpenUrlRef = useRef(onOpenUrl);
+  onOpenUrlRef.current = onOpenUrl;
+  const onMetaChangeRef = useRef(onMetaChange);
+  onMetaChangeRef.current = onMetaChange;
 
-  const updateTab = (id: string, patch: Partial<BrowserTab>) =>
-    setTabs((previous) => previous.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)));
+  useEffect(() => {
+    onMetaChangeRef.current?.({ url, title, loading });
+  }, [url, title, loading]);
 
-  /** 打开网址。当前是新建标签页就直接用它，否则新开一个标签。 */
-  const openTab = (url: string) => {
+  const openUrl = (nextUrl: string) => {
     setError(undefined);
-    setAddress(url);
-    const current = tabs.find((tab) => tab.id === active);
-    if (current && !current.url && !created.current.has(current.id)) {
-      updateTab(current.id, { url, title: "", loading: true });
-      return;
+    setAddress(nextUrl);
+    setUrl(nextUrl);
+    setTitle("");
+    setLoading(true);
+    setErrors([]);
+    if (created.current) {
+      void browserNavigate(tabId, nextUrl).catch(() => setError("无法打开这个网址。"));
     }
-    const tab = { id: crypto.randomUUID(), url, title: "", loading: true, errors: [] };
-    setTabs((previous) => [...previous, tab]);
-    setActive(tab.id);
   };
+  const openUrlRef = useRef(openUrl);
+  openUrlRef.current = openUrl;
 
-  const newTab = () => {
-    const tab = blankTab();
-    setTabs((previous) => [...previous, tab]);
-    setActive(tab.id);
-    setAddress("");
-    setError(undefined);
-  };
-  const openTabRef = useRef(openTab);
-  openTabRef.current = openTab;
+  const lastInitialUrl = useRef(initialUrl);
+  useEffect(() => {
+    if (!initialUrl || initialUrl === lastInitialUrl.current) return;
+    lastInitialUrl.current = initialUrl;
+    openUrlRef.current(initialUrl);
+  }, [initialUrl]);
 
-  // 对话里点的链接、别处要求打开的网址。
-  useEffect(
-    () =>
-      browserRequests.subscribe(({ url }) => {
-        openTabRef.current(url);
-        return true;
-      }),
-    [],
-  );
-
-  const closeTab = (id: string) => {
-    void browserClose(id).catch(() => {});
-    created.current.delete(id);
-    sent.current.delete(id);
-    setTabs((previous) => {
-      const index = previous.findIndex((tab) => tab.id === id);
-      const rest = previous.filter((tab) => tab.id !== id);
-      // 关掉最后一个标签时留一个新建标签页。
-      const next = rest.length ? rest : [blankTab()];
-      if (active === id || !rest.length) {
-        const neighbor = next[index] ?? next.at(-1);
-        setActive(neighbor?.id);
-        setAddress(neighbor?.url ?? "");
-      }
-      return next;
-    });
-  };
-
-  // 卸载时关掉所有原生 WebView。
+  // 卸载时关掉原生 WebView。
   useEffect(
     () => () => {
-      for (const id of created.current) void browserClose(id).catch(() => {});
-      created.current.clear();
+      if (created.current) {
+        void browserClose(tabId).catch(() => {});
+        created.current = false;
+      }
     },
-    [],
+    [tabId],
   );
 
-  // 新标签：第一次需要显示时创建原生 WebView。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: updateTab 只调 setState；已建过的标签由 created 挡掉。
+  // 第一次需要显示网页时创建原生 WebView。
   useEffect(() => {
-    if (!isDesktop || !activeTab?.url || created.current.has(activeTab.id)) return;
+    if (!isDesktop || !visible || !url || created.current) return;
     const rect = placeholder.current?.getBoundingClientRect();
-    if (!rect) return;
-    const id = activeTab.id;
-    created.current.add(id);
+    if (!rect || rect.width <= 0) return;
+    created.current = true;
     const onEvent = (event: BrowserEvent) => {
       if (event.type === "load") {
-        updateTab(id, { url: event.url, loading: event.loading });
-        if (activeRef.current === id) setAddress(event.url);
-      } else if (event.type === "title") updateTab(id, { title: event.title || "" });
-      else if (event.type === "consoleError")
-        setTabs((previous) =>
-          previous.map((tab) =>
-            tab.id === id ? { ...tab, errors: appendConsoleError(tab.errors, event.error) } : tab,
-          ),
-        );
-      else if (event.type === "consoleCleared") updateTab(id, { errors: [] });
-      else openTabRef.current(event.url);
+        setUrl(event.url);
+        setLoading(event.loading);
+        setAddress(event.url);
+      } else if (event.type === "title") {
+        setTitle(event.title || "");
+      } else if (event.type === "consoleError") {
+        setErrors((previous) => appendConsoleError(previous, event.error));
+      } else if (event.type === "consoleCleared") {
+        setErrors([]);
+      } else if (onOpenUrlRef.current) {
+        onOpenUrlRef.current(event.url);
+      } else {
+        openUrlRef.current(event.url);
+      }
     };
     const target = viewportRect(rect, prefs.viewport);
-    void browserOpen(id, activeTab.url, target, onEvent).catch(() => {
-      created.current.delete(id);
+    void browserOpen(tabId, url, target, onEvent).catch(() => {
+      created.current = false;
       setError("无法打开这个网址。");
     });
-    sent.current.set(id, JSON.stringify({ ...target, visible: true }));
-  }, [activeTab, prefs.viewport]);
+    sent.current = JSON.stringify({ ...target, visible: true });
+  }, [tabId, visible, url, prefs.viewport]);
 
-  // 每帧对一次：当前标签显示在占位区域上，其余标签藏起来；有菜单、弹窗开着时全藏。
+  // 每帧对一次：显示在占位区域上；不可见或有菜单、弹窗开着时藏起来。
   useEffect(() => {
     if (!isDesktop) return;
     let frame = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
+      if (!created.current) return;
       const rect = placeholder.current?.getBoundingClientRect();
       const blocked = Boolean(document.querySelector(OVERLAY));
-      for (const id of created.current) {
-        const show = visible && id === active && !blocked && rect && rect.width > 0;
-        const target = show && rect ? viewportRect(rect, prefs.viewport) : undefined;
-        const key = JSON.stringify(target ? { ...target, visible: true } : { visible: false });
-        if (sent.current.get(id) === key) continue;
-        const previous = sent.current.get(id);
-        sent.current.set(id, key);
-        if (target) {
-          void browserSetBounds(id, target).catch(() => {});
-          if (!previous?.includes('"visible":true'))
-            void browserSetVisible(id, true).catch(() => {});
-        } else void browserSetVisible(id, false).catch(() => {});
+      const show = visible && !blocked && rect && rect.width > 0;
+      const target = show && rect ? viewportRect(rect, prefs.viewport) : undefined;
+      const key = JSON.stringify(target ? { ...target, visible: true } : { visible: false });
+      if (sent.current === key) return;
+      const previous = sent.current;
+      sent.current = key;
+      if (target) {
+        void browserSetBounds(tabId, target).catch(() => {});
+        if (!previous?.includes('"visible":true'))
+          void browserSetVisible(tabId, true).catch(() => {});
+      } else {
+        void browserSetVisible(tabId, false).catch(() => {});
       }
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [visible, active, prefs.viewport]);
+  }, [tabId, visible, prefs.viewport]);
 
   const navigate = (input: string) => {
-    const url = normalizeAddress(input);
-    if (!url) {
+    const nextUrl = normalizeAddress(input);
+    if (!nextUrl) {
       setError("请输入网址，比如 localhost:5173。");
       return;
     }
     setError(undefined);
-    if (!activeTab) return openTab(url);
-    updateTab(activeTab.id, {
-      url,
-      loading: true,
-      ...(created.current.has(activeTab.id) ? {} : { title: "" }),
-    });
-    setAddress(url);
-    if (created.current.has(activeTab.id))
-      void browserNavigate(activeTab.id, url).catch(() => setError("无法打开这个网址。"));
+    setUrl(nextUrl);
+    setLoading(true);
+    setErrors([]);
+    if (!created.current) setTitle("");
+    setAddress(nextUrl);
+    if (created.current) {
+      void browserNavigate(tabId, nextUrl).catch(() => setError("无法打开这个网址。"));
+    }
   };
 
   // 项目里配置的本机服务。
   const configKey = ["workspace", "launch-config", project];
   const [menuOpen, setMenuOpen] = useState(false);
-  const showingNewTab = visible && Boolean(activeTab) && !activeTab?.url;
+  const showingNewTab = visible && !url;
   // 配置文件随时可能被人或 agent 改掉。
   // 只要新建标签页或服务器菜单在看着，就隔几秒重读一次；打开菜单时也立刻读一次。
   const servers = useQuery({
@@ -298,9 +277,9 @@ export function CodingBrowserPanel({
   });
 
   const startServer = async (server: LaunchServer) => {
-    const url = serverUrl(server);
+    const targetUrl = serverUrl(server);
     const up = () => portOpen(server.port);
-    if (await up()) return openTab(url);
+    if (await up()) return openUrl(targetUrl);
     setStarting(server.name);
     onRunCommand(server.name, serverCommand(server));
     const deadline = Date.now() + SERVER_WAIT_MS;
@@ -308,7 +287,7 @@ export function CodingBrowserPanel({
       await new Promise((resolve) => setTimeout(resolve, PORT_POLL_MS));
       if (await up()) {
         setStarting(undefined);
-        return openTab(url);
+        return openUrl(targetUrl);
       }
     }
     setStarting(undefined);
@@ -338,209 +317,152 @@ export function CodingBrowserPanel({
   return (
     <aside id="coding-browser" aria-label="浏览器" className="h-full min-h-0 bg-background">
       <div className="flex h-full min-h-0 flex-col">
-        <CodingPanelHeader
-          title="浏览器"
-          {...controls}
-          tabs={
-            <>
-              <div
-                role="tablist"
-                aria-label="浏览器标签"
-                className="flex min-w-0 items-center gap-1 overflow-x-auto"
-              >
-                {tabs.map((tab) => (
-                  <div
-                    key={tab.id}
-                    className={cn(
-                      // 只剩一个标签时不显示关闭按钮，右边也不留空。
-                      "flex max-w-48 shrink-0 items-center rounded-md",
-                      tabs.length > 1 && "pr-1",
-                      tab.id === active && "bg-accent",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={tab.id === active}
-                      title={tab.url || "新建标签页"}
-                      onClick={() => {
-                        setActive(tab.id);
-                        setAddress(tab.url);
-                      }}
-                      className="flex h-6 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
-                    >
-                      {tab.loading && tab.url ? (
-                        <LoaderCircle
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0 animate-spin"
-                        />
-                      ) : (
-                        <Globe aria-hidden="true" className="size-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">{tabLabel(tab)}</span>
-                    </button>
-                    {tabs.length > 1 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`关闭 ${tabLabel(tab)}`}
-                        onClick={() => closeTab(tab.id)}
-                      >
-                        <X aria-hidden="true" />
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="新建标签页"
-                onClick={newTab}
-              >
-                <Plus aria-hidden="true" />
-              </Button>
-            </>
-          }
-          actions={
-            <DropdownMenu
-              open={menuOpen}
-              onOpenChange={(open) => {
-                setMenuOpen(open);
-                if (open) void servers.refetch();
-              }}
-            >
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="本机服务"
-                  title="本机服务"
-                >
-                  <Server aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuLabel>服务器</DropdownMenuLabel>
-                {servers.data?.length ? (
-                  servers.data.map((server) => {
-                    const up = running.data?.has(server.port);
-                    return (
-                      <DropdownMenuItem
-                        key={server.name}
-                        disabled={!isDesktop || starting === server.name}
-                        onSelect={() => void startServer(server)}
-                        title={serverCommand(server)}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{server.name}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {starting === server.name ? "启动中…" : up ? "运行中" : `:${server.port}`}
-                        </span>
-                        {starting === server.name ? (
-                          <LoaderCircle aria-hidden="true" className="animate-spin" />
-                        ) : up ? (
-                          <Globe aria-hidden="true" />
-                        ) : (
-                          <Play aria-hidden="true" />
-                        )}
-                      </DropdownMenuItem>
-                    );
-                  })
-                ) : (
-                  <p className="px-2 py-1.5 text-sm text-muted-foreground">还没有配置服务。</p>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setAdding(true)}>添加服务器</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-          menu={
-            <>
-              <DropdownMenuItem
-                disabled={!activeTab}
-                onSelect={() => {
-                  if (activeTab)
-                    void run(() => openInChrome(activeTab.url), "无法在外部浏览器中打开。");
+        {showHeader && (
+          <CodingPanelHeader
+            title="浏览器"
+            closeLabel="收起右边栏"
+            {...controls}
+            tabs={headerTabs}
+            actions={
+              <DropdownMenu
+                open={menuOpen}
+                onOpenChange={(open) => {
+                  setMenuOpen(open);
+                  if (open) void servers.refetch();
                 }}
               >
-                在 Google Chrome 中打开
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={!activeTab}
-                onSelect={() => {
-                  if (activeTab)
-                    void run(() => navigator.clipboard.writeText(activeTab.url), "复制失败。");
-                }}
-              >
-                复制 URL
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  视口
-                  <span className="flex-1 pl-4 text-right text-muted-foreground">
-                    {VIEWPORTS.find((item) => item.value === prefs.viewport)?.label}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={prefs.viewport}
-                    onValueChange={(value) =>
-                      setPrefs((previous) => ({
-                        ...previous,
-                        viewport:
-                          VIEWPORTS.find((item) => item.value === value)?.value ?? "responsive",
-                      }))
-                    }
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="本机服务"
+                    title="本机服务"
                   >
-                    {VIEWPORTS.map((item) => (
-                      <DropdownMenuRadioItem key={item.value} value={item.value}>
-                        <span className="flex-1">{item.label}</span>
-                        {item.note && (
-                          <span className="pl-4 text-xs text-muted-foreground">{item.note}</span>
-                        )}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={prefs.openLinksInBrowser}
-                onCheckedChange={(checked) =>
-                  setPrefs((previous) => ({ ...previous, openLinksInBrowser: checked === true }))
-                }
-              >
-                在内置浏览器中打开链接
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={!activeTab}
-                onSelect={() => {
-                  if (activeTab)
-                    void browserClearData()
-                      .then(() => {
-                        setError(undefined);
-                        void browserReload(activeTab.id);
-                      })
-                      .catch((reason: unknown) =>
-                        setError(
-                          reason instanceof Error || typeof reason === "string"
-                            ? String(reason instanceof Error ? reason.message : reason)
-                            : "清除浏览数据失败。",
-                        ),
+                    <Server aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuLabel>服务器</DropdownMenuLabel>
+                  {servers.data?.length ? (
+                    servers.data.map((server) => {
+                      const up = running.data?.has(server.port);
+                      return (
+                        <DropdownMenuItem
+                          key={server.name}
+                          disabled={!isDesktop || starting === server.name}
+                          onSelect={() => void startServer(server)}
+                          title={serverCommand(server)}
+                        >
+                          <span className="min-w-0 flex-1 truncate">{server.name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {starting === server.name
+                              ? "启动中…"
+                              : up
+                                ? "运行中"
+                                : `:${server.port}`}
+                          </span>
+                          {starting === server.name ? (
+                            <LoaderCircle aria-hidden="true" className="animate-spin" />
+                          ) : up ? (
+                            <Globe aria-hidden="true" />
+                          ) : (
+                            <Play aria-hidden="true" />
+                          )}
+                        </DropdownMenuItem>
                       );
-                }}
-              >
-                清除浏览数据
-              </DropdownMenuItem>
-            </>
-          }
-        />
+                    })
+                  ) : (
+                    <p className="px-2 py-1.5 text-sm text-muted-foreground">还没有配置服务。</p>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setAdding(true)}>添加服务器</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
+            menu={
+              <>
+                <DropdownMenuItem
+                  disabled={!url}
+                  onSelect={() => {
+                    if (url) void run(() => openInChrome(url), "无法在外部浏览器中打开。");
+                  }}
+                >
+                  在 Google Chrome 中打开
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!url}
+                  onSelect={() => {
+                    if (url) void run(() => navigator.clipboard.writeText(url), "复制失败。");
+                  }}
+                >
+                  复制 URL
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    视口
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {VIEWPORTS.find((item) => item.value === prefs.viewport)?.label}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={prefs.viewport}
+                      onValueChange={(value) =>
+                        setPrefs((previous) => ({
+                          ...previous,
+                          viewport:
+                            VIEWPORTS.find((item) => item.value === value)?.value ?? "responsive",
+                        }))
+                      }
+                    >
+                      {VIEWPORTS.map((item) => (
+                        <DropdownMenuRadioItem key={item.value} value={item.value}>
+                          <span className="flex-1">{item.label}</span>
+                          {item.note && (
+                            <span className="pl-4 text-xs text-muted-foreground">{item.note}</span>
+                          )}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                  checked={prefs.openLinksInBrowser}
+                  onCheckedChange={(checked) =>
+                    setPrefs((previous) => ({ ...previous, openLinksInBrowser: checked === true }))
+                  }
+                >
+                  在内置浏览器中打开链接
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={!url}
+                  onSelect={() => {
+                    if (url)
+                      void browserClearData()
+                        .then(() => {
+                          setError(undefined);
+                          void browserReload(tabId);
+                        })
+                        .catch((reason: unknown) =>
+                          setError(
+                            reason instanceof Error || typeof reason === "string"
+                              ? String(reason instanceof Error ? reason.message : reason)
+                              : "清除浏览数据失败。",
+                          ),
+                        );
+                  }}
+                >
+                  清除浏览数据
+                </DropdownMenuItem>
+              </>
+            }
+          />
+        )}
         <form
           className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2"
           onSubmit={(event) => {
@@ -553,8 +475,8 @@ export function CodingBrowserPanel({
             size="icon-xs"
             variant="ghost"
             aria-label="后退"
-            disabled={!activeTab?.url}
-            onClick={() => activeTab && void browserGo(activeTab.id, -1)}
+            disabled={!url}
+            onClick={() => void browserGo(tabId, -1)}
           >
             <ArrowLeft aria-hidden="true" />
           </Button>
@@ -563,8 +485,8 @@ export function CodingBrowserPanel({
             size="icon-xs"
             variant="ghost"
             aria-label="前进"
-            disabled={!activeTab?.url}
-            onClick={() => activeTab && void browserGo(activeTab.id, 1)}
+            disabled={!url}
+            onClick={() => void browserGo(tabId, 1)}
           >
             <ArrowRight aria-hidden="true" />
           </Button>
@@ -573,8 +495,8 @@ export function CodingBrowserPanel({
             size="icon-xs"
             variant="ghost"
             aria-label="重新加载"
-            disabled={!activeTab?.url}
-            onClick={() => activeTab && void browserReload(activeTab.id)}
+            disabled={!url}
+            onClick={() => void browserReload(tabId)}
           >
             <RotateCw aria-hidden="true" />
           </Button>
@@ -587,13 +509,13 @@ export function CodingBrowserPanel({
             spellCheck={false}
             className="h-7 min-w-0 flex-1 rounded-md bg-muted px-3 text-center text-sm outline-none focus:text-left focus-visible:ring-2 focus-visible:ring-ring"
           />
-          {activeTab && activeTab.errors.length > 0 && (
+          {errors.length > 0 && (
             <ConsoleErrors
-              errors={activeTab.errors}
-              onSend={(errors) =>
-                composerRequests.send({ project, text: formatConsoleErrors(errors) })
+              errors={errors}
+              onSend={(selected) =>
+                composerRequests.send({ project, text: formatConsoleErrors(selected) })
               }
-              onClear={() => updateTab(activeTab.id, { errors: [] })}
+              onClear={() => setErrors([])}
             />
           )}
         </form>
@@ -608,7 +530,7 @@ export function CodingBrowserPanel({
         <div ref={placeholder} className="relative min-h-0 flex-1 bg-muted/40">
           {!isDesktop ? (
             <BrowserNote>内置浏览器只在 Mac App 里可用。</BrowserNote>
-          ) : !activeTab?.url ? (
+          ) : !url ? (
             <NewTabPage
               servers={servers.data ?? []}
               running={running.data}
@@ -706,14 +628,6 @@ function ConsoleErrors({
   );
 }
 
-function blankTab(): BrowserTab {
-  return { id: crypto.randomUUID(), url: "", title: "", loading: false, errors: [] };
-}
-
-function tabLabel(tab: BrowserTab) {
-  return tab.url ? tab.title || hostOf(tab.url) : "新建标签页";
-}
-
 /** 新建标签页：列出项目配置的本机服务，点右边的按钮启动（已经在跑就直接打开）。 */
 function NewTabPage({
   servers,
@@ -789,14 +703,6 @@ function NewTabPage({
       </p>
     </div>
   );
-}
-
-function hostOf(url: string) {
-  try {
-    return new URL(url).host || url;
-  } catch {
-    return url;
-  }
 }
 
 /** 视口预设：固定大小，居中放在占位区域里；放不下就按区域大小截。 */

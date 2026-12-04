@@ -17,13 +17,11 @@ import {
   Copy,
   Ellipsis,
   EyeOff,
-  FileDiff,
   Folder,
   FolderOpen,
   GitFork,
-  Globe,
   LayoutList,
-  NotebookText,
+  PanelRight,
   Plus,
   Puzzle,
   RefreshCw,
@@ -32,11 +30,9 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  lazy,
   type MouseEvent,
   type ReactNode,
   type RefObject,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -96,10 +92,8 @@ import {
 import { shellQuote } from "../../lib/coding/launch-config.ts";
 import {
   attachmentRequests,
-  browserRequests,
   composerRequests,
   fileRequests,
-  terminalRequests,
 } from "../../lib/coding/panel-requests.ts";
 import { parseFileLink } from "../../lib/coding/project-files.ts";
 import {
@@ -130,22 +124,16 @@ import { fileReveal, pickProject as pickProjectFolder } from "../../lib/desktop.
 import { isDesktop } from "../../lib/platform.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
-import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
-import { CodingNotesPanel } from "./coding-notes-panel.tsx";
+import {
+  CodingRightPanel,
+  type CodingRightPanelHandle,
+  type OpenFeatureOptions,
+  type RightTabKind,
+} from "./coding-right-panel.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
 import { ProjectPicker, projectName } from "./project-picker.tsx";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
-
-const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
-const CodingBrowserPanel = lazy(() =>
-  import("./coding-browser-panel.tsx").then((module) => ({ default: module.CodingBrowserPanel })),
-);
-const CodingFilesPanel = lazy(() =>
-  import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
-);
-
-type RightPanel = "diff" | "terminal" | "files" | "browser" | "notes";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
@@ -400,20 +388,13 @@ export function CodingWorkspace({
   const [error, setError] = useState<string>();
   const [closeTarget, setCloseTarget] = useState<AgentSessionInfo>();
 
-  // 右侧面板状态（全部完整保留）。
+  // 右侧面板状态。
   const [sessionOpen, setSessionOpen] = useState(false);
-  const [diffOpen, setDiffOpen] = useState(false);
-  const [workspaceDiffRequest, setWorkspaceDiffRequest] = useState(0);
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [lastTerminalProject, setLastTerminalProject] = useState<string>();
-  const [filesOpen, setFilesOpen] = useState(false);
-  const [lastFilesProject, setLastFilesProject] = useState<string>();
-  const [browserOpen, setBrowserOpen] = useState(false);
-  const [lastBrowserProject, setLastBrowserProject] = useState<string>();
-  const [notesOpen, setNotesOpen] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [rightExpanded, setRightExpanded] = useState(false);
+  const rightPanelContent = useRef<CodingRightPanelHandle>(null);
   const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
-  const [rightFullscreen, setRightFullscreen] = useState<RightPanel>();
 
   const selectionNonce = useRef(0);
   const inFlight = useRef(false);
@@ -1083,7 +1064,7 @@ export function CodingWorkspace({
   useEffect(() => {
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text) return false;
-      setRightFullscreen(undefined);
+      setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
         ctx.openDraft(request.project ?? ctx.currentProject ?? null);
@@ -1091,7 +1072,7 @@ export function CodingWorkspace({
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
-      setRightFullscreen(undefined);
+      setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
         ctx.openDraft(request.project);
@@ -1104,38 +1085,7 @@ export function CodingWorkspace({
     };
   }, []);
 
-  const visibleTerminalProject = terminalOpen ? currentProject : undefined;
-  const terminalProject = visibleTerminalProject ?? lastTerminalProject;
-  const terminalVisible = Boolean(visibleTerminalProject);
-  useLayoutEffect(() => {
-    if (visibleTerminalProject) setLastTerminalProject(visibleTerminalProject);
-  }, [visibleTerminalProject]);
-
-  const visibleFilesProject = filesOpen ? currentProject : undefined;
-  const filesProject = visibleFilesProject ?? lastFilesProject;
-  const filesVisible = Boolean(visibleFilesProject);
-  useLayoutEffect(() => {
-    if (visibleFilesProject) setLastFilesProject(visibleFilesProject);
-  }, [visibleFilesProject]);
-
-  const visibleBrowserProject = browserOpen ? currentProject : undefined;
-  const browserProject = visibleBrowserProject ?? lastBrowserProject;
-  const browserVisible = Boolean(visibleBrowserProject);
-  useLayoutEffect(() => {
-    if (visibleBrowserProject) setLastBrowserProject(visibleBrowserProject);
-  }, [visibleBrowserProject]);
-
-  const rightPanelVisible =
-    diffOpen || terminalVisible || filesVisible || browserVisible || notesOpen;
-  const expandedPanel =
-    (rightFullscreen === "diff" && diffOpen) ||
-    (rightFullscreen === "terminal" && terminalVisible) ||
-    (rightFullscreen === "files" && filesVisible) ||
-    (rightFullscreen === "browser" && browserVisible) ||
-    (rightFullscreen === "notes" && notesOpen)
-      ? rightFullscreen
-      : undefined;
-  const rightExpanded = Boolean(expandedPanel);
+  const rightPanelVisible = rightPanelOpen;
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
   const sidebarApplied = useRef(initialSidebarOpen);
@@ -1171,31 +1121,15 @@ export function CodingWorkspace({
     }
   }
 
-  function toggleRightFullscreen(panel: RightPanel) {
-    setRightFullscreen((expanded) => (expanded === panel ? undefined : panel));
-  }
-
   function hideRightPanel() {
-    setTerminalOpen(false);
-    setFilesOpen(false);
-    setBrowserOpen(false);
-    setDiffOpen(false);
-    setNotesOpen(false);
-    setRightFullscreen(undefined);
+    setRightPanelOpen(false);
+    setRightExpanded(false);
   }
 
-  function showRightPanel(panel: RightPanel) {
-    setTerminalOpen(panel === "terminal");
-    setFilesOpen(panel === "files");
-    setBrowserOpen(panel === "browser");
-    setDiffOpen(panel === "diff");
-    setNotesOpen(panel === "notes");
-    setRightFullscreen(undefined);
-  }
-
-  function runInTerminal(targetProject: string, title: string, command: string) {
-    if (terminalProject !== targetProject) setLastTerminalProject(targetProject);
-    terminalRequests.send({ project: targetProject, title, command });
+  function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
+    setRightPanelOpen(true);
+    setRightExpanded(false);
+    rightPanelContent.current?.openFeature(kind, options);
   }
 
   function openLinksInBrowser(event: MouseEvent) {
@@ -1210,14 +1144,13 @@ export function CodingWorkspace({
       event.stopPropagation();
       if (!file) return;
       fileRequests.send({ project: currentProject, ...file });
-      showRightPanel("files");
+      openRightFeature("files", { project: currentProject });
       return;
     }
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
     event.stopPropagation();
-    browserRequests.send({ url: link.href });
-    showRightPanel("browser");
+    openRightFeature("browser", { project: currentProject, url: link.href });
   }
 
   const liveSessionState = active ? sessions[active.sessionId] : undefined;
@@ -1324,14 +1257,14 @@ export function CodingWorkspace({
           key: "files",
           label: "浏览文件",
           icon: FolderOpen,
-          onSelect: () => showRightPanel("files"),
+          onSelect: () => openRightFeature("files", { project: currentProject }),
         },
         {
           key: "terminal",
           label: "在终端中打开",
           icon: Terminal,
           disabled: !isDesktop,
-          onSelect: () => showRightPanel("terminal"),
+          onSelect: () => openRightFeature("terminal", { project: currentProject }),
         },
       );
     }
@@ -1488,82 +1421,18 @@ export function CodingWorkspace({
                   variant="ghost"
                   size="icon"
                   className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={terminalVisible ? "隐藏终端面板" : "显示终端面板"}
-                  aria-expanded={terminalVisible}
-                  aria-controls={terminalProject ? "coding-terminal" : undefined}
-                  disabled={!currentProject}
-                  onClick={() => (terminalVisible ? hideRightPanel() : showRightPanel("terminal"))}
+                  aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                  aria-expanded={rightPanelOpen}
+                  aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
+                  onClick={() => {
+                    if (rightPanelOpen) hideRightPanel();
+                    else setRightPanelOpen(true);
+                  }}
                 >
-                  <Terminal />
+                  <PanelRight />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{terminalVisible ? "隐藏终端面板" : "显示终端面板"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={diffOpen ? "收起改动面板" : "展开改动面板"}
-                  aria-expanded={diffOpen}
-                  aria-controls={diffOpen ? "coding-diff" : undefined}
-                  onClick={() => (diffOpen ? hideRightPanel() : showRightPanel("diff"))}
-                >
-                  <FileDiff />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{diffOpen ? "收起改动面板" : "展开改动面板"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={browserVisible ? "收起浏览器" : "打开浏览器"}
-                  aria-expanded={browserVisible}
-                  aria-controls={browserProject ? "coding-browser" : undefined}
-                  disabled={!currentProject}
-                  onClick={() => (browserVisible ? hideRightPanel() : showRightPanel("browser"))}
-                >
-                  <Globe />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{browserVisible ? "收起浏览器" : "打开浏览器"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={filesVisible ? "收起文件面板" : "展开文件面板"}
-                  aria-expanded={filesVisible}
-                  aria-controls={filesProject ? "coding-files" : undefined}
-                  disabled={!currentProject}
-                  onClick={() => (filesVisible ? hideRightPanel() : showRightPanel("files"))}
-                >
-                  <FolderOpen />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{filesVisible ? "收起文件面板" : "展开文件面板"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={notesOpen ? "收起笔记面板" : "展开笔记面板"}
-                  aria-expanded={notesOpen}
-                  aria-controls={notesOpen ? "coding-notes" : undefined}
-                  onClick={() => (notesOpen ? hideRightPanel() : showRightPanel("notes"))}
-                >
-                  <NotebookText />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{notesOpen ? "收起笔记面板" : "展开笔记面板"}</TooltipContent>
+              <TooltipContent>{rightPanelOpen ? "收起右边栏" : "展开右边栏"}</TooltipContent>
             </Tooltip>
           </div>,
           codingTitlebar,
@@ -1887,8 +1756,7 @@ export function CodingWorkspace({
                 if (action === "new") openDraft(currentProject ?? null);
                 else if (action === "fork") await forkSession();
                 else if (action === "diff") {
-                  showRightPanel("diff");
-                  setWorkspaceDiffRequest((count) => count + 1);
+                  openRightFeature("diff");
                 }
               }}
             />
@@ -1934,95 +1802,22 @@ export function CodingWorkspace({
             codingTitlebar?.style.setProperty("--coding-right-panel-width", `${inPixels}px`);
           }}
         >
-          {diffOpen && (
-            <CodingDiffPanel
-              key={`${currentProject}:${workspaceDiffRequest}`}
-              project={currentProject}
-              titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
-              expanded={expandedPanel === "diff"}
-              onToggleExpand={() => toggleRightFullscreen("diff")}
-              onClose={hideRightPanel}
-            />
-          )}
-          {browserProject && (
-            <div hidden={!browserVisible} className="h-full min-h-0">
-              <Suspense
-                fallback={
-                  <p role="status" className="p-3 text-sm text-muted-foreground">
-                    正在加载浏览器…
-                  </p>
-                }
-              >
-                <CodingBrowserPanel
-                  key={browserProject}
-                  project={browserProject}
-                  visible={browserVisible}
-                  onRunCommand={(title, command) => runInTerminal(browserProject, title, command)}
-                  titlebar={browserVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
-                  expanded={expandedPanel === "browser"}
-                  onToggleExpand={() => toggleRightFullscreen("browser")}
-                  onClose={hideRightPanel}
-                />
-              </Suspense>
-            </div>
-          )}
-          {filesProject && (
-            <div hidden={!filesVisible} className="h-full min-h-0">
-              <Suspense
-                fallback={
-                  <p role="status" className="p-3 text-sm text-muted-foreground">
-                    正在加载文件面板…
-                  </p>
-                }
-              >
-                <CodingFilesPanel
-                  key={filesProject}
-                  project={filesProject}
-                  onOpenInTerminal={(dir) => {
-                    runInTerminal(
-                      filesProject,
-                      dir.split("/").filter(Boolean).at(-1) ?? "终端",
-                      `cd ${shellQuote(dir)}`,
-                    );
-                    showRightPanel("terminal");
-                  }}
-                  titlebar={filesVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
-                  expanded={expandedPanel === "files"}
-                  onToggleExpand={() => toggleRightFullscreen("files")}
-                  onClose={hideRightPanel}
-                />
-              </Suspense>
-            </div>
-          )}
-          {notesOpen && (
-            <CodingNotesPanel
-              titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
-              expanded={expandedPanel === "notes"}
-              onToggleExpand={() => toggleRightFullscreen("notes")}
-              onClose={hideRightPanel}
-            />
-          )}
-          {terminalProject && (
-            <div hidden={!terminalVisible} className="h-full min-h-0">
-              <Suspense
-                fallback={
-                  <p role="status" className="p-3 text-sm text-muted-foreground">
-                    正在加载终端…
-                  </p>
-                }
-              >
-                <CodingTerminal
-                  key={terminalProject}
-                  project={terminalProject}
-                  visible={terminalVisible}
-                  titlebar={terminalVisible && dockRightPanelTitlebar ? rightPanelTitlebar : null}
-                  expanded={expandedPanel === "terminal"}
-                  onToggleExpand={() => toggleRightFullscreen("terminal")}
-                  onClose={hideRightPanel}
-                />
-              </Suspense>
-            </div>
-          )}
+          <CodingRightPanel
+            panelRef={rightPanelContent}
+            open={rightPanelOpen}
+            expanded={rightExpanded}
+            currentProject={currentProject}
+            titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
+            onToggleExpand={() => setRightExpanded((value) => !value)}
+            onClose={hideRightPanel}
+            onOpenInTerminal={(targetProject, dir) =>
+              openRightFeature("terminal", {
+                project: targetProject,
+                title: dir.split("/").filter(Boolean).at(-1) ?? "终端",
+                command: `cd ${shellQuote(dir)}`,
+              })
+            }
+          />
         </ResizablePanel>
       </ResizablePanelGroup>
 
