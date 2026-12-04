@@ -11,6 +11,14 @@ import type {
   TrashedPage,
 } from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+import type {
+  QuotaSnapshot,
+  UsageEvent,
+  UsageRange,
+  UsageSettings,
+  UsageSettingsInput,
+  UsageSummary,
+} from "./usage.ts";
 
 export type {
   AgentApi,
@@ -102,6 +110,21 @@ export type {
   NotesAISettingsInput,
 } from "./notes-ai.ts";
 export { isPageIcon } from "./page-icon.ts";
+export type {
+  ActiveUsageTask,
+  QuotaBucket,
+  QuotaGroup,
+  QuotaSnapshot,
+  QuotaWindow,
+  SubscriptionTier,
+  UsageDailyPoint,
+  UsageEvent,
+  UsageModelStats,
+  UsageRange,
+  UsageSettings,
+  UsageSettingsInput,
+  UsageSummary,
+} from "./usage.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -281,6 +304,17 @@ export interface DesktopApi {
     ): Promise<string | null>;
     onEvent(listener: (event: PagesEvent) => void): () => void;
   };
+  /** 用量统计与 Antigravity 配额监控。 */
+  usage: {
+    getQuota(): Promise<QuotaSnapshot>;
+    refreshQuota(): Promise<QuotaSnapshot>;
+    summary(range: UsageRange): Promise<UsageSummary>;
+    settings(): Promise<UsageSettings>;
+    saveSettings(input: UsageSettingsInput): Promise<UsageSettings>;
+    /** 从菜单栏 Popover 唤起主窗口并跳转到「设置 → 用量」。 */
+    openDetails(): Promise<void>;
+    onEvent(listener: (event: UsageEvent) => void): () => void;
+  };
   app: {
     /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
     showEmojiPanel(): Promise<void>;
@@ -288,6 +322,8 @@ export interface DesktopApi {
     openExternal(url: string): Promise<void>;
     /** 让窗口外观（红绿灯等）跟界面的深浅色一致。 */
     setTheme(theme: ThemeSource): Promise<void>;
+    /** 主进程请求主窗口跳转到指定站内路径（例如菜单栏点击打开用量详情）。 */
+    onNavigate(listener: (path: string) => void): () => void;
   };
 }
 
@@ -370,7 +406,15 @@ export const channels = {
   pagesExportFile: "pages:export-file",
   pagesReadExportImage: "pages:read-export-image",
   pagesEvent: "pages:event",
+  usageGetQuota: "usage:get-quota",
+  usageRefreshQuota: "usage:refresh-quota",
+  usageSummary: "usage:summary",
+  usageGetSettings: "usage:get-settings",
+  usageSaveSettings: "usage:save-settings",
+  usageOpenDetails: "usage:open-details",
+  usageEvent: "usage:event",
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
+  appNavigate: "app:navigate",
 } as const;

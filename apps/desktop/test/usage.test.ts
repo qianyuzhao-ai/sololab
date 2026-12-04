@@ -1,0 +1,229 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { estimateTurnCost } from "../src/main/usage-pricing.ts";
+import { parseAgyUsageJson, UsageQuotaService } from "../src/main/usage-quota.ts";
+import { UsageStore } from "../src/main/usage-store.ts";
+import { UsageTracker } from "../src/main/usage-tracker.ts";
+
+const stores: UsageStore[] = [];
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+});
+
+function makeStore(nowMs = Date.parse("2026-12-04T08:00:00.000Z")) {
+  let current = nowMs;
+  const dir = mkdtempSync(join(tmpdir(), "sololab-usage-store-"));
+  const store = new UsageStore(dir, { now: () => current });
+  stores.push(store);
+  return {
+    dir,
+    store,
+    setNow(next: number) {
+      current = next;
+    },
+  };
+}
+
+describe("usage-pricing", () => {
+  it("按模型单价计算参考费用与缓存节省金额", () => {
+    const result = estimateTurnCost("Gemini 4 Neon High", {
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cachedReadTokens: 1_000_000,
+    });
+    // Neon: input $2/M, output $12/M, cachedRead $0.2/M
+    expect(result.costUsd).toBeCloseTo(2 + 6 + 0.2, 6);
+    expect(result.savedByCacheUsd).toBeCloseTo(1.8, 6);
+  });
+});
+
+describe("UsageStore", () => {
+  it("记录每轮用量并正确汇总今日 / 7 天 / 按模型统计", () => {
+    const base = Date.parse("2026-12-04T08:00:00.000Z");
+    const { store } = makeStore(base);
+
+    store.recordTurn({
+      sessionId: "s1",
+      presetId: "agy",
+      modelId: "Gemini 4 Neon High",
+      startedAt: base - 10_000,
+      finishedAt: base - 2_000,
+      ttftMs: 1200,
+      genDurationMs: 6800,
+      inputTokens: 100_000,
+      outputTokens: 680,
+      cachedReadTokens: 900_000,
+      totalTokens: 1_000_680,
+    });
+    store.recordTurn({
+      sessionId: "s2",
+      presetId: "agy",
+      modelId: "Claude Opus 5.5",
+      startedAt: base - 2 * 24 * 60 * 60 * 1000,
+      finishedAt: base - 2 * 24 * 60 * 60 * 1000 + 5_000,
+      ttftMs: 800,
+      genDurationMs: 4200,
+      inputTokens: 50_000,
+      outputTokens: 420,
+      cachedReadTokens: 0,
+      totalTokens: 50_420,
+    });
+
+    const today = store.summary("today");
+    expect(today.requests).toBe(1);
+    expect(today.cacheHitRate).toBeCloseTo(0.9, 6);
+    expect(today.avgTtftMs).toBe(1200);
+    expect(today.avgTokensPerSec).toBeCloseTo(100, 1);
+    expect(today.byModel).toHaveLength(1);
+
+    const week = store.summary("7d");
+    expect(week.requests).toBe(2);
+    expect(week.daily).toHaveLength(7);
+    expect(week.byModel).toHaveLength(2);
+    expect(week.byModel[0]?.modelId).toBe("Claude Opus 5.5");
+  });
+
+  it("持久化并恢复菜单栏与订阅等级设置", () => {
+    const { dir, store } = makeStore();
+    expect(store.getSettings()).toEqual({ menuBarEnabled: true, subscriptionTier: "ultra" });
+
+    const saved = store.saveSettings({ menuBarEnabled: false, subscriptionTier: "pro" });
+    expect(saved).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+
+    const reopened = new UsageStore(dir);
+    stores.push(reopened);
+    expect(reopened.getSettings()).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+  });
+});
+
+describe("UsageTracker", () => {
+  it("跟踪活跃任务、TTFT 并在 prompt 完成后写入 UsageStore", () => {
+    let now = 1_700_000_000_000;
+    const { store } = makeStore(now);
+    const tracker = new UsageTracker(store, { now: () => now });
+
+    tracker.recordSessionConfig("sess-1", [
+      {
+        id: "model",
+        name: "Model",
+        type: "select",
+        category: "model",
+        currentValue: "neon-high",
+        options: [{ value: "neon-high", name: "Gemini 4 Neon High" }],
+      },
+    ]);
+
+    const finish = tracker.beginPrompt("sess-1", "agy");
+    expect(tracker.activeTasks()).toHaveLength(1);
+    expect(tracker.activeTasks()[0]?.streaming).toBe(false);
+
+    now += 1500;
+    tracker.onSessionUpdate({
+      sessionId: "sess-1",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "hi" },
+      },
+    });
+    expect(tracker.activeTasks()[0]?.streaming).toBe(true);
+    expect(tracker.activeTasks()[0]?.firstTokenAt).toBe(now);
+
+    now += 2000;
+    finish({
+      stopReason: "end_turn",
+      usage: {
+        inputTokens: 1000,
+        outputTokens: 400,
+        cachedReadTokens: 3000,
+        totalTokens: 4400,
+      },
+    });
+
+    expect(tracker.activeTasks()).toHaveLength(0);
+    const summary = store.summary("all");
+    expect(summary.requests).toBe(1);
+    expect(summary.avgTtftMs).toBe(1500);
+    expect(summary.avgTokensPerSec).toBeCloseTo(200, 1);
+    expect(summary.byModel[0]?.modelId).toBe("Gemini 4 Neon High");
+  });
+});
+
+describe("UsageQuotaService", () => {
+  const sampleJson = JSON.stringify({
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                id: "gemini-weekly",
+                name: "Weekly Limit Remaining",
+                window: "weekly",
+                remaining_fraction: 0.74,
+                reset_time: "2026-12-08T06:03:54Z",
+              },
+              {
+                id: "gemini-5h",
+                name: "Five Hour Limit Remaining",
+                window: "5h",
+                remaining_fraction: 0.78,
+                reset_time: "2026-12-04T08:06:28Z",
+              },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            buckets: [
+              {
+                id: "3p-5h",
+                name: "Five Hour Limit Remaining",
+                window: "5h",
+                remaining_fraction: 1,
+                reset_time: "1970-01-01T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  it("解析 agy usage --json 并把 5h 排在 weekly 前面，未使用的 1970 时间转为 null", () => {
+    const groups = parseAgyUsageJson(sampleJson);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.buckets.map((b) => b.window)).toEqual(["5h", "weekly"]);
+    expect(groups[0]?.buckets[0]?.remainingFraction).toBe(0.78);
+    expect(groups[1]?.buckets[0]?.resetTime).toBeNull();
+  });
+
+  it("并发刷新合并为单次调用，缓存期内不重复执行", async () => {
+    let calls = 0;
+    let now = 1_000_000;
+    const service = new UsageQuotaService({
+      now: () => now,
+      staleMs: 60_000,
+      execQuota: async () => {
+        calls += 1;
+        return sampleJson;
+      },
+    });
+
+    const [a, b] = await Promise.all([service.refresh(), service.refresh()]);
+    expect(calls).toBe(1);
+    expect(a.groups).toHaveLength(2);
+    expect(b.groups).toHaveLength(2);
+
+    now += 10_000;
+    await service.refreshIfStale();
+    expect(calls).toBe(1);
+
+    now += 60_000;
+    await service.refreshIfStale();
+    expect(calls).toBe(2);
+  });
+});
