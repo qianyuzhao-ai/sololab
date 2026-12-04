@@ -1,15 +1,31 @@
 import type { AgentConfigSnapshot, AgentPresetId, AgentProbeResult } from "@sololab/desktop/api";
-import { Check, Copy, RefreshCw, Terminal } from "lucide-react";
+import { Check, Copy, EllipsisVertical, RefreshCw, Star, Terminal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AgentIcon } from "../../components/provider-icon.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { Card, CardContent } from "../../components/ui/card.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
 import { Input } from "../../components/ui/input.tsx";
-import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { splitCommandLine } from "../../lib/coding/launch-config.ts";
 import { connectAgent, refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
+
+const INSTALL_COMMANDS: Partial<Record<AgentPresetId, string>> = {
+  agy: "curl -fsSL https://antigravity.google/install.sh | bash",
+  grok: "curl -fsSL https://x.ai/cli/install.sh | bash",
+  codex: "npm install -g @openai/codex",
+  claude: "npm install -g @anthropic-ai/claude-code",
+  gemini: "npm install -g @google/gemini-cli",
+};
 
 export function formatArgsInput(args: string[]): string {
   return args.map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg)).join(" ");
@@ -61,10 +77,22 @@ export function CodingEditorSettingsPage() {
   const [probes, setProbes] = useState<Partial<Record<AgentPresetId, AgentProbeResult>>>({});
   const [probing, setProbing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [copiedLoginId, setCopiedLoginId] = useState<AgentPresetId | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const busy = useRef(false);
+
+  const copyCommand = (key: string, value: string) => {
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopiedId(key);
+        setTimeout(() => {
+          setCopiedId((current) => (current === key ? null : current));
+        }, 1500);
+      })
+      .catch(() => {});
+  };
 
   const probeAll = useCallback(async (presetIds: readonly AgentPresetId[]) => {
     if (!isDesktop) return;
@@ -126,12 +154,15 @@ export function CodingEditorSettingsPage() {
   };
 
   const customEnabled = enabledPresetIds.includes("custom");
-  const enabledPresetOptions =
-    snapshot?.presets.filter((entry) => enabledPresetIds.includes(entry.id)) ?? [];
+  const installedCount = snapshot
+    ? snapshot.presets.filter((entry) => probes[entry.id]?.installed).length
+    : 0;
+  const defaultPresetName =
+    snapshot?.presets.find((entry) => entry.id === presetId)?.name ?? presetId;
 
   return (
     <form
-      className="flex flex-col gap-8"
+      className="flex flex-col gap-6"
       onSubmit={async (event) => {
         event.preventDefault();
         if (!snapshot || busy.current) return;
@@ -168,13 +199,31 @@ export function CodingEditorSettingsPage() {
         }
       }}
     >
-      <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">ACP Agent</h1>
-        <p className="m-0 text-sm text-muted-foreground">
-          可同时启用多个本机官方 ACP CLI，Coding
-          工作台会汇总它们的历史会话，并在新建聊天时按模型自动切换。SoloLab
-          只拉起本机命令，不触碰任何登录凭据。
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h1 className="m-0 text-2xl font-semibold">ACP Agent</h1>
+          <p className="m-0 text-sm text-muted-foreground">
+            管理受支持的本机官方 ACP CLI，启用后可在 Coding 工作台汇总会话并随时切换。SoloLab
+            只拉起本机命令，不触碰任何登录凭据。
+          </p>
+        </div>
+        {isDesktop && snapshot && (
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-xs text-muted-foreground">
+              已启用 {enabledPresetIds.length} · 已安装 {installedCount}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={probing}
+              onClick={() => void probeAll(snapshot.presets.map((entry) => entry.id))}
+            >
+              <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
+              重新检测
+            </Button>
+          </div>
+        )}
       </header>
 
       {!isDesktop ? (
@@ -185,10 +234,12 @@ export function CodingEditorSettingsPage() {
         </p>
       ) : (
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-6">
-          <SettingsGroup title="已启用的 ACP Agent">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {snapshot.presets.map((entry) => {
               const enabled = enabledPresetIds.includes(entry.id);
+              const isDefault = presetId === entry.id;
               const probe = probes[entry.id];
+              const installed = Boolean(probe?.installed);
               const isOnlyEnabled = enabled && enabledPresetIds.length === 1;
               const cmdText =
                 entry.id === "custom"
@@ -196,56 +247,48 @@ export function CodingEditorSettingsPage() {
                   : [entry.command, ...entry.args].filter(Boolean).join(" ");
               const loginCmd =
                 entry.id === "custom" ? customLoginCommand.trim() : entry.loginCommand;
-              const statusSummary = probe?.installed
-                ? [cmdText, probe.version ? `v${probe.version}` : ""].filter(Boolean).join(" · ")
-                : entry.description;
+              const installCmd = INSTALL_COMMANDS[entry.id];
+              const versionLabel = probing
+                ? "检测中…"
+                : installed
+                  ? probe?.version
+                    ? `v${probe.version}`
+                    : "已安装"
+                  : entry.id === "custom" && !cmdText
+                    ? "未配置"
+                    : "未安装";
+
+              const statusText = enabled
+                ? installed
+                  ? "已启用"
+                  : "已启用 · 未安装"
+                : installed
+                  ? "已安装 · 未启用"
+                  : "未安装";
+
+              const statusTextClass = enabled
+                ? installed
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-amber-600 dark:text-amber-400"
+                : "text-muted-foreground";
+
               return (
-                <SettingRow
+                <Card
                   key={entry.id}
-                  title={
-                    <span className="inline-flex items-center gap-2">
-                      <span>{entry.name}</span>
-                      {!probing && probe && (
-                        <Badge variant={probe.installed ? "secondary" : "outline"}>
-                          {probe.installed ? "已就绪" : "未安装"}
+                  className={`gap-0 py-0 ring-0 transition-colors ${
+                    enabled ? "border-foreground/20 bg-muted/80" : "border-border bg-muted/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <AgentIcon presetId={entry.id} className="size-4" />
+                      <span className="truncate text-sm font-medium">{entry.name}</span>
+                      {isDefault && (
+                        <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                          默认
                         </Badge>
                       )}
-                    </span>
-                  }
-                  description={statusSummary}
-                >
-                  <div className="flex items-center gap-2">
-                    {loginCmd && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        title={`复制登录命令：${loginCmd}`}
-                        onClick={() => {
-                          void navigator.clipboard
-                            .writeText(loginCmd)
-                            .then(() => {
-                              setCopiedLoginId(entry.id);
-                              setTimeout(() => {
-                                setCopiedLoginId((current) =>
-                                  current === entry.id ? null : current,
-                                );
-                              }, 1500);
-                            })
-                            .catch(() => {});
-                        }}
-                      >
-                        {copiedLoginId === entry.id ? (
-                          <Check aria-hidden="true" className="size-3.5" />
-                        ) : (
-                          <Terminal aria-hidden="true" className="size-3.5" />
-                        )}
-                        <span className="font-mono text-xs">{loginCmd}</span>
-                        {copiedLoginId !== entry.id && (
-                          <Copy aria-hidden="true" className="size-3 text-muted-foreground" />
-                        )}
-                      </Button>
-                    )}
+                    </div>
                     <Switch
                       aria-label={`启用 ${entry.name}`}
                       checked={enabled}
@@ -253,31 +296,136 @@ export function CodingEditorSettingsPage() {
                       onCheckedChange={(checked) => togglePreset(entry.id, checked)}
                     />
                   </div>
-                </SettingRow>
+
+                  <CardContent className="flex flex-col divide-y divide-border/60 p-0">
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <span
+                        aria-hidden="true"
+                        className={`grid size-4 shrink-0 place-items-center rounded-full border ${
+                          enabled
+                            ? installed
+                              ? "border-emerald-600/70 dark:border-emerald-400/70"
+                              : "border-amber-600/70 dark:border-amber-400/70"
+                            : "border-muted-foreground/40"
+                        }`}
+                      >
+                        {enabled && (
+                          <span
+                            className={`size-2 rounded-full ${
+                              installed
+                                ? "bg-emerald-600 dark:bg-emerald-400"
+                                : "bg-amber-600 dark:bg-amber-400"
+                            }`}
+                          />
+                        )}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-medium text-foreground">ACP</span>
+                          <span className="truncate font-mono text-muted-foreground">
+                            {versionLabel}
+                          </span>
+                        </div>
+                        <p
+                          title={entry.description}
+                          className="m-0 truncate text-xs text-muted-foreground"
+                        >
+                          {entry.description}
+                        </p>
+                      </div>
+
+                      {!probing && !installed && installCmd ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          className="shrink-0 border-emerald-600/60 text-emerald-600 hover:bg-emerald-600/10 dark:border-emerald-400/50 dark:text-emerald-400"
+                          title={`复制安装命令：${installCmd}`}
+                          onClick={() => copyCommand(`install-${entry.id}`, installCmd)}
+                        >
+                          {copiedId === `install-${entry.id}` ? "已复制" : "复制安装命令"}
+                        </Button>
+                      ) : (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              aria-label={`${entry.name} 更多操作`}
+                            >
+                              <EllipsisVertical className="size-3.5" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-max min-w-40">
+                            {enabled && !isDefault && (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setPresetId(entry.id);
+                                  setError("");
+                                  setNotice("");
+                                }}
+                              >
+                                <Star aria-hidden="true" />
+                                设为新建聊天默认
+                              </DropdownMenuItem>
+                            )}
+                            {loginCmd && (
+                              <DropdownMenuItem
+                                onSelect={() => copyCommand(`login-${entry.id}`, loginCmd)}
+                              >
+                                <Terminal aria-hidden="true" />
+                                复制登录命令
+                              </DropdownMenuItem>
+                            )}
+                            {cmdText && (
+                              <DropdownMenuItem
+                                onSelect={() => copyCommand(`cmd-${entry.id}`, cmdText)}
+                              >
+                                <Copy aria-hidden="true" />
+                                复制启动命令
+                              </DropdownMenuItem>
+                            )}
+                            {(enabled || loginCmd || cmdText) && <DropdownMenuSeparator />}
+                            <DropdownMenuItem onSelect={() => void probeAll([entry.id])}>
+                              <RefreshCw aria-hidden="true" />
+                              重新检测该 CLI
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs">
+                      <span className={`font-medium ${statusTextClass}`}>{statusText}</span>
+                      {loginCmd ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          className="h-6 max-w-44 gap-1 px-1.5 text-muted-foreground hover:text-foreground"
+                          title={`复制登录命令：${loginCmd}`}
+                          onClick={() => copyCommand(`login-${entry.id}`, loginCmd)}
+                        >
+                          {copiedId === `login-${entry.id}` ? (
+                            <Check aria-hidden="true" className="size-3 shrink-0" />
+                          ) : (
+                            <Terminal aria-hidden="true" className="size-3 shrink-0" />
+                          )}
+                          <span className="truncate font-mono text-[11px]">{loginCmd}</span>
+                        </Button>
+                      ) : (
+                        <span className="truncate font-mono text-[11px] text-muted-foreground">
+                          {cmdText || "—"}
+                        </span>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
               );
             })}
-
-            <SettingRow
-              title="新建聊天默认 Agent"
-              description="打开新聊天草稿时默认选中的 Agent；发送前仍可直接在输入框模型选择器里切换。"
-            >
-              <NativeSelect
-                aria-label="新建聊天默认 Agent"
-                value={presetId}
-                onChange={(event) => {
-                  setPresetId(event.target.value as AgentPresetId);
-                  setError("");
-                  setNotice("");
-                }}
-              >
-                {enabledPresetOptions.map((entry) => (
-                  <NativeSelectOption key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </SettingRow>
-          </SettingsGroup>
+          </div>
 
           {customEnabled && (
             <SettingsGroup title="自定义 ACP Agent">
@@ -318,29 +466,24 @@ export function CodingEditorSettingsPage() {
             </SettingsGroup>
           )}
 
-          <div className="flex justify-between gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={probing}
-              onClick={() => void probeAll(snapshot.presets.map((entry) => entry.id))}
-            >
-              <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
-              重新检测本机 CLI
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 text-sm">
+              {error ? (
+                <p role="alert" className="m-0 text-destructive">
+                  {error}
+                </p>
+              ) : notice ? (
+                <p role="status" className="m-0 text-muted-foreground">
+                  {notice}
+                </p>
+              ) : (
+                <p className="m-0 text-xs text-muted-foreground">
+                  新建聊天默认：{defaultPresetName}（可在卡片右上角 ⋯ 中修改，点击右侧保存生效）
+                </p>
+              )}
+            </div>
             <Button type="submit">{saving ? "保存并应用中…" : "保存并应用"}</Button>
           </div>
-
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {notice}
-            </p>
-          )}
         </fieldset>
       )}
     </form>
