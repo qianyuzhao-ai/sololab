@@ -124,6 +124,7 @@ import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
+import { CodingTurnNav, extractTurnNavItems } from "./coding-turn-nav.tsx";
 import { projectName } from "./project-picker.tsx";
 
 // 离底部这么近（px）就算「在底部」，开始跟着新内容往下滚。
@@ -1049,6 +1050,17 @@ function CodingMainContent({
     thoughtStops.length,
   );
   const modeOptions = mode ? groupSelectOptions(mode.options) : [];
+  const turnNavItems = useMemo(() => extractTurnNavItems(turns), [turns]);
+
+  function jumpToTurn(turnId: string) {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    stickToBottom.current = false;
+    const target = Array.from(viewport.querySelectorAll<HTMLElement>("[data-turn-id]")).find(
+      (node) => node.dataset.turnId === turnId,
+    );
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   return (
     <section
@@ -1068,6 +1080,7 @@ function CodingMainContent({
         </p>
       )}
       <MessageScroller className="size-auto flex-1">
+        <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label="Coding 对话"
@@ -1103,7 +1116,7 @@ function CodingMainContent({
                 const isLastTurn = turnIndex === turns.length - 1;
                 const turnApprovals = isLastTurn ? approvals : [];
                 return (
-                  <MessageScrollerItem key={turn.id}>
+                  <MessageScrollerItem key={turn.id} data-turn-id={turn.id} className="scroll-mt-5">
                     <CodingTimeline
                       items={turn.items}
                       isRunning={turn.status === "inProgress"}
