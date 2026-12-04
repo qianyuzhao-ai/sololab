@@ -61,6 +61,11 @@ import {
   localSlashUnavailable,
   parseLocalSlash,
 } from "../../lib/coding/agent-slash.ts";
+import {
+  clearComposerDraft,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../../lib/coding/composer-drafts.ts";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
 import { attachmentRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
@@ -104,6 +109,8 @@ type CodingMainProps = {
   restoring?: boolean;
   loadError?: string;
   onRetryLoad?: () => void;
+  onCloseSession?: () => void;
+  draftKey?: string;
   error?: string;
   approvals: PendingPermission[];
   onRespondPermission: (requestId: string, outcome: RequestPermissionOutcome) => Promise<void>;
@@ -143,6 +150,8 @@ function CodingMainContent({
   restoring,
   loadError,
   onRetryLoad,
+  onCloseSession,
+  draftKey,
   error,
   approvals,
   onRespondPermission,
@@ -176,11 +185,15 @@ function CodingMainContent({
     return () => observer.disconnect();
   }, [hasComposer]);
 
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => readComposerDraft(draftKey).text);
   const [composerFocus, setComposerFocus] = useState(0);
   const [attachments, setAttachments] = useState<
     { path: string; name: string; kind: AttachmentKind }[]
-  >([]);
+  >(() => readComposerDraft(draftKey).attachments);
+
+  useEffect(() => {
+    writeComposerDraft(draftKey, { text: draft, attachments });
+  }, [draftKey, draft, attachments]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [showDictationHint, setShowDictationHint] = useState(false);
   const [sending, setSending] = useState(false);
@@ -516,6 +529,7 @@ function CodingMainContent({
         prompt: blocks,
       });
       if (!editedInput) {
+        clearComposerDraft(draftKey);
         setDraft((value) => (value === draft ? "" : value));
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
       }
@@ -529,6 +543,7 @@ function CodingMainContent({
       const ok = await onSendPrompt(blocks);
       if (!ok) return false;
       if (!editedInput) {
+        clearComposerDraft(draftKey);
         setDraft((value) => (value === draft ? "" : value));
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
       }
@@ -624,14 +639,21 @@ function CodingMainContent({
               </p>
             ) : loadError ? (
               <div className="flex flex-col items-start gap-2">
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="break-words text-sm text-destructive">
                   {loadError}
                 </p>
-                {onRetryLoad && (
-                  <Button variant="outline" size="sm" onClick={onRetryLoad}>
-                    重试
-                  </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {onRetryLoad && (
+                    <Button variant="outline" size="sm" onClick={onRetryLoad}>
+                      重试
+                    </Button>
+                  )}
+                  {onCloseSession && (
+                    <Button variant="ghost" size="sm" onClick={onCloseSession}>
+                      关闭会话
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : turns.length ? (
               turns.map((turn, turnIndex) => {
@@ -676,7 +698,9 @@ function CodingMainContent({
                 </span>
                 <h3 className="text-lg font-semibold">
                   {sessionId
-                    ? "从第一条消息开始"
+                    ? sessionState?.emptyHistory
+                      ? "没有可重放的历史消息"
+                      : "从第一条消息开始"
                     : canCreateDraft
                       ? "新聊天"
                       : project
@@ -685,7 +709,9 @@ function CodingMainContent({
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {sessionId
-                    ? "对话和执行记录会显示在这里。"
+                    ? sessionState?.emptyHistory
+                      ? "这条会话记录可能来自旧版外部导入或尚未产生对话。你可以直接发消息继续，或在左侧菜单关闭它。"
+                      : "对话和执行记录会显示在这里。"
                     : canCreateDraft
                       ? project
                         ? `在 ${projectName(project)} 里开始。发出第一条消息后才会建会话。`

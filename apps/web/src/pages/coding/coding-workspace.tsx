@@ -78,6 +78,13 @@ import {
 } from "../../lib/coding/agent-config-options.ts";
 import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
+import {
+  clearComposerDraft,
+  composerDraftKey,
+  formatSessionLoadError,
+  isSessionRunning,
+  shouldLoadSessionFromServer,
+} from "../../lib/coding/composer-drafts.ts";
 import { shellQuote } from "../../lib/coding/launch-config.ts";
 import {
   attachmentRequests,
@@ -140,7 +147,13 @@ function readSidebarWidth() {
   return SIDEBAR_WIDTH.default;
 }
 
-export type CodingSessionSelection = { sessionId: string; cwd: string; project?: string };
+export type CodingSessionSelection = {
+  sessionId: string;
+  cwd: string;
+  project?: string;
+  /** 记住该会话属于哪个 ACP Agent 预设，切换 Agent 后不拿旧 sessionId 去新 Agent 里加载。 */
+  presetId?: string;
+};
 
 type ActiveSession = {
   sessionId: string;
@@ -253,11 +266,21 @@ export function CodingWorkspace({
 
   const selectionNonce = useRef(0);
   const inFlight = useRef(false);
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const loadErrorRef = useRef(loadError);
+  loadErrorRef.current = loadError;
 
-  const { approvals, respond: respondPermission } = useAgentApprovals(
-    api,
-    connectResult.pendingPermissions,
-    active?.sessionId,
+  const {
+    approvals,
+    allApprovals,
+    respond: respondPermission,
+  } = useAgentApprovals(api, connectResult.pendingPermissions, active?.sessionId);
+  const pendingApprovalSessionIds = useMemo(
+    () => new Set(allApprovals.map((entry) => entry.sessionId)),
+    [allApprovals],
   );
   const promptQueue = useAgentPromptQueue();
 
@@ -346,7 +369,30 @@ export function CodingWorkspace({
   }
 
   const loadExistingSession = useCallback(
-    async (target: CodingSessionSelection, info?: SessionInfo) => {
+    async (
+      target: CodingSessionSelection,
+      info?: SessionInfo,
+      options?: { forceReload?: boolean },
+    ) => {
+      const forceReload = options?.forceReload ?? false;
+      const selectionWithPreset: CodingSessionSelection = {
+        ...target,
+        presetId: connectResult.activePreset.id,
+      };
+
+      // 点击当前已打开的同一个会话时直接短路，不清空时间线也不重复发 session/load。
+      if (
+        !forceReload &&
+        activeRef.current?.sessionId === target.sessionId &&
+        !loadErrorRef.current
+      ) {
+        if (target.project) {
+          setProject(target.project);
+          setExpandedProjects((current) => new Set([...current, target.project as string]));
+        }
+        return;
+      }
+
       const nonce = ++selectionNonce.current;
       setError(undefined);
       setLoadError(undefined);
@@ -356,17 +402,25 @@ export function CodingWorkspace({
         setProject(target.project);
         setExpandedProjects((current) => new Set([...current, target.project as string]));
       }
-      onSessionChange(target);
+      onSessionChange(selectionWithPreset);
 
-      if (!canLoadSession) {
+      const existing = sessionsRef.current[target.sessionId];
+      if (!shouldLoadSessionFromServer(existing, { canLoadSession, forceReload })) {
+        setLoadingSessionId(undefined);
         setSessions((current) => ({
           ...current,
-          [target.sessionId]:
+          [target.sessionId]: applySessionMetadata(
             current[target.sessionId] ??
-            createSessionState({
+              createSessionState({
+                title: info?.title ?? undefined,
+                updatedAt: info?.updatedAt ?? undefined,
+                hydrated: !canLoadSession,
+              }),
+            {
               title: info?.title ?? undefined,
               updatedAt: info?.updatedAt ?? undefined,
-            }),
+            },
+          ),
         }));
         return;
       }
@@ -409,12 +463,12 @@ export function CodingWorkspace({
           onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
           return;
         }
-        setLoadError("无法加载该会话历史，请重试或从左侧重新打开。");
+        setLoadError(formatSessionLoadError(err));
       } finally {
         if (selectionNonce.current === nonce) setLoadingSessionId(undefined);
       }
     },
-    [api, canLoadSession, onAuthRequired, onSessionChange],
+    [api, canLoadSession, connectResult.activePreset.id, onAuthRequired, onSessionChange],
   );
 
   // 首次挂载尝试恢复上次打开的会话。
@@ -537,6 +591,7 @@ export function CodingWorkspace({
       configOptions: result.configOptions,
       modes: result.modes,
       meta: result._meta,
+      hydrated: true,
     });
     // 按项目记住的偏好自动同步模型 / 思考等级 / 模式。
     const overrides = pendingConfigOverrides(
@@ -579,7 +634,7 @@ export function CodingWorkspace({
       expandProject(projectPath);
     }
     setActive(nextActive);
-    onSessionChange(nextActive);
+    onSessionChange({ ...nextActive, presetId: connectResult.activePreset.id });
     void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
     return nextActive;
   }
@@ -659,6 +714,7 @@ export function CodingWorkspace({
   async function closeSession(target: SessionInfo) {
     if (!canCloseSession) return;
     await api.closeSession({ sessionId: target.sessionId });
+    clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
     setSessions((current) => {
       const next = { ...current };
@@ -1281,6 +1337,7 @@ export function CodingWorkspace({
                       error={canListSessions && allSessionsQuery.isError}
                       onRetry={() => void allSessionsQuery.refetch()}
                       sessions={sessions}
+                      pendingApprovalSessionIds={pendingApprovalSessionIds}
                       activeId={active?.sessionId}
                       busy={busy}
                       onOpen={(info) =>
@@ -1309,6 +1366,13 @@ export function CodingWorkspace({
                         key={info.sessionId}
                         title={sessionDisplayTitle(info, sessions[info.sessionId])}
                         active={active?.sessionId === info.sessionId}
+                        indicator={
+                          pendingApprovalSessionIds.has(info.sessionId)
+                            ? "approval"
+                            : isSessionRunning(sessions[info.sessionId])
+                              ? "running"
+                              : undefined
+                        }
                         disabled={busy}
                         actions={sessionActions(info)}
                         onOpen={() =>
@@ -1361,10 +1425,23 @@ export function CodingWorkspace({
               }
               sessionId={active?.sessionId}
               sessionState={activeSessionState}
+              draftKey={composerDraftKey({
+                sessionId: active?.sessionId,
+                draftProject: !active && draft ? draft.project : undefined,
+              })}
               loading={Boolean(active && loadingSessionId === active.sessionId)}
               restoring={restoring}
               loadError={loadError}
-              onRetryLoad={active ? () => void loadExistingSession(active, activeInfo) : undefined}
+              onRetryLoad={
+                active
+                  ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
+                  : undefined
+              }
+              onCloseSession={
+                active && canCloseSession && activeInfo
+                  ? () => setCloseTarget(activeInfo)
+                  : undefined
+              }
               error={error}
               approvals={approvals}
               onRespondPermission={respondPermission}
@@ -1657,6 +1734,7 @@ function ProjectSessions({
   error,
   onRetry,
   sessions,
+  pendingApprovalSessionIds,
   activeId,
   busy,
   onOpen,
@@ -1667,6 +1745,7 @@ function ProjectSessions({
   error: boolean;
   onRetry: () => void;
   sessions: Record<string, AgentSessionState>;
+  pendingApprovalSessionIds: ReadonlySet<string>;
   activeId?: string;
   busy: boolean;
   onOpen: (info: SessionInfo) => void;
@@ -1698,6 +1777,13 @@ function ProjectSessions({
             key={info.sessionId}
             title={sessionDisplayTitle(info, sessions[info.sessionId])}
             active={activeId === info.sessionId}
+            indicator={
+              pendingApprovalSessionIds.has(info.sessionId)
+                ? "approval"
+                : isSessionRunning(sessions[info.sessionId])
+                  ? "running"
+                  : undefined
+            }
             indent
             disabled={busy}
             actions={actions(info)}
@@ -1712,6 +1798,7 @@ function ProjectSessions({
 function SessionRow({
   title,
   active,
+  indicator,
   indent,
   disabled,
   actions,
@@ -1719,6 +1806,7 @@ function SessionRow({
 }: {
   title: string;
   active: boolean;
+  indicator?: "approval" | "running";
   indent?: boolean;
   disabled: boolean;
   actions: RowAction[];
@@ -1736,12 +1824,27 @@ function SessionRow({
         >
           <Button
             variant="ghost"
-            className="min-w-0 flex-1 justify-start hover:bg-transparent!"
+            className="min-w-0 flex-1 justify-start gap-2 hover:bg-transparent!"
             disabled={disabled}
             aria-current={active ? "page" : undefined}
             title={title}
             onClick={onOpen}
           >
+            {indicator === "approval" ? (
+              <span
+                role="img"
+                aria-label="等待权限审批"
+                title="等待权限审批"
+                className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
+              />
+            ) : indicator === "running" ? (
+              <span
+                role="img"
+                aria-label="正在回复"
+                title="正在回复"
+                className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
+              />
+            ) : null}
             <span className="truncate">{title}</span>
           </Button>
           {actions.length > 0 && (

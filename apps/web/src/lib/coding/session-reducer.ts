@@ -117,6 +117,10 @@ export type AgentSessionState = {
   usage: UsageUpdate | null;
   usageHistory: AgentUsagePoint[];
   nextSeq: number;
+  /** 是否已完成过一次 session/load 或由本次运行新建。切回已加载会话时直接复用内存状态。 */
+  hydrated?: boolean;
+  /** session/load 成功但服务端重放了 0 条历史消息（如旧版外部导入空壳会话）。 */
+  emptyHistory?: boolean;
 };
 
 const MAX_USAGE_HISTORY = 200;
@@ -141,6 +145,7 @@ export function createSessionState(init?: {
   configOptions?: SessionConfigOption[] | null;
   modes?: SessionModeState | null;
   meta?: Record<string, unknown> | null;
+  hydrated?: boolean;
 }): AgentSessionState {
   return {
     turns: [],
@@ -153,6 +158,8 @@ export function createSessionState(init?: {
     usage: null,
     usageHistory: [],
     nextSeq: 1,
+    hydrated: init?.hydrated ?? false,
+    emptyHistory: false,
   };
 }
 
@@ -168,9 +175,10 @@ export function applySessionMetadata(
   },
 ): AgentSessionState {
   const tier = extractAgentTier(meta._meta) ?? state.tier;
+  const nextTitle = state.title?.trim() ? state.title : meta.title;
   return {
     ...state,
-    title: meta.title ?? state.title,
+    title: nextTitle,
     updatedAt: meta.updatedAt ?? state.updatedAt,
     configOptions: meta.configOptions ? [...meta.configOptions] : state.configOptions,
     modes: meta.modes !== undefined ? (meta.modes ?? null) : state.modes,
@@ -185,19 +193,25 @@ export function resetSessionTimeline(state: AgentSessionState): AgentSessionStat
     turns: [],
     usageHistory: [],
     nextSeq: 1,
+    hydrated: false,
+    emptyHistory: false,
   };
 }
 
-/** loadSession 完成后把重放出来的未收尾轮次标记为 completed。 */
+/** loadSession 完成后把重放出来的未收尾轮次标记为 completed，并标记已加载。 */
 export function finishSessionReplay(state: AgentSessionState): AgentSessionState {
-  if (!state.turns.some((turn) => turn.status === "inProgress")) return state;
+  const hasRunning = state.turns.some((turn) => turn.status === "inProgress");
   return {
     ...state,
-    turns: state.turns.map((turn) =>
-      turn.status === "inProgress"
-        ? { ...turn, status: "completed", localEchoPending: undefined }
-        : turn,
-    ),
+    hydrated: true,
+    emptyHistory: state.turns.length === 0,
+    turns: hasRunning
+      ? state.turns.map((turn) =>
+          turn.status === "inProgress"
+            ? { ...turn, status: "completed", localEchoPending: undefined }
+            : turn,
+        )
+      : state.turns,
   };
 }
 
@@ -221,6 +235,8 @@ export function startLocalTurn(
   };
   return {
     ...state,
+    hydrated: true,
+    emptyHistory: false,
     turns: [...state.turns, turn],
   };
 }
