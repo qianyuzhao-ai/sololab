@@ -1854,6 +1854,13 @@ export function CodingWorkspace({
                 (entry) => entry.sessionId === active?.sessionId,
               )}
               onQueuePrompt={promptQueue.enqueue}
+              onSteerPrompt={(entry) =>
+                promptQueue.steer(
+                  entry,
+                  () => api.cancel({ sessionId: entry.sessionId, presetId: active?.presetId }),
+                  executePrompt,
+                )
+              }
               onRemoveQueuedPrompt={promptQueue.remove}
               onRetryQueuedPrompt={(id) => {
                 promptQueue.retry(id);

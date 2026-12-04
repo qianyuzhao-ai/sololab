@@ -17,9 +17,7 @@ export function composerPlaceholder({
   followUp: "steer" | "queue";
 }) {
   if (running) {
-    return followUp === "queue"
-      ? "按 ↩ 加入队列稍后发送，按 ⌘↩ 发送"
-      : "按 ↩ 发送，按 ⌘↩ 加入队列稍后发送";
+    return followUp === "queue" ? "按 ↩ 加入排队，按 ⌘↩ 插话" : "按 ↩ 插话，按 ⌘↩ 加入排队";
   }
   return hasConversation ? "输入 / 以使用命令，@ 调用笔记或记忆" : "描述任务或提出问题";
 }

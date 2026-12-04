@@ -7,11 +7,21 @@ export type QueuedPrompt = {
   label: string;
   prompt: AgentPromptInput[];
   status: "waiting" | "sending" | "failed";
+  priority?: "queue" | "steer";
 };
 
 export type PromptQueueController = {
   getQueue(): QueuedPrompt[];
-  enqueue(entry: Omit<QueuedPrompt, "status">): void;
+  enqueue(entry: Omit<QueuedPrompt, "status" | "priority">): void;
+  /**
+   * 插话 / 插队：将新消息插到当前会话队列最前并取消当前正在执行的轮次，
+   * 原轮次一旦结束立刻发送这条插话，优先于此前排队的普通消息。
+   */
+  steer(
+    entry: Omit<QueuedPrompt, "status" | "priority">,
+    cancel: () => Promise<void>,
+    execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+  ): Promise<void>;
   remove(id: string): void;
   retry(id: string): void;
   /**
@@ -41,6 +51,7 @@ export function createPromptQueueController(
 ): PromptQueueController {
   let queue: QueuedPrompt[] = [];
   const running = new Set<string>();
+  const steering = new Set<string>();
 
   const setQueue = (next: QueuedPrompt[]) => {
     queue = next;
@@ -63,7 +74,8 @@ export function createPromptQueueController(
       if (!next) return;
       try {
         const ok = await execute(sessionId, next.prompt);
-        if (ok) {
+        const wasSteering = steering.delete(sessionId);
+        if (ok || wasSteering) {
           setQueue(queue.filter((item) => item.id !== next.id));
         } else {
           setQueue(
@@ -72,6 +84,10 @@ export function createPromptQueueController(
           return;
         }
       } catch {
+        if (steering.delete(sessionId)) {
+          setQueue(queue.filter((item) => item.id !== next.id));
+          continue;
+        }
         setQueue(queue.map((item) => (item.id === next.id ? { ...item, status: "failed" } : item)));
         return;
       }
@@ -93,10 +109,14 @@ export function createPromptQueueController(
     return execution
       .then(
         async (ok) => {
-          if (ok) await drainInternal(sessionId, execute);
+          const wasSteering = steering.delete(sessionId);
+          if (ok || wasSteering) await drainInternal(sessionId, execute);
         },
-        () => {
-          // 错误已由 execute 写入时间线并处理认证跳转，此处仅释放 running 状态。
+        async () => {
+          // 若是插话触发的 cancel 导致本轮以异常结束，仍继续 drain 把插话发出去。
+          if (steering.delete(sessionId)) {
+            await drainInternal(sessionId, execute);
+          }
         },
       )
       .finally(() => {
@@ -115,11 +135,40 @@ export function createPromptQueueController(
     });
   };
 
+  const steer = async (
+    entry: Omit<QueuedPrompt, "status" | "priority">,
+    cancel: () => Promise<void>,
+    execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+  ): Promise<void> => {
+    const queued: QueuedPrompt = { ...entry, status: "waiting", priority: "steer" };
+    setQueue([queued, ...queue]);
+    if (running.has(entry.sessionId)) {
+      steering.add(entry.sessionId);
+      try {
+        await cancel();
+      } catch {
+        // 即使取消请求失败，也保留在队列最前等待当前轮结束自动派发。
+      }
+      if (!running.has(entry.sessionId)) {
+        steering.delete(entry.sessionId);
+        await drain(entry.sessionId, execute);
+      }
+      return;
+    }
+    try {
+      await cancel();
+    } catch {
+      // 忽略（当前轮可能刚好结束）。
+    }
+    await drain(entry.sessionId, execute);
+  };
+
   return {
     getQueue: () => queue,
     enqueue(entry) {
-      setQueue([...queue, { ...entry, status: "waiting" }]);
+      setQueue([...queue, { ...entry, status: "waiting", priority: "queue" }]);
     },
+    steer,
     remove(id) {
       const target = queue.find((item) => item.id === id);
       if (!target || target.status === "sending") return;
@@ -144,7 +193,15 @@ export function useAgentPromptQueue() {
   const controller = controllerRef.current;
 
   const enqueue = useCallback(
-    (entry: Omit<QueuedPrompt, "status">) => controller.enqueue(entry),
+    (entry: Omit<QueuedPrompt, "status" | "priority">) => controller.enqueue(entry),
+    [controller],
+  );
+  const steer = useCallback(
+    (
+      entry: Omit<QueuedPrompt, "status" | "priority">,
+      cancel: () => Promise<void>,
+      execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+    ) => controller.steer(entry, cancel, execute),
     [controller],
   );
   const remove = useCallback((id: string) => controller.remove(id), [controller]);
@@ -165,5 +222,5 @@ export function useAgentPromptQueue() {
     [controller],
   );
 
-  return { queue, enqueue, remove, retry, launch, drain };
+  return { queue, enqueue, steer, remove, retry, launch, drain };
 }

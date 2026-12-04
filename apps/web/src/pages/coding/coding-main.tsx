@@ -113,6 +113,7 @@ import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
 import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
+import { usePreferences } from "../../lib/preferences.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
 import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
@@ -247,7 +248,8 @@ type CodingMainProps = {
   approvals: PendingPermission[];
   onRespondPermission: (requestId: string, outcome: RequestPermissionOutcome) => Promise<void>;
   queuedPrompts: QueuedPrompt[];
-  onQueuePrompt: (entry: Omit<QueuedPrompt, "status">) => void;
+  onQueuePrompt: (entry: Omit<QueuedPrompt, "status" | "priority">) => void;
+  onSteerPrompt: (entry: Omit<QueuedPrompt, "status" | "priority">) => Promise<void>;
   onRemoveQueuedPrompt: (id: string) => void;
   onRetryQueuedPrompt: (id: string) => void;
   onSendPrompt: (blocks: AgentPromptInput[]) => Promise<boolean>;
@@ -301,6 +303,7 @@ function CodingMainContent({
   onRespondPermission,
   queuedPrompts,
   onQueuePrompt,
+  onSteerPrompt,
   onRemoveQueuedPrompt,
   onRetryQueuedPrompt,
   onSendPrompt,
@@ -311,6 +314,7 @@ function CodingMainContent({
   canCreateDraft,
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
+  const preferences = usePreferences();
   const hasComposer = Boolean(sessionId || canCreateDraft);
   const footerRef = useRef<HTMLElement>(null);
 
@@ -878,7 +882,10 @@ function CodingMainContent({
     }
   }
 
-  async function send(editedInput?: AgentPromptInput[]): Promise<boolean> {
+  async function send(
+    editedInput?: AgentPromptInput[],
+    followUpMode?: "queue" | "steer",
+  ): Promise<boolean> {
     const text = draft.trim();
     if (
       (!editedInput && !text && !attachments.length && !mentions.length) ||
@@ -913,19 +920,27 @@ function CodingMainContent({
 
     const firstMentionTitle = mentions[0] ? mentionDisplayMeta(mentions[0]).title : undefined;
 
-    // 模型正在回复时，ACP 协议按轮次执行，新消息加入队列在当前轮结束后自动发出。
+    // 模型正在回复时，按排队（等待当前轮结束）或插话（取消当前轮并插队发送）处理。
     if (activeTurn && sessionId) {
-      onQueuePrompt({
+      const entry = {
         id: crypto.randomUUID(),
         sessionId,
         label: text || firstMentionTitle || attachments[0]?.name || "附件",
         prompt: blocks,
-      });
+      };
+      const mode = followUpMode ?? preferences.codingFollowUp;
       if (!editedInput) {
         clearComposerDraft(draftKey);
         setDraft((value) => (value === draft ? "" : value));
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
         setMentions((current) => current.filter((item) => !mentions.includes(item)));
+      }
+      if (mode === "steer") {
+        void onSteerPrompt(entry);
+        stickToBottom.current = true;
+        scrollToEnd({ behavior: "auto" });
+      } else {
+        onQueuePrompt(entry);
       }
       return true;
     }
@@ -1278,7 +1293,9 @@ function CodingMainContent({
                           ? "发送失败"
                           : entry.status === "sending"
                             ? "发送中"
-                            : "排队中"}
+                            : entry.priority === "steer"
+                              ? "插话中"
+                              : "排队中"}
                       </span>
                       <span className="min-w-0 flex-1 truncate" title={entry.label}>
                         {entry.label}
@@ -1341,10 +1358,23 @@ function CodingMainContent({
                     cursorOffset={composerCursorOffset}
                     onChange={changeDraft}
                     onCursorChange={handleCursorChange}
-                    onSend={() => void send()}
+                    onSend={() => void send(undefined, preferences.codingFollowUp)}
+                    onAlternateSend={() =>
+                      void send(
+                        undefined,
+                        preferences.codingFollowUp === "queue" ? "steer" : "queue",
+                      )
+                    }
                     onStop={() => void stop()}
                     generating={Boolean(activeTurn)}
                     allowSteer={Boolean(sessionId)}
+                    sendLabel={
+                      activeTurn
+                        ? preferences.codingFollowUp === "queue"
+                          ? "排队"
+                          : "插话"
+                        : "发送"
+                    }
                     sendPending={sending}
                     disabled={Boolean(loading) || Boolean(loadError)}
                     variant="coding"
@@ -1399,15 +1429,11 @@ function CodingMainContent({
                         )}
                       </InputGroupButton>
                     )}
-                    placeholder={
-                      activeTurn
-                        ? "回复中，按 ↩ 加入排队稍后发送"
-                        : composerPlaceholder({
-                            running: false,
-                            hasConversation: turns.length > 0 || Boolean(sessionId),
-                            followUp: "queue",
-                          })
-                    }
+                    placeholder={composerPlaceholder({
+                      running: Boolean(activeTurn),
+                      hasConversation: turns.length > 0 || Boolean(sessionId),
+                      followUp: preferences.codingFollowUp,
+                    })}
                   />
                 </PopoverAnchor>
                 <PopoverContent

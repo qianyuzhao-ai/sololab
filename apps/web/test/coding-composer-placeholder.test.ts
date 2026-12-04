@@ -4,10 +4,10 @@ import { composerPlaceholder } from "../src/lib/coding/composer-placeholder.ts";
 describe("Coding 输入框占位文本", () => {
   it("模型回复中，按偏好说明 Enter 和 ⌘Enter", () => {
     expect(composerPlaceholder({ running: true, hasConversation: true, followUp: "steer" })).toBe(
-      "按 ↩ 发送，按 ⌘↩ 加入队列稍后发送",
+      "按 ↩ 插话，按 ⌘↩ 加入排队",
     );
     expect(composerPlaceholder({ running: true, hasConversation: true, followUp: "queue" })).toBe(
-      "按 ↩ 加入队列稍后发送，按 ⌘↩ 发送",
+      "按 ↩ 加入排队，按 ⌘↩ 插话",
     );
   });
 

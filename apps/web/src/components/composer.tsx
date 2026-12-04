@@ -14,6 +14,7 @@ export interface ComposerProps {
   /** agent 正在回复：主按钮变成停止。 */
   generating: boolean;
   allowSteer?: boolean;
+  sendLabel?: string;
   sendPending?: boolean;
   /** 没连上、版本太老时整个禁用。 */
   disabled?: boolean;
@@ -48,6 +49,7 @@ export function Composer({
   onStop,
   generating,
   allowSteer = false,
+  sendLabel,
   sendPending = false,
   disabled = false,
   placeholder = "发消息",
@@ -198,8 +200,8 @@ export function Composer({
           ) : (
             <InputGroupButton
               variant={coding ? "ghost" : "default"}
-              aria-label={generating ? "插话" : "发送"}
-              title={generating ? "插话" : "发送"}
+              aria-label={sendLabel ?? (generating ? "插话" : "发送")}
+              title={sendLabel ?? (generating ? "插话" : "发送")}
               onClick={() => {
                 onSend();
                 ref.current?.focus();

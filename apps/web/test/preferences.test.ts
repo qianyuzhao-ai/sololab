@@ -6,7 +6,7 @@ describe("偏好设置", () => {
   it("损坏的存储恢复为默认值", () => {
     expect(parsePreferences("{")).toEqual({
       theme: "system",
-      codingFollowUp: "steer",
+      codingFollowUp: "queue",
       codingRestoreLastSession: true,
       codingDefaultPermission: "agent",
     });
@@ -18,7 +18,7 @@ describe("偏好设置", () => {
       ),
     ).toEqual({
       theme: "system",
-      codingFollowUp: "steer",
+      codingFollowUp: "queue",
       codingRestoreLastSession: true,
       codingDefaultPermission: "agent",
     });
@@ -26,11 +26,11 @@ describe("偏好设置", () => {
   it("恢复配色、后续消息、启动恢复与默认权限偏好，并忽略旧的快捷键和通知设置", () => {
     expect(
       parsePreferences(
-        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"queue","codingRestoreLastSession":false,"codingDefaultPermission":"auto"}',
+        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"steer","codingRestoreLastSession":false,"codingDefaultPermission":"auto"}',
       ),
     ).toEqual({
       theme: "dark",
-      codingFollowUp: "queue",
+      codingFollowUp: "steer",
       codingRestoreLastSession: false,
       codingDefaultPermission: "auto",
     });

@@ -88,6 +88,28 @@ export function GeneralPage() {
             <NativeSelectOption value="plan">先做计划（Plan）</NativeSelectOption>
           </NativeSelect>
         </SettingRow>
+        <SettingRow
+          title="回复中按回车"
+          description={
+            preferences.codingFollowUp === "queue"
+              ? "当前直接回车加入排队，⌘ + 回车打断并插话。"
+              : "当前直接回车打断并插话，⌘ + 回车加入排队。"
+          }
+        >
+          <NativeSelect
+            aria-label="回复中按回车"
+            className="w-46"
+            value={preferences.codingFollowUp}
+            onChange={(event) =>
+              change({
+                codingFollowUp: event.target.value as Preferences["codingFollowUp"],
+              })
+            }
+          >
+            <NativeSelectOption value="queue">排队等待（默认）</NativeSelectOption>
+            <NativeSelectOption value="steer">立即插话</NativeSelectOption>
+          </NativeSelect>
+        </SettingRow>
       </SettingsGroup>
       {error && (
         <p role="alert" className="m-0 text-sm text-destructive">

@@ -104,4 +104,62 @@ describe("ACP prompt 调度与排队发送", () => {
     expect(controller.getQueue()).toEqual([]);
     expect(controller.isRunning("sess-2")).toBe(false);
   });
+
+  it("插话会取消当前轮并插到已有排队消息最前，原轮结束后立刻先发插话", async () => {
+    const controller = createPromptQueueController();
+    const calls: { sessionId: string; text: string; gate: ReturnType<typeof deferred<boolean>> }[] =
+      [];
+    let cancelCount = 0;
+    const execute = (sessionId: string, blocks: AgentPromptInput[]) => {
+      const text = blocks[0]?.type === "text" ? blocks[0].text : "";
+      const gate = deferred<boolean>();
+      calls.push({ sessionId, text, gate });
+      return gate.promise;
+    };
+
+    const flow = controller.launch("sess-3", [{ type: "text", text: "第一轮" }], execute);
+    await Promise.resolve();
+    expect(calls.map((c) => c.text)).toEqual(["第一轮"]);
+
+    controller.enqueue({
+      id: "q-normal",
+      sessionId: "sess-3",
+      label: "普通排队",
+      prompt: [{ type: "text", text: "普通排队" }],
+    });
+
+    await controller.steer(
+      {
+        id: "q-steer",
+        sessionId: "sess-3",
+        label: "紧急插话",
+        prompt: [{ type: "text", text: "紧急插话" }],
+      },
+      async () => {
+        cancelCount += 1;
+      },
+      execute,
+    );
+    expect(cancelCount).toBe(1);
+    expect(controller.getQueue().map((q) => [q.id, q.priority, q.status])).toEqual([
+      ["q-steer", "steer", "waiting"],
+      ["q-normal", "queue", "waiting"],
+    ]);
+
+    // 即使第一轮因取消而抛错，插话仍会立刻发出，随后再发普通排队消息。
+    calls[0]?.gate.reject(new Error("cancelled"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.map((c) => c.text)).toEqual(["第一轮", "紧急插话"]);
+
+    calls[1]?.gate.resolve(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.map((c) => c.text)).toEqual(["第一轮", "紧急插话", "普通排队"]);
+
+    calls[2]?.gate.resolve(true);
+    await flow;
+    expect(controller.getQueue()).toEqual([]);
+    expect(controller.isRunning("sess-3")).toBe(false);
+  });
 });

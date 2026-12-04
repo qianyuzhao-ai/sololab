@@ -12,7 +12,7 @@ export type Preferences = {
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
-  codingFollowUp: "steer",
+  codingFollowUp: "queue",
   codingRestoreLastSession: true,
   codingDefaultPermission: "agent",
 };
@@ -35,7 +35,7 @@ export function parsePreferences(raw: string | null): Preferences {
         : "agent";
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
-      codingFollowUp: value?.codingFollowUp === "queue" ? "queue" : "steer",
+      codingFollowUp: value?.codingFollowUp === "steer" ? "steer" : "queue",
       codingRestoreLastSession:
         typeof value?.codingRestoreLastSession === "boolean"
           ? value.codingRestoreLastSession
