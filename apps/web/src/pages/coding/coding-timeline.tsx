@@ -175,16 +175,20 @@ export function CodingTimeline({
     if (
       consumedPlanIds?.has(item.id) ||
       suppressedFallbackIds.has(item.id) ||
-      (item.type === "agentMessage" && !item.text && !item.blocks.some((b) => b.type !== "text")) ||
+      (item.type === "agentMessage" &&
+        !item.text.trim() &&
+        !item.blocks.some((b) => b.type !== "text")) ||
       (item.type === "thought" && !item.text.trim()) ||
       (item.type === "plan" && !item.entries.length)
     ) {
       continue;
     }
     const isQuestionTool = item.type === "toolCall" && questionsByItemId.has(item.id);
+    // 回复进行中保留阶段性正文作为分隔，只把夹在回复之前的思考和工具调用归为过程组；
+    // 整轮结束后再连同中间「进度更新」一起收进最终回复前的统一折叠项。
     const activity =
       item.type === "agentMessage"
-        ? latestMessage?.type === "agentMessage" && item !== latestMessage
+        ? !isRunning && latestMessage?.type === "agentMessage" && item !== latestMessage
         : !isQuestionTool &&
           item.type !== "userMessage" &&
           item.type !== "plan" &&
@@ -250,6 +254,15 @@ export function CodingTimeline({
           !isRunning &&
           !next?.activity &&
           (next?.items[0].type === "agentMessage" || nextIsQuestion);
+        const hasFollowingReply =
+          isActivity &&
+          groups.slice(index + 1).some((group) => {
+            const first = group.items[0];
+            return (
+              first.type === "agentMessage" ||
+              (first.type === "toolCall" && questionsByItemId.has(first.id))
+            );
+          });
         if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage")) {
           const itemQuestions = questionsByItemId.get(item.id);
           const isInteractiveQuestion =
@@ -258,6 +271,11 @@ export function CodingTimeline({
             <Fragment key={item.id}>
               <TimelineItem
                 item={item}
+                progress={
+                  item.type === "agentMessage" &&
+                  latestMessage?.type === "agentMessage" &&
+                  item !== latestMessage
+                }
                 questions={itemQuestions}
                 interactiveQuestion={isInteractiveQuestion}
                 onAnswer={
@@ -295,7 +313,12 @@ export function CodingTimeline({
             {entry.type === "toolCall" && renderApprovals(entry)}
           </Fragment>
         ));
-        if (isRunning) return <Fragment key={item.id}>{activityItems}</Fragment>;
+        // 回复进行中时，如果下面已经出现新的回复或提问，就把上面多条思考/工具自动收起；
+        // 还没出现新回复的最新一段继续展开，方便实时看进度。
+        const collapseRunningActivity = isRunning && hasFollowingReply && rest.length > 0;
+        if (isRunning && !collapseRunningActivity) {
+          return <Fragment key={item.id}>{activityItems}</Fragment>;
+        }
         const failures = activity.filter(
           (entry) => entry.type === "toolCall" && entry.status === "failed",
         ).length;

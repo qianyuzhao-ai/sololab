@@ -251,3 +251,78 @@ export const AskQuestion: StoryObj<typeof meta> = {
     ],
   },
 };
+
+export const RunningProgressFolded: StoryObj<typeof meta> = {
+  args: {
+    isRunning: true,
+    items: [
+      {
+        type: "userMessage",
+        id: "r-u1",
+        blocks: [{ type: "text", text: "运行检查并修复问题" }],
+      },
+      {
+        type: "agentMessage",
+        id: "r-m1",
+        text: "已完成代码实现和单元测试，正在运行格式化、代码检查、类型检查、单元测试与构建，等待结果中。",
+        blocks: [
+          {
+            type: "text",
+            text: "已完成代码实现和单元测试，正在运行格式化、代码检查、类型检查、单元测试与构建，等待结果中。",
+          },
+        ],
+      },
+      {
+        type: "thought",
+        id: "r-th1",
+        text: "先运行 web 测试和全量构建看有没有报错。",
+      },
+      {
+        type: "toolCall",
+        id: "r-tc1",
+        toolCallId: "tc-web-test",
+        title: "pnpm --filter @sololab/web test && pnpm build",
+        kind: "execute",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        type: "toolCall",
+        id: "r-tc2",
+        toolCallId: "tc-desktop-test",
+        title: "pnpm --filter @sololab/desktop test",
+        kind: "execute",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        type: "agentMessage",
+        id: "r-m2",
+        text: "已修正收起状态下折叠内容测试断言，正在重新执行全量代码检查、类型检查、单元测试与构建，等待命令完成。",
+        blocks: [
+          {
+            type: "text",
+            text: "已修正收起状态下折叠内容测试断言，正在重新执行全量代码检查、类型检查、单元测试与构建，等待命令完成。",
+          },
+        ],
+      },
+      {
+        type: "thought",
+        id: "r-th2",
+        text: "等待后台检查命令完成。",
+      },
+      {
+        type: "toolCall",
+        id: "r-tc3",
+        toolCallId: "tc-final-check",
+        title: "pnpm format && pnpm lint && pnpm typecheck",
+        kind: "execute",
+        status: "in_progress",
+        content: [],
+        locations: [],
+      },
+    ],
+  },
+};
