@@ -1122,7 +1122,7 @@ function CodingMainContent({
                       )}
                       {model && (thoughtLevel || extras.length > 0) && <DropdownMenuSeparator />}
                       {thoughtLevel && thoughtStops.length > 0 && (
-                        <div className="flex flex-col gap-2 px-2 py-2">
+                        <div className="flex flex-col gap-2.5 px-2.5 py-2">
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="text-muted-foreground">思考强度</span>
                             {displayedThoughtOption && (
@@ -1132,60 +1132,52 @@ function CodingMainContent({
                             )}
                           </div>
                           {thoughtStops.length > 1 && (
-                            <Slider
-                              aria-label="思考强度"
-                              min={0}
-                              max={thoughtStops.length - 1}
-                              step={1}
-                              disabled={updatingConfig}
-                              value={[displayedThoughtIndex]}
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onKeyDown={(event) => {
-                                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                                  event.stopPropagation();
-                                }
-                              }}
-                              onValueChange={(values) => {
-                                const nextIndex = values[0];
-                                if (nextIndex !== undefined) setSlidingThoughtIndex(nextIndex);
-                              }}
-                              onValueCommit={(values) => {
-                                const nextIndex = values[0];
-                                setSlidingThoughtIndex(null);
-                                const target =
-                                  nextIndex !== undefined ? thoughtStops[nextIndex] : undefined;
-                                if (target && target.value !== thoughtLevel.currentValue) {
-                                  void applyConfigOption(thoughtLevel.id, target.value);
-                                }
-                              }}
-                            />
+                            <div className="relative flex items-center">
+                              <Slider
+                                aria-label="思考强度"
+                                min={0}
+                                max={thoughtStops.length - 1}
+                                step={1}
+                                disabled={updatingConfig}
+                                value={[displayedThoughtIndex]}
+                                className="cursor-pointer [&_[data-slot=slider-range]]:bg-primary/25 dark:[&_[data-slot=slider-range]]:bg-primary/35 [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-6 [&_[data-slot=slider-thumb]]:border-border [&_[data-slot=slider-thumb]]:bg-background [&_[data-slot=slider-thumb]]:shadow-sm dark:[&_[data-slot=slider-thumb]]:bg-foreground [&_[data-slot=slider-track]]:h-6 [&_[data-slot=slider-track]]:rounded-full [&_[data-slot=slider-track]]:bg-muted"
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onKeyDown={(event) => {
+                                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                                    event.stopPropagation();
+                                  }
+                                }}
+                                onValueChange={(values) => {
+                                  const nextIndex = values[0];
+                                  if (nextIndex !== undefined) setSlidingThoughtIndex(nextIndex);
+                                }}
+                                onValueCommit={(values) => {
+                                  const nextIndex = values[0];
+                                  setSlidingThoughtIndex(null);
+                                  const target =
+                                    nextIndex !== undefined ? thoughtStops[nextIndex] : undefined;
+                                  if (target && target.value !== thoughtLevel.currentValue) {
+                                    void applyConfigOption(thoughtLevel.id, target.value);
+                                  }
+                                }}
+                              />
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 right-3 left-3 flex items-center justify-between"
+                              >
+                                {thoughtStops.map((entry, index) => (
+                                  <span
+                                    key={entry.value}
+                                    className={`size-1 rounded-full ${
+                                      index < displayedThoughtIndex
+                                        ? "bg-foreground/50"
+                                        : "bg-muted-foreground/45"
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </div>
                           )}
-                          <div className="flex items-center justify-between gap-1">
-                            {thoughtStops.map((entry, index) => {
-                              const activeStop = index === displayedThoughtIndex;
-                              return (
-                                <button
-                                  key={entry.value}
-                                  type="button"
-                                  disabled={updatingConfig}
-                                  title={entry.description ?? undefined}
-                                  className={`cursor-pointer rounded px-1 py-0.5 text-[11px] transition-colors ${
-                                    activeStop
-                                      ? "font-medium text-foreground"
-                                      : "text-muted-foreground hover:text-foreground"
-                                  }`}
-                                  onClick={() => {
-                                    setSlidingThoughtIndex(null);
-                                    if (entry.value !== thoughtLevel.currentValue) {
-                                      void applyConfigOption(thoughtLevel.id, entry.value);
-                                    }
-                                  }}
-                                >
-                                  {formatThoughtLevelLabel(entry)}
-                                </button>
-                              );
-                            })}
-                          </div>
                         </div>
                       )}
                       {extras.map((option) =>
