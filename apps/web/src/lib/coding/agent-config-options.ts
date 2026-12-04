@@ -15,6 +15,7 @@ export type GroupedSelectOptions = {
 };
 
 const STORAGE_PREFIX = "sololab.coding.agentConfig:";
+const PROJECTLESS_STORAGE_KEY = "__projectless__";
 
 const THOUGHT_LABELS: Record<string, string> = {
   none: "无",
@@ -154,10 +155,13 @@ export function formatModeOption(option: SessionConfigSelectOption): {
 
 export type SavedProjectConfigChoices = Record<string, string | boolean>;
 
+function projectChoiceStorageKey(project?: string): string {
+  return STORAGE_PREFIX + (project?.trim() || PROJECTLESS_STORAGE_KEY);
+}
+
 export function readProjectConfigChoices(project?: string): SavedProjectConfigChoices {
-  if (!project) return {};
   try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + project);
+    const raw = localStorage.getItem(projectChoiceStorageKey(project));
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -176,16 +180,59 @@ export function saveProjectConfigChoice(
   configId: string,
   value: string | boolean,
 ): void {
-  if (!project) return;
   try {
     const current = readProjectConfigChoices(project);
     localStorage.setItem(
-      STORAGE_PREFIX + project,
+      projectChoiceStorageKey(project),
       JSON.stringify({ ...current, [configId]: value }),
     );
   } catch {
     // 存不了不影响本次生效。
   }
+}
+
+/** 把已保存或草稿临时选中的配置值叠加到 Agent 配置模板上，用于新聊天草稿窗口渲染。 */
+export function applyConfigChoicesToTemplate(
+  template: { configOptions: SessionConfigOption[]; modes?: SessionModeState },
+  choices: SavedProjectConfigChoices,
+): { configOptions: SessionConfigOption[]; modes?: SessionModeState } {
+  const configOptions = template.configOptions.map((option) => {
+    const desired = choices[option.id];
+    if (desired === undefined) return option;
+    if (option.type === "boolean") {
+      return typeof desired === "boolean" ? { ...option, currentValue: desired } : option;
+    }
+    if (typeof desired !== "string") return option;
+    const valid = flattenSelectOptions(option.options).some((entry) => entry.value === desired);
+    return valid ? { ...option, currentValue: desired } : option;
+  });
+
+  let modes = template.modes;
+  if (modes && typeof choices.mode === "string") {
+    const desiredMode = choices.mode;
+    const validMode = modes.availableModes.some((entry) => entry.id === desiredMode);
+    if (validMode && desiredMode !== modes.currentModeId) {
+      modes = { ...modes, currentModeId: desiredMode };
+    }
+  }
+
+  return { configOptions, modes };
+}
+
+/** 若 Agent 的模式走的是 legacy modes（不在 configOptions 内），找出需要通过 setMode 同步的值。 */
+export function pendingLegacyModeOverride(
+  modes: SessionModeState | undefined,
+  configOptions: SessionConfigOption[],
+  saved: SavedProjectConfigChoices,
+): string | undefined {
+  if (!modes || modes.availableModes.length === 0) return undefined;
+  const hasModeConfig = configOptions.some(
+    (option) => option.type === "select" && (option.category === "mode" || option.id === "mode"),
+  );
+  if (hasModeConfig) return undefined;
+  const desired = saved.mode;
+  if (typeof desired !== "string" || desired === modes.currentModeId) return undefined;
+  return modes.availableModes.some((entry) => entry.id === desired) ? desired : undefined;
 }
 
 /** 找出需要同步给新建会话的项目偏好（只挑服务端选项里确实存在、且与当前值不同的项）。 */

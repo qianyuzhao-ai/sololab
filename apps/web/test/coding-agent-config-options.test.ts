@@ -1,12 +1,14 @@
 import type { SessionConfigOption } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
+  applyConfigChoicesToTemplate,
   findCurrentSelectOption,
   flattenSelectOptions,
   formatModeOption,
   formatThoughtLevelLabel,
   partitionConfigOptions,
   pendingConfigOverrides,
+  pendingLegacyModeOverride,
 } from "../src/lib/coding/agent-config-options.ts";
 
 const sampleOptions: SessionConfigOption[] = [
@@ -110,5 +112,44 @@ describe("ACP configOptions 辅助函数", () => {
       { configId: "model", value: "claude-opus-5.5" },
       { configId: "fast_mode", value: true },
     ]);
+  });
+
+  it("草稿模板叠加偏好时只应用合法值并同步 legacy modes", () => {
+    const applied = applyConfigChoicesToTemplate(
+      {
+        configOptions: sampleOptions,
+        modes: {
+          currentModeId: "default",
+          availableModes: [
+            { id: "default", name: "Default" },
+            { id: "plan", name: "Plan" },
+          ],
+        },
+      },
+      {
+        model: "claude-opus-5.5",
+        mode: "plan",
+        thought_level: "invalid",
+        fast_mode: true,
+      },
+    );
+    const parts = partitionConfigOptions(applied.configOptions, applied.modes);
+    expect(parts.model?.currentValue).toBe("claude-opus-5.5");
+    expect(parts.thoughtLevel?.currentValue).toBe("high");
+    expect(parts.mode?.currentValue).toBe("plan");
+    expect(applied.modes?.currentModeId).toBe("plan");
+  });
+
+  it("当模式不在 configOptions 中时计算 legacy setMode 覆盖", () => {
+    const modes = {
+      currentModeId: "default",
+      availableModes: [
+        { id: "default", name: "Default" },
+        { id: "auto", name: "Auto" },
+      ],
+    };
+    expect(pendingLegacyModeOverride(modes, [], { mode: "auto" })).toBe("auto");
+    expect(pendingLegacyModeOverride(modes, [], { mode: "default" })).toBeUndefined();
+    expect(pendingLegacyModeOverride(modes, sampleOptions, { mode: "auto" })).toBeUndefined();
   });
 });

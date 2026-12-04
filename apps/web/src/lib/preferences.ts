@@ -6,10 +6,12 @@ export const PREFERENCES_KEY = "sololab.preferences";
 export type Preferences = {
   theme: "system" | "light" | "dark";
   codingFollowUp: "steer" | "queue";
+  codingRestoreLastSession: boolean;
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   codingFollowUp: "steer",
+  codingRestoreLastSession: true,
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -18,6 +20,10 @@ export function parsePreferences(raw: string | null): Preferences {
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
       codingFollowUp: value?.codingFollowUp === "queue" ? "queue" : "steer",
+      codingRestoreLastSession:
+        typeof value?.codingRestoreLastSession === "boolean"
+          ? value.codingRestoreLastSession
+          : true,
     };
   } catch {
     return DEFAULT_PREFERENCES;
