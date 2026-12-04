@@ -5,6 +5,7 @@
  * ACP Agent 中心（agent-center.ts）在这里，界面经 IPC 用它；
  * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts / workspace-files.ts）、笔记（notes-store.ts）也在这里。
  */
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { serializeAgentError } from "@sololab/agent-protocol";
 import {
@@ -38,6 +39,7 @@ import { AgentConfigStore } from "./agent-config.ts";
 import { AgentProjectsStore } from "./agent-projects.ts";
 import { AgentSessionsStateStore } from "./agent-sessions-state.ts";
 import { setAppIdentity } from "./app-identity.ts";
+import { AppUpdater } from "./app-updater.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
@@ -110,6 +112,8 @@ const rendererRoot = app.isPackaged
 
 let mainWindow: BrowserWindow | undefined;
 let quitting = false;
+let cleanupPromise: Promise<void> | undefined;
+let cleanedUp = false;
 
 /** 笔记中心：页面存在 App 数据目录的数据库里。界面和 agent 的工具都走它。 */
 const pages = new NotesStore(join(app.getPath("userData"), "notes"));
@@ -807,6 +811,9 @@ function registerIpc() {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
     nativeTheme.themeSource = theme satisfies ThemeSource;
   });
+  handle(channels.updaterState, () => appUpdater.getState());
+  handle(channels.updaterCheck, () => appUpdater.check());
+  handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
 }
 
 // 界面传来的参数都要检查类型，别信它。
@@ -919,6 +926,8 @@ if (!app.requestSingleInstanceLock()) {
       return false;
     });
     registerIpc();
+    appUpdater.subscribe((state) => sendToUi(channels.updaterEvent, state));
+    appUpdater.start();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
     memories.subscribe((event) => sendToUi(channels.memoriesEvent, event));
     canvases.subscribe((event) => sendToUi(channels.canvasEvent, event));
@@ -956,21 +965,48 @@ if (!app.requestSingleInstanceLock()) {
 
   // 退出前先把子进程停干净，再真正退出。
   app.on("before-quit", (event) => {
-    if (quitting) return;
-    quitting = true;
+    if (cleanedUp) return;
     event.preventDefault();
-    terminals.stopAll();
-    browsers.closeAll();
-    fileWatchers.closeAll();
-    usageQuota.stopPolling();
-    usageTray.destroy();
-    usageStore.close();
-    void notesMcp.stop();
-    pages.close();
-    void memoryMcp.stop();
-    memories.close();
-    void canvasMcp.stop();
-    canvases.close();
-    void agentCenter.shutdown().finally(() => app.quit());
+    void prepareForQuit().finally(() => app.quit());
   });
+}
+
+const appUpdater = new AppUpdater({
+  enabled: app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")),
+  currentVersion: app.getVersion(),
+  disabledReason: app.isPackaged
+    ? "本机打包版本未配置更新源，请使用 GitHub Releases 安装包"
+    : "开发模式不检查自动更新",
+  prepareForInstall: async () => {
+    await prepareForQuit();
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.destroy();
+    }
+  },
+});
+
+function prepareForQuit(): Promise<void> {
+  quitting = true;
+  if (!cleanupPromise) {
+    cleanupPromise = (async () => {
+      appUpdater.stop();
+      terminals.stopAll();
+      browsers.closeAll();
+      fileWatchers.closeAll();
+      usageQuota.stopPolling();
+      usageTray.destroy();
+      usageStore.close();
+      pages.close();
+      memories.close();
+      canvases.close();
+      await Promise.allSettled([
+        notesMcp.stop(),
+        memoryMcp.stop(),
+        canvasMcp.stop(),
+        agentCenter.shutdown(),
+      ]);
+      cleanedUp = true;
+    })();
+  }
+  return cleanupPromise;
 }

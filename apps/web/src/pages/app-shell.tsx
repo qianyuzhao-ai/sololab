@@ -19,6 +19,7 @@ import {
 } from "../components/ui/tooltip.tsx";
 import { isDesktop } from "../lib/platform.ts";
 import { matchAppShortcut } from "../lib/shortcuts.ts";
+import { useAppUpdater } from "../lib/use-app-updater.ts";
 
 type Shell = {
   sidebarOpen: boolean;
@@ -204,6 +205,11 @@ function TitleBar({
 /** 左边一列：上面是功能入口，下面是设置。 */
 function Rail({ module }: { module: AppModule }) {
   const href = useLocation({ select: (location) => location.href });
+  const { state: updater } = useAppUpdater();
+  const hasReadyUpdate = updater.phase === "downloaded";
+  const settingsTooltip = hasReadyUpdate
+    ? `偏好设置（新版本 v${updater.availableVersion ?? ""} 可更新）`
+    : "偏好设置";
 
   return (
     <nav
@@ -226,14 +232,25 @@ function Rail({ module }: { module: AppModule }) {
       <div className="mt-auto flex flex-col items-center gap-2.5">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="hover:bg-foreground/20!" asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative hover:bg-foreground/20!"
+              asChild
+            >
               <Link to="/settings/general" state={{ settingsReturnTo: href }} aria-label="偏好设置">
                 <Settings />
+                {hasReadyUpdate && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-green-600 dark:bg-green-400"
+                  />
+                )}
               </Link>
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right">
-            偏好设置
+            {settingsTooltip}
             <KbdGroup>
               <Kbd>⌘</Kbd>
               <Kbd>,</Kbd>

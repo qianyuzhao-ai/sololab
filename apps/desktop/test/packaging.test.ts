@@ -66,7 +66,12 @@ type ReleaseConfigResult = {
     artifactName: string;
     sign: boolean;
   };
-  publish: null;
+  publish: Array<{
+    provider: string;
+    owner: string;
+    repo: string;
+    releaseType: string;
+  }>;
 };
 
 describe("正式发布打包配置 electron-builder.release.mjs", () => {
@@ -95,7 +100,14 @@ describe("正式发布打包配置 electron-builder.release.mjs", () => {
       artifactName: "SoloLab-${version}-${arch}.${ext}",
       sign: false,
     });
-    expect(cfg.publish).toBeNull();
+    expect(cfg.publish).toEqual([
+      {
+        provider: "github",
+        owner: "qianyuzhao-ai",
+        repo: "sololab",
+        releaseType: "draft",
+      },
+    ]);
   });
 
   it("仅配齐签名证书与密码时不开启公证", async () => {

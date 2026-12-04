@@ -16,6 +16,7 @@ import {
   type NotesAIEvent,
   type PagesEvent,
   type TerminalEvent,
+  type UpdateState,
   type UsageEvent,
   unwrapAgentOutcome,
   type VoiceEvent,
@@ -280,6 +281,12 @@ const api: DesktopApi = {
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
     onNavigate: (listener) => on<string>(channels.appNavigate, listener),
+  },
+  updater: {
+    state: () => invoke(channels.updaterState),
+    check: () => invoke(channels.updaterCheck),
+    quitAndInstall: () => invoke(channels.updaterQuitAndInstall),
+    onEvent: (listener) => on<UpdateState>(channels.updaterEvent, listener),
   },
 };
 

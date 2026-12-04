@@ -39,6 +39,7 @@
 | `pnpm dev`           | 只启动界面（http://localhost:5173）。浏览器里没有 ACP Agent、终端、内置浏览器这些本机能力 |
 | `pnpm storybook`     | 启动组件展示页（http://localhost:6006）                                                   |
 | `pnpm check:pr`      | 推送与提 PR 前跑全套本地检查（版本一致、Biome、类型检查、单元测试、网页与桌面端构建）     |
+| `pnpm version:bump`  | 一键同步升级 `apps/desktop` 与 `apps/web` 版本号（如 `pnpm version:bump patch`）          |
 | `pnpm release:local` | 打包签名，装进「应用程序」并重新打开。要先在本机钥匙串装好 Developer ID Application 证书  |
 
 ### 分支规范与 PR 前检查
@@ -57,15 +58,20 @@ pnpm check:pr
 
 - **日常 PR CI**（`.github/workflows/ci.yml`）：在向 `main` 或 `dev` 提 PR 时触发，对非文档改动运行轻量检查（版本号一致、Biome、类型检查、网页与桌面端构建；纯文档变更自动跳过构建并直接放行），单元测试放在本地推送前执行以节省远端资源。
 - **macOS 安装包发布**（`.github/workflows/release.yml`）：只在 `main` 分支执行，先打标签再发布：
-  1. 在 `dev` 提 PR 合入 `main` 时，同步更新 `apps/desktop/package.json` 和 `apps/web/package.json` 的 `version`；
+  1. 用 `pnpm version:bump patch`（或指定版本号）同步更新 `apps/desktop/package.json` 和 `apps/web/package.json` 的 `version`，通过 PR 合入 `main`；
   2. 在最新的 `main` 分支上打标签并推送（`git checkout main && git pull && git tag v2.0.1 && git push origin v2.0.1`），工作流会严格校验 tag 位于 `main` 且与版本号一致（或手动触发时填入该 tag）；
-  3. 自动在 `macos-26` 上打 `arm64` 的 `.dmg`、`.zip` 与 `SHA256SUMS.txt` 并生成 **Draft Release**，确认后手动点击发布。
+  3. 自动在 `macos-26` 上打 `arm64` 的 `.dmg`、`.zip`、`latest-mac.yml` 与 `SHA256SUMS.txt` 并生成 **Draft Release**，确认后手动点击发布。
+  4. **应用内自动更新**：通过 GitHub Releases 发布的安装包已内置 `electron-updater`（启动 10 秒后与每 4 小时检查 `latest-mac.yml`，后台下载完成后可在「偏好设置 → 外观与使用 → 关于与更新」点「重启更新」）。
   - 可在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置以下 Secrets（未配齐时会自动降级并在 Release 说明标明）：
     - `CSC_LINK`：Developer ID Application `.p12` 证书的 base64 内容
     - `CSC_KEY_PASSWORD`：`.p12` 证书导出密码
     - `APPLE_API_KEY_BASE64`：App Store Connect API Key（`.p8`）的 base64 内容
     - `APPLE_API_KEY_ID`：API Key ID
     - `APPLE_API_ISSUER`：Issuer ID
+
+### 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
 
 ### 卡住了
 
