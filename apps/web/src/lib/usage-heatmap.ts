@@ -29,7 +29,20 @@ export type HeatmapGrid = {
   monthLabels: HeatmapMonthLabel[];
   totalWeeks: number;
   maxValue: number;
+  scaleMax: number;
+  totalValue: number;
+  activeDays: number;
 };
+
+/** 各指标的日基准参考上限，避免单日或低用量日期被强制顶满至最亮等级。 */
+export const HEATMAP_METRIC_SCALE_FLOOR: Record<HeatmapMetric, number> = {
+  totalTokens: 1_000_000,
+  requests: 30,
+  estimatedCostUsd: 3,
+};
+
+/** 相对上限的分级阈值比例（对应等级 1/2/3 的上限比例，超过最后一个比例为等级 4）。 */
+export const HEATMAP_LEVEL_RATIOS = [0.15, 0.4, 0.7] as const;
 
 const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] as const;
 const DEFAULT_WEEKS = 53;
@@ -48,23 +61,13 @@ function metricValue(point: UsageDailyPoint | undefined, metric: HeatmapMetric):
   return Math.max(0, point.totalTokens);
 }
 
-function computeLevel(
-  value: number,
-  maxValue: number,
-  sortedNonZero: readonly number[],
-): HeatmapLevel {
-  if (value <= 0 || maxValue <= 0) return 0;
-  if (sortedNonZero.length >= 4) {
-    const q1 = sortedNonZero[Math.floor((sortedNonZero.length - 1) * 0.25)] ?? 0;
-    const q2 = sortedNonZero[Math.floor((sortedNonZero.length - 1) * 0.5)] ?? 0;
-    const q3 = sortedNonZero[Math.floor((sortedNonZero.length - 1) * 0.75)] ?? 0;
-    if (value <= q1) return 1;
-    if (value <= q2) return 2;
-    if (value <= q3) return 3;
-    return 4;
-  }
-  const scaled = Math.ceil((value / maxValue) * 4);
-  return Math.min(4, Math.max(1, scaled)) as HeatmapLevel;
+function computeLevel(value: number, scaleMax: number): HeatmapLevel {
+  if (value <= 0 || scaleMax <= 0) return 0;
+  const ratio = value / scaleMax;
+  if (ratio <= HEATMAP_LEVEL_RATIOS[0]) return 1;
+  if (ratio <= HEATMAP_LEVEL_RATIOS[1]) return 2;
+  if (ratio <= HEATMAP_LEVEL_RATIOS[2]) return 3;
+  return 4;
 }
 
 /**
@@ -100,6 +103,8 @@ export function buildUsageHeatmap(
   const monthLabels: HeatmapMonthLabel[] = [];
   const nonZeroValues: number[] = [];
   let maxValue = 0;
+  let totalValue = 0;
+  let activeDays = 0;
 
   for (let weekIndex = 0; weekIndex < totalWeeks; weekIndex += 1) {
     const column: HeatmapCell[] = [];
@@ -118,6 +123,8 @@ export function buildUsageHeatmap(
 
       if (!isFuture && value > 0) {
         nonZeroValues.push(value);
+        totalValue += value;
+        activeDays += 1;
         if (value > maxValue) maxValue = value;
       }
 
@@ -159,10 +166,16 @@ export function buildUsageHeatmap(
   }
 
   nonZeroValues.sort((a, b) => a - b);
+  const referenceMax =
+    nonZeroValues.length >= 8
+      ? (nonZeroValues[Math.floor((nonZeroValues.length - 1) * 0.95)] ?? maxValue)
+      : maxValue;
+  const scaleMax = Math.max(referenceMax, HEATMAP_METRIC_SCALE_FLOOR[metric]);
+
   for (const column of weeks) {
     for (const cell of column) {
       if (!cell.isFuture) {
-        cell.level = computeLevel(cell.value, maxValue, nonZeroValues);
+        cell.level = computeLevel(cell.value, scaleMax);
       }
     }
   }
@@ -172,5 +185,8 @@ export function buildUsageHeatmap(
     monthLabels,
     totalWeeks,
     maxValue,
+    scaleMax,
+    totalValue,
+    activeDays,
   };
 }
