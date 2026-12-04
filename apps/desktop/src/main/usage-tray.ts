@@ -129,7 +129,13 @@ export class UsageTrayController {
         nodeIntegration: false,
       },
     });
-    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // macOS 下调用 setVisibleOnAllWorkspaces 默认会把整个进程切换为 UIElementApplication，
+    // 导致主窗口激活时顶栏仍停留在上一个 App 的菜单、SoloLab 菜单栏和 Dock 行为异常；
+    // 传入 skipTransformProcessType: true 保持正常前台应用进程类型。
+    window.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: true,
+      skipTransformProcessType: true,
+    });
     window.on("blur", () => {
       this.#lastBlurAt = Date.now();
       if (!window.isDestroyed()) window.hide();
