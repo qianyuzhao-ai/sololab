@@ -6,13 +6,17 @@
 import type { CenterEvent } from "@sololab/codex-protocol";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
+  type AgentEvent,
+  type AgentRequestOutcome,
   type BrowserEvent,
   type CodexRuntimeProgress,
   channels,
   type DesktopApi,
+  type FileWatchEvent,
   type NotesAIEvent,
   type PagesEvent,
   type TerminalEvent,
+  unwrapAgentOutcome,
 } from "../shared/api.ts";
 
 /**
@@ -26,6 +30,12 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
     const text = error instanceof Error ? error.message : String(error);
     throw new Error(text.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ""));
   }
+}
+
+/** 调主进程 ACP 通道，使用 AgentRequestOutcome 保留结构化错误（如 -32000 认证错误）。 */
+async function invokeAgent<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const outcome = await invoke<AgentRequestOutcome<T>>(channel, ...args);
+  return unwrapAgentOutcome(outcome);
 }
 
 /** 订阅主进程推过来的事件，返回取消订阅的函数。 */
@@ -48,6 +58,38 @@ const browsers = new Map<string, () => void>();
 const noteAIListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
+  agent: {
+    connect: () => invokeAgent(channels.agentConnect),
+    status: () => invokeAgent(channels.agentStatus),
+    restart: () => invokeAgent(channels.agentRestart),
+    stderr: () => invoke(channels.agentStderr),
+    listSessions: (params) => invokeAgent(channels.agentListSessions, params),
+    newSession: (params) => invokeAgent(channels.agentNewSession, params),
+    loadSession: (params) => invokeAgent(channels.agentLoadSession, params),
+    forkSession: (params) => invokeAgent(channels.agentForkSession, params),
+    closeSession: (params) => invokeAgent(channels.agentCloseSession, params),
+    prompt: (params) => invokeAgent(channels.agentPrompt, params),
+    cancel: (params) => invokeAgent(channels.agentCancel, params),
+    setConfigOption: (params) => invokeAgent(channels.agentSetConfigOption, params),
+    setMode: (params) => invokeAgent(channels.agentSetMode, params),
+    respondPermission: (requestId, outcome) =>
+      invoke(channels.agentRespondPermission, requestId, outcome),
+    onEvents: (listener) => on<AgentEvent[]>(channels.agentEvents, listener),
+    listProjects: () => invoke(channels.agentListProjects),
+    addProject: (path) => invoke(channels.agentAddProject, path),
+    removeProject: (path) => invoke(channels.agentRemoveProject, path),
+    pickProject: () => invoke(channels.agentPickProject),
+    pickFolder: (title) => invoke(channels.agentPickFolder, title),
+    pickAttachments: () => invoke(channels.agentPickAttachments),
+    droppedAttachments: (files) =>
+      invoke(
+        channels.agentDroppedAttachments,
+        files.map((file) => webUtils.getPathForFile(file)),
+      ),
+    getConfig: () => invokeAgent(channels.agentGetConfig),
+    saveConfig: (input) => invokeAgent(channels.agentSaveConfig, input),
+    probeAgent: (presetId) => invokeAgent(channels.agentProbe, presetId),
+  },
   notesAI: {
     async start(id, request, listener) {
       const off = onFor<NotesAIEvent>(channels.notesAIEvent, id, (event) => {
@@ -159,6 +201,16 @@ const api: DesktopApi = {
     openWithApps: () => invoke(channels.filesOpenWithApps),
     openWith: (path, app) => invoke(channels.filesOpenWith, path, app),
     reveal: (path) => invoke(channels.filesReveal, path),
+    readDirectory: (path) => invoke(channels.filesReadDirectory, path),
+    readFile: (path) => invoke(channels.filesReadFile, path),
+    writeFile: (path, dataBase64, options) =>
+      invoke(channels.filesWriteFile, path, dataBase64, options),
+    createDirectory: (path) => invoke(channels.filesCreateDirectory, path),
+    watch: (watchId, path) => invoke(channels.filesWatch, watchId, path),
+    unwatch: (watchId) => invoke(channels.filesUnwatch, watchId),
+    onChanged: (listener) => on<FileWatchEvent>(channels.filesChanged, listener),
+    searchFiles: (root, query) => invoke(channels.filesSearch, root, query),
+    gitExec: (cwd, args) => invoke(channels.filesGitExec, cwd, args),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),

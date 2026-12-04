@@ -7,7 +7,9 @@ import type {
   AgentCapabilities,
   AgentConnectionState,
   AgentEvent,
+  AgentRequestOutcome,
   AuthMethod,
+  AvailableCommand,
   CloseSessionResponse,
   ContentBlock,
   ForkSessionResponse,
@@ -16,9 +18,16 @@ import type {
   LoadSessionResponse,
   NewSessionResponse,
   PendingPermission,
+  PermissionOption,
+  PermissionOptionKind,
+  Plan,
+  PlanEntry,
   PromptResponse,
   RequestPermissionOutcome,
+  SerializedAgentError,
   SessionConfigOption,
+  SessionConfigSelectGroup,
+  SessionConfigSelectOption,
   SessionId,
   SessionInfo,
   SessionModeState,
@@ -26,13 +35,22 @@ import type {
   SessionUpdate,
   SetSessionConfigOptionResponse,
   SetSessionModeResponse,
+  StopReason,
+  ToolCall,
+  ToolCallContent,
+  ToolCallLocation,
+  ToolCallStatus,
+  ToolKind,
+  UsageUpdate,
 } from "@sololab/agent-protocol";
 
 export type {
   AgentCapabilities,
   AgentConnectionState,
   AgentEvent,
+  AgentRequestOutcome,
   AuthMethod,
+  AvailableCommand,
   CloseSessionResponse,
   ContentBlock,
   ForkSessionResponse,
@@ -41,9 +59,16 @@ export type {
   LoadSessionResponse,
   NewSessionResponse,
   PendingPermission,
+  PermissionOption,
+  PermissionOptionKind,
+  Plan,
+  PlanEntry,
   PromptResponse,
   RequestPermissionOutcome,
+  SerializedAgentError,
   SessionConfigOption,
+  SessionConfigSelectGroup,
+  SessionConfigSelectOption,
   SessionId,
   SessionInfo,
   SessionModeState,
@@ -51,7 +76,31 @@ export type {
   SessionUpdate,
   SetSessionConfigOptionResponse,
   SetSessionModeResponse,
+  StopReason,
+  ToolCall,
+  ToolCallContent,
+  ToolCallLocation,
+  ToolCallStatus,
+  ToolKind,
+  UsageUpdate,
 };
+
+/** 零依赖跨进程错误还原（供 preload 使用，避免把 SDK/zod 打进 preload）。 */
+export function unwrapAgentOutcome<T>(outcome: AgentRequestOutcome<T>): T {
+  if (outcome.ok) return outcome.result;
+  const { error } = outcome;
+  const reconstructed = new Error(error.message) as Error & { code?: number; data?: unknown };
+  if (error.kind === "rpc") {
+    // contextBridge 克隆 Error 时会保留 name 和 message，自定义属性可能被丢弃；
+    // 对 -32000 额外赋予 AgentAuthRequiredError 名称，渲染进程就能精确识别。
+    reconstructed.name = error.code === -32000 ? "AgentAuthRequiredError" : "AgentRpcError";
+    reconstructed.code = error.code;
+    if (error.data !== undefined) reconstructed.data = error.data;
+  } else if (error.kind === "disconnected") {
+    reconstructed.name = "AgentDisconnectedError";
+  }
+  throw reconstructed;
+}
 
 /** 内置与自定义 ACP Agent 预设标识。 */
 export type AgentPresetId = "agy" | "codex" | "claude" | "gemini" | "custom";
@@ -146,7 +195,8 @@ export type AgentListSessionsParams = {
 };
 
 export type AgentNewSessionParams = {
-  cwd: string;
+  /** 可选：不传时主进程自动回退到用户主目录（用于「无项目新聊天」）。 */
+  cwd?: string;
   additionalDirectories?: string[];
 };
 
@@ -214,8 +264,8 @@ export interface AgentApi {
   stderr(): Promise<string[]>;
 
   listSessions(params?: AgentListSessionsParams): Promise<ListSessionsResponse>;
-  /** 新建会话，主进程自动挂载 sololab_notes HTTP MCP。 */
-  newSession(params: AgentNewSessionParams): Promise<AgentNewSessionResult>;
+  /** 新建会话，主进程自动挂载 sololab_notes HTTP MCP；省略 cwd 时自动回退到默认目录。 */
+  newSession(params?: AgentNewSessionParams): Promise<AgentNewSessionResult>;
   /** 加载历史会话；重放的 session/update 通过 onEvents 推送，且保证在返回前 flush 完毕。 */
   loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse>;
   forkSession(params: AgentForkSessionParams): Promise<ForkSessionResponse>;

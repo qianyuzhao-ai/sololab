@@ -244,13 +244,18 @@ export function deserializeAgentError(error: SerializedAgentError): Error {
   return new Error(error.message);
 }
 
-/** 判断是不是 ACP 的「未登录 / 需要认证」错误。 */
+/** 判断是不是 ACP 的「未登录 / 需要认证」错误（兼容跨 Electron contextBridge 的 Error.name）。 */
 export function isAuthRequiredError(error: unknown): boolean {
   if (error instanceof AgentRpcError || error instanceof RequestError) {
     return error.code === ACP_AUTH_REQUIRED_CODE;
   }
-  if (typeof error === "object" && error !== null && "code" in error) {
-    return (error as { code?: unknown }).code === ACP_AUTH_REQUIRED_CODE;
+  if (typeof error === "object" && error !== null) {
+    if ("code" in error && (error as { code?: unknown }).code === ACP_AUTH_REQUIRED_CODE) {
+      return true;
+    }
+    if ("name" in error && (error as { name?: unknown }).name === "AgentAuthRequiredError") {
+      return true;
+    }
   }
   return false;
 }
