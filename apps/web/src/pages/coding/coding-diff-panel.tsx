@@ -1,4 +1,3 @@
-import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronRight, GitBranch, List } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -27,11 +26,12 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { parseFilePatch, splitUnifiedDiff } from "../../lib/coding/diff.ts";
+import { gitExec } from "../../lib/desktop.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
-const WORKSPACE_DIFF_LIMIT = 512 * 1024;
 const COMMIT_LIMIT = 30;
 // 默认展开的上限：单个文件行数太多、或者累计太多时先收起，免得一次渲染几万行。
 const OPEN_FILE_LINES = 1000;
@@ -41,7 +41,6 @@ const OPEN_TOTAL_LINES = 4000;
 type GitView = { type: "uncommitted" } | { type: "all" } | { type: "commit"; sha: string };
 type Commit = { short: string; sha: string; subject: string; author: string; time: number };
 
-const GIT = ["git", "--no-pager", "-c", "core.quotePath=false"];
 const DIFF_OPTIONS = ["--no-ext-diff", "--no-textconv", "--no-color"];
 
 type ListPosition = "auto" | "left" | "right";
@@ -86,11 +85,9 @@ function gitViewKey(view: GitView) {
 
 /** 只看项目工作区的 git 改动。标题栏显示「主分支 → 当前分支」。 */
 export function CodingDiffPanel({
-  client,
   project,
   ...controls
 }: {
-  client: CodexConnection;
   project?: string;
 } & CodingPanelControls) {
   const [gitView, setGitView] = useState<GitView>({ type: "uncommitted" });
@@ -119,20 +116,14 @@ export function CodingDiffPanel({
 
   const git = async (args: string[], error: string) => {
     if (!project) throw new Error(error);
-    const result = await client.request<v2.CommandExecResponse>("command/exec", {
-      command: [...GIT, ...args],
-      cwd: project,
-      sandboxPolicy: { type: "readOnly", networkAccess: false },
-      timeoutMs: 5000,
-      outputBytesCap: WORKSPACE_DIFF_LIMIT,
-    });
+    const result = await gitExec(project, args);
     if (result.exitCode !== 0) throw new Error(error);
     return result.stdout;
   };
 
-  const gitEnabled = Boolean(project);
+  const gitEnabled = isDesktop && Boolean(project);
   const branch = useQuery({
-    queryKey: ["codex", "workspace-branch", project],
+    queryKey: ["workspace", "diff-branch", project],
     enabled: gitEnabled,
     retry: false,
     queryFn: async () => {
@@ -143,7 +134,7 @@ export function CodingDiffPanel({
   });
   // 主分支跟当前分支的分叉点，「所有更改」从这里算。找不到（没有远端、也没有 main/master）就不显示这一项。
   const base = useQuery({
-    queryKey: ["codex", "workspace-base", project],
+    queryKey: ["workspace", "diff-base", project],
     enabled: gitEnabled,
     retry: false,
     queryFn: async () => {
@@ -162,7 +153,7 @@ export function CodingDiffPanel({
     },
   });
   const commits = useQuery({
-    queryKey: ["codex", "workspace-commits", project],
+    queryKey: ["workspace", "diff-commits", project],
     enabled: gitEnabled,
     retry: false,
     queryFn: async () => {
@@ -181,8 +172,8 @@ export function CodingDiffPanel({
   });
   const workspace = useQuery({
     queryKey: [
-      "codex",
-      "workspace-diff",
+      "workspace",
+      "diff-content",
       project,
       gitViewKey(gitView),
       base.data?.sha,

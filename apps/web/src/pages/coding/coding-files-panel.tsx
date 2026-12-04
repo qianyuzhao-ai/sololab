@@ -1,5 +1,5 @@
 import type { Text } from "@codemirror/state";
-import type { CodexConnection, FuzzyFileSearchResponse, v2 } from "@sololab/codex-protocol";
+import type { GitExecResult } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -52,13 +52,26 @@ import {
   type GitStatus,
   isIgnored,
   joinPath,
+  MAX_EDITABLE_BYTES,
   parentPath,
   parseGitStatus,
   parseGrep,
   relativePath,
   sortEntries,
 } from "../../lib/coding/project-files.ts";
-import { fileOpenWith, fileOpenWithApps, fileReveal } from "../../lib/desktop.ts";
+import {
+  fileOpenWith,
+  fileOpenWithApps,
+  fileReveal,
+  gitExec,
+  onWorkspaceFilesChanged,
+  readDirectory,
+  readWorkspaceFile,
+  searchWorkspaceFiles,
+  unwatchWorkspaceFiles,
+  watchWorkspaceFiles,
+  writeWorkspaceFile,
+} from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
@@ -105,12 +118,10 @@ type Tab = { path: string; preview: boolean };
 
 /** 当前项目的文件：右边文件树，左边多标签编辑器。路径都用相对项目根的写法。 */
 export function CodingFilesPanel({
-  client,
   project,
   onOpenInTerminal,
   ...controls
 }: {
-  client: CodexConnection;
   project: string;
   /** 右键「在终端中打开」：在终端面板新开标签进到这个目录。 */
   onOpenInTerminal?: (dir: string) => void;
@@ -154,19 +165,11 @@ export function CodingFilesPanel({
   const savers = useRef(new Map<string, () => Promise<void>>());
   const filterInput = useRef<HTMLInputElement>(null);
 
-  const git = async (args: string[]) => {
-    const result = await client.request<v2.CommandExecResponse>("command/exec", {
-      command: ["git", "--no-pager", "-c", "core.quotePath=false", ...args],
-      cwd: project,
-      sandboxPolicy: { type: "readOnly", networkAccess: false },
-      timeoutMs: 5000,
-      outputBytesCap: 2 * 1024 * 1024,
-    });
-    return result;
-  };
+  const git = async (args: string[]) => gitExec(project, args);
 
   const status = useQuery({
-    queryKey: ["codex", "fs-git-status", project],
+    queryKey: ["workspace", "fs-git-status", project],
+    enabled: isDesktop,
     retry: false,
     queryFn: async (): Promise<GitStatus | null> => {
       const result = await git(["status", "--porcelain=v1", "-z", "--ignored=traditional"]);
@@ -177,6 +180,7 @@ export function CodingFilesPanel({
 
   // 监听整个项目目录。文件变了就刷新对应的目录、git 状态和打开的文件；短时间内的多次变化合并成一次。
   useEffect(() => {
+    if (!isDesktop) return;
     const watchId = `files-${crypto.randomUUID()}`;
     const dirs = new Set<string>();
     const files = new Set<string>();
@@ -184,14 +188,14 @@ export function CodingFilesPanel({
     const flush = () => {
       timer = undefined;
       for (const dir of dirs)
-        void queryClient.invalidateQueries({ queryKey: ["codex", "fs-dir", project, dir] });
+        void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-dir", project, dir] });
       for (const file of files)
-        void queryClient.invalidateQueries({ queryKey: ["codex", "fs-file", project, file] });
-      void queryClient.invalidateQueries({ queryKey: ["codex", "fs-git-status", project] });
+        void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-file", project, file] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-git-status", project] });
       dirs.clear();
       files.clear();
     };
-    const off = client.on("fs/changed", (params) => {
+    const off = onWorkspaceFilesChanged((params) => {
       if (params.watchId !== watchId) return;
       for (const changed of params.changedPaths) {
         const relative = relativePath(project, changed);
@@ -202,13 +206,13 @@ export function CodingFilesPanel({
       }
       timer ??= setTimeout(flush, FS_REFRESH_DELAY);
     });
-    client.request("fs/watch", { watchId, path: project }).catch(() => {});
+    watchWorkspaceFiles(watchId, project).catch(() => {});
     return () => {
       off();
       if (timer) clearTimeout(timer);
-      client.request("fs/unwatch", { watchId }).catch(() => {});
+      unwatchWorkspaceFiles(watchId).catch(() => {});
     };
-  }, [client, project, queryClient]);
+  }, [project, queryClient]);
 
   const openFile = (path: string, { pin = false, line }: { pin?: boolean; line?: number } = {}) => {
     setTabs((previous) => {
@@ -468,7 +472,6 @@ export function CodingFilesPanel({
                 {tabs.map((tab) => (
                   <FileEditor
                     key={tab.path}
-                    client={client}
                     project={project}
                     path={tab.path}
                     visible={tab.path === active}
@@ -529,13 +532,11 @@ export function CodingFilesPanel({
                   <NameSearch
                     query={query}
                     project={project}
-                    client={client}
                     status={status.data ?? undefined}
                     onOpen={(path, pin) => openFile(path, { pin })}
                   />
                 ) : (
                   <DirectoryChildren
-                    client={client}
                     project={project}
                     dir=""
                     depth={0}
@@ -660,7 +661,6 @@ function FileTabButton({
 
 /** 一个打开的文件：读内容、编辑、保存，处理磁盘上被别人改了的情况。 */
 function FileEditor({
-  client,
   project,
   path,
   visible,
@@ -671,7 +671,6 @@ function FileEditor({
   onDirtyChange,
   registerSave,
 }: {
-  client: CodexConnection;
   project: string;
   path: string;
   visible: boolean;
@@ -683,13 +682,14 @@ function FileEditor({
   registerSave: (save: (() => Promise<void>) | undefined) => void;
 }) {
   const file = useQuery({
-    queryKey: ["codex", "fs-file", project, path],
+    queryKey: ["workspace", "fs-file", project, path],
+    enabled: isDesktop,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      const result = await client.request<v2.FsReadFileResponse>("fs/readFile", {
-        path: joinPath(project, path),
-      });
+      const result = await readWorkspaceFile(joinPath(project, path));
+      if (result.bytes > MAX_EDITABLE_BYTES)
+        return { kind: "tooLarge" as const, bytes: result.bytes };
       return decodeFile(result.dataBase64);
     },
   });
@@ -733,10 +733,7 @@ function FileEditor({
     const text = doc.current?.toString();
     if (text === undefined || text === saved.current) return;
     try {
-      await client.request("fs/writeFile", {
-        path: joinPath(project, path),
-        dataBase64: encodeText(text),
-      });
+      await writeWorkspaceFile(joinPath(project, path), encodeText(text));
       saved.current = text;
       setSaveError(false);
       setConflict(false);
@@ -748,7 +745,7 @@ function FileEditor({
       setSaveError(true);
       throw error;
     }
-  }, [client, onDirtyChange, path, project]);
+  }, [onDirtyChange, path, project]);
 
   useEffect(() => {
     registerSave(save);
@@ -832,7 +829,6 @@ function FileEditor({
 type DirectoryProps = {
   /** 在终端面板新开一个标签，进到这个目录（绝对路径）。 */
   onOpenInTerminal?: (dir: string) => void;
-  client: CodexConnection;
   project: string;
   dir: string;
   depth: number;
@@ -845,19 +841,18 @@ type DirectoryProps = {
 
 /** 一层目录的内容。展开的子目录递归渲染，每层各自读取。 */
 function DirectoryChildren(props: DirectoryProps) {
-  const { client, project, dir, depth, expanded, status, selected, onToggle, onOpen } = props;
+  const { project, dir, depth, expanded, status, selected, onToggle, onOpen } = props;
   const listing = useQuery({
-    queryKey: ["codex", "fs-dir", project, dir],
+    queryKey: ["workspace", "fs-dir", project, dir],
+    enabled: isDesktop,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      const result = await client.request<v2.FsReadDirectoryResponse>("fs/readDirectory", {
-        path: joinPath(project, dir),
-      });
+      const entries = await readDirectory(joinPath(project, dir));
       return sortEntries(
-        result.entries
-          .filter((entry) => entry.fileName !== ".git" && (entry.isDirectory || entry.isFile))
-          .map((entry) => ({ name: entry.fileName, isDirectory: entry.isDirectory })),
+        entries
+          .filter((entry) => entry.name !== ".git" && (entry.isDirectory || entry.isFile))
+          .map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory })),
       );
     },
   });
@@ -994,29 +989,23 @@ function FileContextMenu({
   );
 }
 
-/** 按文件名模糊筛选，用 Codex 自带的文件搜索（会跳过 .gitignore 里的文件）。 */
+/** 按文件名模糊筛选，由主进程扫描项目文件（跳过 .git 和 .gitignore 里的文件）。 */
 function NameSearch({
   query,
   project,
-  client,
   status,
   onOpen,
 }: {
   query: string;
   project: string;
-  client: CodexConnection;
   status?: GitStatus;
   onOpen: (path: string, pin: boolean) => void;
 }) {
   const result = useQuery({
-    queryKey: ["codex", "fs-fuzzy", project, query],
+    queryKey: ["workspace", "fs-fuzzy", project, query],
+    enabled: isDesktop,
     retry: false,
-    queryFn: () =>
-      client.request<FuzzyFileSearchResponse>("fuzzyFileSearch", {
-        query,
-        roots: [project],
-        cancellationToken: null,
-      }),
+    queryFn: () => searchWorkspaceFiles(project, query),
   });
   if (result.isLoading) return <PanelNote role="status">正在查找…</PanelNote>;
   if (result.isError)
@@ -1025,7 +1014,7 @@ function NameSearch({
         文件搜索失败。
       </PanelNote>
     );
-  const files = result.data?.files ?? [];
+  const files = result.data ?? [];
   if (!files.length) return <PanelNote>没有匹配的文件。</PanelNote>;
   return (
     <ul aria-label="匹配的文件">
@@ -1047,7 +1036,7 @@ function NameSearch({
                   fileMark(status, file.path) && "text-amber-600 dark:text-amber-400",
                 )}
               >
-                {file.file_name}
+                {file.fileName}
               </span>
               {dir && <span className="min-w-0 truncate text-xs text-muted-foreground">{dir}</span>}
             </button>
@@ -1067,12 +1056,12 @@ function ContentSearch({
 }: {
   query: string;
   project: string;
-  git: (args: string[]) => Promise<v2.CommandExecResponse>;
+  git: (args: string[]) => Promise<GitExecResult>;
   onOpen: (path: string, line: number) => void;
 }) {
   const result = useQuery({
-    queryKey: ["codex", "fs-grep", project, query],
-    enabled: Boolean(query),
+    queryKey: ["workspace", "fs-grep", project, query],
+    enabled: isDesktop && Boolean(query),
     retry: false,
     queryFn: async () => {
       const out = await git([

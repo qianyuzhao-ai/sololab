@@ -1,4 +1,3 @@
-import type { CodexConnection, v2 } from "@sololab/codex-protocol";
 import type { BrowserEvent, ConsoleError } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -65,8 +64,11 @@ import {
   browserReload,
   browserSetBounds,
   browserSetVisible,
+  createWorkspaceDirectory,
   openInChrome,
   portOpen,
+  readWorkspaceFile,
+  writeWorkspaceFile,
 } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
@@ -91,13 +93,11 @@ const PORT_POLL_MS = 1000;
  * 这里只渲染外壳（标签、地址栏、空白占位），每帧把占位区域的位置同步给 Rust。
  */
 export function CodingBrowserPanel({
-  client,
   project,
   visible,
   onRunCommand,
   ...controls
 }: {
-  client: CodexConnection;
   project: string;
   visible: boolean;
   /** 在终端面板里新开一个标签跑命令（启动服务用）。 */
@@ -264,21 +264,20 @@ export function CodingBrowserPanel({
   };
 
   // 项目里配置的本机服务。
-  const configKey = ["codex", "launch-config", project];
+  const configKey = ["workspace", "launch-config", project];
   const [menuOpen, setMenuOpen] = useState(false);
   const showingNewTab = visible && Boolean(activeTab) && !activeTab?.url;
-  // 配置文件随时可能被人或 agent 改掉（比如让 Codex 帮忙写一份）。
+  // 配置文件随时可能被人或 agent 改掉。
   // 只要新建标签页或服务器菜单在看着，就隔几秒重读一次；打开菜单时也立刻读一次。
   const servers = useQuery({
     queryKey: configKey,
+    enabled: isDesktop,
     retry: false,
     refetchOnMount: "always",
     refetchInterval: showingNewTab || menuOpen ? 3000 : false,
     queryFn: async () => {
       try {
-        const result = await client.request<v2.FsReadFileResponse>("fs/readFile", {
-          path: joinPath(project, LAUNCH_CONFIG_PATH),
-        });
+        const result = await readWorkspaceFile(joinPath(project, LAUNCH_CONFIG_PATH));
         const file = decodeFile(result.dataBase64);
         return file.kind === "text" ? parseLaunchConfig(file.text) : [];
       } catch {
@@ -287,7 +286,7 @@ export function CodingBrowserPanel({
     },
   });
   const running = useQuery({
-    queryKey: ["codex", "launch-running", project, servers.data?.map((server) => server.port)],
+    queryKey: ["workspace", "launch-running", project, servers.data?.map((server) => server.port)],
     enabled: (menuOpen || showingNewTab) && isDesktop && Boolean(servers.data?.length),
     refetchInterval: menuOpen || showingNewTab ? 2000 : false,
     queryFn: async () => {
@@ -320,20 +319,13 @@ export function CodingBrowserPanel({
 
   const saveServer = async (server: LaunchServer) => {
     const path = joinPath(project, LAUNCH_CONFIG_PATH);
-    // 先读原文件，在它上面改，别把 Claude 那边写的东西冲掉。
-    const current = await client
-      .request<v2.FsReadFileResponse>("fs/readFile", { path })
+    // 先读原文件，在它上面改，别把别处写的东西冲掉。
+    const current = await readWorkspaceFile(path)
       .then((result) => decodeFile(result.dataBase64))
       .catch(() => undefined);
     if (current && current.kind !== "text") throw new Error("配置文件不是文本");
-    await client.request("fs/createDirectory", {
-      path: joinPath(project, LAUNCH_CONFIG_DIR),
-      recursive: true,
-    });
-    await client.request("fs/writeFile", {
-      path,
-      dataBase64: encodeText(upsertLaunchServer(current?.text, server)),
-    });
+    await createWorkspaceDirectory(joinPath(project, LAUNCH_CONFIG_DIR));
+    await writeWorkspaceFile(path, encodeText(upsertLaunchServer(current?.text, server)));
     await servers.refetch();
   };
 
@@ -676,7 +668,7 @@ function ConsoleErrors({
             清空
           </Button>
           <Button type="button" size="xs" onClick={() => send(errors)}>
-            全部发给 Codex
+            全部发给 AI
           </Button>
         </div>
         <ul aria-label="页面报错" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
@@ -703,7 +695,7 @@ function ConsoleErrors({
                   className="shrink-0"
                   onClick={() => send([error])}
                 >
-                  发给 Codex
+                  发给 AI
                 </Button>
               </li>
             );

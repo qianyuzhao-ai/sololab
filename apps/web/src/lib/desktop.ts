@@ -8,6 +8,11 @@ import type {
   BrowserRect,
   CodexRuntimeProgress,
   CodexRuntimeStatus,
+  FileDirectoryEntry,
+  FileReadResult,
+  FileSearchHit,
+  FileWatchEvent,
+  GitExecResult,
   TerminalEvent,
 } from "@sololab/desktop/api";
 import { desktop } from "./platform.ts";
@@ -26,20 +31,20 @@ export function installCodexRuntime(
 }
 
 export function pickProject(): Promise<string | null> {
-  return desktop().codex.pickProject();
+  return desktop().agent.pickProject();
 }
 
 /** 选一个文件夹，取消时是 null。 */
 export function pickFolder(title: string): Promise<string | null> {
-  return desktop().codex.pickFolder(title);
+  return desktop().agent.pickFolder(title);
 }
 
 export function pickAttachments(): Promise<[path: string, kind: AttachmentKind][]> {
-  return desktop().codex.pickAttachments();
+  return desktop().agent.pickAttachments();
 }
 
 export function droppedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]> {
-  return desktop().codex.droppedAttachments(files);
+  return desktop().agent.droppedAttachments(files);
 }
 
 export function listProjectlessThreads(): Promise<string[]> {
@@ -147,4 +152,44 @@ export function fileOpenWith(path: string, app: string | null): Promise<void> {
 
 export function fileReveal(path: string): Promise<void> {
   return desktop().files.reveal(path);
+}
+
+export function readDirectory(path: string): Promise<FileDirectoryEntry[]> {
+  return desktop().files.readDirectory(path);
+}
+
+export function readWorkspaceFile(path: string): Promise<FileReadResult> {
+  return desktop().files.readFile(path);
+}
+
+export function writeWorkspaceFile(
+  path: string,
+  dataBase64: string,
+  options?: { mkdirp?: boolean },
+): Promise<void> {
+  return desktop().files.writeFile(path, dataBase64, options);
+}
+
+export function createWorkspaceDirectory(path: string): Promise<void> {
+  return desktop().files.createDirectory(path);
+}
+
+export function watchWorkspaceFiles(watchId: string, path: string): Promise<void> {
+  return desktop().files.watch(watchId, path);
+}
+
+export function unwatchWorkspaceFiles(watchId: string): Promise<void> {
+  return desktop().files.unwatch(watchId);
+}
+
+export function onWorkspaceFilesChanged(listener: (event: FileWatchEvent) => void): () => void {
+  return desktop().files.onChanged(listener);
+}
+
+export function searchWorkspaceFiles(root: string, query: string): Promise<FileSearchHit[]> {
+  return desktop().files.searchFiles(root, query);
+}
+
+export function gitExec(cwd: string, args: string[]): Promise<GitExecResult> {
+  return desktop().files.gitExec(cwd, args);
 }

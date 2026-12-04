@@ -1,38 +1,37 @@
-import type { v2 } from "@sololab/codex-protocol";
 import { describe, expect, it } from "vitest";
-import type { CodingTurn } from "../src/lib/coding/thread-reducer.ts";
-import { backgroundCommands } from "../src/pages/coding/coding-session-panel.tsx";
+import type { AgentTimelineItem, AgentTurn } from "../src/lib/coding/session-reducer.ts";
+import { activeToolCalls } from "../src/pages/coding/coding-session-panel.tsx";
 
-function command(id: string, status: string, processId: string | null) {
+function tool(
+  id: string,
+  status: "pending" | "in_progress" | "completed" | "failed",
+): AgentTimelineItem {
   return {
-    type: "commandExecution",
-    id,
-    command: `cmd ${id}`,
-    cwd: "/p",
-    processId,
-    source: "agent",
+    type: "toolCall",
+    id: `tool-${id}`,
+    toolCallId: id,
+    title: `cmd ${id}`,
+    kind: "execute",
     status,
-    commandActions: [],
-    aggregatedOutput: null,
-    exitCode: null,
-    durationMs: null,
-  } as unknown as v2.ThreadItem;
+    content: [],
+    locations: [],
+  };
 }
 
-describe("后台任务", () => {
-  it("只算还在跑、有进程号的命令，回合结束了也算", () => {
-    const turns: CodingTurn[] = [
+describe("进行中的工具调用", () => {
+  it("只收集 pending 和 in_progress 状态的工具调用", () => {
+    const turns: AgentTurn[] = [
       {
         id: "t1",
         status: "completed",
-        error: null,
         items: [
-          command("dev", "inProgress", "42"),
-          command("ls", "completed", "43"),
-          command("quick", "inProgress", null),
+          tool("dev", "in_progress"),
+          tool("approval", "pending"),
+          tool("ls", "completed"),
+          tool("err", "failed"),
         ],
       },
     ];
-    expect(backgroundCommands(turns).map((item) => item.id)).toEqual(["dev"]);
+    expect(activeToolCalls(turns).map((item) => item.toolCallId)).toEqual(["dev", "approval"]);
   });
 });
