@@ -22,6 +22,8 @@ type SnapshotStore = Record<string, SnapshotEnvelope>;
 export type AgentConfigTemplate = {
   configOptions: SessionConfigOption[];
   modes?: SessionModeState;
+  /** 按模型 ID 缓存各自的思考强度范围（null 表示该模型不支持思考强度调节）。 */
+  thoughtLevelByModel?: Record<string, Extract<SessionConfigOption, { type: "select" }> | null>;
 };
 
 function snapshotKey(presetId: string, sessionId: string): string {
@@ -123,8 +125,18 @@ export function readAgentConfigTemplate(presetId: string): AgentConfigTemplate |
       parsed.modes && typeof parsed.modes === "object" && Array.isArray(parsed.modes.availableModes)
         ? parsed.modes
         : undefined;
+    const thoughtLevelByModel =
+      parsed.thoughtLevelByModel &&
+      typeof parsed.thoughtLevelByModel === "object" &&
+      !Array.isArray(parsed.thoughtLevelByModel)
+        ? parsed.thoughtLevelByModel
+        : undefined;
     if (configOptions.length === 0 && !modes) return undefined;
-    return { configOptions, modes };
+    return {
+      configOptions,
+      modes,
+      ...(thoughtLevelByModel ? { thoughtLevelByModel } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -135,12 +147,17 @@ export function writeAgentConfigTemplate(presetId: string, template: AgentConfig
   if (template.configOptions.length === 0 && !template.modes) return;
   try {
     const previous = readAgentConfigTemplate(presetId);
+    const mergedThoughtLevels =
+      previous?.thoughtLevelByModel || template.thoughtLevelByModel
+        ? { ...previous?.thoughtLevelByModel, ...template.thoughtLevelByModel }
+        : undefined;
     const next: AgentConfigTemplate = {
       configOptions:
         template.configOptions.length > 0
           ? template.configOptions
           : (previous?.configOptions ?? []),
       modes: template.modes ?? previous?.modes,
+      ...(mergedThoughtLevels ? { thoughtLevelByModel: mergedThoughtLevels } : {}),
     };
     localStorage.setItem(TEMPLATE_STORAGE_PREFIX + presetId, JSON.stringify(next));
   } catch {

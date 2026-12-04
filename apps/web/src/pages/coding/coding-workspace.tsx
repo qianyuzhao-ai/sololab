@@ -75,6 +75,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
   applyConfigChoicesToTemplate,
+  partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
   readProjectAgentPreset,
@@ -325,11 +326,24 @@ export function CodingWorkspace({
     for (const agent of enabledAgents) {
       const cached = readAgentConfigTemplate(agent.presetId);
       if (cached) {
-        initial[agent.presetId] = cached;
+        initial[agent.presetId] = {
+          ...cached,
+          ...(agent.initialThoughtLevelsByModel
+            ? {
+                thoughtLevelByModel: {
+                  ...agent.initialThoughtLevelsByModel,
+                  ...cached.thoughtLevelByModel,
+                },
+              }
+            : {}),
+        };
       } else if (agent.initialConfigOptions?.length || agent.initialModes?.availableModes?.length) {
         initial[agent.presetId] = {
           configOptions: agent.initialConfigOptions ?? [],
           modes: agent.initialModes,
+          ...(agent.initialThoughtLevelsByModel
+            ? { thoughtLevelByModel: agent.initialThoughtLevelsByModel }
+            : {}),
         };
       }
     }
@@ -405,15 +419,40 @@ export function CodingWorkspace({
       targetPresetId: AgentPresetId,
       configOptions?: SessionConfigOption[],
       modes?: SessionModeState | null,
+      thoughtLevelsOverride?: Record<
+        string,
+        Extract<SessionConfigOption, { type: "select" }> | null
+      >,
     ) => {
       const nextOptions = configOptions?.length ? configOptions : undefined;
       const nextModes = modes?.availableModes?.length ? modes : undefined;
-      if (!nextOptions && !nextModes) return;
+      if (!nextOptions && !nextModes && !thoughtLevelsOverride) return;
+      // 如果本次 configOptions 里带有 model，顺手记录该模型对应的思考强度范围（无则记 null）。
+      let observedThoughtByModel:
+        | Record<string, Extract<SessionConfigOption, { type: "select" }> | null>
+        | undefined;
+      if (nextOptions) {
+        const partitioned = partitionConfigOptions(nextOptions, nextModes);
+        if (partitioned.model?.currentValue) {
+          observedThoughtByModel = {
+            [partitioned.model.currentValue]: partitioned.thoughtLevel ?? null,
+          };
+        }
+      }
       setConfigTemplates((prevMap) => {
         const prev = prevMap[targetPresetId];
+        const mergedThought =
+          prev?.thoughtLevelByModel || thoughtLevelsOverride || observedThoughtByModel
+            ? {
+                ...prev?.thoughtLevelByModel,
+                ...thoughtLevelsOverride,
+                ...observedThoughtByModel,
+              }
+            : undefined;
         const merged: AgentConfigTemplate = {
           configOptions: nextOptions ?? prev?.configOptions ?? [],
           modes: nextModes ?? prev?.modes,
+          ...(mergedThought ? { thoughtLevelByModel: mergedThought } : {}),
         };
         writeAgentConfigTemplate(targetPresetId, merged);
         return { ...prevMap, [targetPresetId]: merged };
@@ -425,8 +464,17 @@ export function CodingWorkspace({
   // 当新启用的 Agent 握手完成并带有 initialConfigOptions（例如 Grok）时，补进模板缓存。
   useEffect(() => {
     for (const agent of enabledAgents) {
-      if (agent.initialConfigOptions?.length || agent.initialModes?.availableModes?.length) {
-        rememberConfigTemplate(agent.presetId, agent.initialConfigOptions, agent.initialModes);
+      if (
+        agent.initialConfigOptions?.length ||
+        agent.initialModes?.availableModes?.length ||
+        agent.initialThoughtLevelsByModel
+      ) {
+        rememberConfigTemplate(
+          agent.presetId,
+          agent.initialConfigOptions,
+          agent.initialModes,
+          agent.initialThoughtLevelsByModel,
+        );
       }
     }
   }, [enabledAgents, rememberConfigTemplate]);
