@@ -66,14 +66,6 @@ export function SettingsLayout() {
                 <NavItem to="/settings/general">外观与使用</NavItem>
                 <NavItem to="/settings/voice">语音输入</NavItem>
                 <NavItem to="/settings/memory">记忆</NavItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    disabled
-                    className="whitespace-nowrap px-3 text-muted-foreground"
-                  >
-                    账号 · 即将支持
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
               </NavGroup>
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">ACP Agent</NavItem>

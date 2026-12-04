@@ -79,6 +79,7 @@ export type UsageFilter = {
 export type UsageLogsQuery = UsageFilter & {
   range?: UsageRange;
   limit?: number;
+  offset?: number;
 };
 
 export type UsageTurnLog = {

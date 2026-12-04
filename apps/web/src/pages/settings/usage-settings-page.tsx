@@ -19,6 +19,8 @@ import type {
 import {
   Activity,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Hash,
   Layers,
@@ -54,6 +56,7 @@ const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
 ];
 
 const DEFAULT_PRESET_TABS = ["agy", "grok"] as const;
+const LOG_PAGE_SIZE = 20;
 
 const PRESET_LABELS: Record<string, string> = {
   agy: "Antigravity",
@@ -90,16 +93,43 @@ export function UsageSettingsPage() {
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [detailTab, setDetailTab] = useState<"logs" | "presets" | "models" | "pricing">("logs");
   const [showMoreMetrics, setShowMoreMetrics] = useState(false);
+  const [logPage, setLogPage] = useState(1);
 
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
   const [logs, setLogs] = useState<UsageTurnLog[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
   const [pricing, setPricing] = useState<UsagePriceItem[]>([]);
   const [settings, setSettings] = useState<UsageSettings | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const loadAll = useCallback(
+  const loadLogs = useCallback(
+    async (targetRange: UsageRange, presetId: string, modelId: string, page: number) => {
+      if (!isDesktop) return;
+      const filter = {
+        presetId: presetId !== "all" ? presetId : undefined,
+        modelId: modelId !== "all" ? modelId : undefined,
+      };
+      setLogsLoading(true);
+      try {
+        const recentLogs = await desktop().usage.logs({
+          range: targetRange,
+          ...filter,
+          limit: LOG_PAGE_SIZE,
+          offset: Math.max(0, page - 1) * LOG_PAGE_SIZE,
+        });
+        setLogs(recentLogs);
+      } catch {
+        setError("无法读取用量统计数据。");
+      } finally {
+        setLogsLoading(false);
+      }
+    },
+    [],
+  );
+
+  const loadSummary = useCallback(
     async (targetRange: UsageRange, presetId: string, modelId: string) => {
       if (!isDesktop) return;
       const filter = {
@@ -111,20 +141,9 @@ export function UsageSettingsPage() {
         const summaryPromise = desktop().usage.summary(targetRange, filter);
         const allSummaryPromise =
           targetRange === "all" ? summaryPromise : desktop().usage.summary("all", filter);
-        const logsPromise = desktop().usage.logs({
-          range: targetRange,
-          ...filter,
-          limit: 100,
-        });
-
-        const [data, allData, recentLogs] = await Promise.all([
-          summaryPromise,
-          allSummaryPromise,
-          logsPromise,
-        ]);
+        const [data, allData] = await Promise.all([summaryPromise, allSummaryPromise]);
         setSummary(data);
         setHeatmapDaily(allData.daily);
-        setLogs(recentLogs);
         setError("");
       } catch {
         setError("无法读取用量统计数据。");
@@ -135,10 +154,25 @@ export function UsageSettingsPage() {
     [],
   );
 
+  const loadAll = useCallback(
+    async (targetRange: UsageRange, presetId: string, modelId: string, page: number) => {
+      await Promise.all([
+        loadSummary(targetRange, presetId, modelId),
+        loadLogs(targetRange, presetId, modelId, page),
+      ]);
+    },
+    [loadLogs, loadSummary],
+  );
+
   useEffect(() => {
     if (!isDesktop) return;
-    void loadAll(range, presetFilter, modelFilter);
-  }, [loadAll, range, presetFilter, modelFilter]);
+    void loadSummary(range, presetFilter, modelFilter);
+  }, [loadSummary, range, presetFilter, modelFilter]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void loadLogs(range, presetFilter, modelFilter, logPage);
+  }, [loadLogs, range, presetFilter, modelFilter, logPage]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -160,7 +194,7 @@ export function UsageSettingsPage() {
 
     const off = desktop().usage.onEvent((event) => {
       if (event.kind === "recordAdded") {
-        void loadAll(range, presetFilter, modelFilter);
+        void loadAll(range, presetFilter, modelFilter, logPage);
       } else if (event.kind === "settingsChanged") {
         setSettings(event.settings);
       }
@@ -169,7 +203,7 @@ export function UsageSettingsPage() {
       active = false;
       off();
     };
-  }, [loadAll, range, presetFilter, modelFilter]);
+  }, [loadAll, range, presetFilter, modelFilter, logPage]);
 
   const presetTabs = useMemo(() => {
     const merged = new Set<string>(DEFAULT_PRESET_TABS);
@@ -196,6 +230,10 @@ export function UsageSettingsPage() {
       ? `${(summary.cacheHitRate * 100).toFixed(1)}%`
       : "—";
 
+  const totalLogCount = summary?.requests ?? logs.length;
+  const totalLogPages = Math.max(1, Math.ceil(totalLogCount / LOG_PAGE_SIZE));
+  const currentLogPage = Math.min(logPage, totalLogPages);
+
   return (
     <div className="flex flex-col gap-6">
       {/* 顶部标题与菜单栏设置 */}
@@ -215,7 +253,7 @@ export function UsageSettingsPage() {
               size="sm"
               disabled={refreshing}
               className="h-8 gap-1.5 text-xs"
-              onClick={() => void loadAll(range, presetFilter, modelFilter)}
+              onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage)}
             >
               <RefreshCw
                 aria-hidden="true"
@@ -298,6 +336,7 @@ export function UsageSettingsPage() {
                 onClick={() => {
                   setPresetFilter("all");
                   setModelFilter("all");
+                  setLogPage(1);
                 }}
               >
                 全部
@@ -314,6 +353,7 @@ export function UsageSettingsPage() {
                   onClick={() => {
                     setPresetFilter(presetId);
                     setModelFilter("all");
+                    setLogPage(1);
                   }}
                 >
                   <AgentIcon presetId={presetId} className="size-3.5" />
@@ -327,7 +367,10 @@ export function UsageSettingsPage() {
                 aria-label="按模型筛选"
                 className="h-8 text-xs"
                 value={modelFilter}
-                onChange={(event) => setModelFilter(event.target.value)}
+                onChange={(event) => {
+                  setModelFilter(event.target.value);
+                  setLogPage(1);
+                }}
               >
                 <NativeSelectOption value="all">全部模型</NativeSelectOption>
                 {modelOptions.map((modelId) => (
@@ -337,7 +380,13 @@ export function UsageSettingsPage() {
                 ))}
               </NativeSelect>
 
-              <Tabs value={range} onValueChange={(value) => setRange(value as UsageRange)}>
+              <Tabs
+                value={range}
+                onValueChange={(value) => {
+                  setRange(value as UsageRange);
+                  setLogPage(1);
+                }}
+              >
                 <TabsList>
                   {RANGE_OPTIONS.map((opt) => (
                     <TabsTrigger key={opt.value} value={opt.value}>
@@ -510,6 +559,38 @@ export function UsageSettingsPage() {
                       </Table>
                     ) : (
                       <EmptyDetail message="当前筛选条件下还没有请求日志" />
+                    )}
+                    {totalLogCount > 0 && (
+                      <div className="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+                        <span className="tabular-nums">
+                          共 {totalLogCount.toLocaleString()} 条 · 第 {currentLogPage} /{" "}
+                          {totalLogPages} 页
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 gap-1 px-2.5 text-xs"
+                            disabled={currentLogPage <= 1 || logsLoading || refreshing}
+                            onClick={() => setLogPage((page) => Math.max(1, page - 1))}
+                          >
+                            <ChevronLeft aria-hidden="true" className="size-3.5" />
+                            上一页
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 gap-1 px-2.5 text-xs"
+                            disabled={currentLogPage >= totalLogPages || logsLoading || refreshing}
+                            onClick={() => setLogPage((page) => Math.min(totalLogPages, page + 1))}
+                          >
+                            下一页
+                            <ChevronRight aria-hidden="true" className="size-3.5" />
+                          </Button>
+                        </div>
+                      </div>
                     )}
                   </CardContent>
                 </Card>

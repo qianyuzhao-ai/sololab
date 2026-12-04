@@ -161,6 +161,10 @@ describe("UsageStore", () => {
     expect(allLogs).toHaveLength(1);
     expect(allLogs[0]?.sessionId).toBe("s-grok");
 
+    const secondPage = store.recentTurns({ limit: 1, offset: 1 });
+    expect(secondPage).toHaveLength(1);
+    expect(secondPage[0]?.sessionId).toBe("s-agy");
+
     const prices = listModelPrices();
     expect(prices.some((item) => item.label.includes("Grok"))).toBe(true);
     expect(prices.at(-1)?.pattern).toBe("*");

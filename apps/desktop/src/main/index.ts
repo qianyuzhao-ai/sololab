@@ -759,6 +759,8 @@ function registerIpc() {
       presetId: optionalString(obj.presetId),
       modelId: optionalString(obj.modelId),
       limit: typeof obj.limit === "number" && Number.isFinite(obj.limit) ? obj.limit : undefined,
+      offset:
+        typeof obj.offset === "number" && Number.isFinite(obj.offset) ? obj.offset : undefined,
     });
   });
   handle(channels.usagePricing, () => listModelPrices());

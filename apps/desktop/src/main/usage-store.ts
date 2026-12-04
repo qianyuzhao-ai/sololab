@@ -547,6 +547,7 @@ export class UsageStore {
       modelId: query.modelId,
     });
     const limit = Math.min(500, Math.max(1, Math.round(query.limit ?? 100)));
+    const offset = Math.max(0, Math.round(query.offset ?? 0));
     const rows = this.#db
       .prepare(
         `SELECT id, session_id, preset_id, model_id, started_at, finished_at,
@@ -556,9 +557,9 @@ export class UsageStore {
          FROM usage_turns
          ${whereSql}
          ORDER BY finished_at DESC, id DESC
-         LIMIT ?`,
+         LIMIT ? OFFSET ?`,
       )
-      .all(...params, limit) as unknown as LogRow[];
+      .all(...params, limit, offset) as unknown as LogRow[];
 
     return rows.map((row) => ({
       id: row.id,
