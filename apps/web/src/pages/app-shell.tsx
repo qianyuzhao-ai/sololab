@@ -1,5 +1,5 @@
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CodeXml, NotebookText, PanelLeft, Settings } from "lucide-react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { CodeXml, NotebookText, PanelLeft, Settings } from "lucide-react";
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { Button } from "../components/ui/button.tsx";
 import {
@@ -8,7 +8,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../components/ui/tooltip.tsx";
-import { useHistoryNav } from "../lib/history-nav.ts";
 import { isDesktop } from "../lib/platform.ts";
 
 type Shell = {
@@ -94,25 +93,13 @@ function TitleBar({
   onToggleSidebar: () => void;
   onCodingTitlebar: (node: HTMLDivElement | null) => void;
 }) {
-  const router = useRouter();
-  const nav = useHistoryNav();
   return (
     <header
       data-window-chrome
       data-surface="sidebar"
       data-drag-region
-      className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-24" : "pl-2"}`}
+      className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-20" : "pl-2"}`}
     >
-      <ShellButton label="后退" disabled={!nav.canGoBack} onClick={() => router.history.back()}>
-        <ArrowLeft />
-      </ShellButton>
-      <ShellButton
-        label="前进"
-        disabled={!nav.canGoForward}
-        onClick={() => router.history.forward()}
-      >
-        <ArrowRight />
-      </ShellButton>
       <ShellButton label={sidebarOpen ? "收起左栏" : "展开左栏"} onClick={onToggleSidebar}>
         <PanelLeft />
       </ShellButton>

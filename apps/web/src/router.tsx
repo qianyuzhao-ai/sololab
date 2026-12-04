@@ -10,7 +10,6 @@ import {
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./components/ui/button.tsx";
-import { trackHistory } from "./lib/history-nav.ts";
 import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
@@ -174,9 +173,6 @@ export const router = createRouter({
     ]),
   ]),
 });
-
-// 标题栏的前进、后退按钮要知道还能不能走，从一开始就跟踪历史记录。
-trackHistory(router.history);
 
 // 让 Link 的 to 参数有类型检查
 declare module "@tanstack/react-router" {
