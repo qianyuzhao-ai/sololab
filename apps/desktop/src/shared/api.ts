@@ -19,6 +19,7 @@ import type {
   TrashedPage,
 } from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+import type { UpdateState } from "./updater.ts";
 import type {
   QuotaSnapshot,
   UsageEvent,
@@ -163,6 +164,7 @@ export type {
   NotesAISettingsInput,
 } from "./notes-ai.ts";
 export { isPageIcon } from "./page-icon.ts";
+export type { UpdatePhase, UpdateState } from "./updater.ts";
 export type {
   ActiveUsageTask,
   QuotaBucket,
@@ -427,6 +429,13 @@ export interface DesktopApi {
     /** 主进程请求主窗口跳转到指定站内路径（例如菜单栏点击打开用量详情）。 */
     onNavigate(listener: (path: string) => void): () => void;
   };
+  /** 应用内自动更新（基于 GitHub Releases + electron-updater）。 */
+  updater: {
+    state(): Promise<UpdateState>;
+    check(): Promise<UpdateState>;
+    quitAndInstall(): Promise<void>;
+    onEvent(listener: (state: UpdateState) => void): () => void;
+  };
 }
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
@@ -549,4 +558,8 @@ export const channels = {
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
   appNavigate: "app:navigate",
+  updaterState: "updater:state",
+  updaterCheck: "updater:check",
+  updaterQuitAndInstall: "updater:quit-and-install",
+  updaterEvent: "updater:event",
 } as const;

@@ -30,9 +30,10 @@
 - `pnpm test`：所有子项目跑测试
 - `pnpm build`：构建网页前端和桌面端主进程/预加载脚本
 - `pnpm version:check`：检查 `apps/desktop` 与 `apps/web` 版本号是否一致（可带 `--tag vX.Y.Z`）
+- `pnpm version:bump`：一键同步升级 `apps/desktop` 与 `apps/web` 版本号（支持 `patch`/`minor`/`major`/`x.y.z` 与 `--dry-run`）
 - `pnpm check:pr`：PR 前本地全量检查（版本号一致 + Biome + 类型检查 + 单元测试 + 构建）
 
-推送与提 PR 前，`.githooks/pre-push` 会自动运行 `pnpm check:pr`（推送 `v*` 标签时同步校验标签在 `main` 分支且版本号一致）。`main` 和 `dev` 为受保护分支，禁止删除、禁止直接推送或强推，必须通过 PR 合入。GitHub PR CI（`.github/workflows/ci.yml`）在向 `main` 或 `dev` 提 PR 时运行轻量检查 `轻量代码与构建检查`（版本号一致、Biome、类型检查、网页与桌面端构建，纯文档 PR 自动跳过构建并直接放行）。发版只在 `main` 分支进行：先通过 PR 同步好 `apps/desktop` 和 `apps/web` 的 `version`，再在 `main` 上打 `v*.*.*` 标签并推送，触发 `.github/workflows/release.yml` 在 `macos-26` 上打 `arm64` dmg/zip 安装包并生成 Draft Release（支持通过 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_API_KEY_BASE64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` Secrets 启用签名与公证，未配齐时自动降级）。
+推送与提 PR 前，`.githooks/pre-push` 会自动运行 `pnpm check:pr`（推送 `v*` 标签时同步校验标签在 `main` 分支且版本号一致）。`main` 和 `dev` 为受保护分支，禁止删除、禁止直接推送或强推，必须通过 PR 合入。GitHub PR CI（`.github/workflows/ci.yml`）在向 `main` 或 `dev` 提 PR 时运行轻量检查 `轻量代码与构建检查`（版本号一致、Biome、类型检查、网页与桌面端构建，纯文档 PR 自动跳过构建并直接放行）。发版只在 `main` 分支进行：先用 `pnpm version:bump` 通过 PR 同步好 `apps/desktop` 和 `apps/web` 的 `version`，再在 `main` 上打 `v*.*.*` 标签并推送，触发 `.github/workflows/release.yml` 在 `macos-26` 上打 `arm64` dmg/zip 安装包与 `latest-mac.yml` 并生成 Draft Release（客户端通过 `electron-updater` 从 GitHub Releases 检查更新；支持通过 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_API_KEY_BASE64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` Secrets 启用签名与公证，未配齐时自动降级）。仓库采用 MIT 协议（`LICENSE`）。
 
 - GitHub Actions 里的第三方 Action 要锁到具体 commit，后面注释写版本号。
 - 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。

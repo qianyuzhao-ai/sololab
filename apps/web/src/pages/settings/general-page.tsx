@@ -1,20 +1,61 @@
 import { useState } from "react";
+import { Button } from "../../components/ui/button.tsx";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
+import { useAppUpdater } from "../../lib/use-app-updater.ts";
 
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
+function updateDescription(state: ReturnType<typeof useAppUpdater>["state"]): string {
+  switch (state.phase) {
+    case "disabled":
+      return state.message ?? "当前版本未启用自动更新。";
+    case "checking":
+      return "正在检查 GitHub Releases 上的新版本…";
+    case "available":
+      return `发现新版本 v${state.availableVersion ?? "未知"}，准备下载…`;
+    case "downloading":
+      return `正在后台下载 v${state.availableVersion ?? "新版本"}（${state.progress ?? 0}%）…`;
+    case "downloaded":
+      return `新版本 v${state.availableVersion ?? "未知"} 已下载就绪，重启后完成安装。`;
+    case "not-available":
+      return "当前已是最新版本。";
+    case "error":
+      return state.message ? `检查更新出错：${state.message}` : "检查更新失败，请稍后重试。";
+    default:
+      return "启动后与每 4 小时自动检查 GitHub Releases 更新。";
+  }
+}
+
 export function GeneralPage() {
   const preferences = usePreferences();
+  const { state: updater, checkForUpdates, quitAndInstall } = useAppUpdater();
   const [error, setError] = useState("");
+  const [installing, setInstalling] = useState(false);
+
   function change(value: Partial<Preferences>) {
     try {
       setPreferences(value);
       setError("");
     } catch {
       setError("偏好设置没有保存成功，请检查浏览器存储权限。");
+    }
+  }
+
+  async function handleUpdateAction() {
+    setError("");
+    try {
+      if (updater.phase === "downloaded") {
+        setInstalling(true);
+        await quitAndInstall();
+      } else {
+        await checkForUpdates();
+      }
+    } catch (err) {
+      setInstalling(false);
+      setError(err instanceof Error ? err.message : "操作失败，请稍后重试。");
     }
   }
   return (
@@ -109,6 +150,43 @@ export function GeneralPage() {
             <NativeSelectOption value="queue">排队等待（默认）</NativeSelectOption>
             <NativeSelectOption value="steer">立即插话</NativeSelectOption>
           </NativeSelect>
+        </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup title="关于与更新">
+        <SettingRow
+          title={`SoloLab v${updater.currentVersion}`}
+          description={updateDescription(updater)}
+        >
+          {updater.phase === "downloaded" ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={installing}
+              onClick={() => void handleUpdateAction()}
+            >
+              {installing ? "正在重启…" : "重启更新"}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={
+                updater.phase === "disabled" ||
+                updater.phase === "checking" ||
+                updater.phase === "downloading"
+              }
+              onClick={() => void handleUpdateAction()}
+            >
+              {updater.phase === "checking"
+                ? "检查中…"
+                : updater.phase === "downloading"
+                  ? `下载中 ${updater.progress ?? 0}%`
+                  : updater.phase === "disabled"
+                    ? "暂不可用"
+                    : "检查更新"}
+            </Button>
+          )}
         </SettingRow>
       </SettingsGroup>
       {error && (

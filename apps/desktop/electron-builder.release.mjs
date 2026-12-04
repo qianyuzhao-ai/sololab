@@ -44,7 +44,14 @@ export function buildReleaseConfig(env = process.env) {
       // 仅签名并公证内部的 .app；不对 dmg 外壳签名以免与公证冲突。
       sign: false,
     },
-    publish: null,
+    publish: [
+      {
+        provider: "github",
+        owner: "qianyuzhao-ai",
+        repo: "sololab",
+        releaseType: "draft",
+      },
+    ],
   };
 }
 
