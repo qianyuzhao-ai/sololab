@@ -211,4 +211,26 @@ describe("ACP session-reducer", () => {
     expect(looksCompactedUsage(100_000, 60_000)).toBe(true);
     expect(looksCompactedUsage(100_000, 95_000)).toBe(false);
   });
+
+  it("历史重放与延迟到达的 session/update 不会把已完成会话误标为 inProgress", () => {
+    let state = createSessionState();
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "历史提问" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "历史回答" },
+    });
+    // 即使还没调用 finishSessionReplay，重放轮次也不应处于 inProgress。
+    expect(state.turns.some((turn) => turn.status === "inProgress")).toBe(false);
+
+    state = finishSessionReplay(state);
+    // 重放完成后若有延迟的 plan/chunk 到达，也不应重新进入回复中状态。
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "补充" },
+    });
+    expect(state.turns.some((turn) => turn.status === "inProgress")).toBe(false);
+  });
 });
