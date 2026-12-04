@@ -8,11 +8,13 @@ import "./lib/preferences.ts";
 import { sessionFocusRequests } from "./lib/coding/panel-requests.ts";
 import { AgentProvider } from "./lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "./lib/platform.ts";
+import { initAutoHideScrollbars } from "./lib/scrollbar.ts";
 import { TrayUsagePage } from "./pages/tray/tray-usage-page.tsx";
 
 if (isDesktop && navigator.platform.startsWith("Mac")) {
   document.documentElement.dataset.platform = "macos";
 }
+initAutoHideScrollbars();
 
 /** 接口数据的缓存。窗口重新获得焦点时不自动重拉，免得编辑到一半列表跳动。 */
 const queryClient = new QueryClient({

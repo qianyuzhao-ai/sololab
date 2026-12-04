@@ -1,5 +1,10 @@
 import type { Preview } from "@storybook/react-vite";
 import "../src/styles.css";
+import { initAutoHideScrollbars } from "../src/lib/scrollbar.ts";
+
+if (typeof document !== "undefined") {
+  initAutoHideScrollbars();
+}
 
 type Theme = "system" | "light" | "dark";
 
