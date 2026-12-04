@@ -46,49 +46,66 @@ function ensureEventWatch() {
   desktop().agent.onEvents((events) => {
     for (const event of events) {
       if (event.kind === "authRequired") {
-        const currentStatus =
-          state.status === "ready" ||
-          state.status === "cliMissing" ||
-          state.status === "authRequired"
-            ? state.agentStatus
-            : state.status === "closed" || state.status === "error"
-              ? state.agentStatus
-              : undefined;
-        if (currentStatus) {
-          publish({
-            status: "authRequired",
-            agentStatus: currentStatus,
-            message: event.message,
-          });
-        } else {
-          void desktop()
-            .agent.status()
-            .then((agentStatus) =>
-              publish({ status: "authRequired", agentStatus, message: event.message }),
-            )
-            .catch(() => publish({ status: "error", message: event.message }));
-        }
+        // 多 Agent 模式下，只把当前单 Agent 或全部已启用 Agent 均不可用时才切到全页登录引导；
+        // 其他情况刷新状态让用户可见，不影响其他可用 Agent。
+        void desktop()
+          .agent.status()
+          .then((agentStatus) => {
+            const anyReady = agentStatus.agents.some(
+              (item) => item.state === "ready" && item.presetId !== event.presetId,
+            );
+            if (anyReady && state.status === "ready") {
+              publish({ ...state, agentStatus });
+              return;
+            }
+            publish({ status: "authRequired", agentStatus, message: event.message });
+          })
+          .catch(() => publish({ status: "error", message: event.message }));
         return;
       }
       if (event.kind === "stateChanged") {
         if (event.state === "closed" && state.status === "ready") {
-          publish({
-            status: "closed",
-            message: event.reason ?? "Agent 进程已退出。",
-            agentStatus: state.agentStatus,
-          });
+          const prevReady = state;
+          void desktop()
+            .agent.status()
+            .then((agentStatus) => {
+              const anyReady = agentStatus.agents.some((item) => item.state === "ready");
+              if (anyReady) {
+                if (state.status === "ready") publish({ ...state, agentStatus });
+              } else {
+                publish({
+                  status: "closed",
+                  message: event.reason ?? "Agent 进程已退出。",
+                  agentStatus,
+                });
+              }
+            })
+            .catch(() => {
+              publish({
+                status: "closed",
+                message: event.reason ?? "Agent 进程已退出。",
+                agentStatus: prevReady.agentStatus,
+              });
+            });
         } else if (event.state === "ready" && state.status === "closed") {
           void connectAgent().catch(() => {});
+        } else if (event.state === "ready" && state.status === "ready") {
+          void refreshAgentStatus().catch(() => {});
         }
       }
     }
   });
 }
 
-/** 启动并连接当前选中的 ACP Agent；并发调用共用同一次握手。 */
-export function connectAgent({ restart = false } = {}): Promise<AgentConnectResult> {
+/** 启动并连接已启用的 ACP Agent；并发调用共用同一次握手。 */
+export function connectAgent({
+  restart = false,
+  forceReconnect = false,
+} = {}): Promise<AgentConnectResult> {
   if (!isDesktop) return Promise.reject(new Error("Coding 工作台只在 Mac App 里可用"));
-  if (!restart && state.status === "ready") return Promise.resolve(state.connectResult);
+  if (!restart && !forceReconnect && state.status === "ready") {
+    return Promise.resolve(state.connectResult);
+  }
   connecting ??= Promise.resolve()
     .then(() => start(restart))
     .finally(() => {

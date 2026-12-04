@@ -293,22 +293,25 @@ function registerIpc() {
   };
 
   // ---- ACP Agent ----
-  handle(channels.agentConnect, () => {
+  handle(channels.agentConnect, (_event, presetId: unknown) => {
     attachAgentUi();
-    return runAgentOutcome(() => agentCenter.connect());
+    return runAgentOutcome(() => agentCenter.connect(optionalPresetId(presetId)));
   });
   handle(channels.agentStatus, () => runAgentOutcome(() => agentCenter.status()));
-  handle(channels.agentRestart, () => {
+  handle(channels.agentRestart, (_event, presetId: unknown) => {
     attachAgentUi();
-    return runAgentOutcome(() => agentCenter.restart());
+    return runAgentOutcome(() => agentCenter.restart(optionalPresetId(presetId)));
   });
-  handle(channels.agentStderr, () => agentCenter.stderr());
+  handle(channels.agentStderr, (_event, presetId: unknown) =>
+    agentCenter.stderr(optionalPresetId(presetId)),
+  );
   handle(channels.agentListSessions, (_event, params: unknown) => {
     const obj = optionalRecord(params);
     return runAgentOutcome(() =>
       agentCenter.listSessions({
         cwd: optionalString(obj.cwd),
         cursor: optionalString(obj.cursor),
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -319,6 +322,7 @@ function registerIpc() {
         {
           cwd: optionalString(obj.cwd),
           additionalDirectories: optionalStringArray(obj.additionalDirectories),
+          presetId: optionalPresetId(obj.presetId),
         },
         "user",
       ),
@@ -331,6 +335,7 @@ function registerIpc() {
         sessionId: string(obj.sessionId),
         cwd: string(obj.cwd),
         additionalDirectories: optionalStringArray(obj.additionalDirectories),
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -342,6 +347,7 @@ function registerIpc() {
           sessionId: string(obj.sessionId),
           cwd: string(obj.cwd),
           additionalDirectories: optionalStringArray(obj.additionalDirectories),
+          presetId: optionalPresetId(obj.presetId),
         },
         "user",
       ),
@@ -352,6 +358,7 @@ function registerIpc() {
     return runAgentOutcome(() =>
       agentCenter.closeSession({
         sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -362,6 +369,7 @@ function registerIpc() {
       agentCenter.prompt({
         sessionId: string(obj.sessionId),
         prompt: obj.prompt as AgentPromptInput[],
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -370,6 +378,7 @@ function registerIpc() {
     return runAgentOutcome(() =>
       agentCenter.cancel({
         sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -384,6 +393,7 @@ function registerIpc() {
         sessionId: string(obj.sessionId),
         configId: string(obj.configId),
         value,
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -393,6 +403,7 @@ function registerIpc() {
       agentCenter.setMode({
         sessionId: string(obj.sessionId),
         modeId: string(obj.modeId),
+        presetId: optionalPresetId(obj.presetId),
       }),
     );
   });
@@ -648,7 +659,14 @@ function optionalStringArray(value: unknown): string[] | undefined {
 function optionalPresetId(value: unknown): AgentPresetId | undefined {
   if (value === undefined || value === null) return undefined;
   const id = string(value);
-  if (id !== "agy" && id !== "codex" && id !== "claude" && id !== "gemini" && id !== "custom") {
+  if (
+    id !== "agy" &&
+    id !== "grok" &&
+    id !== "codex" &&
+    id !== "claude" &&
+    id !== "gemini" &&
+    id !== "custom"
+  ) {
     throw new Error(`未知 Agent 预设：${id}`);
   }
   return id;

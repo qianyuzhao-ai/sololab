@@ -1,17 +1,13 @@
-import type {
-  AgentConfigSnapshot,
-  AgentPreset,
-  AgentPresetId,
-  AgentProbeResult,
-} from "@sololab/desktop/api";
+import type { AgentConfigSnapshot, AgentPresetId, AgentProbeResult } from "@sololab/desktop/api";
 import { Check, Copy, RefreshCw, Terminal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
+import { Switch } from "../../components/ui/switch.tsx";
 import { splitCommandLine } from "../../lib/coding/launch-config.ts";
-import { connectAgent } from "../../lib/coding/use-agent.tsx";
+import { connectAgent, refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
@@ -26,18 +22,27 @@ export function parseArgsInput(text: string): string[] {
 
 export function buildAgentConfigInput(input: {
   presetId: AgentPresetId;
+  enabledPresetIds?: AgentPresetId[];
   customCommand: string;
   customArgs: string;
   customLoginCommand: string;
 }): {
   activePresetId: AgentPresetId;
+  enabledPresetIds: AgentPresetId[];
   custom: { command: string; args: string[]; loginCommand?: string };
 } {
   const command = input.customCommand.trim();
   const args = parseArgsInput(input.customArgs);
   const loginCommand = input.customLoginCommand.trim();
+  const baseEnabled = input.enabledPresetIds?.length
+    ? [...input.enabledPresetIds]
+    : [input.presetId];
+  const enabledPresetIds = baseEnabled.includes(input.presetId)
+    ? baseEnabled
+    : [input.presetId, ...baseEnabled];
   return {
     activePresetId: input.presetId,
+    enabledPresetIds,
     custom: {
       command,
       args,
@@ -49,25 +54,33 @@ export function buildAgentConfigInput(input: {
 export function CodingEditorSettingsPage() {
   const [snapshot, setSnapshot] = useState<AgentConfigSnapshot>();
   const [presetId, setPresetId] = useState<AgentPresetId>("agy");
+  const [enabledPresetIds, setEnabledPresetIds] = useState<AgentPresetId[]>(["agy"]);
   const [customCommand, setCustomCommand] = useState("");
   const [customArgs, setCustomArgs] = useState("");
   const [customLoginCommand, setCustomLoginCommand] = useState("");
-  const [probe, setProbe] = useState<AgentProbeResult>();
+  const [probes, setProbes] = useState<Partial<Record<AgentPresetId, AgentProbeResult>>>({});
   const [probing, setProbing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [copiedLogin, setCopiedLogin] = useState(false);
+  const [copiedLoginId, setCopiedLoginId] = useState<AgentPresetId | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const busy = useRef(false);
 
-  const runProbe = useCallback(async (targetPresetId: AgentPresetId) => {
+  const probeAll = useCallback(async (presetIds: readonly AgentPresetId[]) => {
     if (!isDesktop) return;
     setProbing(true);
     try {
-      const result = await desktop().agent.probeAgent(targetPresetId);
-      setProbe(result);
-    } catch {
-      setProbe(undefined);
+      const results = await Promise.allSettled(
+        presetIds.map((id) => desktop().agent.probeAgent(id)),
+      );
+      const next: Partial<Record<AgentPresetId, AgentProbeResult>> = {};
+      results.forEach((outcome, index) => {
+        const id = presetIds[index];
+        if (id && outcome.status === "fulfilled") {
+          next[id] = outcome.value;
+        }
+      });
+      setProbes(next);
     } finally {
       setProbing(false);
     }
@@ -83,28 +96,38 @@ export function CodingEditorSettingsPage() {
           if (!active) return;
           setSnapshot(loaded);
           setPresetId(loaded.config.activePresetId);
+          setEnabledPresetIds(loaded.config.enabledPresetIds);
           setCustomCommand(loaded.config.custom.command);
           setCustomArgs(formatArgsInput(loaded.config.custom.args));
           setCustomLoginCommand(loaded.config.custom.loginCommand ?? "");
-          void runProbe(loaded.config.activePresetId);
+          void probeAll(loaded.presets.map((entry) => entry.id));
         },
         () => active && setError("无法读取 ACP Agent 配置。"),
       );
     return () => {
       active = false;
     };
-  }, [runProbe]);
+  }, [probeAll]);
 
-  const selectedPreset: AgentPreset | undefined = snapshot?.presets.find(
-    (entry) => entry.id === presetId,
-  );
-  const isCustom = presetId === "custom";
-  const displayCommand = isCustom
-    ? [customCommand.trim(), customArgs.trim()].filter(Boolean).join(" ")
-    : [selectedPreset?.command ?? "", ...(selectedPreset?.args ?? [])].filter(Boolean).join(" ");
-  const displayLoginCommand = isCustom
-    ? customLoginCommand.trim()
-    : probe?.loginCommand || selectedPreset?.loginCommand || "";
+  const togglePreset = (targetId: AgentPresetId, checked: boolean) => {
+    setError("");
+    setNotice("");
+    setEnabledPresetIds((prev) => {
+      if (checked) {
+        return prev.includes(targetId) ? prev : [...prev, targetId];
+      }
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((id) => id !== targetId);
+      if (targetId === presetId && next[0]) {
+        setPresetId(next[0]);
+      }
+      return next;
+    });
+  };
+
+  const customEnabled = enabledPresetIds.includes("custom");
+  const enabledPresetOptions =
+    snapshot?.presets.filter((entry) => enabledPresetIds.includes(entry.id)) ?? [];
 
   return (
     <form
@@ -112,8 +135,8 @@ export function CodingEditorSettingsPage() {
       onSubmit={async (event) => {
         event.preventDefault();
         if (!snapshot || busy.current) return;
-        if (isCustom && !customCommand.trim()) {
-          setError("自定义 ACP Agent 需要填写启动命令。");
+        if (customEnabled && !customCommand.trim()) {
+          setError("启用自定义 ACP Agent 时需要填写启动命令。");
           return;
         }
         busy.current = true;
@@ -123,16 +146,20 @@ export function CodingEditorSettingsPage() {
         try {
           const payload = buildAgentConfigInput({
             presetId,
+            enabledPresetIds,
             customCommand,
             customArgs,
             customLoginCommand,
           });
           const saved = await desktop().agent.saveConfig(payload);
           setSnapshot(saved);
-          await runProbe(saved.config.activePresetId);
-          // 触发 Coding 工作台按新配置重连（若 CLI 缺失或未登录，工作台状态会自动切到对应引导页）。
-          await connectAgent({ restart: true }).catch(() => {});
-          setNotice(`已切换到 ${saved.activePreset.name}。`);
+          setPresetId(saved.config.activePresetId);
+          setEnabledPresetIds(saved.config.enabledPresetIds);
+          await probeAll(saved.presets.map((entry) => entry.id));
+          await connectAgent({ forceReconnect: true }).catch(() => {});
+          await refreshAgentStatus().catch(() => {});
+          const names = saved.enabledPresets.map((item) => item.name).join("、");
+          setNotice(`已保存：启用 ${names}（默认：${saved.activePreset.name}）。`);
         } catch (reason) {
           setError(reason instanceof Error ? reason.message : "保存配置失败，请重试。");
         } finally {
@@ -144,7 +171,9 @@ export function CodingEditorSettingsPage() {
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-2xl font-semibold">ACP Agent</h1>
         <p className="m-0 text-sm text-muted-foreground">
-          选择 Coding 工作台连接的本机官方 ACP CLI。SoloLab 只拉起本机命令，不触碰任何登录凭据。
+          可同时启用多个本机官方 ACP CLI，Coding
+          工作台会汇总它们的历史会话，并在新建聊天时按模型自动切换。SoloLab
+          只拉起本机命令，不触碰任何登录凭据。
         </p>
       </header>
 
@@ -156,150 +185,150 @@ export function CodingEditorSettingsPage() {
         </p>
       ) : (
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-6">
-          <SettingsGroup title="后端连接">
+          <SettingsGroup title="已启用的 ACP Agent">
+            {snapshot.presets.map((entry) => {
+              const enabled = enabledPresetIds.includes(entry.id);
+              const probe = probes[entry.id];
+              const isOnlyEnabled = enabled && enabledPresetIds.length === 1;
+              const cmdText =
+                entry.id === "custom"
+                  ? [customCommand.trim(), customArgs.trim()].filter(Boolean).join(" ")
+                  : [entry.command, ...entry.args].filter(Boolean).join(" ");
+              const loginCmd =
+                entry.id === "custom" ? customLoginCommand.trim() : entry.loginCommand;
+              const statusSummary = probe?.installed
+                ? [cmdText, probe.version ? `v${probe.version}` : ""].filter(Boolean).join(" · ")
+                : entry.description;
+              return (
+                <SettingRow
+                  key={entry.id}
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      <span>{entry.name}</span>
+                      {!probing && probe && (
+                        <Badge variant={probe.installed ? "secondary" : "outline"}>
+                          {probe.installed ? "已就绪" : "未安装"}
+                        </Badge>
+                      )}
+                    </span>
+                  }
+                  description={statusSummary}
+                >
+                  <div className="flex items-center gap-2">
+                    {loginCmd && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        title={`复制登录命令：${loginCmd}`}
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(loginCmd)
+                            .then(() => {
+                              setCopiedLoginId(entry.id);
+                              setTimeout(() => {
+                                setCopiedLoginId((current) =>
+                                  current === entry.id ? null : current,
+                                );
+                              }, 1500);
+                            })
+                            .catch(() => {});
+                        }}
+                      >
+                        {copiedLoginId === entry.id ? (
+                          <Check aria-hidden="true" className="size-3.5" />
+                        ) : (
+                          <Terminal aria-hidden="true" className="size-3.5" />
+                        )}
+                        <span className="font-mono text-xs">{loginCmd}</span>
+                        {copiedLoginId !== entry.id && (
+                          <Copy aria-hidden="true" className="size-3 text-muted-foreground" />
+                        )}
+                      </Button>
+                    )}
+                    <Switch
+                      aria-label={`启用 ${entry.name}`}
+                      checked={enabled}
+                      disabled={isOnlyEnabled}
+                      onCheckedChange={(checked) => togglePreset(entry.id, checked)}
+                    />
+                  </div>
+                </SettingRow>
+              );
+            })}
+
             <SettingRow
-              title="Agent 预设"
-              description={selectedPreset?.description || "选择本机已安装的 ACP 编码 Agent。"}
+              title="新建聊天默认 Agent"
+              description="打开新聊天草稿时默认选中的 Agent；发送前仍可直接在输入框模型选择器里切换。"
             >
               <NativeSelect
-                aria-label="Agent 预设"
+                aria-label="新建聊天默认 Agent"
                 value={presetId}
                 onChange={(event) => {
-                  const next = event.target.value as AgentPresetId;
-                  setPresetId(next);
+                  setPresetId(event.target.value as AgentPresetId);
                   setError("");
                   setNotice("");
-                  void runProbe(next);
                 }}
               >
-                {snapshot.presets.map((entry) => (
+                {enabledPresetOptions.map((entry) => (
                   <NativeSelectOption key={entry.id} value={entry.id}>
                     {entry.name}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </SettingRow>
-
-            {isCustom ? (
-              <>
-                <SettingRow title="启动命令" description="可执行文件名或绝对路径，例如 agy。">
-                  <Input
-                    aria-label="启动命令"
-                    required
-                    value={customCommand}
-                    placeholder="agy"
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(event) => setCustomCommand(event.target.value)}
-                  />
-                </SettingRow>
-                <SettingRow title="启动参数" description="传给 CLI 的参数，用空格分隔，例如 acp。">
-                  <Input
-                    aria-label="启动参数"
-                    value={customArgs}
-                    placeholder="acp"
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(event) => setCustomArgs(event.target.value)}
-                  />
-                </SettingRow>
-                <SettingRow
-                  title="登录引导命令"
-                  description="可选；当 Agent 返回未登录时展示给你的参考命令。"
-                >
-                  <Input
-                    aria-label="登录引导命令"
-                    value={customLoginCommand}
-                    placeholder="agy acp --login"
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(event) => setCustomLoginCommand(event.target.value)}
-                  />
-                </SettingRow>
-              </>
-            ) : (
-              <SettingRow title="启动命令" description="由本机子进程经标准 stdio JSON-RPC 启动。">
-                <code
-                  data-selectable
-                  className="rounded-md bg-background px-2.5 py-1 font-mono text-xs text-foreground"
-                >
-                  {displayCommand || "—"}
-                </code>
-              </SettingRow>
-            )}
           </SettingsGroup>
 
-          <SettingsGroup title="本机状态与登录">
-            <SettingRow
-              title="CLI 检测"
-              description={
-                probing
-                  ? "正在检测本机可执行文件与版本…"
-                  : probe?.installed
-                    ? [probe.resolvedPath, probe.version ? `v${probe.version}` : ""]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : probe?.error ||
-                      "未在 PATH（含 ~/.local/bin、/opt/homebrew/bin）中找到该命令。"
-              }
-            >
-              <div className="flex items-center gap-2">
-                {!probing && probe && (
-                  <Badge variant={probe.installed ? "secondary" : "destructive"}>
-                    {probe.installed ? "已就绪" : "未安装"}
-                  </Badge>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={probing}
-                  onClick={() => void runProbe(presetId)}
-                >
-                  <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
-                  重新检测
-                </Button>
-              </div>
-            </SettingRow>
-
-            {displayLoginCommand && (
+          {customEnabled && (
+            <SettingsGroup title="自定义 ACP Agent">
+              <SettingRow title="启动命令" description="可执行文件名或绝对路径，例如 agy。">
+                <Input
+                  aria-label="启动命令"
+                  required
+                  value={customCommand}
+                  placeholder="agy"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setCustomCommand(event.target.value)}
+                />
+              </SettingRow>
+              <SettingRow title="启动参数" description="传给 CLI 的参数，用空格分隔，例如 acp。">
+                <Input
+                  aria-label="启动参数"
+                  value={customArgs}
+                  placeholder="acp"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setCustomArgs(event.target.value)}
+                />
+              </SettingRow>
               <SettingRow
-                title="本机登录方式"
-                description="如果工作台提示需要登录，在终端运行官方登录命令即可，SoloLab 会自动复用。"
+                title="登录引导命令"
+                description="可选；当 Agent 返回未登录时展示给你的参考命令。"
               >
-                <div className="flex items-center gap-1.5">
-                  <code
-                    data-selectable
-                    className="flex items-center gap-1.5 rounded-md bg-background px-2.5 py-1 font-mono text-xs text-foreground"
-                  >
-                    <Terminal aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                    {displayLoginCommand}
-                  </code>
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="复制登录命令"
-                    title={copiedLogin ? "已复制" : "复制登录命令"}
-                    onClick={() => {
-                      void navigator.clipboard
-                        .writeText(displayLoginCommand)
-                        .then(() => {
-                          setCopiedLogin(true);
-                          setTimeout(() => setCopiedLogin(false), 1500);
-                        })
-                        .catch(() => {});
-                    }}
-                  >
-                    {copiedLogin ? <Check /> : <Copy />}
-                  </Button>
-                </div>
+                <Input
+                  aria-label="登录引导命令"
+                  value={customLoginCommand}
+                  placeholder="agy acp --login"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setCustomLoginCommand(event.target.value)}
+                />
               </SettingRow>
-            )}
-          </SettingsGroup>
+            </SettingsGroup>
+          )}
 
-          <div className="flex justify-end gap-2">
-            <Button type="submit">{saving ? "保存并切换中…" : "保存并应用"}</Button>
+          <div className="flex justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={probing}
+              onClick={() => void probeAll(snapshot.presets.map((entry) => entry.id))}
+            >
+              <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
+              重新检测本机 CLI
+            </Button>
+            <Button type="submit">{saving ? "保存并应用中…" : "保存并应用"}</Button>
           </div>
 
           {error && (
