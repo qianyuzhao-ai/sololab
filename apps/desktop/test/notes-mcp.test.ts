@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { NotesMcp, withNotesMcp } from "../src/main/notes-mcp.ts";
+import { NotesMcp } from "../src/main/notes-mcp.ts";
 import { NotesStore } from "../src/main/notes-store.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -31,43 +31,6 @@ async function connect(getStore?: () => NotesStore) {
   };
   return { store, client, call, url, mcp };
 }
-
-describe("withNotesMcp", () => {
-  const launch = {
-    bin: "codex",
-    args: ["app-server", "--listen", "stdio://"],
-    env: { HOME: "/h" },
-  };
-
-  it("把笔记服务的地址加进启动参数，紧跟在子命令后面", () => {
-    expect(withNotesMcp(launch, "http://127.0.0.1:47821/mcp").args).toEqual([
-      "app-server",
-      "-c",
-      'mcp_servers.sololab_notes.url="http://127.0.0.1:47821/mcp"',
-      "--listen",
-      "stdio://",
-    ]);
-  });
-
-  it("让 Codex 连本机时不走代理，原来的环境变量都留着", () => {
-    expect(withNotesMcp(launch, "http://127.0.0.1:47821/mcp").env).toEqual({
-      HOME: "/h",
-      NO_PROXY: "127.0.0.1,localhost,::1",
-      no_proxy: "127.0.0.1,localhost,::1",
-    });
-  });
-
-  it("原来就有 NO_PROXY 的话，在它后面补上本机地址，不重复", () => {
-    const withProxy = { ...launch, env: { NO_PROXY: "*.corp, localhost" } };
-    expect(withNotesMcp(withProxy, "http://127.0.0.1:47821/mcp").env?.NO_PROXY).toBe(
-      "*.corp,localhost,127.0.0.1,::1",
-    );
-  });
-
-  it("服务没起来就不加，Codex 照常启动", () => {
-    expect(withNotesMcp(launch, undefined)).toBe(launch);
-  });
-});
 
 describe("笔记的 MCP 服务", () => {
   it("连上以后能看到说明和全部工具", async () => {

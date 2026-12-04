@@ -69,7 +69,7 @@
 | 2 | IPC 与预加载接口切换 | `apps/desktop/src/shared/api.ts`、`preload/index.ts`、`main/index.ts` 接上 `agent` 命名空间，保持严格 `sender`/`mainFrame`/`isAppUrl` 校验 | ✅ 完成（2026-12-04） |
 | 3 | 前端 Coding 工作台接入 ACP | 项目与会话列表、流式对话时间线、工具调用展示、审批卡片、打断/停止、附件发送在 Electron 窗口里跑通 | ✅ 完成（2026-12-04） |
 | 4 | 打通右侧面板联动与笔记 MCP | 内置浏览器报错一键填进输入框可用；在 Coding 对话里让 `agy acp` 读写 SoloLab 笔记（经 `sololab_notes` MCP）正常；文件树/Diff/终端照常 | ✅ 完成（2026-12-04） |
-| 5 | 多 Agent 设置 + 清理 Codex 遗留 | 设置页支持查看/切换 ACP Agent（默认 `agy acp`，可配置其他 ACP 命令如 `codex-acp` / `claude-code-acp`）；删掉 `packages/codex-protocol` 和不再使用的 Codex 代码与测试；全量检查与本机打包通过 | 未开始 |
+| 5 | 多 Agent 设置 + 清理 Codex 遗留 | 设置页支持查看/切换 ACP Agent（默认 `agy acp`，可配置其他 ACP 命令如 `codex-acp` / `claude-code-acp`）；删掉 `packages/codex-protocol` 和不再使用的 Codex 代码与测试；全量检查与本机打包通过 | ✅ 完成（2026-12-04） |
 | 6 | 自用与打磨 | 连续两周在日常开发里使用，达到验收标准 | 未开始 |
 
 ---

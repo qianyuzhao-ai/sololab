@@ -1,9 +1,9 @@
 /**
  * 从 Finder、Dock 打开的 App 只有系统默认的 PATH（/usr/bin:/bin:/usr/sbin:/sbin），
- * 没有 Homebrew、nvm、pnpm 这些。Codex 跑 `pnpm test` 时就会找不到命令。
+ * 没有 Homebrew、nvm、pnpm、~/.local/bin 这些。ACP Agent 和终端跑命令时就会找不到可执行文件。
  *
  * 启动时跑一次用户的登录 shell，读出它的 PATH，并进主进程的环境变量。
- * 之后拉起的 Codex 和终端都继承这个 PATH。从终端里 `pnpm dev:desktop` 启动时本来就有，就不读了。
+ * 之后拉起的 ACP Agent 和终端都继承这个 PATH。从终端里 `pnpm dev:desktop` 启动时本来就有，就不读了。
  */
 import { execFile } from "node:child_process";
 

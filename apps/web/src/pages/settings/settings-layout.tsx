@@ -74,7 +74,7 @@ export function SettingsLayout() {
                 </SidebarMenuItem>
               </NavGroup>
               <NavGroup title="Coding">
-                <NavItem to="/settings/coding/editor">编辑器</NavItem>
+                <NavItem to="/settings/coding/editor">ACP Agent</NavItem>
               </NavGroup>
               <NavGroup title="笔记">
                 <NavItem to="/settings/notes/ai">AI</NavItem>

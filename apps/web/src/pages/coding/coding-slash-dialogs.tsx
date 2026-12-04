@@ -1,4 +1,3 @@
-import type { v2 } from "@sololab/codex-protocol";
 import {
   Dialog,
   DialogContent,
@@ -38,14 +37,3 @@ export function CodingStatusDialog({
     </Dialog>
   );
 }
-
-/** 保留导出供 Block 5 清理前的旧 coding-plugins-page.tsx 编译通过。 */
-export const mcpStatusLabel: Record<v2.McpServerConnectionStatus, string> = {
-  notStarted: "未启动",
-  starting: "启动中",
-  connected: "已连接",
-  authenticationRequired: "需要登录",
-  failed: "失败",
-  cancelled: "已取消",
-  disabled: "已停用",
-};

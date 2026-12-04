@@ -1,22 +1,12 @@
 /**
  * pnpm dev:desktop 用：先要有 apps/web 的 Vite 在 5173 跑着（根目录的 dev:desktop 会一起起）。
- * 让 App 用仓库里 .codex-runtime/ 下载好的固定版本 Codex，不用在 App 里再下载一遍。
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
-const root = new URL("../../../", import.meta.url);
-const { version, target } = JSON.parse(
-  readFileSync(new URL("packages/codex-protocol/codex.json", root), "utf8"),
-);
-const codexBin = fileURLToPath(new URL(`.codex-runtime/${version}/${target}/bin/codex`, root));
 
 const child = spawn("electron-vite", ["dev", ...process.argv.slice(2)], {
   env: {
     ...process.env,
     SOLOLAB_RENDERER_URL: process.env.SOLOLAB_RENDERER_URL ?? "http://localhost:5173",
-    SOLOLAB_CODEX_BIN: process.env.SOLOLAB_CODEX_BIN ?? codexBin,
   },
   stdio: "inherit",
 });

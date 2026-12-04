@@ -2,14 +2,11 @@
  * SoloLab 的 Mac App（Electron 版）主进程。
  *
  * 界面就是 apps/web 的 React 页面。主进程负责窗口和本机能力：
- * Codex 中心（codex-center.ts）在这里，界面经 IPC 用它；
- * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts）、笔记（notes-store.ts）也在这里。
+ * ACP Agent 中心（agent-center.ts）在这里，界面经 IPC 用它；
+ * 终端（terminal.ts）、内置浏览器（browser.ts）、文件操作（files.ts / workspace-files.ts）、笔记（notes-store.ts）也在这里。
  */
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { serializeAgentError } from "@sololab/agent-protocol";
-import { type RequestId, type ServerReply, serializeError } from "@sololab/codex-protocol";
 import {
   app,
   BrowserWindow,
@@ -38,9 +35,6 @@ import { AgentProjectsStore } from "./agent-projects.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
-import { CodexCenter } from "./codex-center.ts";
-import { CodexRuntime } from "./codex-runtime.ts";
-import { EventBatcher } from "./event-batcher.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { checkNotesAI } from "./notes-ai-check.ts";
 import { NotesAIJobs } from "./notes-ai-jobs.ts";
@@ -48,7 +42,7 @@ import { NotesAIKeychain } from "./notes-ai-keychain.ts";
 import { notesAIModel } from "./notes-ai-model.ts";
 import { NotesAISettingsStore } from "./notes-ai-settings.ts";
 import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
-import { NotesMcp, withNotesMcp } from "./notes-mcp.ts";
+import { NotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
 import {
   APP_URL,
@@ -95,15 +89,8 @@ const pages = new NotesStore(join(app.getPath("userData"), "notes"));
 /** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
 const notesMcp = new NotesMcp(() => pages);
 const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
-/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，Codex 照常能用，只是没有笔记工具。 */
+/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，ACP Agent 照常能用，只是没有笔记工具。 */
 let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
-
-const runtime = new CodexRuntime(join(app.getPath("appData"), "app.sololab.desktop", "codex"));
-const codex = new CodexCenter({
-  launch: async () => withNotesMcp(await runtime.launch(), await notesMcpUrl),
-  clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
-  origins: new ThreadOrigins(join(app.getPath("userData"), "codex-thread-origins.json")),
-});
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
@@ -115,17 +102,11 @@ const agentCenter = new AgentCenter({
 });
 
 /** 中心的事件攒一帧再发给界面。 */
-const batcher = new EventBatcher((events) => {
-  const contents = mainWindow?.webContents;
-  if (contents && !contents.isDestroyed()) contents.send(channels.codexEvents, events);
-});
-/** 界面这边的订阅。页面每次（重新）连接都换一个新的，中心会补发还没回答的审批。 */
-let unsubscribeUi: (() => void) | undefined;
-
 const agentBatcher = new AgentEventBatcher((events) => {
   const contents = mainWindow?.webContents;
   if (contents && !contents.isDestroyed()) contents.send(channels.agentEvents, events);
 });
+/** 界面这边的订阅。页面每次（重新）连接都换一个新的，中心会补发还没回答的审批。 */
 let unsubscribeAgentUi: (() => void) | undefined;
 
 const terminals = new Terminals();
@@ -135,12 +116,6 @@ const fileWatchers = new FileWatchers();
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
   if (contents && !contents.isDestroyed()) contents.send(channel, message);
-}
-
-function attachUi() {
-  unsubscribeUi?.();
-  batcher.clear();
-  unsubscribeUi = codex.subscribe((event) => batcher.push(event));
 }
 
 function attachAgentUi() {
@@ -429,54 +404,6 @@ function registerIpc() {
   handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
   handle(channels.notesAISettings, () => notesAISettings.load());
   handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
-  handle(channels.codexRuntimeStatus, () => runtime.status());
-  handle(channels.codexInstallRuntime, (event) =>
-    runtime.install((progress) => event.sender.send(channels.codexInstallProgress, progress)),
-  );
-  handle(channels.codexConnect, async () => {
-    attachUi();
-    return codex.ready();
-  });
-  handle(channels.codexRequest, async (_event, method: unknown, params: unknown) => {
-    if (typeof method !== "string") throw new Error("Codex 方法名必须是字符串");
-    try {
-      const result = await codex.request(method, params, "user");
-      return { ok: true, result };
-    } catch (error) {
-      return { ok: false, error: serializeError(error) };
-    } finally {
-      // 先把攒着的通知发出去，再回结果，界面看到的顺序跟 app-server 发的一样。
-      batcher.flush();
-    }
-  });
-  handle(channels.codexRespond, (_event, id: unknown, reply: unknown) => {
-    if (typeof id !== "string" && typeof id !== "number") throw new Error("请求 id 不对");
-    if (typeof reply !== "object" || reply === null) throw new Error("回复格式不对");
-    codex.respond(id as RequestId, reply as ServerReply);
-  });
-  handle(channels.codexRestart, async () => {
-    await codex.restart();
-  });
-  handle(channels.codexStderr, () => codex.stderr());
-  handle(channels.codexPickProject, () => pickProjectDialog());
-  handle(channels.codexPickFolder, (_event, title: unknown) => pickFolderDialog(title));
-  handle(channels.codexPickAttachments, () => pickAttachmentsDialog());
-  handle(channels.codexDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
-  handle(channels.codexProjectlessThreads, async () => {
-    let raw: string;
-    try {
-      raw = await readFile(join(homedir(), ".codex", ".codex-global-state.json"), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw new Error("无法读取本机 Codex 会话归属");
-    }
-    try {
-      const ids = JSON.parse(raw)["projectless-thread-ids"] ?? [];
-      return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
-    } catch {
-      throw new Error("无法解析本机 Codex 会话归属");
-    }
-  });
   // ---- 终端 ----
   handle(
     channels.terminalStart,
@@ -731,6 +658,6 @@ if (!app.requestSingleInstanceLock()) {
     fileWatchers.closeAll();
     void notesMcp.stop();
     pages.close();
-    void Promise.allSettled([codex.shutdown(), agentCenter.shutdown()]).finally(() => app.quit());
+    void agentCenter.shutdown().finally(() => app.quit());
   });
 }
