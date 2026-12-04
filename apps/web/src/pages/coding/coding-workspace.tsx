@@ -10,11 +10,9 @@ import type {
   SessionModeState,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import {
-  ChevronDown,
+  Clock,
   Copy,
-  Cpu,
   Ellipsis,
   EyeOff,
   FileDiff,
@@ -25,8 +23,8 @@ import {
   LayoutList,
   NotebookText,
   Plus,
+  Puzzle,
   RefreshCw,
-  Settings,
   SquarePen,
   Terminal,
   Trash2,
@@ -56,7 +54,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
-import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
   Collapsible,
@@ -69,7 +66,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -118,11 +114,9 @@ import {
 } from "../../lib/coding/session-cache.ts";
 import {
   type AgentSessionState,
-  type AgentTierInfo,
   applySessionMetadata,
   applySessionUpdate,
   createSessionState,
-  extractAgentTier,
   finishLocalTurn,
   finishSessionReplay,
   resetSessionTimeline,
@@ -206,7 +200,6 @@ export function CodingWorkspace({
   restoreSession,
   defaultDraftProject,
   onSessionChange,
-  onRestart,
   onAuthRequired,
 }: {
   api: AgentApi;
@@ -215,10 +208,8 @@ export function CodingWorkspace({
   restoreSession?: CodingSessionSelection;
   defaultDraftProject?: string;
   onSessionChange: (selection?: CodingSessionSelection) => void;
-  onRestart: () => void;
   onAuthRequired: (message: string) => void;
 }) {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { sidebarOpen, setSidebarOpen, codingTitlebar } = useShell();
 
@@ -344,7 +335,6 @@ export function CodingWorkspace({
   });
   const [draftConfigRevision, setDraftConfigRevision] = useState(0);
   const [createdSessions, setCreatedSessions] = useState<AgentSessionInfo[]>([]);
-  const [knownTier, setKnownTier] = useState<AgentTierInfo | null>(null);
   const [active, setActive] = useState<ActiveSession | undefined>(() =>
     restoreSession && initialRestoreSnapshot
       ? {
@@ -639,8 +629,6 @@ export function CodingWorkspace({
             cwd: target.cwd,
             presetId: targetPresetId,
           });
-          const tier = extractAgentTier(loaded._meta);
-          if (tier) setKnownTier(tier);
           rememberConfigTemplate(targetPresetId, loaded.configOptions ?? undefined, loaded.modes);
           setSessions((current) => {
             const base = current[target.sessionId] ?? createSessionState();
@@ -824,8 +812,6 @@ export function CodingWorkspace({
       presetId: targetPresetId,
     });
     const sessionPresetId = result.presetId ?? targetPresetId;
-    const tier = extractAgentTier(result._meta);
-    if (tier) setKnownTier(tier);
     rememberConfigTemplate(sessionPresetId, result.configOptions ?? undefined, result.modes);
     let initialState = createSessionState({
       configOptions: result.configOptions,
@@ -968,8 +954,6 @@ export function CodingWorkspace({
       cwd,
       presetId: targetPresetId,
     });
-    const tier = extractAgentTier(result._meta);
-    if (tier) setKnownTier(tier);
     const created: AgentSessionInfo = {
       sessionId: result.sessionId,
       cwd,
@@ -1231,7 +1215,6 @@ export function CodingWorkspace({
     [enabledAgents],
   );
 
-  const activeTier = activeSessionState?.tier ?? knownTier;
   const activeAgentInstance = enabledAgentById.get(activeSessionPresetId);
   const agentDisplayName =
     activeAgentInstance?.preset.name ||
@@ -1239,8 +1222,6 @@ export function CodingWorkspace({
     connectResult.agentInfo?.name ||
     agentStatus.activePreset.name ||
     "ACP Agent";
-  const sidebarAgentLabel =
-    enabledAgents.length > 1 ? `${enabledAgents.length} 个 Agent` : agentStatus.activePreset.name;
   const activeInfo = active ? allSessions.find((s) => s.sessionId === active.sessionId) : undefined;
   const activeTitle = active
     ? sessionDisplayTitle(
@@ -1342,94 +1323,6 @@ export function CodingWorkspace({
     }
     return actions;
   }
-
-  const handleOpenSettings = () => {
-    void navigate({
-      to: "/settings/coding/editor",
-      state: { settingsReturnTo: "/" },
-    });
-  };
-
-  const agentHeader = (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          className="group/agent min-w-0 w-full justify-start gap-2 hover:bg-foreground/20!"
-          title={agentDisplayName}
-        >
-          <Cpu className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-left">{sidebarAgentLabel}</span>
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded/agent:rotate-180" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        aria-label="已启用的 ACP Agent"
-        className="w-64 items-start gap-0 px-3 pt-3 pb-2"
-      >
-        <div className="flex w-full flex-col gap-2 pb-2">
-          {enabledAgents.map((agent) => (
-            <div key={agent.presetId} className="flex flex-col gap-0.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate text-sm font-medium">{agent.preset.name}</p>
-                <Badge
-                  variant={
-                    agent.state === "ready"
-                      ? "secondary"
-                      : agent.state === "connecting"
-                        ? "outline"
-                        : "destructive"
-                  }
-                >
-                  {agent.state === "ready"
-                    ? "已就绪"
-                    : agent.state === "connecting"
-                      ? "连接中"
-                      : "未连接"}
-                </Badge>
-              </div>
-              {agent.probe.version && (
-                <p className="truncate font-mono text-xs text-muted-foreground">
-                  v{agent.probe.version}
-                </p>
-              )}
-            </div>
-          ))}
-          {activeTier && (
-            <div className="pt-0.5">
-              <Badge variant="secondary">{activeTier.name}</Badge>
-            </div>
-          )}
-          <p className="text-xs text-muted-foreground">
-            笔记 MCP：{agentStatus.notesMcp.running ? "已连接" : "未启动"}
-          </p>
-        </div>
-        <div className="w-full border-t border-border pt-1">
-          <div className="-mx-2.5 flex flex-col">
-            <Button
-              variant="ghost"
-              className="w-full justify-start gap-2 hover:bg-foreground/20!"
-              size="sm"
-              onClick={onRestart}
-            >
-              <RefreshCw className="size-3.5" />
-              重启 Agent
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full justify-start gap-2 hover:bg-foreground/20!"
-              size="sm"
-              onClick={handleOpenSettings}
-            >
-              <Settings className="size-3.5" />
-              切换 Agent 设置
-            </Button>
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
 
   return (
     <div
@@ -1625,18 +1518,31 @@ export function CodingWorkspace({
             className="flex h-full min-h-0 flex-col bg-sidebar"
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
-              <header className="flex flex-col gap-3">
-                {agentHeader}
-                <div className="flex flex-col gap-1">
-                  <Button
-                    variant="ghost"
-                    className="w-full justify-start gap-2 hover:bg-foreground/20!"
-                    disabled={busy}
-                    onClick={() => openDraft(null)}
-                  >
-                    <SquarePen /> 新聊天
-                  </Button>
-                </div>
+              <header className="flex flex-col gap-1">
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2 hover:bg-foreground/20!"
+                  disabled={busy}
+                  onClick={() => openDraft(null)}
+                >
+                  <SquarePen /> 新聊天
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2 text-muted-foreground hover:bg-foreground/20!"
+                  disabled
+                  title="插件管理即将上线"
+                >
+                  <Puzzle /> 插件
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2 text-muted-foreground hover:bg-foreground/20!"
+                  disabled
+                  title="定时任务即将上线"
+                >
+                  <Clock /> 定时任务
+                </Button>
               </header>
 
               <SidebarSection
