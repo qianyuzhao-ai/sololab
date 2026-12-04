@@ -1,0 +1,280 @@
+import { describe, expect, it } from "vitest";
+import {
+  applySessionMetadata,
+  applySessionUpdate,
+  createSessionState,
+  extractAgentTier,
+  finishLocalTurn,
+  finishSessionReplay,
+  looksCompactedUsage,
+  resetSessionTimeline,
+  startLocalTurn,
+} from "../src/lib/coding/session-reducer.ts";
+
+describe("ACP session-reducer", () => {
+  it("从 _meta.antigravity.tier 解析订阅档位", () => {
+    expect(
+      extractAgentTier({
+        antigravity: { tier: { name: "Google AI Ultra", id: "g1-ultra-lite-tier" } },
+      }),
+    ).toEqual({ name: "Google AI Ultra", id: "g1-ultra-lite-tier" });
+    expect(extractAgentTier(null)).toBeNull();
+    expect(extractAgentTier({})).toBeNull();
+  });
+
+  it("流式合并思考、工具调用、正文并在 finishLocalTurn 后收尾", () => {
+    let state = createSessionState();
+    state = startLocalTurn(state, {
+      id: "turn-1",
+      blocks: [{ type: "text", text: "检查一下代码" }],
+      startedAtMs: 1000,
+    });
+    // 服务端如果回显 user_message_chunk，不重复添加用户消息。
+    state = applySessionUpdate(
+      state,
+      { sessionUpdate: "user_message_chunk", content: { type: "text", text: "检查一下代码" } },
+      1050,
+    );
+    expect(state.turns).toHaveLength(1);
+    expect(state.turns[0]?.items).toHaveLength(1);
+
+    // 连续思考分片合并。
+    state = applySessionUpdate(
+      state,
+      { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "先看 " } },
+      1100,
+    );
+    state = applySessionUpdate(
+      state,
+      { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "package.json" } },
+      1150,
+    );
+
+    // 工具调用创建与更新。
+    state = applySessionUpdate(
+      state,
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-1",
+        title: "读取 package.json",
+        kind: "read",
+        status: "in_progress",
+      },
+      1200,
+    );
+    state = applySessionUpdate(
+      state,
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tc-1",
+        status: "completed",
+        locations: [{ path: "/repo/package.json", line: 1 }],
+        content: [{ type: "content", content: { type: "text", text: '{"name":"demo"}' } }],
+      },
+      1300,
+    );
+
+    // 连续正文分片合并。
+    state = applySessionUpdate(
+      state,
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "已经" } },
+      1400,
+    );
+    state = applySessionUpdate(
+      state,
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "检查完毕。" } },
+      1500,
+    );
+
+    state = finishLocalTurn(state, "turn-1", {
+      ok: true,
+      response: {
+        stopReason: "end_turn",
+        usage: { inputTokens: 120, outputTokens: 30, totalTokens: 150 },
+      },
+      completedAtMs: 2000,
+    });
+
+    const turn = state.turns[0];
+    expect(turn?.status).toBe("completed");
+    expect(turn?.usage?.totalTokens).toBe(150);
+    expect(turn?.items.map((item) => item.type)).toEqual([
+      "userMessage",
+      "thought",
+      "toolCall",
+      "agentMessage",
+    ]);
+    expect(turn?.items[1]?.type === "thought" && turn.items[1].text).toBe("先看 package.json");
+    expect(turn?.items[2]?.type === "toolCall" && turn.items[2].status).toBe("completed");
+    expect(turn?.items[3]?.type === "agentMessage" && turn.items[3].text).toBe("已经检查完毕。");
+  });
+
+  it("支持 session/load 重放多轮历史并正确拆轮与收尾", () => {
+    let state = createSessionState();
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "第一问" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "第一答" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "第二问" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "第二答" },
+    });
+    state = finishSessionReplay(state);
+
+    expect(state.turns).toHaveLength(2);
+    expect(state.turns.every((turn) => turn.status === "completed")).toBe(true);
+    expect(state.turns[0]?.items[0]?.type).toBe("userMessage");
+    expect(state.turns[1]?.items[1]?.type === "agentMessage" && state.turns[1].items[1].text).toBe(
+      "第二答",
+    );
+
+    const reset = resetSessionTimeline(state);
+    expect(reset.turns).toEqual([]);
+  });
+
+  it("处理 plan、available_commands、config_option、current_mode、session_info、usage_update", () => {
+    let state = applySessionMetadata(createSessionState(), {
+      configOptions: [
+        {
+          id: "mode",
+          name: "Mode",
+          category: "mode",
+          type: "select",
+          currentValue: "default",
+          options: [
+            { value: "default", name: "Default" },
+            { value: "auto", name: "Auto" },
+          ],
+        },
+      ],
+      modes: {
+        currentModeId: "default",
+        availableModes: [
+          { id: "default", name: "Default" },
+          { id: "auto", name: "Auto" },
+        ],
+      },
+    });
+
+    state = applySessionUpdate(state, {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "plan", description: "制定计划" }],
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "current_mode_update",
+      currentModeId: "auto",
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "session_info_update",
+      title: "ACP 迁移讨论",
+      updatedAt: "2026-12-04T06:00:00Z",
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "usage_update",
+      used: 12000,
+      size: 200000,
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "plan",
+      entries: [{ content: "实现前端", priority: "high", status: "in_progress" }],
+    });
+
+    expect(state.availableCommands).toHaveLength(1);
+    expect(state.modes?.currentModeId).toBe("auto");
+    expect(state.configOptions[0]?.type === "select" && state.configOptions[0].currentValue).toBe(
+      "auto",
+    );
+    expect(state.title).toBe("ACP 迁移讨论");
+    expect(state.usage?.used).toBe(12000);
+    expect(state.usageHistory).toHaveLength(1);
+    expect(state.turns[0]?.items[0]?.type).toBe("plan");
+  });
+
+  it("cancelled stopReason 标记为 cancelled，并正确检测上下文压缩回落", () => {
+    let state = startLocalTurn(createSessionState(), {
+      id: "t-cancel",
+      blocks: [{ type: "text", text: "跑个长任务" }],
+    });
+    state = finishLocalTurn(state, "t-cancel", {
+      ok: true,
+      response: { stopReason: "cancelled" },
+    });
+    expect(state.turns[0]?.status).toBe("cancelled");
+    expect(looksCompactedUsage(100_000, 60_000)).toBe(true);
+    expect(looksCompactedUsage(100_000, 95_000)).toBe(false);
+  });
+
+  it("历史重放与延迟到达的 session/update 不会把已完成会话误标为 inProgress", () => {
+    let state = createSessionState();
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "历史提问" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "历史回答" },
+    });
+    // 即使还没调用 finishSessionReplay，重放轮次也不应处于 inProgress。
+    expect(state.turns.some((turn) => turn.status === "inProgress")).toBe(false);
+
+    state = finishSessionReplay(state);
+    // 重放完成后若有延迟的 plan/chunk 到达，也不应重新进入回复中状态。
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "补充" },
+    });
+    expect(state.turns.some((turn) => turn.status === "inProgress")).toBe(false);
+  });
+
+  it("历史重放时自动剥离 <sololab_memory> 注入块并格式化记忆工具中文标题", () => {
+    let state = createSessionState();
+    // 单条消息跨分片重放：先用户正文，后半段分片里带了 <sololab_memory>
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "帮我改一下路由\n<sololab_memory>\n偏好：用中文" },
+    });
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "\n</sololab_memory>" },
+    });
+    const firstTurn = state.turns[0];
+    expect(firstTurn?.items[0]).toMatchObject({
+      type: "userMessage",
+      blocks: [{ type: "text", text: "帮我改一下路由" }],
+    });
+
+    // 工具调用使用中文名称
+    state = applySessionUpdate(state, {
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-mem-1",
+      name: "mcp_sololab_memory_remember",
+      title: "mcp_sololab_memory_remember",
+      status: "completed",
+    });
+    expect(firstTurn?.items.length).toBe(1);
+    expect(state.turns[0]?.items[1]).toMatchObject({
+      type: "toolCall",
+      title: "保存记忆",
+    });
+
+    // 纯记忆注入块重放时不应产生空白用户消息
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "好的" },
+    });
+    const countBefore = state.turns.length;
+    state = applySessionUpdate(state, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "<sololab_memory>\n偏好：用中文\n</sololab_memory>" },
+    });
+    expect(state.turns).toHaveLength(countBefore);
+  });
+});

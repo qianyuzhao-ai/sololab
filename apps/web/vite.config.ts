@@ -12,6 +12,7 @@ export default defineConfig({
   },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    "process.env.IS_PREACT": JSON.stringify("false"),
   },
   server: {
     port: 5173,

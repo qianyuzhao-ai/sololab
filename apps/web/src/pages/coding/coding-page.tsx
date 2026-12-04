@@ -1,24 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
-import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
+import { useNavigate } from "@tanstack/react-router";
+import { Check, Copy, Settings, Terminal } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
-import { Progress } from "../../components/ui/progress.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
-import { useCodex } from "../../lib/coding/use-codex.tsx";
-import { CodexAccount } from "./codex-account.tsx";
-import { CodexLoginFrame } from "./codex-login-panel.tsx";
-import type { CodingSessionSelection } from "./codex-projects.tsx";
+import { useAgent } from "../../lib/coding/use-agent.tsx";
+import { desktop, isDesktop } from "../../lib/platform.ts";
+import { getPreferences } from "../../lib/preferences.ts";
+import { type CodingSessionSelection, CodingWorkspace } from "./coding-workspace.tsx";
 
 // 最后打开的会话记在本机：切到别的页面（比如设置）再回来、甚至重开 App，都回到这个会话。
-// 只放在页面的 state 里的话，页面一卸载就没了。
-const SELECTION_KEY = "sololab.coding.lastSelection";
+const SELECTION_KEY = "sololab.coding.lastAgentSelection";
 
 function readSelection(): CodingSessionSelection | undefined {
   try {
     const value = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? "null");
-    if (!value || typeof value.threadId !== "string") return undefined;
+    if (!value || typeof value.sessionId !== "string" || typeof value.cwd !== "string") {
+      return undefined;
+    }
     return {
-      threadId: value.threadId,
+      sessionId: value.sessionId,
+      cwd: value.cwd,
       project: typeof value.project === "string" ? value.project : undefined,
+      presetId: typeof value.presetId === "string" ? value.presetId : undefined,
     };
   } catch {
     return undefined;
@@ -34,98 +37,236 @@ function writeSelection(selection: CodingSessionSelection | undefined) {
   }
 }
 
+function StatusFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid flex-1 place-items-center bg-background p-6">
+      <div className="flex w-full max-w-96 flex-col items-center gap-4">{children}</div>
+    </div>
+  );
+}
+
+function CommandSnippet({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
+      <Terminal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <code data-selectable className="min-w-0 flex-1 truncate font-mono text-xs">
+        {command}
+      </code>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label="复制命令"
+        title={copied ? "已复制" : "复制命令"}
+        onClick={() => {
+          void navigator.clipboard
+            .writeText(command)
+            .then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            })
+            .catch(() => {});
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+      </Button>
+    </div>
+  );
+}
+
+function StderrDetails() {
+  const [lines, setLines] = useState<string[]>();
+  if (!isDesktop) return null;
+  return (
+    <details
+      className="w-full rounded-lg border border-border text-left text-xs"
+      onToggle={(event) => {
+        if (event.currentTarget.open && lines === undefined) {
+          void desktop()
+            .agent.stderr()
+            .then(setLines, () => setLines([]));
+        }
+      }}
+    >
+      <summary className="cursor-pointer px-3 py-2 text-muted-foreground">查看诊断日志</summary>
+      <pre
+        data-selectable
+        className="max-h-40 overflow-auto border-t border-border px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all text-muted-foreground"
+      >
+        {lines === undefined
+          ? "读取中…"
+          : lines.length
+            ? lines.slice(-30).join("\n")
+            : "暂无 stderr 输出。"}
+      </pre>
+    </details>
+  );
+}
+
 export function CodingPage() {
-  const { state, connect, install } = useCodex();
+  const navigate = useNavigate();
+  const { state, connect, restart, markAuthRequired } = useAgent();
   const [selection, setSelection] = useState(readSelection);
+  const [restoreOnStart] = useState(() => getPreferences().codingRestoreLastSession);
   const changeSelection = useCallback((next?: CodingSessionSelection) => {
     setSelection(next);
     writeSelection(next);
   }, []);
-  const [checkingLocalLogin, setCheckingLocalLogin] = useState(false);
+
   useEffect(() => {
     if (state.status === "idle") void connect().catch(() => {});
   }, [connect, state.status]);
 
+  const openAgentSettings = () => {
+    void navigate({
+      to: "/settings/coding/editor",
+      state: { settingsReturnTo: "/" },
+    });
+  };
+
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {state.status === "ready" ? (
-        <CodexAccount
-          client={state.client}
-          restoreThread={selection}
-          onThreadChange={changeSelection}
-          checkingLocalLogin={checkingLocalLogin}
-          onReuseLocalLogin={() => {
-            setCheckingLocalLogin(true);
-            void connect({ reloadLocalAuth: true }).catch(() => {});
-          }}
-          onDismissLocalLoginResult={() => setCheckingLocalLogin(false)}
+        <CodingWorkspace
+          api={state.api}
+          connectResult={state.connectResult}
+          agentStatus={state.agentStatus}
+          restoreSession={
+            restoreOnStart &&
+            selection &&
+            (!selection.presetId ||
+              state.agentStatus.agents.some((agent) => agent.presetId === selection.presetId))
+              ? selection
+              : undefined
+          }
+          defaultDraftProject={selection?.project}
+          onSessionChange={changeSelection}
+          onAuthRequired={markAuthRequired}
         />
       ) : (
-        <CodexLoginFrame>
-          {state.status === "needsRuntime" && (
-            <div className="flex flex-col gap-3">
-              <p className="text-center text-sm text-muted-foreground">
-                首次使用需要下载 Codex {state.runtime.version} 运行时，约{" "}
-                {Math.round(state.runtime.downloadBytes / 1_000_000)} MB。
-              </p>
-              {state.error && (
-                <Alert variant="destructive">
-                  <AlertDescription>{state.error}</AlertDescription>
-                </Alert>
-              )}
-              <Button type="button" onClick={() => void install().catch(() => {})}>
-                {state.error ? "重试下载" : "下载 Codex"}
-              </Button>
-            </div>
-          )}
-          {state.status === "installing" && (
-            <div className="flex flex-col gap-3">
-              <p
-                role="status"
-                className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
-              >
-                <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
-                {state.progress.stage === "downloading"
-                  ? `正在下载 Codex · ${(state.progress.bytes / 1_000_000).toFixed(1)} MB`
-                  : state.progress.stage === "verifying"
-                    ? "正在校验下载包…"
-                    : "正在安装 Codex…"}
-              </p>
-              {state.progress.stage === "downloading" && (
-                <Progress
-                  aria-label="Codex 下载进度"
-                  value={Math.min(99, (state.progress.bytes / state.runtime.downloadBytes) * 100)}
-                />
-              )}
-            </div>
-          )}
+        <StatusFrame>
           {state.status === "unavailable" && (
-            <p className="text-center text-muted-foreground">只在 Mac App 里可用</p>
+            <p className="text-center text-sm text-muted-foreground">只在 Mac App 里可用</p>
           )}
+
           {(state.status === "idle" || state.status === "connecting") && (
-            <p role="status" className="text-center text-sm text-muted-foreground">
-              {checkingLocalLogin ? "正在检测本机 Codex 登录…" : "正在连接 Codex…"}
+            <p
+              role="status"
+              className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
+            >
+              <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
+              正在连接 ACP Agent…
             </p>
           )}
-          {(state.status === "closed" || state.status === "error") && (
-            <div className="flex flex-col gap-3">
-              <p role="alert" className="text-center text-sm text-destructive">
-                {state.status === "closed" ? "Codex 已停止。" : "无法连接 Codex，请重试。"}
-              </p>
-              <p className="text-center text-xs text-muted-foreground wrap-break-word">
-                {state.message}
-              </p>
-              <Button
-                onClick={() => {
-                  setCheckingLocalLogin(false);
-                  void connect().catch(() => {});
-                }}
-              >
-                重新连接
-              </Button>
-            </div>
+
+          {state.status === "cliMissing" && (
+            <>
+              <div className="flex flex-col items-center gap-1.5 text-center">
+                <h1 className="text-lg font-semibold">
+                  未检测到 {state.agentStatus.activePreset.name} CLI
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  当前配置的命令{" "}
+                  <code className="font-mono text-foreground">
+                    {state.agentStatus.activePreset.command}
+                  </code>{" "}
+                  未在本机找到。请先安装官方 CLI，或在设置中切换其他 ACP Agent。
+                </p>
+              </div>
+              <div className="flex w-full gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={openAgentSettings}
+                >
+                  <Settings aria-hidden="true" />
+                  切换 Agent
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  onClick={() => void connect().catch(() => {})}
+                >
+                  重新检测
+                </Button>
+              </div>
+            </>
           )}
-        </CodexLoginFrame>
+
+          {state.status === "authRequired" && (
+            <>
+              <div className="flex flex-col items-center gap-1.5 text-center">
+                <h1 className="text-lg font-semibold">
+                  需要先登录 {state.agentStatus.activePreset.name}
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  SoloLab 直接复用本机官方 CLI
+                  的登录状态。请在系统终端运行以下命令完成登录后再重新连接：
+                </p>
+              </div>
+              {state.agentStatus.activePreset.loginCommand && (
+                <CommandSnippet command={state.agentStatus.activePreset.loginCommand} />
+              )}
+              {state.message && (
+                <p className="text-center text-xs text-muted-foreground wrap-break-word">
+                  {state.message}
+                </p>
+              )}
+              <div className="flex w-full gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={openAgentSettings}
+                >
+                  <Settings aria-hidden="true" />
+                  切换 Agent
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  onClick={() => void restart().catch(() => {})}
+                >
+                  已登录，重新连接
+                </Button>
+              </div>
+            </>
+          )}
+
+          {(state.status === "closed" || state.status === "error") && (
+            <>
+              <div className="flex flex-col items-center gap-1.5 text-center">
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  {state.status === "closed"
+                    ? "ACP Agent 已停止。"
+                    : "无法连接 ACP Agent，请重试。"}
+                </p>
+                <p className="text-xs text-muted-foreground wrap-break-word">{state.message}</p>
+              </div>
+              <StderrDetails />
+              <div className="flex w-full gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={openAgentSettings}
+                >
+                  <Settings aria-hidden="true" />
+                  设置
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  onClick={() => void restart().catch(() => {})}
+                >
+                  重新连接
+                </Button>
+              </div>
+            </>
+          )}
+        </StatusFrame>
       )}
     </main>
   );

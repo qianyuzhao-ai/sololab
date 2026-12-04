@@ -1,10 +1,12 @@
+import type { AgentApi } from "./agent.ts";
+import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
 import type {
-  CenterEvent,
-  InitializeResponse,
-  RequestId,
-  RequestOutcome,
-  ServerReply,
-} from "@sololab/codex-protocol";
+  MemoryCreateInput,
+  MemoryEvent,
+  MemoryItem,
+  MemorySettings,
+  MemoryUpdateInput,
+} from "./memory.ts";
 import type {
   NoteBlock,
   NoteExportAsset,
@@ -17,7 +19,118 @@ import type {
   TrashedPage,
 } from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+import type {
+  QuotaSnapshot,
+  UsageEvent,
+  UsageFilter,
+  UsageLogsQuery,
+  UsagePriceItem,
+  UsageRange,
+  UsageSettings,
+  UsageSettingsInput,
+  UsageSummary,
+  UsageTurnLog,
+} from "./usage.ts";
 
+export type {
+  AgentApi,
+  AgentAttachmentKind,
+  AgentCancelParams,
+  AgentCapabilities,
+  AgentCloseSessionParams,
+  AgentConfig,
+  AgentConfigInput,
+  AgentConfigSnapshot,
+  AgentConnectionState,
+  AgentConnectResult,
+  AgentCustomConfig,
+  AgentEvent,
+  AgentForkSessionParams,
+  AgentInstanceStatus,
+  AgentListSessionsParams,
+  AgentListSessionsResult,
+  AgentLoadSessionParams,
+  AgentMcpStatus,
+  AgentNewSessionParams,
+  AgentNewSessionResult,
+  AgentPreset,
+  AgentPresetId,
+  AgentPresetOverride,
+  AgentProbeResult,
+  AgentProject,
+  AgentProjectsSnapshot,
+  AgentPromptInput,
+  AgentPromptParams,
+  AgentRequestOutcome,
+  AgentSessionInfo,
+  AgentSetConfigOptionParams,
+  AgentSetModeParams,
+  AgentStatus,
+  AuthMethod,
+  AvailableCommand,
+  CloseSessionResponse,
+  ContentBlock,
+  ForkSessionResponse,
+  Implementation,
+  ListSessionsResponse,
+  LoadSessionResponse,
+  NewSessionResponse,
+  PendingPermission,
+  PermissionOption,
+  PermissionOptionKind,
+  Plan,
+  PlanEntry,
+  PromptResponse,
+  RequestPermissionOutcome,
+  SerializedAgentError,
+  SessionConfigOption,
+  SessionConfigSelectGroup,
+  SessionConfigSelectOption,
+  SessionId,
+  SessionInfo,
+  SessionModeState,
+  SessionNotification,
+  SessionUpdate,
+  SetSessionConfigOptionResponse,
+  SetSessionModeResponse,
+  StopReason,
+  ToolCall,
+  ToolCallContent,
+  ToolCallLocation,
+  ToolCallStatus,
+  ToolKind,
+  UsageUpdate,
+} from "./agent.ts";
+export { unwrapAgentOutcome } from "./agent.ts";
+
+export type {
+  CanvasAppState,
+  CanvasDocument,
+  CanvasElement,
+  CanvasEvent,
+  CanvasFiles,
+  CanvasSaveInput,
+  CanvasSummary,
+} from "./canvas.ts";
+export type {
+  MemoryCreateInput,
+  MemoryErrorCode,
+  MemoryEvent,
+  MemoryItem,
+  MemorySettings,
+  MemorySource,
+  MemoryUpdateInput,
+} from "./memory.ts";
+export {
+  formatPinnedMemoryPrompt,
+  MAX_MEMORY_CONTENT_LENGTH,
+  MAX_PINNED_CONTEXT_CHARS,
+  MAX_PINNED_MEMORIES,
+  MEMORY_TAG_CLOSE,
+  MEMORY_TAG_OPEN,
+  stripInjectedMemoryText,
+  wrapInjectedMemoryBlock,
+} from "./memory.ts";
 export type {
   NoteBlock,
   NoteExportAsset,
@@ -40,6 +153,26 @@ export type {
   NotesAISettingsInput,
 } from "./notes-ai.ts";
 export { isPageIcon } from "./page-icon.ts";
+export type {
+  ActiveUsageTask,
+  QuotaBucket,
+  QuotaGroup,
+  QuotaSnapshot,
+  QuotaWindow,
+  SubscriptionTier,
+  UsageDailyPoint,
+  UsageEvent,
+  UsageFilter,
+  UsageLogsQuery,
+  UsageModelStats,
+  UsagePresetStats,
+  UsagePriceItem,
+  UsageRange,
+  UsageSettings,
+  UsageSettingsInput,
+  UsageSummary,
+  UsageTurnLog,
+} from "./usage.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -47,13 +180,6 @@ export { isPageIcon } from "./page-icon.ts";
  * 只放类型，主进程、预加载脚本和界面（apps/web）共用这一份。
  * 加新接口时，三处要一起改：这里的类型、preload/index.ts、main 里对应的 ipcMain.handle。
  */
-
-/** 固定版本的 Codex 在本机装没装。 */
-export type CodexRuntimeStatus = { installed: boolean; version: string; downloadBytes: number };
-
-export type CodexRuntimeProgress =
-  | { stage: "downloading"; bytes: number }
-  | { stage: "verifying" | "extracting" };
 
 export type AttachmentKind = "folder" | "file" | "image";
 
@@ -89,37 +215,45 @@ export type BrowserEvent =
 /** 浏览器视图在窗口里的位置和大小，单位是 CSS 像素。 */
 export type BrowserRect = { x: number; y: number; width: number; height: number };
 
+/** 本地目录里的单个条目。 */
+export type FileDirectoryEntry = {
+  name: string;
+  isDirectory: boolean;
+  isFile: boolean;
+};
+
+/** 读取本地文件的结果（base64 编码 + 原始字节数）。 */
+export type FileReadResult = {
+  dataBase64: string;
+  bytes: number;
+};
+
+/** 本地文件监听推送事件，changedPaths 为发生变动的绝对路径列表。 */
+export type FileWatchEvent = {
+  watchId: string;
+  changedPaths: string[];
+};
+
+/** 模糊文件搜索命中条目，path 为相对项目根目录的路径。 */
+export type FileSearchHit = {
+  path: string;
+  fileName: string;
+};
+
+/** 只读 Git 子命令执行结果。 */
+export type GitExecResult = {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+};
+
 export interface DesktopApi {
+  /** 标准 ACP 编码 Agent 引擎（默认本机 agy acp）。 */
+  agent: AgentApi;
   notesAI: NotesAIPort & {
     settings(): Promise<NotesAISettings>;
     saveSettings(input: NotesAISettingsInput): Promise<NotesAISettings>;
     testConnection(): Promise<void>;
-  };
-  codex: {
-    runtimeStatus(): Promise<CodexRuntimeStatus>;
-    /** 下载、校验、解压固定版本的 Codex。进度通过回调报给界面。 */
-    installRuntime(onProgress: (progress: CodexRuntimeProgress) => void): Promise<void>;
-    /**
-     * 下面四个就是 Codex 中心的 CodexCenterPort（packages/codex-protocol/src/center.ts），
-     * 界面拿它构造 RemoteCodexClient。真正的 CodexClient 在主进程的 Codex 中心里。
-     */
-    /** 确保 app-server 在跑、握过手。并且从现在起把中心的事件推给这个页面。 */
-    connect(): Promise<InitializeResponse>;
-    request(method: string, params: unknown): Promise<RequestOutcome>;
-    respond(id: RequestId, reply: ServerReply): Promise<void>;
-    /** 中心的事件，一批一批来（通知每 16ms 合并一次）。 */
-    onEvents(listener: (events: CenterEvent[]) => void): () => void;
-    /** 重启 app-server，比如登录状态变了要让它重新读。 */
-    restart(): Promise<void>;
-    /** app-server 最近的 stderr，排查问题用。 */
-    stderr(): Promise<string[]>;
-    pickProject(): Promise<string | null>;
-    /** 选一个文件夹，比如导入 Skill。title 显示在系统对话框上。 */
-    pickFolder(title: string): Promise<string | null>;
-    pickAttachments(): Promise<[path: string, kind: AttachmentKind][]>;
-    droppedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]>;
-    /** Codex 桌面端记的「不属于任何项目」的会话 id。 */
-    listProjectlessThreads(): Promise<string[]>;
   };
   terminal: {
     /** 开一个终端。事件通过 onEvent 推回来，shell 退出或 stop 以后不再推。 */
@@ -163,6 +297,24 @@ export interface DesktopApi {
     openWith(path: string, app: string | null): Promise<void>;
     /** 在 Finder 里选中。 */
     reveal(path: string): Promise<void>;
+    /** 列出目录内的一层文件和子目录。 */
+    readDirectory(path: string): Promise<FileDirectoryEntry[]>;
+    /** 读取本地文件（base64，最大 10 MB）。 */
+    readFile(path: string): Promise<FileReadResult>;
+    /** 写入本地文件（base64，最大 10 MB）。 */
+    writeFile(path: string, dataBase64: string, options?: { mkdirp?: boolean }): Promise<void>;
+    /** 递归创建目录。 */
+    createDirectory(path: string): Promise<void>;
+    /** 监听目录变动。 */
+    watch(watchId: string, path: string): Promise<void>;
+    /** 停止监听。 */
+    unwatch(watchId: string): Promise<void>;
+    /** 订阅文件变动事件。 */
+    onChanged(listener: (event: FileWatchEvent) => void): () => void;
+    /** 在项目目录下按文件名模糊搜索（自动忽略 .git / .gitignore）。 */
+    searchFiles(root: string, query: string): Promise<FileSearchHit[]>;
+    /** 执行受白名单限制的只读 Git 子命令。 */
+    gitExec(cwd: string, args: string[]): Promise<GitExecResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -200,6 +352,42 @@ export interface DesktopApi {
     ): Promise<string | null>;
     onEvent(listener: (event: PagesEvent) => void): () => void;
   };
+  /** 全局个人记忆（SQLite + 本机 sololab_memory MCP）。 */
+  memories: {
+    list(): Promise<MemoryItem[]>;
+    search(query: string): Promise<MemoryItem[]>;
+    create(input: MemoryCreateInput): Promise<MemoryItem>;
+    update(id: string, input: MemoryUpdateInput): Promise<MemoryItem>;
+    remove(id: string): Promise<void>;
+    clear(): Promise<number>;
+    settings(): Promise<MemorySettings>;
+    saveSettings(input: Partial<MemorySettings>): Promise<MemorySettings>;
+    onEvent(listener: (event: MemoryEvent) => void): () => void;
+  };
+  /** 内置 Excalidraw 画布（SQLite + 本机 sololab_canvas MCP）。 */
+  canvas: {
+    list(): Promise<CanvasSummary[]>;
+    read(id: string): Promise<CanvasDocument | null>;
+    create(title?: string): Promise<CanvasDocument>;
+    save(id: string, input: CanvasSaveInput): Promise<CanvasSummary>;
+    rename(id: string, title: string): Promise<CanvasSummary>;
+    remove(id: string): Promise<void>;
+    onEvent(listener: (event: CanvasEvent) => void): () => void;
+  };
+  /** 用量统计与 Antigravity 配额监控。 */
+  usage: {
+    getQuota(): Promise<QuotaSnapshot>;
+    refreshQuota(): Promise<QuotaSnapshot>;
+    summary(range: UsageRange, filter?: UsageFilter): Promise<UsageSummary>;
+    logs(query?: UsageLogsQuery): Promise<UsageTurnLog[]>;
+    pricing(): Promise<UsagePriceItem[]>;
+    settings(): Promise<UsageSettings>;
+    saveSettings(input: UsageSettingsInput): Promise<UsageSettings>;
+    /** 从菜单栏 Popover 唤起主窗口并跳转到「设置 → 用量」。 */
+    openDetails(): Promise<void>;
+    resizeTray(height: number): Promise<void>;
+    onEvent(listener: (event: UsageEvent) => void): () => void;
+  };
   app: {
     /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
     showEmojiPanel(): Promise<void>;
@@ -207,31 +395,44 @@ export interface DesktopApi {
     openExternal(url: string): Promise<void>;
     /** 让窗口外观（红绿灯等）跟界面的深浅色一致。 */
     setTheme(theme: ThemeSource): Promise<void>;
+    /** 主进程请求主窗口跳转到指定站内路径（例如菜单栏点击打开用量详情）。 */
+    onNavigate(listener: (path: string) => void): () => void;
   };
 }
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
 export const channels = {
+  agentConnect: "agent:connect",
+  agentStatus: "agent:status",
+  agentRestart: "agent:restart",
+  agentStderr: "agent:stderr",
+  agentListSessions: "agent:list-sessions",
+  agentNewSession: "agent:new-session",
+  agentLoadSession: "agent:load-session",
+  agentForkSession: "agent:fork-session",
+  agentCloseSession: "agent:close-session",
+  agentPrompt: "agent:prompt",
+  agentCancel: "agent:cancel",
+  agentSetConfigOption: "agent:set-config-option",
+  agentSetMode: "agent:set-mode",
+  agentRespondPermission: "agent:respond-permission",
+  agentEvents: "agent:events",
+  agentListProjects: "agent:list-projects",
+  agentAddProject: "agent:add-project",
+  agentRemoveProject: "agent:remove-project",
+  agentPickProject: "agent:pick-project",
+  agentPickFolder: "agent:pick-folder",
+  agentPickAttachments: "agent:pick-attachments",
+  agentDroppedAttachments: "agent:dropped-attachments",
+  agentGetConfig: "agent:get-config",
+  agentSaveConfig: "agent:save-config",
+  agentProbe: "agent:probe",
   notesAISettings: "notes-ai:settings",
   notesAITest: "notes-ai:test",
   notesAIStart: "notes-ai:start",
   notesAICancel: "notes-ai:cancel",
   notesAIEvent: "notes-ai:event",
   notesAISaveSettings: "notes-ai:save-settings",
-  codexRuntimeStatus: "codex:runtime-status",
-  codexInstallRuntime: "codex:install-runtime",
-  codexInstallProgress: "codex:install-progress",
-  codexConnect: "codex:connect",
-  codexRequest: "codex:request",
-  codexRespond: "codex:respond",
-  codexEvents: "codex:events",
-  codexRestart: "codex:restart",
-  codexStderr: "codex:stderr",
-  codexPickProject: "codex:pick-project",
-  codexPickFolder: "codex:pick-folder",
-  codexPickAttachments: "codex:pick-attachments",
-  codexDroppedAttachments: "codex:dropped-attachments",
-  codexProjectlessThreads: "codex:projectless-threads",
   terminalStart: "terminal:start",
   terminalWrite: "terminal:write",
   terminalResize: "terminal:resize",
@@ -251,6 +452,15 @@ export const channels = {
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",
+  filesReadDirectory: "files:read-directory",
+  filesReadFile: "files:read-file",
+  filesWriteFile: "files:write-file",
+  filesCreateDirectory: "files:create-directory",
+  filesWatch: "files:watch",
+  filesUnwatch: "files:unwatch",
+  filesChanged: "files:changed",
+  filesSearch: "files:search",
+  filesGitExec: "files:git-exec",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",
@@ -269,7 +479,34 @@ export const channels = {
   pagesExportFile: "pages:export-file",
   pagesReadExportImage: "pages:read-export-image",
   pagesEvent: "pages:event",
+  memoriesList: "memories:list",
+  memoriesSearch: "memories:search",
+  memoriesCreate: "memories:create",
+  memoriesUpdate: "memories:update",
+  memoriesRemove: "memories:remove",
+  memoriesClear: "memories:clear",
+  memoriesGetSettings: "memories:get-settings",
+  memoriesSaveSettings: "memories:save-settings",
+  memoriesEvent: "memories:event",
+  canvasList: "canvas:list",
+  canvasRead: "canvas:read",
+  canvasCreate: "canvas:create",
+  canvasSave: "canvas:save",
+  canvasRename: "canvas:rename",
+  canvasRemove: "canvas:remove",
+  canvasEvent: "canvas:event",
+  usageGetQuota: "usage:get-quota",
+  usageRefreshQuota: "usage:refresh-quota",
+  usageSummary: "usage:summary",
+  usageLogs: "usage:logs",
+  usagePricing: "usage:pricing",
+  usageGetSettings: "usage:get-settings",
+  usageSaveSettings: "usage:save-settings",
+  usageOpenDetails: "usage:open-details",
+  usageResizeTray: "usage:resize-tray",
+  usageEvent: "usage:event",
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
+  appNavigate: "app:navigate",
 } as const;

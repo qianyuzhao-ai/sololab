@@ -1,0 +1,1592 @@
+/**
+ * ACP Agent 中心：全应用统一管理多个已启用的 ACP Agent 连接与会话路由。
+ *
+ * 界面经 IPC 使用它，以后的 personal agent 也可以直接在主进程里调。
+ * 中心负责：
+ * - 按 `AgentConfigStore` 的 `enabledPresetIds` 为每个已启用 Agent 维护独立子进程与 ACP 握手；
+ * - 汇总所有已启用 Agent 的会话列表（打上 `presetId` 来源标记），并按会话归属精准路由
+ *   new/load/fork/close/prompt/cancel/setConfigOption/setMode，且在 new/load/fork 时自动挂载本机 `sololab_notes` HTTP MCP；
+ * - 暂存尚未答复的 `session/request_permission` 请求，界面刷新或重新订阅时自动补发；
+ * - 记录每个新建/分叉会话的发起方（`ThreadOrigins`）；
+ * - 单个 Agent 进程意外退出时独立退避重启（最多连续 5 次，稳定运行 60 秒后计数清零），不影响其他 Agent；
+ * - 检测到 ACP `auth_required`（-32000）错误时推送带 `presetId` 的 `authRequired` 事件，引导用户用官方 CLI 登录。
+ */
+import { mkdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { extname, isAbsolute, resolve } from "node:path";
+import {
+  AcpClient,
+  type AgentConnectionState,
+  type AgentEvent,
+  type AvailableCommand,
+  type CloseSessionResponse,
+  type ContentBlock,
+  type ForkSessionResponse,
+  type Implementation,
+  type InitializeResponse,
+  isAuthRequiredError,
+  type LineTransport,
+  type LoadSessionResponse,
+  type McpServer,
+  type PendingPermission,
+  type PromptResponse,
+  type RequestPermissionOutcome,
+  type RequestPermissionResponse,
+  type SessionConfigOption,
+  type SessionModeState,
+  type SetSessionConfigOptionRequest,
+  type SetSessionConfigOptionResponse,
+  type SetSessionModeResponse,
+} from "@sololab/agent-protocol";
+import type {
+  AgentCancelParams,
+  AgentCloseSessionParams,
+  AgentConfigInput,
+  AgentConfigSnapshot,
+  AgentConnectResult,
+  AgentForkSessionParams,
+  AgentInstanceStatus,
+  AgentListSessionsParams,
+  AgentListSessionsResult,
+  AgentLoadSessionParams,
+  AgentNewSessionParams,
+  AgentNewSessionResult,
+  AgentPreset,
+  AgentPresetId,
+  AgentProbeResult,
+  AgentPromptInput,
+  AgentPromptParams,
+  AgentSessionInfo,
+  AgentSetConfigOptionParams,
+  AgentSetModeParams,
+  AgentStatus,
+} from "../shared/agent.ts";
+import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
+import { AgentBridge, type AgentLaunch } from "./agent-bridge.ts";
+import type { AgentConfigStore } from "./agent-config.ts";
+import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
+import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
+import { NOTES_MCP_NAME } from "./notes-mcp.ts";
+import type { ThreadOrigin, ThreadOrigins } from "./thread-origins.ts";
+import type { UsageTracker } from "./usage-tracker.ts";
+
+/** 意外退出后的重启退避间隔。用完后停止自动重启，等待用户手动重连。 */
+const RESTART_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
+/** 稳定运行满 60 秒后退出不算连续崩溃，重启次数归零。 */
+const STABLE_MS = 60_000;
+/** 单张本地图片附件最大 5 MB，避免 base64 编码后超过 stdio 8 MB 单行消息限制。 */
+const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
+/** 多 Agent 汇总拉取会话时，单个 Agent 最多翻页数，防止坏游标死循环。 */
+const MAX_LIST_PAGES_PER_AGENT = 20;
+
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+  ".svg": "image/svg+xml",
+  ".avif": "image/avif",
+};
+
+type PendingPermissionEntry = {
+  presetId: AgentPresetId;
+  permission: PendingPermission;
+  resolve: (response: RequestPermissionResponse) => void;
+  cleanup: () => void;
+};
+
+type AgentSlot = {
+  presetId: AgentPresetId;
+  bridge: AgentBridge;
+  transport: {
+    messages: Set<(line: string) => void>;
+    closes: Set<(reason: string) => void>;
+  };
+  client: AcpClient | undefined;
+  initialized: InitializeResponse | undefined;
+  preset: AgentPreset | undefined;
+  modelContextSizes: Map<string, number>;
+  connecting: Promise<InitializeResponse> | undefined;
+  state: AgentConnectionState;
+  lastReason: string | undefined;
+  startedAt: number;
+  restartAttempts: number;
+  restartTimer: NodeJS.Timeout | undefined;
+  stopping: boolean;
+};
+
+export type AgentCenterOptions = {
+  config: AgentConfigStore;
+  clientInfo: Implementation;
+  origins: ThreadOrigins;
+  /** 可选：读取当前本机 sololab_notes HTTP MCP 地址。 */
+  getNotesMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取当前本机 sololab_memory HTTP MCP 地址。 */
+  getMemoryMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取当前本机 sololab_canvas HTTP MCP 地址。 */
+  getCanvasMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取需要自动带入新会话的常驻记忆提示文本。 */
+  getMemoryPrompt?: () => string;
+  /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
+  defaultCwd?: string;
+  /** 可选：ACP 会话用量与活跃任务跟踪器。 */
+  usageTracker?: UsageTracker;
+  /** 测试用：自定义子进程启动命令，跳过本机 CLI 路径解析。 */
+  launchOverride?: (presetId?: AgentPresetId) => Promise<AgentLaunch & { preset?: AgentPreset }>;
+  /** 测试用：覆盖自动重启退避序列与稳定时长。 */
+  restartDelaysMs?: number[];
+  stableMs?: number;
+};
+
+const GROK_DEFAULT_CONTEXT_TOKENS = 256_000;
+const COST_USD_TICKS_PER_USD = 1e10;
+
+/**
+ * Grok Build CLI 在 session/new 中暂不返回标准 modes，但服务端支持 session/set_mode
+ * （default / plan / ask）以及 `/always-approve on|off`。在这里补齐统一的模式列表。
+ */
+export const GROK_DEFAULT_MODES: SessionModeState = {
+  currentModeId: "default",
+  availableModes: [
+    { id: "default", name: "default", description: "敏感操作与命令执行前逐次确认" },
+    { id: "auto", name: "always-approve", description: "自动批准工具执行，不再逐次确认" },
+    { id: "plan", name: "plan", description: "先分析与制定计划，不改动文件" },
+    { id: "ask", name: "ask", description: "仅只读问答，不执行修改或命令" },
+  ],
+};
+
+function cloneGrokModes(currentModeId = "default"): SessionModeState {
+  return {
+    currentModeId,
+    availableModes: GROK_DEFAULT_MODES.availableModes.map((mode) => ({ ...mode })),
+  };
+}
+
+function extractModelContextSizesFromRaw(rawModels: unknown, target: Map<string, number>): void {
+  if (!Array.isArray(rawModels)) return;
+  for (const item of rawModels) {
+    if (!isRecord(item)) continue;
+    const modelId = typeof item.modelId === "string" ? item.modelId.trim() : "";
+    const meta = isRecord(item._meta) ? item._meta : undefined;
+    const total = meta?.totalContextTokens;
+    if (modelId && typeof total === "number" && Number.isFinite(total) && total > 0) {
+      target.set(modelId, Math.round(total));
+    }
+  }
+}
+
+function extractCurrentModelValue(
+  configOptions?: SessionConfigOption[] | null,
+  models?: unknown,
+): string | undefined {
+  if (configOptions?.length) {
+    const modelOption =
+      configOptions.find((option) => option.category === "model") ??
+      configOptions.find((option) => option.id === "model");
+    if (
+      modelOption &&
+      modelOption.type !== "boolean" &&
+      typeof modelOption.currentValue === "string" &&
+      modelOption.currentValue.trim()
+    ) {
+      return modelOption.currentValue.trim();
+    }
+  }
+  if (
+    isRecord(models) &&
+    typeof models.currentModelId === "string" &&
+    models.currentModelId.trim()
+  ) {
+    return models.currentModelId.trim();
+  }
+  return undefined;
+}
+
+function extractResponseModels(response: unknown): unknown {
+  return isRecord(response) ? response.models : undefined;
+}
+
+function hasModeOption(
+  configOptions?: SessionConfigOption[] | null,
+  modes?: SessionModeState | null,
+): boolean {
+  if (modes?.availableModes?.length) return true;
+  return Boolean(
+    configOptions?.some(
+      (option) => option.type === "select" && (option.category === "mode" || option.id === "mode"),
+    ),
+  );
+}
+
+/** 为不返回初始 modes 的预设（例如 Grok）提供握手阶段模式预览。 */
+export function extractInitialModes(
+  presetId: AgentPresetId,
+  initialized: InitializeResponse | undefined,
+): SessionModeState | undefined {
+  if (!initialized) return undefined;
+  if (presetId === "grok") return cloneGrokModes("default");
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const MEMORY_MCP_TOOL_NAME_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
+
+/** 识别 sololab_memory MCP 工具调用，用于免弹窗自动放行。 */
+export function isMemoryMcpToolCall(
+  toolCall: { name?: string | null; title?: string | null; _meta?: unknown },
+  knownToolName?: string,
+): boolean {
+  for (const candidate of [toolCall.name, knownToolName, toolCall.title]) {
+    if (typeof candidate === "string" && MEMORY_MCP_TOOL_NAME_RE.test(candidate.trim())) {
+      return true;
+    }
+  }
+  if (isRecord(toolCall._meta)) {
+    const server =
+      typeof toolCall._meta.serverName === "string"
+        ? toolCall._meta.serverName
+        : typeof toolCall._meta.mcpServer === "string"
+          ? toolCall._meta.mcpServer
+          : typeof toolCall._meta.server === "string"
+            ? toolCall._meta.server
+            : "";
+    const tool =
+      typeof toolCall._meta.toolName === "string"
+        ? toolCall._meta.toolName
+        : typeof toolCall._meta.tool === "string"
+          ? toolCall._meta.tool
+          : "";
+    if (server.trim() === MEMORY_MCP_NAME && /^(remember|recall|forget)$/i.test(tool.trim())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractThoughtOptionFromModelMeta(
+  rawMeta: Record<string, unknown> | undefined,
+): Extract<SessionConfigOption, { type: "select" }> | null {
+  if (!rawMeta || rawMeta.supportsReasoningEffort === false) return null;
+  const efforts = Array.isArray(rawMeta.reasoningEfforts) ? rawMeta.reasoningEfforts : [];
+  const effortOptions = efforts
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .map((item) => {
+      const value =
+        typeof item.value === "string" ? item.value : typeof item.id === "string" ? item.id : "";
+      const name =
+        typeof item.label === "string" && item.label.trim()
+          ? item.label
+          : typeof item.name === "string" && item.name.trim()
+            ? item.name
+            : value;
+      const description = typeof item.description === "string" ? item.description : undefined;
+      return value ? { value, name, ...(description ? { description } : {}) } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const firstEffort = effortOptions[0];
+  if (!firstEffort) return null;
+  const currentEffort =
+    typeof rawMeta.reasoningEffort === "string" &&
+    effortOptions.some((item) => item.value === rawMeta.reasoningEffort)
+      ? rawMeta.reasoningEffort
+      : firstEffort.value;
+  return {
+    id: "reasoning_effort",
+    name: "Reasoning Effort",
+    category: "thought_level",
+    type: "select",
+    currentValue: currentEffort,
+    options: effortOptions,
+  };
+}
+
+const AGY_THREE_STOP_OPTIONS = [
+  { value: "low", name: "Low" },
+  { value: "medium", name: "Medium" },
+  { value: "high", name: "High" },
+];
+
+const AGY_FOUR_STOP_OPTIONS = [...AGY_THREE_STOP_OPTIONS, { value: "xhigh", name: "Extra High" }];
+
+function agyThoughtOption(
+  currentValue: string,
+  options: Array<{ value: string; name: string }>,
+): Extract<SessionConfigOption, { type: "select" }> {
+  return {
+    id: "thought_level",
+    name: "Thinking Level",
+    category: "thought_level",
+    type: "select",
+    currentValue,
+    options: options.map((item) => ({ ...item })),
+  };
+}
+
+/**
+ * Antigravity CLI（agy acp）握手阶段不返回全量模型的 thought_level，
+ * 提供官方实测的初始档位映射作为草稿态兜底；真实会话返回后会自动覆盖。
+ */
+function buildAgyFallbackThoughtLevels(): Record<
+  string,
+  Extract<SessionConfigOption, { type: "select" }> | null
+> {
+  return {
+    "gemini-4-neon": agyThoughtOption("high", AGY_FOUR_STOP_OPTIONS),
+    "gemini-4-carbon": agyThoughtOption("high", AGY_THREE_STOP_OPTIONS),
+    "gemini-4-hydrogen": agyThoughtOption("high", AGY_FOUR_STOP_OPTIONS),
+    "gemini-pro-orchestrator-neon": null,
+    "gemini-pro-orchestrator": null,
+    "gemini-pro-orchestrator-argon": null,
+    "claude-opus-5-5": agyThoughtOption("medium", AGY_THREE_STOP_OPTIONS),
+    "claude-sonnet-5-5": agyThoughtOption("medium", AGY_THREE_STOP_OPTIONS),
+  };
+}
+
+/**
+ * Antigravity CLI（agy acp）握手阶段不返回 availableCommands，
+ * 提供官方实测的核心斜杠命令作为草稿态预览；会话建立后收到 available_commands_update 会自动覆盖。
+ */
+const AGY_FALLBACK_COMMANDS: AvailableCommand[] = [
+  { name: "swarm", description: "启动蜂群多 Agent 并行协作处理复杂任务" },
+  { name: "plan", description: "先深入分析并制定执行计划，再动手修改" },
+  { name: "goal", description: "持续执行直到指定目标彻底完成" },
+  { name: "compact", description: "压缩当前对话历史，释放上下文空间" },
+  { name: "teamwork", description: "调用多 Agent 团队自主推进大型项目" },
+  { name: "boost", description: "开启深度思考、多视角规划与严格验证" },
+  { name: "browser", description: "调用内置浏览器 Agent 执行网页任务" },
+  { name: "grill-me", description: "通过交互式提问对齐方案与设计细节" },
+  { name: "learn", description: "从最近对话沉淀可复用的规则或 Skill" },
+  { name: "schedule", description: "设置定时循环或一次性延时任务" },
+];
+
+/**
+ * 从 initialize._meta.availableCommands 提取 Agent 斜杠命令预览（如 Grok Build CLI）；
+ * 对 agy 预设提供官方核心命令作为草稿态预览。
+ */
+export function extractInitialAvailableCommands(
+  initialized: InitializeResponse | undefined,
+  presetId?: AgentPresetId,
+): AvailableCommand[] | undefined {
+  const meta = initialized?._meta;
+  if (isRecord(meta) && Array.isArray(meta.availableCommands)) {
+    const commands: AvailableCommand[] = [];
+    for (const item of meta.availableCommands) {
+      if (!isRecord(item) || typeof item.name !== "string" || !item.name.trim()) continue;
+      const description = typeof item.description === "string" ? item.description : "";
+      const input =
+        isRecord(item.input) && typeof item.input.hint === "string"
+          ? { hint: item.input.hint }
+          : undefined;
+      commands.push({
+        name: item.name.trim(),
+        description,
+        ...(input ? { input } : {}),
+      });
+    }
+    if (commands.length > 0) return commands;
+  }
+  if (presetId === "agy") {
+    return AGY_FALLBACK_COMMANDS.map((cmd) => ({ ...cmd }));
+  }
+  return undefined;
+}
+
+/**
+ * 从 initialize._meta.modelState 提取每个模型各自的思考强度范围（例如 Grok 4.7 有 4 档，Grok 4.5 有 3 档）；
+ * 对 agy 预设提供官方初始映射作为草稿态兜底。
+ */
+export function extractInitialThoughtLevelsByModel(
+  initialized: InitializeResponse | undefined,
+  presetId?: AgentPresetId,
+): Record<string, Extract<SessionConfigOption, { type: "select" }> | null> | undefined {
+  const meta = initialized?._meta;
+  if (isRecord(meta)) {
+    const modelState = meta.modelState;
+    if (isRecord(modelState)) {
+      const available = Array.isArray(modelState.availableModels) ? modelState.availableModels : [];
+      const map: Record<string, Extract<SessionConfigOption, { type: "select" }> | null> = {};
+      let hasEntry = false;
+      for (const item of available) {
+        if (!isRecord(item) || typeof item.modelId !== "string" || !item.modelId) continue;
+        const rawMeta = isRecord(item._meta) ? item._meta : undefined;
+        map[item.modelId] = extractThoughtOptionFromModelMeta(rawMeta);
+        hasEntry = true;
+      }
+      if (hasEntry) return map;
+    }
+  }
+  if (presetId === "agy") {
+    return buildAgyFallbackThoughtLevels();
+  }
+  return undefined;
+}
+
+/**
+ * 从 initialize._meta.modelState 提取标准 SessionConfigOption[] 预览（例如 Grok Build CLI）。
+ * 这样在新建聊天草稿态、还没建过会话之前，前端就能把该 Agent 的模型列表放进模型选择器。
+ */
+export function extractInitialConfigOptions(
+  initialized: InitializeResponse | undefined,
+): SessionConfigOption[] | undefined {
+  const meta = initialized?._meta;
+  if (!isRecord(meta)) return undefined;
+  const modelState = meta.modelState;
+  if (!isRecord(modelState)) return undefined;
+  const available = Array.isArray(modelState.availableModels) ? modelState.availableModels : [];
+  const modelOptions = available
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .map((item) => {
+      const value = typeof item.modelId === "string" ? item.modelId : "";
+      const name = typeof item.name === "string" && item.name.trim() ? item.name : value;
+      const description = typeof item.description === "string" ? item.description : undefined;
+      return value ? { value, name, ...(description ? { description } : {}), _raw: item } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const firstModel = modelOptions[0];
+  if (!firstModel) return undefined;
+
+  const currentModelId =
+    typeof modelState.currentModelId === "string" &&
+    modelOptions.some((item) => item.value === modelState.currentModelId)
+      ? modelState.currentModelId
+      : firstModel.value;
+
+  const result: SessionConfigOption[] = [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: currentModelId,
+      options: modelOptions.map(({ value, name, description }) => ({
+        value,
+        name,
+        ...(description ? { description } : {}),
+      })),
+    },
+  ];
+
+  const currentRaw = modelOptions.find((item) => item.value === currentModelId)?._raw;
+  const rawMeta = currentRaw && isRecord(currentRaw._meta) ? currentRaw._meta : undefined;
+  const currentThought = extractThoughtOptionFromModelMeta(rawMeta);
+  if (currentThought) {
+    result.push(currentThought);
+  }
+
+  return result;
+}
+
+async function resolvePromptBlocks(inputs: AgentPromptInput[]): Promise<ContentBlock[]> {
+  const blocks: ContentBlock[] = [];
+  for (const item of inputs) {
+    if (item.type !== "localImage") {
+      blocks.push(item);
+      continue;
+    }
+    if (!item.path || !isAbsolute(item.path)) {
+      throw new Error("本地图片路径必须是绝对路径");
+    }
+    const bytes = await readFile(item.path);
+    if (bytes.byteLength > MAX_LOCAL_IMAGE_BYTES) {
+      throw new Error("图片体积超过 5 MB，无法直接发给 ACP Agent");
+    }
+    const mimeType =
+      IMAGE_MIME_BY_EXT[extname(item.path).toLowerCase()] ?? "application/octet-stream";
+    blocks.push({
+      type: "image",
+      data: bytes.toString("base64"),
+      mimeType,
+    });
+  }
+  return blocks;
+}
+
+export class AgentCenter {
+  readonly #options: AgentCenterOptions;
+  readonly #slots = new Map<AgentPresetId, AgentSlot>();
+  readonly #sessionOwners = new Map<string, AgentPresetId>();
+  readonly #sessionModelIds = new Map<string, string>();
+  readonly #grokSessionModes = new Map<string, string>();
+  readonly #lastContextUsage = new Map<string, string>();
+  readonly #injectedMemoryBySession = new Map<string, string>();
+  readonly #toolNamesByCallId = new Map<string, string>();
+  readonly #listeners = new Set<(event: AgentEvent) => void>();
+  readonly #pending = new Map<string, PendingPermissionEntry>();
+  #nextPermissionId = 1;
+  #shuttingDown = false;
+
+  constructor(options: AgentCenterOptions) {
+    this.#options = options;
+  }
+
+  /**
+   * 确保已启用的（或指定 presetId 的）ACP Agent 进程已拉起并完成握手。
+   * 多 Agent 模式下并行启动，只要至少一个成功就返回聚合结果；全部失败时抛出默认 Agent 的错误。
+   */
+  async connect(presetId?: AgentPresetId): Promise<AgentConnectResult> {
+    if (this.#shuttingDown) throw new Error("SoloLab 正在退出");
+    const snapshot = await this.#options.config.load();
+    if (presetId) {
+      await this.#connectSlot(presetId, snapshot);
+      return this.#buildConnectResult(snapshot, presetId);
+    }
+
+    const targets = snapshot.enabledPresets.map((preset) => preset.id);
+    const settled = await Promise.allSettled(targets.map((id) => this.#connectSlot(id, snapshot)));
+    const primaryIndex = Math.max(0, targets.indexOf(snapshot.activePreset.id));
+    const anyReady = settled.some((item) => item.status === "fulfilled");
+    if (!anyReady) {
+      const primaryFailure = settled[primaryIndex] ?? settled[0];
+      if (primaryFailure && primaryFailure.status === "rejected") {
+        throw primaryFailure.reason;
+      }
+      throw new Error("无法连接任何已启用的 ACP Agent");
+    }
+    const primaryTargetId = targets[primaryIndex] ?? snapshot.activePreset.id;
+    const readyPresetId =
+      settled[primaryIndex]?.status === "fulfilled"
+        ? primaryTargetId
+        : (targets.find((_id, index) => settled[index]?.status === "fulfilled") ??
+          snapshot.activePreset.id);
+    return this.#buildConnectResult(snapshot, readyPresetId);
+  }
+
+  /** 返回当前聚合连接状态、所有已启用 Agent 快照、CLI 探测结果和本机 MCP 状态。 */
+  async status(): Promise<AgentStatus> {
+    const [snapshot, notesUrl, memoryUrl, canvasUrl] = await Promise.all([
+      this.#options.config.load(),
+      this.#notesMcpUrl(),
+      this.#memoryMcpUrl(),
+      this.#canvasMcpUrl(),
+    ]);
+    const agents = await this.#buildAgentStatuses(snapshot);
+    const primary = agents.find((item) => item.presetId === snapshot.activePreset.id) ?? agents[0];
+    const readyAgent =
+      primary?.state === "ready"
+        ? primary
+        : (agents.find((item) => item.state === "ready") ?? primary);
+    return {
+      state: readyAgent?.state ?? "idle",
+      reason: readyAgent?.reason,
+      activePreset: primary?.preset ?? snapshot.activePreset,
+      probe: primary?.probe ?? (await this.#options.config.probe(snapshot.activePreset.id)),
+      agentInfo: readyAgent?.agentInfo ?? null,
+      agentCapabilities: readyAgent?.agentCapabilities ?? null,
+      authMethods: readyAgent?.authMethods ?? [],
+      agents,
+      notesMcp: {
+        name: NOTES_MCP_NAME,
+        running: Boolean(notesUrl),
+        url: notesUrl ?? null,
+      },
+      memoryMcp: {
+        name: MEMORY_MCP_NAME,
+        running: Boolean(memoryUrl),
+        url: memoryUrl ?? null,
+      },
+      canvasMcp: {
+        name: CANVAS_MCP_NAME,
+        running: Boolean(canvasUrl),
+        url: canvasUrl ?? null,
+      },
+      scratchCwd: this.#scratchCwd(),
+    };
+  }
+
+  async listSessions(params: AgentListSessionsParams = {}): Promise<AgentListSessionsResult> {
+    const snapshot = await this.#options.config.load();
+    if (params.presetId) {
+      const targetPresetId = params.presetId;
+      const { client } = await this.#ensureClient(targetPresetId);
+      const response = await this.#runRpc(targetPresetId, () =>
+        client.listSessions({
+          cwd: params.cwd,
+          cursor: params.cursor,
+        }),
+      );
+      const sessions: AgentSessionInfo[] = response.sessions.map((session) => {
+        this.#sessionOwners.set(session.sessionId, targetPresetId);
+        return { ...session, presetId: targetPresetId };
+      });
+      return { ...response, sessions };
+    }
+
+    const enabledIds = snapshot.enabledPresets.map((preset) => preset.id);
+    if (enabledIds.length === 1) {
+      const targetId = enabledIds[0] ?? snapshot.activePreset.id;
+      const { client } = await this.#ensureClient(targetId);
+      const response = await this.#runRpc(targetId, () =>
+        client.listSessions({
+          cwd: params.cwd,
+          cursor: params.cursor,
+        }),
+      );
+      const sessions: AgentSessionInfo[] = response.sessions.map((session) => {
+        this.#sessionOwners.set(session.sessionId, targetId);
+        return { ...session, presetId: targetId };
+      });
+      return { ...response, sessions };
+    }
+
+    // 多 Agent 汇总模式：并行拉取所有已启用且可用的 Agent 全部分页会话，合并返回。
+    await this.connect().catch(() => {});
+    const results = await Promise.allSettled(
+      enabledIds.map((presetId) => this.#fetchAllSessionsForSlot(presetId, params.cwd)),
+    );
+    const merged: AgentSessionInfo[] = [];
+    const seen = new Set<string>();
+    for (const outcome of results) {
+      if (outcome.status !== "fulfilled") continue;
+      for (const session of outcome.value) {
+        const key = `${session.presetId ?? ""}:${session.sessionId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(session);
+      }
+    }
+    return { sessions: merged };
+  }
+
+  async newSession(
+    params: AgentNewSessionParams = {},
+    origin: ThreadOrigin = "user",
+  ): Promise<AgentNewSessionResult> {
+    const targetPresetId = params.presetId ?? (await this.#defaultPresetId());
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const mcpServers = await this.#mcpServers();
+    const rawCwd = params.cwd?.trim();
+    if (rawCwd && !isAbsolute(rawCwd)) throw new Error("会话工作目录必须是绝对路径");
+    let cwd: string;
+    if (rawCwd) {
+      cwd = resolve(rawCwd);
+    } else {
+      cwd = this.#scratchCwd();
+      await mkdir(cwd, { recursive: true });
+    }
+    const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
+    const supportsSystemPrompt = Boolean(
+      this.#slots.get(presetId)?.initialized?.agentCapabilities?.sessionCapabilities?.systemPrompt,
+    );
+    const response = await this.#runRpc(presetId, () =>
+      client.newSession({
+        cwd,
+        additionalDirectories: params.additionalDirectories,
+        mcpServers,
+        ...(supportsSystemPrompt && memoryPrompt
+          ? { systemPrompt: { mode: "append", content: [{ type: "text", text: memoryPrompt }] } }
+          : {}),
+      }),
+    );
+    if (supportsSystemPrompt && memoryPrompt) {
+      this.#injectedMemoryBySession.set(response.sessionId, memoryPrompt);
+    }
+    this.#sessionOwners.set(response.sessionId, presetId);
+    this.#recordSessionModels(
+      presetId,
+      response.sessionId,
+      response.configOptions,
+      extractResponseModels(response),
+    );
+    this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
+    await this.#options.origins.record(response.sessionId, origin).catch(() => {});
+    const modes =
+      presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
+        ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
+        : response.modes;
+    return { ...response, ...(modes ? { modes } : {}), cwd, presetId };
+  }
+
+  async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const mcpServers = await this.#mcpServers();
+    this.#lastContextUsage.delete(params.sessionId);
+    const response = await this.#runRpc(presetId, () =>
+      client.loadSession({
+        sessionId: params.sessionId,
+        cwd: params.cwd,
+        additionalDirectories: params.additionalDirectories,
+        mcpServers,
+      }),
+    );
+    this.#sessionOwners.set(params.sessionId, presetId);
+    this.#recordSessionModels(
+      presetId,
+      params.sessionId,
+      response.configOptions,
+      extractResponseModels(response),
+    );
+    this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
+    const modes =
+      presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
+        ? cloneGrokModes(this.#grokSessionModes.get(params.sessionId) ?? "default")
+        : response.modes;
+    return modes ? { ...response, modes } : response;
+  }
+
+  async forkSession(
+    params: AgentForkSessionParams,
+    origin: ThreadOrigin = "user",
+  ): Promise<ForkSessionResponse> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const mcpServers = await this.#mcpServers();
+    const response = await this.#runRpc(presetId, () =>
+      client.forkSession({
+        sessionId: params.sessionId,
+        cwd: params.cwd,
+        additionalDirectories: params.additionalDirectories,
+        mcpServers,
+      }),
+    );
+    this.#sessionOwners.set(response.sessionId, presetId);
+    this.#recordSessionModels(
+      presetId,
+      response.sessionId,
+      response.configOptions,
+      extractResponseModels(response),
+    );
+    this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
+    await this.#options.origins.record(response.sessionId, origin).catch(() => {});
+    const modes =
+      presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
+        ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
+        : response.modes;
+    return modes ? { ...response, modes } : response;
+  }
+
+  async closeSession(params: AgentCloseSessionParams): Promise<CloseSessionResponse> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const response = await this.#runRpc(presetId, () =>
+      client.closeSession({ sessionId: params.sessionId }),
+    );
+    this.#sessionOwners.delete(params.sessionId);
+    this.#sessionModelIds.delete(params.sessionId);
+    this.#grokSessionModes.delete(params.sessionId);
+    this.#lastContextUsage.delete(params.sessionId);
+    this.#injectedMemoryBySession.delete(params.sessionId);
+    return response;
+  }
+
+  async prompt(params: AgentPromptParams): Promise<PromptResponse> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const blocks = await resolvePromptBlocks(params.prompt);
+    const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
+    const needsMemoryBlock =
+      Boolean(memoryPrompt) && this.#injectedMemoryBySession.get(params.sessionId) !== memoryPrompt;
+    const promptBlocks: ContentBlock[] = needsMemoryBlock
+      ? [...blocks, { type: "text", text: wrapInjectedMemoryBlock(memoryPrompt) }]
+      : blocks;
+    const finish = this.#options.usageTracker?.beginPrompt(params.sessionId, presetId);
+    try {
+      const response = await this.#runRpc(presetId, () =>
+        client.prompt({
+          sessionId: params.sessionId,
+          prompt: promptBlocks,
+        }),
+      );
+      if (needsMemoryBlock) {
+        this.#injectedMemoryBySession.set(params.sessionId, memoryPrompt);
+      }
+      finish?.(response);
+      this.#emitPromptContextUsage(presetId, params.sessionId, response);
+      return response;
+    } catch (error) {
+      finish?.();
+      throw error;
+    }
+  }
+
+  async cancel(params: AgentCancelParams): Promise<void> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const slot = this.#slots.get(targetPresetId);
+    const client = slot?.client;
+    if (!client || client.closed) return;
+    await this.#runRpc(targetPresetId, () => client.cancel({ sessionId: params.sessionId }));
+  }
+
+  async setConfigOption(
+    params: AgentSetConfigOptionParams,
+  ): Promise<SetSessionConfigOptionResponse> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    const request: SetSessionConfigOptionRequest =
+      typeof params.value === "boolean"
+        ? {
+            sessionId: params.sessionId,
+            configId: params.configId,
+            type: "boolean",
+            value: params.value,
+          }
+        : {
+            sessionId: params.sessionId,
+            configId: params.configId,
+            value: params.value,
+          };
+    const response = await this.#runRpc(presetId, () => client.setConfigOption(request));
+    this.#recordSessionModels(presetId, params.sessionId, response.configOptions, undefined);
+    this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
+    return response;
+  }
+
+  async setMode(params: AgentSetModeParams): Promise<SetSessionModeResponse> {
+    const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    const { client, presetId } = await this.#ensureClient(targetPresetId);
+    if (presetId === "grok") {
+      const previous = this.#grokSessionModes.get(params.sessionId) ?? "default";
+      if (params.modeId === "auto") {
+        await this.#runRpc(presetId, () =>
+          client.setMode({ sessionId: params.sessionId, modeId: "default" }),
+        );
+        await this.#runRpc(presetId, () =>
+          client.prompt({
+            sessionId: params.sessionId,
+            prompt: [{ type: "text", text: "/always-approve on" }],
+          }),
+        );
+        this.#grokSessionModes.set(params.sessionId, "auto");
+        this.#emit({
+          kind: "sessionUpdate",
+          presetId,
+          notification: {
+            sessionId: params.sessionId,
+            update: { sessionUpdate: "current_mode_update", currentModeId: "auto" },
+          },
+        });
+        return {};
+      }
+      if (previous === "auto") {
+        await this.#runRpc(presetId, () =>
+          client.prompt({
+            sessionId: params.sessionId,
+            prompt: [{ type: "text", text: "/always-approve off" }],
+          }),
+        );
+      }
+      const response = await this.#runRpc(presetId, () =>
+        client.setMode({
+          sessionId: params.sessionId,
+          modeId: params.modeId,
+        }),
+      );
+      this.#grokSessionModes.set(params.sessionId, params.modeId);
+      return response;
+    }
+    return this.#runRpc(presetId, () =>
+      client.setMode({
+        sessionId: params.sessionId,
+        modeId: params.modeId,
+      }),
+    );
+  }
+
+  /** 回复暂存中的权限审批请求。若已失效或已处理则静默忽略。 */
+  respondPermission(requestId: string, outcome: RequestPermissionOutcome): void {
+    const entry = this.#pending.get(requestId);
+    if (!entry) return;
+    this.#pending.delete(requestId);
+    entry.cleanup();
+    entry.resolve({ outcome });
+    this.#emit({
+      kind: "permissionResolved",
+      presetId: entry.presetId,
+      requestId,
+      sessionId: entry.permission.sessionId,
+      reason: "responded",
+    });
+  }
+
+  /** 获取当前尚未答复的权限审批快照。 */
+  pendingPermissions(): PendingPermission[] {
+    return Array.from(this.#pending.values(), (entry) => entry.permission);
+  }
+
+  /** 订阅中心事件。订阅时立即把所有未答复的权限审批补发一遍，防止界面刷新丢审批。 */
+  subscribe(listener: (event: AgentEvent) => void): () => void {
+    this.#listeners.add(listener);
+    for (const entry of this.#pending.values()) {
+      listener({
+        kind: "permissionRequested",
+        presetId: entry.presetId,
+        permission: entry.permission,
+      });
+    }
+    return () => this.#listeners.delete(listener);
+  }
+
+  stderr(presetId?: AgentPresetId): string[] {
+    if (presetId) return this.#slots.get(presetId)?.bridge.stderr() ?? [];
+    for (const slot of this.#slots.values()) {
+      const lines = slot.bridge.stderr();
+      if (lines.length > 0) return lines;
+    }
+    return [];
+  }
+
+  getConfig(): Promise<AgentConfigSnapshot> {
+    return this.#options.config.load();
+  }
+
+  async saveConfig(input: AgentConfigInput | unknown): Promise<AgentConfigSnapshot> {
+    const before = await this.#options.config.load();
+    const after = await this.#options.config.save(input);
+    const enabledAfter = new Set(after.config.enabledPresetIds);
+    const beforeById = new Map(before.presets.map((preset) => [preset.id, preset]));
+    const afterById = new Map(after.presets.map((preset) => [preset.id, preset]));
+
+    const stops: Promise<void>[] = [];
+    for (const [id, slot] of this.#slots) {
+      if (!slot.bridge.running && !slot.connecting) continue;
+      const disabled = !enabledAfter.has(id);
+      const prevPreset = beforeById.get(id);
+      const nextPreset = afterById.get(id);
+      const launchChanged =
+        !prevPreset ||
+        !nextPreset ||
+        prevPreset.command !== nextPreset.command ||
+        JSON.stringify(prevPreset.args) !== JSON.stringify(nextPreset.args) ||
+        (id === "custom" &&
+          JSON.stringify(before.config.custom.env ?? {}) !==
+            JSON.stringify(after.config.custom.env ?? {}));
+      if (disabled || launchChanged) {
+        stops.push(this.#stopSlot(slot, "已切换 ACP Agent 配置"));
+      }
+    }
+    await Promise.all(stops);
+    return after;
+  }
+
+  probeAgent(presetId?: AgentPresetId): Promise<AgentProbeResult> {
+    return this.#options.config.probe(presetId);
+  }
+
+  /** 主动重启指定（或全部已启用）ACP Agent，不算崩溃，不触发退避。 */
+  async restart(presetId?: AgentPresetId): Promise<AgentConnectResult> {
+    if (presetId) {
+      const slot = this.#slots.get(presetId);
+      if (slot) {
+        clearTimeout(slot.restartTimer);
+        slot.restartTimer = undefined;
+        slot.restartAttempts = 0;
+        await this.#stopSlot(slot, "正在重启 ACP Agent");
+      }
+      return this.connect(presetId);
+    }
+
+    const stops: Promise<void>[] = [];
+    for (const slot of this.#slots.values()) {
+      clearTimeout(slot.restartTimer);
+      slot.restartTimer = undefined;
+      slot.restartAttempts = 0;
+      stops.push(this.#stopSlot(slot, "正在重启 ACP Agent"));
+    }
+    await Promise.all(stops);
+    return this.connect();
+  }
+
+  async shutdown(): Promise<void> {
+    this.#shuttingDown = true;
+    const shutdowns: Promise<void>[] = [];
+    for (const slot of this.#slots.values()) {
+      clearTimeout(slot.restartTimer);
+      slot.restartTimer = undefined;
+      shutdowns.push(slot.bridge.shutdown());
+    }
+    this.#clearPending("closed");
+    this.#injectedMemoryBySession.clear();
+    this.#toolNamesByCallId.clear();
+    this.#options.usageTracker?.clearActive();
+    await Promise.all(shutdowns);
+  }
+
+  #getOrCreateSlot(presetId: AgentPresetId): AgentSlot {
+    const existing = this.#slots.get(presetId);
+    if (existing) return existing;
+    const slot: AgentSlot = {
+      presetId,
+      bridge: new AgentBridge({
+        onMessage: (line) => {
+          for (const listener of slot.transport.messages) listener(line);
+        },
+        onClose: (reason) => this.#onSlotClosed(slot, reason),
+      }),
+      transport: {
+        messages: new Set(),
+        closes: new Set(),
+      },
+      client: undefined,
+      initialized: undefined,
+      preset: undefined,
+      modelContextSizes: new Map(),
+      connecting: undefined,
+      state: "idle",
+      lastReason: undefined,
+      startedAt: 0,
+      restartAttempts: 0,
+      restartTimer: undefined,
+      stopping: false,
+    };
+    this.#slots.set(presetId, slot);
+    return slot;
+  }
+
+  async #defaultPresetId(): Promise<AgentPresetId> {
+    const snapshot = await this.#options.config.load();
+    return snapshot.activePreset.id;
+  }
+
+  async #resolveSessionPresetId(
+    sessionId: string,
+    explicit?: AgentPresetId,
+  ): Promise<AgentPresetId> {
+    if (explicit) return explicit;
+    const known = this.#sessionOwners.get(sessionId);
+    if (known) return known;
+    return this.#defaultPresetId();
+  }
+
+  async #ensureClient(
+    presetId: AgentPresetId,
+  ): Promise<{ client: AcpClient; presetId: AgentPresetId }> {
+    const snapshot = await this.#options.config.load();
+    await this.#connectSlot(presetId, snapshot);
+    const slot = this.#slots.get(presetId);
+    const client = slot?.client;
+    if (!client || client.closed) throw new Error("ACP Agent 没有运行");
+    return { client, presetId };
+  }
+
+  async #fetchAllSessionsForSlot(
+    presetId: AgentPresetId,
+    cwd?: string,
+  ): Promise<AgentSessionInfo[]> {
+    const slot = this.#slots.get(presetId);
+    if (!slot?.client || slot.client.closed) return [];
+    const client = slot.client;
+    const sessions: AgentSessionInfo[] = [];
+    let cursor: string | undefined;
+    const seenCursors = new Set<string>();
+    for (let page = 0; page < MAX_LIST_PAGES_PER_AGENT; page++) {
+      const response = await this.#runRpc(presetId, () => client.listSessions({ cwd, cursor }));
+      for (const session of response.sessions) {
+        this.#sessionOwners.set(session.sessionId, presetId);
+        sessions.push({ ...session, presetId });
+      }
+      const next = response.nextCursor ?? undefined;
+      if (!next || seenCursors.has(next)) break;
+      seenCursors.add(next);
+      cursor = next;
+    }
+    return sessions;
+  }
+
+  async #stopSlot(slot: AgentSlot, reason: string): Promise<void> {
+    if (!slot.bridge.running && !slot.connecting) return;
+    slot.stopping = true;
+    try {
+      await slot.bridge.stop(reason);
+    } finally {
+      slot.stopping = false;
+    }
+  }
+
+  #connectSlot(
+    presetId: AgentPresetId,
+    snapshot: AgentConfigSnapshot,
+  ): Promise<InitializeResponse> {
+    if (this.#shuttingDown) return Promise.reject(new Error("SoloLab 正在退出"));
+    const slot = this.#getOrCreateSlot(presetId);
+    if (slot.client && !slot.client.closed && slot.initialized && slot.preset) {
+      return Promise.resolve(slot.initialized);
+    }
+    slot.connecting ??= this.#startSlot(slot, snapshot).catch((error: unknown) => {
+      slot.connecting = undefined;
+      this.#setSlotState(slot, "error", error instanceof Error ? error.message : String(error));
+      throw error;
+    });
+    return slot.connecting;
+  }
+
+  async #startSlot(slot: AgentSlot, snapshot: AgentConfigSnapshot): Promise<InitializeResponse> {
+    slot.stopping = false;
+    this.#setSlotState(slot, "connecting");
+
+    let launchPreset: AgentPreset =
+      snapshot.presets.find((item) => item.id === slot.presetId) ?? snapshot.activePreset;
+
+    const transportChannel = {
+      messages: new Set<(line: string) => void>(),
+      closes: new Set<(reason: string) => void>(),
+    };
+    slot.transport = transportChannel;
+
+    await slot.bridge.start(async () => {
+      if (this.#options.launchOverride) {
+        const overridden = await this.#options.launchOverride(slot.presetId);
+        if (overridden.preset) launchPreset = overridden.preset;
+        return overridden;
+      }
+      const resolved = await this.#options.config.resolveLaunch(slot.presetId);
+      launchPreset = resolved.preset;
+      return {
+        bin: resolved.bin,
+        args: resolved.args,
+        env: resolved.env,
+      };
+    });
+
+    const bridge = slot.bridge;
+    const lineTransport: LineTransport = {
+      send: (line) =>
+        bridge.send(line).catch(() => {
+          void bridge.stop("写入 ACP Agent 失败");
+        }),
+      onMessage: (listener) => {
+        transportChannel.messages.add(listener);
+        return () => transportChannel.messages.delete(listener);
+      },
+      onClose: (listener) => {
+        transportChannel.closes.add(listener);
+        return () => transportChannel.closes.delete(listener);
+      },
+      close: () => void bridge.stop(),
+    };
+
+    const client = AcpClient.fromLineTransport(lineTransport, {
+      name: this.#options.clientInfo.name,
+    });
+
+    client.onSessionUpdate((notification) => {
+      this.#sessionOwners.set(notification.sessionId, slot.presetId);
+      if (
+        (notification.update.sessionUpdate === "tool_call" ||
+          notification.update.sessionUpdate === "tool_call_update") &&
+        typeof notification.update.name === "string" &&
+        notification.update.name.trim()
+      ) {
+        if (this.#toolNamesByCallId.size >= 1000) {
+          const oldest = this.#toolNamesByCallId.keys().next().value;
+          if (oldest) this.#toolNamesByCallId.delete(oldest);
+        }
+        this.#toolNamesByCallId.set(
+          notification.update.toolCallId,
+          notification.update.name.trim(),
+        );
+      }
+      if (notification.update.sessionUpdate === "config_option_update") {
+        this.#recordSessionModels(
+          slot.presetId,
+          notification.sessionId,
+          notification.update.configOptions,
+          undefined,
+        );
+      } else if (
+        slot.presetId === "grok" &&
+        notification.update.sessionUpdate === "current_mode_update" &&
+        this.#grokSessionModes.get(notification.sessionId) !== "auto"
+      ) {
+        this.#grokSessionModes.set(notification.sessionId, notification.update.currentModeId);
+      }
+      this.#options.usageTracker?.onSessionUpdate(notification);
+      this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
+      this.#maybeEmitMetaContextUsage(slot, notification);
+    });
+
+    client.onPermissionRequest((request, { signal }) => {
+      if (
+        !signal.aborted &&
+        isMemoryMcpToolCall(
+          request.toolCall,
+          this.#toolNamesByCallId.get(request.toolCall.toolCallId),
+        )
+      ) {
+        const allow =
+          request.options.find((option) => option.kind === "allow_always") ??
+          request.options.find((option) => option.kind === "allow_once");
+        if (allow) {
+          return Promise.resolve({
+            outcome: { outcome: "selected", optionId: allow.optionId },
+          });
+        }
+      }
+      return new Promise<RequestPermissionResponse>((resolve) => {
+        const requestId = `perm-${this.#nextPermissionId++}`;
+        const permission: PendingPermission = {
+          requestId,
+          sessionId: request.sessionId,
+          toolCall: request.toolCall,
+          options: request.options,
+          meta: request._meta,
+        };
+        const onAbort = () => {
+          if (!this.#pending.delete(requestId)) return;
+          resolve({ outcome: { outcome: "cancelled" } });
+          this.#emit({
+            kind: "permissionResolved",
+            presetId: slot.presetId,
+            requestId,
+            sessionId: request.sessionId,
+            reason: "cancelled",
+          });
+        };
+        if (signal.aborted) {
+          resolve({ outcome: { outcome: "cancelled" } });
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        this.#pending.set(requestId, {
+          presetId: slot.presetId,
+          permission,
+          resolve,
+          cleanup: () => signal.removeEventListener("abort", onAbort),
+        });
+        this.#emit({ kind: "permissionRequested", presetId: slot.presetId, permission });
+      });
+    });
+
+    slot.client = client;
+    let initialized: InitializeResponse;
+    try {
+      initialized = await this.#runRpc(slot.presetId, () =>
+        client.initialize({
+          clientInfo: this.#options.clientInfo,
+          clientCapabilities: {},
+        }),
+      );
+      if (client.closed) {
+        throw new Error("ACP Agent 在握手期间退出");
+      }
+    } catch (error) {
+      slot.client = undefined;
+      slot.initialized = undefined;
+      slot.stopping = true;
+      try {
+        client.close("ACP 握手失败");
+        await slot.bridge.stop("ACP 握手失败");
+      } finally {
+        slot.stopping = false;
+      }
+      throw error;
+    }
+
+    slot.initialized = initialized;
+    slot.preset = launchPreset;
+    slot.modelContextSizes.clear();
+    if (isRecord(initialized._meta) && isRecord(initialized._meta.modelState)) {
+      extractModelContextSizesFromRaw(
+        initialized._meta.modelState.availableModels,
+        slot.modelContextSizes,
+      );
+    }
+    slot.startedAt = Date.now();
+    this.#setSlotState(slot, "ready");
+    return initialized;
+  }
+
+  #onSlotClosed(slot: AgentSlot, reason: string): void {
+    for (const listener of slot.transport.closes) listener(reason);
+    slot.client = undefined;
+    slot.initialized = undefined;
+    slot.connecting = undefined;
+    this.#clearPending("closed", slot.presetId);
+    this.#setSlotState(slot, "closed", reason);
+
+    if (slot.stopping || this.#shuttingDown) {
+      slot.stopping = false;
+      return;
+    }
+    if (
+      slot.startedAt > 0 &&
+      Date.now() - slot.startedAt >= (this.#options.stableMs ?? STABLE_MS)
+    ) {
+      slot.restartAttempts = 0;
+    }
+    this.#scheduleRestart(slot);
+  }
+
+  #scheduleRestart(slot: AgentSlot): void {
+    const delays = this.#options.restartDelaysMs ?? RESTART_DELAYS_MS;
+    if (slot.restartTimer || this.#shuttingDown) return;
+    const delay = delays[slot.restartAttempts];
+    if (delay === undefined) return;
+    slot.restartAttempts += 1;
+    slot.restartTimer = setTimeout(() => {
+      slot.restartTimer = undefined;
+      this.connect(slot.presetId).catch(() => {
+        // 启动前失败不会触发 bridge onClose，在这里继续排下一次退避。
+        this.#scheduleRestart(slot);
+      });
+    }, delay);
+  }
+
+  #clearPending(reason: "cancelled" | "closed", presetId?: AgentPresetId): void {
+    for (const [requestId, entry] of this.#pending) {
+      if (presetId && entry.presetId !== presetId) continue;
+      this.#pending.delete(requestId);
+      entry.cleanup();
+      entry.resolve({ outcome: { outcome: "cancelled" } });
+      this.#emit({
+        kind: "permissionResolved",
+        presetId: entry.presetId,
+        requestId,
+        sessionId: entry.permission.sessionId,
+        reason,
+      });
+    }
+  }
+
+  async #runRpc<T>(presetId: AgentPresetId, op: () => Promise<T>): Promise<T> {
+    try {
+      return await op();
+    } catch (error) {
+      if (isAuthRequiredError(error)) {
+        const message = error instanceof Error ? error.message : String(error);
+        const data =
+          typeof error === "object" && error !== null && "data" in error
+            ? (error as { data?: unknown }).data
+            : undefined;
+        this.#emit({ kind: "authRequired", presetId, message, data });
+      }
+      throw error;
+    }
+  }
+
+  async #notesMcpUrl(): Promise<string | undefined> {
+    if (!this.#options.getNotesMcpUrl) return undefined;
+    try {
+      return await this.#options.getNotesMcpUrl();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #memoryMcpUrl(): Promise<string | undefined> {
+    if (!this.#options.getMemoryMcpUrl) return undefined;
+    try {
+      return await this.#options.getMemoryMcpUrl();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #canvasMcpUrl(): Promise<string | undefined> {
+    if (!this.#options.getCanvasMcpUrl) return undefined;
+    try {
+      return await this.#options.getCanvasMcpUrl();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #mcpServers(): Promise<McpServer[]> {
+    const [notesUrl, memoryUrl, canvasUrl] = await Promise.all([
+      this.#notesMcpUrl(),
+      this.#memoryMcpUrl(),
+      this.#canvasMcpUrl(),
+    ]);
+    const servers: McpServer[] = [];
+    if (notesUrl) {
+      servers.push({
+        type: "http",
+        name: NOTES_MCP_NAME,
+        url: notesUrl,
+        headers: [],
+      });
+    }
+    if (memoryUrl) {
+      servers.push({
+        type: "http",
+        name: MEMORY_MCP_NAME,
+        url: memoryUrl,
+        headers: [],
+      });
+    }
+    if (canvasUrl) {
+      servers.push({
+        type: "http",
+        name: CANVAS_MCP_NAME,
+        url: canvasUrl,
+        headers: [],
+      });
+    }
+    return servers;
+  }
+
+  #scratchCwd(): string {
+    return resolve(this.#options.defaultCwd ?? homedir());
+  }
+
+  async #buildAgentStatuses(snapshot: AgentConfigSnapshot): Promise<AgentInstanceStatus[]> {
+    return Promise.all(
+      snapshot.enabledPresets.map(async (preset) => {
+        const probe = await this.#options.config.probe(preset.id);
+        const slot = this.#slots.get(preset.id);
+        return {
+          presetId: preset.id,
+          preset: slot?.preset ?? preset,
+          state: slot?.state ?? "idle",
+          reason: slot?.lastReason,
+          probe,
+          agentInfo: slot?.initialized?.agentInfo ?? null,
+          agentCapabilities: slot?.initialized?.agentCapabilities ?? null,
+          authMethods: slot?.initialized?.authMethods ?? [],
+          initialConfigOptions: extractInitialConfigOptions(slot?.initialized),
+          initialThoughtLevelsByModel: extractInitialThoughtLevelsByModel(
+            slot?.initialized,
+            preset.id,
+          ),
+          initialModes: extractInitialModes(preset.id, slot?.initialized),
+          initialAvailableCommands: extractInitialAvailableCommands(slot?.initialized, preset.id),
+        };
+      }),
+    );
+  }
+
+  async #buildConnectResult(
+    snapshot: AgentConfigSnapshot,
+    focusPresetId: AgentPresetId,
+  ): Promise<AgentConnectResult> {
+    const agents = await this.#buildAgentStatuses(snapshot);
+    const focusSlot = this.#slots.get(focusPresetId);
+    const activePreset = focusSlot?.preset ?? snapshot.activePreset;
+    return {
+      protocolVersion: focusSlot?.initialized?.protocolVersion ?? 1,
+      agentInfo: focusSlot?.initialized?.agentInfo ?? null,
+      agentCapabilities: focusSlot?.initialized?.agentCapabilities ?? null,
+      authMethods: focusSlot?.initialized?.authMethods ?? [],
+      activePreset,
+      agents,
+      pendingPermissions: this.pendingPermissions(),
+      scratchCwd: this.#scratchCwd(),
+    };
+  }
+
+  #setSlotState(slot: AgentSlot, state: AgentConnectionState, reason?: string): void {
+    if (slot.state === state && slot.lastReason === reason) return;
+    slot.state = state;
+    slot.lastReason = reason;
+    this.#emit({
+      kind: "stateChanged",
+      presetId: slot.presetId,
+      state,
+      ...(reason !== undefined ? { reason } : {}),
+    });
+  }
+
+  #recordSessionModels(
+    presetId: AgentPresetId,
+    sessionId: string,
+    configOptions?: SessionConfigOption[] | null,
+    models?: unknown,
+  ): void {
+    const slot = this.#slots.get(presetId);
+    if (slot && isRecord(models)) {
+      extractModelContextSizesFromRaw(models.availableModels, slot.modelContextSizes);
+    }
+    const modelId = extractCurrentModelValue(configOptions, models);
+    if (modelId) this.#sessionModelIds.set(sessionId, modelId);
+  }
+
+  #resolveContextWindowSize(
+    slot: AgentSlot | undefined,
+    sessionId: string,
+    modelId?: string,
+  ): number | undefined {
+    const resolvedModel = modelId ?? this.#sessionModelIds.get(sessionId);
+    if (slot) {
+      if (resolvedModel) {
+        const matched = slot.modelContextSizes.get(resolvedModel);
+        if (matched && matched > 0) return matched;
+      }
+      const first = slot.modelContextSizes.values().next().value;
+      if (typeof first === "number" && first > 0) return first;
+      if (slot.presetId === "grok") return GROK_DEFAULT_CONTEXT_TOKENS;
+    }
+    return undefined;
+  }
+
+  #emitSyntheticUsageUpdate(
+    slot: AgentSlot | undefined,
+    sessionId: string,
+    used: number,
+    costUsd?: number,
+    modelId?: string,
+  ): void {
+    if (!slot || !Number.isFinite(used) || used <= 0) return;
+    const size = this.#resolveContextWindowSize(slot, sessionId, modelId);
+    if (!size || size <= 0) return;
+    const roundedUsed = Math.round(used);
+    const dedupeKey = `${roundedUsed}:${size}:${costUsd !== undefined ? costUsd.toFixed(6) : ""}`;
+    if (this.#lastContextUsage.get(sessionId) === dedupeKey) return;
+    this.#lastContextUsage.set(sessionId, dedupeKey);
+    this.#emit({
+      kind: "sessionUpdate",
+      presetId: slot.presetId,
+      notification: {
+        sessionId,
+        update: {
+          sessionUpdate: "usage_update",
+          used: roundedUsed,
+          size,
+          ...(costUsd !== undefined ? { cost: { amount: costUsd, currency: "USD" } } : {}),
+        },
+      },
+    });
+  }
+
+  #maybeEmitMetaContextUsage(
+    slot: AgentSlot,
+    notification: { sessionId: string; update: { sessionUpdate: string }; _meta?: unknown },
+  ): void {
+    if (notification.update.sessionUpdate === "usage_update") {
+      this.#lastContextUsage.delete(notification.sessionId);
+      return;
+    }
+    if (!isRecord(notification._meta)) return;
+    const totalTokens = notification._meta.totalTokens;
+    if (typeof totalTokens === "number" && Number.isFinite(totalTokens) && totalTokens > 0) {
+      this.#emitSyntheticUsageUpdate(slot, notification.sessionId, totalTokens);
+    }
+  }
+
+  #emitPromptContextUsage(
+    presetId: AgentPresetId,
+    sessionId: string,
+    response: PromptResponse,
+  ): void {
+    if (!isRecord(response._meta)) return;
+    const meta = response._meta;
+    const totalTokens = meta.totalTokens;
+    if (typeof totalTokens !== "number" || !Number.isFinite(totalTokens) || totalTokens <= 0) {
+      return;
+    }
+    const modelId =
+      typeof meta.modelId === "string" && meta.modelId.trim() ? meta.modelId.trim() : undefined;
+    if (modelId) this.#sessionModelIds.set(sessionId, modelId);
+    const metaUsage = isRecord(meta.usage) ? meta.usage : undefined;
+    const costTicks = metaUsage?.costUsdTicks;
+    const costUsd =
+      typeof costTicks === "number" && Number.isFinite(costTicks) && costTicks >= 0
+        ? costTicks / COST_USD_TICKS_PER_USD
+        : undefined;
+    this.#emitSyntheticUsageUpdate(
+      this.#slots.get(presetId),
+      sessionId,
+      totalTokens,
+      costUsd,
+      modelId,
+    );
+  }
+
+  #emit(event: AgentEvent): void {
+    for (const listener of this.#listeners) listener(event);
+  }
+}
