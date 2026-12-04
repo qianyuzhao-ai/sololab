@@ -52,6 +52,31 @@ const THOUGHT_LABELS: Record<string, string> = {
   ultra: "超高",
 };
 
+const THOUGHT_ORDER: Record<string, number> = {
+  none: 0,
+  minimal: 1,
+  low: 2,
+  medium: 3,
+  high: 4,
+  xhigh: 5,
+  max: 6,
+  ultra: 7,
+};
+
+/** 将思考强度选项按从低到高排序（左低右高，适配左右滑块）。 */
+export function sortThoughtLevelOptions(
+  options: readonly SessionConfigSelectOption[],
+): SessionConfigSelectOption[] {
+  return [...options].sort((a, b) => {
+    const rankA = THOUGHT_ORDER[a.value.toLowerCase()];
+    const rankB = THOUGHT_ORDER[b.value.toLowerCase()];
+    if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
+    if (rankA !== undefined) return -1;
+    if (rankB !== undefined) return 1;
+    return 0;
+  });
+}
+
 const MODE_LABELS: Record<string, { label: string; description?: string }> = {
   default: { label: "默认审批", description: "敏感操作和命令执行前由你审批。" },
   "accept-edits": { label: "自动接受编辑", description: "文件编辑自动通过，命令等操作仍需审批。" },

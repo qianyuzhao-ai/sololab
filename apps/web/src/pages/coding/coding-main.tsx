@@ -56,14 +56,17 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover.tsx";
+import { Slider } from "../../components/ui/slider.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import {
   findCurrentSelectOption,
+  flattenSelectOptions,
   formatModeOption,
   formatThoughtLevelLabel,
   groupSelectOptions,
   partitionConfigOptions,
   saveProjectConfigChoice,
+  sortThoughtLevelOptions,
 } from "../../lib/coding/agent-config-options.ts";
 import type { QueuedPrompt } from "../../lib/coding/agent-queue.ts";
 import {
@@ -234,6 +237,7 @@ function CodingMainContent({
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashSelected, setSlashSelected] = useState<string>();
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -654,7 +658,17 @@ function CodingMainContent({
   );
 
   const modelGroups = model ? groupSelectOptions(model.options) : [];
-  const thoughtOptions = thoughtLevel ? groupSelectOptions(thoughtLevel.options) : [];
+  const thoughtStops = useMemo(
+    () => (thoughtLevel ? sortThoughtLevelOptions(flattenSelectOptions(thoughtLevel.options)) : []),
+    [thoughtLevel],
+  );
+  const currentThoughtIndex = useMemo(() => {
+    if (!thoughtLevel || thoughtStops.length === 0) return 0;
+    const found = thoughtStops.findIndex((entry) => entry.value === thoughtLevel.currentValue);
+    return Math.max(found, 0);
+  }, [thoughtLevel, thoughtStops]);
+  const displayedThoughtIndex = slidingThoughtIndex ?? currentThoughtIndex;
+  const displayedThoughtOption = thoughtStops[displayedThoughtIndex] ?? currentThoughtOption;
   const modeOptions = mode ? groupSelectOptions(mode.options) : [];
 
   return (
@@ -1103,37 +1117,72 @@ function CodingMainContent({
                         </DropdownMenuRadioGroup>
                       )}
                       {model && (thoughtLevel || extras.length > 0) && <DropdownMenuSeparator />}
-                      {thoughtLevel && (
-                        <DropdownMenuSub>
-                          <DropdownMenuSubTrigger>
-                            <span className="flex-1">思考强度</span>
-                            {currentThoughtOption && (
-                              <span className="pl-3 text-muted-foreground">
-                                {formatThoughtLevelLabel(currentThoughtOption)}
+                      {thoughtLevel && thoughtStops.length > 0 && (
+                        <div className="flex flex-col gap-2 px-2 py-2">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="text-muted-foreground">思考强度</span>
+                            {displayedThoughtOption && (
+                              <span className="font-medium text-foreground">
+                                {formatThoughtLevelLabel(displayedThoughtOption)}
                               </span>
                             )}
-                          </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent>
-                            <DropdownMenuRadioGroup
-                              value={thoughtLevel.currentValue}
-                              onValueChange={(value) =>
-                                void applyConfigOption(thoughtLevel.id, value)
-                              }
-                            >
-                              {thoughtOptions.flatMap((group) =>
-                                group.options.map((entry) => (
-                                  <DropdownMenuRadioItem
-                                    key={entry.value}
-                                    value={entry.value}
-                                    title={entry.description ?? undefined}
-                                  >
-                                    {formatThoughtLevelLabel(entry)}
-                                  </DropdownMenuRadioItem>
-                                )),
-                              )}
-                            </DropdownMenuRadioGroup>
-                          </DropdownMenuSubContent>
-                        </DropdownMenuSub>
+                          </div>
+                          {thoughtStops.length > 1 && (
+                            <Slider
+                              aria-label="思考强度"
+                              min={0}
+                              max={thoughtStops.length - 1}
+                              step={1}
+                              disabled={updatingConfig}
+                              value={[displayedThoughtIndex]}
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onKeyDown={(event) => {
+                                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                                  event.stopPropagation();
+                                }
+                              }}
+                              onValueChange={(values) => {
+                                const nextIndex = values[0];
+                                if (nextIndex !== undefined) setSlidingThoughtIndex(nextIndex);
+                              }}
+                              onValueCommit={(values) => {
+                                const nextIndex = values[0];
+                                setSlidingThoughtIndex(null);
+                                const target =
+                                  nextIndex !== undefined ? thoughtStops[nextIndex] : undefined;
+                                if (target && target.value !== thoughtLevel.currentValue) {
+                                  void applyConfigOption(thoughtLevel.id, target.value);
+                                }
+                              }}
+                            />
+                          )}
+                          <div className="flex items-center justify-between gap-1">
+                            {thoughtStops.map((entry, index) => {
+                              const activeStop = index === displayedThoughtIndex;
+                              return (
+                                <button
+                                  key={entry.value}
+                                  type="button"
+                                  disabled={updatingConfig}
+                                  title={entry.description ?? undefined}
+                                  className={`cursor-pointer rounded px-1 py-0.5 text-[11px] transition-colors ${
+                                    activeStop
+                                      ? "font-medium text-foreground"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                  onClick={() => {
+                                    setSlidingThoughtIndex(null);
+                                    if (entry.value !== thoughtLevel.currentValue) {
+                                      void applyConfigOption(thoughtLevel.id, entry.value);
+                                    }
+                                  }}
+                                >
+                                  {formatThoughtLevelLabel(entry)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       )}
                       {extras.map((option) =>
                         option.type === "boolean" ? (
