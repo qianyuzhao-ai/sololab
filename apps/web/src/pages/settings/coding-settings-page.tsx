@@ -35,6 +35,9 @@ function formatProbeVersion(raw: string | null | undefined): string | null {
   return match ? `v${match[1]}` : trimmed;
 }
 
+let cachedSnapshot: AgentConfigSnapshot | undefined;
+let cachedProbes: Partial<Record<AgentPresetId, AgentProbeResult>> = {};
+
 export function formatArgsInput(args: string[]): string {
   return args.map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg)).join(" ");
 }
@@ -76,13 +79,25 @@ export function buildAgentConfigInput(input: {
 }
 
 export function CodingEditorSettingsPage() {
-  const [snapshot, setSnapshot] = useState<AgentConfigSnapshot>();
-  const [presetId, setPresetId] = useState<AgentPresetId>("agy");
-  const [enabledPresetIds, setEnabledPresetIds] = useState<AgentPresetId[]>(["agy"]);
-  const [customCommand, setCustomCommand] = useState("");
-  const [customArgs, setCustomArgs] = useState("");
-  const [customLoginCommand, setCustomLoginCommand] = useState("");
-  const [probes, setProbes] = useState<Partial<Record<AgentPresetId, AgentProbeResult>>>({});
+  const [snapshot, setSnapshot] = useState<AgentConfigSnapshot | undefined>(() => cachedSnapshot);
+  const [presetId, setPresetId] = useState<AgentPresetId>(
+    () => cachedSnapshot?.config.activePresetId ?? "agy",
+  );
+  const [enabledPresetIds, setEnabledPresetIds] = useState<AgentPresetId[]>(
+    () => cachedSnapshot?.config.enabledPresetIds ?? ["agy"],
+  );
+  const [customCommand, setCustomCommand] = useState(
+    () => cachedSnapshot?.config.custom.command ?? "",
+  );
+  const [customArgs, setCustomArgs] = useState(() =>
+    cachedSnapshot ? formatArgsInput(cachedSnapshot.config.custom.args) : "",
+  );
+  const [customLoginCommand, setCustomLoginCommand] = useState(
+    () => cachedSnapshot?.config.custom.loginCommand ?? "",
+  );
+  const [probes, setProbes] = useState<Partial<Record<AgentPresetId, AgentProbeResult>>>(
+    () => cachedProbes,
+  );
   const [probing, setProbing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -103,7 +118,7 @@ export function CodingEditorSettingsPage() {
   };
 
   const probeAll = useCallback(async (presetIds: readonly AgentPresetId[]) => {
-    if (!isDesktop) return;
+    if (!isDesktop) return {};
     setProbing(true);
     try {
       const results = await Promise.allSettled(
@@ -116,7 +131,9 @@ export function CodingEditorSettingsPage() {
           next[id] = outcome.value;
         }
       });
-      setProbes(next);
+      cachedProbes = { ...cachedProbes, ...next };
+      setProbes((prev) => ({ ...prev, ...next }));
+      return next;
     } finally {
       setProbing(false);
     }
@@ -125,21 +142,28 @@ export function CodingEditorSettingsPage() {
   useEffect(() => {
     if (!isDesktop) return;
     let active = true;
-    void desktop()
-      .agent.getConfig()
-      .then(
-        (loaded) => {
+    void (async () => {
+      try {
+        const loaded = await desktop().agent.getConfig();
+        if (!active) return;
+        cachedSnapshot = loaded;
+        // 首次打开尚未探测过时，等首轮 probeAll 完成后再一次性渲染卡片，避免「未安装/检测中」闪烁。
+        if (Object.keys(cachedProbes).length === 0) {
+          await probeAll(loaded.presets.map((entry) => entry.id));
           if (!active) return;
-          setSnapshot(loaded);
-          setPresetId(loaded.config.activePresetId);
-          setEnabledPresetIds(loaded.config.enabledPresetIds);
-          setCustomCommand(loaded.config.custom.command);
-          setCustomArgs(formatArgsInput(loaded.config.custom.args));
-          setCustomLoginCommand(loaded.config.custom.loginCommand ?? "");
+        } else {
           void probeAll(loaded.presets.map((entry) => entry.id));
-        },
-        () => active && setError("无法读取 ACP Agent 配置。"),
-      );
+        }
+        setSnapshot(loaded);
+        setPresetId(loaded.config.activePresetId);
+        setEnabledPresetIds(loaded.config.enabledPresetIds);
+        setCustomCommand(loaded.config.custom.command);
+        setCustomArgs(formatArgsInput(loaded.config.custom.args));
+        setCustomLoginCommand(loaded.config.custom.loginCommand ?? "");
+      } catch {
+        if (active) setError("无法读取 ACP Agent 配置。");
+      }
+    })();
     return () => {
       active = false;
     };
@@ -191,6 +215,7 @@ export function CodingEditorSettingsPage() {
             customLoginCommand,
           });
           const saved = await desktop().agent.saveConfig(payload);
+          cachedSnapshot = saved;
           setSnapshot(saved);
           setPresetId(saved.config.activePresetId);
           setEnabledPresetIds(saved.config.enabledPresetIds);
@@ -247,6 +272,7 @@ export function CodingEditorSettingsPage() {
               const enabled = enabledPresetIds.includes(entry.id);
               const isDefault = presetId === entry.id;
               const probe = probes[entry.id];
+              const hasProbe = probe !== undefined;
               const installed = Boolean(probe?.installed);
               const isOnlyEnabled = enabled && enabledPresetIds.length === 1;
               const cmdText =
@@ -257,7 +283,7 @@ export function CodingEditorSettingsPage() {
                 entry.id === "custom" ? customLoginCommand.trim() : entry.loginCommand;
               const installCmd = INSTALL_COMMANDS[entry.id];
               const formattedVersion = formatProbeVersion(probe?.version);
-              const versionLabel = probing
+              const versionLabel = !hasProbe
                 ? "检测中…"
                 : installed
                   ? (formattedVersion ?? "已安装")
@@ -265,19 +291,25 @@ export function CodingEditorSettingsPage() {
                     ? "未配置"
                     : "未安装";
 
-              const statusText = enabled
-                ? installed
+              const statusText = !hasProbe
+                ? enabled
                   ? "已启用"
-                  : "已启用 · 未安装"
-                : installed
-                  ? "已安装 · 未启用"
-                  : "未安装";
+                  : "检测中…"
+                : enabled
+                  ? installed
+                    ? "已启用"
+                    : "已启用 · 未安装"
+                  : installed
+                    ? "已安装 · 未启用"
+                    : "未安装";
 
-              const statusTextClass = enabled
-                ? installed
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-amber-600 dark:text-amber-400"
-                : "text-muted-foreground";
+              const statusTextClass = !hasProbe
+                ? "text-muted-foreground"
+                : enabled
+                  ? installed
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-amber-600 dark:text-amber-400"
+                  : "text-muted-foreground";
 
               return (
                 <Card
@@ -310,19 +342,23 @@ export function CodingEditorSettingsPage() {
                         <span
                           aria-hidden="true"
                           className={`grid size-4 shrink-0 place-items-center rounded-full border ${
-                            enabled
-                              ? installed
-                                ? "border-emerald-600/70 dark:border-emerald-400/70"
-                                : "border-amber-600/70 dark:border-amber-400/70"
-                              : "border-muted-foreground/40"
+                            !hasProbe
+                              ? "border-muted-foreground/40"
+                              : enabled
+                                ? installed
+                                  ? "border-emerald-600/70 dark:border-emerald-400/70"
+                                  : "border-amber-600/70 dark:border-amber-400/70"
+                                : "border-muted-foreground/40"
                           }`}
                         >
                           {enabled && (
                             <span
                               className={`size-2 rounded-full ${
-                                installed
-                                  ? "bg-emerald-600 dark:bg-emerald-400"
-                                  : "bg-amber-600 dark:bg-amber-400"
+                                !hasProbe
+                                  ? "bg-muted-foreground/50"
+                                  : installed
+                                    ? "bg-emerald-600 dark:bg-emerald-400"
+                                    : "bg-amber-600 dark:bg-amber-400"
                               }`}
                             />
                           )}
@@ -394,7 +430,7 @@ export function CodingEditorSettingsPage() {
                         )}
                       </div>
 
-                      {!probing && !installed && installCmd && (
+                      {hasProbe && !installed && installCmd && (
                         <Button
                           type="button"
                           size="xs"
