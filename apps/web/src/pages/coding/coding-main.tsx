@@ -1160,12 +1160,7 @@ function CodingMainContent({
             ) : isNewChat ? (
               isDesktop ? (
                 <div className="mx-auto mt-8 w-full max-w-180">
-                  <UsageHeatmap
-                    daily={heatmapDaily}
-                    metric="totalTokens"
-                    weeks={36}
-                    variant="compact"
-                  />
+                  <UsageHeatmap daily={heatmapDaily} weeks={36} variant="compact" />
                 </div>
               ) : null
             ) : (

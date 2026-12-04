@@ -27,72 +27,27 @@ const SAMPLE_DAILY: UsageDailyPoint[] = [
 ];
 
 describe("UsageHeatmap component", () => {
-  it("切换不同指标时分别渲染对应的标题汇总、色板类名与前置 aria-label", () => {
-    const tokensHtml = renderToStaticMarkup(
-      <UsageHeatmap
-        daily={SAMPLE_DAILY}
-        metric="totalTokens"
-        onMetricChange={() => {}}
-        nowMs={NOW_MS}
-        weeks={36}
-      />,
+  it("默认模式展示青色 Token 热力图与完整格子说明，且不再渲染指标切换 Tab", () => {
+    const html = renderToStaticMarkup(
+      <UsageHeatmap daily={SAMPLE_DAILY} nowMs={NOW_MS} weeks={36} />,
     );
-    expect(tokensHtml).toContain("共 1.50M Tokens · 峰值 1.20M");
-    expect(tokensHtml).toContain("bg-cyan-700");
-    expect(tokensHtml).not.toContain("bg-emerald-");
-    expect(tokensHtml).not.toContain("bg-amber-");
-    expect(tokensHtml).toContain('aria-label="2026-12-04 周五，消耗 1.20M tokens，10 次请求，');
-    expect(tokensHtml).toContain(">Tokens</button>");
-    expect(tokensHtml).toContain(">请求</button>");
-    expect(tokensHtml).toContain(">成本</button>");
-
-    const requestsHtml = renderToStaticMarkup(
-      <UsageHeatmap
-        daily={SAMPLE_DAILY}
-        metric="requests"
-        onMetricChange={() => {}}
-        nowMs={NOW_MS}
-        weeks={36}
-      />,
-    );
-    expect(requestsHtml).toContain("共 35 次 · 峰值 25 次");
-    expect(requestsHtml).toContain("bg-emerald-700");
-    expect(requestsHtml).not.toContain("bg-cyan-");
-    expect(requestsHtml).not.toContain("bg-amber-");
-    expect(requestsHtml).toContain('aria-label="2026-12-04 周五，10 次请求，消耗 1.20M tokens，');
-
-    const costHtml = renderToStaticMarkup(
-      <UsageHeatmap
-        daily={SAMPLE_DAILY}
-        metric="estimatedCostUsd"
-        onMetricChange={() => {}}
-        nowMs={NOW_MS}
-        weeks={36}
-      />,
-    );
-    expect(costHtml).toContain("共 $5.35 · 峰值 $4.50");
-    expect(costHtml).toContain("bg-amber-700");
-    expect(costHtml).not.toContain("bg-cyan-");
-    expect(costHtml).not.toContain("bg-emerald-");
-    expect(costHtml).toContain(
-      'aria-label="2026-12-04 周五，成本 $4.50，消耗 1.20M tokens，10 次请求"',
-    );
+    expect(html).toContain("用量热力图");
+    expect(html).toContain("最近 36 周");
+    expect(html).toContain("bg-cyan-700");
+    expect(html).toContain('aria-label="2026-12-04 周五，消耗 1.20M tokens，10 次请求，$4.50"');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain(">请求</button>");
+    expect(html).not.toContain(">成本</button>");
   });
 
-  it("compact 变体保持青色样式且不渲染指标切换 Tabs", () => {
+  it("compact 变体展示近期用量标题与青色色阶且不含切换 Tab", () => {
     const compactHtml = renderToStaticMarkup(
-      <UsageHeatmap
-        daily={SAMPLE_DAILY}
-        metric="totalTokens"
-        nowMs={NOW_MS}
-        weeks={36}
-        variant="compact"
-      />,
+      <UsageHeatmap daily={SAMPLE_DAILY} nowMs={NOW_MS} weeks={36} variant="compact" />,
     );
     expect(compactHtml).toContain("近期用量 · 最近 36 周");
     expect(compactHtml).toContain("bg-cyan-700");
+    expect(compactHtml).not.toContain('role="tablist"');
     expect(compactHtml).not.toContain(">请求</button>");
     expect(compactHtml).not.toContain(">成本</button>");
-    expect(compactHtml).not.toContain("共 1.50M Tokens");
   });
 });

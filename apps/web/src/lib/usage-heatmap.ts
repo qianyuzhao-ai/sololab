@@ -1,6 +1,5 @@
 import type { UsageDailyPoint } from "@sololab/desktop/api";
 
-export type HeatmapMetric = "totalTokens" | "requests" | "estimatedCostUsd";
 export type HeatmapLevel = 0 | 1 | 2 | 3 | 4;
 
 export type HeatmapCell = {
@@ -34,12 +33,8 @@ export type HeatmapGrid = {
   activeDays: number;
 };
 
-/** 各指标的日基准参考上限，避免单日或低用量日期被强制顶满至最亮等级。 */
-export const HEATMAP_METRIC_SCALE_FLOOR: Record<HeatmapMetric, number> = {
-  totalTokens: 1_000_000,
-  requests: 30,
-  estimatedCostUsd: 3,
-};
+/** 每日 Token 消耗的基准参考上限，避免单日或低用量日期被强制顶满至最亮等级。 */
+export const HEATMAP_TOKENS_SCALE_FLOOR = 1_000_000;
 
 /** 相对上限的分级阈值比例（对应等级 1/2/3 的上限比例，超过最后一个比例为等级 4）。 */
 export const HEATMAP_LEVEL_RATIOS = [0.15, 0.4, 0.7] as const;
@@ -52,13 +47,6 @@ function formatLocalDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function metricValue(point: UsageDailyPoint | undefined, metric: HeatmapMetric): number {
-  if (!point) return 0;
-  if (metric === "requests") return Math.max(0, point.requests);
-  if (metric === "estimatedCostUsd") return Math.max(0, point.estimatedCostUsd);
-  return Math.max(0, point.totalTokens);
 }
 
 function computeLevel(value: number, scaleMax: number): HeatmapLevel {
@@ -75,7 +63,6 @@ function computeLevel(value: number, scaleMax: number): HeatmapLevel {
  */
 export function buildUsageHeatmap(
   daily: readonly UsageDailyPoint[],
-  metric: HeatmapMetric,
   options: { weeks?: number; nowMs?: number } = {},
 ): HeatmapGrid {
   const totalWeeks = Math.max(1, Math.floor(options.weeks ?? DEFAULT_WEEKS));
@@ -119,7 +106,7 @@ export function buildUsageHeatmap(
       const dateKey = formatLocalDate(cellDate);
       const isFuture = cellDate.getTime() > today.getTime();
       const point = isFuture ? undefined : byDate.get(dateKey);
-      const value = isFuture ? 0 : metricValue(point, metric);
+      const value = isFuture ? 0 : Math.max(0, point?.totalTokens ?? 0);
 
       if (!isFuture && value > 0) {
         nonZeroValues.push(value);
@@ -170,7 +157,7 @@ export function buildUsageHeatmap(
     nonZeroValues.length >= 8
       ? (nonZeroValues[Math.floor((nonZeroValues.length - 1) * 0.95)] ?? maxValue)
       : maxValue;
-  const scaleMax = Math.max(referenceMax, HEATMAP_METRIC_SCALE_FLOOR[metric]);
+  const scaleMax = Math.max(referenceMax, HEATMAP_TOKENS_SCALE_FLOOR);
 
   for (const column of weeks) {
     for (const cell of column) {

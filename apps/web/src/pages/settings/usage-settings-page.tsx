@@ -4,7 +4,7 @@
  * 采用 4 段式结构展示 SoloLab 本地 ACP 用量统计：
  * 1. 顶部筛选条（Agent 图标快捷切换 + 模型筛选 + 时间范围）；
  * 2. 4 张核心 KPI 卡片 + 可折叠「更多指标」（Token 构成、平均 TTFT、输出速度）；
- * 3. 53 周 × 7 天用量热力图矩阵（支持 Tokens / 请求 / 成本 切换）；
+ * 3. 36 周 × 7 天用量热力图矩阵（展示每日 Token 消耗，悬停查看请求与成本明细）；
  * 4. 底部多 Tab 明细表（请求日志 / 按 Agent / 按模型 / 定价），菜单栏设置收进右上角弹出层。
  */
 import type {
@@ -45,7 +45,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/ta
 import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { formatSpeed, formatTokens, formatTtft, formatUsd } from "../../lib/usage-format.ts";
-import type { HeatmapMetric } from "../../lib/usage-heatmap.ts";
 
 const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
   { value: "today", label: "今日" },
@@ -89,7 +88,6 @@ export function UsageSettingsPage() {
   const [range, setRange] = useState<UsageRange>("30d");
   const [presetFilter, setPresetFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
-  const [chartMetric, setChartMetric] = useState<HeatmapMetric>("totalTokens");
   const [detailTab, setDetailTab] = useState<"logs" | "presets" | "models" | "pricing">("logs");
   const [showMoreMetrics, setShowMoreMetrics] = useState(false);
 
@@ -438,12 +436,7 @@ export function UsageSettingsPage() {
           </section>
 
           {/* 第 3 段：36 周 × 7 天用量热力图 */}
-          <UsageHeatmap
-            daily={heatmapDaily}
-            metric={chartMetric}
-            onMetricChange={setChartMetric}
-            weeks={36}
-          />
+          <UsageHeatmap daily={heatmapDaily} weeks={36} />
 
           {/* 第 4 段：底部多 Tab 明细表 */}
           <section aria-label="用量明细" className="flex flex-col gap-3">
