@@ -24,6 +24,12 @@ const NAMES: Record<string, string> = {
   ask_user_question: "向你提问",
   request_user_input: "向你提问",
   request_user_input_async: "向你提问",
+  update_steps: "更新执行计划",
+  update_plan: "更新执行计划",
+  TodoWrite: "更新任务清单",
+  todo_write: "更新任务清单",
+  write_todos: "更新任务清单",
+  update_todos: "更新任务清单",
 };
 
 const MEMORY_MCP_TOOL_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;

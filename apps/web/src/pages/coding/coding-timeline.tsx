@@ -11,8 +11,6 @@ import {
   AudioLines,
   Brain,
   Check,
-  CheckCircle2,
-  Circle,
   Copy,
   FileCode2,
   FileSearch,
@@ -21,8 +19,6 @@ import {
   Globe,
   Image,
   Link,
-  ListTodo,
-  LoaderCircle,
   Pencil,
   Terminal,
   Wrench,
@@ -70,6 +66,7 @@ import {
   mentionKey,
   stripInjectedMentionsText,
 } from "../../lib/coding/agent-mentions.ts";
+import { extractTurnPlan } from "../../lib/coding/plan.ts";
 import {
   type CodingQuestion,
   extractQuestionsFromToolCall,
@@ -83,6 +80,7 @@ import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
+import { CodingPlanCard } from "./coding-plan-card.tsx";
 import { CodingQuestionnaire, CodingQuestionSummary } from "./coding-questionnaire.tsx";
 
 type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
@@ -97,6 +95,7 @@ export function CodingTimeline({
   onResend,
   resendDisabled,
   answerable = false,
+  hidePlan = false,
   onBranch,
 }: {
   items: AgentTimelineItem[];
@@ -109,6 +108,8 @@ export function CodingTimeline({
   resendDisabled?: boolean;
   /** 是否允许交互回答本轮的结构化提问（通常仅最新且已结束的一轮为 true）。 */
   answerable?: boolean;
+  /** 当外层输入框上方正在停靠展示本轮计划时，隐藏对话流内的计划卡片。 */
+  hidePlan?: boolean;
   /** 从当前会话分叉出一个新聊天（只在这一轮结束后有）。 */
   onBranch?: () => void;
 }) {
@@ -166,9 +167,13 @@ export function CodingTimeline({
     .at(-1);
   const firstUserMessage = items.find((item) => item.type === "userMessage");
 
+  const turnPlan = extractTurnPlan(items);
+  const consumedPlanIds = turnPlan?.consumedItemIds;
+
   const groups: { activity: boolean; items: [AgentTimelineItem, ...AgentTimelineItem[]] }[] = [];
   for (const item of items) {
     if (
+      consumedPlanIds?.has(item.id) ||
       suppressedFallbackIds.has(item.id) ||
       (item.type === "agentMessage" && !item.text && !item.blocks.some((b) => b.type !== "text")) ||
       (item.type === "thought" && !item.text.trim()) ||
@@ -200,7 +205,9 @@ export function CodingTimeline({
         ? permission.toolCall.toolCallId === toolCall.toolCallId
         : !items.some(
             (entry) =>
-              entry.type === "toolCall" && entry.toolCallId === permission.toolCall.toolCallId,
+              !consumedPlanIds?.has(entry.id) &&
+              entry.type === "toolCall" &&
+              entry.toolCallId === permission.toolCall.toolCallId,
           ),
     );
     return matched.map((permission) => (
@@ -210,18 +217,29 @@ export function CodingTimeline({
     ));
   }
 
+  const planNode =
+    turnPlan && !hidePlan ? (
+      <li key="turn-plan">
+        <CodingPlanCard plan={turnPlan.plan} variant="inline" isRunning={isRunning} />
+      </li>
+    ) : null;
+  const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
+
   return (
     <ol aria-label="对话记录" className="flex flex-col gap-4">
+      {leadingUserGroupIndex < 0 && planNode}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
           return (
-            <UserMessage
-              key={item.id}
-              blocks={item.blocks}
-              startedAtMs={item === firstUserMessage ? startedAtMs : undefined}
-              onResend={onResend}
-              resendDisabled={resendDisabled}
-            />
+            <Fragment key={item.id}>
+              <UserMessage
+                blocks={item.blocks}
+                startedAtMs={item === firstUserMessage ? startedAtMs : undefined}
+                onResend={onResend}
+                resendDisabled={resendDisabled}
+              />
+              {index === leadingUserGroupIndex && planNode}
+            </Fragment>
           );
         }
         const next = groups[index + 1];
@@ -754,46 +772,8 @@ function TimelineItem({
         </Step>
       );
     }
-    case "plan": {
-      const doneCount = item.entries.filter((entry) => entry.status === "completed").length;
-      return (
-        <Step icon={<ListTodo />} title="执行计划" detail={`${doneCount}/${item.entries.length}`}>
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {item.entries.map((entry, index) => (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: ACP plan entries 无独立 ID，按服务端顺序渲染。
-                key={`${index}:${entry.content}`}
-                className="flex items-start gap-2"
-              >
-                {entry.status === "completed" ? (
-                  <CheckCircle2
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-green-600 dark:text-green-400"
-                  />
-                ) : entry.status === "in_progress" ? (
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"
-                  />
-                ) : (
-                  <Circle
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                  />
-                )}
-                <span
-                  className={
-                    entry.status === "completed" ? "text-muted-foreground line-through" : undefined
-                  }
-                >
-                  {entry.content}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Step>
-      );
-    }
+    case "plan":
+      return null;
     case "compaction":
       return (
         <li

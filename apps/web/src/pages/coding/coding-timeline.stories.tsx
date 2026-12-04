@@ -111,6 +111,62 @@ export const SentAttachments: StoryObj<typeof meta> = {
   },
 };
 
+export const UpdateSteps: StoryObj<typeof meta> = {
+  args: {
+    items: [
+      {
+        type: "userMessage",
+        id: "steps-u1",
+        blocks: [{ type: "text", text: "帮我配置本地预检并完善 CI 与发布工作流" }],
+      },
+      {
+        type: "toolCall",
+        id: "tool-steps-1",
+        toolCallId: "steps-1",
+        name: "update_steps",
+        title: "Run update_steps",
+        kind: "other",
+        status: "completed",
+        content: [],
+        locations: [],
+        rawInput: {
+          steps: [
+            { title: "新增本地预检与钩子脚本", status: "in_progress" },
+            { title: "配置根与桌面端打包脚本", status: "pending" },
+            { title: "精简 PR CI 并新增发布工作流", status: "pending" },
+            { title: "补充单元测试并更新工程文档", status: "pending" },
+          ],
+        },
+      },
+      {
+        type: "toolCall",
+        id: "tool-steps-2",
+        toolCallId: "steps-2",
+        name: "update_steps",
+        title: "Run update_steps",
+        kind: "other",
+        status: "completed",
+        content: [],
+        locations: [],
+        rawInput: {
+          steps: [
+            { title: "新增本地预检与钩子脚本", status: "completed" },
+            { title: "配置根与桌面端打包脚本", status: "completed" },
+            { title: "精简 PR CI 并新增发布工作流", status: "completed" },
+            { title: "补充单元测试并更新工程文档", status: "completed" },
+          ],
+        },
+      },
+      {
+        type: "agentMessage",
+        id: "steps-m1",
+        text: "已完成所有预检脚本、CI 精简和发布工作流配置。",
+        blocks: [{ type: "text", text: "已完成所有预检脚本、CI 精简和发布工作流配置。" }],
+      },
+    ],
+  },
+};
+
 export const PendingPermission: StoryObj<typeof meta> = {
   args: {
     isRunning: true,
