@@ -26,6 +26,8 @@ import {
   type NoteBlock,
   type RequestPermissionOutcome,
   type ThemeSource,
+  type UsageEvent,
+  type UsageRange,
 } from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
 import { AgentEventBatcher } from "./agent-batcher.ts";
@@ -53,6 +55,10 @@ import {
 import { loadShellPath } from "./shell-path.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
+import { UsageQuotaService } from "./usage-quota.ts";
+import { UsageStore } from "./usage-store.ts";
+import { UsageTracker } from "./usage-tracker.ts";
+import { UsageTrayController } from "./usage-tray.ts";
 import {
   createWorkspaceDirectory,
   FileWatchers,
@@ -94,12 +100,27 @@ let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
+const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
+const usageTracker = new UsageTracker(usageStore);
+const usageQuota = new UsageQuotaService({
+  getCommand: async () => {
+    const snapshot = await agentConfig.load();
+    return snapshot.config.overrides?.agy?.command?.trim() || "agy";
+  },
+});
+const usageTray = new UsageTrayController({
+  getUrl: () => new URL("tray/usage", rendererUrl ?? APP_URL).toString(),
+  onOpen: () => {
+    void usageQuota.refreshIfStale();
+  },
+});
 const agentCenter = new AgentCenter({
   config: agentConfig,
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => notesMcpUrl,
+  usageTracker,
 });
 
 /** 中心的事件攒一帧再发给界面。 */
@@ -117,6 +138,13 @@ const fileWatchers = new FileWatchers();
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
   if (contents && !contents.isDestroyed()) contents.send(channel, message);
+}
+
+/** 用量事件同时推给主窗口和菜单栏 Popover。 */
+function sendUsageEvent(event: UsageEvent) {
+  sendToUi(channels.usageEvent, event);
+  const trayContents = usageTray.webContents;
+  if (trayContents) trayContents.send(channels.usageEvent, event);
 }
 
 function attachAgentUi() {
@@ -214,16 +242,17 @@ async function openExternal(url: string) {
   await shell.openExternal(url);
 }
 
-/** 只认主窗口自己的页面发来的请求，别的（比如以后的内置浏览器）一律拒绝。 */
+/** 只认主窗口和菜单栏 Popover 发来的请求，别的（比如内置浏览器）一律拒绝。 */
 function handle<A extends unknown[], R>(
   channel: string,
   handler: (event: IpcMainInvokeEvent, ...args: A) => R,
 ) {
   ipcMain.handle(channel, (event, ...args) => {
     const frame = event.senderFrame;
+    const isMain = Boolean(mainWindow && event.sender === mainWindow.webContents);
+    const isTray = Boolean(usageTray.webContents && event.sender === usageTray.webContents);
     if (
-      !mainWindow ||
-      event.sender !== mainWindow.webContents ||
+      (!isMain && !isTray) ||
       !frame ||
       frame !== event.sender.mainFrame ||
       !isAppUrl(frame.url)
@@ -534,6 +563,38 @@ function registerIpc() {
     pages.readAsset(string(id), string(fileName)),
   );
 
+  handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
+  handle(channels.usageRefreshQuota, () => usageQuota.refresh());
+  handle(channels.usageSummary, (_event, range: unknown) => {
+    const valid = usageRange(range);
+    return usageStore.summary(valid, usageTracker.activeTasks());
+  });
+  handle(channels.usageGetSettings, () => usageStore.getSettings());
+  handle(channels.usageSaveSettings, (_event, input: unknown) => {
+    const obj = record(input, "用量设置必须是对象");
+    const saved = usageStore.saveSettings(obj);
+    usageTray.setEnabled(saved.menuBarEnabled);
+    if (saved.menuBarEnabled) usageQuota.startPolling();
+    else usageQuota.stopPolling();
+    return saved;
+  });
+  handle(channels.usageOpenDetails, () => {
+    usageTray.hide();
+    const existed = Boolean(mainWindow);
+    if (!mainWindow) createWindow();
+    const target = mainWindow;
+    if (!target) return;
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+    const go = () => sendToUi(channels.appNavigate, "/settings/coding/usage");
+    if (!existed || target.webContents.isLoading()) {
+      target.webContents.once("did-finish-load", go);
+    } else {
+      go();
+    }
+  });
+
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
     return openExternal(url);
@@ -602,6 +663,11 @@ function permissionOutcome(value: unknown): RequestPermissionOutcome {
   throw new Error("权限回复必须是 selected 或 cancelled");
 }
 
+function usageRange(value: unknown): UsageRange {
+  if (value === "today" || value === "7d" || value === "30d" || value === "all") return value;
+  throw new Error(`未知统计范围：${String(value)}`);
+}
+
 function browserRect(value: unknown): BrowserRect {
   const rect = value as Partial<BrowserRect> | null;
   if (typeof rect !== "object" || rect === null) throw new Error("位置参数不对");
@@ -635,12 +701,22 @@ if (!app.requestSingleInstanceLock()) {
     );
     registerIpc();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
+    usageStore.subscribe((event) => sendUsageEvent(event));
+    usageTracker.subscribe((tasks) => sendUsageEvent({ kind: "activeTasksChanged", tasks }));
+    usageQuota.subscribe((quota) => sendUsageEvent({ kind: "quotaUpdated", quota }));
+    const initialUsageSettings = usageStore.getSettings();
+    usageTray.setEnabled(initialUsageSettings.menuBarEnabled);
+    if (initialUsageSettings.menuBarEnabled) {
+      usageQuota.startPolling();
+    }
     // 进废纸篓满 30 天的，启动时清掉。清不成不影响用。
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
     notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
       console.error("笔记的 MCP 服务没起来：", error);
       return undefined;
     });
+    // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
+    void agentCenter.connect().catch(() => {});
     createWindow();
   });
 
@@ -657,6 +733,9 @@ if (!app.requestSingleInstanceLock()) {
     terminals.stopAll();
     browsers.closeAll();
     fileWatchers.closeAll();
+    usageQuota.stopPolling();
+    usageTray.destroy();
+    usageStore.close();
     void notesMcp.stop();
     pages.close();
     void agentCenter.shutdown().finally(() => app.quit());

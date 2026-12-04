@@ -18,6 +18,7 @@ import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { NotesAIPage } from "./pages/settings/notes-ai-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
+import { UsageSettingsPage } from "./pages/settings/usage-settings-page.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -104,6 +105,12 @@ const codingEditorSettingsRoute = createRoute({
   component: CodingEditorSettingsPage,
 });
 
+const codingUsageSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding/usage",
+  component: UsageSettingsPage,
+});
+
 const notesAISettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/notes/ai",
@@ -162,6 +169,7 @@ export const router = createRouter({
       generalRoute,
       codingSettingsRoute,
       codingEditorSettingsRoute,
+      codingUsageSettingsRoute,
       notesAISettingsRoute,
     ]),
   ]),

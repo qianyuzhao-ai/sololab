@@ -60,6 +60,7 @@ import { AgentBridge, type AgentLaunch } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
 import type { ThreadOrigin, ThreadOrigins } from "./thread-origins.ts";
+import type { UsageTracker } from "./usage-tracker.ts";
 
 /** 意外退出后的重启退避间隔。用完后停止自动重启，等待用户手动重连。 */
 const RESTART_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
@@ -93,6 +94,8 @@ export type AgentCenterOptions = {
   getNotesMcpUrl?: () => Promise<string | undefined>;
   /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
   defaultCwd?: string;
+  /** 可选：ACP 会话用量与活跃任务跟踪器。 */
+  usageTracker?: UsageTracker;
   /** 测试用：自定义子进程启动命令，跳过本机 CLI 路径解析。 */
   launchOverride?: () => Promise<AgentLaunch & { preset?: AgentPreset }>;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
@@ -230,6 +233,7 @@ export class AgentCenter {
         mcpServers,
       }),
     );
+    this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
     return { ...response, cwd };
   }
@@ -237,7 +241,7 @@ export class AgentCenter {
   async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
     const client = await this.#ensureClient();
     const mcpServers = await this.#mcpServers();
-    return this.#runRpc(() =>
+    const response = await this.#runRpc(() =>
       client.loadSession({
         sessionId: params.sessionId,
         cwd: params.cwd,
@@ -245,6 +249,8 @@ export class AgentCenter {
         mcpServers,
       }),
     );
+    this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
+    return response;
   }
 
   async forkSession(
@@ -261,6 +267,7 @@ export class AgentCenter {
         mcpServers,
       }),
     );
+    this.#options.usageTracker?.recordSessionConfig(response.sessionId, response.configOptions);
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
     return response;
   }
@@ -273,12 +280,23 @@ export class AgentCenter {
   async prompt(params: AgentPromptParams): Promise<PromptResponse> {
     const client = await this.#ensureClient();
     const blocks = await resolvePromptBlocks(params.prompt);
-    return this.#runRpc(() =>
-      client.prompt({
-        sessionId: params.sessionId,
-        prompt: blocks,
-      }),
+    const finish = this.#options.usageTracker?.beginPrompt(
+      params.sessionId,
+      this.#activePreset?.id ?? "agy",
     );
+    try {
+      const response = await this.#runRpc(() =>
+        client.prompt({
+          sessionId: params.sessionId,
+          prompt: blocks,
+        }),
+      );
+      finish?.(response);
+      return response;
+    } catch (error) {
+      finish?.();
+      throw error;
+    }
   }
 
   async cancel(params: AgentCancelParams): Promise<void> {
@@ -304,7 +322,9 @@ export class AgentCenter {
             configId: params.configId,
             value: params.value,
           };
-    return this.#runRpc(() => client.setConfigOption(request));
+    const response = await this.#runRpc(() => client.setConfigOption(request));
+    this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
+    return response;
   }
 
   async setMode(params: AgentSetModeParams): Promise<SetSessionModeResponse> {
@@ -387,6 +407,7 @@ export class AgentCenter {
     clearTimeout(this.#restartTimer);
     this.#restartTimer = undefined;
     this.#clearPending("closed");
+    this.#options.usageTracker?.clearActive();
     await this.#bridge.shutdown();
   }
 
@@ -457,6 +478,7 @@ export class AgentCenter {
     });
 
     client.onSessionUpdate((notification) => {
+      this.#options.usageTracker?.onSessionUpdate(notification);
       this.#emit({ kind: "sessionUpdate", notification });
     });
 
@@ -532,6 +554,7 @@ export class AgentCenter {
     this.#initialized = undefined;
     this.#connecting = undefined;
     this.#clearPending("closed");
+    this.#options.usageTracker?.clearActive();
     this.#setState("closed", reason);
 
     if (this.#stopping || this.#shuttingDown) {

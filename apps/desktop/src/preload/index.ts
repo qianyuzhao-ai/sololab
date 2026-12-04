@@ -14,6 +14,7 @@ import {
   type NotesAIEvent,
   type PagesEvent,
   type TerminalEvent,
+  type UsageEvent,
   unwrapAgentOutcome,
 } from "../shared/api.ts";
 
@@ -205,10 +206,20 @@ const api: DesktopApi = {
       invoke(channels.pagesExportFile, title, format, content, assets),
     onEvent: (listener) => on<PagesEvent>(channels.pagesEvent, listener),
   },
+  usage: {
+    getQuota: () => invoke(channels.usageGetQuota),
+    refreshQuota: () => invoke(channels.usageRefreshQuota),
+    summary: (range) => invoke(channels.usageSummary, range),
+    settings: () => invoke(channels.usageGetSettings),
+    saveSettings: (input) => invoke(channels.usageSaveSettings, input),
+    openDetails: () => invoke(channels.usageOpenDetails),
+    onEvent: (listener) => on<UsageEvent>(channels.usageEvent, listener),
+  },
   app: {
     showEmojiPanel: () => invoke(channels.appShowEmojiPanel),
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
+    onNavigate: (listener) => on<string>(channels.appNavigate, listener),
   },
 };
 

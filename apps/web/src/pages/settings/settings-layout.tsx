@@ -75,6 +75,7 @@ export function SettingsLayout() {
               </NavGroup>
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">ACP Agent</NavItem>
+                <NavItem to="/settings/coding/usage">用量</NavItem>
               </NavGroup>
               <NavGroup title="笔记">
                 <NavItem to="/settings/notes/ai">AI</NavItem>
@@ -110,7 +111,11 @@ function NavItem({
   to,
   children,
 }: {
-  to: "/settings/general" | "/settings/coding/editor" | "/settings/notes/ai";
+  to:
+    | "/settings/general"
+    | "/settings/coding/editor"
+    | "/settings/coding/usage"
+    | "/settings/notes/ai";
   children: string;
 }) {
   const matchRoute = useMatchRoute();
