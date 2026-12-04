@@ -109,6 +109,68 @@ function usageStroke(percent: number | undefined): string {
   return "stroke-foreground";
 }
 
+type ThoughtLevelTheme = {
+  text: string;
+  range: string;
+};
+
+const THOUGHT_THEMES: Record<string, ThoughtLevelTheme> = {
+  none: {
+    text: "text-muted-foreground",
+    range: "[&_[data-slot=slider-range]]:bg-muted-foreground/30",
+  },
+  minimal: {
+    text: "text-lime-600 dark:text-lime-300",
+    range:
+      "[&_[data-slot=slider-range]]:bg-lime-400/75 dark:[&_[data-slot=slider-range]]:bg-lime-300/75",
+  },
+  low: {
+    text: "text-emerald-600 dark:text-emerald-400",
+    range:
+      "[&_[data-slot=slider-range]]:bg-emerald-400/75 dark:[&_[data-slot=slider-range]]:bg-emerald-400/75",
+  },
+  medium: {
+    text: "text-amber-600 dark:text-amber-300",
+    range:
+      "[&_[data-slot=slider-range]]:bg-amber-400/80 dark:[&_[data-slot=slider-range]]:bg-amber-400/75",
+  },
+  high: {
+    text: "text-orange-600 dark:text-orange-400",
+    range:
+      "[&_[data-slot=slider-range]]:bg-orange-400/85 dark:[&_[data-slot=slider-range]]:bg-orange-400/80",
+  },
+  xhigh: {
+    text: "text-rose-600 dark:text-rose-400",
+    range:
+      "[&_[data-slot=slider-range]]:bg-rose-500/80 dark:[&_[data-slot=slider-range]]:bg-rose-400/80",
+  },
+  max: {
+    text: "text-rose-600 dark:text-rose-400",
+    range:
+      "[&_[data-slot=slider-range]]:bg-rose-500/80 dark:[&_[data-slot=slider-range]]:bg-rose-400/80",
+  },
+  ultra: {
+    text: "text-fuchsia-600 dark:text-fuchsia-400",
+    range:
+      "[&_[data-slot=slider-range]]:bg-fuchsia-500/80 dark:[&_[data-slot=slider-range]]:bg-fuchsia-400/80",
+  },
+};
+
+function thoughtLevelTheme(
+  value: string | undefined,
+  index: number,
+  total: number,
+): ThoughtLevelTheme {
+  const known = value ? THOUGHT_THEMES[value.toLowerCase()] : undefined;
+  if (known) return known;
+  if (total <= 1) return THOUGHT_THEMES.medium as ThoughtLevelTheme;
+  const ratio = index / (total - 1);
+  if (ratio <= 0.25) return THOUGHT_THEMES.low as ThoughtLevelTheme;
+  if (ratio <= 0.55) return THOUGHT_THEMES.medium as ThoughtLevelTheme;
+  if (ratio <= 0.85) return THOUGHT_THEMES.high as ThoughtLevelTheme;
+  return THOUGHT_THEMES.xhigh as ThoughtLevelTheme;
+}
+
 type CodingMainProps = {
   api: AgentApi;
   agentName: string;
@@ -673,6 +735,11 @@ function CodingMainContent({
       : null;
   const displayedThoughtIndex = clampedSlidingIndex ?? currentThoughtIndex;
   const displayedThoughtOption = thoughtStops[displayedThoughtIndex] ?? currentThoughtOption;
+  const activeThoughtTheme = thoughtLevelTheme(
+    displayedThoughtOption?.value,
+    displayedThoughtIndex,
+    thoughtStops.length,
+  );
   const modeOptions = mode ? groupSelectOptions(mode.options) : [];
 
   return (
@@ -1126,7 +1193,9 @@ function CodingMainContent({
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="text-muted-foreground">思考强度</span>
                             {displayedThoughtOption && (
-                              <span className="font-medium text-foreground">
+                              <span
+                                className={`font-medium transition-colors duration-200 ${activeThoughtTheme.text}`}
+                              >
                                 {formatThoughtLevelLabel(displayedThoughtOption)}
                               </span>
                             )}
@@ -1140,7 +1209,7 @@ function CodingMainContent({
                                 step={1}
                                 disabled={updatingConfig}
                                 value={[displayedThoughtIndex]}
-                                className="cursor-pointer [&_[data-slot=slider-range]]:bg-primary/25 dark:[&_[data-slot=slider-range]]:bg-primary/35 [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-6 [&_[data-slot=slider-thumb]]:border-border [&_[data-slot=slider-thumb]]:bg-background [&_[data-slot=slider-thumb]]:shadow-sm dark:[&_[data-slot=slider-thumb]]:bg-foreground [&_[data-slot=slider-track]]:h-6 [&_[data-slot=slider-track]]:rounded-full [&_[data-slot=slider-track]]:bg-muted"
+                                className={`cursor-pointer [&_[data-slot=slider-range]]:transition-colors [&_[data-slot=slider-range]]:duration-200 [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-6 [&_[data-slot=slider-thumb]]:border-border [&_[data-slot=slider-thumb]]:bg-background [&_[data-slot=slider-thumb]]:shadow-sm [&_[data-slot=slider-thumb]]:transition-[transform,box-shadow] [&_[data-slot=slider-thumb]]:duration-150 active:[&_[data-slot=slider-thumb]]:scale-105 dark:[&_[data-slot=slider-thumb]]:bg-foreground [&_[data-slot=slider-track]]:h-6 [&_[data-slot=slider-track]]:rounded-full [&_[data-slot=slider-track]]:bg-muted ${activeThoughtTheme.range}`}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onKeyDown={(event) => {
                                   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -1168,9 +1237,9 @@ function CodingMainContent({
                                 {thoughtStops.map((entry, index) => (
                                   <span
                                     key={entry.value}
-                                    className={`size-1 rounded-full ${
+                                    className={`size-1 rounded-full transition-colors duration-200 ${
                                       index < displayedThoughtIndex
-                                        ? "bg-foreground/50"
+                                        ? "bg-background/70 dark:bg-foreground/65"
                                         : "bg-muted-foreground/45"
                                     }`}
                                   />
