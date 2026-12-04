@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { estimateTurnCost } from "../src/main/usage-pricing.ts";
+import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
 import { parseAgyUsageJson, UsageQuotaService } from "../src/main/usage-quota.ts";
 import { UsageStore } from "../src/main/usage-store.ts";
 import { UsageTracker } from "../src/main/usage-tracker.ts";
@@ -113,6 +113,57 @@ describe("UsageStore", () => {
     const reopened = new UsageStore(dir);
     stores.push(reopened);
     expect(reopened.getSettings()).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+  });
+
+  it("支持按 presetId / modelId 筛选 summary 与 recentTurns，并返回全库 availablePresets / availableModels", () => {
+    const base = Date.parse("2026-12-04T08:00:00.000Z");
+    const { store } = makeStore(base);
+
+    store.recordTurn({
+      sessionId: "s-agy",
+      presetId: "agy",
+      modelId: "Gemini 4 Neon",
+      startedAt: base - 20_000,
+      finishedAt: base - 15_000,
+      ttftMs: 500,
+      genDurationMs: 2000,
+      inputTokens: 1000,
+      outputTokens: 200,
+      totalTokens: 1200,
+    });
+    store.recordTurn({
+      sessionId: "s-grok",
+      presetId: "grok",
+      modelId: "Grok 4.7",
+      startedAt: base - 10_000,
+      finishedAt: base - 5_000,
+      ttftMs: 300,
+      genDurationMs: 1000,
+      inputTokens: 2000,
+      outputTokens: 100,
+      thoughtTokens: 50,
+      totalTokens: 2150,
+    });
+
+    const grokOnly = store.summary("all", [], { presetId: "grok" });
+    expect(grokOnly.requests).toBe(1);
+    expect(grokOnly.byPreset).toHaveLength(1);
+    expect(grokOnly.byPreset[0]?.presetId).toBe("grok");
+    expect(grokOnly.availablePresets).toEqual(["agy", "grok"]);
+    expect(grokOnly.availableModels).toEqual(["Gemini 4 Neon", "Grok 4.7"]);
+
+    const logs = store.recentTurns({ range: "all", presetId: "grok" });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.modelId).toBe("Grok 4.7");
+    expect(logs[0]?.tokensPerSec).toBeCloseTo(150, 1);
+
+    const allLogs = store.recentTurns({ limit: 1 });
+    expect(allLogs).toHaveLength(1);
+    expect(allLogs[0]?.sessionId).toBe("s-grok");
+
+    const prices = listModelPrices();
+    expect(prices.some((item) => item.label.includes("Grok"))).toBe(true);
+    expect(prices.at(-1)?.pattern).toBe("*");
   });
 });
 

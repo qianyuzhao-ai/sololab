@@ -55,6 +55,7 @@ import {
 import { loadShellPath } from "./shell-path.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
+import { listModelPrices } from "./usage-pricing.ts";
 import { UsageQuotaService } from "./usage-quota.ts";
 import { UsageStore } from "./usage-store.ts";
 import { UsageTracker } from "./usage-tracker.ts";
@@ -576,10 +577,24 @@ function registerIpc() {
 
   handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
   handle(channels.usageRefreshQuota, () => usageQuota.refresh());
-  handle(channels.usageSummary, (_event, range: unknown) => {
+  handle(channels.usageSummary, (_event, range: unknown, filter: unknown) => {
     const valid = usageRange(range);
-    return usageStore.summary(valid, usageTracker.activeTasks());
+    const obj = optionalRecord(filter);
+    return usageStore.summary(valid, usageTracker.activeTasks(), {
+      presetId: optionalString(obj.presetId),
+      modelId: optionalString(obj.modelId),
+    });
   });
+  handle(channels.usageLogs, (_event, query: unknown) => {
+    const obj = optionalRecord(query);
+    return usageStore.recentTurns({
+      range: obj.range === undefined ? "all" : usageRange(obj.range),
+      presetId: optionalString(obj.presetId),
+      modelId: optionalString(obj.modelId),
+      limit: typeof obj.limit === "number" && Number.isFinite(obj.limit) ? obj.limit : undefined,
+    });
+  });
+  handle(channels.usagePricing, () => listModelPrices());
   handle(channels.usageGetSettings, () => usageStore.getSettings());
   handle(channels.usageSaveSettings, (_event, input: unknown) => {
     const obj = record(input, "用量设置必须是对象");

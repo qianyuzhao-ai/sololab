@@ -5,6 +5,8 @@
  * 价格为参考口径，按模型名关键词由具体到通用依次匹配，未命中时使用默认兜底单价。
  */
 
+import type { UsagePriceItem } from "../shared/usage.ts";
+
 export type ModelPrice = {
   /** 非缓存输入单价（USD / 1M tokens）。 */
   inputPerM: number;
@@ -17,6 +19,7 @@ export type ModelPrice = {
 };
 
 type PriceRule = {
+  label: string;
   match: RegExp;
   price: ModelPrice;
 };
@@ -25,45 +28,55 @@ type PriceRule = {
 const PRICE_RULES: readonly PriceRule[] = [
   // Gemini 4 / Antigravity 系列
   {
+    label: "Gemini 4 Neon / Pro",
     match: /neon|pro/i,
     price: { inputPerM: 2.0, outputPerM: 12.0, cachedReadPerM: 0.2, cachedWritePerM: 2.0 },
   },
   {
+    label: "Gemini 4 Carbon / Flash Lite",
     match: /carbon|flash-lite/i,
     price: { inputPerM: 0.15, outputPerM: 0.6, cachedReadPerM: 0.015, cachedWritePerM: 0.15 },
   },
   {
+    label: "Gemini 4 Hydrogen / Argon / Flash",
     match: /hydrogen|argon|flash/i,
     price: { inputPerM: 0.5, outputPerM: 3.0, cachedReadPerM: 0.05, cachedWritePerM: 0.5 },
   },
   // Claude 系列
   {
+    label: "Claude Opus",
     match: /opus/i,
     price: { inputPerM: 15.0, outputPerM: 75.0, cachedReadPerM: 1.5, cachedWritePerM: 18.75 },
   },
   {
+    label: "Claude Sonnet",
     match: /sonnet/i,
     price: { inputPerM: 3.0, outputPerM: 15.0, cachedReadPerM: 0.3, cachedWritePerM: 3.75 },
   },
   {
+    label: "Claude Haiku",
     match: /haiku/i,
     price: { inputPerM: 0.8, outputPerM: 4.0, cachedReadPerM: 0.08, cachedWritePerM: 1.0 },
   },
   // xAI Grok 系列（与 grok agent stdio 返回的 costUsdTicks 口径一致）
   {
+    label: "xAI Grok Fast",
     match: /grok.*fast/i,
     price: { inputPerM: 4.0, outputPerM: 12.0, cachedReadPerM: 1.0, cachedWritePerM: 4.0 },
   },
   {
+    label: "xAI Grok",
     match: /grok/i,
     price: { inputPerM: 2.0, outputPerM: 6.0, cachedReadPerM: 0.5, cachedWritePerM: 2.0 },
   },
   // OpenAI GPT / o 系列
   {
+    label: "OpenAI GPT-5 / 4.1 / o3 / o4",
     match: /gpt-5|gpt-4\.1|o3|o4/i,
     price: { inputPerM: 2.5, outputPerM: 10.0, cachedReadPerM: 0.25, cachedWritePerM: 2.5 },
   },
   {
+    label: "OpenAI Mini / Nano",
     match: /mini|nano/i,
     price: { inputPerM: 0.4, outputPerM: 1.6, cachedReadPerM: 0.04, cachedWritePerM: 0.4 },
   },
@@ -75,6 +88,22 @@ const FALLBACK_PRICE: ModelPrice = {
   cachedReadPerM: 0.15,
   cachedWritePerM: 1.5,
 };
+
+/** 列出用于界面展示的参考模型单价表（USD / 1M tokens）。 */
+export function listModelPrices(): UsagePriceItem[] {
+  return [
+    ...PRICE_RULES.map((rule) => ({
+      label: rule.label,
+      pattern: rule.match.source,
+      ...rule.price,
+    })),
+    {
+      label: "其他模型（默认兜底）",
+      pattern: "*",
+      ...FALLBACK_PRICE,
+    },
+  ];
+}
 
 export function resolveModelPrice(modelId: string): ModelPrice {
   const normalized = modelId.trim();

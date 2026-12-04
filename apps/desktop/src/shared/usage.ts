@@ -71,6 +71,46 @@ export type UsagePresetStats = {
 
 export type UsageRange = "today" | "7d" | "30d" | "all";
 
+export type UsageFilter = {
+  presetId?: string;
+  modelId?: string;
+};
+
+export type UsageLogsQuery = UsageFilter & {
+  range?: UsageRange;
+  limit?: number;
+};
+
+export type UsageTurnLog = {
+  id: number;
+  sessionId: string;
+  presetId: string;
+  modelId: string;
+  startedAt: number;
+  finishedAt: number;
+  ttftMs: number | null;
+  genDurationMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedReadTokens: number;
+  cachedWriteTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  savedByCacheUsd: number;
+  tokensPerSec: number | null;
+  stopReason: string | null;
+};
+
+export type UsagePriceItem = {
+  label: string;
+  pattern: string;
+  inputPerM: number;
+  outputPerM: number;
+  cachedReadPerM: number;
+  cachedWritePerM: number;
+};
+
 export type UsageModelStats = {
   modelId: string;
   requests: number;
@@ -118,6 +158,8 @@ export type UsageSummary = {
   daily: UsageDailyPoint[];
   byModel: UsageModelStats[];
   byPreset: UsagePresetStats[];
+  availablePresets: string[];
+  availableModels: string[];
   activeTasks: ActiveUsageTask[];
 };
 
