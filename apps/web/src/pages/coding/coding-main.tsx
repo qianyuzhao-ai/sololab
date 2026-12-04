@@ -61,7 +61,6 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover.tsx";
 import { Slider } from "../../components/ui/slider.tsx";
-import { Spinner } from "../../components/ui/spinner.tsx";
 import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import {
   collapseModelMenuEntries,
@@ -1027,7 +1026,7 @@ function CodingMainContent({
           onKeyDown={releaseStick}
           onScroll={updateStick}
         >
-          <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]">
+          <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
             {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}
@@ -1071,6 +1070,15 @@ function CodingMainContent({
                           : undefined
                       }
                     />
+                    {turn === activeTurn && (
+                      <p role="status" className="mt-3 w-fit text-sm text-muted-foreground">
+                        {approvals.length ? (
+                          "等待审批"
+                        ) : (
+                          <span className="shimmer motion-reduce:shimmer-none">模型回复中</span>
+                        )}
+                      </p>
+                    )}
                     {turn.status === "cancelled" && (
                       <p className="mt-2 text-xs text-muted-foreground">已停止</p>
                     )}
@@ -1143,10 +1151,10 @@ function CodingMainContent({
           ref={footerRef}
           className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
         >
-          <div className="pointer-events-auto w-full max-w-190 bg-background px-5 pb-4">
+          <div className="pointer-events-auto w-full max-w-190 bg-background px-5 pt-3 pb-4">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 -top-6 mx-auto h-6 max-w-190 bg-linear-to-t from-background to-transparent"
+              className="pointer-events-none absolute inset-x-0 -top-8 mx-auto h-8 max-w-190 bg-linear-to-t from-background to-transparent"
             />
             <div className="mx-auto flex max-w-180 flex-col gap-2">
               {actionError && (
@@ -1157,21 +1165,6 @@ function CodingMainContent({
               {notice && (
                 <p role="status" className="text-sm text-muted-foreground">
                   {notice}
-                </p>
-              )}
-              {activeTurn && (
-                <p
-                  role="status"
-                  className="flex items-center gap-1.5 text-xs text-muted-foreground"
-                >
-                  {approvals.length ? (
-                    "等待审批"
-                  ) : (
-                    <>
-                      <Spinner aria-hidden="true" className="size-3 motion-reduce:animate-none" />
-                      模型回复中
-                    </>
-                  )}
                 </p>
               )}
               {showDictationHint && (
