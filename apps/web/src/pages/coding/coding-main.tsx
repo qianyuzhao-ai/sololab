@@ -11,7 +11,6 @@ import type {
   SessionModeState,
 } from "@sololab/desktop/api";
 import {
-  Cpu,
   Folder,
   FolderOpen,
   MessageSquare,
@@ -24,6 +23,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
+import { AgentIcon, ModelIcon } from "../../components/provider-icon.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -1097,7 +1097,7 @@ function CodingMainContent({
                         }
                         aria-label={`Agent，当前 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}`}
                       >
-                        <Cpu aria-hidden="true" className="size-3.5 shrink-0" />
+                        <AgentIcon presetId={selectedAgentId} />
                         <span className="max-w-32 truncate">
                           {agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}
                         </span>
@@ -1118,7 +1118,8 @@ function CodingMainContent({
                             value={option.id}
                             disabled={Boolean(sessionId) || !canCreateDraft || !onSelectAgent}
                           >
-                            {option.name}
+                            <AgentIcon presetId={option.id} />
+                            <span>{option.name}</span>
                           </DropdownMenuRadioItem>
                         ))}
                       </DropdownMenuRadioGroup>
@@ -1146,6 +1147,13 @@ function CodingMainContent({
                         }
                         aria-label={`模型和思考等级，${currentModelOption?.name ?? "模型"}${currentThoughtOption ? `，${formatThoughtLevelLabel(currentThoughtOption)}` : ""}`}
                       >
+                        {model && (
+                          <ModelIcon
+                            modelId={model.currentValue}
+                            modelName={currentModelOption?.name}
+                            presetId={selectedAgentId}
+                          />
+                        )}
                         <span className="max-w-44 truncate">
                           {currentModelOption?.name ?? model?.name ?? "模型"}
                         </span>
@@ -1179,7 +1187,12 @@ function CodingMainContent({
                                   value={entry.value}
                                   title={entry.description ?? undefined}
                                 >
-                                  {entry.name}
+                                  <ModelIcon
+                                    modelId={entry.value}
+                                    modelName={entry.name}
+                                    presetId={selectedAgentId}
+                                  />
+                                  <span>{entry.name}</span>
                                 </DropdownMenuRadioItem>
                               ))}
                               {groupIndex < modelGroups.length - 1 && <DropdownMenuSeparator />}
