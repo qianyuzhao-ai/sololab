@@ -1081,6 +1081,7 @@ function CodingMainContent({
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label="Coding 对话"
+          className="coding-message-viewport"
           onWheel={releaseStick}
           onKeyDown={releaseStick}
           onScroll={updateStick}
