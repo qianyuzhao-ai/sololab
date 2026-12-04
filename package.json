@@ -15,6 +15,11 @@
     "format": "biome format --write .",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "pnpm -r --if-present run test",
+    "build": "pnpm --filter @sololab/web build && pnpm --filter @sololab/desktop build",
+    "version:check": "node scripts/check-version-sync.mjs",
+    "check:pr": "node scripts/check-pr.mjs",
+    "hooks:install": "node scripts/setup-hooks.mjs",
+    "prepare": "node scripts/setup-hooks.mjs",
     "release:local": "pnpm --filter @sololab/desktop release:local"
   },
   "devDependencies": {

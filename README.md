@@ -38,17 +38,32 @@
 | `pnpm dev:desktop`   | 启动界面的开发服务和 Mac 客户端（Electron）                                               |
 | `pnpm dev`           | 只启动界面（http://localhost:5173）。浏览器里没有 ACP Agent、终端、内置浏览器这些本机能力 |
 | `pnpm storybook`     | 启动组件展示页（http://localhost:6006）                                                   |
+| `pnpm check:pr`      | 推送与提 PR 前跑全套本地检查（版本一致、Biome、类型检查、单元测试、网页与桌面端构建）     |
 | `pnpm release:local` | 打包签名，装进「应用程序」并重新打开。要先在本机钥匙串装好 Developer ID Application 证书  |
 
-### 提交前
+### 提交与发版前
+
+`pnpm install` 会自动启用仓库自带的 `.githooks/pre-push` 钩子（`core.hooksPath = .githooks`），推送代码到远端前会自动运行：
 
 ```bash
-pnpm lint
-pnpm typecheck
-pnpm test
+pnpm check:pr
 ```
 
-`pnpm lint:fix` 能自动修掉大部分格式问题。
+（内部依次执行 `pnpm version:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`。）`pnpm lint:fix` 能自动修掉大部分格式问题；若特殊情况需单次跳过钩子，可执行 `git push --no-verify` 或 `SOLOLAB_SKIP_HOOKS=1 git push`。
+
+### 云端发版（GitHub Actions）
+
+- **日常 PR CI**（`.github/workflows/ci.yml`）：仅在 PR 改动非文档文件时运行轻量检查（版本号一致、Biome、类型检查、构建），单元测试放在本地推送前执行以节省远端资源。
+- **macOS 安装包发布**（`.github/workflows/release.yml`）：
+  1. 同步更新 `apps/desktop/package.json` 和 `apps/web/package.json` 的 `version` 并提交；
+  2. 推送 `v*.*.*` tag（例如 `git tag v2.0.1 && git push origin v2.0.1`），或在 GitHub Actions 手动触发；
+  3. 自动在 `macos-26` 上打 `arm64` 的 `.dmg`、`.zip` 与 `SHA256SUMS.txt` 并生成 **Draft Release**，确认后手动点击发布。
+  - 可在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置以下 Secrets（未配齐时会自动降级并在 Release 说明标明）：
+    - `CSC_LINK`：Developer ID Application `.p12` 证书的 base64 内容
+    - `CSC_KEY_PASSWORD`：`.p12` 证书导出密码
+    - `APPLE_API_KEY_BASE64`：App Store Connect API Key（`.p8`）的 base64 内容
+    - `APPLE_API_KEY_ID`：API Key ID
+    - `APPLE_API_ISSUER`：Issuer ID
 
 ### 卡住了
 

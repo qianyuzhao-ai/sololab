@@ -50,3 +50,82 @@ describe("登录 shell 的 PATH", () => {
     expect(mergePath("/a", undefined)).toBe("/a");
   });
 });
+
+type ReleaseConfigResult = {
+  appId: string;
+  asarUnpack: string[];
+  mac: {
+    entitlements: string;
+    target: Array<{ target: string; arch: string[] }>;
+    artifactName: string;
+    notarize: boolean;
+    timestamp?: string;
+  };
+  dmg: {
+    title: string;
+    artifactName: string;
+    sign: boolean;
+  };
+  publish: null;
+};
+
+describe("正式发布打包配置 electron-builder.release.mjs", () => {
+  it("未配置签名与公证凭据时输出 arm64 dmg/zip 且禁用 notarize 与 dmg.sign", async () => {
+    const releaseConfigUrl = new URL("../electron-builder.release.mjs", import.meta.url).href;
+    const mod = (await import(releaseConfigUrl)) as {
+      buildReleaseConfig: (env?: Record<string, string | undefined>) => ReleaseConfigResult;
+    };
+
+    const cfg = mod.buildReleaseConfig({});
+    expect(cfg.appId).toBe("app.sololab.desktop");
+    expect(cfg.asarUnpack).toContain("node_modules/node-pty/**");
+    expect(cfg.mac.entitlements).toBe("resources/entitlements.mac.plist");
+    expect(cfg.mac.target).toEqual([
+      { target: "dmg", arch: ["arm64"] },
+      { target: "zip", arch: ["arm64"] },
+    ]);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder 宏语法断言
+    expect(cfg.mac.artifactName).toBe("SoloLab-${version}-${arch}.${ext}");
+    expect(cfg.mac.notarize).toBe(false);
+    expect(cfg.mac.timestamp).toBeUndefined();
+    expect(cfg.dmg).toEqual({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder 宏语法断言
+      title: "SoloLab ${version}",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder 宏语法断言
+      artifactName: "SoloLab-${version}-${arch}.${ext}",
+      sign: false,
+    });
+    expect(cfg.publish).toBeNull();
+  });
+
+  it("仅配齐签名证书与密码时不开启公证", async () => {
+    const releaseConfigUrl = new URL("../electron-builder.release.mjs", import.meta.url).href;
+    const mod = (await import(releaseConfigUrl)) as {
+      buildReleaseConfig: (env?: Record<string, string | undefined>) => ReleaseConfigResult;
+    };
+
+    const cfg = mod.buildReleaseConfig({
+      CSC_LINK: "base64-cert",
+      CSC_KEY_PASSWORD: "secret",
+    });
+    expect(cfg.mac.notarize).toBe(false);
+    expect(cfg.mac.timestamp).toBeUndefined();
+  });
+
+  it("证书与 Apple API Key 凭据齐全时开启公证并去掉本机 timestamp=none", async () => {
+    const releaseConfigUrl = new URL("../electron-builder.release.mjs", import.meta.url).href;
+    const mod = (await import(releaseConfigUrl)) as {
+      buildReleaseConfig: (env?: Record<string, string | undefined>) => ReleaseConfigResult;
+    };
+
+    const cfg = mod.buildReleaseConfig({
+      CSC_LINK: "base64-cert",
+      CSC_KEY_PASSWORD: "secret",
+      APPLE_API_KEY: "/tmp/AuthKey_ABC123.p8",
+      APPLE_API_KEY_ID: "ABC123",
+      APPLE_API_ISSUER: "00000000-0000-0000-0000-000000000000",
+    });
+    expect(cfg.mac.notarize).toBe(true);
+    expect(cfg.mac.timestamp).toBeUndefined();
+  });
+});

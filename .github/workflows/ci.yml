@@ -1,12 +1,16 @@
-# 每次提 PR、往 main 推代码时自动跑检查。
+# 仅在 PR（且涉及代码/配置改动时）跑轻量级检查，把单元测试与重构建前移到本地 PR 前。
 # 第三方 Action 都锁到具体的 commit（后面注释是对应的版本号），
 # 防止别人改了 tag 指向的代码。Renovate 会负责提升级 PR。
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - ".githooks/**"
+      - "skills/**"
+      - "LICENSE"
+      - ".editorconfig"
   # 允许在 GitHub 网页上手动触发
   workflow_dispatch:
 
@@ -21,9 +25,9 @@ permissions:
 
 jobs:
   check:
-    name: 检查与测试
+    name: 轻量代码与构建检查
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: 拉代码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,17 +51,14 @@ jobs:
           # CI 不开窗口，不用下载 Electron 本体（约 100 MB）
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
+      - name: 校验版本号一致
+        run: pnpm version:check
+
       - name: 代码检查（Biome）
         run: pnpm exec biome ci .
 
       - name: 类型检查
         run: pnpm typecheck
 
-      - name: 单元测试
-        run: pnpm test
-
-      - name: 构建网页
-        run: pnpm --filter @sololab/web build
-
-      - name: 构建组件展示页
-        run: pnpm --filter @sololab/web build-storybook
+      - name: 构建网页与桌面端
+        run: pnpm build
