@@ -5,26 +5,20 @@
  * - 活跃任务（实时耗时、模型、生成状态）；
  * - 估算费用、输入/输出/缓存 Token 拆解与缓存命中率；
  * - TTFT 与输出速度（tok/s）；
- * - 每日趋势柱状图与按模型明细；
+ * - 53 周 × 7 天用量热力图矩阵与按模型明细；
  * - macOS 菜单栏常驻开关与订阅等级徽章配置。
  */
 import type {
   SubscriptionTier,
+  UsageDailyPoint,
   UsageRange,
   UsageSettings,
   UsageSummary,
 } from "@sololab/desktop/api";
 import { Activity, Coins, Gauge, Layers, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "../../components/ui/chart.tsx";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import {
@@ -36,6 +30,7 @@ import {
   TableRow,
 } from "../../components/ui/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
+import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import {
   formatElapsed,
@@ -44,6 +39,7 @@ import {
   formatTtft,
   formatUsd,
 } from "../../lib/usage-format.ts";
+import type { HeatmapMetric } from "../../lib/usage-heatmap.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
 const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
@@ -66,23 +62,11 @@ function formatPresetLabel(presetId: string): string {
   return PRESET_LABELS[presetId] ?? presetId;
 }
 
-const CHART_CONFIG = {
-  estimatedCostUsd: {
-    label: "估算费用 (USD)",
-    color: "var(--chart-1)",
-  },
-  totalTokens: {
-    label: "总 Tokens",
-    color: "var(--chart-2)",
-  },
-} satisfies ChartConfig;
-
 export function UsageSettingsPage() {
   const [range, setRange] = useState<UsageRange>("30d");
-  const [chartMetric, setChartMetric] = useState<"estimatedCostUsd" | "totalTokens">(
-    "estimatedCostUsd",
-  );
+  const [chartMetric, setChartMetric] = useState<HeatmapMetric>("totalTokens");
   const [summary, setSummary] = useState<UsageSummary | null>(null);
+  const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
   const [settings, setSettings] = useState<UsageSettings | null>(null);
   const [error, setError] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -90,8 +74,18 @@ export function UsageSettingsPage() {
   const loadSummary = useCallback(async (targetRange: UsageRange) => {
     if (!isDesktop) return;
     try {
-      const data = await desktop().usage.summary(targetRange);
-      setSummary(data);
+      if (targetRange === "all") {
+        const data = await desktop().usage.summary("all");
+        setSummary(data);
+        setHeatmapDaily(data.daily);
+      } else {
+        const [data, allData] = await Promise.all([
+          desktop().usage.summary(targetRange),
+          desktop().usage.summary("all"),
+        ]);
+        setSummary(data);
+        setHeatmapDaily(allData.daily);
+      }
       setError("");
     } catch {
       setError("无法读取用量统计数据。");
@@ -287,74 +281,8 @@ export function UsageSettingsPage() {
             </Card>
           </section>
 
-          {/* 每日趋势 */}
-          <section aria-label="每日趋势" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="m-0 text-base font-medium">每日趋势</h2>
-              <Tabs
-                value={chartMetric}
-                onValueChange={(value) =>
-                  setChartMetric(value as "estimatedCostUsd" | "totalTokens")
-                }
-              >
-                <TabsList>
-                  <TabsTrigger value="estimatedCostUsd">费用</TabsTrigger>
-                  <TabsTrigger value="totalTokens">Tokens</TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-            <Card className="border border-border bg-muted py-0 ring-0">
-              <CardContent className="pt-4 pb-2">
-                {summary?.daily.length ? (
-                  <ChartContainer config={CHART_CONFIG} className="h-52 w-full">
-                    <BarChart
-                      data={summary.daily}
-                      margin={{ left: 0, right: 8, top: 4, bottom: 0 }}
-                    >
-                      <CartesianGrid vertical={false} />
-                      <XAxis
-                        dataKey="date"
-                        tickLine={false}
-                        axisLine={false}
-                        tickMargin={8}
-                        tickFormatter={(value: string) => value.slice(5)}
-                      />
-                      <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        width={54}
-                        tickFormatter={(value: number) =>
-                          chartMetric === "estimatedCostUsd"
-                            ? formatUsd(value)
-                            : formatTokens(value)
-                        }
-                      />
-                      <ChartTooltip
-                        content={
-                          <ChartTooltipContent
-                            formatter={(value) =>
-                              chartMetric === "estimatedCostUsd"
-                                ? formatUsd(Number(value))
-                                : formatTokens(Number(value))
-                            }
-                          />
-                        }
-                      />
-                      <Bar
-                        dataKey={chartMetric}
-                        fill={`var(--color-${chartMetric})`}
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ChartContainer>
-                ) : (
-                  <p className="py-12 text-center text-sm text-muted-foreground">
-                    该时间范围内还没有 ACP 对话记录
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          </section>
+          {/* 用量热力图（53 周 × 7 天） */}
+          <UsageHeatmap daily={heatmapDaily} metric={chartMetric} onMetricChange={setChartMetric} />
 
           {/* 按 Agent 分布 */}
           {summary && summary.byPreset.length > 0 && (
