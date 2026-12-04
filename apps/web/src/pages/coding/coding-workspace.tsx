@@ -64,6 +64,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -203,7 +204,7 @@ export function CodingWorkspace({
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { sidebarOpen, setSidebarOpen, codingTitlebar } = useShell();
+  const { sidebarOpen, setSidebarOpen, codingTitlebar, registerRightSidebarToggle } = useShell();
 
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
@@ -1126,6 +1127,21 @@ export function CodingWorkspace({
     setRightExpanded(false);
   }
 
+  const toggleRightPanel = useCallback(() => {
+    setRightPanelOpen((open) => {
+      if (open) {
+        setRightExpanded(false);
+        return false;
+      }
+      return true;
+    });
+  }, []);
+
+  useEffect(() => {
+    registerRightSidebarToggle(toggleRightPanel);
+    return () => registerRightSidebarToggle(null);
+  }, [registerRightSidebarToggle, toggleRightPanel]);
+
   function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
     setRightPanelOpen(true);
     setRightExpanded(false);
@@ -1424,15 +1440,18 @@ export function CodingWorkspace({
                   aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
                   aria-expanded={rightPanelOpen}
                   aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-                  onClick={() => {
-                    if (rightPanelOpen) hideRightPanel();
-                    else setRightPanelOpen(true);
-                  }}
+                  onClick={toggleRightPanel}
                 >
                   <PanelRight />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{rightPanelOpen ? "收起右边栏" : "展开右边栏"}</TooltipContent>
+              <TooltipContent>
+                {rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                <KbdGroup>
+                  <Kbd>⌘</Kbd>
+                  <Kbd>]</Kbd>
+                </KbdGroup>
+              </TooltipContent>
             </Tooltip>
           </div>,
           codingTitlebar,

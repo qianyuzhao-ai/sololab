@@ -1,7 +1,16 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { CodeXml, NotebookText, PanelLeft, Settings } from "lucide-react";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../components/ui/button.tsx";
+import { Kbd, KbdGroup } from "../components/ui/kbd.tsx";
 import {
   Tooltip,
   TooltipContent,
@@ -9,16 +18,19 @@ import {
   TooltipTrigger,
 } from "../components/ui/tooltip.tsx";
 import { isDesktop } from "../lib/platform.ts";
+import { matchAppShortcut } from "../lib/shortcuts.ts";
 
 type Shell = {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   codingTitlebar: HTMLDivElement | null;
+  registerRightSidebarToggle: (handler: (() => void) | null) => void;
 };
 const ShellContext = createContext<Shell>({
   sidebarOpen: true,
   setSidebarOpen: () => {},
   codingTitlebar: null,
+  registerRightSidebarToggle: () => {},
 });
 
 export type AppModule = "coding" | "notes";
@@ -51,9 +63,73 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
   const module = useActiveModule();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const href = useLocation({ select: (location) => location.href });
+  const isSettingsOpen = pathname.startsWith("/settings");
+  const lastNonSettingsHref = useRef("/");
+  if (!isSettingsOpen && href.startsWith("/") && !href.startsWith("//")) {
+    lastNonSettingsHref.current = href;
+  }
+
+  const rightSidebarToggle = useRef<(() => void) | null>(null);
+  const registerRightSidebarToggle = useCallback((handler: (() => void) | null) => {
+    rightSidebarToggle.current = handler;
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = matchAppShortcut(event);
+      if (!action) return;
+
+      switch (action) {
+        case "toggle-left-sidebar": {
+          if (isSettingsOpen) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setSidebarOpen((open) => !open);
+          return;
+        }
+        case "toggle-right-sidebar": {
+          if (isSettingsOpen || module !== "coding" || !rightSidebarToggle.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          rightSidebarToggle.current();
+          return;
+        }
+        case "toggle-settings": {
+          event.preventDefault();
+          event.stopPropagation();
+          if (isSettingsOpen) {
+            void navigate({ href: lastNonSettingsHref.current });
+          } else {
+            void navigate({ to: "/settings/general", state: { settingsReturnTo: href } });
+          }
+          return;
+        }
+        case "switch-coding": {
+          event.preventDefault();
+          event.stopPropagation();
+          if (pathname !== "/") void navigate({ to: "/" });
+          return;
+        }
+        case "switch-notes": {
+          event.preventDefault();
+          event.stopPropagation();
+          if (pathname !== "/notes") void navigate({ to: "/notes" });
+          return;
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [href, isSettingsOpen, module, navigate, pathname]);
 
   return (
-    <ShellContext value={{ sidebarOpen, setSidebarOpen, codingTitlebar }}>
+    <ShellContext
+      value={{ sidebarOpen, setSidebarOpen, codingTitlebar, registerRightSidebarToggle }}
+    >
       <TooltipProvider>
         <div data-window-shell className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
           <TitleBar
@@ -100,7 +176,11 @@ function TitleBar({
       data-drag-region
       className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-20" : "pl-2"}`}
     >
-      <ShellButton label={sidebarOpen ? "收起左栏" : "展开左栏"} onClick={onToggleSidebar}>
+      <ShellButton
+        label={sidebarOpen ? "收起左栏" : "展开左栏"}
+        shortcut="["
+        onClick={onToggleSidebar}
+      >
         <PanelLeft />
       </ShellButton>
       <div
@@ -125,10 +205,10 @@ function Rail({ module }: { module: AppModule }) {
       data-drag-region
       className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
     >
-      <RailLink label="Coding 工作台" to="/" active={module === "coding"}>
+      <RailLink label="Coding 工作台" to="/" shortcut="1" active={module === "coding"}>
         <CodeXml />
       </RailLink>
-      <RailLink label="笔记" to="/notes" active={module === "notes"}>
+      <RailLink label="笔记" to="/notes" shortcut="2" active={module === "notes"}>
         <NotebookText />
       </RailLink>
 
@@ -141,7 +221,13 @@ function Rail({ module }: { module: AppModule }) {
               </Link>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right">偏好设置</TooltipContent>
+          <TooltipContent side="right">
+            偏好设置
+            <KbdGroup>
+              <Kbd>⌘</Kbd>
+              <Kbd>,</Kbd>
+            </KbdGroup>
+          </TooltipContent>
         </Tooltip>
       </div>
     </nav>
@@ -152,11 +238,13 @@ function Rail({ module }: { module: AppModule }) {
 function RailLink({
   label,
   to,
+  shortcut,
   active,
   children,
 }: {
   label: string;
   to: "/" | "/notes";
+  shortcut?: string;
   active: boolean;
   children: ReactNode;
 }) {
@@ -178,7 +266,15 @@ function RailLink({
           </Link>
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      <TooltipContent side="right">
+        {label}
+        {shortcut && (
+          <KbdGroup>
+            <Kbd>⌘</Kbd>
+            <Kbd>{shortcut}</Kbd>
+          </KbdGroup>
+        )}
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -186,11 +282,13 @@ function RailLink({
 /** 标题栏上的小图标按钮，带悬停提示。没有可走的方向时（disabled）按钮变灰、点不了。 */
 function ShellButton({
   label,
+  shortcut,
   onClick,
   disabled = false,
   children,
 }: {
   label: string;
+  shortcut?: string;
   onClick: () => void;
   disabled?: boolean;
   children: ReactNode;
@@ -208,7 +306,15 @@ function ShellButton({
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>
+        {label}
+        {shortcut && (
+          <KbdGroup>
+            <Kbd>⌘</Kbd>
+            <Kbd>{shortcut}</Kbd>
+          </KbdGroup>
+        )}
+      </TooltipContent>
     </Tooltip>
   );
 }
