@@ -101,6 +101,8 @@ export class UsageTrayController {
     tray.setIgnoreDoubleClickEvents(true);
     tray.on("click", () => this.#togglePopover());
     this.#tray = tray;
+    // 预热隐藏的 Popover 窗口，避免首次点击托盘图标时出现冷启动或短暂空白闪烁。
+    this.#ensureWindow();
   }
 
   #ensureWindow(): BrowserWindow {

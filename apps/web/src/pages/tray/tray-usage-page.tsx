@@ -164,7 +164,9 @@ export function TrayUsagePage() {
         .agent.getConfig()
         .catch(() => null),
     ]);
-    if (q) setQuota(q);
+    if (q) {
+      setQuota((prev) => (prev && prev.fetchedAt > q.fetchedAt ? prev : q));
+    }
     if (s) setSettings(s);
     if (summary) setTodaySummary(summary);
     if (agentConfig) {
@@ -184,13 +186,20 @@ export function TrayUsagePage() {
       }
     });
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    const onFocus = () => {
+      setNowMs(Date.now());
+      void loadTodaySummary();
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       off();
       window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
   }, [loadInitial, loadTodaySummary]);
 
   const tier = tierLabel(quota?.tier ?? settings?.subscriptionTier);
+  const loadingInitial = quota === null;
   const syncing = quota?.syncing ?? false;
   const grokToday = todaySummary?.byPreset?.find((item) => item.presetId === "grok");
   const grokActiveCount =
@@ -251,7 +260,7 @@ export function TrayUsagePage() {
               </p>
             ) : !quota?.groups.length ? (
               <p className="m-0 py-4 text-center text-xs text-muted-foreground">
-                {syncing ? "正在获取配额信息…" : "暂无 Antigravity 配额数据"}
+                {loadingInitial || syncing ? "正在获取配额信息…" : "暂无 Antigravity 配额数据"}
               </p>
             ) : (
               <div className="flex flex-col gap-3">

@@ -689,7 +689,10 @@ function registerIpc() {
   );
   handle(channels.canvasRemove, (_event, id: unknown) => canvases.remove(string(id)));
 
-  handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
+  handle(channels.usageGetQuota, () => {
+    void usageQuota.refreshIfStale();
+    return usageQuota.snapshot();
+  });
   handle(channels.usageRefreshQuota, () => usageQuota.refresh());
   handle(channels.usageSummary, (_event, range: unknown, filter: unknown) => {
     const valid = usageRange(range);

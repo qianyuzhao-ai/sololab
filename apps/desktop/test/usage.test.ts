@@ -357,4 +357,35 @@ describe("UsageQuotaService", () => {
     await service.refreshIfStale();
     expect(calls).toBe(2);
   });
+
+  it("过期刷新进行中时，snapshot 立即保留上次缓存分组并标记 syncing", async () => {
+    let now = 1_000_000;
+    let resolveSecond: ((value: string) => void) | undefined;
+    let callCount = 0;
+    const service = new UsageQuotaService({
+      now: () => now,
+      staleMs: 60_000,
+      execQuota: () => {
+        callCount += 1;
+        if (callCount === 1) return Promise.resolve(sampleJson);
+        return new Promise<string>((resolve) => {
+          resolveSecond = resolve;
+        });
+      },
+    });
+
+    await service.refresh();
+    expect(service.snapshot().groups).toHaveLength(2);
+    expect(service.snapshot().syncing).toBe(false);
+
+    now += 60_000;
+    const pending = service.refreshIfStale();
+    const duringRefresh = service.snapshot();
+    expect(duringRefresh.syncing).toBe(true);
+    expect(duringRefresh.groups).toHaveLength(2);
+
+    resolveSecond?.(sampleJson);
+    await pending;
+    expect(service.snapshot().syncing).toBe(false);
+  });
 });
