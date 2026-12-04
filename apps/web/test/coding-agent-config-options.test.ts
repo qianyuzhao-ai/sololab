@@ -96,9 +96,10 @@ describe("ACP configOptions 辅助函数", () => {
   it("格式化思考等级与模式文案", () => {
     expect(formatThoughtLevelLabel({ value: "xhigh", name: "Extra High" })).toBe("极高");
     expect(formatThoughtLevelLabel({ value: "custom-lv", name: "Custom" })).toBe("Custom");
-    expect(formatModeOption({ value: "accept-edits", name: "Accept Edits" }).label).toBe(
-      "自动接受编辑",
-    );
+    expect(formatModeOption({ value: "accept-edits", name: "Accept Edits" })).toEqual({
+      label: "Accept Edits",
+      description: "自动写文件，执行命令前仍需确认",
+    });
     expect(formatModeOption({ value: "custom-mode", name: "自定义模式" }).label).toBe("自定义模式");
   });
 
