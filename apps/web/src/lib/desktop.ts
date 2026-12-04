@@ -10,7 +10,11 @@ import type {
   FileReadResult,
   FileSearchHit,
   FileWatchEvent,
+  GitBranchActionResult,
+  GitBranchesInfo,
+  GitCreateBranchInput,
   GitExecResult,
+  GitSwitchBranchInput,
   TerminalEvent,
 } from "@sololab/desktop/api";
 import { desktop } from "./platform.ts";
@@ -176,4 +180,22 @@ export function searchWorkspaceFiles(root: string, query: string): Promise<FileS
 
 export function gitExec(cwd: string, args: string[]): Promise<GitExecResult> {
   return desktop().files.gitExec(cwd, args);
+}
+
+export function gitListBranches(cwd: string): Promise<GitBranchesInfo> {
+  return desktop().files.gitListBranches(cwd);
+}
+
+export function gitSwitchBranch(
+  cwd: string,
+  input: GitSwitchBranchInput,
+): Promise<GitBranchActionResult> {
+  return desktop().files.gitSwitchBranch(cwd, input);
+}
+
+export function gitCreateBranch(
+  cwd: string,
+  input: GitCreateBranchInput,
+): Promise<GitBranchActionResult> {
+  return desktop().files.gitCreateBranch(cwd, input);
 }

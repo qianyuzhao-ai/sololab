@@ -193,6 +193,9 @@ const api: DesktopApi = {
     onChanged: (listener) => on<FileWatchEvent>(channels.filesChanged, listener),
     searchFiles: (root, query) => invoke(channels.filesSearch, root, query),
     gitExec: (cwd, args) => invoke(channels.filesGitExec, cwd, args),
+    gitListBranches: (cwd) => invoke(channels.filesGitListBranches, cwd),
+    gitSwitchBranch: (cwd, input) => invoke(channels.filesGitSwitchBranch, cwd, input),
+    gitCreateBranch: (cwd, input) => invoke(channels.filesGitCreateBranch, cwd, input),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),

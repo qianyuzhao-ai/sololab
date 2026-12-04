@@ -265,6 +265,58 @@ export type GitExecResult = {
   stderr: string;
 };
 
+/** 单个本地 Git 分支信息。 */
+export type GitBranchEntry = {
+  name: string;
+  current: boolean;
+  /** 分支已在别的 worktree 打开，当前工作区切过去会冲突。 */
+  checkedOutElsewhere?: boolean;
+  upstream?: string;
+  /** 最近一次提交的时间戳（秒）。 */
+  committerDate?: number;
+};
+
+/** 单个远端 Git 分支信息。 */
+export type GitRemoteBranchEntry = {
+  /** 去掉 refs/remotes/ 后的引用名，比如 origin/main。 */
+  ref: string;
+  /** 切到本地跟踪时对应的短分支名，比如 main。 */
+  name: string;
+  /** 最近一次提交的时间戳（秒）。 */
+  committerDate?: number;
+};
+
+/** 项目目录当前的 Git 分支概况。 */
+export type GitBranchesInfo = {
+  isGitRepo: boolean;
+  /** 当前所在分支名；游离 HEAD 时为 null。 */
+  current: string | null;
+  detached: boolean;
+  /** 游离 HEAD 时当前指向的短提交号。 */
+  detachedCommit?: string;
+  /** 刚 git init 还没有任何提交的仓库。 */
+  unborn: boolean;
+  branches: GitBranchEntry[];
+  remoteBranches: GitRemoteBranchEntry[];
+};
+
+/** 切换分支的参数：切本地分支，或按远端分支建本地跟踪分支。 */
+export type GitSwitchBranchInput =
+  | { kind?: "local"; name: string }
+  | { kind: "remote"; ref: string };
+
+/** 新建分支的参数。 */
+export type GitCreateBranchInput = {
+  name: string;
+  /** 基于哪个已有本地分支创建；不填就从当前位置拉。 */
+  startPoint?: string;
+};
+
+/** 切换或新建分支后的结果。 */
+export type GitBranchActionResult = {
+  branch: string;
+};
+
 export interface DesktopApi {
   /** 标准 ACP 编码 Agent 引擎（默认本机 agy acp）。 */
   agent: AgentApi;
@@ -333,6 +385,12 @@ export interface DesktopApi {
     searchFiles(root: string, query: string): Promise<FileSearchHit[]>;
     /** 执行受白名单限制的只读 Git 子命令。 */
     gitExec(cwd: string, args: string[]): Promise<GitExecResult>;
+    /** 列出当前项目的本地与远端 Git 分支。 */
+    gitListBranches(cwd: string): Promise<GitBranchesInfo>;
+    /** 切换到指定本地分支或远端分支（自动建立本地跟踪分支）。 */
+    gitSwitchBranch(cwd: string, input: GitSwitchBranchInput): Promise<GitBranchActionResult>;
+    /** 新建本地分支并立即切换过去。 */
+    gitCreateBranch(cwd: string, input: GitCreateBranchInput): Promise<GitBranchActionResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -503,6 +561,9 @@ export const channels = {
   filesChanged: "files:changed",
   filesSearch: "files:search",
   filesGitExec: "files:git-exec",
+  filesGitListBranches: "files:git-list-branches",
+  filesGitSwitchBranch: "files:git-switch-branch",
+  filesGitCreateBranch: "files:git-create-branch",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",

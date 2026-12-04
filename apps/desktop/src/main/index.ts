@@ -45,6 +45,7 @@ import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
   MemoryStore,
@@ -643,6 +644,25 @@ function registerIpc() {
   handle(channels.filesGitExec, (_event, cwd: unknown, args: unknown) => {
     if (!Array.isArray(args)) throw new Error("Git 参数必须是数组");
     return gitExec(string(cwd), args as string[]);
+  });
+  handle(channels.filesGitListBranches, (_event, cwd: unknown) => gitListBranches(string(cwd)));
+  handle(channels.filesGitSwitchBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "切换分支参数不对");
+    if (obj.kind === "remote") {
+      return gitSwitchBranch(string(cwd), { kind: "remote", ref: string(obj.ref) });
+    }
+    if (obj.kind !== undefined && obj.kind !== "local") {
+      throw new Error("未知的切换分支类型");
+    }
+    return gitSwitchBranch(string(cwd), { kind: "local", name: string(obj.name) });
+  });
+  handle(channels.filesGitCreateBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "新建分支参数不对");
+    const startPoint = optionalString(obj.startPoint);
+    return gitCreateBranch(string(cwd), {
+      name: string(obj.name),
+      ...(startPoint !== undefined ? { startPoint } : {}),
+    });
   });
 
   // ---- 笔记 ----
