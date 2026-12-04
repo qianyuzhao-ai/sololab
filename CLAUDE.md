@@ -40,7 +40,7 @@
 
 ## 代码相关
 
-- 当前 V1（写代码）正在从 Codex 迁移到标准 ACP 协议（默认 `agy acp`），新方案施工顺序和状态见 `docs/v1-acp.md`（原 Codex 阶段记录归档在 `docs/v1.md`）；V2（笔记，本地存储的 Mac 版）在自用打磨，见 `docs/v2.md`。总计划 `docs/plan.md` v1.18。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
+- 当前 V1（写代码）已完成从 Codex 到标准 ACP 协议（默认 `agy acp`）的迁移，进入自用打磨阶段，施工记录见 `docs/v1-acp.md`（原 Codex 阶段记录归档在 `docs/v1.md` 与 git tag `archive/v1-codex`）；V2（笔记，本地存储的 Mac 版）在自用打磨，见 `docs/v2.md`。总计划 `docs/plan.md` v1.18。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
 - 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/旧版方案/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
@@ -62,18 +62,16 @@
 - GitHub Actions 里的第三方 Action 要锁到具体 commit，后面注释写版本号。
 - 依赖升级交给 Renovate（`renovate.json`），规则跟上面的"满两周、写死版本号"一致。
 
-- `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用。浏览器里没有 Codex、终端这些本机能力
+- `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用。浏览器里没有 ACP Agent、终端这些本机能力
 - `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Electron）。别和 `pnpm dev` 同时开，端口会撞
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm release:local`：本机发布，打包签名后装进「应用程序」并重新打开（会退出正在跑的 SoloLab）。流程见 `docs/release.md`
 - 开发服务卡住或端口被占时，清理残留进程：`pkill -f "[v]ite.js|[c]oncurrently"`
 
-在 `packages/codex-protocol` 目录下（Coding 工作台接的 Codex app-server）：
+在 `packages/agent-protocol` 目录下（Coding 工作台接的标准 ACP 协议封装）：
 
-- `pnpm codex:download`：把 `codex.json` 里固定版本的 Codex 下到仓库根目录的 `.codex-runtime/`（不提交），校验 sha512
-- `pnpm codex:generate`：用固定版本重新生成协议类型到 `generated/`。升级 Codex 后跑，生成的文件一起提交
-- `pnpm codex:spike`：连真的 app-server 走一遍验证。会花用户 Codex 账号的额度，跑之前先问
-- Codex 版本只写在 `codex.json`，别追最新版，升级流程见 `docs/旧版方案/p2.5.md` 第十一节
+- 基于 `@agentclientprotocol/sdk` 封装 ACP stdio 客户端、前向兼容的 `session/update` 透传、权限请求与错误序列化
+- `pnpm --filter @sololab/agent-protocol test`：跑协议层单元测试（含假 ACP server 桩与 stdio 子进程测试）
 
 ### 样式规范
 
@@ -92,4 +90,3 @@
 - `pnpm build`：生产构建，输出到 `dist/`
 - `pnpm storybook`：启动组件展示页（http://localhost:6006）
 - `pnpm build-storybook`：构建组件展示页，输出到 `storybook-static/`
-- `node scripts/coding-acceptance.ts`：Coding 工作台的协议级验收，用跟界面一样的参数驱动真的 Codex。会花用户 Codex 账号的额度，跑之前先问

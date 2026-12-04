@@ -77,9 +77,6 @@ importers:
       '@sololab/agent-protocol':
         specifier: workspace:*
         version: link:../../packages/agent-protocol
-      '@sololab/codex-protocol':
-        specifier: workspace:*
-        version: link:../../packages/codex-protocol
       '@types/node':
         specifier: 22.20.5
         version: 22.20.5
@@ -164,9 +161,6 @@ importers:
       '@shadcn/react':
         specifier: 0.3.1
         version: 0.3.1(@types/react@19.3.0)(react@19.3.1)
-      '@sololab/codex-protocol':
-        specifier: workspace:*
-        version: link:../../packages/codex-protocol
       '@tanstack/react-query':
         specifier: 5.104.5
         version: 5.104.5(@types/react@19.3.0)(react@19.3.1)
@@ -297,15 +291,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: 22.20.5
-        version: 22.20.5
-      vitest:
-        specifier: 5.0.5
-        version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-
-  packages/codex-protocol:
     devDependencies:
       '@types/node':
         specifier: 22.20.5

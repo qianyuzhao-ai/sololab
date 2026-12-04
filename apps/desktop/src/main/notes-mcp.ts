@@ -1,5 +1,5 @@
 /**
- * 笔记的本机 MCP 服务：让 Codex 和别的 agent 读写笔记。
+ * 笔记的本机 MCP 服务：让 ACP 编码 Agent（默认 agy acp）和其他本机 agent 读写笔记。
  *
  * MCP 是 agent 调用外部工具的通用接口。这里开一个只听本机（127.0.0.1）的 HTTP 服务，
  * 工具就是 notes-agent.ts 里那几个动作。agent 看到的、写进来的都是 Markdown。
@@ -25,40 +25,8 @@ import {
 } from "./notes-agent.ts";
 import type { NotesStore } from "./notes-store.ts";
 
-/** 这个服务在 Codex 配置里的名字。 */
+/** 这个服务挂载给 ACP Agent 时的名字。 */
 export const NOTES_MCP_NAME = "sololab_notes";
-
-/** 本机地址。连这些不该走代理。 */
-const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
-
-/**
- * 给拉起 Codex 的命令加上笔记服务：一个启动参数告诉它地址，再让它连本机时不走代理。
- *
- * - 地址只对 SoloLab 自己拉起的这份 Codex 生效，不写进 ~/.codex/config.toml：
- *   命令行里单独跑的 Codex 不会看到一个 SoloLab 没开就连不上的服务。
- * - 不走代理靠 NO_PROXY 这个环境变量。Mac 上开了系统代理时，Codex 默认会把请求都交给代理，
- *   连 127.0.0.1 也是；代理转不回来，笔记服务就一直连不上（MCP startup failed: timed out）。
- *   原来 NO_PROXY 里有的保留，只是把本机地址补进去。
- */
-export function withNotesMcp<T extends { args: string[]; env?: NodeJS.ProcessEnv }>(
-  launch: T,
-  url: string | undefined,
-): T {
-  if (!url) return launch;
-  const [command, ...rest] = launch.args;
-  const override = `mcp_servers.${NOTES_MCP_NAME}.url=${JSON.stringify(url)}`;
-  const env = launch.env ?? process.env;
-  const existing = (env.NO_PROXY ?? env.no_proxy ?? "")
-    .split(",")
-    .map((host) => host.trim())
-    .filter(Boolean);
-  const noProxy = [...new Set([...existing, ...LOOPBACK])].join(",");
-  return {
-    ...launch,
-    args: [...(command ? [command] : []), "-c", override, ...rest],
-    env: { ...env, NO_PROXY: noProxy, no_proxy: noProxy },
-  };
-}
 
 const MCP_PATH = "/mcp";
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -74,7 +42,7 @@ const INSTRUCTIONS = `这是用户在 SoloLab 里的笔记。笔记是一页一�
 页面之间的链接写成 [[标题|页面id]]，比如 [[周会记录|3f2a…]]。认的是 | 后面的 id，标题写不写对都行，只写 [[页面id]] 也可以。id 对不上已有页面的会被当成普通文字。`;
 
 /**
- * 每个工具的说明都以这句开头。Codex 接的工具很多（几百个），它是按说明里的字去搜的，
+ * 每个工具的说明都以这句开头。编码 Agent 接的工具很多，它是按说明里的字去搜的，
  * 不写清楚「这是 SoloLab 的笔记」，问它笔记相关的事时它搜不到这几个，只会想到 Notion 之类。
  */
 const PREFIX = "SoloLab 笔记（SoloLab notes，用户本机的笔记库）：";

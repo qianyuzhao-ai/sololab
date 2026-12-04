@@ -6,8 +6,6 @@ import type {
   AttachmentKind,
   BrowserEvent,
   BrowserRect,
-  CodexRuntimeProgress,
-  CodexRuntimeStatus,
   FileDirectoryEntry,
   FileReadResult,
   FileSearchHit,
@@ -18,17 +16,7 @@ import type {
 import { desktop } from "./platform.ts";
 import type { Preferences } from "./preferences.ts";
 
-// ---- Codex ----
-
-export function codexRuntimeStatus(): Promise<CodexRuntimeStatus> {
-  return desktop().codex.runtimeStatus();
-}
-
-export function installCodexRuntime(
-  onProgress: (progress: CodexRuntimeProgress) => void,
-): Promise<void> {
-  return desktop().codex.installRuntime(onProgress);
-}
+// ---- Agent 项目与附件 ----
 
 export function pickProject(): Promise<string | null> {
   return desktop().agent.pickProject();
@@ -45,10 +33,6 @@ export function pickAttachments(): Promise<[path: string, kind: AttachmentKind][
 
 export function droppedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]> {
   return desktop().agent.droppedAttachments(files);
-}
-
-export function listProjectlessThreads(): Promise<string[]> {
-  return desktop().codex.listProjectlessThreads();
 }
 
 // ---- 窗口和系统 ----

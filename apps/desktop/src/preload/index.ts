@@ -3,13 +3,11 @@
  * 窗口开了 sandbox 和 contextIsolation，界面拿不到 ipcRenderer，只能调这里给的方法。
  */
 
-import type { CenterEvent } from "@sololab/codex-protocol";
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
   type AgentEvent,
   type AgentRequestOutcome,
   type BrowserEvent,
-  type CodexRuntimeProgress,
   channels,
   type DesktopApi,
   type FileWatchEvent,
@@ -116,32 +114,6 @@ const api: DesktopApi = {
     settings: () => invoke(channels.notesAISettings),
     testConnection: () => invoke(channels.notesAITest),
     saveSettings: (input) => invoke(channels.notesAISaveSettings, input),
-  },
-  codex: {
-    runtimeStatus: () => invoke(channels.codexRuntimeStatus),
-    async installRuntime(onProgress) {
-      const off = on<CodexRuntimeProgress>(channels.codexInstallProgress, onProgress);
-      try {
-        await invoke(channels.codexInstallRuntime);
-      } finally {
-        off();
-      }
-    },
-    connect: () => invoke(channels.codexConnect),
-    request: (method, params) => invoke(channels.codexRequest, method, params),
-    respond: (id, reply) => invoke(channels.codexRespond, id, reply),
-    onEvents: (listener) => on<CenterEvent[]>(channels.codexEvents, listener),
-    restart: () => invoke(channels.codexRestart),
-    stderr: () => invoke(channels.codexStderr),
-    pickProject: () => invoke(channels.codexPickProject),
-    pickFolder: (title) => invoke(channels.codexPickFolder, title),
-    pickAttachments: () => invoke(channels.codexPickAttachments),
-    droppedAttachments: (files) =>
-      invoke(
-        channels.codexDroppedAttachments,
-        files.map((file) => webUtils.getPathForFile(file)),
-      ),
-    listProjectlessThreads: () => invoke(channels.codexProjectlessThreads),
   },
   terminal: {
     async start(id, cwd, cols, rows, onEvent) {
