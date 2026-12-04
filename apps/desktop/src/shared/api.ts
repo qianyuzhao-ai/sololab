@@ -317,6 +317,7 @@ export interface DesktopApi {
     saveSettings(input: UsageSettingsInput): Promise<UsageSettings>;
     /** 从菜单栏 Popover 唤起主窗口并跳转到「设置 → 用量」。 */
     openDetails(): Promise<void>;
+    resizeTray(height: number): Promise<void>;
     onEvent(listener: (event: UsageEvent) => void): () => void;
   };
   app: {
@@ -416,6 +417,7 @@ export const channels = {
   usageGetSettings: "usage:get-settings",
   usageSaveSettings: "usage:save-settings",
   usageOpenDetails: "usage:open-details",
+  usageResizeTray: "usage:resize-tray",
   usageEvent: "usage:event",
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",

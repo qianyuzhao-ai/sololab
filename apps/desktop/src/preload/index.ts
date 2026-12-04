@@ -213,6 +213,7 @@ const api: DesktopApi = {
     settings: () => invoke(channels.usageGetSettings),
     saveSettings: (input) => invoke(channels.usageSaveSettings, input),
     openDetails: () => invoke(channels.usageOpenDetails),
+    resizeTray: (height) => invoke(channels.usageResizeTray, height),
     onEvent: (listener) => on<UsageEvent>(channels.usageEvent, listener),
   },
   app: {

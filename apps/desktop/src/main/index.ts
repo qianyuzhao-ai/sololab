@@ -589,6 +589,9 @@ function registerIpc() {
     else usageQuota.stopPolling();
     return saved;
   });
+  handle(channels.usageResizeTray, (_event, height: unknown) => {
+    usageTray.setContentHeight(number(height));
+  });
   handle(channels.usageOpenDetails, () => {
     usageTray.hide();
     const existed = Boolean(mainWindow);
