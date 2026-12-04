@@ -68,7 +68,7 @@
 | 1 | 协议包与主进程 `AgentCenter` | 新建 `packages/agent-protocol`；主进程实现 `AgentBridge` + `AgentCenter` + 本地会话索引（按 Spike 结论定）；配有 fake ACP server 的单元测试全绿 | ✅ 完成（2026-12-04） |
 | 2 | IPC 与预加载接口切换 | `apps/desktop/src/shared/api.ts`、`preload/index.ts`、`main/index.ts` 接上 `agent` 命名空间，保持严格 `sender`/`mainFrame`/`isAppUrl` 校验 | ✅ 完成（2026-12-04） |
 | 3 | 前端 Coding 工作台接入 ACP | 项目与会话列表、流式对话时间线、工具调用展示、审批卡片、打断/停止、附件发送在 Electron 窗口里跑通 | ✅ 完成（2026-12-04） |
-| 4 | 打通右侧面板联动与笔记 MCP | 内置浏览器报错一键填进输入框可用；在 Coding 对话里让 `agy acp` 读写 SoloLab 笔记（经 `sololab_notes` MCP）正常；文件树/Diff/终端照常 | 未开始 |
+| 4 | 打通右侧面板联动与笔记 MCP | 内置浏览器报错一键填进输入框可用；在 Coding 对话里让 `agy acp` 读写 SoloLab 笔记（经 `sololab_notes` MCP）正常；文件树/Diff/终端照常 | ✅ 完成（2026-12-04） |
 | 5 | 多 Agent 设置 + 清理 Codex 遗留 | 设置页支持查看/切换 ACP Agent（默认 `agy acp`，可配置其他 ACP 命令如 `codex-acp` / `claude-code-acp`）；删掉 `packages/codex-protocol` 和不再使用的 Codex 代码与测试；全量检查与本机打包通过 | 未开始 |
 | 6 | 自用与打磨 | 连续两周在日常开发里使用，达到验收标准 | 未开始 |
 
@@ -96,7 +96,7 @@
    - 杀掉进程重启 `agy acp` 后，调用 `session/load` 成功恢复会话，并通过 `session/update` 重放 `user_message_chunk`、`agent_thought_chunk`、`tool_call`、`agent_message_chunk`。
 6. **挂载本机 HTTP MCP**：
    - 在 `session/new` 传入 `mcpServers: [{ name: "sololab_notes", type: "http", url: "http://127.0.0.1:<port>/mcp", headers: [] }]`（并给子进程设 `NO_PROXY=127.0.0.1,localhost,::1`），`agy acp` 立刻连上并完成 `initialize → notifications/initialized → tools/list → tools/call`，工具名为 `mcp_<server>_<tool>`。
-   - **待注意细节**：`agy acp` 连接 MCP 时会先发一个 `server/discover` 请求；第 4 块接真 `NotesMcp`（`@modelcontextprotocol/sdk` 的 `StreamableHTTPServerTransport`）时要实测确认这个探测请求不会报错阻断握手。
+   - **已实测确认（第 4 块）**：真 `/Users/hugo/.local/bin/agy acp` 连接真 `NotesMcp`（`StreamableHTTPServerTransport`）时，`server/discover` 返回标准 JSON-RPC `-32601`，`.well-known/oauth-protected-resource` 返回 `404`，均不阻断握手，随后正常完成 `initialize → tools/list → tools/call (mcp_sololab_notes_notes_list)` 并经 `session/request_permission` 审批读出真实笔记。
 
 ---
 

@@ -48,7 +48,7 @@ export function CodingNotesPanel(controls: CodingPanelControls) {
                 title="引用到对话"
                 disabled={!current}
                 onClick={() => {
-                  // 只往输入框里填一句指明是哪一页，人接着写要它干什么。Codex 自己用笔记工具去读。
+                  // 只往输入框里填一句指明是哪一页，人接着写要它干什么。Agent 自己用笔记工具去读。
                   // 标题可能重名，所以带上页面的 id。
                   if (current) {
                     composerRequests.send({
