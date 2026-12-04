@@ -209,7 +209,9 @@ const api: DesktopApi = {
   usage: {
     getQuota: () => invoke(channels.usageGetQuota),
     refreshQuota: () => invoke(channels.usageRefreshQuota),
-    summary: (range) => invoke(channels.usageSummary, range),
+    summary: (range, filter) => invoke(channels.usageSummary, range, filter),
+    logs: (query) => invoke(channels.usageLogs, query),
+    pricing: () => invoke(channels.usagePricing),
     settings: () => invoke(channels.usageGetSettings),
     saveSettings: (input) => invoke(channels.usageSaveSettings, input),
     openDetails: () => invoke(channels.usageOpenDetails),

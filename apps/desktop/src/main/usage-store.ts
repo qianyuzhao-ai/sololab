@@ -13,12 +13,15 @@ import type {
   ActiveUsageTask,
   UsageDailyPoint,
   UsageEvent,
+  UsageFilter,
+  UsageLogsQuery,
   UsageModelStats,
   UsagePresetStats,
   UsageRange,
   UsageSettings,
   UsageSettingsInput,
   UsageSummary,
+  UsageTurnLog,
 } from "../shared/usage.ts";
 import { estimateTurnCost } from "./usage-pricing.ts";
 
@@ -92,6 +95,39 @@ type TurnRow = {
   cost_usd: number;
   saved_cache_usd: number;
 };
+
+type LogRow = TurnRow & {
+  id: number;
+  session_id: string;
+  started_at: number;
+  stop_reason: string | null;
+};
+
+function buildWhereClause(
+  cutoff: number | null,
+  filter: UsageFilter,
+): { whereSql: string; params: (string | number)[] } {
+  const clauses: string[] = [];
+  const params: (string | number)[] = [];
+  if (cutoff !== null) {
+    clauses.push("finished_at >= ?");
+    params.push(cutoff);
+  }
+  const presetId = filter.presetId?.trim();
+  if (presetId) {
+    clauses.push("preset_id = ?");
+    params.push(presetId);
+  }
+  const modelId = filter.modelId?.trim();
+  if (modelId) {
+    clauses.push("model_id = ?");
+    params.push(modelId);
+  }
+  return {
+    whereSql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
+    params,
+  };
+}
 
 /** 格式化为本地时区 YYYY-MM-DD。 */
 export function localDateKey(timestampMs: number): string {
@@ -229,29 +265,40 @@ export class UsageStore {
     this.#emit({ kind: "recordAdded" });
   }
 
-  summary(range: UsageRange, activeTasks: ActiveUsageTask[] = []): UsageSummary {
+  summary(
+    range: UsageRange,
+    activeTasks: ActiveUsageTask[] = [],
+    filter: UsageFilter = {},
+  ): UsageSummary {
     const nowMs = this.#now();
     const cutoff = rangeCutoff(range, nowMs);
-    const rows = (cutoff === null
-      ? this.#db
-          .prepare(
-            `SELECT preset_id, model_id, finished_at, ttft_ms, gen_duration_ms,
-                      input_tokens, output_tokens, cached_read_tokens, cached_write_tokens,
-                      thought_tokens, total_tokens, cost_usd, saved_cache_usd
-               FROM usage_turns
-               ORDER BY finished_at ASC, id ASC`,
-          )
-          .all()
-      : this.#db
-          .prepare(
-            `SELECT preset_id, model_id, finished_at, ttft_ms, gen_duration_ms,
-                      input_tokens, output_tokens, cached_read_tokens, cached_write_tokens,
-                      thought_tokens, total_tokens, cost_usd, saved_cache_usd
-               FROM usage_turns
-               WHERE finished_at >= ?
-               ORDER BY finished_at ASC, id ASC`,
-          )
-          .all(cutoff)) as unknown as TurnRow[];
+    const { whereSql, params } = buildWhereClause(cutoff, filter);
+    const rows = this.#db
+      .prepare(
+        `SELECT preset_id, model_id, finished_at, ttft_ms, gen_duration_ms,
+                input_tokens, output_tokens, cached_read_tokens, cached_write_tokens,
+                thought_tokens, total_tokens, cost_usd, saved_cache_usd
+         FROM usage_turns
+         ${whereSql}
+         ORDER BY finished_at ASC, id ASC`,
+      )
+      .all(...params) as unknown as TurnRow[];
+
+    const availablePresets = (
+      this.#db
+        .prepare("SELECT DISTINCT preset_id FROM usage_turns ORDER BY preset_id ASC")
+        .all() as unknown as { preset_id: string }[]
+    )
+      .map((row) => row.preset_id)
+      .filter(Boolean);
+
+    const availableModels = (
+      this.#db
+        .prepare("SELECT DISTINCT model_id FROM usage_turns ORDER BY model_id ASC")
+        .all() as unknown as { model_id: string }[]
+    )
+      .map((row) => row.model_id)
+      .filter(Boolean);
 
     let inputTokens = 0;
     let outputTokens = 0;
@@ -486,8 +533,53 @@ export class UsageStore {
       daily,
       byModel,
       byPreset,
+      availablePresets,
+      availableModels,
       activeTasks: [...activeTasks],
     };
+  }
+
+  recentTurns(query: UsageLogsQuery = {}): UsageTurnLog[] {
+    const range = query.range ?? "all";
+    const cutoff = rangeCutoff(range, this.#now());
+    const { whereSql, params } = buildWhereClause(cutoff, {
+      presetId: query.presetId,
+      modelId: query.modelId,
+    });
+    const limit = Math.min(500, Math.max(1, Math.round(query.limit ?? 100)));
+    const rows = this.#db
+      .prepare(
+        `SELECT id, session_id, preset_id, model_id, started_at, finished_at,
+                ttft_ms, gen_duration_ms, input_tokens, output_tokens,
+                cached_read_tokens, cached_write_tokens, thought_tokens,
+                total_tokens, cost_usd, saved_cache_usd, stop_reason
+         FROM usage_turns
+         ${whereSql}
+         ORDER BY finished_at DESC, id DESC
+         LIMIT ?`,
+      )
+      .all(...params, limit) as unknown as LogRow[];
+
+    return rows.map((row) => ({
+      id: row.id,
+      sessionId: row.session_id,
+      presetId: row.preset_id,
+      modelId: row.model_id,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at,
+      ttftMs: row.ttft_ms,
+      genDurationMs: row.gen_duration_ms,
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+      cachedReadTokens: row.cached_read_tokens,
+      cachedWriteTokens: row.cached_write_tokens,
+      thoughtTokens: row.thought_tokens,
+      totalTokens: row.total_tokens,
+      estimatedCostUsd: row.cost_usd,
+      savedByCacheUsd: row.saved_cache_usd,
+      tokensPerSec: computeTokensPerSec(row.output_tokens, row.thought_tokens, row.gen_duration_ms),
+      stopReason: row.stop_reason,
+    }));
   }
 
   #loadSettings(): UsageSettings {

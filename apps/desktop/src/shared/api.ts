@@ -14,10 +14,14 @@ import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes
 import type {
   QuotaSnapshot,
   UsageEvent,
+  UsageFilter,
+  UsageLogsQuery,
+  UsagePriceItem,
   UsageRange,
   UsageSettings,
   UsageSettingsInput,
   UsageSummary,
+  UsageTurnLog,
 } from "./usage.ts";
 
 export type {
@@ -122,12 +126,16 @@ export type {
   SubscriptionTier,
   UsageDailyPoint,
   UsageEvent,
+  UsageFilter,
+  UsageLogsQuery,
   UsageModelStats,
   UsagePresetStats,
+  UsagePriceItem,
   UsageRange,
   UsageSettings,
   UsageSettingsInput,
   UsageSummary,
+  UsageTurnLog,
 } from "./usage.ts";
 
 /**
@@ -312,7 +320,9 @@ export interface DesktopApi {
   usage: {
     getQuota(): Promise<QuotaSnapshot>;
     refreshQuota(): Promise<QuotaSnapshot>;
-    summary(range: UsageRange): Promise<UsageSummary>;
+    summary(range: UsageRange, filter?: UsageFilter): Promise<UsageSummary>;
+    logs(query?: UsageLogsQuery): Promise<UsageTurnLog[]>;
+    pricing(): Promise<UsagePriceItem[]>;
     settings(): Promise<UsageSettings>;
     saveSettings(input: UsageSettingsInput): Promise<UsageSettings>;
     /** 从菜单栏 Popover 唤起主窗口并跳转到「设置 → 用量」。 */
@@ -414,6 +424,8 @@ export const channels = {
   usageGetQuota: "usage:get-quota",
   usageRefreshQuota: "usage:refresh-quota",
   usageSummary: "usage:summary",
+  usageLogs: "usage:logs",
+  usagePricing: "usage:pricing",
   usageGetSettings: "usage:get-settings",
   usageSaveSettings: "usage:save-settings",
   usageOpenDetails: "usage:open-details",
