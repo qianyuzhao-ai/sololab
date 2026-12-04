@@ -141,8 +141,19 @@ export function CodingTimeline({
     }
   }
 
-  const openQuestionId = findOpenQuestionId(items, Boolean(answerable && onResend));
-  const runningQuestionId = isRunning ? findOpenQuestionId(items, true) : undefined;
+  const [submittedQuestionIds, setSubmittedQuestionIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const rawOpenQuestionId = findOpenQuestionId(items, Boolean(answerable && onResend));
+  const rawRunningQuestionId = isRunning ? findOpenQuestionId(items, true) : undefined;
+  const openQuestionId =
+    rawOpenQuestionId && !submittedQuestionIds.has(rawOpenQuestionId)
+      ? rawOpenQuestionId
+      : undefined;
+  const runningQuestionId =
+    rawRunningQuestionId && !submittedQuestionIds.has(rawRunningQuestionId)
+      ? rawRunningQuestionId
+      : undefined;
 
   const latestMessage = items
     .filter(
@@ -231,7 +242,21 @@ export function CodingTimeline({
                 item={item}
                 questions={itemQuestions}
                 interactiveQuestion={isInteractiveQuestion}
-                onAnswer={item.id === openQuestionId ? onResend : undefined}
+                onAnswer={
+                  item.id === openQuestionId && onResend
+                    ? async (input) => {
+                        const ok = await onResend(input);
+                        if (ok) {
+                          setSubmittedQuestionIds((current) => {
+                            const next = new Set(current);
+                            next.add(item.id);
+                            return next;
+                          });
+                        }
+                        return ok;
+                      }
+                    : undefined
+                }
                 answerDisabled={isRunning || resendDisabled}
                 hideDuration={
                   !isRunning &&

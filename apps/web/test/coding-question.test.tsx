@@ -194,10 +194,97 @@ describe("CodingTimeline ask_question rendering", () => {
 
     expect(html).toContain("给你整理了一套会话归档与删除方案。");
     expect(html).toContain('aria-label="交互提问"');
+    expect(html).toContain('aria-label="上一题预览"');
+    expect(html).toContain('aria-label="下一题预览"');
+    expect(html).toContain("第 1 / 2 题");
     expect(html).toContain("左栏最底部折叠分区「已归档」");
     expect(html).toContain("推荐");
     expect(html).toContain("提交答案");
     expect(html).not.toContain("[1] (Recommended)");
+  });
+
+  it("提问之后若同轮已继续执行工具或输出实质回复，不再展示可回答面板", () => {
+    const continuedItems: AgentTimelineItem[] = [
+      ...items,
+      {
+        id: "tool-edit",
+        type: "toolCall",
+        toolCallId: "edit-1",
+        name: "edit_file",
+        title: "编辑文件",
+        kind: "edit",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        id: "m-done",
+        type: "agentMessage",
+        text: "已完成修改并提交。",
+        blocks: [{ type: "text", text: "已完成修改并提交。" }],
+      },
+    ];
+
+    expect(findOpenQuestionId(continuedItems, true)).toBeUndefined();
+
+    const html = renderToStaticMarkup(
+      <CodingTimeline items={continuedItems} answerable onResend={async () => true} />,
+    );
+
+    expect(html).toContain("已向你提问（2 题）");
+    expect(html).toContain("已完成修改并提交。");
+    expect(html).not.toContain('aria-label="交互提问"');
+    expect(html).not.toContain("提交答案");
+  });
+
+  it("提问之后仅有实质回复或思考内容时也不再视为待回答", () => {
+    const repliedItems: AgentTimelineItem[] = [
+      ...items.slice(0, 4),
+      {
+        id: "m-reply",
+        type: "agentMessage",
+        text: "收到你的选择，我马上开始实现。",
+        blocks: [{ type: "text", text: "收到你的选择，我马上开始实现。" }],
+      },
+    ];
+    expect(findOpenQuestionId(repliedItems, true)).toBeUndefined();
+
+    const thoughtItems: AgentTimelineItem[] = [
+      ...items.slice(0, 4),
+      {
+        id: "t-after",
+        type: "thought",
+        text: "用户已经选了方案一。",
+      },
+    ];
+    expect(findOpenQuestionId(thoughtItems, true)).toBeUndefined();
+  });
+
+  it("单题提问不展示多题切换预览按钮", () => {
+    const singleQuestionItems: AgentTimelineItem[] = [
+      {
+        id: "tool-ask-single",
+        type: "toolCall",
+        toolCallId: "ask-single",
+        name: "ask_question",
+        title: "Run ask_question",
+        kind: "other",
+        status: "completed",
+        content: [],
+        locations: [],
+        rawInput: {
+          questions: [AGY_QUESTIONS_RAW.questions[0]],
+        },
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      <CodingTimeline items={singleQuestionItems} answerable onResend={async () => true} />,
+    );
+
+    expect(html).toContain('aria-label="交互提问"');
+    expect(html).not.toContain('aria-label="上一题预览"');
+    expect(html).not.toContain('aria-label="下一题预览"');
   });
 
   it("历史轮次仅渲染只读提问摘要，不展示可提交按钮", () => {

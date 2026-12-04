@@ -1,6 +1,8 @@
-import { HelpCircle } from "lucide-react";
+import type { QuestionnaireItemStatus } from "@shadcn/react/questionnaire";
+import { ChevronLeft, ChevronRight, HelpCircle } from "lucide-react";
 import { useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
 import {
   Questionnaire,
@@ -31,20 +33,30 @@ export function CodingQuestionnaire({
 }) {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [activeItemId, setActiveItemId] = useState(() => questions[0]?.id ?? "");
+  const [statuses, setStatuses] = useState<Record<string, QuestionnaireItemStatus>>({});
   const lock = useRef(false);
 
-  if (submitted) {
-    return (
-      <p role="status" className="text-xs text-muted-foreground">
-        答案已提交
-      </p>
-    );
+  if (submitted) return null;
+
+  const foundIndex = questions.findIndex((question) => question.id === activeItemId);
+  const activeIndex = Math.max(foundIndex, 0);
+  const currentItemId = questions[activeIndex]?.id ?? "";
+  const canGoPrevious = activeIndex > 0;
+  const canGoNext = activeIndex < questions.length - 1;
+  const answeredCount = questions.filter((question) => statuses[question.id] === "answered").length;
+
+  function goToIndex(index: number) {
+    const target = questions[index];
+    if (target) setActiveItemId(target.id);
   }
 
   return (
     <Card size="sm" aria-label="交互提问">
       <CardContent>
         <Questionnaire
+          item={currentItemId}
+          onItemChange={setActiveItemId}
           shortcuts="numbers"
           onSubmit={async (event) => {
             event.preventDefault();
@@ -72,11 +84,47 @@ export function CodingQuestionnaire({
           }}
         >
           {questions.length > 1 && (
-            <QuestionnaireProgress
-              render={(props, state) => (
-                <div {...props}>{`第 ${state.current} / ${state.total} 题`}</div>
-              )}
-            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <QuestionnaireProgress
+                  className="min-w-0"
+                  render={(props, state) => (
+                    <div {...props}>
+                      {`第 ${state.total ? state.current : activeIndex + 1} / ${state.total || questions.length} 题`}
+                    </div>
+                  )}
+                />
+                {answeredCount > 0 && (
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    · 已选 {answeredCount} 题
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  aria-label="上一题预览"
+                  title="上一题"
+                  disabled={!canGoPrevious || submitting}
+                  onClick={() => goToIndex(activeIndex - 1)}
+                >
+                  <ChevronLeft />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-xs"
+                  aria-label="下一题预览"
+                  title="下一题"
+                  disabled={!canGoNext || submitting}
+                  onClick={() => goToIndex(activeIndex + 1)}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+            </div>
           )}
           {questions.map((question) => {
             const description = question.header
@@ -92,6 +140,13 @@ export function CodingQuestionnaire({
                 name={question.id}
                 multiple={question.multiple}
                 required
+                onStatusChange={(status) =>
+                  setStatuses((current) =>
+                    current[question.id] === status
+                      ? current
+                      : { ...current, [question.id]: status },
+                  )
+                }
               >
                 <QuestionnaireTitle>{question.header || question.question}</QuestionnaireTitle>
                 {description && <QuestionnaireDescription>{description}</QuestionnaireDescription>}
@@ -133,8 +188,16 @@ export function CodingQuestionnaire({
             );
           })}
           <QuestionnaireActions>
-            <QuestionnairePrevious disabled={disabled || submitting}>上一题</QuestionnairePrevious>
-            <QuestionnaireNext disabled={disabled || submitting}>下一题</QuestionnaireNext>
+            <QuestionnairePrevious disabled={submitting}>上一题</QuestionnairePrevious>
+            <QuestionnaireNext
+              disabled={submitting}
+              onClick={(event) => {
+                event.preventDefault();
+                goToIndex(activeIndex + 1);
+              }}
+            >
+              下一题
+            </QuestionnaireNext>
             <QuestionnaireSubmit disabled={disabled || submitting}>提交答案</QuestionnaireSubmit>
           </QuestionnaireActions>
         </Questionnaire>

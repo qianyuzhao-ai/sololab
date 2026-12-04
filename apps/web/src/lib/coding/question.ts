@@ -163,19 +163,39 @@ export function isFallbackQuestionMessage(
 
 /**
  * 找出当前轮次里仍可回答的最后一个提问工具调用 ID。
- * 只有最新一轮、尚未结束回答且后面没有新的用户消息时，才返回可交互 ID。
+ * 只有最新一轮、尚未结束回答，且提问之后没有新的用户消息、工具执行、思考或实质回复时，才返回可交互 ID。
  */
 export function findOpenQuestionId(
   items: readonly AgentTimelineItem[],
   answerable: boolean,
 ): string | undefined {
   if (!answerable) return undefined;
+  const trailingMessages: string[] = [];
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index];
-    if (!item || item.type === "userMessage") return undefined;
-    if (item.type === "toolCall" && extractQuestionsFromToolCall(item)?.length) {
+    if (!item) continue;
+    if (item.type === "agentMessage") {
+      if (item.blocks.some((block) => block.type !== "text")) return undefined;
+      if (item.text.trim()) trailingMessages.push(item.text);
+      continue;
+    }
+    if (item.type === "thought") {
+      if (item.text.trim()) return undefined;
+      continue;
+    }
+    if (item.type === "plan") {
+      if (item.entries.length > 0) return undefined;
+      continue;
+    }
+    if (item.type === "toolCall") {
+      const questions = extractQuestionsFromToolCall(item);
+      if (!questions?.length) return undefined;
+      if (trailingMessages.some((text) => !isFallbackQuestionMessage(text, questions))) {
+        return undefined;
+      }
       return item.id;
     }
+    return undefined;
   }
   return undefined;
 }
