@@ -134,13 +134,13 @@ export function Composer({
         />
         {generating && (
           <InputGroupButton
-            variant={coding ? "ghost" : "default"}
+            variant="destructive"
             aria-label="停止"
             title="停止"
             onClick={onStop}
             disabled={disabled}
             size="icon-sm"
-            className={coding ? undefined : "rounded-full"}
+            className="rounded-full"
             type="button"
           >
             <Square
