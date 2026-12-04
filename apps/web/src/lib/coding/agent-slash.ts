@@ -1,6 +1,6 @@
 import type { AvailableCommand } from "@sololab/desktop/api";
 
-export type LocalSlashCommandId = "new" | "fork" | "diff" | "status" | "model" | "mode" | "init";
+export type LocalSlashCommandId = "new" | "fork" | "diff" | "status" | "init";
 
 export type LocalSlashCommand = {
   id: LocalSlashCommandId;
@@ -25,8 +25,6 @@ export const LOCAL_SLASH_COMMANDS: LocalSlashCommand[] = [
   },
   { id: "diff", name: "diff", description: "查看工作区改动", needsProject: true },
   { id: "status", name: "status", description: "查看当前会话的设置和用量" },
-  { id: "model", name: "model", description: "选择模型和思考强度", idleOnly: true },
-  { id: "mode", name: "mode", description: "选择审批与执行模式", idleOnly: true },
   {
     id: "init",
     name: "init",
@@ -36,10 +34,40 @@ export const LOCAL_SLASH_COMMANDS: LocalSlashCommand[] = [
   },
 ];
 
+const AGENT_COMMAND_NOTES: Record<string, string> = {
+  swarm: "启动蜂群多 Agent 并行协作",
+  plan: "先分析制定计划，再动手修改",
+  goal: "持续推进直到目标彻底完成",
+  compact: "压缩对话历史，释放上下文空间",
+  teamwork: "多 Agent 团队协作推进大型任务",
+  boost: "深度思考、多视角规划与严格验证",
+  browser: "调用浏览器 Agent 执行网页任务",
+  "grill-me": "通过交互式提问对齐设计方案",
+  learn: "沉淀对话中的规则或可复用技能",
+  schedule: "设置定时循环或延时执行任务",
+  "deep-research": "并行调研并输出带引用的研究报告",
+  workflow: "启动或管理已保存的工作流",
+  context: "查看当前上下文窗口与会话统计",
+  "session-info": "查看当前会话详情与用量",
+  "always-approve": "开关自动批准全部工具执行",
+};
+
+const CORE_AGENT_COMMANDS = new Set(Object.keys(AGENT_COMMAND_NOTES));
+
 export const AGENT_INIT_PROMPT = `请在当前目录生成一份 AGENTS.md，作为这个项目给 AI 编程助手看的协作说明。
 先检查当前目录是否已经有 AGENTS.md；如果有，不要覆盖或修改，直接告诉我。
 先看项目结构、构建和测试脚本、代码风格配置、最近的提交，再动笔。
 内容简短具体，200 到 400 字左右，用 Markdown 标题分节，可以包括：目录结构、构建 / 测试 / 本地开发命令、代码风格和命名规矩、测试规矩、提交和 PR 规矩。和这个项目无关的节就省掉。`;
+
+/** 判断一条 ACP 下发命令是否属于高频核心命令（其余归为 Skills）。 */
+export function isCoreAgentCommand(command: AvailableCommand): boolean {
+  return CORE_AGENT_COMMANDS.has(command.name.toLowerCase()) || Boolean(command.input?.hint);
+}
+
+/** 核心命令优先展示简短中文一行注释，Skill 保留原有描述。 */
+export function formatAgentCommandDescription(command: AvailableCommand): string {
+  return AGENT_COMMAND_NOTES[command.name.toLowerCase()] ?? command.description;
+}
 
 /** 输入框开头敲 / 且只有一行时返回 / 后的文本，否则返回 undefined。 */
 export function agentSlashText(draft: string): string | undefined {
@@ -63,43 +91,73 @@ export function parseLocalSlash(
   return { command: best, argument: normalized.slice(best.name.length).trim() };
 }
 
+function matchAgentCommands(
+  commands: readonly AvailableCommand[],
+  query: string,
+  typingArgument: boolean,
+): AvailableCommand[] {
+  const token = query.split(" ")[0] ?? "";
+  if (typingArgument) {
+    return commands.filter((c) => c.name.toLowerCase() === token);
+  }
+  const prefix = commands.filter((c) => c.name.toLowerCase().startsWith(token));
+  const contains = commands.filter(
+    (c) =>
+      !c.name.toLowerCase().startsWith(token) &&
+      (c.name.toLowerCase().includes(token) || c.description.toLowerCase().includes(token)),
+  );
+  return [...prefix, ...contains];
+}
+
 export function filterAgentSlash(
   draft: string,
   agentCommands: AvailableCommand[],
-  localCommands: LocalSlashCommand[] = LOCAL_SLASH_COMMANDS,
-): { local: LocalSlashCommand[]; agent: AvailableCommand[] } {
+  options: { localCommands?: LocalSlashCommand[]; canFork?: boolean } = {},
+): {
+  core: AvailableCommand[];
+  local: LocalSlashCommand[];
+  skills: AvailableCommand[];
+  hiddenSkillCount: number;
+} {
   const text = agentSlashText(draft);
-  if (text === undefined) return { local: [], agent: [] };
+  if (text === undefined) return { core: [], local: [], skills: [], hiddenSkillCount: 0 };
+
+  const baseLocal = (options.localCommands ?? LOCAL_SLASH_COMMANDS).filter(
+    (c) => !(c.needsFork && options.canFork === false),
+  );
   const query = text.replace(/\s+/g, " ").trimStart().toLowerCase();
   const typingArgument = query.includes(" ");
 
-  const localPrefix = localCommands.filter((c) => c.name.toLowerCase().startsWith(query));
-  const localParsed = parseLocalSlash(draft, localCommands)?.command;
+  const localPrefix = baseLocal.filter((c) => c.name.toLowerCase().startsWith(query));
+  const localParsed = parseLocalSlash(draft, baseLocal)?.command;
   const localContains = typingArgument
     ? []
-    : localCommands.filter(
+    : baseLocal.filter(
         (c) => !c.name.toLowerCase().startsWith(query) && c.name.toLowerCase().includes(query),
       );
   const localOrdered = [...localPrefix, ...(localParsed ? [localParsed] : []), ...localContains];
   const local = localOrdered.filter((c, i) => localOrdered.indexOf(c) === i);
 
   // 避免与 SoloLab 内置同名命令重复出现（例如 Agent 也下发了 /new）。
-  const localNames = new Set(localCommands.map((c) => c.name.toLowerCase()));
+  const localNames = new Set(baseLocal.map((c) => c.name.toLowerCase()));
   const dedupedAgent = agentCommands.filter((c) => !localNames.has(c.name.toLowerCase()));
-  const token = query.split(" ")[0] ?? "";
-  const agentPrefix = dedupedAgent.filter((c) => c.name.toLowerCase().startsWith(token));
-  const agentContains = typingArgument
-    ? []
-    : dedupedAgent.filter(
-        (c) =>
-          !c.name.toLowerCase().startsWith(token) &&
-          (c.name.toLowerCase().includes(token) || c.description.toLowerCase().includes(token)),
-      );
+  const coreAll = dedupedAgent.filter(isCoreAgentCommand);
+  const skillsAll = dedupedAgent.filter((c) => !isCoreAgentCommand(c));
+
+  if (!query) {
+    return {
+      core: coreAll,
+      local,
+      skills: [],
+      hiddenSkillCount: skillsAll.length,
+    };
+  }
+
   return {
+    core: matchAgentCommands(coreAll, query, typingArgument),
     local,
-    agent: typingArgument
-      ? dedupedAgent.filter((c) => c.name.toLowerCase() === token)
-      : [...agentPrefix, ...agentContains],
+    skills: matchAgentCommands(skillsAll, query, typingArgument),
+    hiddenSkillCount: 0,
   };
 }
 

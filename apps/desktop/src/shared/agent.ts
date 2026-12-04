@@ -186,6 +186,8 @@ export type AgentInstanceStatus = {
     Extract<SessionConfigOption, { type: "select" }> | null
   >;
   initialModes?: SessionModeState;
+  /** 握手阶段附带的 Agent 斜杠命令预览（用于新聊天草稿态即可展示核心命令）。 */
+  initialAvailableCommands?: AvailableCommand[];
 };
 
 /** connect() / restart() 的返回值。 */

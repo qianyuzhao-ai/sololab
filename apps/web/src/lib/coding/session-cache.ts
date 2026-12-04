@@ -3,7 +3,7 @@
  * 1. 按 presetId + sessionId 轻量缓存最近打开的会话快照，重开 App 或切换会话时先秒开渲染，再在后台静默同步服务端；
  * 2. 按 presetId 记住最近一次看到的 configOptions / modes 结构，让「新聊天」草稿窗口也能直接选择模型、思考强度与权限模式。
  */
-import type { SessionConfigOption, SessionModeState } from "@sololab/desktop/api";
+import type { AvailableCommand, SessionConfigOption, SessionModeState } from "@sololab/desktop/api";
 import type { AgentSessionState } from "./session-reducer.ts";
 
 const SNAPSHOT_STORAGE_KEY = "sololab.coding.sessionSnapshots.v1";
@@ -24,6 +24,8 @@ export type AgentConfigTemplate = {
   modes?: SessionModeState;
   /** 按模型 ID 缓存各自的思考强度范围（null 表示该模型不支持思考强度调节）。 */
   thoughtLevelByModel?: Record<string, Extract<SessionConfigOption, { type: "select" }> | null>;
+  /** 缓存该 Agent 最近下发的斜杠命令与 Skill 列表，让新聊天草稿态也能用。 */
+  availableCommands?: AvailableCommand[];
 };
 
 function snapshotKey(presetId: string, sessionId: string): string {
@@ -131,11 +133,15 @@ export function readAgentConfigTemplate(presetId: string): AgentConfigTemplate |
       !Array.isArray(parsed.thoughtLevelByModel)
         ? parsed.thoughtLevelByModel
         : undefined;
-    if (configOptions.length === 0 && !modes) return undefined;
+    const availableCommands = Array.isArray(parsed.availableCommands)
+      ? (parsed.availableCommands as AvailableCommand[])
+      : undefined;
+    if (configOptions.length === 0 && !modes && !availableCommands?.length) return undefined;
     return {
       configOptions,
       modes,
       ...(thoughtLevelByModel ? { thoughtLevelByModel } : {}),
+      ...(availableCommands?.length ? { availableCommands } : {}),
     };
   } catch {
     return undefined;
@@ -144,13 +150,22 @@ export function readAgentConfigTemplate(presetId: string): AgentConfigTemplate |
 
 export function writeAgentConfigTemplate(presetId: string, template: AgentConfigTemplate): void {
   if (!presetId) return;
-  if (template.configOptions.length === 0 && !template.modes) return;
+  if (
+    template.configOptions.length === 0 &&
+    !template.modes &&
+    !template.availableCommands?.length
+  ) {
+    return;
+  }
   try {
     const previous = readAgentConfigTemplate(presetId);
     const mergedThoughtLevels =
       previous?.thoughtLevelByModel || template.thoughtLevelByModel
         ? { ...previous?.thoughtLevelByModel, ...template.thoughtLevelByModel }
         : undefined;
+    const availableCommands = template.availableCommands?.length
+      ? template.availableCommands
+      : previous?.availableCommands;
     const next: AgentConfigTemplate = {
       configOptions:
         template.configOptions.length > 0
@@ -158,6 +173,7 @@ export function writeAgentConfigTemplate(presetId: string, template: AgentConfig
           : (previous?.configOptions ?? []),
       modes: template.modes ?? previous?.modes,
       ...(mergedThoughtLevels ? { thoughtLevelByModel: mergedThoughtLevels } : {}),
+      ...(availableCommands?.length ? { availableCommands } : {}),
     };
     localStorage.setItem(TEMPLATE_STORAGE_PREFIX + presetId, JSON.stringify(next));
   } catch {
