@@ -562,6 +562,8 @@ export function applySessionUpdate(
       const existingIndex = turn.items.findIndex(
         (item) => item.type === "toolCall" && item.toolCallId === update.toolCallId,
       );
+      const rawInput =
+        update.rawInput !== undefined ? update.rawInput : (update as { args?: unknown }).args;
       const nextItem: AgentToolCallItem = {
         id: `tool-${update.toolCallId}`,
         type: "toolCall",
@@ -572,7 +574,7 @@ export function applySessionUpdate(
         status: update.status ?? "in_progress",
         content: update.content ? [...update.content] : [],
         locations: update.locations ? [...update.locations] : [],
-        rawInput: update.rawInput,
+        rawInput,
         rawOutput: update.rawOutput,
       };
       const items =
@@ -625,7 +627,12 @@ export function applySessionUpdate(
             update.locations !== undefined && update.locations !== null
               ? [...update.locations]
               : previous.locations,
-          rawInput: update.rawInput !== undefined ? update.rawInput : previous.rawInput,
+          rawInput:
+            update.rawInput !== undefined
+              ? update.rawInput
+              : (update as { args?: unknown }).args !== undefined
+                ? (update as { args?: unknown }).args
+                : previous.rawInput,
           rawOutput: update.rawOutput !== undefined ? update.rawOutput : previous.rawOutput,
         };
         const updatedTurn: AgentTurn = {
@@ -651,7 +658,8 @@ export function applySessionUpdate(
         status: update.status ?? "in_progress",
         content: update.content ? [...update.content] : [],
         locations: update.locations ? [...update.locations] : [],
-        rawInput: update.rawInput,
+        rawInput:
+          update.rawInput !== undefined ? update.rawInput : (update as { args?: unknown }).args,
         rawOutput: update.rawOutput,
       };
       const nextTurn: AgentTurn = {

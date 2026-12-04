@@ -150,3 +150,48 @@ export const PendingPermission: StoryObj<typeof meta> = {
     ],
   },
 };
+
+export const AskQuestion: StoryObj<typeof meta> = {
+  args: {
+    answerable: true,
+    onResend: async () => true,
+    items: [
+      {
+        type: "userMessage",
+        id: "q-u1",
+        blocks: [{ type: "text", text: "开始设计会话归档与删除方案" }],
+      },
+      {
+        type: "agentMessage",
+        id: "q-m1",
+        text: "先跟你确认几个交互细节，确认后我再开始改代码。",
+        blocks: [{ type: "text", text: "先跟你确认几个交互细节，确认后我再开始改代码。" }],
+      },
+      {
+        type: "toolCall",
+        id: "tool-ask-demo",
+        toolCallId: "ask-demo",
+        name: "ask_question",
+        title: "Run ask_question",
+        kind: "other",
+        status: "completed",
+        content: [],
+        locations: [],
+        rawInput: {
+          questions: [
+            {
+              question: "「已归档」会话想放在哪里查看？",
+              is_multi_select: false,
+              options: ["(Recommended) 左栏最底部折叠分区「已归档」", "左栏底部固定入口「已归档」"],
+            },
+            {
+              question: "点开已归档会话并发送新消息时，怎么处理归档状态？",
+              is_multi_select: false,
+              options: ["(Recommended) 自动取消归档", "保持归档状态"],
+            },
+          ],
+        },
+      },
+    ],
+  },
+};

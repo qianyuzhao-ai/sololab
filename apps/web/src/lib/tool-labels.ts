@@ -19,6 +19,11 @@ const NAMES: Record<string, string> = {
   notes_delete_block: "删除笔记块",
   notes_rename: "重命名笔记",
   notes_move: "移动笔记",
+  ask_question: "向你提问",
+  AskUserQuestion: "向你提问",
+  ask_user_question: "向你提问",
+  request_user_input: "向你提问",
+  request_user_input_async: "向你提问",
 };
 
 const MEMORY_MCP_TOOL_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;

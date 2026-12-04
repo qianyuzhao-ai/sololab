@@ -236,7 +236,7 @@ type CodingMainProps = {
   restoring?: boolean;
   loadError?: string;
   onRetryLoad?: () => void;
-  onCloseSession?: () => void;
+  onDeleteSession?: () => void;
   draftKey?: string;
   error?: string;
   approvals: PendingPermission[];
@@ -289,7 +289,7 @@ function CodingMainContent({
   restoring,
   loadError,
   onRetryLoad,
-  onCloseSession,
+  onDeleteSession,
   draftKey,
   error,
   approvals,
@@ -1042,9 +1042,9 @@ function CodingMainContent({
                       重试
                     </Button>
                   )}
-                  {onCloseSession && (
-                    <Button variant="ghost" size="sm" onClick={onCloseSession}>
-                      关闭会话
+                  {onDeleteSession && (
+                    <Button variant="ghost" size="sm" onClick={onDeleteSession}>
+                      删除对话
                     </Button>
                   )}
                 </div>
@@ -1064,6 +1064,7 @@ function CodingMainContent({
                       completedAtMs={turn.completedAtMs}
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
+                      answerable={isLastTurn && turn.status !== "inProgress"}
                       onBranch={
                         sessionId && canFork && isLastTurn && turn.status !== "inProgress"
                           ? () => void onSlashAction("fork")
@@ -1122,7 +1123,7 @@ function CodingMainContent({
                 <p className="text-sm text-muted-foreground">
                   {sessionId
                     ? sessionState?.emptyHistory
-                      ? "这条会话记录可能来自旧版外部导入或尚未产生对话。你可以直接发消息继续，或在左侧菜单关闭它。"
+                      ? "这条会话记录可能来自旧版外部导入或尚未产生对话。你可以直接发消息继续，或在左侧菜单归档或删除它。"
                       : "对话和执行记录会显示在这里。"
                     : project
                       ? "从左侧选择已有会话，或新建会话。"

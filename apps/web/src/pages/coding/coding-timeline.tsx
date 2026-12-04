@@ -70,12 +70,20 @@ import {
   mentionKey,
   stripInjectedMentionsText,
 } from "../../lib/coding/agent-mentions.ts";
+import {
+  type CodingQuestion,
+  extractQuestionsFromToolCall,
+  findOpenQuestionId,
+  formatQuestionAnswers,
+  isFallbackQuestionMessage,
+} from "../../lib/coding/question.ts";
 import type { AgentTimelineItem, AgentToolCallItem } from "../../lib/coding/session-reducer.ts";
 import { readWorkspaceFile } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
+import { CodingQuestionnaire, CodingQuestionSummary } from "./coding-questionnaire.tsx";
 
 type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
 
@@ -88,6 +96,7 @@ export function CodingTimeline({
   completedAtMs,
   onResend,
   resendDisabled,
+  answerable = false,
   onBranch,
 }: {
   items: AgentTimelineItem[];
@@ -98,6 +107,8 @@ export function CodingTimeline({
   completedAtMs?: number;
   onResend?: Resend;
   resendDisabled?: boolean;
+  /** 是否允许交互回答本轮的结构化提问（通常仅最新且已结束的一轮为 true）。 */
+  answerable?: boolean;
   /** 从当前会话分叉出一个新聊天（只在这一轮结束后有）。 */
   onBranch?: () => void;
 }) {
@@ -106,12 +117,40 @@ export function CodingTimeline({
       ? completedAtMs - startedAtMs
       : undefined;
 
+  const questionsByItemId = new Map<string, CodingQuestion[]>();
+  const suppressedFallbackIds = new Set<string>();
+  let recentQuestions: CodingQuestion[] | undefined;
+  for (const item of items) {
+    if (item.type === "toolCall") {
+      const parsed = extractQuestionsFromToolCall(item);
+      if (parsed) {
+        questionsByItemId.set(item.id, parsed);
+        recentQuestions = parsed;
+      }
+    } else if (item.type === "agentMessage") {
+      if (
+        recentQuestions &&
+        item.blocks.every((block) => block.type === "text") &&
+        isFallbackQuestionMessage(item.text, recentQuestions)
+      ) {
+        suppressedFallbackIds.add(item.id);
+        recentQuestions = undefined;
+      }
+    } else if (item.type === "userMessage") {
+      recentQuestions = undefined;
+    }
+  }
+
+  const openQuestionId = findOpenQuestionId(items, Boolean(answerable && onResend));
+  const runningQuestionId = isRunning ? findOpenQuestionId(items, true) : undefined;
+
   const latestMessage = items
     .filter(
       (item) =>
-        item.type === "userMessage" ||
-        (item.type === "agentMessage" &&
-          (item.text.trim() || item.blocks.some((b) => b.type !== "text"))),
+        !suppressedFallbackIds.has(item.id) &&
+        (item.type === "userMessage" ||
+          (item.type === "agentMessage" &&
+            (item.text.trim() || item.blocks.some((b) => b.type !== "text")))),
     )
     .at(-1);
   const firstUserMessage = items.find((item) => item.type === "userMessage");
@@ -119,16 +158,19 @@ export function CodingTimeline({
   const groups: { activity: boolean; items: [AgentTimelineItem, ...AgentTimelineItem[]] }[] = [];
   for (const item of items) {
     if (
+      suppressedFallbackIds.has(item.id) ||
       (item.type === "agentMessage" && !item.text && !item.blocks.some((b) => b.type !== "text")) ||
       (item.type === "thought" && !item.text.trim()) ||
       (item.type === "plan" && !item.entries.length)
     ) {
       continue;
     }
+    const isQuestionTool = item.type === "toolCall" && questionsByItemId.has(item.id);
     const activity =
       item.type === "agentMessage"
         ? latestMessage?.type === "agentMessage" && item !== latestMessage
-        : item.type !== "userMessage" &&
+        : !isQuestionTool &&
+          item.type !== "userMessage" &&
           item.type !== "plan" &&
           item.type !== "compaction" &&
           item.type !== "notice";
@@ -172,13 +214,25 @@ export function CodingTimeline({
           );
         }
         const next = groups[index + 1];
+        const nextIsQuestion =
+          next?.items[0].type === "toolCall" && questionsByItemId.has(next.items[0].id);
         const beforeReply =
-          isActivity && !isRunning && !next?.activity && next?.items[0].type === "agentMessage";
+          isActivity &&
+          !isRunning &&
+          !next?.activity &&
+          (next?.items[0].type === "agentMessage" || nextIsQuestion);
         if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage")) {
+          const itemQuestions = questionsByItemId.get(item.id);
+          const isInteractiveQuestion =
+            item.id === openQuestionId || (isRunning && item.id === runningQuestionId);
           return (
             <Fragment key={item.id}>
               <TimelineItem
                 item={item}
+                questions={itemQuestions}
+                interactiveQuestion={isInteractiveQuestion}
+                onAnswer={item.id === openQuestionId ? onResend : undefined}
+                answerDisabled={isRunning || resendDisabled}
                 hideDuration={
                   !isRunning &&
                   item === latestMessage &&
@@ -216,7 +270,9 @@ export function CodingTimeline({
           <Fragment key={item.id}>
             <Step
               title={
-                beforeReply && next?.items[0] === latestMessage && durationMs !== undefined
+                beforeReply &&
+                (next?.items[0] === latestMessage || nextIsQuestion) &&
+                durationMs !== undefined
                   ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
                   : `执行过程 · ${activity.length} 项`
               }
@@ -544,11 +600,19 @@ function TimelineItem({
   progress,
   hideDuration,
   onBranch,
+  questions,
+  interactiveQuestion,
+  onAnswer,
+  answerDisabled,
 }: {
   item: AgentTimelineItem;
   progress?: boolean;
   hideDuration?: boolean;
   onBranch?: () => void;
+  questions?: CodingQuestion[];
+  interactiveQuestion?: boolean;
+  onAnswer?: Resend;
+  answerDisabled?: boolean;
 }) {
   switch (item.type) {
     case "agentMessage": {
@@ -604,6 +668,28 @@ function TimelineItem({
         </Step>
       ) : null;
     case "toolCall": {
+      if (questions?.length) {
+        if (interactiveQuestion) {
+          return (
+            <li>
+              <CodingQuestionnaire
+                questions={questions}
+                disabled={answerDisabled || !onAnswer}
+                onSubmit={(answers) =>
+                  onAnswer
+                    ? onAnswer([{ type: "text", text: formatQuestionAnswers(questions, answers) }])
+                    : false
+                }
+              />
+            </li>
+          );
+        }
+        return (
+          <li>
+            <CodingQuestionSummary questions={questions} />
+          </li>
+        );
+      }
       const inputText = formatJsonPreview(item.rawInput);
       const outputText = !item.content.length ? formatJsonPreview(item.rawOutput) : undefined;
       const hasDetail =
