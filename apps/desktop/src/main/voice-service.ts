@@ -12,28 +12,110 @@ const POLISH_SYSTEM_PROMPT = [
 ].join("\n");
 
 const MAX_AUDIO_BASE64_LENGTH = 20 * 1024 * 1024; // ~15 MB raw audio
+const DASHSCOPE_HOST_RE =
+  /(?:^|\.)(?:dashscope(?:-intl)?|maas)\.aliyuncs\.com$|(?:^|\.)maas\.qianwenaiapi\.com$/i;
+const DASHSCOPE_MULTIMODAL_PATH = "/api/v1/services/aigc/multimodal-generation/generation";
+const DASHSCOPE_SAMPLE_RATE = 16_000;
+
+const MIME_TO_AUDIO_FORMAT: Record<string, string> = {
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/wave": "wav",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/ogg": "opus",
+  "audio/opus": "opus",
+  "audio/aac": "aac",
+  "audio/pcm": "pcm",
+  "audio/l16": "pcm",
+  "audio/amr": "amr",
+};
 
 type FetchFn = typeof fetch;
 
 function chatCompletionsUrl(baseURL: string): string {
-  return `${baseURL.replace(/\/+$/, "")}/chat/completions`;
+  const trimmed = baseURL.replace(/\/+$/, "");
+  if (trimmed.endsWith("/chat/completions")) return trimmed;
+
+  // 用户如果填了原生 /api/v1，百炼域名下自动切到兼容模式，免得文本整理接口 404/400。
+  if (trimmed.endsWith("/api/v1")) {
+    try {
+      const host = new URL(trimmed).hostname;
+      if (DASHSCOPE_HOST_RE.test(host)) {
+        return `${trimmed.slice(0, -"/api/v1".length)}/compatible-mode/v1/chat/completions`;
+      }
+    } catch {
+      // 地址解析失败时保持默认拼接逻辑
+    }
+  }
+  return `${trimmed}/chat/completions`;
+}
+
+function dashScopeMultimodalUrl(baseURL: string): string {
+  const trimmed = baseURL.replace(/\/+$/, "");
+  if (trimmed.endsWith(DASHSCOPE_MULTIMODAL_PATH)) return trimmed;
+  const root = trimmed.replace(/(?:\/compatible-mode\/v1(?:\/chat\/completions)?|\/api\/v1)$/i, "");
+  return `${root}${DASHSCOPE_MULTIMODAL_PATH}`;
+}
+
+/**
+ * qwen-audio-* 系列不支持 OpenAI 兼容协议，必须走 DashScope 原生多模态接口。
+ */
+function usesDashScopeNativeAsr(model: string): boolean {
+  return /^qwen-audio-/i.test(model.trim());
+}
+
+function audioFormatFromMime(mimeType: string): string {
+  const clean = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return MIME_TO_AUDIO_FORMAT[clean] ?? "wav";
+}
+
+/**
+ * Qwen3 / Qwen3.5 / Qwen4 等混合思考模型默认会开思考过程，非流式或去口水词场景需要主动关掉。
+ */
+function shouldDisableThinking(model: string): boolean {
+  const normalized = model.trim();
+  if (/asr|tts|audio/i.test(normalized)) return false;
+  return /^qwen(?:3(?:\.\d+)?|4)(?:-|$)|^qwen-(?:flash|plus)(?:-|$)/i.test(normalized);
+}
+
+function isEnableThinkingUnsupportedError(status: number, rawText: string): boolean {
+  return (
+    status === 400 &&
+    /NotSupportEnableThinking|not support.*enable_thinking|unknown.*enable_thinking|unrecognized.*enable_thinking|extra_forbidden/i.test(
+      rawText,
+    )
+  );
+}
+
+function formatApiError(statusCode: number, text: string): string {
+  const status = `HTTP ${statusCode}`;
+  if (!text.trim()) return `语音服务请求失败（${status}）`;
+  try {
+    const parsed = JSON.parse(text) as {
+      error?: { code?: string; message?: string };
+      code?: string;
+      message?: string;
+    };
+    const code = parsed.error?.code || parsed.code;
+    const message = parsed.error?.message || parsed.message;
+    if (message) {
+      return code
+        ? `语音服务错误（${status} / ${code}）：${message}`
+        : `语音服务错误（${status}）：${message}`;
+    }
+  } catch {
+    // 不是 JSON，直接截断原文
+  }
+  return `语音服务请求失败（${status}）：${text.slice(0, 200)}`;
 }
 
 async function readApiError(response: Response): Promise<string> {
-  const status = `HTTP ${response.status}`;
   try {
     const text = await response.text();
-    if (!text.trim()) return `语音服务请求失败（${status}）`;
-    try {
-      const parsed = JSON.parse(text) as { error?: { message?: string }; message?: string };
-      const message = parsed.error?.message || parsed.message;
-      if (message) return `语音服务错误（${status}）：${message}`;
-    } catch {
-      // 不是 JSON，直接截断原文
-    }
-    return `语音服务请求失败（${status}）：${text.slice(0, 200)}`;
+    return formatApiError(response.status, text);
   } catch {
-    return `语音服务请求失败（${status}）`;
+    return `语音服务请求失败（HTTP ${response.status}）`;
   }
 }
 
@@ -53,50 +135,75 @@ function extractTextContent(content: unknown): string {
   return "";
 }
 
-/**
- * 解析 OpenAI 兼容 SSE 流，逐块回调 delta 文本，并返回完整拼接结果。
- */
-export async function readChatSseStream(
-  response: Response,
-  onDelta: (delta: string) => void,
-  signal: AbortSignal,
-): Promise<string> {
-  if (!response.body) {
-    const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: unknown } }>;
+function extractDashScopeAsrText(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return "";
+  const root = payload as {
+    output?: {
+      text?: unknown;
+      sentences?: Array<{ text?: unknown }>;
+      sentence?: { text?: unknown };
+      choices?: Array<{ message?: { content?: unknown }; delta?: { content?: unknown } }>;
     };
-    const text = extractTextContent(json.choices?.[0]?.message?.content);
-    if (text) onDelta(text);
-    return text;
+    choices?: Array<{ message?: { content?: unknown }; delta?: { content?: unknown } }>;
+  };
+
+  const output = root.output;
+  if (output) {
+    if (typeof output.text === "string" && output.text) return output.text;
+    if (Array.isArray(output.sentences)) {
+      const joined = output.sentences
+        .map((item) => (typeof item?.text === "string" ? item.text : ""))
+        .join("");
+      if (joined) return joined;
+    }
+    if (typeof output.sentence?.text === "string" && output.sentence.text) {
+      return output.sentence.text;
+    }
+    const outputChoice = output.choices?.[0];
+    if (outputChoice) {
+      const text = extractTextContent(outputChoice.message?.content ?? outputChoice.delta?.content);
+      if (text) return text;
+    }
   }
 
-  const reader = response.body.getReader();
+  const rootChoice = root.choices?.[0];
+  if (rootChoice) {
+    return extractTextContent(rootChoice.message?.content ?? rootChoice.delta?.content);
+  }
+  return "";
+}
+
+function throwIfStreamError(chunk: {
+  error?: { code?: string; message?: string };
+  code?: string;
+  message?: string;
+  output?: unknown;
+  choices?: unknown[];
+}): void {
+  if (chunk.error?.message) {
+    const label = chunk.error.code ? `（${chunk.error.code}）` : "";
+    throw new Error(`语音服务错误${label}：${chunk.error.message}`);
+  }
+  if (chunk.code && chunk.message && !chunk.output && !chunk.choices?.length) {
+    throw new Error(`语音服务错误（${chunk.code}）：${chunk.message}`);
+  }
+}
+
+async function readSseEvents(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onPayload: (payload: string) => void,
+): Promise<void> {
+  const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let fullText = "";
 
   const processLine = (rawLine: string) => {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) return;
     const payload = line.slice(5).trim();
     if (!payload || payload === "[DONE]") return;
-    try {
-      const chunk = JSON.parse(payload) as {
-        choices?: Array<{
-          delta?: { content?: unknown };
-          message?: { content?: unknown };
-        }>;
-      };
-      const delta = extractTextContent(
-        chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content,
-      );
-      if (delta) {
-        fullText += delta;
-        onDelta(delta);
-      }
-    } catch {
-      // 忽略无法解析的 SSE 心跳或注释行
-    }
+    onPayload(payload);
   };
 
   try {
@@ -110,10 +217,106 @@ export async function readChatSseStream(
       for (const line of lines) processLine(line);
     }
     if (buffer.trim()) processLine(buffer);
-    return fullText;
   } finally {
     reader.releaseLock();
   }
+}
+
+/**
+ * 解析 OpenAI 兼容 SSE 流，逐块回调 delta 文本，并返回完整拼接结果。
+ */
+export async function readChatSseStream(
+  response: Response,
+  onDelta: (delta: string) => void,
+  signal: AbortSignal,
+): Promise<string> {
+  if (!response.body) {
+    const json = (await response.json()) as {
+      error?: { code?: string; message?: string };
+      choices?: Array<{ message?: { content?: unknown } }>;
+    };
+    throwIfStreamError(json);
+    const text = extractTextContent(json.choices?.[0]?.message?.content);
+    if (text) onDelta(text);
+    return text;
+  }
+
+  let fullText = "";
+  await readSseEvents(response.body, signal, (payload) => {
+    let chunk: {
+      error?: { code?: string; message?: string };
+      code?: string;
+      message?: string;
+      choices?: Array<{
+        delta?: { content?: unknown };
+        message?: { content?: unknown };
+      }>;
+    };
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      // 忽略无法解析的 SSE 心跳或注释行
+      return;
+    }
+    throwIfStreamError(chunk);
+    const delta = extractTextContent(
+      chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content,
+    );
+    if (delta) {
+      fullText += delta;
+      onDelta(delta);
+    }
+  });
+  return fullText;
+}
+
+async function readDashScopeSseStream(
+  response: Response,
+  onDelta: (delta: string) => void,
+  signal: AbortSignal,
+): Promise<string> {
+  if (!response.body) {
+    const json = (await response.json()) as {
+      error?: { code?: string; message?: string };
+      code?: string;
+      message?: string;
+      output?: unknown;
+    };
+    throwIfStreamError(json);
+    const text = extractDashScopeAsrText(json).trim();
+    if (text) onDelta(text);
+    return text;
+  }
+
+  let accumulated = "";
+  await readSseEvents(response.body, signal, (payload) => {
+    let chunk: {
+      error?: { code?: string; message?: string };
+      code?: string;
+      message?: string;
+      output?: unknown;
+      choices?: unknown[];
+    };
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    throwIfStreamError(chunk);
+    const piece = extractDashScopeAsrText(chunk);
+    if (!piece) return;
+
+    // DashScope SSE 默认可能回传累计全量文本，这里兼容全量覆盖和增量片段两种形式。
+    if (piece.startsWith(accumulated)) {
+      const delta = piece.slice(accumulated.length);
+      accumulated = piece;
+      if (delta) onDelta(delta);
+    } else if (!accumulated.endsWith(piece)) {
+      accumulated += piece;
+      onDelta(piece);
+    }
+  });
+  return accumulated.trim();
 }
 
 export async function transcribeWithDashScope(
@@ -128,6 +331,56 @@ export async function transcribeWithDashScope(
   }
   const mimeType = request.mimeType?.trim() || "audio/wav";
   const dataUrl = `data:${mimeType};base64,${request.audioBase64}`;
+
+  if (usesDashScopeNativeAsr(credentials.asrModel)) {
+    const response = await fetchImpl(dashScopeMultimodalUrl(credentials.baseURL), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${credentials.apiKey}`,
+        "Content-Type": "application/json",
+        "X-DashScope-SSE": "disable",
+      },
+      body: JSON.stringify({
+        model: credentials.asrModel,
+        input: {
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "input_audio",
+                  input_audio: { data: dataUrl },
+                },
+              ],
+            },
+          ],
+        },
+        parameters: {
+          format: audioFormatFromMime(mimeType),
+          sample_rate: DASHSCOPE_SAMPLE_RATE,
+        },
+      }),
+      signal,
+    });
+
+    if (!response.ok) throw new Error(await readApiError(response));
+
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("text/event-stream")) {
+      return readDashScopeSseStream(response, onDelta, signal);
+    }
+
+    const json = (await response.json()) as {
+      error?: { code?: string; message?: string };
+      code?: string;
+      message?: string;
+      output?: unknown;
+    };
+    throwIfStreamError(json);
+    const text = extractDashScopeAsrText(json).trim();
+    if (text) onDelta(text);
+    return text;
+  }
 
   const response = await fetchImpl(chatCompletionsUrl(credentials.baseURL), {
     method: "POST",
@@ -163,11 +416,67 @@ export async function transcribeWithDashScope(
     return (await readChatSseStream(response, onDelta, signal)).trim();
   }
   const json = (await response.json()) as {
+    error?: { code?: string; message?: string };
     choices?: Array<{ message?: { content?: unknown } }>;
   };
+  throwIfStreamError(json);
   const text = extractTextContent(json.choices?.[0]?.message?.content).trim();
   if (text) onDelta(text);
   return text;
+}
+
+type ChatMessage = { role: "system" | "user"; content: string };
+
+/**
+ * 统一发送口述整理和测试连接的对话请求：始终开流式，兼容仅支持流式的开源模型，并在需要时关掉深度思考。
+ */
+async function requestPolishChat(
+  credentials: VoiceCredentials,
+  messages: ChatMessage[],
+  extraParams: Record<string, unknown>,
+  signal: AbortSignal,
+  fetchImpl: FetchFn,
+): Promise<string> {
+  const disableThinking = shouldDisableThinking(credentials.polishModel);
+  const send = (withThinkingToggle: boolean) =>
+    fetchImpl(chatCompletionsUrl(credentials.baseURL), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${credentials.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: credentials.polishModel,
+        messages,
+        stream: true,
+        ...extraParams,
+        ...(withThinkingToggle ? { enable_thinking: false } : {}),
+      }),
+      signal,
+    });
+
+  let response = await send(disableThinking);
+  if (!response.ok) {
+    const rawText = await response.text().catch(() => "");
+    // 部分非混合思考模型会拒绝 enable_thinking 字段，收到 400 不支持时去掉该字段重试一次。
+    if (disableThinking && isEnableThinkingUnsupportedError(response.status, rawText)) {
+      response = await send(false);
+      if (!response.ok) throw new Error(await readApiError(response));
+    } else {
+      throw new Error(formatApiError(response.status, rawText));
+    }
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("text/event-stream")) {
+    return readChatSseStream(response, () => {}, signal);
+  }
+  const json = (await response.json()) as {
+    error?: { code?: string; message?: string };
+    choices?: Array<{ message?: { content?: unknown } }>;
+  };
+  throwIfStreamError(json);
+  return extractTextContent(json.choices?.[0]?.message?.content);
 }
 
 export async function polishTranscript(
@@ -179,30 +488,17 @@ export async function polishTranscript(
   const trimmed = rawText.trim();
   if (!trimmed) return "";
 
-  const response = await fetchImpl(chatCompletionsUrl(credentials.baseURL), {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${credentials.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: credentials.polishModel,
-      temperature: 0.1,
-      messages: [
-        { role: "system", content: POLISH_SYSTEM_PROMPT },
-        { role: "user", content: trimmed },
-      ],
-    }),
+  const polished = await requestPolishChat(
+    credentials,
+    [
+      { role: "system", content: POLISH_SYSTEM_PROMPT },
+      { role: "user", content: trimmed },
+    ],
+    { temperature: 0.1 },
     signal,
-  });
-
-  if (!response.ok) throw new Error(await readApiError(response));
-
-  const json = (await response.json()) as {
-    choices?: Array<{ message?: { content?: unknown } }>;
-  };
-  const polished = extractTextContent(json.choices?.[0]?.message?.content).trim();
-  return polished || trimmed;
+    fetchImpl,
+  );
+  return polished.trim() || trimmed;
 }
 
 export async function testVoiceConnection(
@@ -212,20 +508,13 @@ export async function testVoiceConnection(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetchImpl(chatCompletionsUrl(credentials.baseURL), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${credentials.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: credentials.polishModel,
-        max_tokens: 8,
-        messages: [{ role: "user", content: "hi" }],
-      }),
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(await readApiError(response));
+    await requestPolishChat(
+      credentials,
+      [{ role: "user", content: "hi" }],
+      { max_tokens: 16 },
+      controller.signal,
+      fetchImpl,
+    );
   } finally {
     clearTimeout(timer);
   }

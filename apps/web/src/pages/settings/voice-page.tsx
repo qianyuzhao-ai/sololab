@@ -134,7 +134,10 @@ export function VoicePage() {
                 ))}
               </NativeSelect>
             </SettingRow>
-            <SettingRow title="API 地址" description="OpenAI 兼容接口根地址（HTTPS）。">
+            <SettingRow
+              title="API 地址"
+              description="OpenAI 兼容接口根地址或百炼专属域名（HTTPS）。"
+            >
               <Input
                 aria-label="API 地址"
                 type="url"
@@ -172,7 +175,7 @@ export function VoicePage() {
           <SettingsGroup title="识别与口述整理">
             <SettingRow
               title="语音识别模型"
-              description="默认使用 qwen3-asr-flash，中英混合识别表现稳定。"
+              description="默认使用 qwen3-asr-flash；填写 qwen-audio-3.1-asr-flash 等 qwen-audio-* 模型时会自动使用 DashScope 原生多模态协议。"
             >
               <Input
                 aria-label="语音识别模型"
@@ -196,7 +199,7 @@ export function VoicePage() {
             {settings.polishEnabled && (
               <SettingRow
                 title="口述整理模型"
-                description="默认使用 qwen-flash，低延迟整理口述文本。"
+                description="默认使用 qwen-flash；支持 qwen4-35b-a3b 等混合思考模型（会自动开启流式请求并关闭思考过程）。"
               >
                 <Input
                   aria-label="口述整理模型"
