@@ -15,6 +15,57 @@ export type GroupedSelectOptions = {
   options: SessionConfigSelectOption[];
 };
 
+export type ModelMenuEntry =
+  | { kind: "option"; option: SessionConfigSelectOption }
+  | {
+      kind: "submenu";
+      key: string;
+      label: string;
+      options: {
+        option: SessionConfigSelectOption;
+        variantLabel: string;
+      }[];
+    };
+
+const ORCHESTRATOR_VARIANT_RE = /^Orchestrator\s*\((.+)\)$/i;
+
+/**
+ * 将同组内的多个 `Orchestrator (X)` 模型收拢为一个二级菜单项，保持原有位置与顺序；
+ * 仅存在 0 或 1 个时原样平铺展示。
+ */
+export function collapseModelMenuEntries(options: SessionConfigSelectOption[]): ModelMenuEntry[] {
+  const orchestratorItems: { option: SessionConfigSelectOption; variantLabel: string }[] = [];
+  for (const option of options) {
+    const match = ORCHESTRATOR_VARIANT_RE.exec(option.name.trim());
+    if (match?.[1]?.trim()) {
+      orchestratorItems.push({ option, variantLabel: match[1].trim() });
+    }
+  }
+  if (orchestratorItems.length < 2) {
+    return options.map((option) => ({ kind: "option", option }));
+  }
+
+  const entries: ModelMenuEntry[] = [];
+  let inserted = false;
+  for (const option of options) {
+    const isOrchestrator = ORCHESTRATOR_VARIANT_RE.test(option.name.trim());
+    if (isOrchestrator) {
+      if (!inserted) {
+        inserted = true;
+        entries.push({
+          kind: "submenu",
+          key: "orchestrator-group",
+          label: "Orchestrator",
+          options: orchestratorItems,
+        });
+      }
+      continue;
+    }
+    entries.push({ kind: "option", option });
+  }
+  return entries;
+}
+
 const STORAGE_PREFIX = "sololab.coding.agentConfig:";
 const PRESET_STORAGE_PREFIX = "sololab.coding.projectPreset:";
 const PROJECTLESS_STORAGE_KEY = "__projectless__";

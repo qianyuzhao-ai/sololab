@@ -59,6 +59,7 @@ import {
 import { Slider } from "../../components/ui/slider.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import {
+  collapseModelMenuEntries,
   findCurrentSelectOption,
   flattenSelectOptions,
   formatModeOption,
@@ -1181,20 +1182,68 @@ function CodingMainContent({
                                   {group.label}
                                 </DropdownMenuLabel>
                               )}
-                              {group.options.map((entry) => (
-                                <DropdownMenuRadioItem
-                                  key={entry.value}
-                                  value={entry.value}
-                                  title={entry.description ?? undefined}
-                                >
-                                  <ModelIcon
-                                    modelId={entry.value}
-                                    modelName={entry.name}
-                                    presetId={selectedAgentId}
-                                  />
-                                  <span>{entry.name}</span>
-                                </DropdownMenuRadioItem>
-                              ))}
+                              {collapseModelMenuEntries(group.options).map((item) => {
+                                if (item.kind === "option") {
+                                  const entry = item.option;
+                                  return (
+                                    <DropdownMenuRadioItem
+                                      key={entry.value}
+                                      value={entry.value}
+                                      title={entry.description ?? undefined}
+                                    >
+                                      <ModelIcon
+                                        modelId={entry.value}
+                                        modelName={entry.name}
+                                        presetId={selectedAgentId}
+                                      />
+                                      <span>{entry.name}</span>
+                                    </DropdownMenuRadioItem>
+                                  );
+                                }
+                                const activeChild = item.options.find(
+                                  (child) => child.option.value === model.currentValue,
+                                );
+                                return (
+                                  <DropdownMenuSub key={item.key}>
+                                    <DropdownMenuSubTrigger>
+                                      <ModelIcon
+                                        modelId={item.label}
+                                        modelName={item.label}
+                                        presetId={selectedAgentId}
+                                      />
+                                      <span>{item.label}</span>
+                                      {activeChild && (
+                                        <span className="ml-auto max-w-24 truncate pl-2 text-xs text-muted-foreground">
+                                          {activeChild.variantLabel}
+                                        </span>
+                                      )}
+                                    </DropdownMenuSubTrigger>
+                                    <DropdownMenuSubContent className="min-w-44">
+                                      <DropdownMenuRadioGroup
+                                        value={model.currentValue}
+                                        onValueChange={(value) =>
+                                          void applyConfigOption(model.id, value)
+                                        }
+                                      >
+                                        {item.options.map(({ option: child, variantLabel }) => (
+                                          <DropdownMenuRadioItem
+                                            key={child.value}
+                                            value={child.value}
+                                            title={child.description ?? undefined}
+                                          >
+                                            <ModelIcon
+                                              modelId={variantLabel}
+                                              modelName={variantLabel}
+                                              presetId={selectedAgentId}
+                                            />
+                                            <span>{variantLabel}</span>
+                                          </DropdownMenuRadioItem>
+                                        ))}
+                                      </DropdownMenuRadioGroup>
+                                    </DropdownMenuSubContent>
+                                  </DropdownMenuSub>
+                                );
+                              })}
                               {groupIndex < modelGroups.length - 1 && <DropdownMenuSeparator />}
                             </DropdownMenuGroup>
                           ))}

@@ -2,6 +2,7 @@ import type { SessionConfigOption } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
   applyConfigChoicesToTemplate,
+  collapseModelMenuEntries,
   findCurrentSelectOption,
   flattenSelectOptions,
   formatModeOption,
@@ -210,5 +211,35 @@ describe("ACP configOptions 辅助函数", () => {
       },
     );
     expect(partitionConfigOptions(noThought.configOptions).thoughtLevel).toBeUndefined();
+  });
+
+  it("把多个 Orchestrator (X) 模型合并为一个二级菜单，保留原位置与变体顺序", () => {
+    const entries = collapseModelMenuEntries([
+      { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+      { value: "orch-neon", name: "Orchestrator (Neon)" },
+      { value: "orch-carbon", name: "Orchestrator (Carbon)" },
+      { value: "orch-argon", name: "Orchestrator (Argon)" },
+      { value: "claude-opus-5.5", name: "Claude Opus 5.5" },
+    ]);
+
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toEqual({
+      kind: "option",
+      option: { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+    });
+    expect(entries[1]).toEqual({
+      kind: "submenu",
+      key: "orchestrator-group",
+      label: "Orchestrator",
+      options: [
+        { option: { value: "orch-neon", name: "Orchestrator (Neon)" }, variantLabel: "Neon" },
+        { option: { value: "orch-carbon", name: "Orchestrator (Carbon)" }, variantLabel: "Carbon" },
+        { option: { value: "orch-argon", name: "Orchestrator (Argon)" }, variantLabel: "Argon" },
+      ],
+    });
+    expect(entries[2]).toEqual({
+      kind: "option",
+      option: { value: "claude-opus-5.5", name: "Claude Opus 5.5" },
+    });
   });
 });

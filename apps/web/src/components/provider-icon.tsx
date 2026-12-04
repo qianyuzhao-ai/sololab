@@ -205,7 +205,13 @@ export function ModelIcon({
   ) {
     return <ClaudeIcon className={className} />;
   }
-  if (text.includes("gemini")) {
+  if (
+    text.includes("gemini") ||
+    text.includes("neon") ||
+    text.includes("carbon") ||
+    text.includes("argon") ||
+    text.includes("hydrogen")
+  ) {
     return <GeminiStarIcon className={className} />;
   }
   if (text.includes("grok")) {
