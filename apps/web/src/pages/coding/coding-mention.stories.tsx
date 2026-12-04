@@ -7,6 +7,12 @@ const samplePages = [
   { id: "p-1", title: "v2.0 ACP 架构笔记", icon: "📐", trail: "SoloLab" },
   { id: "p-2", title: "周会纪要", icon: "📝", trail: "工作 / 2026" },
   { id: "p-3", title: "待整理想法", icon: null, trail: "" },
+  {
+    id: "p-4",
+    title: "Personal Agent 实现机制、记忆系统与多工具调用方案详细对比",
+    icon: "🔍",
+    trail: "SoloLab",
+  },
 ];
 
 const sampleMcps = [
