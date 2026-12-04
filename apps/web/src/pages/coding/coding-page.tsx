@@ -142,7 +142,6 @@ export function CodingPage() {
           }
           defaultDraftProject={selection?.project}
           onSessionChange={changeSelection}
-          onRestart={() => void restart().catch(() => {})}
           onAuthRequired={markAuthRequired}
         />
       ) : (
