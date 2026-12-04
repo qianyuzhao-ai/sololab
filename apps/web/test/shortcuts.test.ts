@@ -24,6 +24,7 @@ describe("matchAppShortcut", () => {
     expect(matchAppShortcut(keyEvent({ key: "," }))).toBe("toggle-settings");
     expect(matchAppShortcut(keyEvent({ key: "1" }))).toBe("switch-coding");
     expect(matchAppShortcut(keyEvent({ key: "2" }))).toBe("switch-notes");
+    expect(matchAppShortcut(keyEvent({ key: "3" }))).toBe("switch-canvas");
   });
 
   it("matches via physical key code when Chinese IME maps punctuation", () => {
@@ -36,6 +37,7 @@ describe("matchAppShortcut", () => {
     expect(matchAppShortcut(keyEvent({ key: "，", code: "Comma" }))).toBe("toggle-settings");
     expect(matchAppShortcut(keyEvent({ key: "1", code: "Digit1" }))).toBe("switch-coding");
     expect(matchAppShortcut(keyEvent({ key: "2", code: "Digit2" }))).toBe("switch-notes");
+    expect(matchAppShortcut(keyEvent({ key: "3", code: "Digit3" }))).toBe("switch-canvas");
   });
 
   it("ignores events without metaKey or with extra modifiers", () => {

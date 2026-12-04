@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { CodeXml, NotebookText, PanelLeft, Settings } from "lucide-react";
+import { CodeXml, NotebookText, PanelLeft, PenTool, Settings } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -33,17 +33,19 @@ const ShellContext = createContext<Shell>({
   registerRightSidebarToggle: () => {},
 });
 
-export type AppModule = "coding" | "notes";
+export type AppModule = "coding" | "notes" | "canvas";
 
 /**
- * 现在在哪个功能里。看地址：/notes 开头是笔记，其他是 Coding。
+ * 现在在哪个功能里。看地址：/notes 开头是笔记，/canvas 开头是画布，其他是 Coding。
  * 设置是盖在上面的弹窗，开着的时候底下还是原来那个功能，所以在 /settings 时沿用之前的。
  */
 export function useActiveModule(): AppModule {
   const pathname = useLocation({ select: (location) => location.pathname });
   const last = useRef<AppModule>("coding");
   if (!pathname.startsWith("/settings")) {
-    last.current = pathname.startsWith("/notes") ? "notes" : "coding";
+    if (pathname.startsWith("/notes")) last.current = "notes";
+    else if (pathname.startsWith("/canvas")) last.current = "canvas";
+    else last.current = "coding";
   }
   return last.current;
 }
@@ -117,6 +119,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           event.preventDefault();
           event.stopPropagation();
           if (pathname !== "/notes") void navigate({ to: "/notes" });
+          return;
+        }
+        case "switch-canvas": {
+          event.preventDefault();
+          event.stopPropagation();
+          if (pathname !== "/canvas") void navigate({ to: "/canvas" });
           return;
         }
       }
@@ -211,6 +219,9 @@ function Rail({ module }: { module: AppModule }) {
       <RailLink label="笔记" to="/notes" shortcut="2" active={module === "notes"}>
         <NotebookText />
       </RailLink>
+      <RailLink label="画布" to="/canvas" shortcut="3" active={module === "canvas"}>
+        <PenTool />
+      </RailLink>
 
       <div className="mt-auto flex flex-col items-center gap-2.5">
         <Tooltip>
@@ -243,7 +254,7 @@ function RailLink({
   children,
 }: {
   label: string;
-  to: "/" | "/notes";
+  to: "/" | "/notes" | "/canvas";
   shortcut?: string;
   active: boolean;
   children: ReactNode;

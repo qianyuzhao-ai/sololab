@@ -5,7 +5,8 @@ export type AppShortcut =
   | "toggle-right-sidebar"
   | "toggle-settings"
   | "switch-coding"
-  | "switch-notes";
+  | "switch-notes"
+  | "switch-canvas";
 
 type ShortcutKeyEvent = Pick<
   KeyboardEvent,
@@ -35,6 +36,7 @@ export function matchAppShortcut(event: ShortcutKeyEvent): AppShortcut | undefin
   if (event.code === "Comma" || event.key === ",") return "toggle-settings";
   if (event.code === "Digit1" || event.key === "1") return "switch-coding";
   if (event.code === "Digit2" || event.key === "2") return "switch-notes";
+  if (event.code === "Digit3" || event.key === "3") return "switch-canvas";
 
   return undefined;
 }

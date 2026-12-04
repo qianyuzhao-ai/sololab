@@ -11,6 +11,7 @@ import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./components/ui/button.tsx";
 import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
+import { CanvasPage } from "./pages/canvas/canvas-page.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
@@ -40,6 +41,7 @@ function RootLayout() {
           <CodingPage />
         </div>
         {module === "notes" && <NotesPage />}
+        {module === "canvas" && <CanvasPage />}
       </AppShell>
       <Outlet />
     </>
@@ -58,6 +60,13 @@ const indexRoute = createRoute({
 const notesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/notes",
+  component: () => null,
+});
+
+/** 画布。页面本身在 RootLayout 里按地址显示，这里只占个地址。 */
+const canvasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/canvas",
   component: () => null,
 });
 
@@ -169,6 +178,7 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
     notesRoute,
+    canvasRoute,
     legacyCodingRoute,
     settingsRoute.addChildren([
       settingsIndexRoute,

@@ -1,4 +1,5 @@
 import type { AgentApi } from "./agent.ts";
+import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
 import type {
   MemoryCreateInput,
   MemoryEvent,
@@ -102,6 +103,15 @@ export type {
 } from "./agent.ts";
 export { unwrapAgentOutcome } from "./agent.ts";
 
+export type {
+  CanvasAppState,
+  CanvasDocument,
+  CanvasElement,
+  CanvasEvent,
+  CanvasFiles,
+  CanvasSaveInput,
+  CanvasSummary,
+} from "./canvas.ts";
 export type {
   MemoryCreateInput,
   MemoryErrorCode,
@@ -354,6 +364,16 @@ export interface DesktopApi {
     saveSettings(input: Partial<MemorySettings>): Promise<MemorySettings>;
     onEvent(listener: (event: MemoryEvent) => void): () => void;
   };
+  /** 内置 Excalidraw 画布（SQLite + 本机 sololab_canvas MCP）。 */
+  canvas: {
+    list(): Promise<CanvasSummary[]>;
+    read(id: string): Promise<CanvasDocument | null>;
+    create(title?: string): Promise<CanvasDocument>;
+    save(id: string, input: CanvasSaveInput): Promise<CanvasSummary>;
+    rename(id: string, title: string): Promise<CanvasSummary>;
+    remove(id: string): Promise<void>;
+    onEvent(listener: (event: CanvasEvent) => void): () => void;
+  };
   /** 用量统计与 Antigravity 配额监控。 */
   usage: {
     getQuota(): Promise<QuotaSnapshot>;
@@ -468,6 +488,13 @@ export const channels = {
   memoriesGetSettings: "memories:get-settings",
   memoriesSaveSettings: "memories:save-settings",
   memoriesEvent: "memories:event",
+  canvasList: "canvas:list",
+  canvasRead: "canvas:read",
+  canvasCreate: "canvas:create",
+  canvasSave: "canvas:save",
+  canvasRename: "canvas:rename",
+  canvasRemove: "canvas:remove",
+  canvasEvent: "canvas:event",
   usageGetQuota: "usage:get-quota",
   usageRefreshQuota: "usage:refresh-quota",
   usageSummary: "usage:summary",

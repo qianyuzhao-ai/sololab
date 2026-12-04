@@ -217,6 +217,7 @@ export type AgentStatus = {
   agents: AgentInstanceStatus[];
   notesMcp: AgentMcpStatus;
   memoryMcp: AgentMcpStatus;
+  canvasMcp?: AgentMcpStatus;
   scratchCwd: string;
 };
 
