@@ -105,7 +105,11 @@ export function CodingNotesPanel({
               sidebarOpen={listOpen}
               sidebarClassName="w-52"
               onSelectedChange={(note) => {
-                setCurrent(note);
+                setCurrent((prev) =>
+                  prev?.id === note?.id && prev?.title === note?.title && prev?.icon === note?.icon
+                    ? prev
+                    : note,
+                );
                 onNoteChange?.(note);
               }}
             />

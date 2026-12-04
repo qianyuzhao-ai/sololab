@@ -181,13 +181,15 @@ export function NotesWorkspace({
   );
   const selectedTitle = trail?.at(-1)?.title;
   const selectedIcon = trail?.at(-1)?.icon;
+  const onSelectedChangeRef = useRef(onSelectedChange);
+  onSelectedChangeRef.current = onSelectedChange;
   useEffect(() => {
-    onSelectedChange?.(
+    onSelectedChangeRef.current?.(
       selected && selectedTitle !== undefined
         ? { id: selected, title: pageTitle(selectedTitle), icon: selectedIcon }
         : undefined,
     );
-  }, [onSelectedChange, selected, selectedTitle, selectedIcon]);
+  }, [selected, selectedTitle, selectedIcon]);
 
   const select = useCallback((id: string | undefined) => {
     selectedNow.current = id;

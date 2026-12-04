@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import type { CanvasDocument, CanvasSummary, DesktopApi } from "@sololab/desktop/api";
+import type {
+  CanvasDocument,
+  CanvasSummary,
+  DesktopApi,
+  Page,
+  PageTreeNode,
+} from "@sololab/desktop/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,8 +61,34 @@ const hoisted = vi.hoisted(() => {
     remove: vi.fn(async () => {}),
     onEvent: vi.fn(() => () => {}),
   };
+  const noteNode: PageTreeNode = {
+    id: "note-1",
+    title: "架构笔记",
+    icon: "📐",
+    children: [],
+  };
+  const notePage: Page = {
+    id: noteNode.id,
+    parentId: null,
+    title: noteNode.title,
+    icon: noteNode.icon,
+    createdAt: "2026-12-05T00:00:00.000Z",
+    updatedAt: "2026-12-05T00:00:00.000Z",
+    blocks: [],
+  };
+  const pagesApi = {
+    tree: vi.fn(async () => [noteNode]),
+    read: vi.fn(async (id: string) => {
+      if (id !== notePage.id) throw new Error(`找不到页面：${id}`);
+      return notePage;
+    }),
+    save: vi.fn(async () => notePage),
+    backlinks: vi.fn(async () => []),
+    onEvent: vi.fn(() => () => {}),
+  };
   const mockDesktop = {
     canvas: canvasApi,
+    pages: pagesApi,
     app: {
       setTheme: vi.fn(async () => {}),
     },
@@ -68,6 +100,7 @@ const hoisted = vi.hoisted(() => {
     canvasDoc,
     canvasSummary,
     canvasApi,
+    pagesApi,
     mockDesktop,
   };
 });
@@ -107,6 +140,11 @@ vi.mock("../src/pages/canvas/excalidraw-board.tsx", () => ({
   ),
 }));
 
+vi.mock("../src/pages/notes/note-editor.tsx", () => ({
+  noteSchema: {},
+  NoteEditor: () => <div data-testid="mock-note-editor" />,
+}));
+
 async function flushUi() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -119,11 +157,22 @@ describe("CodingRightPanel 画布功能页", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
+    );
     hoisted.moduleState.current = "coding";
     hoisted.navigateMock.mockReset();
     hoisted.canvasApi.list.mockClear();
     hoisted.canvasApi.read.mockClear();
+    hoisted.pagesApi.tree.mockClear();
+    hoisted.pagesApi.read.mockClear();
     localStorage.removeItem("sololab.canvas.lastId");
+    localStorage.removeItem("sololab.notes.lastPage");
     originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = vi.fn();
     host = document.createElement("div");
@@ -282,6 +331,93 @@ describe("CodingRightPanel 画布功能页", () => {
       expect(host.querySelector('[data-testid="mock-excalidraw"]')).not.toBeNull();
     } finally {
       offMention();
+      queryClient.clear();
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("打开画布后新建标签页再打开笔记，不会触发无限重渲染且两标签可正常切换", async () => {
+    const panelRef = createRef<CodingRightPanelHandle>();
+    const queryClient = new QueryClient();
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <CodingRightPanel
+              panelRef={panelRef}
+              open
+              expanded={false}
+              currentProject={undefined}
+              titlebar={null}
+              onToggleExpand={() => {}}
+              onClose={() => {}}
+              onOpenInTerminal={() => {}}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      const canvasLauncher = Array.from(host.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("画布"),
+      );
+      expect(canvasLauncher).toBeDefined();
+      await act(async () => {
+        canvasLauncher?.click();
+      });
+      await flushUi();
+
+      const newTabButton = host.querySelector<HTMLButtonElement>('button[aria-label="新建标签页"]');
+      expect(newTabButton).not.toBeNull();
+      await act(async () => {
+        newTabButton?.click();
+      });
+
+      const notesLauncher = Array.from(host.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("笔记"),
+      );
+      expect(notesLauncher).toBeDefined();
+      await act(async () => {
+        notesLauncher?.click();
+      });
+      await flushUi();
+
+      expect(host.querySelector("#coding-notes")).not.toBeNull();
+      const noteRow = Array.from(host.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("架构笔记"),
+      );
+      expect(noteRow).toBeDefined();
+      await act(async () => {
+        noteRow?.click();
+      });
+      await flushUi();
+
+      expect(host.querySelector('[data-testid="mock-note-editor"]')).not.toBeNull();
+
+      const getTabs = () => Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      expect(getTabs()).toHaveLength(2);
+      expect(getTabs()[0]?.textContent).toContain("系统架构图");
+      expect(getTabs()[1]?.textContent).toContain("架构笔记");
+      expect(getTabs()[1]?.getAttribute("aria-selected")).toBe("true");
+
+      // 在画布与笔记标签之间来回切换也不触发异常。
+      await act(async () => {
+        getTabs()[0]?.click();
+      });
+      expect(getTabs()[0]?.getAttribute("aria-selected")).toBe("true");
+      expect(
+        host.querySelector('[data-testid="mock-excalidraw"]')?.getAttribute("data-visible"),
+      ).toBe("true");
+
+      await act(async () => {
+        getTabs()[1]?.click();
+      });
+      expect(getTabs()[1]?.getAttribute("aria-selected")).toBe("true");
+      expect(
+        host.querySelector('[data-testid="mock-excalidraw"]')?.getAttribute("data-visible"),
+      ).toBe("false");
+    } finally {
       queryClient.clear();
       await act(async () => root.unmount());
     }

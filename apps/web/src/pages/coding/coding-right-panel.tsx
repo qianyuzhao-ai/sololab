@@ -548,14 +548,25 @@ export function CodingRightPanel({
                 showHeader={isActive}
                 headerTabs={headerTabs}
                 onNoteChange={(note) =>
-                  setState((prev) => ({
-                    ...prev,
-                    tabs: prev.tabs.map((item) =>
-                      item.id === tab.id && item.kind === "notes"
-                        ? { ...item, title: note?.title, icon: note?.icon }
-                        : item,
-                    ),
-                  }))
+                  setState((prev) => {
+                    const nextTitle = note?.title;
+                    const nextIcon = note?.icon;
+                    const target = prev.tabs.find(
+                      (item): item is Extract<RightTab, { kind: "notes" }> =>
+                        item.id === tab.id && item.kind === "notes",
+                    );
+                    if (!target || (target.title === nextTitle && target.icon === nextIcon)) {
+                      return prev;
+                    }
+                    return {
+                      ...prev,
+                      tabs: prev.tabs.map((item) =>
+                        item.id === tab.id && item.kind === "notes"
+                          ? { ...item, title: nextTitle, icon: nextIcon }
+                          : item,
+                      ),
+                    };
+                  })
                 }
                 {...tabControls}
               />
@@ -663,12 +674,28 @@ export function CodingRightPanel({
                     })
                   }
                   onMetaChange={(meta) =>
-                    setState((prev) => ({
-                      ...prev,
-                      tabs: prev.tabs.map((item) =>
-                        item.id === tab.id && item.kind === "browser" ? { ...item, ...meta } : item,
-                      ),
-                    }))
+                    setState((prev) => {
+                      const target = prev.tabs.find(
+                        (item): item is Extract<RightTab, { kind: "browser" }> =>
+                          item.id === tab.id && item.kind === "browser",
+                      );
+                      if (
+                        !target ||
+                        (target.url === meta.url &&
+                          target.title === meta.title &&
+                          target.loading === meta.loading)
+                      ) {
+                        return prev;
+                      }
+                      return {
+                        ...prev,
+                        tabs: prev.tabs.map((item) =>
+                          item.id === tab.id && item.kind === "browser"
+                            ? { ...item, ...meta }
+                            : item,
+                        ),
+                      };
+                    })
                   }
                   {...tabControls}
                 />

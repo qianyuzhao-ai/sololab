@@ -103,7 +103,9 @@ export function CodingCanvasPanel({
             visible={visible}
             refreshKey={controls.expanded}
             onSelectedChange={(canvas) => {
-              setCurrent(canvas);
+              setCurrent((prev) =>
+                prev?.id === canvas?.id && prev?.title === canvas?.title ? prev : canvas,
+              );
               onCanvasChange?.(canvas);
             }}
           />
