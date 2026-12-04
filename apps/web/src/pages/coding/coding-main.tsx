@@ -10,6 +10,7 @@ import type {
   RequestPermissionOutcome,
   SessionConfigOption,
   SessionModeState,
+  UsageDailyPoint,
 } from "@sololab/desktop/api";
 import {
   Folder,
@@ -60,6 +61,7 @@ import {
 } from "../../components/ui/popover.tsx";
 import { Slider } from "../../components/ui/slider.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import {
   collapseModelMenuEntries,
   findCurrentSelectOption,
@@ -92,6 +94,7 @@ import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
 import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
+import { desktop, isDesktop } from "../../lib/platform.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
@@ -319,6 +322,29 @@ function CodingMainContent({
   const [slashSelected, setSlashSelected] = useState<string>();
   const [openMenu, setOpenMenu] = useState<"project" | "agent" | "model" | "mode" | null>(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
+  const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
+  const isNewChat = !sessionId && canCreateDraft;
+
+  useEffect(() => {
+    if (!isDesktop || !isNewChat) return;
+    let active = true;
+    const loadHeatmap = () => {
+      void desktop()
+        .usage.summary("all")
+        .then((summary) => {
+          if (active) setHeatmapDaily(summary.daily);
+        })
+        .catch(() => {});
+    };
+    loadHeatmap();
+    const off = desktop().usage.onEvent((event) => {
+      if (event.kind === "recordAdded") loadHeatmap();
+    });
+    return () => {
+      active = false;
+      off();
+    };
+  }, [isNewChat]);
   const handleMenuOpenChange =
     (menu: "project" | "agent" | "model" | "mode") => (open: boolean) => {
       setOpenMenu((current) => (open ? menu : current === menu ? null : current));
@@ -847,10 +873,21 @@ function CodingMainContent({
                   </MessageScrollerItem>
                 );
               })
+            ) : isNewChat ? (
+              isDesktop ? (
+                <div className="mx-auto mt-8 w-full max-w-180">
+                  <UsageHeatmap
+                    daily={heatmapDaily}
+                    metric="totalTokens"
+                    weeks={36}
+                    variant="compact"
+                  />
+                </div>
+              ) : null
             ) : (
               <div className="m-auto flex max-w-80 flex-col items-center gap-2 text-center">
                 <span className="mb-2 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
-                  {sessionId || canCreateDraft ? (
+                  {sessionId ? (
                     <Terminal className="size-5" />
                   ) : (
                     <MessageSquare className="size-5" />
@@ -861,24 +898,18 @@ function CodingMainContent({
                     ? sessionState?.emptyHistory
                       ? "没有可重放的历史消息"
                       : "从第一条消息开始"
-                    : canCreateDraft
-                      ? "新聊天"
-                      : project
-                        ? "打开一个会话"
-                        : "打开一个项目"}
+                    : project
+                      ? "打开一个会话"
+                      : "打开一个项目"}
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {sessionId
                     ? sessionState?.emptyHistory
                       ? "这条会话记录可能来自旧版外部导入或尚未产生对话。你可以直接发消息继续，或在左侧菜单关闭它。"
                       : "对话和执行记录会显示在这里。"
-                    : canCreateDraft
-                      ? project
-                        ? `在 ${projectName(project)} 里开始。发出第一条消息后才会建会话。`
-                        : "可以在下面选一个项目，也可以不选。发出第一条消息后才会建会话。"
-                      : project
-                        ? "从左侧选择已有会话，或新建会话。"
-                        : "从左侧选择本地目录，开始一个 Coding 会话。"}
+                    : project
+                      ? "从左侧选择已有会话，或新建会话。"
+                      : "从左侧选择本地目录，开始一个 Coding 会话。"}
                 </p>
               </div>
             )}

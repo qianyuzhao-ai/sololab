@@ -437,8 +437,13 @@ export function UsageSettingsPage() {
             )}
           </section>
 
-          {/* 第 3 段：53 周 × 7 天用量热力图 */}
-          <UsageHeatmap daily={heatmapDaily} metric={chartMetric} onMetricChange={setChartMetric} />
+          {/* 第 3 段：36 周 × 7 天用量热力图 */}
+          <UsageHeatmap
+            daily={heatmapDaily}
+            metric={chartMetric}
+            onMetricChange={setChartMetric}
+            weeks={36}
+          />
 
           {/* 第 4 段：底部多 Tab 明细表 */}
           <section aria-label="用量明细" className="flex flex-col gap-3">
