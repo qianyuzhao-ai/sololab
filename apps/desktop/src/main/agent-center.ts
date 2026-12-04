@@ -262,26 +262,76 @@ function extractThoughtOptionFromModelMeta(
   };
 }
 
+const AGY_THREE_STOP_OPTIONS = [
+  { value: "low", name: "Low" },
+  { value: "medium", name: "Medium" },
+  { value: "high", name: "High" },
+];
+
+const AGY_FOUR_STOP_OPTIONS = [...AGY_THREE_STOP_OPTIONS, { value: "xhigh", name: "Extra High" }];
+
+function agyThoughtOption(
+  currentValue: string,
+  options: Array<{ value: string; name: string }>,
+): Extract<SessionConfigOption, { type: "select" }> {
+  return {
+    id: "thought_level",
+    name: "Thinking Level",
+    category: "thought_level",
+    type: "select",
+    currentValue,
+    options: options.map((item) => ({ ...item })),
+  };
+}
+
 /**
- * 从 initialize._meta.modelState 提取每个模型各自的思考强度范围（例如 Grok 4.7 有 4 档，Grok 4.5 有 3 档）。
+ * Antigravity CLI（agy acp）握手阶段不返回全量模型的 thought_level，
+ * 提供官方实测的初始档位映射作为草稿态兜底；真实会话返回后会自动覆盖。
+ */
+function buildAgyFallbackThoughtLevels(): Record<
+  string,
+  Extract<SessionConfigOption, { type: "select" }> | null
+> {
+  return {
+    "gemini-4-neon": agyThoughtOption("high", AGY_FOUR_STOP_OPTIONS),
+    "gemini-4-carbon": agyThoughtOption("high", AGY_THREE_STOP_OPTIONS),
+    "gemini-4-hydrogen": agyThoughtOption("high", AGY_FOUR_STOP_OPTIONS),
+    "gemini-pro-orchestrator-neon": null,
+    "gemini-pro-orchestrator": null,
+    "gemini-pro-orchestrator-argon": null,
+    "claude-opus-5-5": agyThoughtOption("medium", AGY_THREE_STOP_OPTIONS),
+    "claude-sonnet-5-5": agyThoughtOption("medium", AGY_THREE_STOP_OPTIONS),
+  };
+}
+
+/**
+ * 从 initialize._meta.modelState 提取每个模型各自的思考强度范围（例如 Grok 4.7 有 4 档，Grok 4.5 有 3 档）；
+ * 对 agy 预设提供官方初始映射作为草稿态兜底。
  */
 export function extractInitialThoughtLevelsByModel(
   initialized: InitializeResponse | undefined,
+  presetId?: AgentPresetId,
 ): Record<string, Extract<SessionConfigOption, { type: "select" }> | null> | undefined {
   const meta = initialized?._meta;
-  if (!isRecord(meta)) return undefined;
-  const modelState = meta.modelState;
-  if (!isRecord(modelState)) return undefined;
-  const available = Array.isArray(modelState.availableModels) ? modelState.availableModels : [];
-  const map: Record<string, Extract<SessionConfigOption, { type: "select" }> | null> = {};
-  let hasEntry = false;
-  for (const item of available) {
-    if (!isRecord(item) || typeof item.modelId !== "string" || !item.modelId) continue;
-    const rawMeta = isRecord(item._meta) ? item._meta : undefined;
-    map[item.modelId] = extractThoughtOptionFromModelMeta(rawMeta);
-    hasEntry = true;
+  if (isRecord(meta)) {
+    const modelState = meta.modelState;
+    if (isRecord(modelState)) {
+      const available = Array.isArray(modelState.availableModels) ? modelState.availableModels : [];
+      const map: Record<string, Extract<SessionConfigOption, { type: "select" }> | null> = {};
+      let hasEntry = false;
+      for (const item of available) {
+        if (!isRecord(item) || typeof item.modelId !== "string" || !item.modelId) continue;
+        const rawMeta = isRecord(item._meta) ? item._meta : undefined;
+        map[item.modelId] = extractThoughtOptionFromModelMeta(rawMeta);
+        hasEntry = true;
+      }
+      if (hasEntry) return map;
+    }
   }
-  return hasEntry ? map : undefined;
+  if (presetId === "agy") {
+    return buildAgyFallbackThoughtLevels();
+  }
+  return undefined;
 }
 
 /**
@@ -1190,7 +1240,10 @@ export class AgentCenter {
           agentCapabilities: slot?.initialized?.agentCapabilities ?? null,
           authMethods: slot?.initialized?.authMethods ?? [],
           initialConfigOptions: extractInitialConfigOptions(slot?.initialized),
-          initialThoughtLevelsByModel: extractInitialThoughtLevelsByModel(slot?.initialized),
+          initialThoughtLevelsByModel: extractInitialThoughtLevelsByModel(
+            slot?.initialized,
+            preset.id,
+          ),
           initialModes: extractInitialModes(preset.id, slot?.initialized),
         };
       }),
