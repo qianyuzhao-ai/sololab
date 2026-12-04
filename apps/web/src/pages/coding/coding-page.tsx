@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { useAgent } from "../../lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
+import { getPreferences } from "../../lib/preferences.ts";
 import { type CodingSessionSelection, CodingWorkspace } from "./coding-workspace.tsx";
 
 // 最后打开的会话记在本机：切到别的页面（比如设置）再回来、甚至重开 App，都回到这个会话。
@@ -107,6 +108,7 @@ export function CodingPage() {
   const navigate = useNavigate();
   const { state, connect, restart, markAuthRequired } = useAgent();
   const [selection, setSelection] = useState(readSelection);
+  const [restoreOnStart] = useState(() => getPreferences().codingRestoreLastSession);
   const changeSelection = useCallback((next?: CodingSessionSelection) => {
     setSelection(next);
     writeSelection(next);
@@ -132,11 +134,13 @@ export function CodingPage() {
           connectResult={state.connectResult}
           agentStatus={state.agentStatus}
           restoreSession={
+            restoreOnStart &&
             selection &&
             (!selection.presetId || selection.presetId === state.connectResult.activePreset.id)
               ? selection
               : undefined
           }
+          defaultDraftProject={selection?.project}
           onSessionChange={changeSelection}
           onRestart={() => void restart().catch(() => {})}
           onAuthRequired={markAuthRequired}

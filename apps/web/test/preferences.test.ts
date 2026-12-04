@@ -7,24 +7,29 @@ describe("偏好设置", () => {
     expect(parsePreferences("{")).toEqual({
       theme: "system",
       codingFollowUp: "steer",
+      codingRestoreLastSession: true,
     });
   });
   it("只接受已知设置值", () => {
     expect(
-      parsePreferences('{"theme":"invalid","sendMode":"random","notifications":"yes"}'),
+      parsePreferences(
+        '{"theme":"invalid","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope"}',
+      ),
     ).toEqual({
       theme: "system",
       codingFollowUp: "steer",
+      codingRestoreLastSession: true,
     });
   });
-  it("恢复配色与后续消息偏好，并忽略旧的快捷键和通知设置", () => {
+  it("恢复配色、后续消息与启动恢复偏好，并忽略旧的快捷键和通知设置", () => {
     expect(
       parsePreferences(
-        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"queue"}',
+        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"queue","codingRestoreLastSession":false}',
       ),
     ).toEqual({
       theme: "dark",
       codingFollowUp: "queue",
+      codingRestoreLastSession: false,
     });
   });
   it("深色：手动选深色，或者跟随系统且系统是深色", () => {

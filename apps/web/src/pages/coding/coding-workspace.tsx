@@ -3,7 +3,9 @@ import type {
   AgentConnectResult,
   AgentPromptInput,
   AgentStatus,
+  SessionConfigOption,
   SessionInfo,
+  SessionModeState,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -73,8 +75,11 @@ import {
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
+  applyConfigChoicesToTemplate,
   pendingConfigOverrides,
+  pendingLegacyModeOverride,
   readProjectConfigChoices,
+  saveProjectConfigChoice,
 } from "../../lib/coding/agent-config-options.ts";
 import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
@@ -99,6 +104,14 @@ import {
   fetchAllAgentSessions,
   groupProjectsAndSessions,
 } from "../../lib/coding/project-grouping.ts";
+import {
+  type AgentConfigTemplate,
+  readAgentConfigTemplate,
+  readSessionSnapshot,
+  removeSessionSnapshot,
+  writeAgentConfigTemplate,
+  writeSessionSnapshot,
+} from "../../lib/coding/session-cache.ts";
 import {
   type AgentSessionState,
   type AgentTierInfo,
@@ -185,6 +198,7 @@ export function CodingWorkspace({
   connectResult,
   agentStatus,
   restoreSession,
+  defaultDraftProject,
   onSessionChange,
   onRestart,
   onAuthRequired,
@@ -193,6 +207,7 @@ export function CodingWorkspace({
   connectResult: AgentConnectResult;
   agentStatus: AgentStatus;
   restoreSession?: CodingSessionSelection;
+  defaultDraftProject?: string;
   onSessionChange: (selection?: CodingSessionSelection) => void;
   onRestart: () => void;
   onAuthRequired: (message: string) => void;
@@ -229,21 +244,45 @@ export function CodingWorkspace({
     retry: false,
   });
 
+  const presetId = connectResult.activePreset.id;
+  const [restoreTarget] = useState(restoreSession);
+  const [initialRestoreSnapshot] = useState(() =>
+    restoreSession ? readSessionSnapshot(presetId, restoreSession.sessionId) : undefined,
+  );
   const [sessions, setSessions] = useState<Record<string, AgentSessionState>>({});
+  const [previewSnapshots, setPreviewSnapshots] = useState<Record<string, AgentSessionState>>(() =>
+    restoreSession && initialRestoreSnapshot
+      ? { [restoreSession.sessionId]: initialRestoreSnapshot }
+      : {},
+  );
+  const [configTemplate, setConfigTemplate] = useState<AgentConfigTemplate | undefined>(() =>
+    readAgentConfigTemplate(presetId),
+  );
+  const [draftConfigRevision, setDraftConfigRevision] = useState(0);
   const [createdSessions, setCreatedSessions] = useState<SessionInfo[]>([]);
   const [knownTier, setKnownTier] = useState<AgentTierInfo | null>(null);
-  const [active, setActive] = useState<ActiveSession>();
-  const [draft, setDraft] = useState<{ key: string; project: string | null }>();
+  const [active, setActive] = useState<ActiveSession | undefined>(() =>
+    restoreSession && initialRestoreSnapshot ? restoreSession : undefined,
+  );
+  const [draft, setDraft] = useState<{ key: string; project: string | null } | undefined>(() =>
+    restoreSession
+      ? undefined
+      : { key: `draft-${crypto.randomUUID()}`, project: defaultDraftProject ?? null },
+  );
   const [boundDraft, setBoundDraft] = useState<{ key: string; sessionId: string }>();
-  const [project, setProject] = useState<string | undefined>();
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set());
+  const [project, setProject] = useState<string | undefined>(
+    () => restoreSession?.project ?? defaultDraftProject,
+  );
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
+    const initialProject = restoreSession?.project ?? defaultDraftProject;
+    return initialProject ? new Set([initialProject]) : new Set();
+  });
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [recentOpen, setRecentOpen] = useState(true);
 
   const [loadingSessionId, setLoadingSessionId] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
-  const [restoreTarget] = useState(restoreSession);
-  const [restoring, setRestoring] = useState(Boolean(restoreTarget));
+  const [restoring, setRestoring] = useState(Boolean(restoreTarget && !initialRestoreSnapshot));
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
@@ -266,12 +305,30 @@ export function CodingWorkspace({
 
   const selectionNonce = useRef(0);
   const inFlight = useRef(false);
+  const loadingPromisesRef = useRef(new Map<string, Promise<void>>());
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const activeRef = useRef(active);
   activeRef.current = active;
   const loadErrorRef = useRef(loadError);
   loadErrorRef.current = loadError;
+
+  const rememberConfigTemplate = useCallback(
+    (configOptions?: SessionConfigOption[], modes?: SessionModeState | null) => {
+      const nextOptions = configOptions?.length ? configOptions : undefined;
+      const nextModes = modes?.availableModes?.length ? modes : undefined;
+      if (!nextOptions && !nextModes) return;
+      setConfigTemplate((prev) => {
+        const merged: AgentConfigTemplate = {
+          configOptions: nextOptions ?? prev?.configOptions ?? [],
+          modes: nextModes ?? prev?.modes,
+        };
+        writeAgentConfigTemplate(presetId, merged);
+        return merged;
+      });
+    },
+    [presetId],
+  );
 
   const {
     approvals,
@@ -377,12 +434,18 @@ export function CodingWorkspace({
       const forceReload = options?.forceReload ?? false;
       const selectionWithPreset: CodingSessionSelection = {
         ...target,
-        presetId: connectResult.activePreset.id,
+        presetId,
       };
+      const existing = sessionsRef.current[target.sessionId];
+      const needsServerLoad = shouldLoadSessionFromServer(existing, {
+        canLoadSession,
+        forceReload,
+      });
 
-      // 点击当前已打开的同一个会话时直接短路，不清空时间线也不重复发 session/load。
+      // 点击当前已打开且无需重新拉取的同一个会话时直接短路，不清空时间线也不重复发 session/load。
       if (
         !forceReload &&
+        !needsServerLoad &&
         activeRef.current?.sessionId === target.sessionId &&
         !loadErrorRef.current
       ) {
@@ -404,9 +467,14 @@ export function CodingWorkspace({
       }
       onSessionChange(selectionWithPreset);
 
-      const existing = sessionsRef.current[target.sessionId];
-      if (!shouldLoadSessionFromServer(existing, { canLoadSession, forceReload })) {
+      if (!needsServerLoad) {
         setLoadingSessionId(undefined);
+        setPreviewSnapshots((current) => {
+          if (!(target.sessionId in current)) return current;
+          const next = { ...current };
+          delete next[target.sessionId];
+          return next;
+        });
         setSessions((current) => ({
           ...current,
           [target.sessionId]: applySessionMetadata(
@@ -425,6 +493,19 @@ export function CodingWorkspace({
         return;
       }
 
+      // 若本地已有快照（且非手动强制重试），先用快照秒开展示，后台静默同步服务端历史。
+      const cached = forceReload ? undefined : readSessionSnapshot(presetId, target.sessionId);
+      setPreviewSnapshots((current) => {
+        if (cached) return { ...current, [target.sessionId]: cached };
+        if (!(target.sessionId in current)) return current;
+        const next = { ...current };
+        delete next[target.sessionId];
+        return next;
+      });
+      if (cached) {
+        rememberConfigTemplate(cached.configOptions, cached.modes);
+      }
+
       setLoadingSessionId(target.sessionId);
       setSessions((current) => ({
         ...current,
@@ -437,16 +518,16 @@ export function CodingWorkspace({
         ),
       }));
 
-      try {
-        const loaded = await api.loadSession({ sessionId: target.sessionId, cwd: target.cwd });
-        if (selectionNonce.current !== nonce) return;
-        const tier = extractAgentTier(loaded._meta);
-        if (tier) setKnownTier(tier);
-        setSessions((current) => {
-          const base = current[target.sessionId] ?? createSessionState();
-          return {
-            ...current,
-            [target.sessionId]: finishSessionReplay(
+      const runLoad = (async () => {
+        try {
+          const loaded = await api.loadSession({ sessionId: target.sessionId, cwd: target.cwd });
+          if (selectionNonce.current !== nonce) return;
+          const tier = extractAgentTier(loaded._meta);
+          if (tier) setKnownTier(tier);
+          rememberConfigTemplate(loaded.configOptions ?? undefined, loaded.modes);
+          setSessions((current) => {
+            const base = current[target.sessionId] ?? createSessionState();
+            const nextState = finishSessionReplay(
               applySessionMetadata(base, {
                 title: info?.title ?? undefined,
                 updatedAt: info?.updatedAt ?? undefined,
@@ -454,21 +535,46 @@ export function CodingWorkspace({
                 modes: loaded.modes,
                 _meta: loaded._meta,
               }),
-            ),
-          };
-        });
-      } catch (err) {
-        if (selectionNonce.current !== nonce) return;
-        if (isAgentAuthRequiredError(err)) {
-          onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
-          return;
+            );
+            writeSessionSnapshot(presetId, target.sessionId, nextState);
+            return {
+              ...current,
+              [target.sessionId]: nextState,
+            };
+          });
+          setPreviewSnapshots((current) => {
+            if (!(target.sessionId in current)) return current;
+            const next = { ...current };
+            delete next[target.sessionId];
+            return next;
+          });
+        } catch (err) {
+          if (selectionNonce.current !== nonce) return;
+          setPreviewSnapshots((current) => {
+            if (!(target.sessionId in current)) return current;
+            const next = { ...current };
+            delete next[target.sessionId];
+            return next;
+          });
+          if (isAgentAuthRequiredError(err)) {
+            onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+            return;
+          }
+          setLoadError(formatSessionLoadError(err));
+        } finally {
+          if (selectionNonce.current === nonce) setLoadingSessionId(undefined);
         }
-        setLoadError(formatSessionLoadError(err));
+      })();
+      loadingPromisesRef.current.set(target.sessionId, runLoad);
+      try {
+        await runLoad;
       } finally {
-        if (selectionNonce.current === nonce) setLoadingSessionId(undefined);
+        if (loadingPromisesRef.current.get(target.sessionId) === runLoad) {
+          loadingPromisesRef.current.delete(target.sessionId);
+        }
       }
     },
-    [api, canLoadSession, connectResult.activePreset.id, onAuthRequired, onSessionChange],
+    [api, canLoadSession, onAuthRequired, onSessionChange, presetId, rememberConfigTemplate],
   );
 
   // 首次挂载尝试恢复上次打开的会话。
@@ -587,17 +693,16 @@ export function CodingWorkspace({
     const result = await api.newSession(projectPath ? { cwd: projectPath } : {});
     const tier = extractAgentTier(result._meta);
     if (tier) setKnownTier(tier);
+    rememberConfigTemplate(result.configOptions ?? undefined, result.modes);
     let initialState = createSessionState({
       configOptions: result.configOptions,
       modes: result.modes,
       meta: result._meta,
       hydrated: true,
     });
-    // 按项目记住的偏好自动同步模型 / 思考等级 / 模式。
-    const overrides = pendingConfigOverrides(
-      initialState.configOptions,
-      readProjectConfigChoices(projectPath ?? undefined),
-    );
+    // 按项目（或无项目）记住的偏好自动同步模型 / 思考等级 / 权限模式。
+    const savedChoices = readProjectConfigChoices(projectPath ?? undefined);
+    const overrides = pendingConfigOverrides(initialState.configOptions, savedChoices);
     for (const override of overrides) {
       try {
         const updated = await api.setConfigOption({
@@ -608,6 +713,24 @@ export function CodingWorkspace({
         initialState = applySessionMetadata(initialState, {
           configOptions: updated.configOptions,
         });
+        rememberConfigTemplate(updated.configOptions, initialState.modes);
+      } catch {
+        // 单个偏好应用失败不阻断发送。
+      }
+    }
+    const legacyMode = pendingLegacyModeOverride(
+      initialState.modes ?? undefined,
+      initialState.configOptions,
+      savedChoices,
+    );
+    if (legacyMode) {
+      try {
+        await api.setMode({ sessionId: result.sessionId, modeId: legacyMode });
+        initialState = applySessionUpdate(initialState, {
+          sessionUpdate: "current_mode_update",
+          currentModeId: legacyMode,
+        });
+        rememberConfigTemplate(initialState.configOptions, initialState.modes);
       } catch {
         // 单个偏好应用失败不阻断发送。
       }
@@ -634,7 +757,7 @@ export function CodingWorkspace({
       expandProject(projectPath);
     }
     setActive(nextActive);
-    onSessionChange({ ...nextActive, presetId: connectResult.activePreset.id });
+    onSessionChange({ ...nextActive, presetId });
     void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
     return nextActive;
   }
@@ -680,6 +803,11 @@ export function CodingWorkspace({
     if (!target) {
       if (!draft) return false;
       target = await createSessionForDraft(draft.project, draft.key);
+    } else {
+      // 若该会话正通过本地快照秒开并在后台同步 session/load，先等同步结束再发消息，避免撞车。
+      const pendingLoad = loadingPromisesRef.current.get(target.sessionId);
+      if (pendingLoad) await pendingLoad;
+      if (loadErrorRef.current) return false;
     }
     // 拿到 sessionId 后立刻在后台启动 prompt（executePrompt 会先同步写入乐观用户消息与 inProgress 态），
     // 不阻塞输入框清空和回复期间的排队发送。
@@ -715,7 +843,14 @@ export function CodingWorkspace({
     if (!canCloseSession) return;
     await api.closeSession({ sessionId: target.sessionId });
     clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
+    removeSessionSnapshot(presetId, target.sessionId);
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
+    setPreviewSnapshots((current) => {
+      if (!(target.sessionId in current)) return current;
+      const next = { ...current };
+      delete next[target.sessionId];
+      return next;
+    });
     setSessions((current) => {
       const next = { ...current };
       delete next[target.sessionId];
@@ -876,7 +1011,40 @@ export function CodingWorkspace({
     showRightPanel("browser");
   }
 
-  const activeSessionState = active ? sessions[active.sessionId] : undefined;
+  const liveSessionState = active ? sessions[active.sessionId] : undefined;
+  const previewSnapshot = active ? previewSnapshots[active.sessionId] : undefined;
+  const isBackgroundSyncing = Boolean(
+    active && loadingSessionId === active.sessionId && previewSnapshot,
+  );
+  const activeSessionState = isBackgroundSyncing ? previewSnapshot : liveSessionState;
+
+  // 当前会话完成同步且不在生成中时，更新本地快照供下次秒开。
+  useEffect(() => {
+    if (!active || !liveSessionState?.hydrated || isSessionRunning(liveSessionState)) return;
+    writeSessionSnapshot(presetId, active.sessionId, liveSessionState);
+  }, [active, liveSessionState, presetId]);
+
+  // 为新聊天草稿窗口合成可用的模型 / 思考强度 / 权限模式选项。
+  const effectiveConfigTemplate = useMemo(() => {
+    if (configTemplate) return configTemplate;
+    for (const candidate of Object.values(sessions)) {
+      if (candidate.configOptions.length > 0 || candidate.modes?.availableModes?.length) {
+        return {
+          configOptions: candidate.configOptions,
+          modes: candidate.modes ?? undefined,
+        };
+      }
+    }
+    return undefined;
+  }, [configTemplate, sessions]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draftConfigRevision 用于在草稿修改偏好后重新读取。
+  const draftConfig = useMemo(() => {
+    if (active || !draft || !effectiveConfigTemplate) return undefined;
+    const choices = readProjectConfigChoices(draft.project ?? undefined);
+    return applyConfigChoicesToTemplate(effectiveConfigTemplate, choices);
+  }, [active, draft, effectiveConfigTemplate, draftConfigRevision]);
+
   const activeTier = activeSessionState?.tier ?? knownTier;
   const agentDisplayName =
     connectResult.agentInfo?.name || agentStatus.activePreset.name || "ACP Agent";
@@ -1425,11 +1593,18 @@ export function CodingWorkspace({
               }
               sessionId={active?.sessionId}
               sessionState={activeSessionState}
+              draftConfigOptions={draftConfig?.configOptions}
+              draftModes={draftConfig?.modes}
+              onDraftConfigChange={(configId, value) => {
+                saveProjectConfigChoice(draft?.project ?? undefined, configId, value);
+                setDraftConfigRevision((n) => n + 1);
+              }}
               draftKey={composerDraftKey({
                 sessionId: active?.sessionId,
                 draftProject: !active && draft ? draft.project : undefined,
               })}
-              loading={Boolean(active && loadingSessionId === active.sessionId)}
+              loading={Boolean(active && loadingSessionId === active.sessionId && !previewSnapshot)}
+              syncing={isBackgroundSyncing}
               restoring={restoring}
               loadError={loadError}
               onRetryLoad={
@@ -1455,24 +1630,27 @@ export function CodingWorkspace({
                 if (active) void promptQueue.drain(active.sessionId, executePrompt);
               }}
               onSendPrompt={handleSendPrompt}
-              onConfigOptionsUpdated={(sid, configOptions) =>
+              onConfigOptionsUpdated={(sid, configOptions) => {
+                rememberConfigTemplate(configOptions);
                 setSessions((current) => ({
                   ...current,
                   [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
                     configOptions,
                   }),
-                }))
-              }
+                }));
+              }}
               onModeUpdated={(sid, modeId) =>
                 setSessions((current) => {
                   const prev = current[sid];
                   if (!prev) return current;
+                  const next = applySessionUpdate(prev, {
+                    sessionUpdate: "current_mode_update",
+                    currentModeId: modeId,
+                  });
+                  rememberConfigTemplate(next.configOptions, next.modes);
                   return {
                     ...current,
-                    [sid]: applySessionUpdate(prev, {
-                      sessionUpdate: "current_mode_update",
-                      currentModeId: modeId,
-                    }),
+                    [sid]: next,
                   };
                 })
               }

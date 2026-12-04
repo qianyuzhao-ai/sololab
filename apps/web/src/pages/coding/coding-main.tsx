@@ -7,6 +7,7 @@ import type {
   PendingPermission,
   RequestPermissionOutcome,
   SessionConfigOption,
+  SessionModeState,
 } from "@sololab/desktop/api";
 import { Folder, FolderOpen, MessageSquare, Mic, Paperclip, Plus, Terminal, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -105,7 +106,11 @@ type CodingMainProps = {
   onChooseProject: () => void;
   sessionId?: string;
   sessionState?: AgentSessionState;
+  draftConfigOptions?: SessionConfigOption[];
+  draftModes?: SessionModeState;
+  onDraftConfigChange?: (configId: string, value: string | boolean) => void;
   loading?: boolean;
+  syncing?: boolean;
   restoring?: boolean;
   loadError?: string;
   onRetryLoad?: () => void;
@@ -146,7 +151,11 @@ function CodingMainContent({
   onChooseProject,
   sessionId,
   sessionState,
+  draftConfigOptions,
+  draftModes,
+  onDraftConfigChange,
   loading,
+  syncing,
   restoring,
   loadError,
   onRetryLoad,
@@ -217,9 +226,13 @@ function CodingMainContent({
   const settingsDisabled =
     sending || updatingConfig || Boolean(activeTurn) || Boolean(loading) || Boolean(loadError);
 
+  const effectiveConfigOptions = sessionId
+    ? (sessionState?.configOptions ?? [])
+    : (draftConfigOptions ?? []);
+  const effectiveModes = sessionId ? sessionState?.modes : draftModes;
   const { model, thoughtLevel, mode, extras, modeFromLegacy } = useMemo(
-    () => partitionConfigOptions(sessionState?.configOptions ?? [], sessionState?.modes),
-    [sessionState?.configOptions, sessionState?.modes],
+    () => partitionConfigOptions(effectiveConfigOptions, effectiveModes),
+    [effectiveConfigOptions, effectiveModes],
   );
   const currentModelOption = findCurrentSelectOption(model);
   const currentThoughtOption = findCurrentSelectOption(thoughtLevel);
@@ -264,7 +277,11 @@ function CodingMainContent({
 
   // ---- 配置选项变更（session/set_config_option / session/set_mode） ----
   async function applyConfigOption(configId: string, value: string | boolean) {
-    if (!sessionId || updatingConfig) return;
+    if (updatingConfig) return;
+    if (!sessionId) {
+      if (canCreateDraft) onDraftConfigChange?.(configId, value);
+      return;
+    }
     setUpdatingConfig(true);
     setActionError(undefined);
     try {
@@ -283,7 +300,13 @@ function CodingMainContent({
   }
 
   async function applyMode(modeId: string) {
-    if (!sessionId || updatingConfig) return;
+    if (updatingConfig) return;
+    if (!sessionId) {
+      if (canCreateDraft) {
+        onDraftConfigChange?.(!modeFromLegacy && mode ? mode.id : "mode", modeId);
+      }
+      return;
+    }
     if (!modeFromLegacy && mode) {
       await applyConfigOption(mode.id, modeId);
       return;
@@ -633,7 +656,7 @@ function CodingMainContent({
           onScroll={updateStick}
         >
           <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]">
-            {restoring || loading ? (
+            {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}
               </p>
@@ -954,7 +977,9 @@ function CodingMainContent({
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={settingsDisabled || !sessionId}
+                        disabled={
+                          settingsDisabled || Boolean(syncing) || (!sessionId && !canCreateDraft)
+                        }
                         aria-label={`模型和思考等级，${currentModelOption?.name ?? "模型"}${currentThoughtOption ? `，${formatThoughtLevelLabel(currentThoughtOption)}` : ""}`}
                       >
                         <span className="max-w-44 truncate">
@@ -1082,7 +1107,9 @@ function CodingMainContent({
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={settingsDisabled || !sessionId}
+                        disabled={
+                          settingsDisabled || Boolean(syncing) || (!sessionId && !canCreateDraft)
+                        }
                         aria-label={`模式，${currentModeFormatted?.label ?? mode.currentValue}`}
                       >
                         {currentModeFormatted?.label ?? mode.currentValue}

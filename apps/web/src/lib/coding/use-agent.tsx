@@ -129,28 +129,23 @@ async function start(restart: boolean): Promise<AgentConnectResult> {
   ensureEventWatch();
   publish({ status: "connecting" });
   const api = desktop().agent;
-  let initialStatus: AgentStatus | undefined;
   try {
-    initialStatus = await api.status();
-    if (!initialStatus.probe.installed) {
-      publish({ status: "cliMissing", agentStatus: initialStatus });
-      throw new Error(`未找到本机 ${initialStatus.activePreset.name} CLI`);
-    }
     const connectResult = restart ? await api.restart() : await api.connect();
-    const agentStatus = await api.status().catch(() => initialStatus as AgentStatus);
+    const agentStatus = await api.status();
     publish({ status: "ready", api, connectResult, agentStatus });
     return connectResult;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (state.status === "cliMissing") throw error;
-    if (isAgentAuthRequiredError(error)) {
-      const agentStatus = initialStatus ?? (await api.status().catch(() => undefined));
-      if (agentStatus) {
-        publish({ status: "authRequired", agentStatus, message });
-        throw error;
-      }
+    const agentStatus = await api.status().catch(() => undefined);
+    if (agentStatus && !agentStatus.probe.installed) {
+      publish({ status: "cliMissing", agentStatus });
+      throw error;
     }
-    publish({ status: "error", message, agentStatus: initialStatus });
+    if (isAgentAuthRequiredError(error) && agentStatus) {
+      publish({ status: "authRequired", agentStatus, message });
+      throw error;
+    }
+    publish({ status: "error", message, agentStatus });
     throw error;
   }
 }
