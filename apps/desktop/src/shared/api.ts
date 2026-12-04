@@ -1,5 +1,12 @@
 import type { AgentApi } from "./agent.ts";
 import type {
+  MemoryCreateInput,
+  MemoryEvent,
+  MemoryItem,
+  MemorySettings,
+  MemoryUpdateInput,
+} from "./memory.ts";
+import type {
   NoteBlock,
   NoteExportAsset,
   NoteExportFormat,
@@ -95,6 +102,25 @@ export type {
 } from "./agent.ts";
 export { unwrapAgentOutcome } from "./agent.ts";
 
+export type {
+  MemoryCreateInput,
+  MemoryErrorCode,
+  MemoryEvent,
+  MemoryItem,
+  MemorySettings,
+  MemorySource,
+  MemoryUpdateInput,
+} from "./memory.ts";
+export {
+  formatPinnedMemoryPrompt,
+  MAX_MEMORY_CONTENT_LENGTH,
+  MAX_PINNED_CONTEXT_CHARS,
+  MAX_PINNED_MEMORIES,
+  MEMORY_TAG_CLOSE,
+  MEMORY_TAG_OPEN,
+  stripInjectedMemoryText,
+  wrapInjectedMemoryBlock,
+} from "./memory.ts";
 export type {
   NoteBlock,
   NoteExportAsset,
@@ -316,6 +342,18 @@ export interface DesktopApi {
     ): Promise<string | null>;
     onEvent(listener: (event: PagesEvent) => void): () => void;
   };
+  /** 全局个人记忆（SQLite + 本机 sololab_memory MCP）。 */
+  memories: {
+    list(): Promise<MemoryItem[]>;
+    search(query: string): Promise<MemoryItem[]>;
+    create(input: MemoryCreateInput): Promise<MemoryItem>;
+    update(id: string, input: MemoryUpdateInput): Promise<MemoryItem>;
+    remove(id: string): Promise<void>;
+    clear(): Promise<number>;
+    settings(): Promise<MemorySettings>;
+    saveSettings(input: Partial<MemorySettings>): Promise<MemorySettings>;
+    onEvent(listener: (event: MemoryEvent) => void): () => void;
+  };
   /** 用量统计与 Antigravity 配额监控。 */
   usage: {
     getQuota(): Promise<QuotaSnapshot>;
@@ -421,6 +459,15 @@ export const channels = {
   pagesExportFile: "pages:export-file",
   pagesReadExportImage: "pages:read-export-image",
   pagesEvent: "pages:event",
+  memoriesList: "memories:list",
+  memoriesSearch: "memories:search",
+  memoriesCreate: "memories:create",
+  memoriesUpdate: "memories:update",
+  memoriesRemove: "memories:remove",
+  memoriesClear: "memories:clear",
+  memoriesGetSettings: "memories:get-settings",
+  memoriesSaveSettings: "memories:save-settings",
+  memoriesEvent: "memories:event",
   usageGetQuota: "usage:get-quota",
   usageRefreshQuota: "usage:refresh-quota",
   usageSummary: "usage:summary",

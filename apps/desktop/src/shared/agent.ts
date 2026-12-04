@@ -216,6 +216,7 @@ export type AgentStatus = {
   /** 所有已启用 Agent 的当前状态快照。 */
   agents: AgentInstanceStatus[];
   notesMcp: AgentMcpStatus;
+  memoryMcp: AgentMcpStatus;
   scratchCwd: string;
 };
 

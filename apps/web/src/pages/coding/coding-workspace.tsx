@@ -1662,6 +1662,7 @@ export function CodingWorkspace({
               }
               capabilities={capabilitiesForPreset(activeSessionPresetId)}
               notesMcp={agentStatus.notesMcp}
+              memoryMcp={agentStatus.memoryMcp}
               project={currentProject}
               projectMenuDisabled={busy}
               projects={projects}
@@ -1767,6 +1768,7 @@ export function CodingWorkspace({
                 sessionId={active?.sessionId}
                 sessionState={activeSessionState}
                 notesMcp={agentStatus.notesMcp}
+                memoryMcp={agentStatus.memoryMcp}
                 agentName={agentDisplayName}
               />
             )}

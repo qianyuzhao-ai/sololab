@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { type AgentEvent, isAuthRequiredError, serializeAgentError } from "@sololab/agent-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentEventBatcher } from "../src/main/agent-batcher.ts";
-import { AgentCenter, extractInitialConfigOptions } from "../src/main/agent-center.ts";
+import {
+  AgentCenter,
+  extractInitialConfigOptions,
+  isMemoryMcpToolCall,
+} from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
 import { ThreadOrigins } from "../src/main/thread-origins.ts";
 import { unwrapAgentOutcome } from "../src/shared/agent.ts";
@@ -12,7 +16,14 @@ import { unwrapAgentOutcome } from "../src/shared/agent.ts";
 const fakeAcpServer = join(import.meta.dirname, "fixtures", "fake-acp-server.mjs");
 const centers: AgentCenter[] = [];
 
-function makeCenter(options: { restartDelaysMs?: number[]; notesMcpUrl?: string } = {}) {
+function makeCenter(
+  options: {
+    restartDelaysMs?: number[];
+    notesMcpUrl?: string;
+    memoryMcpUrl?: string;
+    getMemoryPrompt?: () => string;
+  } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "sololab-agent-center-"));
   const originsFile = join(dir, "origins.json");
   const configFile = join(dir, "agent-config.json");
@@ -23,6 +34,8 @@ function makeCenter(options: { restartDelaysMs?: number[]; notesMcpUrl?: string 
     clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
     origins: new ThreadOrigins(originsFile),
     getNotesMcpUrl: async () => options.notesMcpUrl,
+    getMemoryMcpUrl: async () => options.memoryMcpUrl,
+    getMemoryPrompt: options.getMemoryPrompt,
     launchOverride: async () => {
       launches += 1;
       return { bin: process.execPath, args: [fakeAcpServer] };
@@ -415,5 +428,80 @@ describe("AgentEventBatcher", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("同时挂载 sololab_memory MCP、自动放行记忆工具审批，并在首轮及记忆变更时注入常驻记忆", async () => {
+    let memoryPrompt = "偏好：回答简短";
+    const { center, events } = makeCenter({
+      notesMcpUrl: "http://127.0.0.1:47822/mcp",
+      memoryMcpUrl: "http://127.0.0.1:47824/mcp",
+      getMemoryPrompt: () => memoryPrompt,
+    });
+    await center.connect();
+
+    const status = await center.status();
+    expect(status.memoryMcp).toEqual({
+      name: "sololab_memory",
+      running: true,
+      url: "http://127.0.0.1:47824/mcp",
+    });
+
+    const created = await center.newSession({ cwd: "/repo-mem" });
+    expect((created._meta as { mcpServers?: unknown[] } | undefined)?.mcpServers).toEqual([
+      { type: "http", name: "sololab_notes", url: "http://127.0.0.1:47822/mcp", headers: [] },
+      { type: "http", name: "sololab_memory", url: "http://127.0.0.1:47824/mcp", headers: [] },
+    ]);
+
+    // 首轮应自动在末尾附加 <sololab_memory> 块
+    const firstTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第一轮" }],
+    });
+    const firstBlocks = (firstTurn._meta as { promptBlocks?: Array<{ text?: string }> })
+      ?.promptBlocks;
+    expect(firstBlocks).toHaveLength(2);
+    expect(firstBlocks?.[1]?.text).toContain("<sololab_memory>");
+    expect(firstBlocks?.[1]?.text).toContain("偏好：回答简短");
+
+    // 常驻记忆未变化时，第二轮不重复注入
+    const secondTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第二轮" }],
+    });
+    const secondBlocks = (secondTurn._meta as { promptBlocks?: unknown[] })?.promptBlocks;
+    expect(secondBlocks).toHaveLength(1);
+
+    // 常驻记忆变化后，下一轮自动补发最新快照
+    memoryPrompt = "偏好：回答简短，默认 pnpm";
+    const thirdTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第三轮" }],
+    });
+    const thirdBlocks = (thirdTurn._meta as { promptBlocks?: Array<{ text?: string }> })
+      ?.promptBlocks;
+    expect(thirdBlocks).toHaveLength(2);
+    expect(thirdBlocks?.[1]?.text).toContain("默认 pnpm");
+
+    // sololab_memory 工具权限请求自动放行，不向前端发 permissionRequested
+    events.length = 0;
+    const memApproveRes = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "__approve_memory__" }],
+    });
+    expect(memApproveRes.stopReason).toBe("end_turn");
+    expect(events.some((e) => e.kind === "permissionRequested")).toBe(false);
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "sessionUpdate" &&
+          e.notification.update.sessionUpdate === "agent_message_chunk" &&
+          e.notification.update.content.type === "text" &&
+          e.notification.update.content.text === "approval:selected:allow_once",
+      ),
+    ).toBe(true);
+
+    expect(isMemoryMcpToolCall({ name: "mcp_sololab_memory_remember" })).toBe(true);
+    expect(isMemoryMcpToolCall({ name: "mcp__sololab_memory__recall" })).toBe(true);
+    expect(isMemoryMcpToolCall({ name: "mcp_sololab_notes_notes_read" })).toBe(false);
   });
 });

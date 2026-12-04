@@ -92,13 +92,14 @@ function aggregateTurnUsage(turns: AgentTurn[]) {
 
 /**
  * 会话栏：在对话区和右侧面板之间单独的一栏，可以跟右侧面板同时开。
- * 环境（Agent、项目、分支）、上下文用量、连接器（sololab_notes MCP）、正在执行的工具调用。
+ * 环境（Agent、项目、分支）、上下文用量、连接器（sololab_notes / sololab_memory MCP）、正在执行的工具调用。
  */
 export function CodingSessionPanel({
   project,
   sessionId,
   sessionState,
   notesMcp,
+  memoryMcp,
   agentName,
   className,
 }: {
@@ -106,6 +107,7 @@ export function CodingSessionPanel({
   sessionId?: string;
   sessionState?: AgentSessionState;
   notesMcp?: AgentMcpStatus;
+  memoryMcp?: AgentMcpStatus;
   agentName?: string;
   className?: string;
 }) {
@@ -190,26 +192,42 @@ export function CodingSessionPanel({
         title="连接器"
         summary={
           <span className="text-muted-foreground">
-            {!notesMcp ? "—" : notesMcp.running ? "1 个已连接" : "未运行"}
+            {(() => {
+              const mcps = [notesMcp, memoryMcp].filter((item): item is AgentMcpStatus =>
+                Boolean(item),
+              );
+              if (mcps.length === 0) return "—";
+              const connected = mcps.filter((item) => item.running).length;
+              return connected > 0 ? `${connected} 个已连接` : "未运行";
+            })()}
           </span>
         }
       >
-        {notesMcp ? (
-          <ul className="pb-2">
-            <li
-              className="flex h-8 min-w-0 items-center gap-3 text-sm"
-              title={notesMcp.url ?? undefined}
-            >
-              <Plug aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{notesMcp.name}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {notesMcp.running ? "已连接" : "未启动"}
-              </span>
-            </li>
-          </ul>
-        ) : (
-          <Detail>SoloLab 会话会自动挂载本机笔记 MCP 服务。</Detail>
-        )}
+        {(() => {
+          const mcps = [notesMcp, memoryMcp].filter((item): item is AgentMcpStatus =>
+            Boolean(item),
+          );
+          if (mcps.length === 0) {
+            return <Detail>SoloLab 会话会自动挂载本机笔记与个人记忆 MCP 服务。</Detail>;
+          }
+          return (
+            <ul className="pb-2">
+              {mcps.map((mcp) => (
+                <li
+                  key={mcp.name}
+                  className="flex h-8 min-w-0 items-center gap-3 text-sm"
+                  title={mcp.url ?? undefined}
+                >
+                  <Plug aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{mcp.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {mcp.running ? "已连接" : "未启动"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
       </Expandable>
 
       <section aria-label="进行中的工具" className="py-3">

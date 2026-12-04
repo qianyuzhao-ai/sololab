@@ -38,6 +38,8 @@ import { setAppIdentity } from "./app-identity.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { MemoryMcp } from "./memory-mcp.ts";
+import { MemoryStore } from "./memory-store.ts";
 import { checkNotesAI } from "./notes-ai-check.ts";
 import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
@@ -99,6 +101,12 @@ const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
 /** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，ACP Agent 照常能用，只是没有笔记工具。 */
 let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
+/** 全局个人记忆：存在 App 数据目录的数据库里，跨项目与跨 Agent 共享。 */
+const memories = new MemoryStore(join(app.getPath("userData"), "memories"));
+const memoryMcp = new MemoryMcp(() => memories);
+const MEMORY_MCP_PORT = app.isPackaged ? 47823 : 47824;
+let memoryMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
 const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
@@ -121,6 +129,8 @@ const agentCenter = new AgentCenter({
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => notesMcpUrl,
+  getMemoryMcpUrl: () => memoryMcpUrl,
+  getMemoryPrompt: () => memories.promptContext(),
   usageTracker,
 });
 
@@ -575,6 +585,36 @@ function registerIpc() {
     pages.readAsset(string(id), string(fileName)),
   );
 
+  // ---- 个人记忆 ----
+  handle(channels.memoriesList, () => memories.list());
+  handle(channels.memoriesSearch, (_event, query: unknown) => memories.search(string(query)));
+  handle(channels.memoriesCreate, (_event, input: unknown) => {
+    const obj = record(input, "记忆参数必须是对象");
+    const source = obj.source === "agent" ? "agent" : obj.source === undefined ? "user" : undefined;
+    if (!source) throw new Error("记忆来源格式不对");
+    return memories.create({
+      content: string(obj.content),
+      pinned: optionalBoolean(obj.pinned),
+      source,
+    });
+  });
+  handle(channels.memoriesUpdate, (_event, id: unknown, input: unknown) => {
+    const obj = record(input, "记忆更新参数必须是对象");
+    return memories.update(string(id), {
+      content: optionalString(obj.content),
+      pinned: optionalBoolean(obj.pinned),
+    });
+  });
+  handle(channels.memoriesRemove, (_event, id: unknown) => memories.remove(string(id)));
+  handle(channels.memoriesClear, () => memories.clear());
+  handle(channels.memoriesGetSettings, () => memories.getSettings());
+  handle(channels.memoriesSaveSettings, (_event, input: unknown) => {
+    const obj = record(input, "记忆设置必须是对象");
+    return memories.saveSettings({
+      enabled: optionalBoolean(obj.enabled),
+    });
+  });
+
   handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
   handle(channels.usageRefreshQuota, () => usageQuota.refresh());
   handle(channels.usageSummary, (_event, range: unknown, filter: unknown) => {
@@ -666,6 +706,12 @@ function optionalString(value: unknown): string | undefined {
   return string(value);
 }
 
+function optionalBoolean(value: unknown): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new Error("参数必须是布尔值");
+  return value;
+}
+
 function optionalStringArray(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
@@ -730,6 +776,7 @@ if (!app.requestSingleInstanceLock()) {
     );
     registerIpc();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
+    memories.subscribe((event) => sendToUi(channels.memoriesEvent, event));
     usageStore.subscribe((event) => sendUsageEvent(event));
     usageTracker.subscribe((tasks) => sendUsageEvent({ kind: "activeTasksChanged", tasks }));
     usageQuota.subscribe((quota) => sendUsageEvent({ kind: "quotaUpdated", quota }));
@@ -742,6 +789,10 @@ if (!app.requestSingleInstanceLock()) {
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
     notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
       console.error("笔记的 MCP 服务没起来：", error);
+      return undefined;
+    });
+    memoryMcpUrl = memoryMcp.start(MEMORY_MCP_PORT).catch((error) => {
+      console.error("记忆的 MCP 服务没起来：", error);
       return undefined;
     });
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
@@ -767,6 +818,8 @@ if (!app.requestSingleInstanceLock()) {
     usageStore.close();
     void notesMcp.stop();
     pages.close();
+    void memoryMcp.stop();
+    memories.close();
     void agentCenter.shutdown().finally(() => app.quit());
   });
 }
