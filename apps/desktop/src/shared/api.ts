@@ -5,6 +5,7 @@ import type {
   RequestOutcome,
   ServerReply,
 } from "@sololab/codex-protocol";
+import type { AgentApi } from "./agent.ts";
 import type {
   NoteBlock,
   NoteExportAsset,
@@ -17,6 +18,73 @@ import type {
   TrashedPage,
 } from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+
+export type {
+  AgentApi,
+  AgentAttachmentKind,
+  AgentCancelParams,
+  AgentCapabilities,
+  AgentCloseSessionParams,
+  AgentConfig,
+  AgentConfigInput,
+  AgentConfigSnapshot,
+  AgentConnectionState,
+  AgentConnectResult,
+  AgentCustomConfig,
+  AgentEvent,
+  AgentForkSessionParams,
+  AgentListSessionsParams,
+  AgentLoadSessionParams,
+  AgentMcpStatus,
+  AgentNewSessionParams,
+  AgentNewSessionResult,
+  AgentPreset,
+  AgentPresetId,
+  AgentPresetOverride,
+  AgentProbeResult,
+  AgentProject,
+  AgentPromptInput,
+  AgentPromptParams,
+  AgentRequestOutcome,
+  AgentSetConfigOptionParams,
+  AgentSetModeParams,
+  AgentStatus,
+  AuthMethod,
+  AvailableCommand,
+  CloseSessionResponse,
+  ContentBlock,
+  ForkSessionResponse,
+  Implementation,
+  ListSessionsResponse,
+  LoadSessionResponse,
+  NewSessionResponse,
+  PendingPermission,
+  PermissionOption,
+  PermissionOptionKind,
+  Plan,
+  PlanEntry,
+  PromptResponse,
+  RequestPermissionOutcome,
+  SerializedAgentError,
+  SessionConfigOption,
+  SessionConfigSelectGroup,
+  SessionConfigSelectOption,
+  SessionId,
+  SessionInfo,
+  SessionModeState,
+  SessionNotification,
+  SessionUpdate,
+  SetSessionConfigOptionResponse,
+  SetSessionModeResponse,
+  StopReason,
+  ToolCall,
+  ToolCallContent,
+  ToolCallLocation,
+  ToolCallStatus,
+  ToolKind,
+  UsageUpdate,
+} from "./agent.ts";
+export { unwrapAgentOutcome } from "./agent.ts";
 
 export type {
   NoteBlock,
@@ -89,7 +157,41 @@ export type BrowserEvent =
 /** 浏览器视图在窗口里的位置和大小，单位是 CSS 像素。 */
 export type BrowserRect = { x: number; y: number; width: number; height: number };
 
+/** 本地目录里的单个条目。 */
+export type FileDirectoryEntry = {
+  name: string;
+  isDirectory: boolean;
+  isFile: boolean;
+};
+
+/** 读取本地文件的结果（base64 编码 + 原始字节数）。 */
+export type FileReadResult = {
+  dataBase64: string;
+  bytes: number;
+};
+
+/** 本地文件监听推送事件，changedPaths 为发生变动的绝对路径列表。 */
+export type FileWatchEvent = {
+  watchId: string;
+  changedPaths: string[];
+};
+
+/** 模糊文件搜索命中条目，path 为相对项目根目录的路径。 */
+export type FileSearchHit = {
+  path: string;
+  fileName: string;
+};
+
+/** 只读 Git 子命令执行结果。 */
+export type GitExecResult = {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+};
+
 export interface DesktopApi {
+  /** 标准 ACP 编码 Agent 引擎（默认本机 agy acp）。 */
+  agent: AgentApi;
   notesAI: NotesAIPort & {
     settings(): Promise<NotesAISettings>;
     saveSettings(input: NotesAISettingsInput): Promise<NotesAISettings>;
@@ -163,6 +265,24 @@ export interface DesktopApi {
     openWith(path: string, app: string | null): Promise<void>;
     /** 在 Finder 里选中。 */
     reveal(path: string): Promise<void>;
+    /** 列出目录内的一层文件和子目录。 */
+    readDirectory(path: string): Promise<FileDirectoryEntry[]>;
+    /** 读取本地文件（base64，最大 10 MB）。 */
+    readFile(path: string): Promise<FileReadResult>;
+    /** 写入本地文件（base64，最大 10 MB）。 */
+    writeFile(path: string, dataBase64: string, options?: { mkdirp?: boolean }): Promise<void>;
+    /** 递归创建目录。 */
+    createDirectory(path: string): Promise<void>;
+    /** 监听目录变动。 */
+    watch(watchId: string, path: string): Promise<void>;
+    /** 停止监听。 */
+    unwatch(watchId: string): Promise<void>;
+    /** 订阅文件变动事件。 */
+    onChanged(listener: (event: FileWatchEvent) => void): () => void;
+    /** 在项目目录下按文件名模糊搜索（自动忽略 .git / .gitignore）。 */
+    searchFiles(root: string, query: string): Promise<FileSearchHit[]>;
+    /** 执行受白名单限制的只读 Git 子命令。 */
+    gitExec(cwd: string, args: string[]): Promise<GitExecResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -212,6 +332,31 @@ export interface DesktopApi {
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
 export const channels = {
+  agentConnect: "agent:connect",
+  agentStatus: "agent:status",
+  agentRestart: "agent:restart",
+  agentStderr: "agent:stderr",
+  agentListSessions: "agent:list-sessions",
+  agentNewSession: "agent:new-session",
+  agentLoadSession: "agent:load-session",
+  agentForkSession: "agent:fork-session",
+  agentCloseSession: "agent:close-session",
+  agentPrompt: "agent:prompt",
+  agentCancel: "agent:cancel",
+  agentSetConfigOption: "agent:set-config-option",
+  agentSetMode: "agent:set-mode",
+  agentRespondPermission: "agent:respond-permission",
+  agentEvents: "agent:events",
+  agentListProjects: "agent:list-projects",
+  agentAddProject: "agent:add-project",
+  agentRemoveProject: "agent:remove-project",
+  agentPickProject: "agent:pick-project",
+  agentPickFolder: "agent:pick-folder",
+  agentPickAttachments: "agent:pick-attachments",
+  agentDroppedAttachments: "agent:dropped-attachments",
+  agentGetConfig: "agent:get-config",
+  agentSaveConfig: "agent:save-config",
+  agentProbe: "agent:probe",
   notesAISettings: "notes-ai:settings",
   notesAITest: "notes-ai:test",
   notesAIStart: "notes-ai:start",
@@ -251,6 +396,15 @@ export const channels = {
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",
+  filesReadDirectory: "files:read-directory",
+  filesReadFile: "files:read-file",
+  filesWriteFile: "files:write-file",
+  filesCreateDirectory: "files:create-directory",
+  filesWatch: "files:watch",
+  filesUnwatch: "files:unwatch",
+  filesChanged: "files:changed",
+  filesSearch: "files:search",
+  filesGitExec: "files:git-exec",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",

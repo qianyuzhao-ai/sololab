@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { serializeAgentError } from "@sololab/agent-protocol";
 import { type RequestId, type ServerReply, serializeError } from "@sololab/codex-protocol";
 import {
   app,
@@ -19,8 +20,21 @@ import {
   session,
   shell,
 } from "electron";
-import { type BrowserRect, channels, type NoteBlock, type ThemeSource } from "../shared/api.ts";
+import {
+  type AgentPresetId,
+  type AgentPromptInput,
+  type AgentRequestOutcome,
+  type BrowserRect,
+  channels,
+  type NoteBlock,
+  type RequestPermissionOutcome,
+  type ThemeSource,
+} from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
+import { AgentEventBatcher } from "./agent-batcher.ts";
+import { AgentCenter } from "./agent-center.ts";
+import { AgentConfigStore } from "./agent-config.ts";
+import { AgentProjectsStore } from "./agent-projects.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
@@ -45,6 +59,15 @@ import {
 import { loadShellPath } from "./shell-path.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
+import {
+  createWorkspaceDirectory,
+  FileWatchers,
+  gitExec,
+  readDirectory,
+  readWorkspaceFile,
+  searchWorkspaceFiles,
+  writeWorkspaceFile,
+} from "./workspace-files.ts";
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
@@ -82,6 +105,15 @@ const codex = new CodexCenter({
   origins: new ThreadOrigins(join(app.getPath("userData"), "codex-thread-origins.json")),
 });
 
+const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
+const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
+const agentCenter = new AgentCenter({
+  config: agentConfig,
+  clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
+  origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
+  getNotesMcpUrl: () => notesMcpUrl,
+});
+
 /** 中心的事件攒一帧再发给界面。 */
 const batcher = new EventBatcher((events) => {
   const contents = mainWindow?.webContents;
@@ -90,8 +122,15 @@ const batcher = new EventBatcher((events) => {
 /** 界面这边的订阅。页面每次（重新）连接都换一个新的，中心会补发还没回答的审批。 */
 let unsubscribeUi: (() => void) | undefined;
 
+const agentBatcher = new AgentEventBatcher((events) => {
+  const contents = mainWindow?.webContents;
+  if (contents && !contents.isDestroyed()) contents.send(channels.agentEvents, events);
+});
+let unsubscribeAgentUi: (() => void) | undefined;
+
 const terminals = new Terminals();
 const browsers = new Browsers(() => mainWindow);
+const fileWatchers = new FileWatchers();
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
@@ -102,6 +141,23 @@ function attachUi() {
   unsubscribeUi?.();
   batcher.clear();
   unsubscribeUi = codex.subscribe((event) => batcher.push(event));
+}
+
+function attachAgentUi() {
+  unsubscribeAgentUi?.();
+  agentBatcher.clear();
+  unsubscribeAgentUi = agentCenter.subscribe((event) => agentBatcher.push(event));
+}
+
+async function runAgentOutcome<T>(op: () => Promise<T>): Promise<AgentRequestOutcome<T>> {
+  try {
+    return { ok: true, result: await op() };
+  } catch (error) {
+    return { ok: false, error: serializeAgentError(error) };
+  } finally {
+    // 确保 session/load 重放的 session/update 等通知先送到界面，再返回 RPC 结果。
+    agentBatcher.flush();
+  }
 }
 
 function createWindow() {
@@ -154,11 +210,18 @@ function createWindow() {
   });
   window.on("closed", () => {
     notesAIJobs.cancelAll();
+    fileWatchers.closeAll();
     mainWindow = undefined;
   });
-  window.webContents.on("render-process-gone", () => notesAIJobs.cancelAll());
+  window.webContents.on("render-process-gone", () => {
+    notesAIJobs.cancelAll();
+    fileWatchers.closeAll();
+  });
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
-    if (isMainFrame && !inPlace) notesAIJobs.cancelAll();
+    if (isMainFrame && !inPlace) {
+      notesAIJobs.cancelAll();
+      fileWatchers.closeAll();
+    }
   });
 
   void window.loadURL(rendererUrl ?? APP_URL);
@@ -196,6 +259,158 @@ function handle<A extends unknown[], R>(
 }
 
 function registerIpc() {
+  const pickProjectDialog = async (): Promise<string | null> => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: "选择 Coding 项目目录",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+  const pickFolderDialog = async (title: unknown): Promise<string | null> => {
+    const window = mainWindow;
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: typeof title === "string" ? title : undefined,
+      properties: ["openDirectory"],
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+  const pickAttachmentsDialog = async () => {
+    const window = mainWindow;
+    if (!window) return [];
+    const result = await dialog.showOpenDialog(window, {
+      properties: ["openFile", "openDirectory", "multiSelections"],
+    });
+    if (result.canceled) return [];
+    return resolveAttachments(result.filePaths);
+  };
+
+  // ---- ACP Agent ----
+  handle(channels.agentConnect, () => {
+    attachAgentUi();
+    return runAgentOutcome(() => agentCenter.connect());
+  });
+  handle(channels.agentStatus, () => runAgentOutcome(() => agentCenter.status()));
+  handle(channels.agentRestart, () => {
+    attachAgentUi();
+    return runAgentOutcome(() => agentCenter.restart());
+  });
+  handle(channels.agentStderr, () => agentCenter.stderr());
+  handle(channels.agentListSessions, (_event, params: unknown) => {
+    const obj = optionalRecord(params);
+    return runAgentOutcome(() =>
+      agentCenter.listSessions({
+        cwd: optionalString(obj.cwd),
+        cursor: optionalString(obj.cursor),
+      }),
+    );
+  });
+  handle(channels.agentNewSession, (_event, params: unknown) => {
+    const obj = optionalRecord(params);
+    return runAgentOutcome(() =>
+      agentCenter.newSession(
+        {
+          cwd: optionalString(obj.cwd),
+          additionalDirectories: optionalStringArray(obj.additionalDirectories),
+        },
+        "user",
+      ),
+    );
+  });
+  handle(channels.agentLoadSession, (_event, params: unknown) => {
+    const obj = record(params, "加载会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.loadSession({
+        sessionId: string(obj.sessionId),
+        cwd: string(obj.cwd),
+        additionalDirectories: optionalStringArray(obj.additionalDirectories),
+      }),
+    );
+  });
+  handle(channels.agentForkSession, (_event, params: unknown) => {
+    const obj = record(params, "分叉会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.forkSession(
+        {
+          sessionId: string(obj.sessionId),
+          cwd: string(obj.cwd),
+          additionalDirectories: optionalStringArray(obj.additionalDirectories),
+        },
+        "user",
+      ),
+    );
+  });
+  handle(channels.agentCloseSession, (_event, params: unknown) => {
+    const obj = record(params, "关闭会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.closeSession({
+        sessionId: string(obj.sessionId),
+      }),
+    );
+  });
+  handle(channels.agentPrompt, (_event, params: unknown) => {
+    const obj = record(params, "发送消息参数不对");
+    if (!Array.isArray(obj.prompt)) throw new Error("prompt 必须是内容块数组");
+    return runAgentOutcome(() =>
+      agentCenter.prompt({
+        sessionId: string(obj.sessionId),
+        prompt: obj.prompt as AgentPromptInput[],
+      }),
+    );
+  });
+  handle(channels.agentCancel, (_event, params: unknown) => {
+    const obj = record(params, "取消会话参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.cancel({
+        sessionId: string(obj.sessionId),
+      }),
+    );
+  });
+  handle(channels.agentSetConfigOption, (_event, params: unknown) => {
+    const obj = record(params, "配置项参数不对");
+    const value = obj.value;
+    if (typeof value !== "string" && typeof value !== "boolean") {
+      throw new Error("配置项值必须是字符串或布尔值");
+    }
+    return runAgentOutcome(() =>
+      agentCenter.setConfigOption({
+        sessionId: string(obj.sessionId),
+        configId: string(obj.configId),
+        value,
+      }),
+    );
+  });
+  handle(channels.agentSetMode, (_event, params: unknown) => {
+    const obj = record(params, "模式参数不对");
+    return runAgentOutcome(() =>
+      agentCenter.setMode({
+        sessionId: string(obj.sessionId),
+        modeId: string(obj.modeId),
+      }),
+    );
+  });
+  handle(channels.agentRespondPermission, (_event, requestId: unknown, outcome: unknown) => {
+    agentCenter.respondPermission(string(requestId), permissionOutcome(outcome));
+  });
+  handle(channels.agentListProjects, () => agentProjects.list());
+  handle(channels.agentAddProject, (_event, path: unknown) => agentProjects.add(string(path)));
+  handle(channels.agentRemoveProject, (_event, path: unknown) =>
+    agentProjects.remove(string(path)),
+  );
+  handle(channels.agentPickProject, () => pickProjectDialog());
+  handle(channels.agentPickFolder, (_event, title: unknown) => pickFolderDialog(title));
+  handle(channels.agentPickAttachments, () => pickAttachmentsDialog());
+  handle(channels.agentDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
+  handle(channels.agentGetConfig, () => runAgentOutcome(() => agentCenter.getConfig()));
+  handle(channels.agentSaveConfig, (_event, input: unknown) =>
+    runAgentOutcome(() => agentCenter.saveConfig(input)),
+  );
+  handle(channels.agentProbe, (_event, presetId: unknown) =>
+    runAgentOutcome(() => agentCenter.probeAgent(optionalPresetId(presetId))),
+  );
+
   handle(channels.notesAITest, async () => {
     if (testingNotesAI) throw new Error("连接测试正在进行");
     testingNotesAI = true;
@@ -243,33 +458,9 @@ function registerIpc() {
     await codex.restart();
   });
   handle(channels.codexStderr, () => codex.stderr());
-  handle(channels.codexPickProject, async () => {
-    const window = mainWindow;
-    if (!window) return null;
-    const result = await dialog.showOpenDialog(window, {
-      title: "选择 Coding 项目目录",
-      properties: ["openDirectory", "createDirectory"],
-    });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
-  });
-  handle(channels.codexPickFolder, async (_event, title: unknown) => {
-    const window = mainWindow;
-    if (!window) return null;
-    const result = await dialog.showOpenDialog(window, {
-      title: typeof title === "string" ? title : undefined,
-      properties: ["openDirectory"],
-    });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
-  });
-  handle(channels.codexPickAttachments, async () => {
-    const window = mainWindow;
-    if (!window) return [];
-    const result = await dialog.showOpenDialog(window, {
-      properties: ["openFile", "openDirectory", "multiSelections"],
-    });
-    if (result.canceled) return [];
-    return resolveAttachments(result.filePaths);
-  });
+  handle(channels.codexPickProject, () => pickProjectDialog());
+  handle(channels.codexPickFolder, (_event, title: unknown) => pickFolderDialog(title));
+  handle(channels.codexPickAttachments, () => pickAttachmentsDialog());
   handle(channels.codexDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
   handle(channels.codexProjectlessThreads, async () => {
     let raw: string;
@@ -333,6 +524,35 @@ function registerIpc() {
     openWith(string(path), app === null ? null : string(app)),
   );
   handle(channels.filesReveal, (_event, path: unknown) => reveal(string(path)));
+  handle(channels.filesReadDirectory, (_event, path: unknown) => readDirectory(string(path)));
+  handle(channels.filesReadFile, (_event, path: unknown) => readWorkspaceFile(string(path)));
+  handle(
+    channels.filesWriteFile,
+    (_event, path: unknown, dataBase64: unknown, options: unknown) => {
+      const opts = optionalRecord(options);
+      return writeWorkspaceFile(string(path), string(dataBase64), {
+        mkdirp: opts.mkdirp === true,
+      });
+    },
+  );
+  handle(channels.filesCreateDirectory, (_event, path: unknown) =>
+    createWorkspaceDirectory(string(path)),
+  );
+  handle(channels.filesWatch, (_event, watchId: unknown, path: unknown) => {
+    fileWatchers.watch(string(watchId), string(path), (event) =>
+      sendToUi(channels.filesChanged, event),
+    );
+  });
+  handle(channels.filesUnwatch, (_event, watchId: unknown) =>
+    fileWatchers.unwatch(string(watchId)),
+  );
+  handle(channels.filesSearch, (_event, root: unknown, query: unknown) =>
+    searchWorkspaceFiles(string(root), string(query)),
+  );
+  handle(channels.filesGitExec, (_event, cwd: unknown, args: unknown) => {
+    if (!Array.isArray(args)) throw new Error("Git 参数必须是数组");
+    return gitExec(string(cwd), args as string[]);
+  });
 
   // ---- 笔记 ----
   const parent = (value: unknown) => (value === null || value === undefined ? null : string(value));
@@ -413,6 +633,47 @@ function number(value: unknown): number {
   return value;
 }
 
+function record(value: unknown, message = "参数必须是对象"): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(message);
+  return value as Record<string, unknown>;
+}
+
+function optionalRecord(value: unknown): Record<string, unknown> {
+  if (value === undefined || value === null) return {};
+  return record(value);
+}
+
+function optionalString(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return string(value);
+}
+
+function optionalStringArray(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+    throw new Error("参数必须是字符串数组");
+  }
+  return value as string[];
+}
+
+function optionalPresetId(value: unknown): AgentPresetId | undefined {
+  if (value === undefined || value === null) return undefined;
+  const id = string(value);
+  if (id !== "agy" && id !== "codex" && id !== "claude" && id !== "gemini" && id !== "custom") {
+    throw new Error(`未知 Agent 预设：${id}`);
+  }
+  return id;
+}
+
+function permissionOutcome(value: unknown): RequestPermissionOutcome {
+  const obj = record(value, "权限回复格式不对");
+  if (obj.outcome === "cancelled") return { outcome: "cancelled" };
+  if (obj.outcome === "selected" && typeof obj.optionId === "string" && obj.optionId.trim()) {
+    return { outcome: "selected", optionId: obj.optionId };
+  }
+  throw new Error("权限回复必须是 selected 或 cancelled");
+}
+
 function browserRect(value: unknown): BrowserRect {
   const rect = value as Partial<BrowserRect> | null;
   if (typeof rect !== "object" || rect === null) throw new Error("位置参数不对");
@@ -460,15 +721,16 @@ if (!app.requestSingleInstanceLock()) {
     else createWindow();
   });
 
-  // 退出前先把 Codex 停干净，再真正退出。
+  // 退出前先把子进程停干净，再真正退出。
   app.on("before-quit", (event) => {
     if (quitting) return;
     quitting = true;
     event.preventDefault();
     terminals.stopAll();
     browsers.closeAll();
+    fileWatchers.closeAll();
     void notesMcp.stop();
     pages.close();
-    void codex.shutdown().finally(() => app.quit());
+    void Promise.allSettled([codex.shutdown(), agentCenter.shutdown()]).finally(() => app.quit());
   });
 }

@@ -1,12 +1,13 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentEvent } from "@sololab/agent-protocol";
+import { type AgentEvent, isAuthRequiredError, serializeAgentError } from "@sololab/agent-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentEventBatcher } from "../src/main/agent-batcher.ts";
 import { AgentCenter } from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
 import { ThreadOrigins } from "../src/main/thread-origins.ts";
+import { unwrapAgentOutcome } from "../src/shared/agent.ts";
 
 const fakeAcpServer = join(import.meta.dirname, "fixtures", "fake-acp-server.mjs");
 const centers: AgentCenter[] = [];
@@ -261,6 +262,40 @@ describe("AgentCenter", () => {
     const connected = await center.connect();
     expect(connected.agentInfo?.name).toBe("Fake ACP Server");
     expect(launches).toBe(2);
+  });
+
+  it("newSession 省略 cwd 时回退到 defaultCwd，unwrapAgentOutcome 保留认证错误语义", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-default-cwd-"));
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      defaultCwd: dir,
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+    });
+    centers.push(center);
+
+    const created = await center.newSession();
+    expect(created.cwd).toBe(dir);
+
+    // 验证跨 IPC 错误保真还原（包括 -32000 认证错误）
+    let authErr: unknown;
+    try {
+      await center.newSession({ cwd: "/auth-required" });
+    } catch (error) {
+      authErr = error;
+    }
+    const serialized = serializeAgentError(authErr);
+    let unwrapped: unknown;
+    try {
+      unwrapAgentOutcome({ ok: false, error: serialized });
+    } catch (error) {
+      unwrapped = error;
+    }
+    expect(unwrapped).toBeInstanceOf(Error);
+    expect((unwrapped as Error).name).toBe("AgentAuthRequiredError");
+    expect(isAuthRequiredError(unwrapped)).toBe(true);
+    expect((unwrapped as Error).message).toContain("agy acp --login");
   });
 });
 

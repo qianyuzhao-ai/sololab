@@ -12,7 +12,8 @@
  * - 检测到 ACP `auth_required`（-32000）错误时推送 `authRequired` 事件，引导用户用官方 CLI 登录。
  */
 import { readFile } from "node:fs/promises";
-import { extname, isAbsolute } from "node:path";
+import { homedir } from "node:os";
+import { extname, isAbsolute, resolve } from "node:path";
 import {
   AcpClient,
   type AgentConnectionState,
@@ -90,6 +91,8 @@ export type AgentCenterOptions = {
   origins: ThreadOrigins;
   /** 可选：读取当前本机 sololab_notes HTTP MCP 地址。 */
   getNotesMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
+  defaultCwd?: string;
   /** 测试用：自定义子进程启动命令，跳过本机 CLI 路径解析。 */
   launchOverride?: () => Promise<AgentLaunch & { preset?: AgentPreset }>;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
@@ -205,20 +208,23 @@ export class AgentCenter {
   }
 
   async newSession(
-    params: AgentNewSessionParams,
+    params: AgentNewSessionParams = {},
     origin: ThreadOrigin = "user",
   ): Promise<AgentNewSessionResult> {
     const client = await this.#ensureClient();
     const mcpServers = await this.#mcpServers();
+    const rawCwd = params.cwd?.trim();
+    if (rawCwd && !isAbsolute(rawCwd)) throw new Error("会话工作目录必须是绝对路径");
+    const cwd = rawCwd ? resolve(rawCwd) : resolve(this.#options.defaultCwd ?? homedir());
     const response = await this.#runRpc(() =>
       client.newSession({
-        cwd: params.cwd,
+        cwd,
         additionalDirectories: params.additionalDirectories,
         mcpServers,
       }),
     );
     await this.#options.origins.record(response.sessionId, origin).catch(() => {});
-    return { ...response, cwd: params.cwd };
+    return { ...response, cwd };
   }
 
   async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
