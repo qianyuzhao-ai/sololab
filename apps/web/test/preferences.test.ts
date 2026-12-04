@@ -8,28 +8,31 @@ describe("偏好设置", () => {
       theme: "system",
       codingFollowUp: "steer",
       codingRestoreLastSession: true,
+      codingDefaultPermission: "agent",
     });
   });
   it("只接受已知设置值", () => {
     expect(
       parsePreferences(
-        '{"theme":"invalid","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope"}',
+        '{"theme":"invalid","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope","codingDefaultPermission":"sudo"}',
       ),
     ).toEqual({
       theme: "system",
       codingFollowUp: "steer",
       codingRestoreLastSession: true,
+      codingDefaultPermission: "agent",
     });
   });
-  it("恢复配色、后续消息与启动恢复偏好，并忽略旧的快捷键和通知设置", () => {
+  it("恢复配色、后续消息、启动恢复与默认权限偏好，并忽略旧的快捷键和通知设置", () => {
     expect(
       parsePreferences(
-        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"queue","codingRestoreLastSession":false}',
+        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"queue","codingRestoreLastSession":false,"codingDefaultPermission":"auto"}',
       ),
     ).toEqual({
       theme: "dark",
       codingFollowUp: "queue",
       codingRestoreLastSession: false,
+      codingDefaultPermission: "auto",
     });
   });
   it("深色：手动选深色，或者跟随系统且系统是深色", () => {

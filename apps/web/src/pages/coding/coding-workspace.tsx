@@ -74,6 +74,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
   applyConfigChoicesToTemplate,
+  mergeDefaultPermissionChoices,
   partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
@@ -133,6 +134,7 @@ import {
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { fileReveal, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
+import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -378,8 +380,10 @@ export function CodingWorkspace({
     if (!sid) return;
     setUnreadSessionIds((current) => markSessionRead(current, sid));
   }, [active?.sessionId]);
+  const { codingDefaultPermission } = usePreferences();
   const [draft, setDraft] = useState<
-    { key: string; project: string | null; presetId: AgentPresetId } | undefined
+    | { key: string; project: string | null; presetId: AgentPresetId; modeOverride?: string }
+    | undefined
   >(() =>
     restoreSession
       ? undefined
@@ -885,6 +889,7 @@ export function CodingWorkspace({
     projectPath: string | null,
     draftKey?: string,
     targetPresetId: AgentPresetId = defaultPresetId,
+    draftModeOverride?: string,
   ): Promise<ActiveSession> {
     const result = await api.newSession({
       ...(projectPath ? { cwd: projectPath } : {}),
@@ -898,9 +903,18 @@ export function CodingWorkspace({
       meta: result._meta,
       hydrated: true,
     });
-    // 按项目 + Agent 记住的偏好自动同步模型 / 思考等级 / 权限模式。
+    // 按项目 + Agent 记住的偏好及全局默认权限，自动同步模型 / 思考等级 / 权限模式。
     const savedChoices = readProjectConfigChoices(projectPath ?? undefined, sessionPresetId);
-    const overrides = pendingConfigOverrides(initialState.configOptions, savedChoices);
+    const effectiveChoices = mergeDefaultPermissionChoices(
+      {
+        configOptions: initialState.configOptions,
+        modes: initialState.modes ?? undefined,
+      },
+      savedChoices,
+      getPreferences().codingDefaultPermission,
+      draftModeOverride,
+    );
+    const overrides = pendingConfigOverrides(initialState.configOptions, effectiveChoices);
     for (const override of overrides) {
       try {
         const updated = await api.setConfigOption({
@@ -920,7 +934,7 @@ export function CodingWorkspace({
     const legacyMode = pendingLegacyModeOverride(
       initialState.modes ?? undefined,
       initialState.configOptions,
-      savedChoices,
+      effectiveChoices,
     );
     if (legacyMode) {
       try {
@@ -1016,7 +1030,12 @@ export function CodingWorkspace({
     let target = active;
     if (!target) {
       if (!draft) return false;
-      target = await createSessionForDraft(draft.project, draft.key, draft.presetId);
+      target = await createSessionForDraft(
+        draft.project,
+        draft.key,
+        draft.presetId,
+        draft.modeOverride,
+      );
     } else {
       // 若该会话正通过本地快照秒开并在后台同步 session/load，先等同步结束再发消息，避免撞车。
       const pendingLoad = loadingPromisesRef.current.get(target.sessionId);
@@ -1302,9 +1321,16 @@ export function CodingWorkspace({
     const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
     if (!activeTemplate) return undefined;
     const activeChoices = readProjectConfigChoices(draft.project ?? undefined, activeDraftPresetId);
-    return applyConfigChoicesToTemplate(activeTemplate, activeChoices);
+    const mergedChoices = mergeDefaultPermissionChoices(
+      activeTemplate,
+      activeChoices,
+      codingDefaultPermission,
+      draft.modeOverride,
+    );
+    return applyConfigChoicesToTemplate(activeTemplate, mergedChoices);
   }, [
     active,
+    codingDefaultPermission,
     defaultPresetId,
     draft,
     draftConfigRevision,
@@ -1747,7 +1773,11 @@ export function CodingWorkspace({
               selectedAgentId={activeSessionPresetId}
               onSelectAgent={(nextPresetId) => {
                 if (!draft || active) return;
-                setDraft((current) => (current ? { ...current, presetId: nextPresetId } : current));
+                setDraft((current) =>
+                  current
+                    ? { ...current, presetId: nextPresetId, modeOverride: undefined }
+                    : current,
+                );
                 saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
                 setDraftConfigRevision((n) => n + 1);
               }}
@@ -1781,6 +1811,20 @@ export function CodingWorkspace({
               }
               onDraftConfigChange={(configId, value) => {
                 if (!draft) return;
+                const activeDraftPresetId = enabledAgentById.has(draft.presetId)
+                  ? draft.presetId
+                  : defaultPresetId;
+                const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+                const modeOption = activeTemplate?.configOptions.find(
+                  (option) =>
+                    option.type === "select" &&
+                    (option.category === "mode" || option.id === "mode"),
+                );
+                const isModeConfig =
+                  configId === "mode" || Boolean(modeOption && configId === modeOption.id);
+                if (isModeConfig && typeof value === "string") {
+                  setDraft((current) => (current ? { ...current, modeOverride: value } : current));
+                }
                 saveProjectConfigChoice(
                   draft.project ?? undefined,
                   configId,

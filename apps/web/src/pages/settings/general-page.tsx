@@ -66,6 +66,28 @@ export function GeneralPage() {
             onCheckedChange={(checked) => change({ codingRestoreLastSession: checked })}
           />
         </SettingRow>
+        <SettingRow
+          title="默认权限"
+          description="新建 Coding 对话时默认使用的执行与审批模式，会自动匹配各 Agent 对应的模式。"
+        >
+          <NativeSelect
+            aria-label="默认权限"
+            className="w-46"
+            value={preferences.codingDefaultPermission}
+            onChange={(event) =>
+              change({
+                codingDefaultPermission: event.target
+                  .value as Preferences["codingDefaultPermission"],
+              })
+            }
+          >
+            <NativeSelectOption value="agent">跟随 Agent 默认</NativeSelectOption>
+            <NativeSelectOption value="default">逐次确认（Default）</NativeSelectOption>
+            <NativeSelectOption value="accept-edits">自动写文件（Accept Edits）</NativeSelectOption>
+            <NativeSelectOption value="auto">完全自动（Auto）</NativeSelectOption>
+            <NativeSelectOption value="plan">先做计划（Plan）</NativeSelectOption>
+          </NativeSelect>
+        </SettingRow>
       </SettingsGroup>
       {error && (
         <p role="alert" className="m-0 text-sm text-destructive">

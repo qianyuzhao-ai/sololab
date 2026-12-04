@@ -7,6 +7,8 @@ import {
   flattenSelectOptions,
   formatModeOption,
   formatThoughtLevelLabel,
+  matchDefaultPermissionMode,
+  mergeDefaultPermissionChoices,
   partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
@@ -242,5 +244,57 @@ describe("ACP configOptions 辅助函数", () => {
       kind: "option",
       option: { value: "claude-opus-5.5", name: "Claude Opus 5.5" },
     });
+  });
+
+  it("按全局默认权限匹配不同 ACP Agent 的原生模式 ID", () => {
+    const claudeModes = [
+      { value: "default", name: "Default" },
+      { value: "acceptEdits", name: "Accept Edits" },
+      { value: "bypassPermissions", name: "Bypass Permissions" },
+      { value: "plan", name: "Plan" },
+    ];
+    expect(matchDefaultPermissionMode(claudeModes, "agent")).toBeUndefined();
+    expect(matchDefaultPermissionMode(claudeModes, "default")).toBe("default");
+    expect(matchDefaultPermissionMode(claudeModes, "accept-edits")).toBe("acceptEdits");
+    expect(matchDefaultPermissionMode(claudeModes, "auto")).toBe("bypassPermissions");
+    expect(matchDefaultPermissionMode(claudeModes, "plan")).toBe("plan");
+
+    const grokModes = [
+      { value: "default", name: "default" },
+      { value: "auto", name: "always-approve" },
+      { value: "plan", name: "plan" },
+      { value: "ask", name: "ask" },
+    ];
+    expect(matchDefaultPermissionMode(grokModes, "auto")).toBe("auto");
+    // Grok 不支持 accept-edits 时不误升权为 auto
+    expect(matchDefaultPermissionMode(grokModes, "accept-edits")).toBeUndefined();
+  });
+
+  it("合并默认权限时：全局默认优先于旧项目残留模式，草稿手动切换优先于全局默认", () => {
+    const template = { configOptions: sampleOptions };
+    // 全局设为 auto：覆盖旧项目里保存的 default，保留模型等其他偏好
+    const mergedGlobal = mergeDefaultPermissionChoices(
+      template,
+      { model: "claude-opus-5.5", mode: "default" },
+      "auto",
+    );
+    expect(mergedGlobal).toEqual({ model: "claude-opus-5.5", mode: "auto" });
+
+    // 本次草稿手动切了 plan：以本次手动选择为准
+    const mergedDraft = mergeDefaultPermissionChoices(
+      template,
+      { model: "claude-opus-5.5", mode: "default" },
+      "auto",
+      "plan",
+    );
+    expect(mergedDraft).toEqual({ model: "claude-opus-5.5", mode: "plan" });
+
+    // 全局设为 agent：沿用项目级已保存模式
+    const mergedAgent = mergeDefaultPermissionChoices(
+      template,
+      { model: "claude-opus-5.5", mode: "accept-edits" },
+      "agent",
+    );
+    expect(mergedAgent).toEqual({ model: "claude-opus-5.5", mode: "accept-edits" });
   });
 });

@@ -5,6 +5,7 @@ import type {
   SessionConfigSelectOption,
   SessionModeState,
 } from "@sololab/desktop/api";
+import type { CodingDefaultPermission } from "../preferences.ts";
 
 export type SelectConfigOption = Extract<SessionConfigOption, { type: "select" }>;
 export type BooleanConfigOption = Extract<SessionConfigOption, { type: "boolean" }>;
@@ -395,6 +396,89 @@ export function applyConfigChoicesToTemplate(
   }
 
   return { configOptions, modes };
+}
+
+const DEFAULT_PERMISSION_CANDIDATES: Record<
+  Exclude<CodingDefaultPermission, "agent">,
+  readonly string[]
+> = {
+  default: ["default", "ask-before-edits", "ask_before_edits", "normal", "standard"],
+  "accept-edits": ["accept-edits", "acceptedits", "accept_edits", "auto-edit", "auto_edit", "edit"],
+  auto: [
+    "auto",
+    "bypasspermissions",
+    "bypass-permissions",
+    "bypass_permissions",
+    "always-approve",
+    "always_approve",
+    "full-access",
+    "full_access",
+    "dontask",
+    "dont-ask",
+    "yolo",
+  ],
+  plan: ["plan", "architect", "read-only", "read_only", "ask"],
+};
+
+/** 将全局「默认权限」映射为当前 Agent 模式列表里最匹配的一项，未匹配时返回 undefined（保持 Agent 默认）。 */
+export function matchDefaultPermissionMode(
+  options: readonly Pick<SessionConfigSelectOption, "value" | "name">[],
+  permission: CodingDefaultPermission,
+): string | undefined {
+  if (permission === "agent" || options.length === 0) return undefined;
+  const candidates = DEFAULT_PERMISSION_CANDIDATES[permission];
+  for (const candidate of candidates) {
+    const found = options.find(
+      (entry) =>
+        entry.value.toLowerCase() === candidate || (entry.name ?? "").toLowerCase() === candidate,
+    );
+    if (found) return found.value;
+  }
+  return undefined;
+}
+
+/**
+ * 合并新建/草稿会话的配置选择与全局「默认权限」：
+ * - 若当前草稿被用户本次手动切过模式（draftModeOverride），优先用本次选择；
+ * - 否则若用户在设置里选了明确的默认权限（非 "agent"），按该权限匹配当前 Agent 的模式（不被旧项目缓存覆盖）；
+ * - 若全局默认权限为 "agent"，保持沿用项目级已保存偏好或 Agent 自身默认。
+ */
+export function mergeDefaultPermissionChoices(
+  template: {
+    configOptions: SessionConfigOption[];
+    modes?: SessionModeState;
+  },
+  saved: SavedProjectConfigChoices,
+  defaultPermission: CodingDefaultPermission,
+  draftModeOverride?: string,
+): SavedProjectConfigChoices {
+  const modeOption = template.configOptions.find(
+    (option): option is SelectConfigOption =>
+      option.type === "select" && (option.category === "mode" || option.id === "mode"),
+  );
+  const modeKey = modeOption?.id ?? "mode";
+  const availableOptions: Pick<SessionConfigSelectOption, "value" | "name">[] = modeOption
+    ? flattenSelectOptions(modeOption.options)
+    : (template.modes?.availableModes ?? []).map((entry) => ({
+        value: entry.id,
+        name: entry.name,
+      }));
+  if (availableOptions.length === 0) return saved;
+
+  if (draftModeOverride && availableOptions.some((entry) => entry.value === draftModeOverride)) {
+    return { ...saved, [modeKey]: draftModeOverride };
+  }
+
+  if (defaultPermission === "agent") return saved;
+
+  const next: SavedProjectConfigChoices = { ...saved };
+  delete next[modeKey];
+  delete next.mode;
+  const matched = matchDefaultPermissionMode(availableOptions, defaultPermission);
+  if (matched) {
+    next[modeKey] = matched;
+  }
+  return next;
 }
 
 /** 若 Agent 的模式走的是 legacy modes（不在 configOptions 内），找出需要通过 setMode 同步的值。 */

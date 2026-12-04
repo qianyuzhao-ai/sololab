@@ -3,20 +3,36 @@ import { syncWindowTheme } from "./desktop.ts";
 import { isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
+export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
 export type Preferences = {
   theme: "system" | "light" | "dark";
   codingFollowUp: "steer" | "queue";
   codingRestoreLastSession: boolean;
+  codingDefaultPermission: CodingDefaultPermission;
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   codingFollowUp: "steer",
   codingRestoreLastSession: true,
+  codingDefaultPermission: "agent",
 };
+
+const VALID_CODING_DEFAULT_PERMISSIONS = new Set<CodingDefaultPermission>([
+  "agent",
+  "default",
+  "accept-edits",
+  "auto",
+  "plan",
+]);
 
 export function parsePreferences(raw: string | null): Preferences {
   try {
     const value = JSON.parse(raw ?? "null");
+    const codingDefaultPermission =
+      typeof value?.codingDefaultPermission === "string" &&
+      VALID_CODING_DEFAULT_PERMISSIONS.has(value.codingDefaultPermission as CodingDefaultPermission)
+        ? (value.codingDefaultPermission as CodingDefaultPermission)
+        : "agent";
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
       codingFollowUp: value?.codingFollowUp === "queue" ? "queue" : "steer",
@@ -24,6 +40,7 @@ export function parsePreferences(raw: string | null): Preferences {
         typeof value?.codingRestoreLastSession === "boolean"
           ? value.codingRestoreLastSession
           : true,
+      codingDefaultPermission,
     };
   } catch {
     return DEFAULT_PREFERENCES;
