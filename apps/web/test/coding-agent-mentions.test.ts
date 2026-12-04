@@ -26,7 +26,7 @@ describe("Coding @ 本地 MCP 与笔记引用", () => {
     });
 
     // 邮箱、引号内代码、带斜杠的 npm scope 包名、敲了空格后都不再拦截
-    expect(findActiveMentionQuery("发给 hugo@example.com")).toBeUndefined();
+    expect(findActiveMentionQuery("发给 user@example.com")).toBeUndefined();
     expect(findActiveMentionQuery("import '@sololab'")).toBeUndefined();
     expect(findActiveMentionQuery("安装 @sololab/agent-protocol")).toBeUndefined();
     expect(findActiveMentionQuery("@笔记 后面继续打字")).toBeUndefined();

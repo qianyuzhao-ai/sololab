@@ -4,11 +4,7 @@
 
 当前版本 **v2.0**：纯本地 Mac 应用（Electron），包含基于标准 **ACP（Agent Client Protocol）** 的 Coding 工作台（默认接入本机官方 Antigravity CLI `agy acp`，支持随时切换 `codex-acp`、`claude-code-acp`、`gemini --acp` 或自定义 ACP Agent）与本地 SQLite / BlockNote 笔记系统（附带独立 API Key 的笔记 AI 与本机 `sololab_notes` MCP）。
 
-- 总计划（v2.0）：[docs/plan.md](docs/plan.md)
-- v2.0 大版本执行文档（ACP 迁移）：[docs/v2.0-acp.md](docs/v2.0-acp.md)
-- 打包与发布手册：[docs/release.md](docs/release.md)
-- 文档与工程规范：[CLAUDE.md](CLAUDE.md)
-- 历史文档归档：[docs/archive/](docs/archive/)（v1.x 计划与施工记录、旧版方案、早期草稿；旧代码在 git tag `archive/multi-agent` 和 `archive/v1-codex`）
+- 工程规范：[CLAUDE.md](CLAUDE.md)
 
 ## 本地启动
 
@@ -42,7 +38,7 @@
 | `pnpm dev:desktop`   | 启动界面的开发服务和 Mac 客户端（Electron）                                               |
 | `pnpm dev`           | 只启动界面（http://localhost:5173）。浏览器里没有 ACP Agent、终端、内置浏览器这些本机能力 |
 | `pnpm storybook`     | 启动组件展示页（http://localhost:6006）                                                   |
-| `pnpm release:local` | 打包签名，装进「应用程序」并重新打开。要先装好 Developer ID 证书，见 `docs/release.md`    |
+| `pnpm release:local` | 打包签名，装进「应用程序」并重新打开。要先在本机钥匙串装好 Developer ID Application 证书  |
 
 ### 提交前
 

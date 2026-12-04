@@ -1,7 +1,7 @@
 /*
  * 样式入口。
  * 主题沿用 shadcn/ui 的 radix-nova 风格；字号、间距、圆角用 Tailwind 默认值。
- * 浅色保持 shadcn neutral；深色使用 Hugo 指定的背景和文字色，仍通过语义变量提供。
+ * 浅色保持 shadcn neutral；深色使用项目自定义的背景和文字色，仍通过语义变量提供。
  * 深浅色跟 shadcn 一样，用 <html> 上的 .dark class 切换（lib/preferences.ts 负责加减）。
  */
 @import "tailwindcss";

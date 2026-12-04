@@ -40,3 +40,7 @@ pnpm-debug.log*
 /.codex-runtime/
 
 /.pnpm-store/
+
+# 本地私有文档与个人开发环境启动配置（仅保留在本机，不进公开仓库）
+/docs/
+/.claude/launch.json

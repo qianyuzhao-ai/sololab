@@ -1,5 +1,5 @@
 /**
- * pnpm release:local：本机发布（docs/release.md 的 A 部分）。
+ * pnpm release:local：本机发布（构建、签名、包内依赖检查并安装到「应用程序」）。
  *
  * 1. 构建界面（apps/web）、主进程和预加载脚本；
  * 2. electron-builder 打包成 SoloLab.app 并签名（只出 App，不出 dmg，不公证）；

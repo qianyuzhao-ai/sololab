@@ -27,7 +27,7 @@ describe("project-grouping", () => {
       scratchCwd: SCRATCH,
       listedSessions: [
         session("s1", "/Users/demo/Developer/sololab", "2026-12-04T05:00:00Z", "旧对话"),
-        session("s2", "/Users/demo/Developer/my-website", "2026-12-04T06:00:00Z", "官网"),
+        session("s2", "/Users/demo/Developer/demo-site", "2026-12-04T06:00:00Z", "官网"),
         session("s3", "/Users/demo/Developer/sololab/", "2026-12-04T07:00:00Z", "新对话"),
       ],
       createdSessions: [],
@@ -35,14 +35,14 @@ describe("project-grouping", () => {
 
     expect(result.projects).toEqual([
       "/Users/demo/Developer/sololab",
-      "/Users/demo/Developer/my-website",
+      "/Users/demo/Developer/demo-site",
     ]);
-    // sololab 只含 s3、s1 且按 updatedAt 倒序，绝不混入 my-website 的 s2
+    // sololab 只含 s3、s1 且按 updatedAt 倒序，绝不混入 demo-site 的 s2
     expect(
       result.sessionsByProject["/Users/demo/Developer/sololab"]?.map((s) => s.sessionId),
     ).toEqual(["s3", "s1"]);
     expect(
-      result.sessionsByProject["/Users/demo/Developer/my-website"]?.map((s) => s.sessionId),
+      result.sessionsByProject["/Users/demo/Developer/demo-site"]?.map((s) => s.sessionId),
     ).toEqual(["s2"]);
     expect(result.recentSessions).toEqual([]);
   });
@@ -67,11 +67,11 @@ describe("project-grouping", () => {
   it("被用户移除（hidden）的项目既不出现在项目列表，也绝不倒灌进最近分区", () => {
     const result = groupProjectsAndSessions({
       savedProjects: [project("/Users/demo/Developer/sololab")],
-      hiddenProjects: ["/Users/demo/Developer/my-website"],
+      hiddenProjects: ["/Users/demo/Developer/demo-site"],
       scratchCwd: SCRATCH,
       listedSessions: [
         session("s1", "/Users/demo/Developer/sololab", "2026-12-04T05:00:00Z"),
-        session("hidden-s", "/Users/demo/Developer/my-website", "2026-12-04T09:00:00Z"),
+        session("hidden-s", "/Users/demo/Developer/demo-site", "2026-12-04T09:00:00Z"),
         session("scratch-s", SCRATCH, "2026-12-04T04:00:00Z"),
       ],
       createdSessions: [],
@@ -84,7 +84,7 @@ describe("project-grouping", () => {
   it("自动发现过滤系统临时目录与 worktrees，但不阻拦用户手动添加的目录", () => {
     expect(isNoiseProjectPath("/var/folders/wj/abc/T/sololab-verifier-e2e-123")).toBe(true);
     expect(
-      isNoiseProjectPath("/Users/demo/.gemini/antigravity/worktrees/my-website/open_flow"),
+      isNoiseProjectPath("/Users/demo/.gemini/antigravity/worktrees/demo-site/open_flow"),
     ).toBe(true);
     expect(isNoiseProjectPath("/tmp/test-dir")).toBe(true);
     expect(isNoiseProjectPath("/Users/demo")).toBe(true);
@@ -103,7 +103,7 @@ describe("project-grouping", () => {
         ),
         session(
           "wt-noise",
-          "/Users/demo/.gemini/antigravity/worktrees/my-website/branch",
+          "/Users/demo/.gemini/antigravity/worktrees/demo-site/branch",
           "2026-12-04T08:00:00Z",
         ),
         session("manual", "/tmp/manual-sandbox", "2026-12-04T07:00:00Z"),
@@ -120,28 +120,28 @@ describe("project-grouping", () => {
   });
 
   it("正确解码并归并带 URL 百分号编码的路径", () => {
-    expect(projectDisplayName("/Users/demo/Desktop/%E6%A1%88%E4%BE%8B")).toBe("案例");
-    expect(canonicalProjectPath("/Users/demo/Desktop/%E6%A1%88%E4%BE%8B/")).toBe(
-      "/Users/demo/Desktop/案例",
+    expect(projectDisplayName("/Users/demo/Projects/%E6%A1%88%E4%BE%8B")).toBe("案例");
+    expect(canonicalProjectPath("/Users/demo/Projects/%E6%A1%88%E4%BE%8B/")).toBe(
+      "/Users/demo/Projects/案例",
     );
 
     const result = groupProjectsAndSessions({
-      savedProjects: [project("/Users/demo/Desktop/案例")],
+      savedProjects: [project("/Users/demo/Projects/案例")],
       hiddenProjects: [],
       scratchCwd: SCRATCH,
       listedSessions: [
-        session("cn1", "/Users/demo/Desktop/%E6%A1%88%E4%BE%8B", "2026-12-04T05:00:00Z"),
+        session("cn1", "/Users/demo/Projects/%E6%A1%88%E4%BE%8B", "2026-12-04T05:00:00Z"),
       ],
       createdSessions: [],
     });
 
-    expect(result.projects).toEqual(["/Users/demo/Desktop/案例"]);
-    expect(result.sessionsByProject["/Users/demo/Desktop/案例"]?.map((s) => s.sessionId)).toEqual([
+    expect(result.projects).toEqual(["/Users/demo/Projects/案例"]);
+    expect(result.sessionsByProject["/Users/demo/Projects/案例"]?.map((s) => s.sessionId)).toEqual([
       "cn1",
     ]);
     // 保留原始 cwd 以便发回给 session/load
-    expect(result.sessionsByProject["/Users/demo/Desktop/案例"]?.[0]?.cwd).toBe(
-      "/Users/demo/Desktop/%E6%A1%88%E4%BE%8B",
+    expect(result.sessionsByProject["/Users/demo/Projects/案例"]?.[0]?.cwd).toBe(
+      "/Users/demo/Projects/%E6%A1%88%E4%BE%8B",
     );
   });
 
