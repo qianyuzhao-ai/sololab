@@ -128,12 +128,16 @@ export function sortThoughtLevelOptions(
   });
 }
 
-const MODE_LABELS: Record<string, { label: string; description?: string }> = {
-  default: { label: "默认审批", description: "敏感操作和命令执行前由你审批。" },
-  "accept-edits": { label: "自动接受编辑", description: "文件编辑自动通过，命令等操作仍需审批。" },
-  auto: { label: "自动模式", description: "自动执行大多数操作，减少中断。" },
-  plan: { label: "规划模式", description: "先分析与制定计划，不直接修改文件。" },
-  ask: { label: "仅提问", description: "只读分析与问答，不执行修改或命令。" },
+const MODE_DESCRIPTIONS: Record<string, string> = {
+  default: "敏感操作与命令执行前逐次确认",
+  "accept-edits": "自动写文件，执行命令前仍需确认",
+  acceptedits: "自动写文件，执行命令前仍需确认",
+  auto: "自动执行操作，减少审批中断",
+  "always-approve": "自动批准工具执行，不再逐次确认",
+  bypasspermissions: "跳过权限审批，自动执行操作",
+  plan: "先分析与制定计划，不改动文件",
+  ask: "仅只读问答，不执行修改或命令",
+  "read-only": "仅只读分析，不执行修改或命令",
 };
 
 function isGroupList(
@@ -237,20 +241,16 @@ export function formatThoughtLevelLabel(
   return THOUGHT_LABELS[option.value.toLowerCase()] ?? option.name ?? option.value;
 }
 
+/** 保留各家 CLI 原生模式名，并补一句一行以内的简短中文注释。 */
 export function formatModeOption(option: SessionConfigSelectOption): {
   label: string;
   description?: string;
 } {
-  const known = MODE_LABELS[option.value.toLowerCase()];
-  if (known) {
-    return {
-      label: known.label,
-      description: option.description || known.description,
-    };
-  }
+  const key = option.value.toLowerCase();
+  const knownNote = MODE_DESCRIPTIONS[key] ?? MODE_DESCRIPTIONS[(option.name || "").toLowerCase()];
   return {
     label: option.name || option.value,
-    description: option.description ?? undefined,
+    description: knownNote ?? option.description ?? undefined,
   };
 }
 

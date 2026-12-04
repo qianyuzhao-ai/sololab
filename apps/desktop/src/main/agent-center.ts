@@ -140,10 +140,10 @@ const COST_USD_TICKS_PER_USD = 1e10;
 export const GROK_DEFAULT_MODES: SessionModeState = {
   currentModeId: "default",
   availableModes: [
-    { id: "default", name: "默认审批", description: "敏感操作和命令执行前由你审批。" },
-    { id: "auto", name: "自动模式", description: "自动批准工具执行，减少审批中断。" },
-    { id: "plan", name: "规划模式", description: "先分析与制定计划，不直接修改文件。" },
-    { id: "ask", name: "仅提问", description: "只读分析与问答，不执行修改或命令。" },
+    { id: "default", name: "default", description: "敏感操作与命令执行前逐次确认" },
+    { id: "auto", name: "always-approve", description: "自动批准工具执行，不再逐次确认" },
+    { id: "plan", name: "plan", description: "先分析与制定计划，不改动文件" },
+    { id: "ask", name: "ask", description: "仅只读问答，不执行修改或命令" },
   ],
 };
 

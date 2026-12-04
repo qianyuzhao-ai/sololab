@@ -1415,7 +1415,10 @@ function CodingMainContent({
                                 <span className="flex min-w-0 flex-col">
                                   <span className="font-medium">{formatted.label}</span>
                                   {formatted.description && (
-                                    <span className="text-balance text-xs text-muted-foreground">
+                                    <span
+                                      title={formatted.description}
+                                      className="truncate text-xs text-muted-foreground"
+                                    >
                                       {formatted.description}
                                     </span>
                                   )}

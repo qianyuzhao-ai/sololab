@@ -112,3 +112,4 @@ v3.0 以后只写方向，开工前再写详细设计，顺序可以按日常痛
 | 右侧面板脱离 Agent 协议 | 文件树、编辑器、Diff、内置浏览器、会话 Git 状态与图片预览全部改由 Electron 主进程原生 IPC（`window.sololab.files`，带文件大小上限与只读 Git 白名单）提供，不再依赖任何 Agent 的私有 RPC | v2.0 |
 | 清理 Codex 专属功能 | 彻底删除 `packages/codex-protocol`、ChatGPT 登录面板、Codex 额度条和读写 `~/.codex/` 的插件管理页，登录改为检测本机 CLI 并给出官方登录命令引导；插件页待多 Agent 使用稳定后再按需决定 | v2.0 |
 | 多 ACP Agent 聚合与独立 Agent/模型选择 | `AgentCenter` 从单实例升级为按 `presetId` 管理的多连接池，设置页支持同时启用多个官方 CLI（新增内置 `grok` 预设 `grok agent stdio`）；侧栏汇总展示所有已启用 Agent 的纯标题会话列表，新建聊天时在输入框模型选择器左侧先选 Agent，右侧只展示对应 Agent 的模型列表。理由：同一项目下可随时混用 Antigravity 和 Grok，同时保持模型列表清爽 | v2.1 |
+| 权限模式按各 CLI 原样展示 | 不强行做跨 Agent 的统一权限翻译层，直接按当前 Agent 官方 CLI 提供的原生模式名展示（如 Antigravity 的 `Default / Accept Edits / Auto / Plan`、Grok 的 `default / always-approve / plan / ask`），每项附一行以内的简短中文注释；运行中敏感操作仍通过 ACP 标准审批卡统一交给人确认。理由：最诚实、零语义失真，新接 CLI 无需额外适配 | v2.1 |
