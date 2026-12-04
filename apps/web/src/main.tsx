@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { router } from "./router.tsx";
 import "./styles.css";
 import "./lib/preferences.ts";
-import { CodexProvider } from "./lib/coding/use-codex.tsx";
+import { AgentProvider } from "./lib/coding/use-agent.tsx";
 import { isDesktop } from "./lib/platform.ts";
 
 if (isDesktop && navigator.platform.startsWith("Mac")) {
@@ -23,9 +23,9 @@ if (!root) throw new Error("找不到 #root 节点");
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <CodexProvider>
+      <AgentProvider>
         <RouterProvider router={router} />
-      </CodexProvider>
+      </AgentProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

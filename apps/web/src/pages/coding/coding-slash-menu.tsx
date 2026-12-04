@@ -1,4 +1,4 @@
-import type { v2 } from "@sololab/codex-protocol";
+import type { AvailableCommand } from "@sololab/desktop/api";
 import { useEffect, useRef } from "react";
 import {
   Command,
@@ -8,32 +8,38 @@ import {
   CommandList,
   CommandSeparator,
 } from "../../components/ui/command.tsx";
-import type { SlashCommand } from "../../lib/coding/slash-commands.ts";
+import type { LocalSlashCommand } from "../../lib/coding/agent-slash.ts";
 
 // shadcn 的 CommandItem 选中时用 bg-muted，深色模式下比弹层底色还暗，看不出来。
 // 跟下拉菜单一样用 accent（悬停、选中时的浅底）。
 const itemClass = "data-selected:bg-accent data-selected:text-accent-foreground";
 
 export type SlashEntry =
-  | { kind: "command"; key: string; command: SlashCommand; unavailable?: string }
-  | { kind: "skill"; key: string; skill: v2.SkillMetadata };
+  | { kind: "local"; key: string; command: LocalSlashCommand; unavailable?: string }
+  | { kind: "agent"; key: string; command: AvailableCommand };
 
-/** 把过滤结果排成一列，键用小写的 id 或序号（cmdk 的 value 会被拿来比较，避免大小写和路径里的特殊字符）。 */
+/** 把本地命令与 ACP 下发命令排成一列，键统一用小写防止 cmdk 大小写比较错位。 */
 export function slashEntries(
-  commands: SlashCommand[],
-  skills: v2.SkillMetadata[],
-  unavailable: (command: SlashCommand) => string | undefined,
+  local: LocalSlashCommand[],
+  agent: AvailableCommand[],
+  unavailable: (command: LocalSlashCommand) => string | undefined,
 ): SlashEntry[] {
   return [
-    ...commands.map(
+    ...local.map(
       (command): SlashEntry => ({
-        kind: "command",
-        key: `command-${command.id}`,
+        kind: "local",
+        key: `local-${command.id}`,
         command,
         unavailable: unavailable(command),
       }),
     ),
-    ...skills.map((skill, index): SlashEntry => ({ kind: "skill", key: `skill-${index}`, skill })),
+    ...agent.map(
+      (command, index): SlashEntry => ({
+        kind: "agent",
+        key: `agent-${index}-${command.name.toLowerCase()}`,
+        command,
+      }),
+    ),
   ];
 }
 
@@ -46,21 +52,19 @@ export function CodingSlashMenu({
   selected,
   onSelect,
   onPick,
-  skillsLoading,
 }: {
   entries: SlashEntry[];
   selected?: string;
   onSelect: (key: string) => void;
   onPick: (entry: SlashEntry) => void;
-  skillsLoading: boolean;
 }) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!selected) return;
     list.current?.querySelector(`[data-value="${selected}"]`)?.scrollIntoView({ block: "nearest" });
   }, [selected]);
-  const commands = entries.filter((entry) => entry.kind === "command");
-  const skills = entries.filter((entry) => entry.kind === "skill");
+  const local = entries.filter((entry) => entry.kind === "local");
+  const agent = entries.filter((entry) => entry.kind === "agent");
   return (
     <Command
       shouldFilter={false}
@@ -71,9 +75,9 @@ export function CodingSlashMenu({
     >
       <CommandList ref={list} className="max-h-72">
         <CommandEmpty>没有匹配的命令，按 ↩ 会当成普通消息发送</CommandEmpty>
-        {commands.length > 0 && (
-          <CommandGroup heading="命令">
-            {commands.map((entry) => (
+        {local.length > 0 && (
+          <CommandGroup heading="工作台命令">
+            {local.map((entry) => (
               <CommandItem
                 key={entry.key}
                 value={entry.key}
@@ -95,29 +99,29 @@ export function CodingSlashMenu({
             ))}
           </CommandGroup>
         )}
-        {commands.length > 0 && skills.length > 0 && <CommandSeparator />}
-        {skills.length > 0 && (
-          <CommandGroup heading="Skill">
-            {skills.map((entry) => (
+        {local.length > 0 && agent.length > 0 && <CommandSeparator />}
+        {agent.length > 0 && (
+          <CommandGroup heading="Agent 命令与 Skill">
+            {agent.map((entry) => (
               <CommandItem
                 key={entry.key}
                 value={entry.key}
                 onSelect={() => onPick(entry)}
-                title={entry.skill.description}
+                title={entry.command.description}
                 className={itemClass}
               >
-                <span className="shrink-0">{entry.skill.name}</span>
+                <span className="shrink-0">/{entry.command.name}</span>
+                {entry.command.input?.hint && (
+                  <span className="shrink-0 text-muted-foreground">
+                    [{entry.command.input.hint}]
+                  </span>
+                )}
                 <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
-                  {entry.skill.shortDescription || entry.skill.description}
+                  {entry.command.description}
                 </span>
               </CommandItem>
             ))}
           </CommandGroup>
-        )}
-        {skillsLoading && (
-          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-            正在读取 Skill…
-          </p>
         )}
       </CommandList>
     </Command>

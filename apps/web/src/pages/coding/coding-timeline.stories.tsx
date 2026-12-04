@@ -1,18 +1,90 @@
-import type { ServerNotification } from "@sololab/codex-protocol";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import events from "../../../test/fixtures/codex/file-and-command.json";
-import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
+import {
+  applySessionUpdate,
+  createSessionState,
+  finishSessionReplay,
+} from "../../lib/coding/session-reducer.ts";
 import { CodingTimeline } from "./coding-timeline.tsx";
 
-const turns = events.reduce<CodingTurn[]>(
-  (state, event) => ("id" in event ? state : reduceThread(state, event as ServerNotification)),
-  [],
+const sampleState = finishSessionReplay(
+  [
+    {
+      sessionUpdate: "user_message_chunk" as const,
+      content: { type: "text" as const, text: "帮我检查 src/app.ts 里的类型错误并跑测试。" },
+    },
+    {
+      sessionUpdate: "agent_thought_chunk" as const,
+      content: {
+        type: "text" as const,
+        text: "先读取 src/app.ts，定位类型不匹配的地方，再运行单测验证。",
+      },
+    },
+    {
+      sessionUpdate: "plan" as const,
+      entries: [
+        {
+          content: "读取并修复 src/app.ts",
+          priority: "high" as const,
+          status: "completed" as const,
+        },
+        {
+          content: "运行 pnpm test 验证",
+          priority: "medium" as const,
+          status: "completed" as const,
+        },
+      ],
+    },
+    {
+      sessionUpdate: "tool_call" as const,
+      toolCallId: "tc-edit",
+      title: "编辑 src/app.ts",
+      kind: "edit" as const,
+      status: "completed" as const,
+      locations: [{ path: "/project/src/app.ts", line: 12 }],
+      content: [
+        {
+          type: "diff" as const,
+          path: "/project/src/app.ts",
+          oldText: "const count: string = 1;",
+          newText: "const count: number = 1;",
+        },
+      ],
+    },
+    {
+      sessionUpdate: "tool_call" as const,
+      toolCallId: "tc-cmd",
+      title: "运行 pnpm test",
+      kind: "execute" as const,
+      status: "completed" as const,
+      rawInput: { command: "pnpm test" },
+      content: [
+        {
+          type: "content" as const,
+          content: { type: "text" as const, text: "✓ 12 passed (12)" },
+        },
+      ],
+    },
+    {
+      sessionUpdate: "agent_message_chunk" as const,
+      content: {
+        type: "text" as const,
+        text: "已经把 `src/app.ts` 第 12 行的 `count` 类型改为 `number`，`pnpm test` 全部通过。",
+      },
+    },
+  ].reduce(
+    (state, update) => applySessionUpdate(state, update, 1_700_000_000_000),
+    createSessionState(),
+  ),
 );
 
 const meta = {
   title: "Coding/对话记录",
   component: CodingTimeline,
-  args: { items: turns.flatMap((turn) => turn.items) },
+  args: {
+    items: sampleState.turns.flatMap((turn) => turn.items),
+    startedAtMs: 1_700_000_000_000,
+    completedAtMs: 1_700_000_004_200,
+  },
 } satisfies Meta<typeof CodingTimeline>;
 
 export default meta;
@@ -24,59 +96,56 @@ export const SentAttachments: StoryObj<typeof meta> = {
       {
         type: "userMessage",
         id: "attachments",
-        clientId: null,
-        content: [
-          { type: "text", text: "看看这张截图里的问题。", text_elements: [] },
+        blocks: [
+          { type: "text", text: "看看这张截图里的问题。" },
           {
             type: "image",
-            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1cAAAAASUVORK5CYII=",
+            mimeType: "image/png",
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1cAAAAASUVORK5CYII=",
           },
           { type: "localImage", path: "/Users/hugo/Downloads/界面截图.png" },
-          { type: "skill", name: "coding-fix-bug", path: "/skills/coding-fix-bug/SKILL.md" },
-          { type: "mention", name: "项目文档", path: "/project/CLAUDE.md" },
-          { type: "localAudio", path: "/Users/hugo/Downloads/语音说明.wav" },
+          { type: "resource_link", name: "项目文档", uri: "file:///project/CLAUDE.md" },
         ],
       },
     ],
   },
 };
 
-/** 异步提问：Codex 问完又补了一句话。选择列表要留在提问上，问题不重复显示。 */
-export const AsyncQuestionThenReply: StoryObj<typeof meta> = {
+export const PendingPermission: StoryObj<typeof meta> = {
   args: {
-    answerable: true,
-    onResend: async () => true,
+    isRunning: true,
+    onRespondPermission: async () => {},
+    approvals: [
+      {
+        requestId: "perm-1",
+        sessionId: "sess-1",
+        toolCall: {
+          toolCallId: "tc-run",
+          title: "执行命令 pnpm test",
+          kind: "execute",
+          rawInput: { command: "pnpm test" },
+        },
+        options: [
+          { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+          { optionId: "reject-once", name: "Reject once", kind: "reject_once" },
+        ],
+      },
+    ],
     items: [
       {
         type: "userMessage",
-        id: "u",
-        clientId: null,
-        content: [
-          { type: "text", text: "给我一个要选择的审批，比如明天吃什么", text_elements: [] },
-        ],
+        id: "u1",
+        blocks: [{ type: "text", text: "帮我跑一下测试" }],
       },
       {
-        type: "agentMessage",
-        id: "q",
-        text: "请审批明天的午餐安排，你选择哪一项？\n- 批准：番茄牛腩饭\n- 改选：鸡腿饭\n- 改选：牛肉面",
-        phase: "final_answer",
-        memoryCitation: null,
-        delivery: "async",
-        questions: [
-          {
-            title: "请审批明天的午餐安排，你选择哪一项？",
-            options: ["批准：番茄牛腩饭", "改选：鸡腿饭", "改选：牛肉面"],
-          },
-        ],
-      },
-      {
-        type: "agentMessage",
-        id: "after",
-        text: "已发起午餐审批，请选择你想吃的方案。",
-        phase: "final_answer",
-        memoryCitation: null,
-        delivery: null,
-        questions: null,
+        type: "toolCall",
+        id: "tool-tc-run",
+        toolCallId: "tc-run",
+        title: "运行 pnpm test",
+        kind: "execute",
+        status: "pending",
+        content: [],
+        locations: [],
       },
     ],
   },

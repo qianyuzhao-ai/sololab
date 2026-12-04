@@ -1,16 +1,30 @@
-import type { CodexConnection, v2 } from "@sololab/codex-protocol";
+import type {
+  AgentPromptInput,
+  ContentBlock,
+  PendingPermission,
+  RequestPermissionOutcome,
+  ToolCallContent,
+  ToolKind,
+} from "@sololab/desktop/api";
 import {
   AudioLines,
+  Brain,
   Check,
+  CheckCircle2,
+  Circle,
   Copy,
   FileCode2,
+  FileSearch,
   FoldVertical,
   GitFork,
+  Globe,
   Image,
   Link,
+  ListTodo,
+  LoaderCircle,
   Pencil,
-  Sparkles,
   Terminal,
+  Wrench,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Markdown } from "../../components/markdown.tsx";
@@ -32,13 +46,6 @@ import {
   CodeBlockTitle,
 } from "../../components/ui/code-block.tsx";
 import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "../../components/ui/item.tsx";
-import {
   Message,
   MessageContent,
   MessageFooter,
@@ -56,73 +63,67 @@ import {
   TraceLine,
   TraceTitle,
 } from "../../components/ui/trace.tsx";
-import { findOpenQuestion } from "../../lib/coding/async-question.ts";
-import { baseName } from "../../lib/coding/project-files.ts";
-
-import type { ReplyTiming } from "../../lib/coding/thread-reducer.ts";
+import type { AgentTimelineItem, AgentToolCallItem } from "../../lib/coding/session-reducer.ts";
+import { readWorkspaceFile } from "../../lib/desktop.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
-import { ApprovalCard, type PendingApproval } from "./coding-approval.tsx";
-import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
+import { ApprovalCard } from "./coding-approval.tsx";
 
-type Resend = (input: v2.UserInput[]) => Promise<boolean>;
+type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
 
 export function CodingTimeline({
-  client,
   items,
   isRunning = false,
   approvals = [],
-  startedAt,
-  durationMs,
-  replyHistory,
-  liveReplyTimings,
+  onRespondPermission,
+  startedAtMs,
+  completedAtMs,
   onResend,
   resendDisabled,
-  answerable,
   onBranch,
 }: {
-  client?: CodexConnection;
-  items: v2.ThreadItem[];
+  items: AgentTimelineItem[];
   isRunning?: boolean;
-  approvals?: PendingApproval[];
-  startedAt?: number | null;
-  durationMs?: number | null;
-  replyHistory?: Record<string, ReplyTiming>;
-  liveReplyTimings?: Record<string, ReplyTiming>;
+  approvals?: PendingPermission[];
+  onRespondPermission?: (requestId: string, outcome: RequestPermissionOutcome) => Promise<void>;
+  startedAtMs?: number;
+  completedAtMs?: number;
   onResend?: Resend;
   resendDisabled?: boolean;
-  answerable?: boolean;
-  /** 从这一轮分支出一个新聊天（带着到这一轮为止的历史）。只在这一轮结束后有。 */
+  /** 从当前会话分叉出一个新聊天（只在这一轮结束后有）。 */
   onBranch?: () => void;
 }) {
+  const durationMs =
+    startedAtMs != null && completedAtMs != null && completedAtMs >= startedAtMs
+      ? completedAtMs - startedAtMs
+      : undefined;
+
   const latestMessage = items
     .filter(
       (item) =>
         item.type === "userMessage" ||
-        (item.type === "agentMessage" && (item.text || item.questions?.length)),
+        (item.type === "agentMessage" &&
+          (item.text.trim() || item.blocks.some((b) => b.type !== "text"))),
     )
     .at(-1);
   const firstUserMessage = items.find((item) => item.type === "userMessage");
-  // 异步提问后 Codex 通常还会再补一句话，所以选择列表挂在「还能回答的提问」上，不挂在最后一条消息上。
-  const openQuestion = findOpenQuestion(items, Boolean(answerable));
-  const groups: { activity: boolean; items: [v2.ThreadItem, ...v2.ThreadItem[]] }[] = [];
+
+  const groups: { activity: boolean; items: [AgentTimelineItem, ...AgentTimelineItem[]] }[] = [];
   for (const item of items) {
     if (
-      item.type === "hookPrompt" ||
-      (item.type === "agentMessage" && !item.text && !item.questions?.length) ||
-      (item.type === "reasoning" && !item.summary.length) ||
-      (item.type === "plan" && !item.text)
+      (item.type === "agentMessage" && !item.text && !item.blocks.some((b) => b.type !== "text")) ||
+      (item.type === "thought" && !item.text.trim()) ||
+      (item.type === "plan" && !item.entries.length)
     ) {
       continue;
     }
     const activity =
       item.type === "agentMessage"
-        ? !item.questions?.length &&
-          (item.phase === "commentary" ||
-            (item.phase == null &&
-              latestMessage?.type === "agentMessage" &&
-              item !== latestMessage))
-        : // 压缩是一条分界线，单独一行，不收进「N 项」里。
-          item.type !== "userMessage" && item.type !== "plan" && item.type !== "contextCompaction";
+        ? latestMessage?.type === "agentMessage" && item !== latestMessage
+        : item.type !== "userMessage" &&
+          item.type !== "plan" &&
+          item.type !== "compaction" &&
+          item.type !== "notice";
     const previous = groups.at(-1);
     if (activity && previous?.activity) {
       previous.items.push(item);
@@ -130,98 +131,89 @@ export function CodingTimeline({
       groups.push({ activity, items: [item] });
     }
   }
-  function renderApprovals(item?: v2.ThreadItem) {
-    return approvals
-      .filter(({ request }) =>
-        item
-          ? request.itemId === item.id
-          : !items.some(
-              (entry) =>
-                entry.id === request.itemId &&
-                (entry.type === "commandExecution" || entry.type === "fileChange"),
-            ),
-      )
-      .map((approval) => (
-        <li key={`${typeof approval.id}:${approval.id}`}>
-          <ApprovalCard approval={approval} item={item} />
-        </li>
-      ));
+
+  function renderApprovals(toolCall?: AgentToolCallItem) {
+    if (!onRespondPermission || !approvals.length) return null;
+    const matched = approvals.filter((permission) =>
+      toolCall
+        ? permission.toolCall.toolCallId === toolCall.toolCallId
+        : !items.some(
+            (entry) =>
+              entry.type === "toolCall" && entry.toolCallId === permission.toolCall.toolCallId,
+          ),
+    );
+    return matched.map((permission) => (
+      <li key={permission.requestId}>
+        <ApprovalCard permission={permission} onRespond={onRespondPermission} />
+      </li>
+    ));
   }
 
   return (
     <ol aria-label="对话记录" className="flex flex-col gap-4">
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
-        if (item.type === "userMessage")
+        if (item.type === "userMessage") {
           return (
             <UserMessage
               key={item.id}
-              client={client}
-              content={item.content}
-              startedAt={item === firstUserMessage ? startedAt : undefined}
+              blocks={item.blocks}
+              startedAtMs={item === firstUserMessage ? startedAtMs : undefined}
               onResend={onResend}
               resendDisabled={resendDisabled}
             />
           );
+        }
         const next = groups[index + 1];
         const beforeReply =
           isActivity && !isRunning && !next?.activity && next?.items[0].type === "agentMessage";
-        if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage"))
+        if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage")) {
           return (
             <Fragment key={item.id}>
               <TimelineItem
                 item={item}
-                timing={{
-                  startedAtMs:
-                    liveReplyTimings?.[item.id]?.startedAtMs ??
-                    replyHistory?.[item.id]?.startedAtMs,
-                  completedAtMs:
-                    liveReplyTimings?.[item.id]?.completedAtMs ??
-                    replyHistory?.[item.id]?.completedAtMs,
-                }}
                 hideDuration={
                   !isRunning &&
                   item === latestMessage &&
-                  durationMs != null &&
+                  durationMs !== undefined &&
                   groups[index - 1]?.activity
                 }
-                onAnswer={item === openQuestion ? onResend : undefined}
                 onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
-                answerDisabled={resendDisabled}
               />
-
-              {(item.type === "commandExecution" || item.type === "fileChange") &&
-                renderApprovals(item)}
+              {item.type === "toolCall" && renderApprovals(item)}
             </Fragment>
           );
+        }
         const activity = [item, ...rest];
         const activityItems = activity.map((entry) => (
           <Fragment key={entry.id}>
             <TimelineItem item={entry} progress />
-            {(entry.type === "commandExecution" || entry.type === "fileChange") &&
-              renderApprovals(entry)}
+            {entry.type === "toolCall" && renderApprovals(entry)}
           </Fragment>
         ));
         if (isRunning) return <Fragment key={item.id}>{activityItems}</Fragment>;
         const failures = activity.filter(
-          (entry) =>
-            ("status" in entry && entry.status === "failed") ||
-            (entry.type === "imageGeneration" && entry.failure),
+          (entry) => entry.type === "toolCall" && entry.status === "failed",
         ).length;
         const running = activity.some(
-          (entry) => "status" in entry && entry.status === "inProgress",
+          (entry) =>
+            entry.type === "toolCall" &&
+            (entry.status === "in_progress" || entry.status === "pending"),
+        );
+        const hasPendingApproval = activity.some(
+          (entry) =>
+            entry.type === "toolCall" &&
+            approvals.some((permission) => permission.toolCall.toolCallId === entry.toolCallId),
         );
         return (
           <Fragment key={item.id}>
             <Step
               title={
-                beforeReply && next?.items[0] === latestMessage && durationMs != null
+                beforeReply && next?.items[0] === latestMessage && durationMs !== undefined
                   ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
                   : `执行过程 · ${activity.length} 项`
               }
-              forceOpen={activity.some((entry) =>
-                approvals.some(({ request }) => request.itemId === entry.id),
-              )}
-              status={running ? "inProgress" : undefined}
+              forceOpen={hasPendingApproval}
+              status={running ? "in_progress" : undefined}
               detail={failures > 0 && <span className="text-destructive">{failures} 项失败</span>}
             >
               <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
@@ -242,31 +234,27 @@ export function CodingTimeline({
 }
 
 function UserMessage({
-  client,
-  content,
-  startedAt,
+  blocks,
+  startedAtMs,
   onResend,
   resendDisabled,
 }: {
-  client?: CodexConnection;
-  content: v2.UserInput[];
-  startedAt?: number | null;
+  blocks: AgentPromptInput[];
+  startedAtMs?: number;
   onResend?: Resend;
   resendDisabled?: boolean;
 }) {
   const [edit, setEdit] = useState<string>();
-  const text = content
-    .filter((part) => part.type === "text")
+  const text = blocks
+    .filter((part): part is Extract<AgentPromptInput, { type: "text" }> => part.type === "text")
     .map((part) => part.text)
     .join("\n");
-  const time = startedAt == null ? undefined : new Date(startedAt * 1000);
+  const nonText = blocks.filter((part) => part.type !== "text");
+  const time = startedAtMs == null ? undefined : new Date(startedAtMs);
 
   async function resend() {
     if (!onResend || resendDisabled || !edit?.trim()) return;
-    const input: v2.UserInput[] = [
-      { type: "text", text: edit.trim(), text_elements: [] },
-      ...content.filter((part) => part.type !== "text"),
-    ];
+    const input: AgentPromptInput[] = [{ type: "text", text: edit.trim() }, ...nonText];
     if (await onResend(input)) setEdit(undefined);
   }
 
@@ -278,18 +266,13 @@ function UserMessage({
             <Bubble align="end" variant="muted" className="max-w-full">
               <BubbleContent className="rounded-2xl! border-0 [&_p]:whitespace-pre-line">
                 {text && <Markdown text={text} />}
-                {content.some((part) => part.type !== "text") && (
+                {nonText.length > 0 && (
                   <ul aria-label="已发送的附件" className="flex flex-wrap gap-2">
-                    {content.map((part) =>
-                      part.type === "text" ? null : (
-                        <li
-                          key={`${part.type}:${"path" in part ? part.path : "url" in part ? part.url : part.fileId}`}
-                          className="min-w-0 max-w-full"
-                        >
-                          <UserAttachment part={part} client={client} />
-                        </li>
-                      ),
-                    )}
+                    {nonText.map((part, index) => (
+                      <li key={attachmentKey(part, index)} className="min-w-0 max-w-full">
+                        <UserAttachment part={part} />
+                      </li>
+                    ))}
                   </ul>
                 )}
               </BubbleContent>
@@ -352,6 +335,21 @@ function UserMessage({
   );
 }
 
+function attachmentKey(part: Exclude<AgentPromptInput, { type: "text" }>, index: number): string {
+  switch (part.type) {
+    case "localImage":
+      return `localImage:${part.path}`;
+    case "image":
+      return `image:${part.uri ?? index}`;
+    case "resource_link":
+      return `resource_link:${part.uri}`;
+    case "resource":
+      return `resource:${part.resource.uri}`;
+    case "audio":
+      return `audio:${index}`;
+  }
+}
+
 function CopyMessageButton({ text }: { text: string }) {
   const [copyStatus, setCopyStatus] = useState("");
   return (
@@ -406,69 +404,143 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
   );
 }
 
+function toolIcon(kind: ToolKind | undefined): ReactNode {
+  switch (kind) {
+    case "execute":
+      return <Terminal />;
+    case "edit":
+    case "delete":
+    case "move":
+      return <FileCode2 />;
+    case "read":
+    case "search":
+      return <FileSearch />;
+    case "fetch":
+      return <Globe />;
+    case "think":
+      return <Brain />;
+    default:
+      return <Wrench />;
+  }
+}
+
+function formatJsonPreview(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value === "string") return value.trim() ? value : undefined;
+  try {
+    const text = JSON.stringify(value, null, 2);
+    return text && text !== "{}" && text !== "[]" ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function renderToolContent(entry: ToolCallContent, index: number): ReactNode {
+  if (entry.type === "diff") {
+    const lines: string[] = [];
+    if (entry.oldText != null) {
+      for (const line of entry.oldText.split("\n")) lines.push(`- ${line}`);
+    }
+    for (const line of entry.newText.split("\n")) lines.push(`+ ${line}`);
+    return (
+      <Output key={`diff-${entry.path}-${index}`} title={entry.path} text={lines.join("\n")} />
+    );
+  }
+  if (entry.type === "content") {
+    return renderContentBlock(entry.content, index);
+  }
+  if (entry.type === "terminal") {
+    return (
+      <p key={`term-${entry.terminalId}-${index}`} className="text-xs text-muted-foreground">
+        终端输出（{entry.terminalId}）
+      </p>
+    );
+  }
+  if (entry.type === "session") {
+    return (
+      <p key={`session-${entry.sessionId}-${index}`} className="text-xs text-muted-foreground">
+        关联子会话（{entry.sessionId}）
+      </p>
+    );
+  }
+  return null;
+}
+
+function renderContentBlock(block: ContentBlock, index: number): ReactNode {
+  if (block.type === "text") {
+    return block.text ? <Output key={`text-${index}`} title="输出" text={block.text} /> : null;
+  }
+  if (block.type === "image") {
+    return (
+      <MediaAttachment
+        key={`img-${index}`}
+        title="图片"
+        image={`data:${block.mimeType};base64,${block.data}`}
+        icon={<Image aria-hidden="true" />}
+      />
+    );
+  }
+  if (block.type === "resource_link") {
+    return (
+      <MediaAttachment
+        key={`link-${block.uri}-${index}`}
+        title={block.name}
+        description={block.uri}
+        icon={<Link aria-hidden="true" />}
+      />
+    );
+  }
+  if (block.type === "resource") {
+    return "text" in block.resource ? (
+      <Output
+        key={`res-${block.resource.uri}-${index}`}
+        title={block.resource.uri}
+        text={block.resource.text}
+      />
+    ) : (
+      <MediaAttachment
+        key={`res-${block.resource.uri}-${index}`}
+        title={block.resource.uri}
+        icon={<Link aria-hidden="true" />}
+      />
+    );
+  }
+  return (
+    <MediaAttachment key={`audio-${index}`} title="音频" icon={<AudioLines aria-hidden="true" />} />
+  );
+}
+
 function TimelineItem({
   item,
   progress,
   hideDuration,
-  timing,
-  onAnswer,
-  answerDisabled,
   onBranch,
 }: {
-  item: v2.ThreadItem;
+  item: AgentTimelineItem;
   progress?: boolean;
   hideDuration?: boolean;
-  timing?: ReplyTiming;
-  onAnswer?: Resend;
-  answerDisabled?: boolean;
   onBranch?: () => void;
 }) {
   switch (item.type) {
     case "agentMessage": {
-      const { startedAtMs, completedAtMs } = timing ?? {};
       const duration =
-        startedAtMs != null && completedAtMs != null && completedAtMs >= startedAtMs
-          ? completedAtMs - startedAtMs
+        item.startedAtMs != null &&
+        item.completedAtMs != null &&
+        item.completedAtMs >= item.startedAtMs
+          ? item.completedAtMs - item.startedAtMs
           : undefined;
-      return item.text || item.questions?.length ? (
+      const mediaBlocks = item.blocks.filter((block) => block.type !== "text");
+      if (!item.text && !mediaBlocks.length) return null;
+      return (
         <li>
           <Message data-selectable className="group/agent-message">
             <MessageContent className={progress ? "gap-1 text-foreground" : undefined}>
               {progress && <MessageHeader className="px-0">进度更新</MessageHeader>}
-              {/* 带提问时，text 就是把问题和选项排成了列表，跟下面的问题重复，不再显示。 */}
-              {item.text && !item.questions?.length && <Markdown text={item.text} />}
-              {item.questions?.length && onAnswer ? (
-                <CodingQuestionnaire
-                  questions={item.questions.map((question, index) => ({
-                    id: String(index),
-                    header: "",
-                    question: question.title,
-                    options: question.options?.map((label) => ({ label, description: "" })) ?? null,
-                    isOther: false,
-                    isSecret: false,
-                  }))}
-                  disabled={answerDisabled}
-                  onSubmit={({ answers }) => {
-                    const text =
-                      item.questions
-                        ?.map(
-                          (question, index) =>
-                            `${question.title}\n${answers[index]?.answers.join("、") ?? ""}`,
-                        )
-                        .join("\n\n") ?? "";
-                    return onAnswer([{ type: "text", text, text_elements: [] }]);
-                  }}
-                />
-              ) : (
-                item.questions?.map((question) => (
-                  <Markdown
-                    key={question.title}
-                    text={[
-                      question.title,
-                      ...(question.options ?? []).map((option) => `- ${option}`),
-                    ].join("\n")}
-                  />
-                ))
+              {item.text && <Markdown text={item.text} />}
+              {mediaBlocks.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  {mediaBlocks.map((block, index) => renderContentBlock(block, index))}
+                </div>
               )}
               {item.text && !progress && (
                 <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/agent-message:opacity-100 group-focus-within/agent-message:opacity-100">
@@ -478,8 +550,8 @@ function TimelineItem({
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      aria-label="从这里分支到新聊天"
-                      title="从这里分支到新聊天"
+                      aria-label="从这里分叉到新聊天"
+                      title="从这里分叉到新聊天"
                       onClick={onBranch}
                     >
                       <GitFork />
@@ -488,199 +560,103 @@ function TimelineItem({
                   {!hideDuration && duration !== undefined && (
                     <span>用时 {formatDuration(duration)}</span>
                   )}
-                  {completedAtMs != null && <ReplyTime completedAtMs={completedAtMs} />}
+                  {item.completedAtMs != null && <ReplyTime completedAtMs={item.completedAtMs} />}
                 </MessageFooter>
               )}
             </MessageContent>
           </Message>
         </li>
-      ) : null;
+      );
     }
-    case "plan":
-      return item.text ? (
-        <Step title="计划">
+    case "thought":
+      return item.text.trim() ? (
+        <Step icon={<Brain />} title="思考过程">
           <Markdown text={item.text} />
         </Step>
       ) : null;
-    case "reasoning":
-      return item.summary.length ? (
-        <Step title="思考摘要">
-          <Markdown text={item.summary.join("\n\n")} />
-        </Step>
-      ) : null;
-    case "commandExecution":
+    case "toolCall": {
+      const inputText = formatJsonPreview(item.rawInput);
+      const outputText = !item.content.length ? formatJsonPreview(item.rawOutput) : undefined;
+      const hasDetail =
+        item.content.length > 0 ||
+        item.locations.length > 0 ||
+        Boolean(inputText) ||
+        Boolean(outputText);
+      const detail =
+        item.status === "failed"
+          ? "失败"
+          : item.status === "pending"
+            ? "等待中"
+            : item.locations.length === 1
+              ? item.locations[0]?.path.split("/").pop()
+              : item.locations.length > 1
+                ? `${item.locations.length} 个位置`
+                : undefined;
       return (
-        <Step
-          icon={<Terminal />}
-          title={item.command}
-          status={item.status}
-          detail={item.exitCode == null ? undefined : `退出码 ${item.exitCode}`}
-        >
-          {item.aggregatedOutput ? (
-            <Output title="终端输出" text={item.aggregatedOutput} />
-          ) : (
-            <p>暂无命令输出。</p>
-          )}
-        </Step>
-      );
-    case "fileChange":
-      return (
-        <Step
-          icon={<FileCode2 />}
-          title={`文件变更 · ${item.changes.length} 个文件`}
-          status={item.status}
-        >
-          {item.changes.map(({ path, diff }) => (
-            <Output key={path} title={path} text={diff} />
-          ))}
-        </Step>
-      );
-    case "mcpToolCall":
-      return (
-        <Step title={`MCP · ${item.server} / ${item.tool}`} status={item.status}>
-          <Output title="参数" text={JSON.stringify(item.arguments, null, 2)} />
-          {item.result && (
-            <Output
-              title="结果"
-              text={JSON.stringify(item.result.structuredContent ?? item.result.content, null, 2)}
-            />
-          )}
-          {item.error && <p>{item.error.message}</p>}
-        </Step>
-      );
-    case "dynamicToolCall":
-      return (
-        <Step title={item.tool} status={item.status}>
-          <Output title="参数" text={JSON.stringify(item.arguments, null, 2)} />
-          {item.contentItems?.map((part, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: 工具返回的内容片段没有 ID。
-            <ToolOutput key={index} part={part} />
-          ))}
-        </Step>
-      );
-    case "functionCallOutput":
-      return (
-        <Step title={`工具输出 · ${item.name}`}>
-          {typeof item.output === "string" ? (
-            <Output title="结果" text={item.output} />
-          ) : (
-            item.output.map((part, index) => {
-              if (part.type === "encrypted_content") return null;
-              if (part.type === "input_text") {
-                // biome-ignore lint/suspicious/noArrayIndexKey: 工具返回的内容片段没有 ID。
-                return <Output key={index} title="结果" text={part.text} />;
-              }
-              return (
-                <MediaAttachment
-                  // biome-ignore lint/suspicious/noArrayIndexKey: 工具返回的内容片段没有 ID。
-                  key={index}
-                  title={part.type === "input_image" ? "工具返回的图片" : "工具返回的音频"}
-                  image={
-                    part.type === "input_image" && "image_url" in part ? part.image_url : undefined
-                  }
-                />
-              );
-            })
-          )}
-        </Step>
-      );
-    case "webSearch": {
-      const sources = new Map<string, { title: string; description: string }>();
-      for (const result of item.results ?? []) {
-        if (!result || typeof result !== "object" || Array.isArray(result)) continue;
-        const rawUrl = result.url ?? result.link;
-        if (typeof rawUrl !== "string") continue;
-        const url = parseSourceUrl(rawUrl);
-        if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) continue;
-        const title =
-          typeof result.title === "string" && result.title.trim() ? result.title : url.hostname;
-        const description = result.snippet ?? result.description ?? result.summary;
-        sources.set(url.href, {
-          title,
-          description: typeof description === "string" ? description : url.hostname,
-        });
-      }
-      if (item.action?.type === "openPage" || item.action?.type === "findInPage") {
-        const url = item.action.url && parseSourceUrl(item.action.url);
-        if (
-          url &&
-          (url.protocol === "http:" || url.protocol === "https:") &&
-          !sources.has(url.href)
-        ) {
-          sources.set(url.href, { title: url.hostname, description: url.href });
-        }
-      }
-      return (
-        <Step
-          title={item.query ? `网页搜索 · ${item.query}` : "网页搜索"}
-          detail={sources.size ? `${sources.size} 个来源` : undefined}
-        >
-          {sources.size > 0 && (
-            <ItemGroup aria-label="搜索来源">
-              {[...sources].map(([url, source]) => (
-                <Item key={url} role="listitem" size="sm" variant="outline">
-                  <ItemContent>
-                    <ItemTitle>
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="text-primary underline"
-                      >
-                        {source.title}
-                      </a>
-                    </ItemTitle>
-                    <ItemDescription>{source.description}</ItemDescription>
-                  </ItemContent>
-                </Item>
-              ))}
-            </ItemGroup>
-          )}
+        <Step icon={toolIcon(item.kind)} title={item.title} status={item.status} detail={detail}>
+          {hasDetail ? (
+            <>
+              {item.locations.length > 0 && (
+                <ul className="font-mono text-xs text-muted-foreground">
+                  {item.locations.map((loc) => (
+                    <li key={`${loc.path}:${loc.line ?? ""}`}>
+                      {loc.path}
+                      {loc.line ? `:${loc.line}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {inputText && <Output title="参数" text={inputText} />}
+              {item.content.map((entry, index) => renderToolContent(entry, index))}
+              {outputText && <Output title="结果" text={outputText} />}
+            </>
+          ) : undefined}
         </Step>
       );
     }
-    case "imageView":
+    case "plan": {
+      const doneCount = item.entries.filter((entry) => entry.status === "completed").length;
       return (
-        <Step title="查看图片">
-          <MediaAttachment title="本地图片" description={item.path} />
+        <Step icon={<ListTodo />} title="执行计划" detail={`${doneCount}/${item.entries.length}`}>
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {item.entries.map((entry, index) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: ACP plan entries 无独立 ID，按服务端顺序渲染。
+                key={`${index}:${entry.content}`}
+                className="flex items-start gap-2"
+              >
+                {entry.status === "completed" ? (
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-green-600 dark:text-green-400"
+                  />
+                ) : entry.status === "in_progress" ? (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"
+                  />
+                ) : (
+                  <Circle
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  />
+                )}
+                <span
+                  className={
+                    entry.status === "completed" ? "text-muted-foreground line-through" : undefined
+                  }
+                >
+                  {entry.content}
+                </span>
+              </li>
+            ))}
+          </ul>
         </Step>
       );
-    case "imageGeneration":
+    }
+    case "compaction":
       return (
-        <Step title="生成图片" status={item.failure ? "failed" : item.status}>
-          <MediaAttachment
-            title="生成的图片"
-            description={item.savedPath}
-            image={"result" in item ? item.result : undefined}
-          />
-          {item.revisedPrompt && <Markdown text={item.revisedPrompt} />}
-          {item.failure && <p>已达到图片生成额度。</p>}
-        </Step>
-      );
-    case "collabAgentToolCall":
-      return (
-        <Step title={`子代理协作 · ${item.tool}`} status={item.status}>
-          {item.prompt && <Markdown text={item.prompt} />}
-          {item.agentsStates && (
-            <Output title="子代理状态" text={JSON.stringify(item.agentsStates, null, 2)} />
-          )}
-        </Step>
-      );
-    case "subAgentActivity":
-      return <Step title={`子代理 · ${item.agentPath}`} detail={item.kind} />;
-    case "enteredReviewMode":
-    case "exitedReviewMode":
-      return (
-        <Step title={item.type === "enteredReviewMode" ? "开始审查" : "结束审查"}>
-          {item.review && <Markdown text={item.review} />}
-        </Step>
-      );
-    case "sleep":
-      return <Step title="等待" detail={`${item.durationMs / 1000} 秒`} />;
-    case "contextCompaction":
-      // 一条分界线：线上面的对话已经被 Codex 整理成摘要，后面接着在摘要上聊。
-      return (
-        <div
+        <li
           title="上面的对话已整理成摘要，后面的回复基于摘要继续"
           className="my-2 flex items-center gap-3 text-xs text-muted-foreground"
         >
@@ -690,45 +666,45 @@ function TimelineItem({
             已压缩上下文
           </span>
           <span aria-hidden="true" className="h-px flex-1 bg-border" />
-        </div>
+        </li>
       );
-    case "hookPrompt":
+    case "notice":
+      return (
+        <li>
+          <p
+            role={item.severity === "error" ? "alert" : "status"}
+            className={
+              item.severity === "error"
+                ? "text-sm text-destructive"
+                : item.severity === "warning"
+                  ? "text-sm text-amber-600 dark:text-amber-400"
+                  : "text-xs text-muted-foreground"
+            }
+          >
+            {item.message}
+          </p>
+        </li>
+      );
     case "userMessage":
       return null;
   }
 }
 
-function parseSourceUrl(value: string) {
-  try {
-    return new URL(value);
-  } catch {
-    return undefined;
-  }
-}
-
-function ToolOutput({ part }: { part: v2.DynamicToolCallOutputContentItem }) {
-  if (part.type === "inputText") return <Output title="结果" text={part.text} />;
-  if (part.type === "inputImage")
-    return <MediaAttachment title="工具返回的图片" image={part.imageUrl} />;
-  return <MediaAttachment title="工具返回的音频" />;
-}
-
 export function UserAttachment({
   part,
-  client,
   imageClassName = "w-24!",
 }: {
-  part: Exclude<v2.UserInput, { type: "text" }>;
-  client?: CodexConnection;
+  part: Exclude<AgentPromptInput, { type: "text" }>;
   imageClassName?: string;
 }) {
   const path = part.type === "localImage" ? part.path : undefined;
   const [preview, setPreview] = useState<{ path: string; image?: string; error?: boolean }>();
   useEffect(() => {
-    if (!path || !client) return;
+    if (!path || !isDesktop) return;
     let cancelled = false;
-    const mime = /\.(jpe?g)$/i.test(path) ? "jpeg" : path.split(".").at(-1)?.toLowerCase();
-    void client.request<v2.FsReadFileResponse>("fs/readFile", { path }).then(
+    const ext = path.split(".").at(-1)?.toLowerCase();
+    const mime = ext === "jpg" || ext === "jpeg" ? "jpeg" : ext || "png";
+    void readWorkspaceFile(path).then(
       ({ dataBase64 }) => {
         if (!cancelled) setPreview({ path, image: `data:image/${mime};base64,${dataBase64}` });
       },
@@ -739,7 +715,7 @@ export function UserAttachment({
     return () => {
       cancelled = true;
     };
-  }, [path, client]);
+  }, [path]);
 
   switch (part.type) {
     case "localImage": {
@@ -754,41 +730,38 @@ export function UserAttachment({
         />
       );
     }
-    case "image":
+    case "image": {
+      const dataUrl = part.data
+        ? `data:${part.mimeType || "image/png"};base64,${part.data}`
+        : undefined;
       return (
         <MediaAttachment
           title="图片"
-          image={"url" in part ? part.url : undefined}
+          image={dataUrl}
           icon={<Image aria-hidden="true" />}
           imageClassName={imageClassName}
           thumbnailOnly
         />
       );
-    case "skill":
+    }
+    case "resource_link":
       return (
         <MediaAttachment
           title={part.name}
-          description={`技能 · ${part.path}`}
-          icon={<Sparkles aria-hidden="true" />}
+          description={`引用 · ${part.uri}`}
+          icon={<Link aria-hidden="true" />}
         />
       );
-    case "mention":
+    case "resource":
       return (
         <MediaAttachment
-          title={part.name}
-          description={`引用 · ${part.path}`}
+          title={part.resource.uri.split("/").pop() || part.resource.uri}
+          description={`资源 · ${part.resource.uri}`}
           icon={<Link aria-hidden="true" />}
         />
       );
     case "audio":
-    case "localAudio":
-      return (
-        <MediaAttachment
-          title={part.type === "localAudio" ? baseName(part.path) : "音频"}
-          description={part.type === "localAudio" ? part.path : undefined}
-          icon={<AudioLines aria-hidden="true" />}
-        />
-      );
+      return <MediaAttachment title="音频" icon={<AudioLines aria-hidden="true" />} />;
   }
 }
 
@@ -809,7 +782,9 @@ function MediaAttachment({
 }) {
   const [failedImage, setFailedImage] = useState<string>();
   const preview =
-    image && image !== failedImage && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image);
+    image &&
+    image !== failedImage &&
+    /^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,/i.test(image);
   return (
     <Attachment
       size="sm"
@@ -870,7 +845,11 @@ function Step({
 }) {
   const [open, setOpen] = useState(false);
   const traceStatus =
-    status === "inProgress" ? "running" : status === "failed" ? "error" : undefined;
+    status === "in_progress" || status === "pending"
+      ? "running"
+      : status === "failed"
+        ? "error"
+        : undefined;
   const line = (
     <TraceLine status={traceStatus}>
       {icon && <TraceIcon>{icon}</TraceIcon>}

@@ -1,0 +1,114 @@
+import type { SessionConfigOption } from "@sololab/desktop/api";
+import { describe, expect, it } from "vitest";
+import {
+  findCurrentSelectOption,
+  flattenSelectOptions,
+  formatModeOption,
+  formatThoughtLevelLabel,
+  partitionConfigOptions,
+  pendingConfigOverrides,
+} from "../src/lib/coding/agent-config-options.ts";
+
+const sampleOptions: SessionConfigOption[] = [
+  {
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue: "gemini-4-neon",
+    options: [
+      {
+        group: "google",
+        name: "Gemini",
+        options: [
+          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+          { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+        ],
+      },
+      {
+        group: "anthropic",
+        name: "Claude",
+        options: [{ value: "claude-opus-5.5", name: "Claude Opus 5.5" }],
+      },
+    ],
+  },
+  {
+    id: "thought_level",
+    name: "Thought Level",
+    category: "thought_level",
+    type: "select",
+    currentValue: "high",
+    options: [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra High" },
+    ],
+  },
+  {
+    id: "mode",
+    name: "Mode",
+    category: "mode",
+    type: "select",
+    currentValue: "default",
+    options: [
+      { value: "default", name: "Default" },
+      { value: "accept-edits", name: "Accept Edits" },
+      { value: "auto", name: "Auto" },
+      { value: "plan", name: "Plan" },
+    ],
+  },
+  {
+    id: "fast_mode",
+    name: "快速响应",
+    type: "boolean",
+    currentValue: false,
+  },
+];
+
+describe("ACP configOptions 辅助函数", () => {
+  it("按 category 分拣出 model、thoughtLevel、mode 和额外配置项", () => {
+    const parts = partitionConfigOptions(sampleOptions);
+    expect(parts.model?.id).toBe("model");
+    expect(parts.thoughtLevel?.id).toBe("thought_level");
+    expect(parts.mode?.id).toBe("mode");
+    expect(parts.modeFromLegacy).toBe(false);
+    expect(parts.extras.map((e) => e.id)).toEqual(["fast_mode"]);
+    expect(flattenSelectOptions(parts.model?.options ?? [])).toHaveLength(3);
+    expect(findCurrentSelectOption(parts.model)?.name).toBe("Gemini 4 Neon");
+  });
+
+  it("没有 mode configOption 时回退到 legacy SessionModeState", () => {
+    const parts = partitionConfigOptions([], {
+      currentModeId: "plan",
+      availableModes: [
+        { id: "default", name: "Default" },
+        { id: "plan", name: "Plan" },
+      ],
+    });
+    expect(parts.modeFromLegacy).toBe(true);
+    expect(parts.mode?.currentValue).toBe("plan");
+  });
+
+  it("格式化思考等级与模式文案", () => {
+    expect(formatThoughtLevelLabel({ value: "xhigh", name: "Extra High" })).toBe("极高");
+    expect(formatThoughtLevelLabel({ value: "custom-lv", name: "Custom" })).toBe("Custom");
+    expect(formatModeOption({ value: "accept-edits", name: "Accept Edits" }).label).toBe(
+      "自动接受编辑",
+    );
+    expect(formatModeOption({ value: "custom-mode", name: "自定义模式" }).label).toBe("自定义模式");
+  });
+
+  it("只计算合法且与当前值不同的项目偏好覆盖", () => {
+    const overrides = pendingConfigOverrides(sampleOptions, {
+      model: "claude-opus-5.5",
+      thought_level: "high", // 与当前一致，跳过
+      mode: "nonexistent", // 不在选项中，跳过
+      fast_mode: true,
+    });
+    expect(overrides).toEqual([
+      { configId: "model", value: "claude-opus-5.5" },
+      { configId: "fast_mode", value: true },
+    ]);
+  });
+});

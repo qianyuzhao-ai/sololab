@@ -1,9 +1,16 @@
-import type { CodexConnection, v2 } from "@sololab/codex-protocol";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AgentApi,
+  AgentConnectResult,
+  AgentPromptInput,
+  AgentStatus,
+  SessionInfo,
+} from "@sololab/desktop/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
-  Archive,
-  ArchiveRestore,
+  ChevronDown,
   Copy,
+  Cpu,
   Ellipsis,
   EyeOff,
   FileDiff,
@@ -13,10 +20,9 @@ import {
   Globe,
   LayoutList,
   NotebookText,
-  Pencil,
   Plus,
-  Puzzle,
   RefreshCw,
+  Settings,
   SquarePen,
   Terminal,
   Trash2,
@@ -27,15 +33,15 @@ import {
   type ReactNode,
   type RefObject,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
-import { Dialog } from "../../components/dialog.tsx";
-import { TextField } from "../../components/text-field.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,6 +52,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
+import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
   Collapsible,
@@ -58,39 +65,46 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
+import {
+  pendingConfigOverrides,
+  readProjectConfigChoices,
+} from "../../lib/coding/agent-config-options.ts";
+import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
 import { shellQuote } from "../../lib/coding/launch-config.ts";
-import { rememberThreadServiceTier } from "../../lib/coding/model-choice.ts";
 import {
   browserRequests,
   fileRequests,
   terminalRequests,
 } from "../../lib/coding/panel-requests.ts";
 import { parseFileLink } from "../../lib/coding/project-files.ts";
-import { readProjectSafetyMode, threadSafety } from "../../lib/coding/project-safety.ts";
-import { retryCodexBusy } from "../../lib/coding/retry-busy.ts";
-import { type CodingTurn, reduceThread } from "../../lib/coding/thread-reducer.ts";
-import { recordTurnUsage, type TurnTokenUsage } from "../../lib/coding/token-history.ts";
-import { useTurnQueue } from "../../lib/coding/turn-queue.ts";
 import {
-  fileReveal,
-  listProjectlessThreads,
-  pickProject as pickProjectFolder,
-} from "../../lib/desktop.ts";
+  type AgentSessionState,
+  type AgentTierInfo,
+  applySessionMetadata,
+  applySessionUpdate,
+  createSessionState,
+  extractAgentTier,
+  finishLocalTurn,
+  finishSessionReplay,
+  resetSessionTimeline,
+  startLocalTurn,
+} from "../../lib/coding/session-reducer.ts";
+import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
+import { fileReveal, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { useShell } from "../app-shell.tsx";
-import { useCodingApprovals, useGuardianDenials } from "./coding-approval.tsx";
+import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingNotesPanel } from "./coding-notes-panel.tsx";
-import { CodingPluginsPage } from "./coding-plugins-page.tsx";
-import { CodingQuestionnaire } from "./coding-questionnaire.tsx";
 import { CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
   forgetProject,
@@ -103,8 +117,6 @@ import {
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
 const CodingTerminal = lazy(() => import("./coding-terminal.tsx"));
-type RightPanel = "diff" | "terminal" | "files" | "browser" | "notes";
-// 编辑器（CodeMirror）比较大，打开文件面板时再加载。
 const CodingBrowserPanel = lazy(() =>
   import("./coding-browser-panel.tsx").then((module) => ({ default: module.CodingBrowserPanel })),
 );
@@ -112,10 +124,10 @@ const CodingFilesPanel = lazy(() =>
   import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
 );
 
+type RightPanel = "diff" | "terminal" | "files" | "browser" | "notes";
+
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
-const PROJECTLESS_KEY = "sololab.coding.projectlessThreadIds";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
-/** 对话区最窄多宽：会话栏（w-80）在对话区里面，再窄就放不下了。 */
 const MAIN_MIN_WIDTH = "320px";
 
 function readSidebarWidth() {
@@ -128,141 +140,187 @@ function readSidebarWidth() {
   return SIDEBAR_WIDTH.default;
 }
 
-function threadTitle(thread: v2.Thread) {
-  return thread.name?.trim() || thread.preview.trim() || "新会话";
+export type CodingSessionSelection = { sessionId: string; cwd: string; project?: string };
+
+type ActiveSession = {
+  sessionId: string;
+  cwd: string;
+  /** 用户是否是在具体项目里打开的（undefined 表示无项目聊天）。 */
+  project?: string;
+};
+
+function sessionDisplayTitle(
+  session: Pick<SessionInfo, "sessionId" | "title">,
+  state?: AgentSessionState,
+): string {
+  const fromState = state?.title?.trim();
+  if (fromState) return fromState;
+  const fromInfo = session.title?.trim();
+  if (fromInfo) return fromInfo;
+  const firstUser = state?.turns[0]?.items.find((item) => item.type === "userMessage");
+  const text = firstUser?.blocks
+    .filter((block): block is Extract<AgentPromptInput, { type: "text" }> => block.type === "text")
+    .map((block) => block.text)
+    .join(" ")
+    .trim();
+  if (text) return text.slice(0, 60);
+  return "新会话";
 }
 
-function readProjectlessIds(): string[] {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(PROJECTLESS_KEY) ?? "[]");
-    return Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export type CodingSessionSelection = { threadId: string; project?: string };
-
-async function resumeThread(client: CodexConnection, selection: CodingSessionSelection) {
-  const mode = readProjectSafetyMode(selection.project);
-  const response = await retryCodexBusy(() =>
-    client.request<v2.ThreadResumeResponse>("thread/resume", {
-      threadId: selection.threadId,
-      excludeTurns: true,
-      ...threadSafety(mode),
-    }),
-  );
-  rememberThreadServiceTier(response.thread.id, response.serviceTier);
-  return response.thread;
-}
-
-export function CodexProjects({
-  client,
-  account,
-  restoreThread,
-  onThreadChange,
+export function CodingWorkspace({
+  api,
+  connectResult,
+  agentStatus,
+  restoreSession,
+  onSessionChange,
+  onRestart,
+  onAuthRequired,
 }: {
-  client: CodexConnection;
-  account: ReactNode;
-  restoreThread?: CodingSessionSelection;
-  onThreadChange: (selection?: CodingSessionSelection) => void;
+  api: AgentApi;
+  connectResult: AgentConnectResult;
+  agentStatus: AgentStatus;
+  restoreSession?: CodingSessionSelection;
+  onSessionChange: (selection?: CodingSessionSelection) => void;
+  onRestart: () => void;
+  onAuthRequired: (message: string) => void;
 }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { sidebarOpen, setSidebarOpen, codingTitlebar } = useShell();
+
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
-  // 左栏和右侧面板一直挂在拖动组里，开关只是折叠到 0 宽。
-  // 拖动库按「组里有哪些面板」分别记布局，面板一增一减就会套用上次那套旧布局，宽度会跳。
   const sidebarPanel = useRef<PanelImperativeHandle>(null);
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
-  const [recentProjects, setRecentProjects] = useState(readRecentProjects);
-  // 「从列表中移除」的项目；重新添加同一个目录时 rememberProject 会把它放出来。
-  const [hiddenProjects, setHiddenProjects] = useState(readHiddenProjects);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 最近项目变了（添加、移除）就重读隐藏列表。
-  useEffect(() => setHiddenProjects(readHiddenProjects()), [recentProjects]);
-  const [renameTarget, setRenameTarget] = useState<v2.Thread>();
-  // 新聊天的草稿：还没建会话，只记着选了哪个项目（null 是不在项目里）。发第一条消息时才建。
-  const [draft, setDraft] = useState<{ key: string; project: string | null }>();
-  // 草稿建出会话后，对话区继续用草稿的 key，不重新挂载，正在发的第一条消息不会丢。
-  const [boundDraft, setBoundDraft] = useState<{ key: string; threadId: string }>();
-  const [project, setProject] = useState(recentProjects[0]);
-  const [expandedProjects, setExpandedProjects] = useState(
-    () => new Set(recentProjects.slice(0, 1)),
-  );
-  const [diffOpen, setDiffOpen] = useState(false);
-  // 会话栏紧挨在对话区右边、右侧面板左边，单独开关，跟右侧面板互不影响。
-  const [sessionOpen, setSessionOpen] = useState(false);
 
-  // /diff 每用一次加一，让改动面板重新挂载并切到「工作区改动」。
+  // 本地最近项目（兼容旧 localStorage）+ 主进程持久化的项目目录列表。
+  const [localRecent, setLocalRecent] = useState(readRecentProjects);
+  const [hiddenProjects, setHiddenProjects] = useState(readHiddenProjects);
+  const savedProjectsQuery = useQuery({
+    queryKey: ["agent", "projects"],
+    queryFn: () => api.listProjects(),
+    retry: false,
+  });
+
+  const canListSessions = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.list);
+  const canLoadSession = Boolean(connectResult.agentCapabilities?.loadSession);
+  const canForkSession = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.fork);
+  const canCloseSession = Boolean(connectResult.agentCapabilities?.sessionCapabilities?.close);
+
+  // 全局拉一次最近会话用于发现项目与「最近」区域。
+  const allSessionsQuery = useQuery({
+    queryKey: ["agent", "sessions", "all"],
+    enabled: canListSessions,
+    queryFn: () => api.listSessions({}),
+    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const [sessions, setSessions] = useState<Record<string, AgentSessionState>>({});
+  const [createdSessions, setCreatedSessions] = useState<SessionInfo[]>([]);
+  const [knownTier, setKnownTier] = useState<AgentTierInfo | null>(null);
+  const [active, setActive] = useState<ActiveSession>();
+  const [draft, setDraft] = useState<{ key: string; project: string | null }>();
+  const [boundDraft, setBoundDraft] = useState<{ key: string; sessionId: string }>();
+  const [project, setProject] = useState<string | undefined>(() => localRecent[0]);
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(
+    () => new Set(localRecent.slice(0, 1)),
+  );
+  const [projectsOpen, setProjectsOpen] = useState(true);
+  const [recentOpen, setRecentOpen] = useState(true);
+
+  const [loadingSessionId, setLoadingSessionId] = useState<string>();
+  const [loadError, setLoadError] = useState<string>();
+  const [restoreTarget] = useState(restoreSession);
+  const [restoring, setRestoring] = useState(Boolean(restoreTarget));
+  const [busy, setBusy] = useState(false);
+  const [pickingProject, setPickingProject] = useState(false);
+  const [error, setError] = useState<string>();
+  const [closeTarget, setCloseTarget] = useState<SessionInfo>();
+
+  // 右侧面板状态（全部完整保留）。
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const [diffOpen, setDiffOpen] = useState(false);
   const [workspaceDiffRequest, setWorkspaceDiffRequest] = useState(0);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [lastTerminalProject, setLastTerminalProject] = useState<string>();
-  // 文件面板跟终端一样，关掉后保持挂载，打开的文件和没保存的修改都还在。
   const [filesOpen, setFilesOpen] = useState(false);
-  // 笔记面板不跟项目走：笔记存在 App 自己的数据里，不属于哪个项目，在哪个会话里都能开。
-  const [notesOpen, setNotesOpen] = useState(false);
   const [lastFilesProject, setLastFilesProject] = useState<string>();
-  // 内置浏览器也一样：关掉面板时标签页和原生 WebView 都留着。
   const [browserOpen, setBrowserOpen] = useState(false);
   const [lastBrowserProject, setLastBrowserProject] = useState<string>();
+  const [notesOpen, setNotesOpen] = useState(false);
   const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
   const [rightFullscreen, setRightFullscreen] = useState<RightPanel>();
-  const [active, setActive] = useState<v2.Thread>();
-  const [restoreTarget] = useState(restoreThread);
-  const [restoring, setRestoring] = useState(Boolean(restoreTarget));
-  const approvals = useCodingApprovals(client, active?.id);
-  const denials = useGuardianDenials(client, active?.id);
-  const turnQueue = useTurnQueue(client);
-  const [threadNames, setThreadNames] = useState<Record<string, string>>({});
-  const [started, setStarted] = useState<v2.Thread[]>([]);
-  const [localProjectlessIds, setLocalProjectlessIds] = useState(readProjectlessIds);
-  const [archived, setArchived] = useState(false);
-  const [projectsOpen, setProjectsOpen] = useState(true);
-  const [recentOpen, setRecentOpen] = useState(true);
-  const [deleteTarget, setDeleteTarget] = useState<v2.Thread>();
-  const [busy, setBusy] = useState(false);
-  const [pickingProject, setPickingProject] = useState(false);
-  // 对话区的位置现在显示「插件」页。对话区只是藏起来，草稿和滚动位置都还在。
-  const [pluginsView, setPluginsView] = useState(false);
-  const [error, setError] = useState<string>();
+
+  const selectionNonce = useRef(0);
   const inFlight = useRef(false);
-  const threadSelection = useRef(0);
-  const queryClient = useQueryClient();
-  const [questions, setQuestions] = useState<
-    {
-      id: string | number;
-      params: v2.ToolRequestUserInputParams;
-      answer: (response: v2.ToolRequestUserInputResponse) => boolean;
-    }[]
-  >([]);
+
+  const { approvals, respond: respondPermission } = useAgentApprovals(
+    api,
+    connectResult.pendingPermissions,
+    active?.sessionId,
+  );
+  const promptQueue = useAgentPromptQueue();
+
+  // 订阅 ACP session/update 批量事件流。
+  useEffect(
+    () =>
+      api.onEvents((events) => {
+        const updates = events.filter((event) => event.kind === "sessionUpdate");
+        if (!updates.length) return;
+        const now = Date.now();
+        setSessions((current) => {
+          let next = current;
+          for (const event of updates) {
+            const sid = event.notification.sessionId;
+            const prev = next[sid] ?? createSessionState();
+            const updated = applySessionUpdate(prev, event.notification.update, now);
+            if (updated !== prev) {
+              if (next === current) next = { ...current };
+              next[sid] = updated;
+            }
+          }
+          return next;
+        });
+      }),
+    [api],
+  );
+
+  // 同步项目列表默认选中/展开状态。
+  const savedProjectPaths = useMemo(
+    () => (savedProjectsQuery.data ?? []).map((entry) => entry.path),
+    [savedProjectsQuery.data],
+  );
+  const discoveredSessions = allSessionsQuery.data?.sessions ?? [];
+  const hiddenSet = useMemo(() => new Set(hiddenProjects), [hiddenProjects]);
+
+  const projects = useMemo(() => {
+    const discoveredCwds = discoveredSessions
+      .map((s) => s.cwd)
+      .filter((cwd) => cwd.startsWith("/"));
+    const merged = [...new Set([...savedProjectPaths, ...localRecent, ...discoveredCwds])];
+    return merged.filter((path) => !hiddenSet.has(path));
+  }, [savedProjectPaths, localRecent, discoveredSessions, hiddenSet]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 首次拿到项目列表时自动展开第一个项目。
   useEffect(() => {
-    const pending = new Map<
-      string | number,
-      (response: v2.ToolRequestUserInputResponse) => boolean
-    >();
-    const unregister = client.handle("item/tool/requestUserInput", (params, id) => {
-      if (!params.questions.length) return { answers: {} };
-      return new Promise<v2.ToolRequestUserInputResponse>((resolve) => {
-        const answer = (response: v2.ToolRequestUserInputResponse) => {
-          if (!pending.delete(id)) return false;
-          setQuestions((current) => current.filter((request) => request.id !== id));
-          resolve(response);
-          return true;
-        };
-        pending.set(id, answer);
-        setQuestions((current) => [...current, { id, params, answer }]);
-      });
-    });
-    const unsubscribe = client.on("serverRequest/resolved", ({ requestId }) => {
-      pending.get(requestId)?.({ answers: {} });
-    });
-    return () => {
-      unregister();
-      unsubscribe();
-      for (const answer of pending.values()) answer({ answers: {} });
-    };
-  }, [client]);
+    if (!project && projects[0]) {
+      setProject(projects[0]);
+      setExpandedProjects((current) => (current.size ? current : new Set([projects[0] as string])));
+    }
+  }, [projects]);
+
+  const projectSet = useMemo(() => new Set(projects), [projects]);
+  const recentSessions = useMemo(() => {
+    const all = [...createdSessions, ...discoveredSessions];
+    const deduped = [...new Map(all.map((entry) => [entry.sessionId, entry])).values()];
+    return deduped.filter((entry) => !projectSet.has(entry.cwd));
+  }, [createdSessions, discoveredSessions, projectSet]);
+
+  // 合并标题栏宽度 CSS 变量。
   useLayoutEffect(() => {
     codingTitlebar?.style.setProperty("--coding-sidebar-width", `${sidebarWidth.current}px`);
     codingTitlebar?.style.setProperty("--coding-right-panel-width", `${rightPanelWidth.current}px`);
@@ -272,114 +330,7 @@ export function CodexProjects({
     sidebarWidth.current = width;
     codingTitlebar?.style.setProperty("--coding-sidebar-width", `${width}px`);
   }
-  useEffect(
-    () =>
-      client.onAny((event) => {
-        if (event.method === "thread/tokenUsage/updated") {
-          const { threadId, turnId, tokenUsage } = event.params;
-          queryClient.setQueryData(["codex", "thread-token-usage", threadId], tokenUsage);
-          // 每一轮的用量也留一份，会话栏画「上下文怎么涨上去的」。
-          queryClient.setQueryData<TurnTokenUsage[]>(
-            ["codex", "thread-token-history", threadId],
-            (history) => recordTurnUsage(history, turnId, tokenUsage),
-          );
-          return;
-        }
-        if (event.method === "thread/name/updated") {
-          const { threadId, threadName } = event.params;
-          setThreadNames((names) => ({ ...names, [threadId]: threadName?.trim() ?? "" }));
-          return;
-        }
-        const params = event.params;
-        if (!params || !("threadId" in params) || typeof params.threadId !== "string") return;
-        const { threadId } = params;
-        queryClient.setQueryData<CodingTurn[]>(["codex", "thread-live", threadId], (previous) => {
-          const base = previous ?? [];
-          const next = reduceThread(base, event);
-          return next === base ? previous : next;
-        });
-        if (event.method === "turn/completed") {
-          setStarted((threads) => threads.filter((thread) => thread.id !== threadId));
-          void queryClient.invalidateQueries({ queryKey: ["codex", "threads"] });
-          void queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] });
-        }
-      }),
-    [client, queryClient],
-  );
-  useEffect(() => {
-    if (!restoreTarget) return;
-    const selection = ++threadSelection.current;
-    const { threadId, project } = restoreTarget;
-    const liveKey = ["codex", "thread-live", threadId];
-    // 清理断线前停留在运行中的快照，恢复后的事件会写入同一个缓存。
-    queryClient.removeQueries({ queryKey: liveKey, exact: true });
-    void resumeThread(client, restoreTarget)
-      .then((thread) => {
-        if (selection !== threadSelection.current) return;
-        queryClient.removeQueries({ queryKey: ["codex", "thread-preview", threadId], exact: true });
-        if (project) {
-          setProject(thread.cwd);
-          setExpandedProjects((current) => new Set([...current, thread.cwd]));
-        }
-        setActive(thread);
-        onThreadChange({ threadId: thread.id, project: project ? thread.cwd : undefined });
-      })
-      .catch(() => {
-        if (selection === threadSelection.current) {
-          // 会话可能已经被删掉或归档了，别下次再试着恢复它。
-          onThreadChange();
-          setError("无法恢复上次打开的会话，请从左栏重新打开。");
-        }
-      })
-      .finally(() => {
-        if (selection === threadSelection.current) setRestoring(false);
-      });
-    return () => {
-      threadSelection.current += 1;
-    };
-  }, [client, onThreadChange, queryClient, restoreTarget]);
 
-  const discovery = useInfiniteQuery({
-    queryKey: ["codex", "project-discovery"],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) =>
-      client.request<v2.ThreadListResponse>("thread/list", {
-        limit: 100,
-        sortKey: "updated_at",
-        cursor: pageParam,
-      }),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    refetchOnWindowFocus: true,
-    staleTime: 30_000,
-    retry: false,
-  });
-  const projectless = useQuery({
-    queryKey: ["codex", "projectless-thread-ids"],
-    queryFn: listProjectlessThreads,
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
-  const projectlessIds = new Set([...(projectless.data ?? []), ...localProjectlessIds]);
-  const discovered = discovery.data?.pages.flatMap((page) => page.data) ?? [];
-  const recentThreads = [
-    ...new Map(
-      [...started, ...discovered]
-        .filter((thread) => projectlessIds.has(thread.id))
-        .map((thread) => [thread.id, thread]),
-    ).values(),
-  ];
-  const allProjects = [
-    ...new Set([
-      ...recentProjects,
-      ...(projectless.isPending
-        ? []
-        : discovered
-            .filter((thread) => !projectlessIds.has(thread.id) && thread.cwd.startsWith("/"))
-            .map((thread) => thread.cwd)),
-    ]),
-  ];
-  const hiddenSet = new Set(hiddenProjects);
-  const projects = allProjects.filter((path) => !hiddenSet.has(path));
   function expandProject(path: string) {
     setProject(path);
     setExpandedProjects((paths) => new Set([...paths, path]));
@@ -397,16 +348,110 @@ export function CodexProjects({
     });
   }
 
-  async function run(action: () => Promise<void>, failure: string) {
+  const loadExistingSession = useCallback(
+    async (target: CodingSessionSelection, info?: SessionInfo) => {
+      const nonce = ++selectionNonce.current;
+      setError(undefined);
+      setLoadError(undefined);
+      setDraft(undefined);
+      setActive(target);
+      if (target.project) {
+        setProject(target.project);
+        setExpandedProjects((current) => new Set([...current, target.project as string]));
+      }
+      onSessionChange(target);
+
+      if (!canLoadSession) {
+        setSessions((current) => ({
+          ...current,
+          [target.sessionId]:
+            current[target.sessionId] ??
+            createSessionState({
+              title: info?.title ?? undefined,
+              updatedAt: info?.updatedAt ?? undefined,
+            }),
+        }));
+        return;
+      }
+
+      setLoadingSessionId(target.sessionId);
+      setSessions((current) => ({
+        ...current,
+        [target.sessionId]: resetSessionTimeline(
+          current[target.sessionId] ??
+            createSessionState({
+              title: info?.title ?? undefined,
+              updatedAt: info?.updatedAt ?? undefined,
+            }),
+        ),
+      }));
+
+      try {
+        const loaded = await api.loadSession({ sessionId: target.sessionId, cwd: target.cwd });
+        if (selectionNonce.current !== nonce) return;
+        const tier = extractAgentTier(loaded._meta);
+        if (tier) setKnownTier(tier);
+        setSessions((current) => {
+          const base = current[target.sessionId] ?? createSessionState();
+          return {
+            ...current,
+            [target.sessionId]: finishSessionReplay(
+              applySessionMetadata(base, {
+                title: info?.title ?? undefined,
+                updatedAt: info?.updatedAt ?? undefined,
+                configOptions: loaded.configOptions,
+                modes: loaded.modes,
+                _meta: loaded._meta,
+              }),
+            ),
+          };
+        });
+      } catch (err) {
+        if (selectionNonce.current !== nonce) return;
+        if (isAgentAuthRequiredError(err)) {
+          onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+          return;
+        }
+        setLoadError("无法加载该会话历史，请重试或从左侧重新打开。");
+      } finally {
+        if (selectionNonce.current === nonce) setLoadingSessionId(undefined);
+      }
+    },
+    [api, canLoadSession, onAuthRequired, onSessionChange],
+  );
+
+  // 首次挂载尝试恢复上次打开的会话。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在挂载时恢复一次。
+  useEffect(() => {
+    if (!restoreTarget) return;
+    let cancelled = false;
+    void loadExistingSession(restoreTarget)
+      .catch(() => {
+        if (!cancelled) {
+          onSessionChange();
+          setError("无法恢复上次打开的会话，请从左侧重新打开。");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRestoring(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function runAction(action: () => Promise<void>, failure: string) {
     if (inFlight.current) return;
-    threadSelection.current += 1;
-    setRestoring(false);
     inFlight.current = true;
     setBusy(true);
     setError(undefined);
     try {
       await action();
-    } catch {
+    } catch (err) {
+      if (isAgentAuthRequiredError(err)) {
+        onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+        return;
+      }
       setError(failure);
     } finally {
       inFlight.current = false;
@@ -414,52 +459,16 @@ export function CodexProjects({
     }
   }
 
-  async function openThread(thread: v2.Thread, isNew = false) {
-    if (inFlight.current) return;
-    setPluginsView(false);
-    const selection = ++threadSelection.current;
-    setRestoring(false);
-    if (thread.id === active?.id) return;
-    const project = projectlessIds.has(thread.id) ? undefined : thread.cwd;
-    setError(undefined);
-    try {
-      const selected = isNew
-        ? thread
-        : await resumeThread(client, { threadId: thread.id, project });
-      if (selection !== threadSelection.current) return;
-      if (project) setProject(selected.cwd);
-      setDraft(undefined);
-      setActive(selected);
-      onThreadChange({ threadId: selected.id, project: project ? selected.cwd : undefined });
-    } catch {
-      if (selection === threadSelection.current) setError("无法打开会话。");
-    }
-  }
-
-  async function changeThread(
-    thread: v2.Thread,
-    method: "thread/archive" | "thread/unarchive" | "thread/delete",
-  ) {
-    await client.request(method, { threadId: thread.id });
-    setStarted((items) => items.filter((item) => item.id !== thread.id));
-    if (active?.id === thread.id) {
-      setActive(undefined);
-      onThreadChange();
-    }
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] }),
-      queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] }),
-    ]);
-  }
-
   async function pickProject() {
     setPickingProject(true);
     try {
       const path = await pickProjectFolder();
       if (path) {
-        setRecentProjects((recent) => rememberProject(recent, path));
+        await api.addProject(path);
+        setLocalRecent((recent) => rememberProject(recent, path));
+        setHiddenProjects(readHiddenProjects());
         expandProject(path);
-        setArchived(false);
+        await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
       }
       return path;
     } finally {
@@ -467,89 +476,37 @@ export function CodexProjects({
     }
   }
 
-  function markProjectless(threadId: string) {
-    const next = [...new Set([...readProjectlessIds(), ...localProjectlessIds, threadId])];
-    setLocalProjectlessIds(next);
-    try {
-      localStorage.setItem(PROJECTLESS_KEY, JSON.stringify(next));
-    } catch {
-      // 当前窗口仍可识别这条会话。
-    }
-    setRecentOpen(true);
-  }
-
-  /** 从一个会话分叉出新会话，带着完整历史，再切过去。不传就分叉当前会话（/fork）。 */
-  async function forkThread(source: v2.Thread | undefined = active, lastTurnId?: string) {
-    if (!source) return;
-    const cwd =
-      source.id === active?.id
-        ? currentProject
-        : projectlessIds.has(source.id)
-          ? undefined
-          : source.cwd;
-    const { thread, serviceTier } = await client.request<v2.ThreadForkResponse>("thread/fork", {
-      threadId: source.id,
-      // 只带到这一轮（含）为止的历史；不给就是整个会话。
-      ...(lastTurnId ? { lastTurnId } : {}),
-      ...threadSafety(readProjectSafetyMode(cwd)),
+  async function removeProject(path: string) {
+    await api.removeProject(path).catch(() => {});
+    setLocalRecent((recent) => forgetProject(recent, path));
+    setHiddenProjects(readHiddenProjects());
+    setExpandedProjects((paths) => {
+      const next = new Set(paths);
+      next.delete(path);
+      return next;
     });
-    rememberThreadServiceTier(thread.id, serviceTier);
-    if (!cwd) markProjectless(thread.id);
-    await openThread(thread);
-    await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
+    await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
   }
 
-  async function startThread(
-    path: string | null | undefined = project,
-    draftKey?: string,
-  ): Promise<v2.Thread | undefined> {
-    const cwd = path === undefined ? await pickProject() : path;
-    if (cwd === null && path !== null) return;
-    const mode = readProjectSafetyMode(cwd ?? undefined);
-    const { thread, serviceTier } = await client.request<v2.ThreadStartResponse>("thread/start", {
-      cwd,
-      ...threadSafety(mode),
-    });
-    rememberThreadServiceTier(thread.id, serviceTier);
-    if (draftKey) setBoundDraft({ key: draftKey, threadId: thread.id });
-    setDraft(undefined);
-    if (cwd) {
-      if (thread.cwd !== cwd) setRecentProjects((recent) => rememberProject(recent, thread.cwd));
-      expandProject(thread.cwd);
-    } else {
-      markProjectless(thread.id);
-    }
-    setArchived(false);
-    setStarted((items) => [thread, ...items]);
-    setActive(thread);
-    onThreadChange({ threadId: thread.id, project: cwd ? thread.cwd : undefined });
-    await queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] });
-    return thread;
-  }
-
-  /** 新聊天：回到空白页，可以换项目，发第一条消息才建会话。path 为 null 是不在项目里。 */
   function openDraft(path: string | null) {
-    setPluginsView(false);
-    threadSelection.current += 1;
+    selectionNonce.current += 1;
+    setLoadingSessionId(undefined);
+    setLoadError(undefined);
     setActive(undefined);
-    onThreadChange();
-    setArchived(false);
+    onSessionChange();
     setError(undefined);
     setDraft({ key: `draft-${crypto.randomUUID()}`, project: path });
     if (path) {
-      setRecentProjects((recent) =>
-        recent.includes(path) ? recent : rememberProject(recent, path),
-      );
+      setLocalRecent((recent) => (recent.includes(path) ? recent : rememberProject(recent, path)));
       expandProject(path);
     }
   }
 
-  /** 输入框里换项目：草稿里就只换项目；已经在某个会话里，就开一个那个项目的新聊天。 */
   function selectComposerProject(path: string | null) {
     if (!active && draft) {
       setDraft({ ...draft, project: path });
       if (path) {
-        setRecentProjects((recent) =>
+        setLocalRecent((recent) =>
           recent.includes(path) ? recent : rememberProject(recent, path),
         );
         expandProject(path);
@@ -559,33 +516,176 @@ export function CodexProjects({
     openDraft(path);
   }
 
-  const activeQuestions = questions.filter(({ params }) => params.threadId === active?.id);
-  const currentProject = active
-    ? projectlessIds.has(active.id) ||
-      (restoreTarget?.threadId === active.id && !restoreTarget.project)
-      ? undefined
-      : active.cwd
-    : draft
-      ? (draft.project ?? undefined)
-      : project;
+  async function createSessionForDraft(
+    projectPath: string | null,
+    draftKey?: string,
+  ): Promise<ActiveSession> {
+    const result = await api.newSession(projectPath ? { cwd: projectPath } : {});
+    const tier = extractAgentTier(result._meta);
+    if (tier) setKnownTier(tier);
+    let initialState = createSessionState({
+      configOptions: result.configOptions,
+      modes: result.modes,
+      meta: result._meta,
+    });
+    // 按项目记住的偏好自动同步模型 / 思考等级 / 模式。
+    const overrides = pendingConfigOverrides(
+      initialState.configOptions,
+      readProjectConfigChoices(projectPath ?? undefined),
+    );
+    for (const override of overrides) {
+      try {
+        const updated = await api.setConfigOption({
+          sessionId: result.sessionId,
+          configId: override.configId,
+          value: override.value,
+        });
+        initialState = applySessionMetadata(initialState, {
+          configOptions: updated.configOptions,
+        });
+      } catch {
+        // 单个偏好应用失败不阻断发送。
+      }
+    }
+    const created: SessionInfo = {
+      sessionId: result.sessionId,
+      cwd: result.cwd,
+      title: null,
+      updatedAt: new Date().toISOString(),
+    };
+    setSessions((current) => ({ ...current, [result.sessionId]: initialState }));
+    setCreatedSessions((items) => [
+      created,
+      ...items.filter((i) => i.sessionId !== result.sessionId),
+    ]);
+    if (draftKey) setBoundDraft({ key: draftKey, sessionId: result.sessionId });
+    setDraft(undefined);
+    const nextActive: ActiveSession = {
+      sessionId: result.sessionId,
+      cwd: result.cwd,
+      project: projectPath ?? undefined,
+    };
+    if (projectPath) {
+      expandProject(projectPath);
+    }
+    setActive(nextActive);
+    onSessionChange(nextActive);
+    void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+    return nextActive;
+  }
+
+  const executePrompt = useCallback(
+    async (sessionId: string, blocks: AgentPromptInput[]): Promise<boolean> => {
+      const turnId = crypto.randomUUID();
+      setSessions((current) => {
+        const base = current[sessionId] ?? createSessionState();
+        return { ...current, [sessionId]: startLocalTurn(base, { id: turnId, blocks }) };
+      });
+
+      try {
+        const response = await api.prompt({ sessionId, prompt: blocks });
+        setSessions((current) => {
+          const base = current[sessionId];
+          if (!base) return current;
+          return { ...current, [sessionId]: finishLocalTurn(base, turnId, { ok: true, response }) };
+        });
+        void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setSessions((current) => {
+          const base = current[sessionId];
+          if (!base) return current;
+          return {
+            ...current,
+            [sessionId]: finishLocalTurn(base, turnId, { ok: false, error: message }),
+          };
+        });
+        if (isAgentAuthRequiredError(err)) {
+          onAuthRequired(message);
+        }
+        throw err;
+      }
+    },
+    [api, onAuthRequired, queryClient],
+  );
+
+  async function handleSendPrompt(blocks: AgentPromptInput[]): Promise<boolean> {
+    let target = active;
+    if (!target) {
+      if (!draft) return false;
+      target = await createSessionForDraft(draft.project, draft.key);
+    }
+    // 拿到 sessionId 后立刻在后台启动 prompt（executePrompt 会先同步写入乐观用户消息与 inProgress 态），
+    // 不阻塞输入框清空和回复期间的排队发送。
+    void promptQueue.launch(target.sessionId, blocks, executePrompt);
+    return true;
+  }
+
+  async function forkSession(source?: SessionInfo | ActiveSession) {
+    if (!canForkSession) return;
+    const target = source ?? active;
+    if (!target) return;
+    const cwd = target.cwd;
+    const targetProject =
+      "project" in target ? target.project : projectSet.has(cwd) ? cwd : undefined;
+    const result = await api.forkSession({ sessionId: target.sessionId, cwd });
+    const tier = extractAgentTier(result._meta);
+    if (tier) setKnownTier(tier);
+    const created: SessionInfo = {
+      sessionId: result.sessionId,
+      cwd,
+      title: null,
+      updatedAt: new Date().toISOString(),
+    };
+    setCreatedSessions((items) => [created, ...items]);
+    await loadExistingSession(
+      { sessionId: result.sessionId, cwd, project: targetProject },
+      created,
+    );
+    await queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+  }
+
+  async function closeSession(target: SessionInfo) {
+    if (!canCloseSession) return;
+    await api.closeSession({ sessionId: target.sessionId });
+    setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
+    setSessions((current) => {
+      const next = { ...current };
+      delete next[target.sessionId];
+      return next;
+    });
+    if (active?.sessionId === target.sessionId) {
+      setActive(undefined);
+      onSessionChange();
+    }
+    await queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+  }
+
+  // 右侧面板状态派生（与之前完全一致）。
+  const currentProject = active ? active.project : draft ? (draft.project ?? undefined) : project;
+
   const visibleTerminalProject = terminalOpen ? currentProject : undefined;
   const terminalProject = visibleTerminalProject ?? lastTerminalProject;
   const terminalVisible = Boolean(visibleTerminalProject);
   useLayoutEffect(() => {
     if (visibleTerminalProject) setLastTerminalProject(visibleTerminalProject);
   }, [visibleTerminalProject]);
+
   const visibleFilesProject = filesOpen ? currentProject : undefined;
   const filesProject = visibleFilesProject ?? lastFilesProject;
   const filesVisible = Boolean(visibleFilesProject);
   useLayoutEffect(() => {
     if (visibleFilesProject) setLastFilesProject(visibleFilesProject);
   }, [visibleFilesProject]);
+
   const visibleBrowserProject = browserOpen ? currentProject : undefined;
   const browserProject = visibleBrowserProject ?? lastBrowserProject;
   const browserVisible = Boolean(visibleBrowserProject);
   useLayoutEffect(() => {
     if (visibleBrowserProject) setLastBrowserProject(visibleBrowserProject);
   }, [visibleBrowserProject]);
+
   const rightPanelVisible =
     diffOpen || terminalVisible || filesVisible || browserVisible || notesOpen;
   const expandedPanel =
@@ -599,17 +699,15 @@ export function CodexProjects({
   const rightExpanded = Boolean(expandedPanel);
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
-  // 开关左栏、右侧面板时，用拖动库自己的折叠/展开，它会记住折叠前的宽度，空出来的地方只给对话区。
-  // applied 记的是面板现在实际是开还是关，挂载时已经按 defaultSize 摆好，不用再动。
   const sidebarApplied = useRef(initialSidebarOpen);
   useLayoutEffect(() => {
     const panel = sidebarPanel.current;
     if (!panel || sidebarApplied.current === sidebarOpen) return;
     sidebarApplied.current = sidebarOpen;
-    // 左栏按像素记宽度（窗口变宽变窄时它不跟着缩放），所以展开时按记下的像素宽度来。
     if (sidebarOpen) panel.resize(`${sidebarWidth.current}px`);
     else panel.collapse();
   }, [sidebarOpen]);
+
   const rightApplied = useRef(false);
   const rightOpenedBefore = useRef(false);
   useLayoutEffect(() => {
@@ -622,7 +720,6 @@ export function CodexProjects({
     rightOpenedBefore.current = true;
   }, [rightPanelVisible]);
 
-  /** 用户把左栏或右侧面板拖到底时，拖动库会把它折叠掉；这时把开关状态也改成关。 */
   function syncCollapsedByDrag(layout: Layout, { isUserInteraction }: LayoutChangedMeta) {
     if (!isUserInteraction) return;
     if (sidebarOpen && layout["coding-sidebar"] === 0) {
@@ -657,17 +754,48 @@ export function CodexProjects({
     setRightFullscreen(undefined);
   }
 
+  function runInTerminal(targetProject: string, title: string, command: string) {
+    if (terminalProject !== targetProject) setLastTerminalProject(targetProject);
+    terminalRequests.send({ project: targetProject, title, command });
+  }
+
+  function openLinksInBrowser(event: MouseEvent) {
+    if (!isDesktop || !currentProject || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+      return;
+    const link = (event.target as Element).closest?.("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
+    const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
+    if (file !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!file) return;
+      fileRequests.send({ project: currentProject, ...file });
+      showRightPanel("files");
+      return;
+    }
+    if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
+    event.preventDefault();
+    event.stopPropagation();
+    browserRequests.send({ url: link.href });
+    showRightPanel("browser");
+  }
+
+  const activeSessionState = active ? sessions[active.sessionId] : undefined;
+  const activeTier = activeSessionState?.tier ?? knownTier;
+  const agentDisplayName =
+    connectResult.agentInfo?.name || agentStatus.activePreset.name || "ACP Agent";
+  const activeInfo = active
+    ? (createdSessions.find((s) => s.sessionId === active.sessionId) ??
+      discoveredSessions.find((s) => s.sessionId === active.sessionId))
+    : undefined;
   const activeTitle = active
-    ? (
-        threadNames[active.id] ??
-        discovered.find((thread) => thread.id === active.id)?.name ??
-        active.name
-      )?.trim()
+    ? sessionDisplayTitle(
+        activeInfo ?? { sessionId: active.sessionId, title: null },
+        activeSessionState,
+      )
     : undefined;
 
-  const titleOf = (thread: v2.Thread) => threadNames[thread.id]?.trim() || threadTitle(thread);
-
-  /** 项目行的操作：「…」菜单和右键菜单共用。浏览文件、终端只对当前项目开放（面板跟着当前会话走）。 */
   function projectActions(path: string): RowAction[] {
     const current = path === currentProject;
     const actions: RowAction[] = [
@@ -678,7 +806,7 @@ export function CodexProjects({
         onSelect: () => openDraft(path),
       },
     ];
-    if (current)
+    if (current) {
       actions.push(
         {
           key: "files",
@@ -694,6 +822,7 @@ export function CodexProjects({
           onSelect: () => showRightPanel("terminal"),
         },
       );
+    }
     actions.push(
       {
         key: "reveal",
@@ -715,125 +844,128 @@ export function CodexProjects({
         label: "刷新会话",
         icon: RefreshCw,
         onSelect: () =>
-          void queryClient.invalidateQueries({ queryKey: ["codex", "threads", path] }),
+          void queryClient.invalidateQueries({ queryKey: ["agent", "sessions", path] }),
       },
       {
         key: "forget",
         label: "从列表中移除",
         icon: EyeOff,
         separatorBefore: true,
-        // 当前会话所在的项目先别移除，免得左栏找不到正在看的会话。
         disabled: current && Boolean(active),
-        onSelect: () => {
-          setRecentProjects((recent) => forgetProject(recent, path));
-          setExpandedProjects((paths) => {
-            const next = new Set(paths);
-            next.delete(path);
-            return next;
-          });
-        },
+        onSelect: () => void removeProject(path),
       },
     );
     return actions;
   }
 
-  /** 会话行的操作：项目里的会话和「最近」里的会话共用。 */
-  function threadActions(thread: v2.Thread): RowAction[] {
-    if (archived)
-      return [
-        {
-          key: "restore",
-          label: "恢复会话",
-          icon: ArchiveRestore,
-          onSelect: () =>
-            void run(() => changeThread(thread, "thread/unarchive"), "无法恢复会话。"),
-        },
-        {
-          key: "delete",
-          label: "删除",
-          icon: Trash2,
-          destructive: true,
-          separatorBefore: true,
-          onSelect: () => setDeleteTarget(thread),
-        },
-      ];
-    return [
-      {
-        key: "rename",
-        label: "重命名…",
-        icon: Pencil,
-        onSelect: () => setRenameTarget(thread),
-      },
-      {
+  function sessionActions(info: SessionInfo): RowAction[] {
+    const actions: RowAction[] = [];
+    if (canForkSession) {
+      actions.push({
         key: "fork",
         label: "分叉",
         icon: GitFork,
-        onSelect: () => void run(() => forkThread(thread), "无法分叉会话。"),
-      },
-      {
-        key: "copy-id",
-        label: "复制会话 ID",
-        icon: Copy,
-        onSelect: () =>
-          void navigator.clipboard.writeText(thread.id).catch(() => setError("无法复制会话 ID。")),
-      },
-      {
-        key: "archive",
-        label: "归档",
-        icon: Archive,
-        separatorBefore: true,
-        onSelect: () => void run(() => changeThread(thread, "thread/archive"), "无法归档会话。"),
-      },
-      {
-        key: "delete",
-        label: "删除",
+        onSelect: () => void runAction(() => forkSession(info), "无法分叉会话。"),
+      });
+    }
+    actions.push({
+      key: "copy-id",
+      label: "复制会话 ID",
+      icon: Copy,
+      onSelect: () =>
+        void navigator.clipboard
+          .writeText(info.sessionId)
+          .catch(() => setError("无法复制会话 ID。")),
+    });
+    if (canCloseSession) {
+      actions.push({
+        key: "close",
+        label: "关闭会话",
         icon: Trash2,
         destructive: true,
-        onSelect: () => setDeleteTarget(thread),
-      },
-    ];
-  }
-
-  async function renameThread(thread: v2.Thread, name: string) {
-    await client.request("thread/name/set", { threadId: thread.id, name });
-    setThreadNames((names) => ({ ...names, [thread.id]: name }));
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["codex", "threads", thread.cwd] }),
-      queryClient.invalidateQueries({ queryKey: ["codex", "project-discovery"] }),
-    ]);
-  }
-
-  // 浏览器要启动服务：让终端（没开过就先在后台挂上）新开一个标签去跑。
-  function runInTerminal(project: string, title: string, command: string) {
-    if (terminalProject !== project) setLastTerminalProject(project);
-    terminalRequests.send({ project, title, command });
-  }
-
-  // 对话里点链接：指向项目文件的（比如 `src/a.ts:12`）在文件面板打开；
-  // 「在内置浏览器中打开链接」开着时，http 链接改在内置浏览器里开。
-  function openLinksInBrowser(event: MouseEvent) {
-    if (!isDesktop || !currentProject || event.defaultPrevented) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
-      return;
-    const link = (event.target as Element).closest?.("a[href]");
-    if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
-    // 看原始的 href：相对路径会被浏览器补成 http://localhost/... ，不能看 link.href。
-    const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
-    if (file !== undefined) {
-      event.preventDefault();
-      event.stopPropagation();
-      // 项目外的文件打不开，只拦住，别让主窗口跳走。
-      if (!file) return;
-      fileRequests.send({ project: currentProject, ...file });
-      showRightPanel("files");
-      return;
+        separatorBefore: true,
+        onSelect: () => setCloseTarget(info),
+      });
     }
-    if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
-    event.preventDefault();
-    event.stopPropagation();
-    browserRequests.send({ url: link.href });
-    showRightPanel("browser");
+    return actions;
   }
+
+  const handleOpenSettings = () => {
+    void navigate({
+      to: "/settings/coding/editor",
+      state: { settingsReturnTo: "/" },
+    });
+  };
+
+  const agentHeader = (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          className="group/agent min-w-0 w-full justify-start gap-2 hover:bg-foreground/20!"
+          title={agentDisplayName}
+        >
+          <Cpu className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-left">{agentStatus.activePreset.name}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded/agent:rotate-180" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label="当前 ACP Agent"
+        className="w-64 items-start gap-0 px-3 pt-3 pb-2"
+      >
+        <div className="flex w-full flex-col gap-1 pb-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="text-sm font-medium">{agentDisplayName}</p>
+            {connectResult.agentInfo?.version && (
+              <span className="text-xs text-muted-foreground">
+                v{connectResult.agentInfo.version}
+              </span>
+            )}
+          </div>
+          {activeTier && (
+            <div className="pt-0.5">
+              <Badge variant="secondary">{activeTier.name}</Badge>
+            </div>
+          )}
+          {agentStatus.probe.resolvedPath && (
+            <p
+              className="truncate font-mono text-xs text-muted-foreground"
+              title={agentStatus.probe.resolvedPath}
+            >
+              {agentStatus.probe.resolvedPath}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            笔记 MCP：{agentStatus.notesMcp.running ? "已连接" : "未启动"}
+          </p>
+        </div>
+        <div className="w-full border-t border-border pt-1">
+          <div className="-mx-2.5 flex flex-col">
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-2 hover:bg-foreground/20!"
+              size="sm"
+              onClick={onRestart}
+            >
+              <RefreshCw className="size-3.5" />
+              重启 Agent
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-2 hover:bg-foreground/20!"
+              size="sm"
+              onClick={handleOpenSettings}
+            >
+              <Settings className="size-3.5" />
+              切换 Agent 设置
+            </Button>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 
   return (
     <div
@@ -877,7 +1009,7 @@ export function CodexProjects({
                 <TooltipContent>新聊天</TooltipContent>
               </Tooltip>
             )}
-            {activeTitle && !pluginsView && (
+            {activeTitle && (
               <>
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
                 {currentProject && (
@@ -1011,6 +1143,7 @@ export function CodexProjects({
           />,
           codingTitlebar,
         )}
+
       <ResizablePanelGroup
         orientation="horizontal"
         className="min-w-0 flex-1"
@@ -1029,7 +1162,7 @@ export function CodexProjects({
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
               <header className="flex flex-col gap-3">
-                {account}
+                {agentHeader}
                 <div className="flex flex-col gap-1">
                   <Button
                     variant="ghost"
@@ -1039,18 +1172,11 @@ export function CodexProjects({
                   >
                     <SquarePen /> 新聊天
                   </Button>
-                  <Button
-                    variant="ghost"
-                    className={`w-full justify-start gap-2 ${pluginsView ? "bg-accent hover:bg-foreground/25!" : "hover:bg-foreground/20!"}`}
-                    aria-current={pluginsView ? "page" : undefined}
-                    onClick={() => setPluginsView(true)}
-                  >
-                    <Puzzle /> 插件
-                  </Button>
                 </div>
               </header>
+
               <SidebarSection
-                label={archived ? "已归档" : "项目"}
+                label="项目"
                 open={projectsOpen}
                 onOpenChange={setProjectsOpen}
                 actions={
@@ -1070,24 +1196,12 @@ export function CodexProjects({
                       <DropdownMenuContent align="end" className="w-max! whitespace-nowrap">
                         <DropdownMenuItem
                           onSelect={() => {
-                            void discovery.refetch();
-                            void projectless.refetch();
-                            void queryClient.invalidateQueries({
-                              queryKey: ["codex", "threads"],
-                            });
-                            if (active)
-                              void queryClient.invalidateQueries({
-                                queryKey: ["codex", "thread-preview", active.id],
-                              });
+                            void queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+                            void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
                           }}
                         >
                           <RefreshCw /> 刷新本机项目与会话
                         </DropdownMenuItem>
-                        {project && (
-                          <DropdownMenuItem onSelect={() => setArchived((value) => !value)}>
-                            <Archive /> {archived ? "查看项目会话" : "查看归档会话"}
-                          </DropdownMenuItem>
-                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                     <Button
@@ -1099,7 +1213,7 @@ export function CodexProjects({
                       aria-label="选择目录"
                       title="添加项目目录"
                       onClick={() =>
-                        void run(async () => {
+                        void runAction(async () => {
                           await pickProject();
                         }, "无法选择项目目录。")
                       }
@@ -1109,17 +1223,12 @@ export function CodexProjects({
                   </>
                 }
               >
-                {(discovery.isPending || projectless.isPending) && !projects.length && (
+                {savedProjectsQuery.isPending && !projects.length && (
                   <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
                     正在读取本机项目…
                   </p>
                 )}
-                {discovery.isError && (
-                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                    暂时无法读取本机项目。
-                  </p>
-                )}
-                {discovery.isSuccess && !projectless.isPending && !projects.length && (
+                {!savedProjectsQuery.isPending && !projects.length && (
                   <p className="px-2.5 py-1 text-sm text-muted-foreground">还没有项目</p>
                 )}
                 <ProjectPicker
@@ -1130,45 +1239,46 @@ export function CodexProjects({
                   onNewThread={(path) => openDraft(path)}
                   actions={projectActions}
                   renderThreads={(path) => (
-                    <ProjectThreads
-                      client={client}
+                    <ProjectSessions
+                      api={api}
                       project={path}
-                      archived={archived}
-                      projectlessIds={projectlessIds}
-                      started={started}
-                      activeId={pluginsView ? undefined : active?.id}
+                      canList={canListSessions}
+                      created={createdSessions}
+                      sessions={sessions}
+                      activeId={active?.sessionId}
                       busy={busy}
-                      onOpen={openThread}
-                      titleOf={titleOf}
-                      actions={threadActions}
+                      onOpen={(info) =>
+                        void loadExistingSession(
+                          { sessionId: info.sessionId, cwd: info.cwd, project: path },
+                          info,
+                        )
+                      }
+                      actions={sessionActions}
                     />
                   )}
                 />
               </SidebarSection>
+
               <SidebarSection label="最近" open={recentOpen} onOpenChange={setRecentOpen}>
-                {discovery.isPending || projectless.isPending ? (
+                {allSessionsQuery.isPending && !recentSessions.length ? (
                   <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
                     正在读取会话…
                   </p>
-                ) : !recentThreads.length && (discovery.isError || projectless.isError) ? (
-                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                    暂时无法读取最近会话。
-                  </p>
-                ) : !recentThreads.length ? (
+                ) : !recentSessions.length ? (
                   <p className="px-2.5 py-1 text-sm text-muted-foreground">暂无未归属项目的对话</p>
                 ) : (
                   <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
-                    {recentThreads.map((thread) => (
-                      <ThreadRow
-                        key={thread.id}
-                        title={titleOf(thread)}
-                        active={!pluginsView && active?.id === thread.id}
+                    {recentSessions.map((info) => (
+                      <SessionRow
+                        key={info.sessionId}
+                        title={sessionDisplayTitle(info, sessions[info.sessionId])}
+                        active={active?.sessionId === info.sessionId}
                         disabled={busy}
-                        actions={threadActions(thread)}
+                        actions={sessionActions(info)}
                         onOpen={() =>
-                          openThread(
-                            thread,
-                            started.some((item) => item.id === thread.id),
+                          void loadExistingSession(
+                            { sessionId: info.sessionId, cwd: info.cwd, project: undefined },
+                            info,
                           )
                         }
                       />
@@ -1176,82 +1286,88 @@ export function CodexProjects({
                   </ul>
                 )}
               </SidebarSection>
-              {discovery.hasNextPage && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={discovery.isFetching}
-                  onClick={() => void discovery.fetchNextPage()}
-                >
-                  {discovery.isFetchingNextPage ? "正在读取…" : "加载更多本机会话"}
-                </Button>
-              )}
             </div>
           </aside>
         </CodingSidebarPanel>
-        {/* 面板收起时分隔条留着，只是变成 0 宽且看不见：display:none 会让拖动库算错旁边分隔条的拖动范围。 */}
+
         <ResizableHandle
           aria-label="调整 Coding 左栏宽度"
           disabled={rightExpanded || !sidebarOpen}
           className={sidebarOpen ? "hover:bg-ring" : "invisible w-0"}
         />
+
         <ResizablePanel
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
           className="flex min-w-0 bg-background"
         >
-          {pluginsView && (
-            <CodingPluginsPage client={client} project={currentProject} threadId={active?.id} />
-          )}
-          <div className={pluginsView ? "hidden" : "flex min-w-0 flex-1"}>
+          <div className="flex min-w-0 flex-1">
             <CodingMain
               key={
-                active && boundDraft?.threadId === active.id
+                active && boundDraft?.sessionId === active.sessionId
                   ? boundDraft.key
-                  : (active?.id ?? draft?.key ?? project)
+                  : (active?.sessionId ?? draft?.key ?? project)
               }
-              client={client}
+              api={api}
+              agentName={agentDisplayName}
+              capabilities={connectResult.agentCapabilities}
+              notesMcp={agentStatus.notesMcp}
               project={currentProject}
               projectMenuDisabled={busy}
               projects={projects}
               onSelectProject={selectComposerProject}
               onChooseProject={() =>
-                void run(async () => {
+                void runAction(async () => {
                   const path = await pickProject();
                   if (path) selectComposerProject(path);
                 }, "无法选择项目目录。")
               }
-              onBranch={(turnId) => run(() => forkThread(active, turnId), "无法分支会话。")}
-              onCreateThread={
-                !active && draft ? () => startThread(draft.project, draft.key) : undefined
-              }
-              approvals={approvals}
-              denials={denials}
-              queuedTurns={turnQueue.queue.filter((entry) => entry.params.threadId === active?.id)}
-              onQueueTurn={turnQueue.enqueue}
-              onRemoveQueuedTurn={turnQueue.remove}
-              onRetryQueuedTurn={turnQueue.retry}
-              pendingQuestions={
-                activeQuestions.length
-                  ? activeQuestions.map(({ id, params, answer }) => (
-                      <CodingQuestionnaire
-                        key={`${typeof id}:${id}`}
-                        questions={params.questions}
-                        onSubmit={answer}
-                      />
-                    ))
-                  : undefined
-              }
-              thread={active}
-              isNew={started.some((thread) => thread.id === active?.id)}
-              error={error}
+              sessionId={active?.sessionId}
+              sessionState={activeSessionState}
+              loading={Boolean(active && loadingSessionId === active.sessionId)}
               restoring={restoring}
+              loadError={loadError}
+              onRetryLoad={active ? () => void loadExistingSession(active, activeInfo) : undefined}
+              error={error}
+              approvals={approvals}
+              onRespondPermission={respondPermission}
+              queuedPrompts={promptQueue.queue.filter(
+                (entry) => entry.sessionId === active?.sessionId,
+              )}
+              onQueuePrompt={promptQueue.enqueue}
+              onRemoveQueuedPrompt={promptQueue.remove}
+              onRetryQueuedPrompt={(id) => {
+                promptQueue.retry(id);
+                if (active) void promptQueue.drain(active.sessionId, executePrompt);
+              }}
+              onSendPrompt={handleSendPrompt}
+              onConfigOptionsUpdated={(sid, configOptions) =>
+                setSessions((current) => ({
+                  ...current,
+                  [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
+                    configOptions,
+                  }),
+                }))
+              }
+              onModeUpdated={(sid, modeId) =>
+                setSessions((current) => {
+                  const prev = current[sid];
+                  if (!prev) return current;
+                  return {
+                    ...current,
+                    [sid]: applySessionUpdate(prev, {
+                      sessionUpdate: "current_mode_update",
+                      currentModeId: modeId,
+                    }),
+                  };
+                })
+              }
+              onAuthRequired={onAuthRequired}
+              canCreateDraft={Boolean(!active && draft)}
               onSlashAction={async (action) => {
                 if (action === "new") openDraft(currentProject ?? null);
-                else if (action === "fork") await forkThread();
-                else if (action === "archive" && active)
-                  await changeThread(active, "thread/archive");
+                else if (action === "fork") await forkSession();
                 else if (action === "diff") {
                   showRightPanel("diff");
                   setWorkspaceDiffRequest((count) => count + 1);
@@ -1261,18 +1377,22 @@ export function CodexProjects({
             {sessionOpen && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"
-                client={client}
                 project={currentProject}
-                threadId={active?.id}
+                sessionId={active?.sessionId}
+                sessionState={activeSessionState}
+                notesMcp={agentStatus.notesMcp}
+                agentName={agentDisplayName}
               />
             )}
           </div>
         </ResizablePanel>
+
         <ResizableHandle
           aria-label="调整右侧面板宽度"
           disabled={rightExpanded || !rightPanelVisible}
           className={rightPanelVisible ? "hover:bg-ring" : "invisible w-0"}
         />
+
         <ResizablePanel
           id="coding-right-sidebar"
           panelRef={rightPanel}
@@ -1299,7 +1419,6 @@ export function CodexProjects({
           {diffOpen && (
             <CodingDiffPanel
               key={`${currentProject}:${workspaceDiffRequest}`}
-              client={client}
               project={currentProject}
               titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
               expanded={expandedPanel === "diff"}
@@ -1318,7 +1437,6 @@ export function CodexProjects({
               >
                 <CodingBrowserPanel
                   key={browserProject}
-                  client={client}
                   project={browserProject}
                   visible={browserVisible}
                   onRunCommand={(title, command) => runInTerminal(browserProject, title, command)}
@@ -1341,7 +1459,6 @@ export function CodexProjects({
               >
                 <CodingFilesPanel
                   key={filesProject}
-                  client={client}
                   project={filesProject}
                   onOpenInTerminal={(dir) => {
                     runInTerminal(
@@ -1390,25 +1507,20 @@ export function CodexProjects({
           )}
         </ResizablePanel>
       </ResizablePanelGroup>
-      <RenameThreadDialog
-        thread={renameTarget}
-        title={renameTarget ? titleOf(renameTarget) : ""}
-        onOpenChange={(open) => {
-          if (!open) setRenameTarget(undefined);
-        }}
-        onRename={renameThread}
-      />
+
       <AlertDialog
-        open={Boolean(deleteTarget)}
+        open={Boolean(closeTarget)}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(undefined);
+          if (!open) setCloseTarget(undefined);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除会话？</AlertDialogTitle>
+            <AlertDialogTitle>关闭会话？</AlertDialogTitle>
             <AlertDialogDescription>
-              「{deleteTarget ? threadTitle(deleteTarget) : ""}」将从 Codex 会话历史中删除。
+              「
+              {closeTarget ? sessionDisplayTitle(closeTarget, sessions[closeTarget.sessionId]) : ""}
+              」将被关闭。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1416,11 +1528,10 @@ export function CodexProjects({
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                if (deleteTarget)
-                  void run(() => changeThread(deleteTarget, "thread/delete"), "无法删除会话。");
+                if (closeTarget) void runAction(() => closeSession(closeTarget), "无法关闭会话。");
               }}
             >
-              删除会话
+              关闭会话
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1437,7 +1548,6 @@ function CodingSidebarPanel({
 }: {
   children: ReactNode;
   panelRef: RefObject<PanelImperativeHandle | null>;
-  /** 挂载时的宽度（像素），0 是收起。之后的开关由外面通过 panelRef 折叠、展开。 */
   defaultWidth: number;
   onWidthChange: (width: number) => void;
 }) {
@@ -1505,63 +1615,51 @@ function SidebarSection({
   );
 }
 
-function ProjectThreads({
-  client,
+function ProjectSessions({
+  api,
   project,
-  archived,
-  projectlessIds,
-  started,
+  canList,
+  created,
+  sessions,
   activeId,
   busy,
   onOpen,
-  titleOf,
   actions,
 }: {
-  client: CodexConnection;
+  api: AgentApi;
   project: string;
-  archived: boolean;
-  projectlessIds: ReadonlySet<string>;
-  started: v2.Thread[];
+  canList: boolean;
+  created: SessionInfo[];
+  sessions: Record<string, AgentSessionState>;
   activeId?: string;
   busy: boolean;
-  onOpen: (thread: v2.Thread, isNew: boolean) => void;
-  titleOf: (thread: v2.Thread) => string;
-  actions: (thread: v2.Thread) => RowAction[];
+  onOpen: (info: SessionInfo) => void;
+  actions: (info: SessionInfo) => RowAction[];
 }) {
-  const list = useInfiniteQuery({
-    queryKey: ["codex", "threads", project, archived],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) =>
-      client.request<v2.ThreadListResponse>("thread/list", {
-        cwd: project,
-        archived,
-        limit: 30,
-        sortKey: "updated_at",
-        cursor: pageParam,
-      }),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  const list = useQuery({
+    queryKey: ["agent", "sessions", project],
+    enabled: canList,
+    queryFn: () => api.listSessions({ cwd: project }),
     refetchOnWindowFocus: true,
     retry: false,
   });
-  const listed =
-    list.data?.pages.flatMap((page) =>
-      page.data.filter((thread) => archived || !projectlessIds.has(thread.id)),
-    ) ?? [];
-  const local = archived
-    ? []
-    : started.filter(
-        (thread) => thread.cwd === project && !listed.some((item) => item.id === thread.id),
-      );
-  const threads = [...new Map([...local, ...listed].map((thread) => [thread.id, thread])).values()];
+
+  const listed = list.data?.sessions ?? [];
+  const local = created.filter(
+    (entry) => entry.cwd === project && !listed.some((item) => item.sessionId === entry.sessionId),
+  );
+  const merged = [
+    ...new Map([...local, ...listed].map((entry) => [entry.sessionId, entry])).values(),
+  ];
 
   return (
     <>
-      {list.isPending && (
+      {canList && list.isPending && (
         <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
           正在读取会话…
         </p>
       )}
-      {list.isError && (
+      {canList && list.isError && (
         <div className="flex flex-col items-start gap-1">
           <p role="alert" className="text-sm text-destructive">
             无法读取会话。
@@ -1571,51 +1669,31 @@ function ProjectThreads({
           </Button>
         </div>
       )}
-      {list.isSuccess && !threads.length && (
-        <p className="px-2.5 py-1 text-sm text-muted-foreground">
-          {archived ? "没有归档会话" : "此项目还没有会话"}
-        </p>
+      {(!canList || list.isSuccess) && !merged.length && (
+        <p className="px-2.5 py-1 text-sm text-muted-foreground">此项目还没有会话</p>
       )}
-      <ul aria-label={archived ? "归档会话" : "项目会话"} className="flex flex-col gap-1">
-        {threads.map((thread) => (
-          <ThreadRow
-            key={thread.id}
-            title={titleOf(thread)}
-            active={activeId === thread.id}
+      <ul aria-label="项目会话" className="flex flex-col gap-1">
+        {merged.map((info) => (
+          <SessionRow
+            key={info.sessionId}
+            title={sessionDisplayTitle(info, sessions[info.sessionId])}
+            active={activeId === info.sessionId}
             indent
             disabled={busy}
-            openDisabled={archived}
-            actions={actions(thread)}
-            onOpen={() =>
-              onOpen(
-                thread,
-                local.some((item) => item.id === thread.id),
-              )
-            }
+            actions={actions(info)}
+            onOpen={() => onOpen(info)}
           />
         ))}
       </ul>
-      {list.hasNextPage && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy || list.isFetchingNextPage}
-          onClick={() => void list.fetchNextPage()}
-        >
-          {list.isFetchingNextPage ? "正在加载…" : "加载更多"}
-        </Button>
-      )}
     </>
   );
 }
 
-/** 左栏里的一条会话：点一下打开；悬停出现「…」，右键也是同一份操作。 */
-function ThreadRow({
+function SessionRow({
   title,
   active,
-  indent = false,
+  indent,
   disabled,
-  openDisabled = false,
   actions,
   onOpen,
 }: {
@@ -1623,101 +1701,36 @@ function ThreadRow({
   active: boolean;
   indent?: boolean;
   disabled: boolean;
-  openDisabled?: boolean;
   actions: RowAction[];
   onOpen: () => void;
 }) {
   return (
-    <RowContextMenu actions={actions} disabled={disabled}>
-      <li
-        className={`group/thread flex min-w-0 items-center rounded-lg has-[[data-state=open]]:bg-foreground/20 ${active ? "bg-accent hover:bg-foreground/25" : "hover:bg-foreground/20"}`}
-      >
-        <Button
-          variant="ghost"
-          className={`min-w-0 flex-1 justify-start hover:bg-transparent! ${indent ? "pl-8.5!" : ""}`}
-          aria-pressed={active}
-          title={title}
-          disabled={disabled || openDisabled}
-          onClick={onOpen}
+    <li className={indent ? "min-w-0 pl-4" : "min-w-0"}>
+      <RowContextMenu actions={actions} disabled={disabled}>
+        <div
+          className={`group/thread flex min-w-0 items-center rounded-lg ${
+            active
+              ? "bg-accent text-accent-foreground hover:bg-foreground/25 has-[[data-state=open]]:bg-foreground/25"
+              : "hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20"
+          }`}
         >
-          <span className="truncate">{title}</span>
-        </Button>
-        <RowMenuButton
-          actions={actions}
-          label={`${title}的操作`}
-          disabled={disabled}
-          className="mr-1 opacity-0 focus-visible:opacity-100 aria-expanded:opacity-100 group-hover/thread:opacity-100"
-        />
-      </li>
-    </RowContextMenu>
-  );
-}
-
-/** 重命名会话：Codex 的 thread/name/set。 */
-function RenameThreadDialog({
-  thread,
-  title,
-  onOpenChange,
-  onRename,
-}: {
-  thread?: v2.Thread;
-  title: string;
-  onOpenChange: (open: boolean) => void;
-  onRename: (thread: v2.Thread, name: string) => Promise<void>;
-}) {
-  const [name, setName] = useState(title);
-  const [error, setError] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    setName(title);
-    setError(undefined);
-  }, [title]);
-  const submit = async () => {
-    if (!thread) return;
-    const trimmed = name.trim();
-    if (!trimmed) return setError("名字不能为空。");
-    setSaving(true);
-    try {
-      await onRename(thread, trimmed);
-      onOpenChange(false);
-    } catch {
-      setError("改名失败，请重试。");
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <Dialog
-      open={Boolean(thread)}
-      onOpenChange={onOpenChange}
-      size="s"
-      title="重命名会话"
-      footer={
-        <>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+          <Button
+            variant="ghost"
+            className="min-w-0 flex-1 justify-start hover:bg-transparent!"
+            disabled={disabled}
+            aria-current={active ? "page" : undefined}
+            title={title}
+            onClick={onOpen}
+          >
+            <span className="truncate">{title}</span>
           </Button>
-          <Button type="submit" form="rename-thread" disabled={saving}>
-            保存
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="rename-thread"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <TextField
-          label="名字"
-          value={name}
-          autoFocus
-          onChange={(event) => setName(event.target.value)}
-          error={error}
-        />
-      </form>
-    </Dialog>
+          {actions.length > 0 && (
+            <div className="flex shrink-0 items-center pr-1 opacity-0 group-hover/thread:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
+              <RowMenuButton actions={actions} label={`${title}的操作`} disabled={disabled} />
+            </div>
+          )}
+        </div>
+      </RowContextMenu>
+    </li>
   );
 }
