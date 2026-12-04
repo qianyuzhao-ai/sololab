@@ -1245,7 +1245,11 @@ function CodingMainContent({
                       />
                     )}
                     {voice.status === "recording"
-                      ? `正在录音 ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · 再次点击麦克风结束，Esc 取消`
+                      ? `${voice.mode === "stream" ? "实时转写中" : "正在录音"} ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · ${
+                          voice.mode === "stream"
+                            ? "再次点击麦克风结束，Esc 取消"
+                            : "停顿自动分段转写，再次点击结束，Esc 取消"
+                        }`
                       : voice.status === "transcribing"
                         ? "正在识别语音…"
                         : "正在整理口述、去掉口水词…"}
@@ -1418,16 +1422,16 @@ function CodingMainContent({
                         className={voice.status === "recording" ? "rounded-full" : undefined}
                         aria-label={
                           voice.status === "recording"
-                            ? "停止录音并转文字"
+                            ? "结束语音输入"
                             : voice.status === "idle"
                               ? "语音输入"
                               : "取消语音处理"
                         }
                         title={
                           voice.status === "recording"
-                            ? "停止录音并转文字"
+                            ? "结束语音输入"
                             : voice.status === "idle"
-                              ? "语音输入（中英混合，自动去口水词）"
+                              ? "语音输入（中英混合，停顿自动转写并去口水词）"
                               : "正在处理语音，点击取消"
                         }
                         aria-pressed={voice.status !== "idle"}

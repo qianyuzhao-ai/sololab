@@ -41,6 +41,7 @@ import type {
   VoiceEvent,
   VoiceSettings,
   VoiceSettingsInput,
+  VoiceStreamEvent,
   VoiceTranscribeRequest,
 } from "./voice.ts";
 
@@ -197,11 +198,14 @@ export type {
   UsageTurnLog,
 } from "./usage.ts";
 export type {
+  VoiceAsrProtocol,
   VoiceEvent,
   VoiceSettings,
   VoiceSettingsInput,
+  VoiceStreamEvent,
   VoiceTranscribeRequest,
 } from "./voice.ts";
+export { isStreamingAsrModel, resolveVoiceAsrProtocol } from "./voice.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -483,7 +487,7 @@ export interface DesktopApi {
     resizeTray(height: number): Promise<void>;
     onEvent(listener: (event: UsageEvent) => void): () => void;
   };
-  /** 语音输入（DashScope qwen3-asr-flash 识别 + 轻量模型去口水词）。 */
+  /** 语音输入（流式 WebSocket / 分段识别 + 逐句去口水词）。 */
   voice: {
     settings(): Promise<VoiceSettings>;
     saveSettings(input: VoiceSettingsInput): Promise<VoiceSettings>;
@@ -495,6 +499,10 @@ export interface DesktopApi {
       listener: (event: VoiceEvent) => void,
     ): Promise<void>;
     cancel(id: string): Promise<void>;
+    startStream(id: string, listener: (event: VoiceStreamEvent) => void): Promise<void>;
+    pushStreamAudio(id: string, pcm16: Uint8Array): Promise<void>;
+    finishStream(id: string): Promise<void>;
+    cancelStream(id: string): Promise<void>;
   };
   app: {
     /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
@@ -641,6 +649,11 @@ export const channels = {
   voiceStart: "voice:start",
   voiceCancel: "voice:cancel",
   voiceEvent: "voice:event",
+  voiceStreamStart: "voice:stream-start",
+  voiceStreamAudio: "voice:stream-audio",
+  voiceStreamFinish: "voice:stream-finish",
+  voiceStreamCancel: "voice:stream-cancel",
+  voiceStreamEvent: "voice:stream-event",
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",

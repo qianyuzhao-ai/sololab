@@ -1,4 +1,8 @@
-import type { VoiceEvent, VoiceTranscribeRequest } from "../shared/voice.ts";
+import {
+  resolveVoiceAsrProtocol,
+  type VoiceEvent,
+  type VoiceTranscribeRequest,
+} from "../shared/voice.ts";
 import type { VoiceCredentials } from "./voice-settings.ts";
 
 const POLISH_SYSTEM_PROMPT = [
@@ -51,18 +55,33 @@ function chatCompletionsUrl(baseURL: string): string {
   return `${trimmed}/chat/completions`;
 }
 
+function dashScopeRootUrl(baseURL: string): string {
+  return baseURL
+    .replace(/\/+$/, "")
+    .replace(
+      /(?:\/compatible-mode\/v1(?:\/chat\/completions)?|\/api\/v1(?:\/services\/aigc\/multimodal-generation\/generation)?)$/i,
+      "",
+    );
+}
+
+function dashScopeWsRootUrl(baseURL: string): string {
+  return dashScopeRootUrl(baseURL)
+    .replace(/^https:\/\//i, "wss://")
+    .replace(/^http:\/\//i, "ws://");
+}
+
 function dashScopeMultimodalUrl(baseURL: string): string {
   const trimmed = baseURL.replace(/\/+$/, "");
   if (trimmed.endsWith(DASHSCOPE_MULTIMODAL_PATH)) return trimmed;
-  const root = trimmed.replace(/(?:\/compatible-mode\/v1(?:\/chat\/completions)?|\/api\/v1)$/i, "");
-  return `${root}${DASHSCOPE_MULTIMODAL_PATH}`;
+  return `${dashScopeRootUrl(trimmed)}${DASHSCOPE_MULTIMODAL_PATH}`;
 }
 
-/**
- * qwen-audio-* 系列不支持 OpenAI 兼容协议，必须走 DashScope 原生多模态接口。
- */
-function usesDashScopeNativeAsr(model: string): boolean {
-  return /^qwen-audio-/i.test(model.trim());
+export function dashScopeWsInferenceUrl(baseURL: string): string {
+  return `${dashScopeWsRootUrl(baseURL)}/api-ws/v1/inference`;
+}
+
+export function dashScopeWsRealtimeUrl(baseURL: string, model: string): string {
+  return `${dashScopeWsRootUrl(baseURL)}/api-ws/v1/realtime?model=${encodeURIComponent(model)}`;
 }
 
 function audioFormatFromMime(mimeType: string): string {
@@ -332,7 +351,7 @@ export async function transcribeWithDashScope(
   const mimeType = request.mimeType?.trim() || "audio/wav";
   const dataUrl = `data:${mimeType};base64,${request.audioBase64}`;
 
-  if (usesDashScopeNativeAsr(credentials.asrModel)) {
+  if (resolveVoiceAsrProtocol(credentials.asrModel) === "dashscope-http-native") {
     const response = await fetchImpl(dashScopeMultimodalUrl(credentials.baseURL), {
       method: "POST",
       headers: {

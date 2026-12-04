@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { NotesAISecrets } from "../src/main/notes-ai-keychain.ts";
 import {
+  dashScopeWsInferenceUrl,
+  dashScopeWsRealtimeUrl,
   polishTranscript,
   testVoiceConnection,
   transcribeWithDashScope,
@@ -15,7 +17,17 @@ import {
   DEFAULT_VOICE_POLISH_MODEL,
   VoiceSettingsStore,
 } from "../src/main/voice-settings.ts";
-import type { VoiceEvent } from "../src/shared/voice.ts";
+import {
+  VoiceStreams,
+  type VoiceWebSocket,
+  type VoiceWebSocketEvent,
+} from "../src/main/voice-stream.ts";
+import {
+  isStreamingAsrModel,
+  resolveVoiceAsrProtocol,
+  type VoiceEvent,
+  type VoiceStreamEvent,
+} from "../src/shared/voice.ts";
 
 class MemorySecrets implements NotesAISecrets {
   private readonly map = new Map<string, string>();
@@ -374,5 +386,302 @@ describe("DashScope protocol compatibility", () => {
     expect(result).toBe("正常返回");
     expect(seenBody?.stream).toBe(true);
     expect("enable_thinking" in (seenBody ?? {})).toBe(false);
+  });
+});
+
+class MockVoiceWebSocket implements VoiceWebSocket {
+  readyState = 0;
+  readonly sent: Array<string | Uint8Array> = [];
+  closedWith?: { code?: number; reason?: string };
+  private readonly listeners = new Map<
+    "open" | "message" | "error" | "close",
+    Array<(event: VoiceWebSocketEvent) => void>
+  >();
+
+  send(data: string | Uint8Array): void {
+    this.sent.push(data);
+  }
+
+  close(code?: number, reason?: string): void {
+    this.readyState = 3;
+    this.closedWith = { code, reason };
+  }
+
+  addEventListener(
+    type: "open" | "message" | "error" | "close",
+    listener: (event: VoiceWebSocketEvent) => void,
+  ): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  emitOpen(): void {
+    this.readyState = 1;
+    for (const listener of this.listeners.get("open") ?? []) listener({});
+  }
+
+  emitJson(payload: unknown): void {
+    const raw = JSON.stringify(payload);
+    for (const listener of this.listeners.get("message") ?? []) {
+      listener({ data: raw });
+    }
+  }
+}
+
+describe("VoiceStreams & streaming protocols", () => {
+  it("resolves ASR protocols and WebSocket URLs accurately", () => {
+    expect(resolveVoiceAsrProtocol("qwen3-asr-flash")).toBe("openai-http-compatible");
+    expect(resolveVoiceAsrProtocol("qwen-audio-3.1-asr-flash")).toBe("dashscope-http-native");
+    expect(resolveVoiceAsrProtocol("qwen-audio-3.1-asr-flash-streaming")).toBe(
+      "dashscope-ws-inference",
+    );
+    expect(resolveVoiceAsrProtocol("qwen-audio-3.1-asr-flash-message")).toBe(
+      "dashscope-ws-inference",
+    );
+    expect(resolveVoiceAsrProtocol("qwen3-asr-flash-realtime")).toBe("dashscope-ws-realtime");
+
+    expect(isStreamingAsrModel("qwen3-asr-flash")).toBe(false);
+    expect(isStreamingAsrModel("qwen-audio-3.1-asr-flash")).toBe(false);
+    expect(isStreamingAsrModel("qwen-audio-3.1-asr-flash-streaming")).toBe(true);
+    expect(isStreamingAsrModel("qwen-audio-3.1-asr-flash-message")).toBe(true);
+    expect(isStreamingAsrModel("qwen3-asr-flash-realtime")).toBe(true);
+
+    expect(dashScopeWsInferenceUrl("https://dashscope.aliyuncs.com/compatible-mode/v1")).toBe(
+      "wss://dashscope.aliyuncs.com/api-ws/v1/inference",
+    );
+    expect(
+      dashScopeWsRealtimeUrl(
+        "https://ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        "qwen3-asr-flash-realtime",
+      ),
+    ).toBe(
+      "wss://ws-demo.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime",
+    );
+  });
+
+  it("handles inference WS streaming, pre-start audio buffering, heartbeat, per-sentence polish, and finish", async () => {
+    let createdUrl = "";
+    let createdHeaders: Record<string, string> = {};
+    let socket: MockVoiceWebSocket | undefined;
+    const events: VoiceStreamEvent[] = [];
+
+    const mockFetch: typeof fetch = async () => sseResponse(["整理后一句"]);
+
+    const streams = new VoiceStreams(
+      async () => ({
+        baseURL: "https://ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        asrModel: "qwen-audio-3.1-asr-flash-streaming",
+        polishEnabled: true,
+        polishModel: "qwen-flash",
+        apiKey: "sk-ws-123",
+      }),
+      mockFetch,
+      (url, headers) => {
+        createdUrl = url;
+        createdHeaders = headers;
+        socket = new MockVoiceWebSocket();
+        return socket;
+      },
+    );
+
+    const donePromise = new Promise<void>((resolve) => {
+      void streams.start("s-1", (event) => {
+        events.push(event);
+        if (event.type === "session-done" || event.type === "error") resolve();
+      });
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(createdUrl).toBe("wss://ws-demo.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference");
+    expect(createdHeaders.Authorization).toBe("Bearer sk-ws-123");
+    expect(socket).toBeDefined();
+
+    // task-started 前推入的帧应缓冲，不提前发出
+    const bufferedFrame = new Uint8Array([1, 2, 3, 4]);
+    streams.pushAudio("s-1", bufferedFrame);
+    expect(socket?.sent).toHaveLength(0);
+
+    socket?.emitOpen();
+    expect(socket?.sent).toHaveLength(1);
+    const runTask = JSON.parse(String(socket?.sent[0])) as {
+      header: { action: string; task_id: string };
+      payload: { model: string; parameters: Record<string, unknown> };
+    };
+    expect(runTask.header.action).toBe("run-task");
+    expect(runTask.payload.model).toBe("qwen-audio-3.1-asr-flash-streaming");
+    expect(runTask.payload.parameters).toMatchObject({
+      format: "pcm",
+      sample_rate: 16000,
+      heartbeat: true,
+      max_sentence_silence: 800,
+    });
+
+    socket?.emitJson({ header: { event: "task-started" } });
+    // task-started 后应把缓冲帧立即发出
+    expect(socket?.sent).toHaveLength(2);
+    expect(socket?.sent[1]).toEqual(bufferedFrame);
+
+    // 忽略心跳包
+    socket?.emitJson({
+      header: { event: "result-generated" },
+      payload: { output: { heartbeat: true, sentence: { sentence_id: 0, text: "" } } },
+    });
+
+    // 中间结果 -> segment-update
+    socket?.emitJson({
+      header: { event: "result-generated" },
+      payload: {
+        output: {
+          sentence: { sentence_id: 1, text: "嗯那个帮我", sentence_end: false },
+        },
+      },
+    });
+    // 句子结束 -> segment-committed + 单句润色 -> segment-polished
+    socket?.emitJson({
+      header: { event: "result-generated" },
+      payload: {
+        output: {
+          sentence: { sentence_id: 1, text: "嗯那个帮我改一下", sentence_end: true },
+        },
+      },
+    });
+
+    streams.finish("s-1");
+    const finishMsg = JSON.parse(String(socket?.sent.at(-1))) as {
+      header: { action: string; task_id: string };
+    };
+    expect(finishMsg.header.action).toBe("finish-task");
+    expect(finishMsg.header.task_id).toBe(runTask.header.task_id);
+
+    socket?.emitJson({ header: { event: "task-finished" } });
+    await donePromise;
+
+    expect(events).toEqual([
+      { type: "segment-update", segmentId: "1", text: "嗯那个帮我" },
+      { type: "segment-update", segmentId: "1", text: "嗯那个帮我改一下" },
+      { type: "segment-committed", segmentId: "1", text: "嗯那个帮我改一下" },
+      { type: "segment-polished", segmentId: "1", text: "整理后一句" },
+      { type: "session-done" },
+    ]);
+  });
+
+  it("emits error event on inference task-failed", async () => {
+    let socket: MockVoiceWebSocket | undefined;
+    const events: VoiceStreamEvent[] = [];
+
+    const streams = new VoiceStreams(
+      async () => ({
+        baseURL: DEFAULT_VOICE_BASE_URL,
+        asrModel: "qwen-audio-3.1-asr-flash-message",
+        polishEnabled: false,
+        polishModel: DEFAULT_VOICE_POLISH_MODEL,
+        apiKey: "sk-ws-err",
+      }),
+      fetch,
+      () => {
+        socket = new MockVoiceWebSocket();
+        return socket;
+      },
+    );
+
+    const errorPromise = new Promise<void>((resolve) => {
+      void streams.start("s-err", (event) => {
+        events.push(event);
+        if (event.type === "error") resolve();
+      });
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    socket?.emitOpen();
+    socket?.emitJson({
+      header: { event: "task-failed", error_message: "Invalid audio format" },
+    });
+
+    await errorPromise;
+    expect(events).toEqual([{ type: "error", message: "Invalid audio format" }]);
+  });
+
+  it("handles realtime WS protocol (session.update, text+stash, completed polish, session.finish)", async () => {
+    let createdUrl = "";
+    let socket: MockVoiceWebSocket | undefined;
+    const events: VoiceStreamEvent[] = [];
+
+    const mockFetch: typeof fetch = async () => sseResponse(["第二段整理完"]);
+
+    const streams = new VoiceStreams(
+      async () => ({
+        baseURL: DEFAULT_VOICE_BASE_URL,
+        asrModel: "qwen3-asr-flash-realtime",
+        polishEnabled: true,
+        polishModel: "qwen4-35b-a3b",
+        apiKey: "sk-rt-123",
+      }),
+      mockFetch,
+      (url) => {
+        createdUrl = url;
+        socket = new MockVoiceWebSocket();
+        return socket;
+      },
+    );
+
+    const donePromise = new Promise<void>((resolve) => {
+      void streams.start("s-rt", (event) => {
+        events.push(event);
+        if (event.type === "session-done" || event.type === "error") resolve();
+      });
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(createdUrl).toBe(
+      "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime",
+    );
+
+    const pcm = new Uint8Array([10, 0, 20, 0]);
+    streams.pushAudio("s-rt", pcm);
+    socket?.emitOpen();
+    // session.created 不应重复发送 session.update
+    socket?.emitJson({ type: "session.created" });
+
+    expect(socket?.sent).toHaveLength(1);
+    const updateMsg = JSON.parse(String(socket?.sent[0])) as {
+      type: string;
+      session: { input_audio_format: string; sample_rate: number };
+    };
+    expect(updateMsg.type).toBe("session.update");
+    expect(updateMsg.session.input_audio_format).toBe("pcm");
+    expect(updateMsg.session.sample_rate).toBe(16000);
+
+    socket?.emitJson({ type: "session.updated" });
+    expect(socket?.sent).toHaveLength(2);
+    const appendMsg = JSON.parse(String(socket?.sent[1])) as { type: string; audio: string };
+    expect(appendMsg).toEqual({
+      type: "input_audio_buffer.append",
+      audio: Buffer.from(pcm).toString("base64"),
+    });
+
+    socket?.emitJson({
+      type: "conversation.item.input_audio_transcription.text",
+      item_id: "item-1",
+      text: "你好",
+      stash: "世界",
+    });
+    socket?.emitJson({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "item-1",
+      transcript: "你好世界",
+    });
+
+    streams.finish("s-rt");
+    expect(JSON.parse(String(socket?.sent.at(-1)))).toEqual({ type: "session.finish" });
+    socket?.emitJson({ type: "session.finished" });
+
+    await donePromise;
+    expect(events).toEqual([
+      { type: "segment-update", segmentId: "item-1", text: "你好世界" },
+      { type: "segment-committed", segmentId: "item-1", text: "你好世界" },
+      { type: "segment-polished", segmentId: "item-1", text: "第二段整理完" },
+      { type: "session-done" },
+    ]);
   });
 });

@@ -82,6 +82,7 @@ import { UsageTracker } from "./usage-tracker.ts";
 import { UsageTrayController } from "./usage-tray.ts";
 import { testVoiceConnection, VoiceJobs } from "./voice-service.ts";
 import { VoiceSettingsStore } from "./voice-settings.ts";
+import { VoiceStreams } from "./voice-stream.ts";
 import {
   createWorkspaceDirectory,
   FileWatchers,
@@ -105,6 +106,7 @@ const voiceSettings = new VoiceSettingsStore(
   new NotesAIKeychain(`${app.getName()}.voice`),
 );
 const voiceJobs = new VoiceJobs(() => voiceSettings.credentials());
+const voiceStreams = new VoiceStreams(() => voiceSettings.credentials());
 let testingVoice = false;
 // 自己的协议要在 app ready 之前登记。
 registerAppScheme();
@@ -310,18 +312,21 @@ function createWindow() {
   window.on("closed", () => {
     notesAIJobs.cancelAll();
     voiceJobs.cancelAll();
+    voiceStreams.cancelAll();
     fileWatchers.closeAll();
     mainWindow = undefined;
   });
   window.webContents.on("render-process-gone", () => {
     notesAIJobs.cancelAll();
     voiceJobs.cancelAll();
+    voiceStreams.cancelAll();
     fileWatchers.closeAll();
   });
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) {
       notesAIJobs.cancelAll();
       voiceJobs.cancelAll();
+      voiceStreams.cancelAll();
       fileWatchers.closeAll();
     }
   });
@@ -619,6 +624,19 @@ function registerIpc() {
     );
   });
   handle(channels.voiceCancel, (_event, id: unknown) => voiceJobs.cancel(string(id)));
+  handle(channels.voiceStreamStart, (event, id: unknown) =>
+    voiceStreams.start(string(id), (value) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send(channels.voiceStreamEvent, { id, event: value });
+      }
+    }),
+  );
+  handle(channels.voiceStreamAudio, (_event, id: unknown, data: unknown) => {
+    if (!(data instanceof Uint8Array)) throw new Error("音频数据格式不正确");
+    voiceStreams.pushAudio(string(id), data);
+  });
+  handle(channels.voiceStreamFinish, (_event, id: unknown) => voiceStreams.finish(string(id)));
+  handle(channels.voiceStreamCancel, (_event, id: unknown) => voiceStreams.cancel(string(id)));
   // ---- 终端 ----
   handle(
     channels.terminalStart,

@@ -22,6 +22,7 @@ import {
   type UsageEvent,
   unwrapAgentOutcome,
   type VoiceEvent,
+  type VoiceStreamEvent,
 } from "../shared/api.ts";
 
 /**
@@ -62,6 +63,7 @@ const terminals = new Map<string, () => void>();
 const browsers = new Map<string, () => void>();
 const noteAIListeners = new Map<string, () => void>();
 const voiceListeners = new Map<string, () => void>();
+const voiceStreamListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
   agent: {
@@ -280,6 +282,31 @@ const api: DesktopApi = {
       voiceListeners.get(id)?.();
       voiceListeners.delete(id);
       await invoke(channels.voiceCancel, id);
+    },
+    async startStream(id, listener) {
+      voiceStreamListeners.get(id)?.();
+      const off = onFor<VoiceStreamEvent>(channels.voiceStreamEvent, id, (event) => {
+        listener(event);
+        if (event.type === "session-done" || event.type === "error") {
+          off();
+          voiceStreamListeners.delete(id);
+        }
+      });
+      voiceStreamListeners.set(id, off);
+      try {
+        await invoke(channels.voiceStreamStart, id);
+      } catch (error) {
+        off();
+        voiceStreamListeners.delete(id);
+        throw error;
+      }
+    },
+    pushStreamAudio: (id, pcm16) => invoke(channels.voiceStreamAudio, id, pcm16),
+    finishStream: (id) => invoke(channels.voiceStreamFinish, id),
+    async cancelStream(id) {
+      voiceStreamListeners.get(id)?.();
+      voiceStreamListeners.delete(id);
+      await invoke(channels.voiceStreamCancel, id);
     },
   },
   app: {

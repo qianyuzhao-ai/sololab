@@ -104,7 +104,7 @@ export function VoicePage() {
         <h1 className="m-0 text-2xl font-semibold">语音输入</h1>
         <p className="m-0 text-sm text-muted-foreground">
           使用阿里云百炼 DashScope
-          识别中英混合口述，并自动去掉口水词、理顺表达。未整理完的文字会先以灰色显示，处理完成后变为正常颜色。
+          实时转写中英混合口述，每说完一句自动去掉口水词、理顺表达。未整理完的文字先以灰色显示，处理完成后变为正常颜色，可继续连续口述。
         </p>
       </header>
       {!isDesktop ? (
@@ -175,7 +175,7 @@ export function VoicePage() {
           <SettingsGroup title="识别与口述整理">
             <SettingRow
               title="语音识别模型"
-              description="默认使用 qwen3-asr-flash；填写 qwen-audio-3.1-asr-flash 等 qwen-audio-* 模型时会自动使用 DashScope 原生多模态协议。"
+              description="非实时模型（qwen3-asr-flash / qwen-audio-3.1-asr-flash）会在停顿后自动分段转写；流式模型（qwen-audio-3.1-asr-flash-streaming / qwen-audio-3.1-asr-flash-message / qwen3-asr-flash-realtime）会通过 WebSocket 边说边出字。"
             >
               <Input
                 aria-label="语音识别模型"
