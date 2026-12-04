@@ -15,6 +15,7 @@ import {
   FolderOpen,
   MessageSquare,
   Mic,
+  Minimize2,
   Paperclip,
   Plus,
   Settings,
@@ -84,11 +85,13 @@ import {
   writeComposerDraft,
 } from "../../lib/coding/composer-drafts.ts";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
+import { buildContextUsageDetails, formatTokenDelta } from "../../lib/coding/context-usage.ts";
 import { attachmentRequests, composerRequests } from "../../lib/coding/panel-requests.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
 import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
+import { formatTokens } from "../../lib/usage-format.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
@@ -108,6 +111,18 @@ function usageStroke(percent: number | undefined): string {
   if (percent >= 90) return "stroke-destructive";
   if (percent >= 80) return "stroke-amber-500";
   return "stroke-foreground";
+}
+
+function usageBarTone(percent: number): string {
+  if (percent >= 90) return "bg-destructive";
+  if (percent >= 80) return "bg-amber-500";
+  return "bg-foreground/80";
+}
+
+function usageTextTone(percent: number): string {
+  if (percent >= 90) return "text-red-600 dark:text-red-400";
+  if (percent >= 80) return "text-amber-600 dark:text-amber-400";
+  return "text-foreground";
 }
 
 type ThoughtLevelTheme = {
@@ -332,6 +347,14 @@ function CodingMainContent({
   const currentModeFormatted = currentModeOption ? formatModeOption(currentModeOption) : undefined;
 
   const usage = sessionState?.usage;
+  const contextDetails = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
+  const supportsCompact = useMemo(
+    () =>
+      Boolean(
+        sessionState?.availableCommands.some((command) => command.name.toLowerCase() === "compact"),
+      ),
+    [sessionState?.availableCommands],
+  );
   const contextPercent =
     usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
   const contextLabel =
@@ -516,11 +539,11 @@ function CodingMainContent({
           setStatusOpen(true);
           break;
         case "model":
-          if (model) setModelMenuOpen(true);
+          if (model) setOpenMenu("model");
           else setNotice("当前会话没有可切换的模型选项。");
           break;
         case "mode":
-          if (mode) setModeMenuOpen(true);
+          if (mode) setOpenMenu("mode");
           else setNotice("当前会话没有可切换的模式选项。");
           break;
         case "init":
@@ -1465,25 +1488,181 @@ function CodingMainContent({
                     side="top"
                     align="end"
                     aria-label="上下文用量"
-                    className="w-60 p-3"
+                    className="w-72 p-3.5"
                   >
-                    <div className="flex flex-col gap-1.5 text-sm">
-                      <p className="font-medium">上下文用量</p>
-                      {usage ? (
+                    <div className="flex flex-col gap-3 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="m-0 font-medium">上下文用量</p>
+                        {contextDetails && (
+                          <span
+                            className={`font-mono text-xs font-medium tabular-nums ${usageTextTone(contextDetails.percent)}`}
+                          >
+                            已用 {contextDetails.percent}%
+                          </span>
+                        )}
+                      </div>
+
+                      {contextDetails ? (
                         <>
-                          <p className="text-xs text-muted-foreground tabular-nums">
-                            {usage.used.toLocaleString()} / {usage.size.toLocaleString()} tokens
-                            {contextPercent !== undefined ? `（${contextPercent}%）` : ""}
-                          </p>
-                          {usage.cost && (
-                            <p className="text-xs text-muted-foreground tabular-nums">
-                              费用：{usage.cost.amount.toFixed(4)} {usage.cost.currency}
-                            </p>
+                          {/* 窗口占用条与剩余量 */}
+                          <div className="flex flex-col gap-1.5">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/12">
+                              <div
+                                className={`h-full rounded-full transition-[width] duration-300 ${usageBarTone(contextDetails.percent)}`}
+                                style={{ width: `${contextDetails.percent}%` }}
+                              />
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
+                              <span className="text-foreground">
+                                {formatTokens(contextDetails.used)} /{" "}
+                                {formatTokens(contextDetails.size)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                剩余 {formatTokens(contextDetails.remaining)}（
+                                {contextDetails.remainingPercent}%）
+                              </span>
+                            </div>
+                            {contextDetails.deltaFromPrevious !== null && (
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                <span>
+                                  {contextDetails.compacted ? "上下文已压缩" : "较上轮变化"}
+                                </span>
+                                <span
+                                  className={`font-mono tabular-nums ${
+                                    contextDetails.compacted
+                                      ? "text-green-600 dark:text-green-400"
+                                      : ""
+                                  }`}
+                                >
+                                  {formatTokenDelta(contextDetails.deltaFromPrevious, formatTokens)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 上下文增长迷你趋势条 */}
+                          {contextDetails.trendPoints.length >= 2 && (
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] text-muted-foreground">
+                                近期占用趋势
+                              </span>
+                              <div
+                                aria-hidden="true"
+                                className="flex h-6 items-end gap-1 rounded-md bg-muted/50 px-2 py-1"
+                              >
+                                {contextDetails.trendPoints.map((point, index) => (
+                                  <div
+                                    key={point.key}
+                                    title={`第 ${index + 1} 轮：${point.percent}%`}
+                                    className={`min-w-1 flex-1 rounded-xs transition-[height] ${
+                                      index === contextDetails.trendPoints.length - 1
+                                        ? usageBarTone(point.percent)
+                                        : "bg-foreground/25"
+                                    }`}
+                                    style={{ height: `${Math.max(12, point.percent)}%` }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 最近一轮 Token 拆解 */}
+                          {contextDetails.latestTurn && (
+                            <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                <span>最近一轮拆解</span>
+                                {contextDetails.latestTurn.cacheHitRate !== null && (
+                                  <span className="font-mono tabular-nums">
+                                    缓存命中{" "}
+                                    {Math.round(contextDetails.latestTurn.cacheHitRate * 100)}%
+                                  </span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-md bg-muted/40 px-2.5 py-2 text-xs">
+                                <div className="flex items-baseline justify-between gap-1">
+                                  <span className="text-muted-foreground">新增输入</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatTokens(contextDetails.latestTurn.inputTokens)}
+                                  </span>
+                                </div>
+                                <div className="flex items-baseline justify-between gap-1">
+                                  <span className="text-muted-foreground">缓存读取</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatTokens(contextDetails.latestTurn.cachedReadTokens)}
+                                  </span>
+                                </div>
+                                <div className="flex items-baseline justify-between gap-1">
+                                  <span className="text-muted-foreground">输出</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatTokens(contextDetails.latestTurn.outputTokens)}
+                                  </span>
+                                </div>
+                                <div className="flex items-baseline justify-between gap-1">
+                                  <span className="text-muted-foreground">思考</span>
+                                  <span className="font-mono tabular-nums">
+                                    {formatTokens(contextDetails.latestTurn.thoughtTokens)}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 本会话累计统计 */}
+                          {(contextDetails.sessionTotals || contextDetails.cost) && (
+                            <div className="flex flex-col gap-1 border-t border-border pt-2.5 text-xs">
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                <span>本会话累计</span>
+                                {contextDetails.sessionTotals && (
+                                  <span className="font-mono tabular-nums">
+                                    {contextDetails.sessionTotals.turns} 轮
+                                  </span>
+                                )}
+                              </div>
+                              {contextDetails.sessionTotals && (
+                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs tabular-nums">
+                                  <span>
+                                    总计 {formatTokens(contextDetails.sessionTotals.totalTokens)}
+                                  </span>
+                                  <span className="text-muted-foreground">
+                                    缓存{" "}
+                                    {contextDetails.sessionTotals.cacheHitRate !== null
+                                      ? `${Math.round(contextDetails.sessionTotals.cacheHitRate * 100)}%`
+                                      : "—"}
+                                  </span>
+                                </div>
+                              )}
+                              {contextDetails.cost && (
+                                <p className="m-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                                  参考费用：{contextDetails.cost.amount.toFixed(4)}{" "}
+                                  {contextDetails.cost.currency}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {/* 快捷压缩上下文 */}
+                          {supportsCompact && sessionId && (
+                            <div className="border-t border-border pt-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={sending}
+                                className="h-7 w-full gap-1.5 text-xs"
+                                onClick={() => {
+                                  setUsageOpen(false);
+                                  void send([{ type: "text", text: "/compact" }]);
+                                }}
+                              >
+                                <Minimize2 aria-hidden="true" className="size-3.5" />
+                                压缩上下文（/compact）
+                              </Button>
+                            </div>
                           )}
                         </>
                       ) : (
-                        <p className="text-xs text-muted-foreground">
-                          发送消息后显示当前会话的上下文占用。
+                        <p className="m-0 text-xs text-muted-foreground">
+                          发送消息后显示当前会话的上下文占用与 Token 拆解。
                         </p>
                       )}
                     </div>
