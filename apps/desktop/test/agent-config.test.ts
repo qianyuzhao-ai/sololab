@@ -16,7 +16,7 @@ function makeFakeCli(dir: string, name: string, versionText: string): string {
 }
 
 describe("AgentConfigStore & PATH 解析", () => {
-  it("默认预设为 agy acp，并包含 grok/codex/claude/gemini/custom", async () => {
+  it("默认预设为 agy acp，并包含 grok/codex/claude/custom", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sololab-agent-cfg-"));
     const store = new AgentConfigStore(join(dir, "agent-config.json"));
     const snapshot = await store.load();
@@ -25,14 +25,7 @@ describe("AgentConfigStore & PATH 解析", () => {
     expect(snapshot.activePreset.command).toBe("agy");
     expect(snapshot.activePreset.args).toEqual(["acp"]);
     expect(snapshot.activePreset.loginCommand).toBe("agy acp --login");
-    expect(snapshot.presets.map((p) => p.id)).toEqual([
-      "agy",
-      "grok",
-      "codex",
-      "claude",
-      "gemini",
-      "custom",
-    ]);
+    expect(snapshot.presets.map((p) => p.id)).toEqual(["agy", "grok", "codex", "claude", "custom"]);
     const grok = snapshot.presets.find((p) => p.id === "grok");
     expect(grok?.command).toBe("grok");
     expect(grok?.args).toEqual(["agent", "stdio"]);

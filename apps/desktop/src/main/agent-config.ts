@@ -62,15 +62,6 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
     versionArgs: ["--version"],
   },
   {
-    id: "gemini",
-    name: "Gemini CLI",
-    description: "Google Gemini CLI（ACP 模式）",
-    command: "gemini",
-    args: ["--acp"],
-    loginCommand: "gemini",
-    versionArgs: ["--version"],
-  },
-  {
     id: "custom",
     name: "自定义 ACP Agent",
     description: "任意支持标准 ACP stdio 协议的本机命令",
@@ -81,7 +72,7 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   },
 ] as const;
 
-const presetIdSchema = z.enum(["agy", "grok", "codex", "claude", "gemini", "custom"]);
+const presetIdSchema = z.enum(["agy", "grok", "codex", "claude", "custom"]);
 
 const overrideSchema = z.object({
   command: z.string().trim().max(512).optional(),
@@ -104,7 +95,6 @@ const configSchema = z.object({
       grok: overrideSchema.optional(),
       codex: overrideSchema.optional(),
       claude: overrideSchema.optional(),
-      gemini: overrideSchema.optional(),
     })
     .optional(),
   custom: customSchema.default({ command: "", args: [] }),
@@ -392,8 +382,22 @@ export class AgentConfigStore {
 
   async #readConfig(): Promise<AgentConfig> {
     try {
-      const raw = await readFile(this.#file, "utf8");
-      const parsed = configSchema.safeParse(JSON.parse(raw));
+      const rawJson: unknown = JSON.parse(await readFile(this.#file, "utf8"));
+      if (rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)) {
+        const record = rawJson as Record<string, unknown>;
+        if (record.activePresetId === "gemini") record.activePresetId = "agy";
+        if (Array.isArray(record.enabledPresetIds)) {
+          record.enabledPresetIds = record.enabledPresetIds.filter((id) => id !== "gemini");
+        }
+        if (
+          record.overrides &&
+          typeof record.overrides === "object" &&
+          !Array.isArray(record.overrides)
+        ) {
+          delete (record.overrides as Record<string, unknown>).gemini;
+        }
+      }
+      const parsed = configSchema.safeParse(rawJson);
       if (!parsed.success) return DEFAULT_AGENT_CONFIG;
       return {
         ...parsed.data,

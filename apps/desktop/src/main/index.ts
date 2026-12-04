@@ -677,14 +677,7 @@ function optionalStringArray(value: unknown): string[] | undefined {
 function optionalPresetId(value: unknown): AgentPresetId | undefined {
   if (value === undefined || value === null) return undefined;
   const id = string(value);
-  if (
-    id !== "agy" &&
-    id !== "grok" &&
-    id !== "codex" &&
-    id !== "claude" &&
-    id !== "gemini" &&
-    id !== "custom"
-  ) {
+  if (id !== "agy" && id !== "grok" && id !== "codex" && id !== "claude" && id !== "custom") {
     throw new Error(`未知 Agent 预设：${id}`);
   }
   return id;
