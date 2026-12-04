@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { PenTool, X } from "lucide-react";
 import {
   Attachment,
   AttachmentContent,
@@ -23,6 +23,13 @@ export function mentionDisplayMeta(mention: CodingMention): {
       tooltip: `主动调用 ${mention.server}（${mention.label}）`,
     };
   }
+  if (mention.kind === "canvas") {
+    return {
+      title: mention.title,
+      description: "SoloLab 画布",
+      tooltip: `SoloLab 画布：${mention.title}`,
+    };
+  }
   const description = mention.trail ? `笔记 · ${mention.trail}` : "SoloLab 笔记";
   return {
     title: mention.title,
@@ -36,6 +43,9 @@ export function mentionDisplayMeta(mention: CodingMention): {
 export function MentionVisualIcon({ mention }: { mention: CodingMention }) {
   if (mention.kind === "mcp") {
     return <McpMentionIcon server={mention.server} className="" />;
+  }
+  if (mention.kind === "canvas") {
+    return <PenTool aria-hidden="true" />;
   }
   return <PageIcon icon={mention.icon} />;
 }

@@ -115,6 +115,14 @@ export const UpperTagCards: Story = {
       />
       <CodingMentionCard
         mention={{
+          kind: "canvas",
+          id: "c-1",
+          title: "系统架构图",
+        }}
+        onRemove={() => {}}
+      />
+      <CodingMentionCard
+        mention={{
           kind: "note",
           id: "p-long",
           title: "一篇标题非常非常长的笔记用于检查小标签截断效果",

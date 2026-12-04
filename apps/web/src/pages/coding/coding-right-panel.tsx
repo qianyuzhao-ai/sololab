@@ -6,6 +6,7 @@ import {
   LoaderCircle,
   type LucideIcon,
   NotebookText,
+  PenTool,
   Plus,
   Terminal,
   X,
@@ -23,6 +24,7 @@ import {
 import { Button } from "../../components/ui/button.tsx";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
+import { CodingCanvasPanel } from "./coding-canvas-panel.tsx";
 import { CodingDiffPanel } from "./coding-diff-panel.tsx";
 import { CodingNotesPanel } from "./coding-notes-panel.tsx";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
@@ -35,7 +37,7 @@ const CodingFilesPanel = lazy(() =>
   import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
 );
 
-export type RightTabKind = "blank" | "terminal" | "diff" | "browser" | "files" | "notes";
+export type RightTabKind = "blank" | "terminal" | "diff" | "browser" | "files" | "notes" | "canvas";
 
 export type RightTab =
   | { id: string; kind: "blank" }
@@ -51,7 +53,8 @@ export type RightTab =
       loading?: boolean;
     }
   | { id: string; kind: "files"; project: string }
-  | { id: string; kind: "notes"; title?: string; icon?: string | null };
+  | { id: string; kind: "notes"; title?: string; icon?: string | null }
+  | { id: string; kind: "canvas"; title?: string };
 
 export type OpenFeatureOptions = {
   id?: string;
@@ -290,14 +293,27 @@ export function CodingRightPanel({
           );
         }
 
-        // notes 单例，避免多个笔记编辑器实例互相覆盖。
-        const existingNotes = prev.tabs.find(
-          (tab): tab is Extract<RightTab, { kind: "notes" }> => tab.kind === "notes",
+        if (kind === "notes") {
+          // notes 单例，避免多个笔记编辑器实例互相覆盖。
+          const existingNotes = prev.tabs.find(
+            (tab): tab is Extract<RightTab, { kind: "notes" }> => tab.kind === "notes",
+          );
+          if (existingNotes) return focusExistingTab(prev, existingNotes.id, activate);
+          return replaceActiveBlankOrAppend(
+            prev,
+            { id: crypto.randomUUID(), kind: "notes" },
+            activate,
+          );
+        }
+
+        // canvas 单例，避免多个 Excalidraw 实例同时编辑同一张画布互相覆盖。
+        const existingCanvas = prev.tabs.find(
+          (tab): tab is Extract<RightTab, { kind: "canvas" }> => tab.kind === "canvas",
         );
-        if (existingNotes) return focusExistingTab(prev, existingNotes.id, activate);
+        if (existingCanvas) return focusExistingTab(prev, existingCanvas.id, activate);
         return replaceActiveBlankOrAppend(
           prev,
-          { id: crypto.randomUUID(), kind: "notes" },
+          { id: crypto.randomUUID(), kind: "canvas" },
           activate,
         );
       });
@@ -403,6 +419,14 @@ export function CodingRightPanel({
           ) : (
             <NotebookText aria-hidden="true" className="size-3.5 shrink-0" />
           ),
+        };
+      }
+      case "canvas": {
+        const label = tab.title || "画布";
+        return {
+          label,
+          title: label,
+          icon: <PenTool aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       }
     }
@@ -532,6 +556,37 @@ export function CodingRightPanel({
                         : item,
                     ),
                   }))
+                }
+                {...tabControls}
+              />
+            </div>
+          );
+        }
+
+        if (tab.kind === "canvas") {
+          return (
+            <div key={tab.id} hidden={!isActive} className="h-full min-h-0">
+              <CodingCanvasPanel
+                visible={open && isActive}
+                showHeader={isActive}
+                headerTabs={headerTabs}
+                onCanvasChange={(canvas) =>
+                  setState((prev) => {
+                    const nextTitle = canvas?.title;
+                    const target = prev.tabs.find(
+                      (item): item is Extract<RightTab, { kind: "canvas" }> =>
+                        item.id === tab.id && item.kind === "canvas",
+                    );
+                    if (!target || target.title === nextTitle) return prev;
+                    return {
+                      ...prev,
+                      tabs: prev.tabs.map((item) =>
+                        item.id === tab.id && item.kind === "canvas"
+                          ? { ...item, title: nextTitle }
+                          : item,
+                      ),
+                    };
+                  })
                 }
                 {...tabControls}
               />
@@ -717,6 +772,13 @@ const LAUNCHER_ITEMS: LauncherItem[] = [
     title: "笔记",
     description: "边聊边看、边记本地笔记",
     icon: NotebookText,
+    requiresProject: false,
+  },
+  {
+    kind: "canvas",
+    title: "画布",
+    description: "边聊边画、编辑本地 Excalidraw 画布",
+    icon: PenTool,
     requiresProject: false,
   },
 ];

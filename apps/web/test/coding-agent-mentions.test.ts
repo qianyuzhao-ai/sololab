@@ -144,6 +144,7 @@ describe("Coding @ 本地 MCP 与笔记引用", () => {
       { kind: "mcp", server: "sololab_canvas", label: "画布" },
       { kind: "mcp", server: "sololab_browser", label: "浏览器" },
       { kind: "note", id: "page-42", title: "发布清单", icon: "🚀", trail: "SoloLab" },
+      { kind: "canvas", id: "canvas-7", title: "系统架构图" },
     ];
     const block = formatMentionsPromptBlock(mentions);
     expect(block).toContain("sololab_memory");
@@ -151,6 +152,8 @@ describe("Coding @ 本地 MCP 与笔记引用", () => {
     expect(block).toContain("sololab_browser");
     expect(block).toContain("sololab_notes");
     expect(block).toContain('id: "page-42"');
+    expect(block).toContain("canvas_read");
+    expect(block).toContain('id: "canvas-7"');
 
     const combined = `请核对并记住我的发版习惯\n${block}`;
     expect(stripInjectedMentionsText(combined)).toBe("请核对并记住我的发版习惯");
