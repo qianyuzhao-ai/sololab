@@ -18,6 +18,7 @@ import {
   Mic,
   Paperclip,
   Plus,
+  Settings,
   Terminal,
   X,
 } from "lucide-react";
@@ -111,6 +112,7 @@ type CodingMainProps = {
   agentOptions?: Array<{ id: AgentPresetId; name: string }>;
   selectedAgentId?: AgentPresetId;
   onSelectAgent?: (presetId: AgentPresetId) => void;
+  onManageAgents?: () => void;
   capabilities?: AgentCapabilities | null;
   notesMcp?: AgentMcpStatus;
   project?: string;
@@ -160,6 +162,7 @@ function CodingMainContent({
   agentOptions,
   selectedAgentId,
   onSelectAgent,
+  onManageAgents,
   capabilities,
   notesMcp,
   project,
@@ -995,25 +998,19 @@ function CodingMainContent({
                   </DropdownMenuContent>
                 </DropdownMenu>
 
-                {agentOptions && agentOptions.length > 1 && (
+                {agentOptions && agentOptions.length > 0 && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={
-                          Boolean(sessionId) ||
-                          settingsDisabled ||
-                          Boolean(syncing) ||
-                          !canCreateDraft ||
-                          !onSelectAgent
-                        }
+                        disabled={settingsDisabled || Boolean(syncing)}
                         title={
                           sessionId
                             ? `当前会话使用 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}（新建聊天时可切换）`
-                            : "选择新建聊天使用的 Agent"
+                            : "切换或管理 Agent"
                         }
-                        aria-label={`选择 Agent，当前 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}`}
+                        aria-label={`Agent，当前 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}`}
                       >
                         <Cpu aria-hidden="true" className="size-3.5 shrink-0" />
                         <span className="max-w-32 truncate">
@@ -1022,23 +1019,33 @@ function CodingMainContent({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side="top" align="start" className="w-max min-w-40">
-                      <DropdownMenuLabel className="text-xs text-muted-foreground">
-                        选择 Agent
-                      </DropdownMenuLabel>
                       <DropdownMenuRadioGroup
                         value={selectedAgentId ?? ""}
                         onValueChange={(value) => {
-                          if (value && value !== selectedAgentId) {
+                          if (!sessionId && canCreateDraft && value && value !== selectedAgentId) {
                             onSelectAgent?.(value as AgentPresetId);
                           }
                         }}
                       >
                         {agentOptions.map((option) => (
-                          <DropdownMenuRadioItem key={option.id} value={option.id}>
+                          <DropdownMenuRadioItem
+                            key={option.id}
+                            value={option.id}
+                            disabled={Boolean(sessionId) || !canCreateDraft || !onSelectAgent}
+                          >
                             {option.name}
                           </DropdownMenuRadioItem>
                         ))}
                       </DropdownMenuRadioGroup>
+                      {onManageAgents && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onSelect={onManageAgents}>
+                            <Settings aria-hidden="true" />
+                            管理 Agent
+                          </DropdownMenuItem>
+                        </>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}

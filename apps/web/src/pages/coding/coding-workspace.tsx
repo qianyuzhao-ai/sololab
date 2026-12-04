@@ -10,6 +10,7 @@ import type {
   SessionModeState,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Clock,
   Copy,
@@ -210,6 +211,7 @@ export function CodingWorkspace({
   onSessionChange: (selection?: CodingSessionSelection) => void;
   onAuthRequired: (message: string) => void;
 }) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { sidebarOpen, setSidebarOpen, codingTitlebar } = useShell();
 
@@ -1707,6 +1709,12 @@ export function CodingWorkspace({
                 saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
                 setDraftConfigRevision((n) => n + 1);
               }}
+              onManageAgents={() =>
+                void navigate({
+                  to: "/settings/coding/editor",
+                  state: { settingsReturnTo: "/" },
+                })
+              }
               capabilities={capabilitiesForPreset(activeSessionPresetId)}
               notesMcp={agentStatus.notesMcp}
               project={currentProject}
