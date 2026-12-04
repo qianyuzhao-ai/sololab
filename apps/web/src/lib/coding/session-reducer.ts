@@ -241,6 +241,33 @@ export function startLocalTurn(
   };
 }
 
+function extractTurnUsage(response: PromptResponse): PromptResponse["usage"] | undefined {
+  if (response.usage) return response.usage;
+  const meta = response._meta;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return undefined;
+  const rawUsage =
+    meta.usage && typeof meta.usage === "object" && !Array.isArray(meta.usage)
+      ? (meta.usage as Record<string, unknown>)
+      : (meta as Record<string, unknown>);
+  const num = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+  const inputTokens = num(rawUsage.inputTokens);
+  const outputTokens = num(rawUsage.outputTokens);
+  const totalTokens = num(rawUsage.totalTokens);
+  const cachedReadTokens = num(rawUsage.cachedReadTokens);
+  const cachedWriteTokens = num(rawUsage.cacheCreationTokens ?? rawUsage.cachedWriteTokens);
+  const thoughtTokens = num(rawUsage.reasoningTokens ?? rawUsage.thoughtTokens);
+  if (totalTokens <= 0 && inputTokens <= 0 && outputTokens <= 0) return undefined;
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: totalTokens || inputTokens + outputTokens,
+    ...(cachedReadTokens > 0 ? { cachedReadTokens } : {}),
+    ...(cachedWriteTokens > 0 ? { cachedWriteTokens } : {}),
+    ...(thoughtTokens > 0 ? { thoughtTokens } : {}),
+  };
+}
+
 /** session/prompt 结束（或失败/取消）时收尾当前轮次。 */
 export function finishLocalTurn(
   state: AgentSessionState,
@@ -266,7 +293,7 @@ export function finishLocalTurn(
           ...turn,
           status,
           stopReason: outcome.response.stopReason,
-          usage: outcome.response.usage ?? turn.usage,
+          usage: extractTurnUsage(outcome.response) ?? turn.usage,
           completedAtMs,
           localEchoPending: undefined,
           items,

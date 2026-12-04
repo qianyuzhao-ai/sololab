@@ -82,6 +82,7 @@ const MODE_LABELS: Record<string, { label: string; description?: string }> = {
   "accept-edits": { label: "自动接受编辑", description: "文件编辑自动通过，命令等操作仍需审批。" },
   auto: { label: "自动模式", description: "自动执行大多数操作，减少中断。" },
   plan: { label: "规划模式", description: "先分析与制定计划，不直接修改文件。" },
+  ask: { label: "仅提问", description: "只读分析与问答，不执行修改或命令。" },
 };
 
 function isGroupList(

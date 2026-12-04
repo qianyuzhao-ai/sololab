@@ -37,6 +37,24 @@ describe("usage-pricing", () => {
     expect(result.costUsd).toBeCloseTo(2 + 6 + 0.2, 6);
     expect(result.savedByCacheUsd).toBeCloseTo(1.8, 6);
   });
+
+  it("按 Grok 4.7 与 Fast 单价估算费用", () => {
+    const standard = estimateTurnCost("Grok 4.7", {
+      inputTokens: 15_346,
+      outputTokens: 1,
+      thoughtTokens: 29,
+      cachedReadTokens: 1_664,
+    });
+    // 与 grok agent stdio 返回的 costUsdTicks = 317040000 ($0.031704) 完全一致
+    expect(standard.costUsd).toBeCloseTo(0.031704, 6);
+
+    const fast = estimateTurnCost("grok-4.7-build-fast", {
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cachedReadTokens: 1_000_000,
+    });
+    expect(fast.costUsd).toBeCloseTo(4 + 6 + 1, 6);
+  });
 });
 
 describe("UsageStore", () => {
@@ -147,6 +165,68 @@ describe("UsageTracker", () => {
     expect(summary.avgTtftMs).toBe(1500);
     expect(summary.avgTokensPerSec).toBeCloseTo(200, 1);
     expect(summary.byModel[0]?.modelId).toBe("Gemini 4 Neon High");
+    expect(summary.byPreset).toHaveLength(1);
+    expect(summary.byPreset[0]?.presetId).toBe("agy");
+  });
+
+  it("兼容 Grok Build CLI 在 _meta.usage 中返回的 Token、缓存、思考与 costUsdTicks", () => {
+    let now = 1_700_000_000_000;
+    const { store } = makeStore(now);
+    const tracker = new UsageTracker(store, { now: () => now });
+
+    tracker.recordSessionConfig("grok-sess-1", [
+      {
+        id: "model",
+        name: "Model",
+        type: "select",
+        category: "model",
+        currentValue: "grok-4.7",
+        options: [{ value: "grok-4.7", name: "Grok 4.7" }],
+      },
+    ]);
+
+    const finish = tracker.beginPrompt("grok-sess-1", "grok");
+    expect(tracker.activeTasks()[0]?.presetId).toBe("grok");
+
+    now += 800;
+    tracker.onSessionUpdate({
+      sessionId: "grok-sess-1",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "hi" },
+      },
+    });
+
+    now += 1000;
+    finish({
+      stopReason: "end_turn",
+      _meta: {
+        modelId: "grok-4.7",
+        totalTokens: 17049,
+        usage: {
+          inputTokens: 17010,
+          outputTokens: 30,
+          totalTokens: 17040,
+          cachedReadTokens: 1664,
+          cacheCreationTokens: 0,
+          reasoningTokens: 29,
+          costUsdTicks: 317040000,
+        },
+      },
+    });
+
+    const summary = store.summary("all");
+    expect(summary.requests).toBe(1);
+    expect(summary.inputTokens).toBe(15346);
+    expect(summary.cachedReadTokens).toBe(1664);
+    expect(summary.outputTokens).toBe(1);
+    expect(summary.thoughtTokens).toBe(29);
+    expect(summary.totalTokens).toBe(17040);
+    expect(summary.estimatedCostUsd).toBeCloseTo(0.031704, 6);
+    expect(summary.avgTokensPerSec).toBeCloseTo(30, 1);
+    expect(summary.byModel[0]?.modelId).toBe("Grok 4.7");
+    expect(summary.byPreset[0]?.presetId).toBe("grok");
+    expect(summary.byPreset[0]?.requests).toBe(1);
   });
 });
 

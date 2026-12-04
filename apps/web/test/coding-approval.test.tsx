@@ -36,4 +36,46 @@ describe("ACP ApprovalCard", () => {
     expect(alwaysPos).toBeGreaterThan(rejectPos);
     expect(allowPos).toBeGreaterThan(alwaysPos);
   });
+
+  it("将 Grok 的长英文审批选项归一为简洁中文并保留原始提示", () => {
+    const permission: PendingPermission = {
+      requestId: "req-grok-1",
+      sessionId: "sess-grok-1",
+      toolCall: {
+        toolCallId: "tc-grok-1",
+        title: "Execute `rm -f /tmp/demo`",
+        kind: "execute",
+        rawInput: { variant: "Bash", command: "rm -f /tmp/demo" },
+      },
+      options: [
+        {
+          optionId: "always-allow",
+          name: "Yes, and don't ask again for bash commands",
+          kind: "allow_always",
+        },
+        { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
+        {
+          optionId: "reject-once",
+          name: "No, and tell Grok what to do differently",
+          kind: "reject_once",
+        },
+        {
+          optionId: "reject-always",
+          name: "No, and don't ask again for this command",
+          kind: "reject_always",
+        },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      <ApprovalCard permission={permission} onRespond={async () => {}} />,
+    );
+
+    expect(html).toContain(">始终拒绝<");
+    expect(html).toContain(">拒绝<");
+    expect(html).toContain(">始终同意<");
+    expect(html).toContain(">同意<");
+    expect(html).toContain('title="Yes, proceed"');
+    expect(html).toContain("rm -f /tmp/demo");
+  });
 });

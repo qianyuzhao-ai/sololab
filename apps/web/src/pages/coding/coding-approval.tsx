@@ -109,9 +109,20 @@ const GENERIC_OPTION_NAMES = new Set([
   "cancel",
 ]);
 
+const GENERIC_OPTION_PATTERNS = [
+  /^yes,?\s*proceed$/i,
+  /^yes,?\s*and don't ask again/i,
+  /^no,?\s*and tell\b/i,
+  /^no,?\s*and don't ask again/i,
+];
+
 function optionLabel(option: PermissionOption): string {
   const trimmed = option.name.trim();
-  if (!trimmed || GENERIC_OPTION_NAMES.has(trimmed.toLowerCase())) {
+  if (
+    !trimmed ||
+    GENERIC_OPTION_NAMES.has(trimmed.toLowerCase()) ||
+    GENERIC_OPTION_PATTERNS.some((pattern) => pattern.test(trimmed))
+  ) {
     return OPTION_KIND_LABEL[option.kind] ?? trimmed;
   }
   return trimmed;
@@ -123,20 +134,39 @@ function optionVariant(kind: PermissionOptionKind): "default" | "outline" | "gho
   return "ghost";
 }
 
-function formatRawInput(rawInput: unknown): string | undefined {
-  if (rawInput == null) return undefined;
-  if (typeof rawInput === "string") return rawInput.trim() || undefined;
-  if (typeof rawInput === "object" && !Array.isArray(rawInput)) {
-    const record = rawInput as Record<string, unknown>;
+function formatRawInput(rawInput: unknown, meta?: unknown): string | undefined {
+  let effective = rawInput;
+  if (
+    effective == null &&
+    meta &&
+    typeof meta === "object" &&
+    !Array.isArray(meta) &&
+    "x.ai/tool" in meta
+  ) {
+    const xaiTool = (meta as Record<string, unknown>)["x.ai/tool"];
+    if (xaiTool && typeof xaiTool === "object" && !Array.isArray(xaiTool)) {
+      effective = (xaiTool as Record<string, unknown>).input;
+    }
+  }
+  if (effective == null) return undefined;
+  if (typeof effective === "string") return effective.trim() || undefined;
+  if (typeof effective === "object" && !Array.isArray(effective)) {
+    const record = effective as Record<string, unknown>;
     if (typeof record.command === "string" && record.command.trim()) {
       return record.command.trim();
     }
     if (typeof record.CommandLine === "string" && record.CommandLine.trim()) {
       return record.CommandLine.trim();
     }
+    if (typeof record.file_path === "string" && record.file_path.trim()) {
+      return record.file_path.trim();
+    }
+    if (typeof record.path === "string" && record.path.trim()) {
+      return record.path.trim();
+    }
   }
   try {
-    const serialized = JSON.stringify(rawInput, null, 2);
+    const serialized = JSON.stringify(effective, null, 2);
     return serialized && serialized !== "{}" ? serialized : undefined;
   } catch {
     return undefined;
@@ -166,7 +196,7 @@ export function ApprovalCard({
   const { toolCall } = permission;
   const title = approvalTitle(toolCall.kind);
   const subtitle = toolCall.title?.trim() || toolCall.name?.trim() || undefined;
-  const inputText = formatRawInput(toolCall.rawInput);
+  const inputText = formatRawInput(toolCall.rawInput, toolCall._meta);
   const locations = toolCall.locations ?? [];
   const options = sortPermissionOptions(permission.options);
 
@@ -224,6 +254,7 @@ export function ApprovalCard({
               type="button"
               variant={optionVariant(option.kind)}
               size="sm"
+              title={option.name.trim() || undefined}
               disabled={submitting}
               onClick={() => void decide({ outcome: "selected", optionId: option.optionId })}
             >

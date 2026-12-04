@@ -14,6 +14,7 @@ import type {
   UsageDailyPoint,
   UsageEvent,
   UsageModelStats,
+  UsagePresetStats,
   UsageRange,
   UsageSettings,
   UsageSettingsInput,
@@ -77,6 +78,7 @@ export type RecordTurnInput = {
 };
 
 type TurnRow = {
+  preset_id: string;
   model_id: string;
   finished_at: number;
   ttft_ms: number | null;
@@ -233,7 +235,7 @@ export class UsageStore {
     const rows = (cutoff === null
       ? this.#db
           .prepare(
-            `SELECT model_id, finished_at, ttft_ms, gen_duration_ms,
+            `SELECT preset_id, model_id, finished_at, ttft_ms, gen_duration_ms,
                       input_tokens, output_tokens, cached_read_tokens, cached_write_tokens,
                       thought_tokens, total_tokens, cost_usd, saved_cache_usd
                FROM usage_turns
@@ -242,7 +244,7 @@ export class UsageStore {
           .all()
       : this.#db
           .prepare(
-            `SELECT model_id, finished_at, ttft_ms, gen_duration_ms,
+            `SELECT preset_id, model_id, finished_at, ttft_ms, gen_duration_ms,
                       input_tokens, output_tokens, cached_read_tokens, cached_write_tokens,
                       thought_tokens, total_tokens, cost_usd, saved_cache_usd
                FROM usage_turns
@@ -269,6 +271,7 @@ export class UsageStore {
     let latestModelId: string | null = null;
 
     const dailyMap = new Map<string, UsageDailyPoint>();
+    const presetMap = new Map<string, UsagePresetStats>();
     const modelMap = new Map<
       string,
       UsageModelStats & {
@@ -356,6 +359,34 @@ export class UsageStore {
       day.totalTokens += row.total_tokens;
       day.estimatedCostUsd += row.cost_usd;
 
+      const presetKey = row.preset_id || "unknown";
+      let preset = presetMap.get(presetKey);
+      if (!preset) {
+        preset = {
+          presetId: presetKey,
+          requests: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedReadTokens: 0,
+          cachedWriteTokens: 0,
+          thoughtTokens: 0,
+          totalTokens: 0,
+          cacheHitRate: null,
+          estimatedCostUsd: 0,
+          savedByCacheUsd: 0,
+        };
+        presetMap.set(presetKey, preset);
+      }
+      preset.requests += 1;
+      preset.inputTokens += row.input_tokens;
+      preset.outputTokens += row.output_tokens;
+      preset.cachedReadTokens += row.cached_read_tokens;
+      preset.cachedWriteTokens += row.cached_write_tokens;
+      preset.thoughtTokens += row.thought_tokens;
+      preset.totalTokens += row.total_tokens;
+      preset.estimatedCostUsd += row.cost_usd;
+      preset.savedByCacheUsd += row.saved_cache_usd;
+
       let model = modelMap.get(row.model_id);
       if (!model) {
         model = {
@@ -425,6 +456,15 @@ export class UsageStore {
       .sort((a, b) => b.estimatedCostUsd - a.estimatedCostUsd || b.totalTokens - a.totalTokens);
 
     const daily = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    const byPreset: UsagePresetStats[] = Array.from(presetMap.values())
+      .map((entry) => {
+        const denom = entry.inputTokens + entry.cachedReadTokens;
+        return {
+          ...entry,
+          cacheHitRate: denom > 0 ? entry.cachedReadTokens / denom : null,
+        };
+      })
+      .sort((a, b) => b.estimatedCostUsd - a.estimatedCostUsd || b.totalTokens - a.totalTokens);
 
     return {
       range,
@@ -445,6 +485,7 @@ export class UsageStore {
       latestModelId,
       daily,
       byModel,
+      byPreset,
       activeTasks: [...activeTasks],
     };
   }
