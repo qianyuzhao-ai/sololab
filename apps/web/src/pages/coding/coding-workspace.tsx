@@ -1913,6 +1913,11 @@ export function CodingWorkspace({
                 sessionState={activeSessionState}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
+                onCompact={
+                  active
+                    ? () => void handleSendPrompt([{ type: "text", text: "/compact" }])
+                    : undefined
+                }
               />
             )}
           </div>
