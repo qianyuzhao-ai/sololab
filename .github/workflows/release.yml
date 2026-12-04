@@ -1,4 +1,5 @@
-# 推送 v*.*.* tag（或手动触发）时在 macOS Apple Silicon 上构建安装包并创建 Draft Release。
+# 发版只在 main 分支进行：先打 v*.*.* 标签并推送（或手动指定已打在 main 上的 tag），
+# 在 macOS Apple Silicon 上构建安装包并创建 Draft Release。
 # 第三方 Action 都锁到具体的 commit（后面注释是对应的版本号）。
 name: Release macOS
 
@@ -9,8 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "可选：目标发布 tag（如 v2.0.1；留空则读取 package.json 版本号）"
-        required: false
+        description: "必填：已打在 main 分支上的发布 tag（例如 v2.0.1）"
+        required: true
         type: string
 
 concurrency:
@@ -26,17 +27,18 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - name: 拉代码
+      - name: 拉代码（含完整历史与 tag）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: 装 Node（版本读 .node-version）
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
 
-      - name: 校验发布版本与 Tag 一致性
+      - name: 校验发布 Tag（必须位于 main）与版本号一致性
         id: version
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -46,16 +48,45 @@ jobs:
           node -e '
             const fs = require("node:fs");
             const { execFileSync } = require("node:child_process");
+
+            const refType = process.env.REF_TYPE || "";
+            const tag = (refType === "tag" ? process.env.REF_NAME : process.env.INPUT_TAG || "").trim();
+            if (!/^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(tag)) {
+              console.error(`✗ 非法的发布 tag：${tag || "(空)"}。请使用形如 v2.0.1 的标签名。`);
+              process.exit(1);
+            }
+
+            let tagCommit = "";
+            try {
+              tagCommit = execFileSync("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}^{commit}`], {
+                encoding: "utf8",
+              }).trim();
+            } catch {
+              console.error(`✗ 仓库中找不到 tag ${tag}，发版必须先在 main 分支打好标签并推送。`);
+              process.exit(1);
+            }
+
+            try {
+              execFileSync("git", ["merge-base", "--is-ancestor", tagCommit, "refs/remotes/origin/main"], {
+                stdio: "ignore",
+              });
+            } catch {
+              console.error(`✗ tag ${tag} (${tagCommit}) 不在 origin/main 历史中，禁止在 dev 或特性分支发版。`);
+              process.exit(1);
+            }
+
+            if (refType !== "tag") {
+              execFileSync("git", ["checkout", "--detach", tagCommit], { stdio: "inherit" });
+            }
+
+            execFileSync("node", ["scripts/check-version-sync.mjs", "--tag", tag], { stdio: "inherit" });
             const pkg = JSON.parse(fs.readFileSync("apps/desktop/package.json", "utf8"));
             const version = String(pkg.version || "").trim();
-            const rawInputTag = (process.env.INPUT_TAG || "").trim();
-            const tag = process.env.REF_TYPE === "tag"
-              ? process.env.REF_NAME.trim()
-              : (rawInputTag || `v${version}`);
-            const args = ["scripts/check-version-sync.mjs", "--tag", tag];
-            execFileSync("node", args, { stdio: "inherit" });
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\nversion=${version}\n`);
-            fs.appendFileSync(process.env.GITHUB_ENV, `RELEASE_TAG=${tag}\nRELEASE_VERSION=${version}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\nversion=${version}\nsha=${tagCommit}\n`);
+            fs.appendFileSync(
+              process.env.GITHUB_ENV,
+              `RELEASE_TAG=${tag}\nRELEASE_VERSION=${version}\nRELEASE_SHA=${tagCommit}\n`,
+            );
           '
 
       - name: 检测签名与公证凭据（支持自动降级）
@@ -194,7 +225,7 @@ jobs:
           '
           gh release create "$RELEASE_TAG" \
             --draft \
-            --target "$GITHUB_SHA" \
+            --target "$RELEASE_SHA" \
             --title "SoloLab $RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             "apps/desktop/release/SoloLab-${RELEASE_VERSION}-arm64.dmg" \

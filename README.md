@@ -41,22 +41,24 @@
 | `pnpm check:pr`      | 推送与提 PR 前跑全套本地检查（版本一致、Biome、类型检查、单元测试、网页与桌面端构建）     |
 | `pnpm release:local` | 打包签名，装进「应用程序」并重新打开。要先在本机钥匙串装好 Developer ID Application 证书  |
 
-### 提交与发版前
+### 分支规范与 PR 前检查
 
-`pnpm install` 会自动启用仓库自带的 `.githooks/pre-push` 钩子（`core.hooksPath = .githooks`），推送代码到远端前会自动运行：
+- **受保护分支**：`main`（正式发版线）与 `dev`（日常集成分支）均已开启分支保护——禁止删除、禁止直接推送或强推，必须通过 Pull Request 合入且通过 CI 检查（`轻量代码与构建检查`）。
+- **日常开发**：从 `dev` 切出特性/修复分支 → 提 PR 合入 `dev` → 准备发版时从 `dev` 提 PR 合入 `main`。
+- `pnpm install` 会自动启用仓库自带的 `.githooks/pre-push` 钩子（`core.hooksPath = .githooks`），推送代码或发版 tag 前会自动运行：
 
 ```bash
 pnpm check:pr
 ```
 
-（内部依次执行 `pnpm version:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`。）`pnpm lint:fix` 能自动修掉大部分格式问题；若特殊情况需单次跳过钩子，可执行 `git push --no-verify` 或 `SOLOLAB_SKIP_HOOKS=1 git push`。
+（内部依次执行 `pnpm version:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`；推送 `v*` 标签时还会校验标签位于 `main` 且与 `package.json` 版本号一致。）`pnpm lint:fix` 能自动修掉大部分格式问题；若特殊情况需单次跳过钩子，可执行 `git push --no-verify` 或 `SOLOLAB_SKIP_HOOKS=1 git push`。
 
 ### 云端发版（GitHub Actions）
 
-- **日常 PR CI**（`.github/workflows/ci.yml`）：仅在 PR 改动非文档文件时运行轻量检查（版本号一致、Biome、类型检查、构建），单元测试放在本地推送前执行以节省远端资源。
-- **macOS 安装包发布**（`.github/workflows/release.yml`）：
-  1. 同步更新 `apps/desktop/package.json` 和 `apps/web/package.json` 的 `version` 并提交；
-  2. 推送 `v*.*.*` tag（例如 `git tag v2.0.1 && git push origin v2.0.1`），或在 GitHub Actions 手动触发；
+- **日常 PR CI**（`.github/workflows/ci.yml`）：在向 `main` 或 `dev` 提 PR 时触发，对非文档改动运行轻量检查（版本号一致、Biome、类型检查、网页与桌面端构建；纯文档变更自动跳过构建并直接放行），单元测试放在本地推送前执行以节省远端资源。
+- **macOS 安装包发布**（`.github/workflows/release.yml`）：只在 `main` 分支执行，先打标签再发布：
+  1. 在 `dev` 提 PR 合入 `main` 时，同步更新 `apps/desktop/package.json` 和 `apps/web/package.json` 的 `version`；
+  2. 在最新的 `main` 分支上打标签并推送（`git checkout main && git pull && git tag v2.0.1 && git push origin v2.0.1`），工作流会严格校验 tag 位于 `main` 且与版本号一致（或手动触发时填入该 tag）；
   3. 自动在 `macos-26` 上打 `arm64` 的 `.dmg`、`.zip` 与 `SHA256SUMS.txt` 并生成 **Draft Release**，确认后手动点击发布。
   - 可在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置以下 Secrets（未配齐时会自动降级并在 Release 说明标明）：
     - `CSC_LINK`：Developer ID Application `.p12` 证书的 base64 内容

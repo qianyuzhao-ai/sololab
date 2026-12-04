@@ -1,16 +1,13 @@
-# 仅在 PR（且涉及代码/配置改动时）跑轻量级检查，把单元测试与重构建前移到本地 PR 前。
+# 仅在向 main / dev 提 PR 时跑轻量级检查，把单元测试与重构建前移到本地 PR 前。
 # 第三方 Action 都锁到具体的 commit（后面注释是对应的版本号），
 # 防止别人改了 tag 指向的代码。Renovate 会负责提升级 PR。
 name: CI
 
 on:
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - ".githooks/**"
-      - "skills/**"
-      - "LICENSE"
-      - ".editorconfig"
+    branches:
+      - main
+      - dev
   # 允许在 GitHub 网页上手动触发
   workflow_dispatch:
 
@@ -24,6 +21,8 @@ permissions:
   contents: read
 
 jobs:
+  # 此 Job 名称（轻量代码与构建检查）同时作为 main / dev 分支保护的必需状态检查名称。
+  # 不使用顶层 paths-ignore，而是在 job 内按变更跳过耗时步骤，避免纯文档 PR 因未上报状态而永久卡住。
   check:
     name: 轻量代码与构建检查
     runs-on: ubuntu-latest
@@ -33,18 +32,60 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: 判断本次变更是否需要跑构建检查
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+
+          def set_output(val: str) -> None:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  fh.write(f"should_run={val}\n")
+
+          def is_ignored(path: str) -> bool:
+              return (
+                  path.endswith(".md")
+                  or path.startswith(".githooks/")
+                  or path.startswith("skills/")
+                  or path in {"LICENSE", ".editorconfig"}
+              )
+
+          if os.environ.get("EVENT_NAME") != "pull_request":
+              set_output("true")
+          else:
+              out = subprocess.check_output(
+                  ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
+                  text=True,
+              )
+              files = [line.strip() for line in out.splitlines() if line.strip()]
+              if not files or all(is_ignored(p) for p in files):
+                  print("本次 PR 仅包含文档或本地辅助配置变更，跳过装依赖与构建检查。")
+                  set_output("false")
+              else:
+                  print(f"检测到 {len(files)} 个需校验的变更文件，继续执行轻量 CI。")
+                  set_output("true")
+          PY
 
       - name: 装 pnpm（版本读 package.json 的 packageManager）
+        if: steps.filter.outputs.should_run == 'true'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           cache: true
 
       - name: 装 Node（版本读 .node-version）
+        if: steps.filter.outputs.should_run == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
 
       - name: 装依赖
+        if: steps.filter.outputs.should_run == 'true'
         # --frozen-lockfile：lock 文件跟 package.json 对不上就直接失败，不偷偷更新
         run: pnpm install --frozen-lockfile
         env:
@@ -52,13 +93,17 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       - name: 校验版本号一致
+        if: steps.filter.outputs.should_run == 'true'
         run: pnpm version:check
 
       - name: 代码检查（Biome）
+        if: steps.filter.outputs.should_run == 'true'
         run: pnpm exec biome ci .
 
       - name: 类型检查
+        if: steps.filter.outputs.should_run == 'true'
         run: pnpm typecheck
 
       - name: 构建网页与桌面端
+        if: steps.filter.outputs.should_run == 'true'
         run: pnpm build
