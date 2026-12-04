@@ -100,6 +100,7 @@ export function CodingSessionPanel({
   sessionState,
   notesMcp,
   memoryMcp,
+  canvasMcp,
   agentName,
   className,
 }: {
@@ -108,6 +109,7 @@ export function CodingSessionPanel({
   sessionState?: AgentSessionState;
   notesMcp?: AgentMcpStatus;
   memoryMcp?: AgentMcpStatus;
+  canvasMcp?: AgentMcpStatus;
   agentName?: string;
   className?: string;
 }) {
@@ -193,7 +195,7 @@ export function CodingSessionPanel({
         summary={
           <span className="text-muted-foreground">
             {(() => {
-              const mcps = [notesMcp, memoryMcp].filter((item): item is AgentMcpStatus =>
+              const mcps = [notesMcp, memoryMcp, canvasMcp].filter((item): item is AgentMcpStatus =>
                 Boolean(item),
               );
               if (mcps.length === 0) return "—";

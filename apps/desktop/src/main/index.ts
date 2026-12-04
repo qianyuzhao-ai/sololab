@@ -37,6 +37,8 @@ import { AgentProjectsStore } from "./agent-projects.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { resolveAttachments } from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
+import { CanvasMcp } from "./canvas-mcp.ts";
+import { CanvasStore } from "./canvas-store.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
@@ -112,6 +114,12 @@ const memoryMcp = new MemoryMcp(() => memories);
 const MEMORY_MCP_PORT = app.isPackaged ? 47823 : 47824;
 let memoryMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
+/** 内置 Excalidraw 画布：存在 App 数据目录的 SQLite 里，通过 MCP 暴露给 Coding Agent。 */
+const canvases = new CanvasStore(join(app.getPath("userData"), "canvases"));
+const canvasMcp = new CanvasMcp(() => canvases);
+const CANVAS_MCP_PORT = app.isPackaged ? 47825 : 47826;
+let canvasMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
 const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
@@ -135,6 +143,7 @@ const agentCenter = new AgentCenter({
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => notesMcpUrl,
   getMemoryMcpUrl: () => memoryMcpUrl,
+  getCanvasMcpUrl: () => canvasMcpUrl,
   getMemoryPrompt: () => memories.promptContext(),
   usageTracker,
 });
@@ -606,6 +615,36 @@ function registerIpc() {
     memories.saveSettings(parseMemorySettingsInput(input)),
   );
 
+  // ---- 内置 Excalidraw 画布 ----
+  handle(channels.canvasList, () => canvases.list());
+  handle(channels.canvasRead, (_event, id: unknown) => canvases.read(string(id)));
+  handle(channels.canvasCreate, (_event, title: unknown) =>
+    canvases.create({ title: optionalString(title) }, "user"),
+  );
+  handle(channels.canvasSave, (_event, id: unknown, input: unknown) => {
+    const obj = record(input, "画布保存参数格式不对");
+    return canvases.save(
+      string(id),
+      {
+        title: optionalString(obj.title),
+        elements: Array.isArray(obj.elements) ? (obj.elements as Record<string, unknown>[]) : [],
+        appState:
+          obj.appState && typeof obj.appState === "object" && !Array.isArray(obj.appState)
+            ? (obj.appState as Record<string, unknown>)
+            : undefined,
+        files:
+          obj.files && typeof obj.files === "object" && !Array.isArray(obj.files)
+            ? (obj.files as Record<string, unknown>)
+            : undefined,
+      },
+      "user",
+    );
+  });
+  handle(channels.canvasRename, (_event, id: unknown, title: unknown) =>
+    canvases.rename(string(id), string(title), "user"),
+  );
+  handle(channels.canvasRemove, (_event, id: unknown) => canvases.remove(string(id)));
+
   handle(channels.usageGetQuota, () => usageQuota.refreshIfStale());
   handle(channels.usageRefreshQuota, () => usageQuota.refresh());
   handle(channels.usageSummary, (_event, range: unknown, filter: unknown) => {
@@ -762,6 +801,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
     memories.subscribe((event) => sendToUi(channels.memoriesEvent, event));
+    canvases.subscribe((event) => sendToUi(channels.canvasEvent, event));
     usageStore.subscribe((event) => sendUsageEvent(event));
     usageTracker.subscribe((tasks) => sendUsageEvent({ kind: "activeTasksChanged", tasks }));
     usageQuota.subscribe((quota) => sendUsageEvent({ kind: "quotaUpdated", quota }));
@@ -778,6 +818,10 @@ if (!app.requestSingleInstanceLock()) {
     });
     memoryMcpUrl = memoryMcp.start(MEMORY_MCP_PORT).catch((error) => {
       console.error("记忆的 MCP 服务没起来：", error);
+      return undefined;
+    });
+    canvasMcpUrl = canvasMcp.start(CANVAS_MCP_PORT).catch((error) => {
+      console.error("画布的 MCP 服务没起来：", error);
       return undefined;
     });
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
@@ -805,6 +849,8 @@ if (!app.requestSingleInstanceLock()) {
     pages.close();
     void memoryMcp.stop();
     memories.close();
+    void canvasMcp.stop();
+    canvases.close();
     void agentCenter.shutdown().finally(() => app.quit());
   });
 }

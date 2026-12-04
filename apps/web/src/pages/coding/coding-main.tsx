@@ -219,6 +219,7 @@ type CodingMainProps = {
   capabilities?: AgentCapabilities | null;
   notesMcp?: AgentMcpStatus;
   memoryMcp?: AgentMcpStatus;
+  canvasMcp?: AgentMcpStatus;
   project?: string;
   projectMenuDisabled: boolean;
   projects?: string[];
@@ -271,6 +272,7 @@ function CodingMainContent({
   capabilities,
   notesMcp,
   memoryMcp,
+  canvasMcp,
   project,
   projectMenuDisabled,
   projects = [],
@@ -1949,6 +1951,12 @@ function CodingMainContent({
                     "记忆 MCP",
                     memoryMcp
                       ? `${memoryMcp.name}（${memoryMcp.running ? "已连接" : "未启动"}）`
+                      : "—",
+                  ],
+                  [
+                    "画布 MCP",
+                    canvasMcp
+                      ? `${canvasMcp.name}（${canvasMcp.running ? "已连接" : "未启动"}）`
                       : "—",
                   ],
                 ]}

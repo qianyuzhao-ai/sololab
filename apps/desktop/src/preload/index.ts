@@ -8,6 +8,7 @@ import {
   type AgentEvent,
   type AgentRequestOutcome,
   type BrowserEvent,
+  type CanvasEvent,
   channels,
   type DesktopApi,
   type FileWatchEvent,
@@ -217,6 +218,15 @@ const api: DesktopApi = {
     settings: () => invoke(channels.memoriesGetSettings),
     saveSettings: (input) => invoke(channels.memoriesSaveSettings, input),
     onEvent: (listener) => on<MemoryEvent>(channels.memoriesEvent, listener),
+  },
+  canvas: {
+    list: () => invoke(channels.canvasList),
+    read: (id) => invoke(channels.canvasRead, id),
+    create: (title) => invoke(channels.canvasCreate, title),
+    save: (id, input) => invoke(channels.canvasSave, id, input),
+    rename: (id, title) => invoke(channels.canvasRename, id, title),
+    remove: (id) => invoke(channels.canvasRemove, id),
+    onEvent: (listener) => on<CanvasEvent>(channels.canvasEvent, listener),
   },
   usage: {
     getQuota: () => invoke(channels.usageGetQuota),
