@@ -1,6 +1,6 @@
 # SoloLab
 
-个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。V1 是 Mac 上用编码 Agent 写代码（第一阶段用 Codex，现已划界迁移到标准 ACP 协议，默认接本机 Antigravity CLI `agy acp`），V2 是笔记，本地存储、不部署自己的云端后端；笔记 AI 调用用户配置的模型 API。以后再加 personal agent、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端（Electron，`apps/desktop`）当界面，浏览器只在本地开发时用。
+个人工作台：数据归自己，一个模块一个模块地替代现在订阅的工具。当前是 **v2.0** 大版本：Mac 上基于标准 ACP 协议的编码工作台（默认接本机官方 Antigravity CLI `agy acp`，支持切换其他 ACP Agent）+ 本地存储的笔记（SQLite + BlockNote + 独立 API Key 的笔记 AI + 本机 `sololab_notes` MCP）。以后再加 personal agent、多端同步、日历待办、邮箱，路线见 `docs/plan.md`。`apps/web` 的 React 代码只给 Mac 端（Electron，`apps/desktop`）当界面，浏览器只在本地开发时用。
 
 ## 文档规范
 
@@ -11,10 +11,10 @@
 - 只放**大方向**：目标和原则、整体结构、做什么不做什么、版本路线图。
 - 不写具体到"装哪个包、目录怎么建、命令怎么敲"这种细节，那些放到执行文档里。
 - 每次改动都要：
-  - 改版本号（顶部的 `v1.x`），并在"更新记录"里写这一版改了什么；
+  - 改版本号（顶部的 `v2.x`），并在"更新记录"里写这一版改了什么；
   - 新做的决定加进最后一节"决策记录"表格。
 
-### 2. 执行文档：`docs/v1.md`、`docs/v2.md` ……
+### 2. 执行文档：`docs/v2.0-acp.md` ……
 
 - 每个版本一份，记录**具体怎么做**：用什么技术、目录怎么建、按什么顺序施工、踩了什么坑、为什么这么选。
 - 边做边更新。做完一步就把状态改掉，遇到坑就记下来。
@@ -25,10 +25,10 @@
 - 记 Mac App 怎么打包、签名、发布、更新：A 部分是本机发布，B 部分是云端发布（公证、自动更新）。
 - 每次发版照它走，踩了坑记在它最后一节。证书、API Key 这些只写放在哪、怎么用，值本身不进仓库。
 
-### 4. 旧文档和草稿
+### 4. 历史文档归档：`docs/archive/`
 
-- `docs/旧版方案/`：多 agent 时期的文档，只读，不再更新。旧代码在 git tag `archive/multi-agent`。
-- `docs/新思路/`：新路线的原始草稿，开工各版本时参考。跟 `plan.md` 冲突时以 `plan.md` 为准。
+- `docs/archive/` 收拢了 v2.0 之前的所有历史文档（`plan-v1.md`、`v1-codex.md`、`v1-notes.md`、`新思路/`、`旧版方案/`），只读不再更新，索引见 `docs/archive/README.md`。
+- 旧代码存档 tag：`archive/multi-agent`（多 agent 时期）、`archive/v1-codex`（V1 Codex 阶段）。
 
 ### 写作风格
 
@@ -40,8 +40,8 @@
 
 ## 代码相关
 
-- 当前 V1（写代码）已完成从 Codex 到标准 ACP 协议（默认 `agy acp`）的迁移，进入自用打磨阶段，施工记录见 `docs/v1-acp.md`（原 Codex 阶段记录归档在 `docs/v1.md` 与 git tag `archive/v1-codex`）；V2（笔记，本地存储的 Mac 版）在自用打磨，见 `docs/v2.md`。总计划 `docs/plan.md` v1.18。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
-- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/旧版方案/p0.md` 的踩坑记录）。
+- 当前处于 **v2.0** 大版本（Coding 全面迁移到标准 ACP 协议，默认 `agy acp`，支持切换其他 ACP Agent），已进入自用打磨阶段，施工记录见 `docs/v2.0-acp.md`；笔记模块稳定运行，历史文档均在 `docs/archive/`。总计划见 `docs/plan.md` v2.0。布局保持现状，深色背景和文字采用 Hugo 确认的配色。
+- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，原因见 `docs/archive/旧版方案/p0.md` 的踩坑记录）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。
 - 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
