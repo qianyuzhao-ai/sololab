@@ -74,6 +74,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@sololab/agent-protocol':
+        specifier: workspace:*
+        version: link:../../packages/agent-protocol
       '@sololab/codex-protocol':
         specifier: workspace:*
         version: link:../../packages/codex-protocol
@@ -286,6 +289,22 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/agent-protocol:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.8.0
+        version: 2.8.0(zod@4.6.7)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.5
+        version: 22.20.5
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/codex-protocol:
     devDependencies:
       '@types/node':
@@ -299,6 +318,15 @@ packages:
 
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==}
+
+  '@agentclientprotocol/sdk@2.8.0':
+    resolution: {integrity: sha512-EjsvoRX8nEH2z3PAVI2ILsVXAefVcSlLPeXGjlQoFgkJE71F2J0Fj7N6oL/k7SnP0vY+9hmONPFz/K2zalnTiw==}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+      zod: ^3.25.76 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/server':
+        optional: true
 
   '@ai-sdk/deepseek@2.0.78':
     resolution: {integrity: sha512-BMkMH38MPwWQjwUHfKEsZKbhej6nEiEW4YIu9qKxvnenMOgCWDZLHZHJgMZN4SHxeYyn6lxlU3pETpv8ctBH3g==}
@@ -5906,6 +5934,10 @@ packages:
 snapshots:
 
   '@adobe/css-tools@4.5.0': {}
+
+  '@agentclientprotocol/sdk@2.8.0(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
 
   '@ai-sdk/deepseek@2.0.78(zod@4.6.7)':
     dependencies:
