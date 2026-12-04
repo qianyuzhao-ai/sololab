@@ -639,7 +639,6 @@ export function CodingWorkspace({
             cwd: target.cwd,
             presetId: targetPresetId,
           });
-          if (selectionNonce.current !== nonce) return;
           const tier = extractAgentTier(loaded._meta);
           if (tier) setKnownTier(tier);
           rememberConfigTemplate(targetPresetId, loaded.configOptions ?? undefined, loaded.modes);
@@ -667,13 +666,13 @@ export function CodingWorkspace({
             return next;
           });
         } catch (err) {
-          if (selectionNonce.current !== nonce) return;
           setPreviewSnapshots((current) => {
             if (!(target.sessionId in current)) return current;
             const next = { ...current };
             delete next[target.sessionId];
             return next;
           });
+          if (selectionNonce.current !== nonce) return;
           if (isAgentAuthRequiredError(err)) {
             onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
             return;

@@ -323,7 +323,7 @@ function ensureActiveTurn(
   const seq = state.nextSeq;
   const turn: AgentTurn = {
     id: `turn-${seq}`,
-    status: "inProgress",
+    status: "completed",
     startedAtMs: nowMs,
     items: [],
   };
@@ -381,7 +381,7 @@ export function applySessionUpdate(
       );
       const newTurn: AgentTurn = {
         id: `turn-${seq}`,
-        status: "inProgress",
+        status: "completed",
         items: [
           {
             id: `item-${seq}-user`,
