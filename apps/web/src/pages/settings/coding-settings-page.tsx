@@ -27,6 +27,14 @@ const INSTALL_COMMANDS: Partial<Record<AgentPresetId, string>> = {
   gemini: "npm install -g @google/gemini-cli",
 };
 
+function formatProbeVersion(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/v?(\d+\.\d+\.\d+(?:-[\w.]+)?)/i);
+  return match ? `v${match[1]}` : trimmed;
+}
+
 export function formatArgsInput(args: string[]): string {
   return args.map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg)).join(" ");
 }
@@ -234,7 +242,7 @@ export function CodingEditorSettingsPage() {
         </p>
       ) : (
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-6">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {snapshot.presets.map((entry) => {
               const enabled = enabledPresetIds.includes(entry.id);
               const isDefault = presetId === entry.id;
@@ -248,12 +256,11 @@ export function CodingEditorSettingsPage() {
               const loginCmd =
                 entry.id === "custom" ? customLoginCommand.trim() : entry.loginCommand;
               const installCmd = INSTALL_COMMANDS[entry.id];
+              const formattedVersion = formatProbeVersion(probe?.version);
               const versionLabel = probing
                 ? "检测中…"
                 : installed
-                  ? probe?.version
-                    ? `v${probe.version}`
-                    : "已安装"
+                  ? (formattedVersion ?? "已安装")
                   : entry.id === "custom" && !cmdText
                     ? "未配置"
                     : "未安装";
@@ -298,102 +305,106 @@ export function CodingEditorSettingsPage() {
                   </div>
 
                   <CardContent className="flex flex-col divide-y divide-border/60 p-0">
-                    <div className="flex items-center gap-3 px-4 py-3">
-                      <span
-                        aria-hidden="true"
-                        className={`grid size-4 shrink-0 place-items-center rounded-full border ${
-                          enabled
-                            ? installed
-                              ? "border-emerald-600/70 dark:border-emerald-400/70"
-                              : "border-amber-600/70 dark:border-amber-400/70"
-                            : "border-muted-foreground/40"
-                        }`}
-                      >
-                        {enabled && (
-                          <span
-                            className={`size-2 rounded-full ${
-                              installed
-                                ? "bg-emerald-600 dark:bg-emerald-400"
-                                : "bg-amber-600 dark:bg-amber-400"
-                            }`}
-                          />
-                        )}
-                      </span>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="font-medium text-foreground">ACP</span>
-                          <span className="truncate font-mono text-muted-foreground">
-                            {versionLabel}
-                          </span>
-                        </div>
-                        <p
-                          title={entry.description}
-                          className="m-0 truncate text-xs text-muted-foreground"
+                    <div className="flex flex-col gap-2.5 px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className={`grid size-4 shrink-0 place-items-center rounded-full border ${
+                            enabled
+                              ? installed
+                                ? "border-emerald-600/70 dark:border-emerald-400/70"
+                                : "border-amber-600/70 dark:border-amber-400/70"
+                              : "border-muted-foreground/40"
+                          }`}
                         >
-                          {entry.description}
-                        </p>
+                          {enabled && (
+                            <span
+                              className={`size-2 rounded-full ${
+                                installed
+                                  ? "bg-emerald-600 dark:bg-emerald-400"
+                                  : "bg-amber-600 dark:bg-amber-400"
+                              }`}
+                            />
+                          )}
+                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-medium text-foreground">ACP</span>
+                            <span className="truncate font-mono text-muted-foreground">
+                              {versionLabel}
+                            </span>
+                          </div>
+                          <p
+                            title={entry.description}
+                            className="m-0 truncate text-xs text-muted-foreground"
+                          >
+                            {entry.description}
+                          </p>
+                        </div>
+
+                        {(installed || !installCmd) && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label={`${entry.name} 更多操作`}
+                              >
+                                <EllipsisVertical className="size-3.5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-max min-w-40">
+                              {enabled && !isDefault && (
+                                <DropdownMenuItem
+                                  onSelect={() => {
+                                    setPresetId(entry.id);
+                                    setError("");
+                                    setNotice("");
+                                  }}
+                                >
+                                  <Star aria-hidden="true" />
+                                  设为新建聊天默认
+                                </DropdownMenuItem>
+                              )}
+                              {loginCmd && (
+                                <DropdownMenuItem
+                                  onSelect={() => copyCommand(`login-${entry.id}`, loginCmd)}
+                                >
+                                  <Terminal aria-hidden="true" />
+                                  复制登录命令
+                                </DropdownMenuItem>
+                              )}
+                              {cmdText && (
+                                <DropdownMenuItem
+                                  onSelect={() => copyCommand(`cmd-${entry.id}`, cmdText)}
+                                >
+                                  <Copy aria-hidden="true" />
+                                  复制启动命令
+                                </DropdownMenuItem>
+                              )}
+                              {(enabled || loginCmd || cmdText) && <DropdownMenuSeparator />}
+                              <DropdownMenuItem onSelect={() => void probeAll([entry.id])}>
+                                <RefreshCw aria-hidden="true" />
+                                重新检测该 CLI
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </div>
 
-                      {!probing && !installed && installCmd ? (
+                      {!probing && !installed && installCmd && (
                         <Button
                           type="button"
                           size="xs"
                           variant="outline"
-                          className="shrink-0 border-emerald-600/60 text-emerald-600 hover:bg-emerald-600/10 dark:border-emerald-400/50 dark:text-emerald-400"
+                          className="w-full border-emerald-600/60 text-emerald-600 hover:bg-emerald-600/10 dark:border-emerald-400/50 dark:text-emerald-400"
                           title={`复制安装命令：${installCmd}`}
                           onClick={() => copyCommand(`install-${entry.id}`, installCmd)}
                         >
-                          {copiedId === `install-${entry.id}` ? "已复制" : "复制安装命令"}
+                          {copiedId === `install-${entry.id}` ? "已复制安装命令" : "复制安装命令"}
                         </Button>
-                      ) : (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              type="button"
-                              size="icon-xs"
-                              variant="ghost"
-                              aria-label={`${entry.name} 更多操作`}
-                            >
-                              <EllipsisVertical className="size-3.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-max min-w-40">
-                            {enabled && !isDefault && (
-                              <DropdownMenuItem
-                                onSelect={() => {
-                                  setPresetId(entry.id);
-                                  setError("");
-                                  setNotice("");
-                                }}
-                              >
-                                <Star aria-hidden="true" />
-                                设为新建聊天默认
-                              </DropdownMenuItem>
-                            )}
-                            {loginCmd && (
-                              <DropdownMenuItem
-                                onSelect={() => copyCommand(`login-${entry.id}`, loginCmd)}
-                              >
-                                <Terminal aria-hidden="true" />
-                                复制登录命令
-                              </DropdownMenuItem>
-                            )}
-                            {cmdText && (
-                              <DropdownMenuItem
-                                onSelect={() => copyCommand(`cmd-${entry.id}`, cmdText)}
-                              >
-                                <Copy aria-hidden="true" />
-                                复制启动命令
-                              </DropdownMenuItem>
-                            )}
-                            {(enabled || loginCmd || cmdText) && <DropdownMenuSeparator />}
-                            <DropdownMenuItem onSelect={() => void probeAll([entry.id])}>
-                              <RefreshCw aria-hidden="true" />
-                              重新检测该 CLI
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
                       )}
                     </div>
 
