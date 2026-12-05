@@ -470,17 +470,18 @@
 
 .bn-root .bn-block-content[data-content-type="callout"] {
   background-color: transparent;
-  padding: 0;
+  padding: 0 1.75rem 0 0;
   border-radius: 0;
 }
 
+/* display: contents 让正文节点直接参与 .bn-block-content 的 flex 排版，保证空块占位文字紧贴左侧光标。 */
 .bn-root .note-callout {
-  width: 100%;
+  display: contents;
 }
 
 .bn-root .note-callout-body {
   min-height: 1.7em;
-  padding-right: 1.75rem;
+  min-width: 0;
 }
 
 .bn-root .note-callout-actions {
