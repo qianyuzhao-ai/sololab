@@ -12,18 +12,34 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
-import { Input } from "../../components/ui/input.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { splitCommandLine } from "../../lib/coding/launch-config.ts";
 import { connectAgent, refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { SettingRow, SettingsGroup } from "./settings-group.tsx";
+
+export const ADAPTED_AGENT_PRESET_IDS: readonly AgentPresetId[] = ["agy", "grok", "pi"];
+const ADAPTED_PRESET_SET = new Set<AgentPresetId>(ADAPTED_AGENT_PRESET_IDS);
+
+export function isAdaptedAgentPreset(id: AgentPresetId): boolean {
+  return ADAPTED_PRESET_SET.has(id);
+}
+
+function normalizeAdaptedSelection(
+  rawEnabled: readonly AgentPresetId[] | undefined,
+  rawActive: AgentPresetId | undefined,
+): { enabledPresetIds: AgentPresetId[]; activePresetId: AgentPresetId } {
+  const filtered = (rawEnabled ?? []).filter(isAdaptedAgentPreset);
+  const enabledPresetIds: AgentPresetId[] = filtered.length > 0 ? filtered : ["agy"];
+  const activePresetId =
+    rawActive && isAdaptedAgentPreset(rawActive) && enabledPresetIds.includes(rawActive)
+      ? rawActive
+      : (enabledPresetIds[0] ?? "agy");
+  return { enabledPresetIds, activePresetId };
+}
 
 const INSTALL_COMMANDS: Partial<Record<AgentPresetId, string>> = {
   agy: "curl -fsSL https://antigravity.google/install.sh | bash",
   grok: "curl -fsSL https://x.ai/cli/install.sh | bash",
-  codex: "npm install -g @openai/codex",
-  claude: "npm install -g @anthropic-ai/claude-code",
   pi: "curl -fsSL https://pi.dev/install.sh | sh",
 };
 
@@ -81,19 +97,18 @@ export function buildAgentConfigInput(input: {
 export function CodingEditorSettingsPage() {
   const [snapshot, setSnapshot] = useState<AgentConfigSnapshot | undefined>(() => cachedSnapshot);
   const [presetId, setPresetId] = useState<AgentPresetId>(
-    () => cachedSnapshot?.config.activePresetId ?? "agy",
+    () =>
+      normalizeAdaptedSelection(
+        cachedSnapshot?.config.enabledPresetIds,
+        cachedSnapshot?.config.activePresetId,
+      ).activePresetId,
   );
   const [enabledPresetIds, setEnabledPresetIds] = useState<AgentPresetId[]>(
-    () => cachedSnapshot?.config.enabledPresetIds ?? ["agy"],
-  );
-  const [customCommand, setCustomCommand] = useState(
-    () => cachedSnapshot?.config.custom.command ?? "",
-  );
-  const [customArgs, setCustomArgs] = useState(() =>
-    cachedSnapshot ? formatArgsInput(cachedSnapshot.config.custom.args) : "",
-  );
-  const [customLoginCommand, setCustomLoginCommand] = useState(
-    () => cachedSnapshot?.config.custom.loginCommand ?? "",
+    () =>
+      normalizeAdaptedSelection(
+        cachedSnapshot?.config.enabledPresetIds,
+        cachedSnapshot?.config.activePresetId,
+      ).enabledPresetIds,
   );
   const [probes, setProbes] = useState<Partial<Record<AgentPresetId, AgentProbeResult>>>(
     () => cachedProbes,
@@ -147,19 +162,23 @@ export function CodingEditorSettingsPage() {
         const loaded = await desktop().agent.getConfig();
         if (!active) return;
         cachedSnapshot = loaded;
+        const visibleIds = loaded.presets
+          .filter((entry) => isAdaptedAgentPreset(entry.id))
+          .map((entry) => entry.id);
         // 首次打开尚未探测过时，等首轮 probeAll 完成后再一次性渲染卡片，避免「未安装/检测中」闪烁。
         if (Object.keys(cachedProbes).length === 0) {
-          await probeAll(loaded.presets.map((entry) => entry.id));
+          await probeAll(visibleIds);
           if (!active) return;
         } else {
-          void probeAll(loaded.presets.map((entry) => entry.id));
+          void probeAll(visibleIds);
         }
+        const normalized = normalizeAdaptedSelection(
+          loaded.config.enabledPresetIds,
+          loaded.config.activePresetId,
+        );
         setSnapshot(loaded);
-        setPresetId(loaded.config.activePresetId);
-        setEnabledPresetIds(loaded.config.enabledPresetIds);
-        setCustomCommand(loaded.config.custom.command);
-        setCustomArgs(formatArgsInput(loaded.config.custom.args));
-        setCustomLoginCommand(loaded.config.custom.loginCommand ?? "");
+        setPresetId(normalized.activePresetId);
+        setEnabledPresetIds(normalized.enabledPresetIds);
       } catch {
         if (active) setError("无法读取 ACP Agent 配置。");
       }
@@ -185,12 +204,11 @@ export function CodingEditorSettingsPage() {
     });
   };
 
-  const customEnabled = enabledPresetIds.includes("custom");
-  const installedCount = snapshot
-    ? snapshot.presets.filter((entry) => probes[entry.id]?.installed).length
-    : 0;
-  const defaultPresetName =
-    snapshot?.presets.find((entry) => entry.id === presetId)?.name ?? presetId;
+  const visiblePresets = snapshot
+    ? snapshot.presets.filter((entry) => isAdaptedAgentPreset(entry.id))
+    : [];
+  const installedCount = visiblePresets.filter((entry) => probes[entry.id]?.installed).length;
+  const defaultPresetName = visiblePresets.find((entry) => entry.id === presetId)?.name ?? presetId;
 
   return (
     <form
@@ -198,10 +216,6 @@ export function CodingEditorSettingsPage() {
       onSubmit={async (event) => {
         event.preventDefault();
         if (!snapshot || busy.current) return;
-        if (customEnabled && !customCommand.trim()) {
-          setError("启用自定义 ACP Agent 时需要填写启动命令。");
-          return;
-        }
         busy.current = true;
         setSaving(true);
         setError("");
@@ -210,16 +224,23 @@ export function CodingEditorSettingsPage() {
           const payload = buildAgentConfigInput({
             presetId,
             enabledPresetIds,
-            customCommand,
-            customArgs,
-            customLoginCommand,
+            customCommand: snapshot.config.custom.command,
+            customArgs: formatArgsInput(snapshot.config.custom.args),
+            customLoginCommand: snapshot.config.custom.loginCommand ?? "",
           });
           const saved = await desktop().agent.saveConfig(payload);
           cachedSnapshot = saved;
+          const savedVisibleIds = saved.presets
+            .filter((entry) => isAdaptedAgentPreset(entry.id))
+            .map((entry) => entry.id);
+          const normalized = normalizeAdaptedSelection(
+            saved.config.enabledPresetIds,
+            saved.config.activePresetId,
+          );
           setSnapshot(saved);
-          setPresetId(saved.config.activePresetId);
-          setEnabledPresetIds(saved.config.enabledPresetIds);
-          await probeAll(saved.presets.map((entry) => entry.id));
+          setPresetId(normalized.activePresetId);
+          setEnabledPresetIds(normalized.enabledPresetIds);
+          await probeAll(savedVisibleIds);
           await connectAgent({ forceReconnect: true }).catch(() => {});
           await refreshAgentStatus().catch(() => {});
           const names = saved.enabledPresets.map((item) => item.name).join("、");
@@ -250,7 +271,7 @@ export function CodingEditorSettingsPage() {
               size="sm"
               variant="outline"
               disabled={probing}
-              onClick={() => void probeAll(snapshot.presets.map((entry) => entry.id))}
+              onClick={() => void probeAll(visiblePresets.map((entry) => entry.id))}
             >
               <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
               重新检测
@@ -268,28 +289,22 @@ export function CodingEditorSettingsPage() {
       ) : (
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-6">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {snapshot.presets.map((entry) => {
+            {visiblePresets.map((entry) => {
               const enabled = enabledPresetIds.includes(entry.id);
               const isDefault = presetId === entry.id;
               const probe = probes[entry.id];
               const hasProbe = probe !== undefined;
               const installed = Boolean(probe?.installed);
               const isOnlyEnabled = enabled && enabledPresetIds.length === 1;
-              const cmdText =
-                entry.id === "custom"
-                  ? [customCommand.trim(), customArgs.trim()].filter(Boolean).join(" ")
-                  : [entry.command, ...entry.args].filter(Boolean).join(" ");
-              const loginCmd =
-                entry.id === "custom" ? customLoginCommand.trim() : entry.loginCommand;
+              const cmdText = [entry.command, ...entry.args].filter(Boolean).join(" ");
+              const loginCmd = entry.loginCommand;
               const installCmd = INSTALL_COMMANDS[entry.id];
               const formattedVersion = formatProbeVersion(probe?.version);
               const versionLabel = !hasProbe
                 ? "检测中…"
                 : installed
                   ? (formattedVersion ?? "已安装")
-                  : entry.id === "custom" && !cmdText
-                    ? "未配置"
-                    : "未安装";
+                  : "未安装";
 
               const statusText = !hasProbe
                 ? enabled
@@ -473,45 +488,6 @@ export function CodingEditorSettingsPage() {
               );
             })}
           </div>
-
-          {customEnabled && (
-            <SettingsGroup title="自定义 ACP Agent">
-              <SettingRow title="启动命令" description="可执行文件名或绝对路径，例如 agy。">
-                <Input
-                  aria-label="启动命令"
-                  required
-                  value={customCommand}
-                  placeholder="agy"
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(event) => setCustomCommand(event.target.value)}
-                />
-              </SettingRow>
-              <SettingRow title="启动参数" description="传给 CLI 的参数，用空格分隔，例如 acp。">
-                <Input
-                  aria-label="启动参数"
-                  value={customArgs}
-                  placeholder="acp"
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(event) => setCustomArgs(event.target.value)}
-                />
-              </SettingRow>
-              <SettingRow
-                title="登录引导命令"
-                description="可选；当 Agent 返回未登录时展示给你的参考命令。"
-              >
-                <Input
-                  aria-label="登录引导命令"
-                  value={customLoginCommand}
-                  placeholder="agy acp --login"
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(event) => setCustomLoginCommand(event.target.value)}
-                />
-              </SettingRow>
-            </SettingsGroup>
-          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 text-sm">
