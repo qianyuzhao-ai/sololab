@@ -1,18 +1,26 @@
 import type { SessionConfigOption } from "@sololab/desktop/api";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyConfigChoicesToTemplate,
   collapseModelMenuEntries,
+  extractConfigChoicesFromState,
   findCurrentSelectOption,
   flattenSelectOptions,
   formatModeOption,
   formatThoughtLevelLabel,
+  MAX_SESSION_CONFIG_ENTRIES,
   matchDefaultPermissionMode,
   mergeDefaultPermissionChoices,
   partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
+  readSessionConfigChoices,
+  removeSessionConfigChoices,
+  resolveSessionRestoreChoices,
+  SESSION_CONFIG_STORAGE_KEY,
+  saveSessionConfigChoices,
   sortThoughtLevelOptions,
+  syncSessionConfigChoices,
 } from "../src/lib/coding/agent-config-options.ts";
 
 const sampleOptions: SessionConfigOption[] = [
@@ -305,5 +313,262 @@ describe("ACP configOptions 辅助函数", () => {
       "agent",
     );
     expect(mergedAgent).toEqual({ model: "claude-opus-5.5", mode: "accept-edits" });
+  });
+});
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key) {
+      return store.get(key) ?? null;
+    },
+    key(index) {
+      return [...store.keys()][index] ?? null;
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+describe("session config persistence and sync", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("extractConfigChoicesFromState 提取 configOptions 与 legacy modes", () => {
+    const withConfigMode = extractConfigChoicesFromState({
+      configOptions: sampleOptions,
+      modes: {
+        currentModeId: "default",
+        availableModes: [
+          { id: "default", name: "Default" },
+          { id: "auto", name: "Auto" },
+        ],
+      },
+    });
+    expect(withConfigMode).toEqual({
+      model: "gemini-4-neon",
+      thought_level: "high",
+      mode: "default",
+      fast_mode: false,
+    });
+
+    const withLegacyModeOnly = extractConfigChoicesFromState({
+      configOptions: sampleOptions.filter((option) => option.id !== "mode"),
+      modes: {
+        currentModeId: "auto",
+        availableModes: [
+          { id: "default", name: "Default" },
+          { id: "auto", name: "Auto" },
+        ],
+      },
+    });
+    expect(withLegacyModeOnly).toEqual({
+      model: "gemini-4-neon",
+      thought_level: "high",
+      fast_mode: false,
+      mode: "auto",
+    });
+  });
+
+  it("按会话保存、删除并按上限淘汰最旧会话配置", () => {
+    const storage = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+
+    saveSessionConfigChoices("agy", "s-1", { model: "orchestrator-neon", mode: "auto" });
+    saveSessionConfigChoices("agy", "s-2", { model: "gemini-4-carbon", mode: "default" });
+    expect(readSessionConfigChoices("agy", "s-1")).toEqual({
+      model: "orchestrator-neon",
+      mode: "auto",
+    });
+    expect(readSessionConfigChoices("agy", "s-2")).toEqual({
+      model: "gemini-4-carbon",
+      mode: "default",
+    });
+
+    removeSessionConfigChoices("agy", "s-1");
+    expect(readSessionConfigChoices("agy", "s-1")).toEqual({});
+
+    for (let i = 0; i < MAX_SESSION_CONFIG_ENTRIES + 5; i += 1) {
+      saveSessionConfigChoices("agy", `batch-${i}`, { model: `model-${i}` });
+    }
+    const raw = JSON.parse(storage.getItem(SESSION_CONFIG_STORAGE_KEY) ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(raw).length).toBe(MAX_SESSION_CONFIG_ENTRIES);
+    expect(readSessionConfigChoices("agy", `batch-${MAX_SESSION_CONFIG_ENTRIES + 4}`)).toEqual({
+      model: `model-${MAX_SESSION_CONFIG_ENTRIES + 4}`,
+    });
+  });
+
+  it("resolveSessionRestoreChoices 优先使用会话记录并用旧快照兜底", () => {
+    vi.stubGlobal("localStorage", createMemoryStorage());
+
+    // 升级后旧会话暂无独立记录时，直接沿用旧快照里的模型与权限模式
+    expect(
+      resolveSessionRestoreChoices("agy", "legacy-session", {
+        configOptions: sampleOptions,
+      }),
+    ).toEqual({
+      model: "gemini-4-neon",
+      thought_level: "high",
+      mode: "default",
+      fast_mode: false,
+    });
+
+    // 一旦写入会话配置记录，覆盖快照中的旧值
+    saveSessionConfigChoices("agy", "legacy-session", {
+      model: "orchestrator-neon",
+      mode: "auto",
+    });
+    expect(
+      resolveSessionRestoreChoices("agy", "legacy-session", {
+        configOptions: sampleOptions,
+      }),
+    ).toEqual({
+      model: "orchestrator-neon",
+      thought_level: "high",
+      mode: "auto",
+      fast_mode: false,
+    });
+  });
+
+  it("syncSessionConfigChoices 先切模型再按更新后的选项同步思考等级与权限模式", async () => {
+    const modeOption: SessionConfigOption = {
+      id: "mode",
+      name: "权限模式",
+      category: "mode",
+      type: "select",
+      currentValue: "default",
+      options: [
+        { value: "default", name: "Default" },
+        { value: "auto", name: "Auto" },
+      ],
+    };
+    let serverOptions: SessionConfigOption[] = [
+      {
+        id: "model",
+        name: "模型",
+        category: "model",
+        type: "select",
+        currentValue: "gemini-4-carbon",
+        options: [
+          { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+          { value: "orchestrator-neon", name: "Orchestrator (Neon)" },
+        ],
+      },
+      modeOption,
+    ];
+
+    const calls: Array<[string, string | boolean]> = [];
+    const result = await syncSessionConfigChoices({
+      configOptions: serverOptions,
+      desired: {
+        model: "orchestrator-neon",
+        thought_level: "high",
+        mode: "auto",
+      },
+      setConfigOption: async (configId, value) => {
+        calls.push([configId, value]);
+        if (configId === "model" && value === "orchestrator-neon") {
+          // 模拟切模型后服务端新增返回该模型支持的 thought_level 选项
+          serverOptions = [
+            {
+              id: "model",
+              name: "模型",
+              category: "model",
+              type: "select",
+              currentValue: "orchestrator-neon",
+              options: [
+                { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+                { value: "orchestrator-neon", name: "Orchestrator (Neon)" },
+              ],
+            },
+            {
+              id: "thought_level",
+              name: "思考等级",
+              category: "thought_level",
+              type: "select",
+              currentValue: "medium",
+              options: [
+                { value: "medium", name: "Medium" },
+                { value: "high", name: "High" },
+              ],
+            },
+            modeOption,
+          ];
+        } else {
+          serverOptions = serverOptions.map((option) =>
+            option.id === configId
+              ? ({ ...option, currentValue: value } as SessionConfigOption)
+              : option,
+          );
+        }
+        return { configOptions: serverOptions };
+      },
+    });
+
+    expect(calls).toEqual([
+      ["model", "orchestrator-neon"],
+      ["thought_level", "high"],
+      ["mode", "auto"],
+    ]);
+    expect(extractConfigChoicesFromState({ configOptions: result.configOptions })).toEqual({
+      model: "orchestrator-neon",
+      thought_level: "high",
+      mode: "auto",
+    });
+  });
+
+  it("syncSessionConfigChoices 单项失败不阻断后续选项及 legacy setMode", async () => {
+    let serverOptions: SessionConfigOption[] = sampleOptions.filter(
+      (option) => option.id !== "mode",
+    );
+    const modeCalls: string[] = [];
+
+    const result = await syncSessionConfigChoices({
+      configOptions: serverOptions,
+      modes: {
+        currentModeId: "default",
+        availableModes: [
+          { id: "default", name: "Default" },
+          { id: "auto", name: "Auto" },
+        ],
+      },
+      desired: {
+        model: "claude-opus-5.5",
+        thought_level: "low",
+        mode: "auto",
+      },
+      setConfigOption: async (configId, value) => {
+        if (configId === "thought_level") {
+          throw new Error("rejected");
+        }
+        serverOptions = serverOptions.map((option) =>
+          option.id === configId
+            ? ({ ...option, currentValue: value } as SessionConfigOption)
+            : option,
+        );
+        return { configOptions: serverOptions };
+      },
+      setMode: async (modeId) => {
+        modeCalls.push(modeId);
+      },
+    });
+
+    expect(modeCalls).toEqual(["auto"]);
+    expect(result.modes?.currentModeId).toBe("auto");
+    expect(extractConfigChoicesFromState(result).model).toBe("claude-opus-5.5");
   });
 });

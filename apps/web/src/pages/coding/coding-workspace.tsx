@@ -75,14 +75,17 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
   applyConfigChoicesToTemplate,
+  extractConfigChoicesFromState,
   mergeDefaultPermissionChoices,
   partitionConfigOptions,
-  pendingConfigOverrides,
-  pendingLegacyModeOverride,
   readProjectAgentPreset,
   readProjectConfigChoices,
+  removeSessionConfigChoices,
+  resolveSessionRestoreChoices,
   saveProjectAgentPreset,
   saveProjectConfigChoice,
+  saveSessionConfigChoices,
+  syncSessionConfigChoices,
 } from "../../lib/coding/agent-config-options.ts";
 import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
@@ -766,6 +769,12 @@ export function CodingWorkspace({
       const cached = forceReload ? undefined : rawCachedSnapshot;
       const existingInMemory = sessionsRef.current[target.sessionId];
       const timingSource = existingInMemory?.turns.length ? existingInMemory : rawCachedSnapshot;
+      // 读取该会话窗口上次选中的模型 / 思考等级 / 权限模式（兼容升级前仅在快照中的配置）。
+      const restoreChoices = resolveSessionRestoreChoices(
+        targetPresetId,
+        target.sessionId,
+        rawCachedSnapshot ?? existingInMemory,
+      );
       setPreviewSnapshots((current) => {
         if (cached) return { ...current, [target.sessionId]: cached };
         if (!(target.sessionId in current)) return current;
@@ -796,7 +805,41 @@ export function CodingWorkspace({
             cwd: target.cwd,
             presetId: targetPresetId,
           });
-          rememberConfigTemplate(targetPresetId, loaded.configOptions ?? undefined, loaded.modes);
+          let syncedConfigOptions = loaded.configOptions ?? undefined;
+          let syncedModes = loaded.modes;
+          if (Object.keys(restoreChoices).length > 0) {
+            const synced = await syncSessionConfigChoices({
+              configOptions: syncedConfigOptions ?? [],
+              modes: syncedModes,
+              desired: restoreChoices,
+              setConfigOption: (configId, value) =>
+                api.setConfigOption({
+                  sessionId: target.sessionId,
+                  configId,
+                  value,
+                  presetId: targetPresetId,
+                }),
+              setMode: (modeId) =>
+                api.setMode({
+                  sessionId: target.sessionId,
+                  modeId,
+                  presetId: targetPresetId,
+                }),
+            });
+            syncedConfigOptions =
+              loaded.configOptions != null || synced.configOptions.length > 0
+                ? synced.configOptions
+                : undefined;
+            syncedModes = synced.modes;
+          }
+          const finalChoices = extractConfigChoicesFromState({
+            configOptions: syncedConfigOptions,
+            modes: syncedModes,
+          });
+          if (Object.keys(finalChoices).length > 0) {
+            saveSessionConfigChoices(targetPresetId, target.sessionId, finalChoices);
+          }
+          rememberConfigTemplate(targetPresetId, syncedConfigOptions, syncedModes);
           setSessions((current) => {
             const base = current[target.sessionId] ?? createSessionState();
             const nextState = preserveReplayTimings(
@@ -804,8 +847,8 @@ export function CodingWorkspace({
                 applySessionMetadata(base, {
                   title: info?.title ?? undefined,
                   updatedAt: info?.updatedAt ?? undefined,
-                  configOptions: loaded.configOptions,
-                  modes: loaded.modes,
+                  configOptions: syncedConfigOptions ?? loaded.configOptions,
+                  modes: syncedModes,
                   _meta: loaded._meta,
                 }),
               ),
@@ -1061,7 +1104,7 @@ export function CodingWorkspace({
       meta: result._meta,
       hydrated: true,
     });
-    // 按项目 + Agent 记住的偏好及全局默认权限，自动同步模型 / 思考等级 / 权限模式。
+    // 按项目 + Agent 记住的偏好及全局默认权限，按依赖顺序同步模型 / 思考等级 / 权限模式。
     const savedChoices = readProjectConfigChoices(projectPath ?? undefined, sessionPresetId);
     const effectiveChoices = mergeDefaultPermissionChoices(
       {
@@ -1072,43 +1115,37 @@ export function CodingWorkspace({
       getPreferences().codingDefaultPermission,
       draftModeOverride,
     );
-    const overrides = pendingConfigOverrides(initialState.configOptions, effectiveChoices);
-    for (const override of overrides) {
-      try {
-        const updated = await api.setConfigOption({
+    await syncSessionConfigChoices({
+      configOptions: initialState.configOptions,
+      modes: initialState.modes ?? undefined,
+      desired: effectiveChoices,
+      setConfigOption: (configId, value) =>
+        api.setConfigOption({
           sessionId: result.sessionId,
-          configId: override.configId,
-          value: override.value,
+          configId,
+          value,
           presetId: sessionPresetId,
-        });
+        }),
+      setMode: (modeId) =>
+        api.setMode({
+          sessionId: result.sessionId,
+          modeId,
+          presetId: sessionPresetId,
+        }),
+      onUpdated: ({ configOptions: nextConfigOptions, modes: nextModes }) => {
         initialState = applySessionMetadata(initialState, {
-          configOptions: updated.configOptions,
+          configOptions: nextConfigOptions,
+          modes: nextModes,
         });
-        rememberConfigTemplate(sessionPresetId, updated.configOptions, initialState.modes);
-      } catch {
-        // 单个偏好应用失败不阻断发送。
-      }
-    }
-    const legacyMode = pendingLegacyModeOverride(
-      initialState.modes ?? undefined,
-      initialState.configOptions,
-      effectiveChoices,
-    );
-    if (legacyMode) {
-      try {
-        await api.setMode({
-          sessionId: result.sessionId,
-          modeId: legacyMode,
-          presetId: sessionPresetId,
-        });
-        initialState = applySessionUpdate(initialState, {
-          sessionUpdate: "current_mode_update",
-          currentModeId: legacyMode,
-        });
-        rememberConfigTemplate(sessionPresetId, initialState.configOptions, initialState.modes);
-      } catch {
-        // 单个偏好应用失败不阻断发送。
-      }
+        rememberConfigTemplate(sessionPresetId, nextConfigOptions, nextModes);
+      },
+    });
+    const initialSessionChoices = extractConfigChoicesFromState({
+      configOptions: initialState.configOptions,
+      modes: initialState.modes ?? undefined,
+    });
+    if (Object.keys(initialSessionChoices).length > 0) {
+      saveSessionConfigChoices(sessionPresetId, result.sessionId, initialSessionChoices);
     }
     const created: AgentSessionInfo = {
       sessionId: result.sessionId,
@@ -1266,6 +1303,15 @@ export function CodingWorkspace({
       cwd,
       presetId: targetPresetId,
     });
+    const sourceChoices = resolveSessionRestoreChoices(
+      targetPresetId,
+      target.sessionId,
+      sessionsRef.current[target.sessionId] ??
+        readSessionSnapshot(targetPresetId, target.sessionId),
+    );
+    if (Object.keys(sourceChoices).length > 0) {
+      saveSessionConfigChoices(targetPresetId, result.sessionId, sourceChoices);
+    }
     const created: AgentSessionInfo = {
       sessionId: result.sessionId,
       cwd,
@@ -1297,6 +1343,7 @@ export function CodingWorkspace({
       clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
     }
     removeSessionSnapshot(targetPresetId, target.sessionId);
+    removeSessionConfigChoices(targetPresetId, target.sessionId);
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
     setPreviewSnapshots((current) => {
       if (!(target.sessionId in current)) return current;
@@ -2116,7 +2163,7 @@ export function CodingWorkspace({
                     draft.project ?? undefined,
                     configId,
                     value,
-                    draft.presetId,
+                    activeDraftPresetId,
                   );
                   setDraftConfigRevision((n) => n + 1);
                 }}
@@ -2188,26 +2235,40 @@ export function CodingWorkspace({
                 onConfigOptionsUpdated={(sid, configOptions) => {
                   const ownerPreset = active?.presetId ?? defaultPresetId;
                   rememberConfigTemplate(ownerPreset, configOptions);
-                  setSessions((current) => ({
-                    ...current,
-                    [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
+                  setSessions((current) => {
+                    const nextState = applySessionMetadata(current[sid] ?? createSessionState(), {
                       configOptions,
-                    }),
-                  }));
+                    });
+                    const choices = extractConfigChoicesFromState({
+                      configOptions: nextState.configOptions,
+                      modes: nextState.modes ?? undefined,
+                    });
+                    if (Object.keys(choices).length > 0) {
+                      saveSessionConfigChoices(ownerPreset, sid, choices);
+                    }
+                    return {
+                      ...current,
+                      [sid]: nextState,
+                    };
+                  });
                 }}
                 onModeUpdated={(sid, modeId) =>
                   setSessions((current) => {
                     const prev = current[sid];
                     if (!prev) return current;
+                    const ownerPreset = active?.presetId ?? defaultPresetId;
                     const next = applySessionUpdate(prev, {
                       sessionUpdate: "current_mode_update",
                       currentModeId: modeId,
                     });
-                    rememberConfigTemplate(
-                      active?.presetId ?? defaultPresetId,
-                      next.configOptions,
-                      next.modes,
-                    );
+                    rememberConfigTemplate(ownerPreset, next.configOptions, next.modes);
+                    const choices = extractConfigChoicesFromState({
+                      configOptions: next.configOptions,
+                      modes: next.modes ?? undefined,
+                    });
+                    if (Object.keys(choices).length > 0) {
+                      saveSessionConfigChoices(ownerPreset, sid, choices);
+                    }
                     return {
                       ...current,
                       [sid]: next,
