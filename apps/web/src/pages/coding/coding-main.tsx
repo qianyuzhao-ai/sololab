@@ -85,7 +85,7 @@ import {
   type MentionMenuEntry,
   mentionEntryToModel,
 } from "../../lib/coding/agent-mentions.ts";
-import type { QueuedPrompt } from "../../lib/coding/agent-queue.ts";
+import type { QueuedPrompt, QueuedPromptPatch } from "../../lib/coding/agent-queue.ts";
 import {
   AGENT_INIT_PROMPT,
   filterAgentSlashQuery,
@@ -136,6 +136,7 @@ import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingPlanCard } from "./coding-plan-card.tsx";
+import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
@@ -265,6 +266,10 @@ type CodingMainProps = {
   queuedPrompts: QueuedPrompt[];
   onQueuePrompt: (entry: Omit<QueuedPrompt, "status" | "priority">) => void;
   onSteerPrompt: (entry: Omit<QueuedPrompt, "status" | "priority">) => Promise<void>;
+  onStartEditQueuedPrompt: (id: string) => boolean;
+  onUpdateQueuedPrompt: (id: string, patch: QueuedPromptPatch) => boolean;
+  onCancelEditQueuedPrompt: (id: string) => void;
+  onSteerQueuedPrompt: (id: string, patch?: QueuedPromptPatch) => Promise<void>;
   onRemoveQueuedPrompt: (id: string) => void;
   onRetryQueuedPrompt: (id: string) => void;
   onSendPrompt: (blocks: AgentPromptInput[]) => Promise<boolean>;
@@ -318,6 +323,10 @@ function CodingMainContent({
   queuedPrompts,
   onQueuePrompt,
   onSteerPrompt,
+  onStartEditQueuedPrompt,
+  onUpdateQueuedPrompt,
+  onCancelEditQueuedPrompt,
+  onSteerQueuedPrompt,
   onRemoveQueuedPrompt,
   onRetryQueuedPrompt,
   onSendPrompt,
@@ -1030,6 +1039,7 @@ function CodingMainContent({
 
     const draftSnapshot = draft;
     const tokensSnapshot = tokens;
+    const attachmentsSnapshot = [...attachments];
     let blocks: AgentPromptInput[];
     let queueLabel = "附件";
 
@@ -1071,11 +1081,20 @@ function CodingMainContent({
 
     // 模型正在回复时，按排队（等待当前轮结束）或插话（取消当前轮并插队发送）处理。
     if (activeTurn && sessionId) {
-      const entry = {
+      const entry: Omit<QueuedPrompt, "status" | "priority"> = {
         id: crypto.randomUUID(),
         sessionId,
         label: queueLabel,
         prompt: blocks,
+        ...(!editedInput
+          ? {
+              draft: {
+                text: draftSnapshot,
+                attachments: attachmentsSnapshot,
+                ...(tokensSnapshot.length > 0 ? { tokens: tokensSnapshot } : {}),
+              },
+            }
+          : {}),
       };
       const mode = followUpMode ?? preferences.codingFollowUp;
       if (!editedInput) {
@@ -1440,47 +1459,21 @@ function CodingMainContent({
                 </div>
               )}
               {queuedPrompts.length > 0 && (
-                <ul aria-label="排队消息" className="max-h-32 overflow-y-auto">
-                  {queuedPrompts.map((entry) => (
-                    <li
-                      key={entry.id}
-                      className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
-                    >
-                      <span className="shrink-0">
-                        {entry.status === "failed"
-                          ? "发送失败"
-                          : entry.status === "sending"
-                            ? "发送中"
-                            : entry.priority === "steer"
-                              ? "插话中"
-                              : "排队中"}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate" title={entry.label}>
-                        {entry.label}
-                      </span>
-                      {entry.status === "failed" && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          onClick={() => onRetryQueuedPrompt(entry.id)}
-                        >
-                          重试
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label="移出队列"
-                        disabled={entry.status === "sending"}
-                        onClick={() => onRemoveQueuedPrompt(entry.id)}
-                      >
-                        <X />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
+                <CodingQueuedPrompts
+                  key={sessionId ?? "draft"}
+                  entries={queuedPrompts}
+                  supportsImage={supportsImage}
+                  onStartEdit={onStartEditQueuedPrompt}
+                  onSaveEdit={onUpdateQueuedPrompt}
+                  onCancelEdit={onCancelEditQueuedPrompt}
+                  onSteer={(id, patch) => {
+                    void onSteerQueuedPrompt(id, patch);
+                    stickToBottom.current = true;
+                    scrollToEnd({ behavior: "auto" });
+                  }}
+                  onRemove={onRemoveQueuedPrompt}
+                  onRetry={onRetryQueuedPrompt}
+                />
               )}
               {activeTurn && activeTurnPlan && (
                 <CodingPlanCard

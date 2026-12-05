@@ -1,14 +1,19 @@
 import type { AgentPromptInput } from "@sololab/desktop/api";
 import { useCallback, useRef, useState } from "react";
+import type { ComposerDraftEntry } from "./composer-drafts.ts";
 
 export type QueuedPrompt = {
   id: string;
   sessionId: string;
   label: string;
   prompt: AgentPromptInput[];
-  status: "waiting" | "sending" | "failed";
+  status: "waiting" | "editing" | "sending" | "failed";
   priority?: "queue" | "steer";
+  /** 原始输入框草稿快照（文本、内联标签、附件），二次编辑时用于无损还原与重算。 */
+  draft?: ComposerDraftEntry;
 };
+
+export type QueuedPromptPatch = Pick<QueuedPrompt, "label" | "prompt" | "draft">;
 
 export type PromptQueueController = {
   getQueue(): QueuedPrompt[];
@@ -22,7 +27,21 @@ export type PromptQueueController = {
     cancel: () => Promise<void>,
     execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
   ): Promise<void>;
-  remove(id: string): void;
+  /** 把队列中已有消息立刻置顶为插话，打断当前轮次并优先发送；可选同步提交二次编辑内容。 */
+  steerQueued(
+    id: string,
+    cancel: (sessionId: string) => Promise<void>,
+    execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+    patch?: QueuedPromptPatch,
+  ): Promise<void>;
+  /** 进入二次编辑态并暂停队头继续自动派发；返回是否成功进入编辑态。 */
+  startEdit(id: string): boolean;
+  /** 保存二次编辑内容并恢复等待发送（保留原队列位置）；返回所属 sessionId。 */
+  update(id: string, patch: QueuedPromptPatch): string | null;
+  /** 取消二次编辑，还原进入编辑前的状态（waiting/failed）；返回所属 sessionId。 */
+  cancelEdit(id: string): string | null;
+  /** 从队列中移除指定消息；正在发送中的消息不可移除。返回所属 sessionId。 */
+  remove(id: string): string | null;
   retry(id: string): void;
   /**
    * 立即在后台触发一次 prompt 执行（不阻塞调用方清空输入框），结束后按序自动派发同会话排队消息。
@@ -54,17 +73,19 @@ export function createPromptQueueController(
   let queue: QueuedPrompt[] = [];
   const running = new Set<string>();
   const steering = new Set<string>();
+  const editReturnStatus = new Map<string, "waiting" | "failed">();
 
   const setQueue = (next: QueuedPrompt[]) => {
     queue = next;
     onChange?.(next);
   };
 
+  // 严格按队头顺序派发：如果队头正在编辑或失败停住，后续等待项不得越位抢发。
   const shiftNext = (sessionId: string): QueuedPrompt | undefined => {
-    const next = queue.find((item) => item.sessionId === sessionId && item.status === "waiting");
-    if (!next) return undefined;
-    setQueue(queue.map((item) => (item.id === next.id ? { ...item, status: "sending" } : item)));
-    return next;
+    const head = queue.find((item) => item.sessionId === sessionId);
+    if (head?.status !== "waiting") return undefined;
+    setQueue(queue.map((item) => (item.id === head.id ? { ...item, status: "sending" } : item)));
+    return head;
   };
 
   const drainInternal = async (
@@ -137,23 +158,21 @@ export function createPromptQueueController(
     });
   };
 
-  const steer = async (
-    entry: Omit<QueuedPrompt, "status" | "priority">,
+  const dispatchSteer = async (
+    sessionId: string,
     cancel: () => Promise<void>,
     execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
   ): Promise<void> => {
-    const queued: QueuedPrompt = { ...entry, status: "waiting", priority: "steer" };
-    setQueue([queued, ...queue]);
-    if (running.has(entry.sessionId)) {
-      steering.add(entry.sessionId);
+    if (running.has(sessionId)) {
+      steering.add(sessionId);
       try {
         await cancel();
       } catch {
         // 即使取消请求失败，也保留在队列最前等待当前轮结束自动派发。
       }
-      if (!running.has(entry.sessionId)) {
-        steering.delete(entry.sessionId);
-        await drain(entry.sessionId, execute);
+      if (!running.has(sessionId)) {
+        steering.delete(sessionId);
+        await drain(sessionId, execute);
       }
       return;
     }
@@ -162,7 +181,36 @@ export function createPromptQueueController(
     } catch {
       // 忽略（当前轮可能刚好结束）。
     }
-    await drain(entry.sessionId, execute);
+    await drain(sessionId, execute);
+  };
+
+  const steer = async (
+    entry: Omit<QueuedPrompt, "status" | "priority">,
+    cancel: () => Promise<void>,
+    execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+  ): Promise<void> => {
+    const queued: QueuedPrompt = { ...entry, status: "waiting", priority: "steer" };
+    setQueue([queued, ...queue]);
+    await dispatchSteer(entry.sessionId, cancel, execute);
+  };
+
+  const steerQueued = async (
+    id: string,
+    cancel: (sessionId: string) => Promise<void>,
+    execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+    patch?: QueuedPromptPatch,
+  ): Promise<void> => {
+    const target = queue.find((item) => item.id === id);
+    if (!target || target.status === "sending") return;
+    editReturnStatus.delete(id);
+    const promoted: QueuedPrompt = {
+      ...target,
+      ...(patch ?? {}),
+      status: "waiting",
+      priority: "steer",
+    };
+    setQueue([promoted, ...queue.filter((item) => item.id !== id)]);
+    await dispatchSteer(target.sessionId, () => cancel(target.sessionId), execute);
   };
 
   return {
@@ -171,12 +219,50 @@ export function createPromptQueueController(
       setQueue([...queue, { ...entry, status: "waiting", priority: "queue" }]);
     },
     steer,
+    steerQueued,
+    startEdit(id) {
+      const target = queue.find((item) => item.id === id);
+      if (!target || (target.status !== "waiting" && target.status !== "failed")) return false;
+      editReturnStatus.set(id, target.status);
+      setQueue(queue.map((item) => (item.id === id ? { ...item, status: "editing" } : item)));
+      return true;
+    },
+    update(id, patch) {
+      const target = queue.find((item) => item.id === id);
+      if (!target || target.status === "sending") return null;
+      editReturnStatus.delete(id);
+      setQueue(
+        queue.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                label: patch.label,
+                prompt: patch.prompt,
+                ...(patch.draft !== undefined ? { draft: patch.draft } : {}),
+                status: "waiting",
+              }
+            : item,
+        ),
+      );
+      return target.sessionId;
+    },
+    cancelEdit(id) {
+      const target = queue.find((item) => item.id === id);
+      if (target?.status !== "editing") return null;
+      const previous = editReturnStatus.get(id) ?? "waiting";
+      editReturnStatus.delete(id);
+      setQueue(queue.map((item) => (item.id === id ? { ...item, status: previous } : item)));
+      return target.sessionId;
+    },
     remove(id) {
       const target = queue.find((item) => item.id === id);
-      if (!target || target.status === "sending") return;
+      if (!target || target.status === "sending") return null;
+      editReturnStatus.delete(id);
       setQueue(queue.filter((item) => item.id !== id));
+      return target.sessionId;
     },
     retry(id) {
+      editReturnStatus.delete(id);
       setQueue(queue.map((item) => (item.id === id ? { ...item, status: "waiting" } : item)));
     },
     launch,
@@ -209,6 +295,21 @@ export function useAgentPromptQueue() {
     ) => controller.steer(entry, cancel, execute),
     [controller],
   );
+  const steerQueued = useCallback(
+    (
+      id: string,
+      cancel: (sessionId: string) => Promise<void>,
+      execute: (sessionId: string, blocks: AgentPromptInput[]) => Promise<boolean>,
+      patch?: QueuedPromptPatch,
+    ) => controller.steerQueued(id, cancel, execute, patch),
+    [controller],
+  );
+  const startEdit = useCallback((id: string) => controller.startEdit(id), [controller]);
+  const update = useCallback(
+    (id: string, patch: QueuedPromptPatch) => controller.update(id, patch),
+    [controller],
+  );
+  const cancelEdit = useCallback((id: string) => controller.cancelEdit(id), [controller]);
   const remove = useCallback((id: string) => controller.remove(id), [controller]);
   const retry = useCallback((id: string) => controller.retry(id), [controller]);
   const launch = useCallback(
@@ -235,5 +336,19 @@ export function useAgentPromptQueue() {
     [controller],
   );
 
-  return { queue, enqueue, steer, remove, retry, launch, drain, hasWaiting, isSteering };
+  return {
+    queue,
+    enqueue,
+    steer,
+    steerQueued,
+    startEdit,
+    update,
+    cancelEdit,
+    remove,
+    retry,
+    launch,
+    drain,
+    hasWaiting,
+    isSteering,
+  };
 }

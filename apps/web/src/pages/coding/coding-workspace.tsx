@@ -2141,7 +2141,34 @@ export function CodingWorkspace({
                     executePrompt,
                   )
                 }
-                onRemoveQueuedPrompt={promptQueue.remove}
+                onStartEditQueuedPrompt={promptQueue.startEdit}
+                onUpdateQueuedPrompt={(id, patch) => {
+                  const sid = promptQueue.update(id, patch);
+                  if (sid) void promptQueue.drain(sid, executePrompt);
+                  return Boolean(sid);
+                }}
+                onCancelEditQueuedPrompt={(id) => {
+                  const sid = promptQueue.cancelEdit(id);
+                  if (sid) void promptQueue.drain(sid, executePrompt);
+                }}
+                onSteerQueuedPrompt={(id, patch) =>
+                  promptQueue.steerQueued(
+                    id,
+                    (sid) =>
+                      api.cancel({
+                        sessionId: sid,
+                        presetId:
+                          allSessionsRef.current.find((item) => item.sessionId === sid)?.presetId ??
+                          active?.presetId,
+                      }),
+                    executePrompt,
+                    patch,
+                  )
+                }
+                onRemoveQueuedPrompt={(id) => {
+                  const sid = promptQueue.remove(id);
+                  if (sid) void promptQueue.drain(sid, executePrompt);
+                }}
                 onRetryQueuedPrompt={(id) => {
                   promptQueue.retry(id);
                   if (active) void promptQueue.drain(active.sessionId, executePrompt);
