@@ -525,7 +525,7 @@ export function ComposerTokenInput({
             "data-slot": "input-group-control",
             role: "textbox",
             "aria-multiline": "true",
-            spellcheck: "true",
+            spellcheck: "false",
           }),
           editableSlot.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
           placeholderSlot.of(placeholderExtension(placeholder)),

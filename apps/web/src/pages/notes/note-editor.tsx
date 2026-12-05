@@ -276,6 +276,8 @@ export function NoteEditor({
   );
   const editor = useCreateBlockNote({
     schema: noteSchema,
+    // 关掉浏览器自带的拼写检查，避免笔记里的英文词、命令、标识符被标红波浪线。
+    domAttributes: { editor: { spellcheck: "false" } },
     extensions: [
       noteSyntaxHighlighting,
       AIExtension({ transport, streamToolsProvider: noteAITools }),

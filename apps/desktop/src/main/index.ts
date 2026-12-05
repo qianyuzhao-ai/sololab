@@ -370,6 +370,8 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // 关闭 Chromium 原生拼写检查，避免笔记和输入框里的代码、英文词被画红波浪线。
+      spellcheck: false,
     },
   });
   mainWindow = window;
