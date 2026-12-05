@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import {
   MAX_RAW_PASTED_IMAGE_BYTES,
   resolveAttachments,
   resolvePastedAttachments,
+  resolveRealAttachmentPath,
   savePastedImage,
 } from "../src/main/attachments.ts";
 
@@ -37,6 +38,36 @@ it("拒绝网页虚拟文件的空路径和非本机路径", async () => {
     await expect(resolveAttachments(paths)).rejects.toThrow("本机文件");
   }
   expect(await resolveAttachments([])).toEqual([]);
+});
+
+it("拖入 Google Drive 同步临时硬链接（.tmp.driveupload/560）时反查还原为真实视频与图片路径", async () => {
+  const driveRoot = await mkdtemp(join(tmpdir(), "sololab-gdrive-"));
+  const notesDir = join(driveRoot, "笔记");
+  const tempUploadDir = join(driveRoot, ".tmp.driveupload");
+  const realVideo = join(notesDir, "工作能力强的人是如何复盘的.mp4");
+  const realImage = join(notesDir, "截图.png");
+  const tempVideoLink = join(tempUploadDir, "560");
+  const tempImageLink = join(tempUploadDir, "561");
+  const orphanTempFile = join(tempUploadDir, "562");
+  try {
+    await mkdir(notesDir, { recursive: true });
+    await mkdir(tempUploadDir, { recursive: true });
+    await writeFile(realVideo, "fake-mp4-data");
+    await writeFile(realImage, "fake-png-data");
+    await writeFile(orphanTempFile, "only-in-temp");
+    await link(realVideo, tempVideoLink);
+    await link(realImage, tempImageLink);
+
+    expect(await resolveRealAttachmentPath(tempVideoLink)).toBe(realVideo);
+    expect(await resolveAttachments([tempVideoLink, realVideo, tempImageLink])).toEqual([
+      [realVideo, "file"],
+      [realImage, "image"],
+    ]);
+    // 无外部硬链接时优雅回退为原路径
+    expect(await resolveRealAttachmentPath(orphanTempFile)).toBe(orphanTempFile);
+  } finally {
+    await rm(driveRoot, { recursive: true, force: true });
+  }
 });
 
 describe("savePastedImage / resolvePastedAttachments", () => {

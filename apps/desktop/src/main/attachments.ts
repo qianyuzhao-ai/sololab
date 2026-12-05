@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { extname, isAbsolute, join } from "node:path";
+import type { BigIntStats, Dirent } from "node:fs";
+import { lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import type { AgentPastedImageInput, AttachmentKind } from "../shared/api.ts";
 
 /** 与 agent-center.ts 的单张图片上限对齐，避免 base64 编码超过 stdio 行长限制。 */
@@ -38,6 +39,92 @@ const FILE_EXT_TO_DIRECT_EXT: Record<string, DirectImageExt> = {
   ".gif": ".gif",
 };
 
+const SYNC_TEMP_DIR_NAMES = new Set([".tmp.driveupload", ".tmp.drivedownload", ".dropbox.cache"]);
+const SKIP_SCAN_DIR_NAMES = new Set(["node_modules"]);
+const SKIP_SCAN_BUNDLE_RE = /\.(?:app|framework|xcodeproj|xcworkspace|photoslibrary|pkg)$/i;
+const MAX_HARDLINK_SCAN_DEPTH = 10;
+const MAX_HARDLINK_SCAN_ENTRIES = 10_000;
+const MAX_HARDLINK_SCAN_MS = 1_500;
+
+/**
+ * 若路径落在 Google Drive / Dropbox 同步客户端的临时硬链接目录（如 `.tmp.driveupload/560`）内，
+ * 返回同步根目录用于按同一 `(dev, ino)` 反查真实文件路径。
+ */
+function findSyncTempSearchRoot(filePath: string): string | null {
+  let cursor = dirname(filePath);
+  while (true) {
+    const dirName = basename(cursor);
+    const parent = dirname(cursor);
+    if (parent === cursor) return null;
+    if (SYNC_TEMP_DIR_NAMES.has(dirName)) {
+      return parent;
+    }
+    cursor = parent;
+  }
+}
+
+/**
+ * macOS 访达拖拽正在被 Google Drive 同步上传的文件时，系统偶尔会把 APFS file-id URL 解析成
+ * `.tmp.driveupload/<数字>` 硬链接路径（无扩展名，上传完还会被删掉）。
+ * 这里通过 `(dev, ino)` 在同步根目录内反查真实文件路径，找不到时安全回退为原路径。
+ */
+export async function resolveRealAttachmentPath(filePath: string): Promise<string> {
+  const searchRoot = findSyncTempSearchRoot(filePath);
+  if (!searchRoot) return filePath;
+
+  let targetStat: BigIntStats;
+  try {
+    targetStat = await stat(filePath, { bigint: true });
+  } catch {
+    return filePath;
+  }
+  if (!targetStat.isFile() || targetStat.nlink <= 1n) {
+    return filePath;
+  }
+
+  const deadline = Date.now() + MAX_HARDLINK_SCAN_MS;
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: searchRoot, depth: 0 }];
+  let scanned = 0;
+
+  while (queue.length > 0 && scanned < MAX_HARDLINK_SCAN_ENTRIES && Date.now() < deadline) {
+    const current = queue.shift();
+    if (!current || current.depth > MAX_HARDLINK_SCAN_DEPTH) continue;
+    let entries: Dirent[];
+    try {
+      entries = await readdir(current.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const candidateFiles: string[] = [];
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || SKIP_SCAN_DIR_NAMES.has(entry.name)) continue;
+      const fullPath = join(current.dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_SCAN_BUNDLE_RE.test(entry.name) && current.depth < MAX_HARDLINK_SCAN_DEPTH) {
+          queue.push({ dir: fullPath, depth: current.depth + 1 });
+        }
+      } else if (entry.isFile()) {
+        candidateFiles.push(fullPath);
+      }
+    }
+    scanned += candidateFiles.length;
+    const matches = await Promise.all(
+      candidateFiles.map(async (candidate) => {
+        try {
+          const info = await lstat(candidate, { bigint: true });
+          return info.dev === targetStat.dev && info.ino === targetStat.ino ? candidate : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const matched = matches.find((candidate): candidate is string => candidate !== null);
+    if (matched) return matched;
+  }
+
+  return filePath;
+}
+
 /** 选择器和拖放共用本机文件检查与附件分类。 */
 export async function resolveAttachments(paths: unknown): Promise<[string, AttachmentKind][]> {
   if (
@@ -46,14 +133,21 @@ export async function resolveAttachments(paths: unknown): Promise<[string, Attac
   ) {
     throw new Error("无法识别拖入的本机文件，请使用附件选择器。");
   }
-  return Promise.all(
-    [...new Set<string>(paths)].map(async (path): Promise<[string, AttachmentKind]> => {
+  const resolved = await Promise.all(
+    [...new Set<string>(paths)].map(async (rawPath): Promise<[string, AttachmentKind]> => {
+      const path = await resolveRealAttachmentPath(rawPath);
       const info = await stat(path);
       if (info.isDirectory()) return [path, "folder"];
       if (!info.isFile()) throw new Error("只能添加普通文件或文件夹。");
       return [path, /\.(png|jpe?g|webp|gif)$/i.test(path) ? "image" : "file"];
     }),
   );
+  const seen = new Set<string>();
+  return resolved.filter(([path]) => {
+    if (seen.has(path)) return false;
+    seen.add(path);
+    return true;
+  });
 }
 
 function detectMagicImageExt(bytes: Uint8Array): DirectImageExt | null {
@@ -199,21 +293,22 @@ export async function resolvePastedAttachments(
       if (!isAbsolute(item.path)) {
         throw new Error("无法识别粘贴的本机图片路径。");
       }
-      const info = await stat(item.path);
+      const realPath = await resolveRealAttachmentPath(item.path);
+      const info = await stat(realPath);
       if (!info.isFile()) {
         throw new Error("只能粘贴图片文件。");
       }
-      const supportedExt = FILE_EXT_TO_DIRECT_EXT[extname(item.path).toLowerCase()];
+      const supportedExt = FILE_EXT_TO_DIRECT_EXT[extname(realPath).toLowerCase()];
       if (supportedExt && info.size <= maxBytes) {
-        entry = [item.path, "image"];
+        entry = [realPath, "image"];
       } else {
         if (info.size > MAX_RAW_PASTED_IMAGE_BYTES) {
           throw new Error("粘贴的图片超过 30 MB 限制。");
         }
-        const fileBytes = await readFile(item.path);
+        const fileBytes = await readFile(realPath);
         entry = await savePastedImage(
           options.dir,
-          { bytes: fileBytes, mimeType: item.mimeType, name: item.name ?? item.path },
+          { bytes: fileBytes, mimeType: item.mimeType, name: item.name ?? realPath },
           { maxBytes, normalizeImage: options.normalizeImage },
         );
       }
