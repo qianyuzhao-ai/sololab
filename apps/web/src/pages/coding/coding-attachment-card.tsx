@@ -67,31 +67,20 @@ export function CodingAttachmentCard({
   const { icon: Icon, color } = styles[format.type];
   return (
     <div className="relative w-fit max-w-full shrink-0" title={`${format.label} · ${path}`}>
-      {preview ??
-        (kind === "folder" ? (
-          <Attachment size="sm" className="w-52 max-w-full pr-7">
-            <AttachmentMedia>
-              <Icon />
-            </AttachmentMedia>
-            <AttachmentContent>
-              <AttachmentTitle>{name}</AttachmentTitle>
-              <AttachmentDescription>文件夹</AttachmentDescription>
-            </AttachmentContent>
-          </Attachment>
-        ) : (
-          <Attachment orientation="vertical" className="w-40! gap-0 overflow-hidden p-0!">
-            <AttachmentMedia className={`h-24 w-full! flex-col gap-1 rounded-none ${color}`}>
-              <Icon aria-hidden="true" className="size-8!" />
-              <span className="max-w-28 truncate text-xs font-medium uppercase">
-                {format.extension || format.label}
-              </span>
-            </AttachmentMedia>
-            <AttachmentContent className="w-full border-t px-2.5 py-2">
-              <AttachmentTitle>{name}</AttachmentTitle>
-              <AttachmentDescription>{format.label}</AttachmentDescription>
-            </AttachmentContent>
-          </Attachment>
-        ))}
+      {preview ?? (
+        <Attachment orientation="vertical" className="w-40! gap-0 overflow-hidden p-0!">
+          <AttachmentMedia className={`h-24 w-full! flex-col gap-1 rounded-none ${color}`}>
+            <Icon aria-hidden="true" className="size-8!" />
+            <span className="max-w-28 truncate text-xs font-medium uppercase">
+              {format.extension || format.label}
+            </span>
+          </AttachmentMedia>
+          <AttachmentContent className="w-full border-t px-2.5 py-2">
+            <AttachmentTitle>{name}</AttachmentTitle>
+            <AttachmentDescription>{format.label}</AttachmentDescription>
+          </AttachmentContent>
+        </Attachment>
+      )}
       <Button
         variant="secondary"
         size="icon-xs"
