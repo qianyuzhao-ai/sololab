@@ -6,6 +6,7 @@ import {
   type AITestFeature,
   DASHSCOPE_REGION_URLS,
   type ScreenshotTargetLanguage,
+  VOICE_BUILTIN_MODELS,
 } from "@sololab/desktop/api";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
@@ -420,47 +421,22 @@ export function AISettingsPage() {
 
           <SettingsGroup title="语音输入">
             <SettingRow
-              title="服务商"
-              description="实时 WebSocket 识别与原生 ASR 模型需使用阿里云百炼 DashScope。"
+              title="内置语音方案"
+              description={`固定使用阿里云百炼纯语音识别（${VOICE_BUILTIN_MODELS.asrModel}，只转写不回答）与轻量去水词（${VOICE_BUILTIN_MODELS.polishModel}），共用上方「阿里云百炼」密钥与地域。`}
             >
-              <NativeSelect
-                aria-label="语音输入服务商"
-                value={settings.voice.provider}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    voice: {
-                      ...settings.voice,
-                      provider: event.target.value as AIProviderId,
-                    },
-                  })
-                }
+              <span
+                className={`text-xs ${
+                  settings.providers.dashscope.hasKey
+                    ? "text-green-600 dark:text-green-400"
+                    : "text-amber-600 dark:text-amber-400"
+                }`}
               >
-                {renderProviderOptions()}
-              </NativeSelect>
-            </SettingRow>
-            <SettingRow
-              title="语音识别模型"
-              description="如 qwen3-asr-flash 或 qwen3-asr-flash-realtime。"
-            >
-              <Input
-                aria-label="语音识别模型"
-                required
-                value={settings.voice.asrModel}
-                spellCheck={false}
-                autoComplete="off"
-                className="w-60"
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    voice: { ...settings.voice, asrModel: event.target.value },
-                  })
-                }
-              />
+                {settings.providers.dashscope.hasKey ? "已配置百炼密钥" : "需先配置阿里云百炼密钥"}
+              </span>
             </SettingRow>
             <SettingRow
               title="去掉口水词并理顺表达"
-              description="识别后自动理解原意、去掉“嗯/那个/就是”等口水词，保留中英术语。"
+              description={`开启后由内置轻量模型（${VOICE_BUILTIN_MODELS.polishModel}）清理“嗯/那个/就是”等口水词，保留中英术语。`}
             >
               <Switch
                 aria-label="去掉口水词并理顺表达"
@@ -468,45 +444,24 @@ export function AISettingsPage() {
                 onCheckedChange={(checked) =>
                   setSettings({
                     ...settings,
-                    voice: { ...settings.voice, polishEnabled: checked },
+                    voice: { polishEnabled: checked },
                   })
                 }
               />
             </SettingRow>
-            {settings.voice.polishEnabled && (
-              <SettingRow
-                title="口述整理模型"
-                description="默认使用 qwen-flash；支持混合思考模型。"
-              >
-                <Input
-                  aria-label="口述整理模型"
-                  required
-                  value={settings.voice.polishModel}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="w-60"
-                  onChange={(event) =>
-                    setSettings({
-                      ...settings,
-                      voice: { ...settings.voice, polishModel: event.target.value },
-                    })
-                  }
-                />
-              </SettingRow>
-            )}
             <SettingRow
               title="连接测试"
               description={
                 testNotice?.feature === "voice"
                   ? testNotice.message
-                  : "验证当前语音服务商密钥和文本整理模型可用。"
+                  : "验证阿里云百炼密钥、纯语音识别与去水词接口可用。"
               }
             >
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={!settings.providers[settings.voice.provider].hasKey || assignmentsDirty}
+                disabled={!settings.providers.dashscope.hasKey || assignmentsDirty}
                 onClick={() => void handleTest("voice")}
               >
                 {testingFeature === "voice" ? "测试中…" : "测试连接"}

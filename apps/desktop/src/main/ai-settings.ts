@@ -11,7 +11,7 @@ import {
   SCREENSHOT_TARGET_LANGUAGES,
 } from "../shared/ai.ts";
 import type { NotesAISettings } from "../shared/notes-ai.ts";
-import type { VoiceSettings } from "../shared/voice.ts";
+import { VOICE_BUILTIN_MODELS, type VoiceSettings } from "../shared/voice.ts";
 import type { NotesAISecrets } from "./notes-ai-keychain.ts";
 import type { VoiceCredentials } from "./voice-settings.ts";
 
@@ -49,10 +49,7 @@ const storedConfigSchema = z.object({
     model: modelNameSchema,
   }),
   voice: z.object({
-    provider: providerIdSchema,
-    asrModel: modelNameSchema,
     polishEnabled: z.boolean(),
-    polishModel: modelNameSchema,
   }),
   screenshotTranslate: z.object({
     provider: providerIdSchema,
@@ -144,10 +141,7 @@ function createDefaultConfig(): StoredAIConfig {
       model: AI_PROVIDER_DEFAULTS.deepseek.defaultNotesModel,
     },
     voice: {
-      provider: "dashscope",
-      asrModel: AI_PROVIDER_DEFAULTS.dashscope.defaultVoiceAsrModel ?? "qwen3-asr-flash",
       polishEnabled: true,
-      polishModel: AI_PROVIDER_DEFAULTS.dashscope.defaultVoicePolishModel ?? "qwen-flash",
     },
     screenshotTranslate: {
       provider: "dashscope",
@@ -266,13 +260,13 @@ export class AISettingsStore {
 
   async resolveVoiceCredentials(): Promise<VoiceCredentials & { provider: AIProviderId }> {
     const config = await this.#readConfig();
-    const creds = await this.resolveProviderCredentials(config.voice.provider);
+    const creds = await this.resolveProviderCredentials(VOICE_BUILTIN_MODELS.provider);
     return {
       provider: creds.provider,
       baseURL: creds.baseURL,
-      asrModel: config.voice.asrModel,
+      asrModel: VOICE_BUILTIN_MODELS.asrModel,
       polishEnabled: config.voice.polishEnabled,
-      polishModel: config.voice.polishModel,
+      polishModel: VOICE_BUILTIN_MODELS.polishModel,
       apiKey: creds.apiKey,
     };
   }
@@ -286,13 +280,13 @@ export class AISettingsStore {
   /** 兼容旧语音模块读取 `voice.settings()`。 */
   async loadVoiceCompat(): Promise<VoiceSettings> {
     const config = await this.#readConfig();
-    const provider = config.voice.provider;
+    const provider = VOICE_BUILTIN_MODELS.provider;
     const baseURL = config.providers[provider].baseURL;
     return {
       baseURL,
-      asrModel: config.voice.asrModel,
+      asrModel: VOICE_BUILTIN_MODELS.asrModel,
       polishEnabled: config.voice.polishEnabled,
-      polishModel: config.voice.polishModel,
+      polishModel: VOICE_BUILTIN_MODELS.polishModel,
       hasKey: Boolean(await this.#readKey(provider, baseURL)),
     };
   }
@@ -388,14 +382,11 @@ export class AISettingsStore {
       const parsedVoice = legacyVoiceSchema.safeParse(rawVoice);
       if (parsedVoice.success) {
         migratedAny = true;
-        const { baseURL: rawBaseURL, asrModel, polishEnabled, polishModel } = parsedVoice.data;
+        const { baseURL: rawBaseURL, polishEnabled } = parsedVoice.data;
         const baseURL = normalizeBaseURL(rawBaseURL);
         config.providers.dashscope = { baseURL };
         config.voice = {
-          provider: "dashscope",
-          asrModel,
           polishEnabled,
-          polishModel,
         };
 
         if (this.#legacy.voiceSecrets) {
@@ -419,7 +410,7 @@ export class AISettingsStore {
     if (migratedVoiceHasKey) {
       config.screenshotTranslate = {
         provider: "dashscope",
-        model: config.voice.polishModel || AI_PROVIDER_DEFAULTS.dashscope.defaultTranslateModel,
+        model: AI_PROVIDER_DEFAULTS.dashscope.defaultTranslateModel,
         targetLanguage: "auto",
       };
     } else if (migratedNotesProvider && migratedNotesHasKey) {

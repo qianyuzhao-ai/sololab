@@ -23,8 +23,6 @@ export type AIProviderMeta = {
   baseURL: string;
   defaultNotesModel: string;
   defaultTranslateModel: string;
-  defaultVoiceAsrModel?: string;
-  defaultVoicePolishModel?: string;
 };
 
 export const AI_PROVIDER_DEFAULTS: Record<AIProviderId, AIProviderMeta> = {
@@ -33,8 +31,6 @@ export const AI_PROVIDER_DEFAULTS: Record<AIProviderId, AIProviderMeta> = {
     baseURL: DASHSCOPE_REGION_URLS.beijing,
     defaultNotesModel: "qwen-plus",
     defaultTranslateModel: "qwen-flash",
-    defaultVoiceAsrModel: "qwen3-asr-flash",
-    defaultVoicePolishModel: "qwen-flash",
   },
   deepseek: {
     label: "DeepSeek",
@@ -86,10 +82,8 @@ export type AINotesFeatureConfig = {
 };
 
 export type AIVoiceFeatureConfig = {
-  provider: AIProviderId;
-  asrModel: string;
+  /** 是否在纯 ASR 转写完成后，交给内置轻量文本模型去口水词。 */
   polishEnabled: boolean;
-  polishModel: string;
 };
 
 export type AIScreenshotTranslateFeatureConfig = {

@@ -909,10 +909,7 @@ function registerIpc() {
         ...(optionalString(obj.apiKey) ? { apiKey: string(obj.apiKey) } : {}),
       },
       voice: {
-        provider: "dashscope",
-        asrModel: string(obj.asrModel),
         polishEnabled: obj.polishEnabled === true,
-        polishModel: string(obj.polishModel),
       },
     });
     return aiSettings.loadVoiceCompat();

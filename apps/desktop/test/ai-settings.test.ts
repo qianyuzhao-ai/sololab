@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AISettingsStore } from "../src/main/ai-settings.ts";
 import type { NotesAISecrets } from "../src/main/notes-ai-keychain.ts";
 import { createAIMessageModel } from "../src/main/notes-ai-model.ts";
+import { VOICE_BUILTIN_MODELS } from "../src/shared/voice.ts";
 
 class MemorySecrets implements NotesAISecrets {
   readonly map = new Map<string, string>();
@@ -36,7 +37,7 @@ describe("AISettingsStore", () => {
     expect(loaded.providers.dashscope.hasKey).toBe(false);
     expect(loaded.providers.deepseek.hasKey).toBe(false);
     expect(loaded.notes.provider).toBe("deepseek");
-    expect(loaded.voice.provider).toBe("dashscope");
+    expect(loaded.voice).toEqual({ polishEnabled: true });
     expect(loaded.screenshotTranslate.provider).toBe("dashscope");
     expect(loaded.screenshotTranslate.targetLanguage).toBe("auto");
 
@@ -157,10 +158,7 @@ describe("AISettingsStore", () => {
     expect(migrated.providers.dashscope.hasKey).toBe(true);
     expect(migrated.notes).toEqual({ provider: "deepseek", model: "deepseek-chat" });
     expect(migrated.voice).toEqual({
-      provider: "dashscope",
-      asrModel: "qwen3-asr-flash-realtime",
       polishEnabled: true,
-      polishModel: "qwen-flash",
     });
     expect(migrated.screenshotTranslate).toEqual({
       provider: "dashscope",
@@ -169,8 +167,64 @@ describe("AISettingsStore", () => {
     });
 
     expect((await store.resolveNotesCredentials()).apiKey).toBe("sk-legacy-notes");
-    expect((await store.resolveVoiceCredentials()).apiKey).toBe("sk-legacy-voice");
+    const voiceCreds = await store.resolveVoiceCredentials();
+    expect(voiceCreds.apiKey).toBe("sk-legacy-voice");
+    expect(voiceCreds.provider).toBe(VOICE_BUILTIN_MODELS.provider);
+    expect(voiceCreds.asrModel).toBe(VOICE_BUILTIN_MODELS.asrModel);
+    expect(voiceCreds.polishModel).toBe(VOICE_BUILTIN_MODELS.polishModel);
     expect((await store.resolveScreenshotTranslateCredentials()).apiKey).toBe("sk-legacy-voice");
+  });
+
+  it("ignores legacy model fields in existing ai-settings.json and resolves built-in voice models", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sololab-ai-v1-"));
+    tempDirs.push(dir);
+    const configPath = join(dir, "ai-settings.json");
+    const secrets = new MemorySecrets();
+    secrets.map.set(
+      createHash("sha256")
+        .update("dashscope\nhttps://dashscope.aliyuncs.com/compatible-mode/v1")
+        .digest("hex"),
+      "sk-existing-dash",
+    );
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        providers: {
+          dashscope: { baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1" },
+          deepseek: { baseURL: "https://api.deepseek.com" },
+          openai: { baseURL: "https://api.openai.com/v1" },
+          google: { baseURL: "https://generativelanguage.googleapis.com/v1beta" },
+          xai: { baseURL: "https://api.x.ai/v1" },
+          custom: { baseURL: "https://api.example.com/v1" },
+        },
+        notes: { provider: "deepseek", model: "deepseek-chat" },
+        voice: {
+          provider: "openai",
+          asrModel: "qwen3-asr-flash",
+          polishEnabled: false,
+          polishModel: "gpt-4o-mini",
+        },
+        screenshotTranslate: {
+          provider: "dashscope",
+          model: "qwen-flash",
+          targetLanguage: "auto",
+        },
+      }),
+    );
+
+    const store = new AISettingsStore(configPath, secrets);
+    const loaded = await store.load();
+    expect(loaded.voice).toEqual({ polishEnabled: false });
+
+    const voiceCreds = await store.resolveVoiceCredentials();
+    expect(voiceCreds).toEqual({
+      provider: "dashscope",
+      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      asrModel: VOICE_BUILTIN_MODELS.asrModel,
+      polishEnabled: false,
+      polishModel: VOICE_BUILTIN_MODELS.polishModel,
+      apiKey: "sk-existing-dash",
+    });
   });
 
   it("uses chat completions endpoint for dashscope and custom providers", () => {
