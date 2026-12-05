@@ -11,11 +11,13 @@ import { serializeAgentError } from "@sololab/agent-protocol";
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   globalShortcut,
   type IpcMainInvokeEvent,
   ipcMain,
   Notification,
+  nativeImage,
   nativeTheme,
   session,
   shell,
@@ -49,7 +51,11 @@ import { AgentSessionsStateStore } from "./agent-sessions-state.ts";
 import { AISettingsStore } from "./ai-settings.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { AppUpdater } from "./app-updater.ts";
-import { resolveAttachments } from "./attachments.ts";
+import {
+  type NormalizePastedImage,
+  resolveAttachments,
+  resolvePastedAttachments,
+} from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { BrowserMcp } from "./browser-mcp.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
@@ -421,6 +427,85 @@ async function openExternal(url: string) {
   await shell.openExternal(url);
 }
 
+const PREFERRED_CLIPBOARD_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const RESIZE_COMPRESSION_SCALES = [0.75, 0.55, 0.4, 0.3, 0.2];
+
+/** 借助 Electron nativeImage 对超大截屏或非直出格式（TIFF/BMP 等）执行格式转换与等比压缩。 */
+const normalizePastedImageWithElectron: NormalizePastedImage = (
+  bytes,
+  { maxBytes, requireConvert },
+) => {
+  const image = nativeImage.createFromBuffer(
+    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+  );
+  if (image.isEmpty()) {
+    throw new Error("粘贴的图片数据无效或格式不受支持。");
+  }
+
+  if (requireConvert) {
+    const png = image.toPNG();
+    if (png.byteLength > 0 && png.byteLength <= maxBytes) {
+      return { bytes: new Uint8Array(png), ext: ".png" };
+    }
+  }
+
+  for (const quality of [88, 80]) {
+    const jpeg = image.toJPEG(quality);
+    if (jpeg.byteLength > 0 && jpeg.byteLength <= maxBytes) {
+      return { bytes: new Uint8Array(jpeg), ext: ".jpg" };
+    }
+  }
+
+  const size = image.getSize();
+  if (size.width > 0 && size.height > 0) {
+    for (const scale of RESIZE_COMPRESSION_SCALES) {
+      const resized = image.resize({
+        width: Math.max(1, Math.round(size.width * scale)),
+        quality: "good",
+      });
+      const jpeg = resized.toJPEG(80);
+      if (jpeg.byteLength > 0 && jpeg.byteLength <= maxBytes) {
+        return { bytes: new Uint8Array(jpeg), ext: ".jpg" };
+      }
+    }
+  }
+
+  throw new Error("图片体积超过 5 MB，自动压缩后仍超出限制。");
+};
+
+/** Electron 异步系统剪贴板兜底读取，兼容剪贴板事件未暴露 File 对象的场景。 */
+async function pasteClipboardImagesFromSystem(dir: string) {
+  const clipboardItems = await clipboard.read().catch(() => []);
+  const collected: { bytes: Uint8Array; mimeType: string }[] = [];
+
+  for (const item of clipboardItems) {
+    const lowerTypes = item.types.map((type) => type.toLowerCase());
+    const preferred = PREFERRED_CLIPBOARD_IMAGE_MIMES.find((mime) => lowerTypes.includes(mime));
+    const fallbackIndex = lowerTypes.findIndex(
+      (type) => type.startsWith("image/") && type !== "image/svg+xml",
+    );
+    const selectedType = preferred ?? (fallbackIndex >= 0 ? item.types[fallbackIndex] : undefined);
+    if (!selectedType) continue;
+
+    const payload = await item.getType(selectedType).catch(() => null);
+    if (!payload || !("arrayBuffer" in payload) || typeof payload.arrayBuffer !== "function") {
+      continue;
+    }
+    const arrayBuffer = await payload.arrayBuffer();
+    if (arrayBuffer.byteLength === 0) continue;
+    collected.push({
+      bytes: new Uint8Array(arrayBuffer),
+      mimeType: selectedType,
+    });
+  }
+
+  if (collected.length === 0) return [];
+  return resolvePastedAttachments(collected, {
+    dir,
+    normalizeImage: normalizePastedImageWithElectron,
+  });
+}
+
 /** 只认主窗口和菜单栏 Popover 发来的请求，别的（比如内置浏览器）一律拒绝。 */
 function handle<A extends unknown[], R>(
   channel: string,
@@ -677,6 +762,15 @@ function registerIpc() {
   handle(channels.agentPickFolder, (_event, title: unknown) => pickFolderDialog(title));
   handle(channels.agentPickAttachments, () => pickAttachmentsDialog());
   handle(channels.agentDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
+  handle(channels.agentPastedAttachments, (_event, items: unknown) =>
+    resolvePastedAttachments(items, {
+      dir: join(app.getPath("userData"), "pasted-images"),
+      normalizeImage: normalizePastedImageWithElectron,
+    }),
+  );
+  handle(channels.agentPasteClipboardImages, () =>
+    pasteClipboardImagesFromSystem(join(app.getPath("userData"), "pasted-images")),
+  );
   handle(channels.agentGetConfig, () => runAgentOutcome(() => agentCenter.getConfig()));
   handle(channels.agentSaveConfig, (_event, input: unknown) =>
     runAgentOutcome(() => agentCenter.saveConfig(input)),

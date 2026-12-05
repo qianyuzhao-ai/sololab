@@ -26,6 +26,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { extractPastedImageFiles, isClipboardDataEmpty } from "../lib/coding/clipboard-images.ts";
 import {
   type ComposerInlineToken,
   composerTokenLabel,
@@ -54,6 +55,8 @@ export interface ComposerTokenInputProps {
   onChange: (value: string, tokens: ComposerInlineToken[], selectionStart: number) => void;
   onCursorChange?: (selectionStart: number) => void;
   onKeyDownBefore?: (event: ComposerKeyEvent) => boolean;
+  onImagesPaste?: (files: File[]) => void;
+  onEmptyPaste?: () => void;
   onSend: () => void;
   onAlternateSend?: () => void;
   canSend: boolean;
@@ -441,6 +444,8 @@ export function ComposerTokenInput({
   onChange,
   onCursorChange,
   onKeyDownBefore,
+  onImagesPaste,
+  onEmptyPaste,
   onSend,
   onAlternateSend,
   canSend,
@@ -466,6 +471,12 @@ export function ComposerTokenInput({
   onCursorChangeRef.current = onCursorChange;
   const onKeyDownBeforeRef = useRef(onKeyDownBefore);
   onKeyDownBeforeRef.current = onKeyDownBefore;
+  const onImagesPasteRef = useRef(onImagesPaste);
+  onImagesPasteRef.current = onImagesPaste;
+  const onEmptyPasteRef = useRef(onEmptyPaste);
+  onEmptyPasteRef.current = onEmptyPaste;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
   const onSendRef = useRef(onSend);
   onSendRef.current = onSend;
   const onAlternateSendRef = useRef(onAlternateSend);
@@ -546,6 +557,19 @@ export function ComposerTokenInput({
                 if (event.dataTransfer?.types.includes("Files")) {
                   event.preventDefault();
                   return true;
+                }
+                return false;
+              },
+              paste(event) {
+                if (disabledRef.current) return false;
+                const images = extractPastedImageFiles(event.clipboardData);
+                if (images.length > 0 && onImagesPasteRef.current) {
+                  event.preventDefault();
+                  onImagesPasteRef.current(images);
+                  return true;
+                }
+                if (onEmptyPasteRef.current && isClipboardDataEmpty(event.clipboardData)) {
+                  onEmptyPasteRef.current();
                 }
                 return false;
               },

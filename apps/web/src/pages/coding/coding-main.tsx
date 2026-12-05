@@ -122,6 +122,8 @@ import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
 import {
   droppedAttachments,
   gitListBranches,
+  pasteClipboardImages,
+  pastedAttachments,
   pickAttachments as pickAttachmentPaths,
 } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
@@ -980,6 +982,30 @@ function CodingMainContent({
     }
   }
 
+  async function pasteAttachments(files: File[]) {
+    if (files.length === 0) return;
+    try {
+      const resolved = await pastedAttachments(files);
+      if (resolved.length > 0) {
+        addAttachments(resolved);
+      }
+    } catch (err) {
+      setActionError(`无法添加粘贴的图片：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function pasteFromSystemClipboard() {
+    if (!isDesktop) return;
+    try {
+      const resolved = await pasteClipboardImages();
+      if (resolved.length > 0) {
+        addAttachments(resolved);
+      }
+    } catch (err) {
+      setActionError(`无法添加粘贴的图片：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   const { draggingFiles, dropHandlers } = useFileDrop(
     (files) => void dropAttachments(files),
     hasComposer && !loading && !loadError && !sending,
@@ -1554,6 +1580,8 @@ function CodingMainContent({
                   <Composer
                     attachments={attachmentContent}
                     onKeyDownBefore={inputKeyDownBefore}
+                    onImagesPaste={(files) => void pasteAttachments(files)}
+                    onEmptyPaste={() => void pasteFromSystemClipboard()}
                     value={draft}
                     tokens={tokens}
                     pendingRange={voice.pendingRange}

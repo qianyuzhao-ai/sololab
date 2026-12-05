@@ -6,6 +6,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
   type AgentEvent,
+  type AgentPastedImageInput,
   type AgentRequestOutcome,
   type BrowserControlEvent,
   type BrowserEvent,
@@ -127,6 +128,26 @@ const api: DesktopApi = {
         channels.agentDroppedAttachments,
         files.map((file) => webUtils.getPathForFile(file)),
       ),
+    pastedAttachments: async (files) => {
+      if (files.length === 0) return [];
+      const items: AgentPastedImageInput[] = await Promise.all(
+        files.map(async (file): Promise<AgentPastedImageInput> => {
+          let filePath = "";
+          try {
+            filePath = webUtils.getPathForFile(file);
+          } catch {
+            filePath = "";
+          }
+          if (filePath) {
+            return { path: filePath, mimeType: file.type, name: file.name };
+          }
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          return { bytes, mimeType: file.type, name: file.name };
+        }),
+      );
+      return invoke(channels.agentPastedAttachments, items);
+    },
+    pasteClipboardImages: () => invoke(channels.agentPasteClipboardImages),
     getConfig: () => invokeAgent(channels.agentGetConfig),
     saveConfig: (input) => invokeAgent(channels.agentSaveConfig, input),
     probeAgent: (presetId) => invokeAgent(channels.agentProbe, presetId),

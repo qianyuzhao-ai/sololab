@@ -345,6 +345,14 @@ export type AgentProjectsSnapshot = {
 
 export type AgentAttachmentKind = "folder" | "file" | "image";
 
+/** 粘贴进输入框的单个图片条目：带本机绝对路径（Finder 复制）或原始图片字节（截图/网页复制）。 */
+export type AgentPastedImageInput = {
+  path?: string;
+  bytes?: Uint8Array;
+  mimeType?: string;
+  name?: string;
+};
+
 /**
  * 预加载脚本挂在 `window.sololab.agent` 上的接口契约（将在 Block 2 接入 IPC）。
  * Block 1 先把类型定稳，方便 @frontend 提前对齐。
@@ -394,6 +402,8 @@ export interface AgentApi {
   pickFolder(title: string): Promise<string | null>;
   pickAttachments(): Promise<[path: string, kind: AgentAttachmentKind][]>;
   droppedAttachments(files: File[]): Promise<[path: string, kind: AgentAttachmentKind][]>;
+  pastedAttachments(files: File[]): Promise<[path: string, kind: AgentAttachmentKind][]>;
+  pasteClipboardImages(): Promise<[path: string, kind: AgentAttachmentKind][]>;
 
   /** 多 Agent 预设配置与 CLI 可用性探测。 */
   getConfig(): Promise<AgentConfigSnapshot>;

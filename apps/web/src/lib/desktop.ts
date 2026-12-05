@@ -43,6 +43,14 @@ export function droppedAttachments(files: File[]): Promise<[path: string, kind: 
   return desktop().agent.droppedAttachments(files);
 }
 
+export function pastedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]> {
+  return desktop().agent.pastedAttachments(files);
+}
+
+export function pasteClipboardImages(): Promise<[path: string, kind: AttachmentKind][]> {
+  return desktop().agent.pasteClipboardImages();
+}
+
 // ---- 窗口和系统 ----
 
 /** 用系统浏览器打开链接。 */

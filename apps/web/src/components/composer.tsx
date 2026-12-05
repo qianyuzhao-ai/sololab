@@ -1,5 +1,6 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { extractPastedImageFiles, isClipboardDataEmpty } from "../lib/coding/clipboard-images.ts";
 import type { ComposerInlineToken } from "../lib/coding/composer-tokens.ts";
 import { useFileDrop } from "../lib/coding/use-file-drop.ts";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
@@ -41,6 +42,10 @@ export interface ComposerProps {
   cursorOffset?: number;
   /** 本机文件拖入后交给附件流程，不改变草稿，也不发送。 */
   onFilesDrop?: (files: File[]) => void;
+  /** 剪贴板粘贴图片后交给附件流程，不改变草稿，也不发送。 */
+  onImagesPaste?: (files: File[]) => void;
+  /** 粘贴事件的 clipboardData 为空时的兜底回调（桌面端尝试读取系统剪贴板图片）。 */
+  onEmptyPaste?: () => void;
   /** 语音未处理完的文字区间：该区间以灰色显示，处理完成后清除即恢复正常颜色。 */
   pendingRange?: { start: number; end: number } | null;
 }
@@ -74,6 +79,8 @@ export function Composer({
   focusKey,
   cursorOffset,
   onFilesDrop,
+  onImagesPaste,
+  onEmptyPaste,
   pendingRange,
 }: ComposerProps) {
   const coding = variant === "coding";
@@ -92,6 +99,7 @@ export function Composer({
     ref.current?.focus();
   }
 
+  const canPasteImages = !disabled && !sendPending;
   const { draggingFiles, dropHandlers } = useFileDrop(
     onFilesDrop
       ? (files) => {
@@ -143,6 +151,19 @@ export function Composer({
     }
   }
 
+  function handleTextareaPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!canPasteImages) return;
+    const images = extractPastedImageFiles(e.clipboardData);
+    if (images.length > 0 && onImagesPaste) {
+      e.preventDefault();
+      onImagesPaste(images);
+      return;
+    }
+    if (onEmptyPaste && isClipboardDataEmpty(e.clipboardData)) {
+      onEmptyPaste();
+    }
+  }
+
   return (
     <InputGroup
       aria-label="消息输入"
@@ -177,6 +198,8 @@ export function Composer({
               }}
               onCursorChange={(selectionStart) => onCursorChange?.(selectionStart)}
               onKeyDownBefore={onKeyDownBefore}
+              onImagesPaste={canPasteImages ? onImagesPaste : undefined}
+              onEmptyPaste={canPasteImages ? onEmptyPaste : undefined}
               onSend={onSend}
               onAlternateSend={onAlternateSend}
               canSend={canSend}
@@ -216,6 +239,7 @@ export function Composer({
                   if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
                 }}
                 onKeyDown={onKeyDown}
+                onPaste={handleTextareaPaste}
                 className={`field-sizing-content max-h-48 w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${textLayoutClass} ${
                   activePending
                     ? "text-transparent caret-foreground selection:bg-primary/20"
