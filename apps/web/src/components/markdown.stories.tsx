@@ -25,12 +25,28 @@ pnpm dev
 
 行内代码 \`pnpm smoke\`，链接 [Cloudflare](https://developers.cloudflare.com)。`;
 
+const codingReplySample = `已经熟悉完仓库规范和 Coding 对话界面的代码结构了。目前与「模型回复样式与细节」直接相关的核心模块如下：
+
+1. **会话容器与滚动布局**：[coding-main.tsx](file:///project/apps/web/src/pages/coding/coding-main.tsx)
+   - 使用 [message-scroller.tsx](file:///project/apps/web/src/components/ui/message-scroller.tsx) 承载多轮 \`turns\`，处理自动贴底滚动、渐隐遮罩与轮次导航。
+2. **单轮时间线与过程折叠**：[coding-timeline.tsx](file:///project/apps/web/src/pages/coding/coding-timeline.tsx)
+   - 渲染用户气泡（\`Bubble\`）、模型正文回复（\`Message\`）与中间「进度更新」。
+   - 包含回复进行中与结束后的「执行过程」自动分组折叠逻辑。
+3. **Markdown 与代码块渲染**：[markdown.tsx](file:///project/apps/web/src/components/markdown.tsx)
+   - 基于 \`react-markdown\` + \`remark-gfm\`，配合流式 Shiki 高亮展示代码块。
+
+接下来你想重点优化哪些部分？你可以直接告诉我具体想改的点。`;
+
 const meta = {
   title: "组件/Markdown 回复内容",
   component: Markdown,
   args: { text: sample },
   decorators: [
-    (Story) => <div className="w-[600px] rounded-2xl bg-muted px-5 py-3">{Story()}</div>,
+    (Story) => (
+      <div className="w-[680px] rounded-2xl border border-border bg-background px-6 py-5 text-base text-foreground">
+        {Story()}
+      </div>
+    ),
   ],
 } satisfies Meta<typeof Markdown>;
 
@@ -39,6 +55,11 @@ type Story = StoryObj<typeof meta>;
 
 /** 标题、列表、表格、代码块、引用、行内代码、链接。 */
 export const AllElements: Story = {};
+
+/** 典型 Coding 长回复：多级列表、中英混排、行内代码与文件链接间距。 */
+export const CodingReply: Story = {
+  args: { text: codingReplySample },
+};
 
 /** 模型回复里夹的 HTML 不会被执行，当普通文字显示。 */
 export const RawHtml: Story = {

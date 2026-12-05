@@ -1252,7 +1252,7 @@ function CodingMainContent({
           onKeyDown={releaseStick}
           onScroll={updateStick}
         >
-          <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
+          <MessageScrollerContent className="mx-auto max-w-190 gap-8 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
             {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}

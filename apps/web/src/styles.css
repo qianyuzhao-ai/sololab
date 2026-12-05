@@ -482,6 +482,43 @@
   }
 }
 
+/* --------------------------------------------------------------------------
+ * Coding 对话正文（Markdown）视觉与排版
+ * 对齐笔记区的阅读字体栈与舒展行距；深色背景开启灰度抗锯齿，避免汉字笔画发胀糊连。
+ * -------------------------------------------------------------------------- */
+[data-slot="markdown"] {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
+    "Helvetica Neue", sans-serif;
+  line-height: 1.75;
+  font-feature-settings: "kern" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 行内代码采用半透明胶囊底色，在主背景与用户灰色气泡里都能自然显底且不顶撞两侧汉字。 */
+[data-slot="markdown"] [data-slot="inline-code"] {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 0.875em;
+  padding: 0.125em 0.375em;
+  margin-inline: 0.12em;
+  border-radius: calc(var(--radius) - 5px);
+  background-color: color-mix(in oklab, var(--muted-foreground) 15%, transparent);
+}
+
+/* 超链接下划线适度下移并压低默认对比度，避免切穿字母下延笔画或挤占下一行视觉空间。 */
+[data-slot="markdown"] [data-slot="markdown-link"] {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  transition: text-decoration-color 150ms ease;
+}
+
+[data-slot="markdown"] [data-slot="markdown-link"]:hover {
+  text-decoration-color: var(--foreground);
+}
+
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);

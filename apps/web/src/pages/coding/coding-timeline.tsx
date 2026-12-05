@@ -231,7 +231,7 @@ export function CodingTimeline({
   const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
 
   return (
-    <ol aria-label="对话记录" className="flex flex-col gap-4">
+    <ol aria-label="对话记录" className="flex flex-col gap-5">
       {leadingUserGroupIndex < 0 && planNode}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
@@ -352,7 +352,7 @@ export function CodingTimeline({
               </ol>
             </Step>
             {beforeReply && (
-              <li aria-hidden="true" className="-mt-2">
+              <li aria-hidden="true" className="-mt-2.5">
                 <Separator />
               </li>
             )}
@@ -400,14 +400,14 @@ function UserMessage({
 
   return (
     <li>
-      <Message align="end" data-selectable>
-        <MessageContent className="group/user-message w-fit max-w-4/5 gap-1">
+      <Message align="end" data-selectable className="text-base">
+        <MessageContent className="group/user-message w-fit max-w-4/5 gap-1.5">
           {edit === undefined ? (
             <Bubble align="end" variant="muted" className="max-w-full">
-              <BubbleContent className="rounded-2xl! border-0 [&_p]:whitespace-pre-line">
+              <BubbleContent className="rounded-2xl! border-0 px-4 py-2.5 text-base [&_p]:whitespace-pre-line">
                 {text && <Markdown text={text} />}
                 {(mentions.length > 0 || nonText.length > 0) && (
-                  <ul aria-label="已发送的附件" className="flex flex-wrap gap-2">
+                  <ul aria-label="已发送的附件" className="mt-2 flex flex-wrap gap-2 first:mt-0">
                     {mentions.map((mention) => {
                       const meta = mentionDisplayMeta(mention);
                       return (
@@ -693,8 +693,8 @@ function TimelineItem({
       if (!item.text && !mediaBlocks.length) return null;
       return (
         <li>
-          <Message data-selectable className="group/agent-message">
-            <MessageContent className={progress ? "gap-1 text-foreground" : undefined}>
+          <Message data-selectable className="group/agent-message text-base">
+            <MessageContent className={progress ? "gap-1.5 text-foreground" : "gap-3"}>
               {progress && <MessageHeader className="px-0">进度更新</MessageHeader>}
               {item.text && <Markdown text={item.text} />}
               {mediaBlocks.length > 0 && (
@@ -1007,7 +1007,10 @@ function Step({
         {children ? (
           <TraceCollapsible open={forceOpen || open} onOpenChange={setOpen}>
             <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-            <TraceCollapsibleContent className="flex flex-col gap-2" data-selectable>
+            <TraceCollapsibleContent
+              className="flex flex-col gap-2 text-sm [&_[data-slot=message]]:text-sm"
+              data-selectable
+            >
               {children}
             </TraceCollapsibleContent>
           </TraceCollapsible>
