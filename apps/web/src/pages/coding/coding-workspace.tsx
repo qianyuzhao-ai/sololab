@@ -23,7 +23,6 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
-  GitFork,
   LayoutList,
   PanelRight,
   Plus,
@@ -126,7 +125,6 @@ import {
 } from "../../lib/coding/project-grouping.ts";
 import {
   type AgentConfigTemplate,
-  copySessionSentImages,
   readAgentConfigTemplate,
   readSessionSentImages,
   readSessionSnapshot,
@@ -323,12 +321,6 @@ export function CodingWorkspace({
     () =>
       enabledAgents.some((item) => Boolean(item.agentCapabilities?.sessionCapabilities?.list)) ||
       Boolean(connectResult.agentCapabilities?.sessionCapabilities?.list),
-    [connectResult.agentCapabilities, enabledAgents],
-  );
-  const canForkSession = useMemo(
-    () =>
-      enabledAgents.some((item) => Boolean(item.agentCapabilities?.sessionCapabilities?.fork)) ||
-      Boolean(connectResult.agentCapabilities?.sessionCapabilities?.fork),
     [connectResult.agentCapabilities, enabledAgents],
   );
 
@@ -1337,46 +1329,6 @@ export function CodingWorkspace({
     return true;
   }
 
-  async function forkSession(source?: AgentSessionInfo | ActiveSession) {
-    if (!canForkSession) return;
-    setPluginsView(false);
-    const target = source ?? active;
-    if (!target) return;
-    const targetPresetId = target.presetId ?? defaultPresetId;
-    const cwd = target.cwd;
-    const targetProject =
-      "project" in target ? target.project : projectPathByKey.get(canonicalProjectPath(cwd));
-    const result = await api.forkSession({
-      sessionId: target.sessionId,
-      cwd,
-      presetId: targetPresetId,
-    });
-    const sourceChoices = resolveSessionRestoreChoices(
-      targetPresetId,
-      target.sessionId,
-      sessionsRef.current[target.sessionId] ??
-        readSessionSnapshot(targetPresetId, target.sessionId),
-    );
-    if (Object.keys(sourceChoices).length > 0) {
-      saveSessionConfigChoices(targetPresetId, result.sessionId, sourceChoices);
-    }
-    copySessionSentImages(targetPresetId, target.sessionId, result.sessionId);
-    sessionPresetByIdRef.current.set(result.sessionId, targetPresetId);
-    const created: AgentSessionInfo = {
-      sessionId: result.sessionId,
-      cwd,
-      title: null,
-      updatedAt: new Date().toISOString(),
-      presetId: targetPresetId,
-    };
-    setCreatedSessions((items) => [created, ...items]);
-    await loadExistingSession(
-      { sessionId: result.sessionId, cwd, project: targetProject, presetId: targetPresetId },
-      created,
-    );
-    await queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
-  }
-
   function cleanupLocalSession(target: AgentSessionInfo, options: { clearDraft: boolean }) {
     const targetPresetId = target.presetId ?? defaultPresetId;
     discardedSessionsRef.current.add(target.sessionId);
@@ -1795,14 +1747,6 @@ export function CodingWorkspace({
 
   function sessionActions(info: AgentSessionInfo): RowAction[] {
     const actions: RowAction[] = [];
-    if (canForkSession) {
-      actions.push({
-        key: "fork",
-        label: "分叉",
-        icon: GitFork,
-        onSelect: () => void runAction(() => forkSession(info), "无法分叉会话。"),
-      });
-    }
     actions.push({
       key: "copy-id",
       label: "复制会话 ID",
@@ -2331,7 +2275,6 @@ export function CodingWorkspace({
                 canCreateDraft={Boolean(!active && draft)}
                 onSlashAction={async (action) => {
                   if (action === "new") openDraft(currentProject ?? null);
-                  else if (action === "fork") await forkSession();
                   else if (action === "diff") {
                     openRightFeature("diff");
                   }

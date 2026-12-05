@@ -1,6 +1,6 @@
 import type { AvailableCommand, SkillEntry } from "@sololab/desktop/api";
 
-export type LocalSlashCommandId = "new" | "fork" | "diff" | "status" | "init";
+export type LocalSlashCommandId = "new" | "diff" | "status" | "init";
 
 export type LocalSlashCommand = {
   id: LocalSlashCommandId;
@@ -10,19 +10,10 @@ export type LocalSlashCommand = {
   idleOnly?: boolean;
   needsProject?: boolean;
   needsSession?: boolean;
-  needsFork?: boolean;
 };
 
 export const LOCAL_SLASH_COMMANDS: LocalSlashCommand[] = [
   { id: "new", name: "new", description: "在当前项目开一个新会话" },
-  {
-    id: "fork",
-    name: "fork",
-    description: "从当前会话分叉出一个新会话",
-    idleOnly: true,
-    needsSession: true,
-    needsFork: true,
-  },
   { id: "diff", name: "diff", description: "查看工作区改动", needsProject: true },
   { id: "status", name: "status", description: "查看当前会话的设置和用量" },
   {
@@ -198,7 +189,6 @@ export function filterAgentSlashQuery(
   agentCommands: AvailableCommand[],
   options: {
     localCommands?: LocalSlashCommand[];
-    canFork?: boolean;
     includeLocal?: boolean;
     localSkills?: readonly SkillEntry[];
   } = {},
@@ -210,11 +200,7 @@ export function filterAgentSlashQuery(
   hiddenSkillCount: number;
 } {
   const baseLocal =
-    options.includeLocal === false
-      ? []
-      : (options.localCommands ?? LOCAL_SLASH_COMMANDS).filter(
-          (c) => !(c.needsFork && options.canFork === false),
-        );
+    options.includeLocal === false ? [] : (options.localCommands ?? LOCAL_SLASH_COMMANDS);
   const query = rawQuery.replace(/\s+/g, " ").trimStart().toLowerCase();
   const typingArgument = query.includes(" ");
 
@@ -272,7 +258,6 @@ export function filterAgentSlash(
   agentCommands: AvailableCommand[],
   options: {
     localCommands?: LocalSlashCommand[];
-    canFork?: boolean;
     localSkills?: readonly SkillEntry[];
   } = {},
 ): {
@@ -291,9 +276,8 @@ export function filterAgentSlash(
 
 export function localSlashUnavailable(
   command: LocalSlashCommand,
-  state: { running: boolean; hasProject: boolean; hasSession: boolean; canFork: boolean },
+  state: { running: boolean; hasProject: boolean; hasSession: boolean },
 ): string | undefined {
-  if (command.needsFork && !state.canFork) return "当前 Agent 不支持分叉";
   if (command.needsSession && !state.hasSession) return "发出第一条消息后可用";
   if (command.needsProject && !state.hasProject) return "需要先选项目";
   if (command.idleOnly && state.running) return "回复结束后可用";
