@@ -33,6 +33,8 @@ import {
   type RequestPermissionOutcome,
   type RequestPermissionResponse,
   type SessionConfigOption,
+  type SessionConfigSelectGroup,
+  type SessionConfigSelectOption,
   type SessionModeState,
   type SetSessionConfigOptionRequest,
   type SetSessionConfigOptionResponse,
@@ -253,6 +255,266 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const MEMORY_MCP_TOOL_NAME_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
+
+const AUTO_APPROVAL_MODE_KEYS = new Set([
+  "auto",
+  "autoapprove",
+  "alwaysapprove",
+  "bypasspermissions",
+  "dontask",
+  "fullaccess",
+  "fullauto",
+  "yolo",
+]);
+
+function normalizeModeKey(value?: string | null): string {
+  return typeof value === "string"
+    ? value
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_'-]+/g, "")
+    : "";
+}
+
+/** 识别当前会话模式是否属于完全自动（Auto）审批模式。 */
+export function isAutoApprovalMode(modeId?: string | null, modeName?: string | null): boolean {
+  const idKey = normalizeModeKey(modeId);
+  if (idKey && AUTO_APPROVAL_MODE_KEYS.has(idKey)) return true;
+  const nameKey = normalizeModeKey(modeName);
+  return Boolean(nameKey && AUTO_APPROVAL_MODE_KEYS.has(nameKey));
+}
+
+const BUILTIN_SOLOLAB_MCP_SERVERS = [
+  NOTES_MCP_NAME,
+  MEMORY_MCP_NAME,
+  CANVAS_MCP_NAME,
+  BROWSER_MCP_NAME,
+] as const;
+
+const BUILTIN_SOLOLAB_MCP_TOOL_NAMES = new Set([
+  "notes_list",
+  "notes_search",
+  "notes_read",
+  "notes_create",
+  "notes_append",
+  "notes_replace_block",
+  "notes_delete_block",
+  "notes_edit_blocks",
+  "notes_rename",
+  "notes_move",
+  "canvas_list",
+  "canvas_read",
+  "canvas_create",
+  "canvas_set_elements",
+  "canvas_add_elements",
+  "canvas_update_elements",
+  "canvas_delete_elements",
+  "canvas_rename",
+  "browser_list_tabs",
+  "browser_open",
+  "browser_select_tab",
+  "browser_close_tab",
+  "browser_navigate",
+  "browser_snapshot",
+  "browser_screenshot",
+  "browser_click",
+  "browser_type",
+  "browser_press_key",
+  "browser_scroll",
+  "browser_wait",
+  "browser_console",
+  "browser_evaluate",
+]);
+
+const MCP_DOUBLE_UNDERSCORE_RE = /^mcp__[^_\s]\S*__.+/i;
+const MCP_SINGLE_UNDERSCORE_RE = /^mcp_[a-z0-9][a-z0-9._-]*_.+/i;
+const MCP_PREFIX_SEP_RE = /^mcp[:/.]\S+/i;
+const MCP_WRAPPER_TOOL_RE = /^(?:call_mcp_tool|use_mcp_tool|access_mcp_resource|mcp_call_tool)$/i;
+const MCP_RESOURCE_TOOL_RE = /^(?:list_resources|read_resource)$/i;
+const MCP_READABLE_TITLE_RE = /^mcp(?:\s+(?:tool|server|resource))?\s*[:：/]\s*\S+/i;
+const MCP_TITLE_SUFFIX_RE = /(?:\(mcp\)|\[mcp\])$/i;
+
+export type McpToolCallLike = {
+  name?: string | null;
+  title?: string | null;
+  kind?: string | null;
+  rawInput?: unknown;
+  _meta?: unknown;
+};
+
+export type McpToolMatchContext = {
+  knownToolName?: string;
+  knownTitles?: readonly string[];
+  knownRawInput?: unknown;
+  knownMeta?: Record<string, unknown>;
+  requestMeta?: unknown;
+  knownServerNames?: ReadonlySet<string>;
+};
+
+type ToolCallSnapshot = {
+  name?: string;
+  titles: string[];
+  rawInput?: unknown;
+  meta?: Record<string, unknown>;
+};
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasNonEmptyString(record: Record<string, unknown>, keys: readonly string[]): boolean {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return true;
+  }
+  return false;
+}
+
+function matchesMcpToolName(
+  rawName: string,
+  knownServers: ReadonlySet<string>,
+  effectiveRawInput: unknown,
+): boolean {
+  const name = rawName.trim();
+  if (!name) return false;
+  if (
+    MCP_DOUBLE_UNDERSCORE_RE.test(name) ||
+    MCP_SINGLE_UNDERSCORE_RE.test(name) ||
+    MCP_PREFIX_SEP_RE.test(name)
+  ) {
+    return true;
+  }
+  if (MCP_WRAPPER_TOOL_RE.test(name)) return true;
+  if (
+    MCP_RESOURCE_TOOL_RE.test(name) &&
+    isRecord(effectiveRawInput) &&
+    hasNonEmptyString(effectiveRawInput, ["ServerName", "serverName", "server_name"])
+  ) {
+    return true;
+  }
+  const lower = name.toLowerCase();
+  if (BUILTIN_SOLOLAB_MCP_TOOL_NAMES.has(lower)) return true;
+  const stripped = lower.replace(/^mcp__?/, "");
+  for (const server of knownServers) {
+    if (!stripped.startsWith(server)) continue;
+    const rest = stripped.slice(server.length);
+    if (/^(?:__|[_:/.])\S+/.test(rest)) return true;
+  }
+  return false;
+}
+
+/** 识别任意 MCP 工具调用（内置 / 外部 / 全局 CLI），用于 Auto 模式下免弹窗自动放行。 */
+export function isMcpToolCall(toolCall: McpToolCallLike, context?: McpToolMatchContext): boolean {
+  const knownServers = new Set<string>(BUILTIN_SOLOLAB_MCP_SERVERS);
+  if (context?.knownServerNames) {
+    for (const server of context.knownServerNames) {
+      const normalized = server.trim().toLowerCase();
+      if (normalized) knownServers.add(normalized);
+    }
+  }
+  const effectiveRawInput =
+    toolCall.rawInput !== undefined ? toolCall.rawInput : context?.knownRawInput;
+
+  const metaToolNames: string[] = [];
+  for (const meta of [toolCall._meta, context?.knownMeta, context?.requestMeta]) {
+    if (!isRecord(meta)) continue;
+    if (
+      hasNonEmptyString(meta, ["serverName", "mcpServer", "mcp_server", "mcpServerName", "server"])
+    ) {
+      return true;
+    }
+    if (meta.isMcp === true || meta.source === "mcp" || meta.type === "mcp" || isRecord(meta.mcp)) {
+      return true;
+    }
+    if (isRecord(meta.claudeCode) && typeof meta.claudeCode.toolName === "string") {
+      const nested = meta.claudeCode.toolName.trim();
+      if (nested) {
+        if (matchesMcpToolName(nested, knownServers, effectiveRawInput)) return true;
+        metaToolNames.push(nested);
+      }
+    }
+    if (isRecord(meta["x.ai/tool"]) && typeof meta["x.ai/tool"].name === "string") {
+      const nested = meta["x.ai/tool"].name.trim();
+      if (nested) {
+        if (matchesMcpToolName(nested, knownServers, effectiveRawInput)) return true;
+        metaToolNames.push(nested);
+      }
+    }
+    for (const key of ["toolName", "tool"] as const) {
+      if (typeof meta[key] === "string" && meta[key].trim()) {
+        metaToolNames.push(meta[key].trim());
+      }
+    }
+  }
+
+  const explicitNames = [toolCall.name, context?.knownToolName, ...metaToolNames]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map((value) => value.trim());
+  if (explicitNames.length > 0) {
+    return explicitNames.some((name) => matchesMcpToolName(name, knownServers, effectiveRawInput));
+  }
+
+  const titles = [toolCall.title, ...(context?.knownTitles ?? [])]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map((value) => value.trim());
+  for (const rawTitle of titles) {
+    if (!/\s/.test(rawTitle) && matchesMcpToolName(rawTitle, knownServers, effectiveRawInput)) {
+      return true;
+    }
+    if (toolCall.kind !== "execute") {
+      if (MCP_READABLE_TITLE_RE.test(rawTitle) || MCP_TITLE_SUFFIX_RE.test(rawTitle)) {
+        return true;
+      }
+      for (const server of knownServers) {
+        const pattern = new RegExp(
+          `^(?:(?:call|use|run|invoke|tool|调用)\\s+(?:mcp\\s+(?:tool\\s+)?)?)?${escapeRegExp(server)}(?:__|[_:/.]|\\s*[:/]\\s*)\\S+`,
+          "i",
+        );
+        if (pattern.test(rawTitle)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function flattenConfigSelectOptions(
+  options: Array<SessionConfigSelectOption | SessionConfigSelectGroup>,
+): SessionConfigSelectOption[] {
+  return options.flatMap((entry) => ("options" in entry ? entry.options : [entry]));
+}
+
+function extractSessionMode(
+  configOptions?: SessionConfigOption[] | null,
+  modes?: SessionModeState | null,
+): { id: string; name?: string; configId?: string } | undefined {
+  if (configOptions?.length) {
+    const modeOption = configOptions.find(
+      (option) => option.type === "select" && (option.category === "mode" || option.id === "mode"),
+    );
+    if (modeOption && modeOption.type === "select") {
+      const id = typeof modeOption.currentValue === "string" ? modeOption.currentValue.trim() : "";
+      if (id) {
+        const selected = flattenConfigSelectOptions(modeOption.options).find(
+          (entry) => entry.value === id,
+        );
+        return {
+          id,
+          ...(selected?.name?.trim() ? { name: selected.name.trim() } : {}),
+          configId: modeOption.id,
+        };
+      }
+    }
+  }
+  const modeId = typeof modes?.currentModeId === "string" ? modes.currentModeId.trim() : "";
+  if (modeId) {
+    const matched = modes?.availableModes?.find((entry) => entry.id === modeId);
+    return {
+      id: modeId,
+      ...(matched?.name?.trim() ? { name: matched.name.trim() } : {}),
+    };
+  }
+  return undefined;
+}
 
 /** 识别 sololab_memory MCP 工具调用，用于免弹窗自动放行。 */
 export function isMemoryMcpToolCall(
@@ -531,10 +793,13 @@ export class AgentCenter {
   readonly #sessionOwners = new Map<string, AgentPresetId>();
   readonly #sessionModelIds = new Map<string, string>();
   readonly #grokSessionModes = new Map<string, string>();
+  readonly #sessionModes = new Map<string, { id: string; name?: string }>();
+  readonly #sessionModeConfigIds = new Map<string, string>();
+  readonly #sessionMcpServers = new Map<string, Set<string>>();
   readonly #lastContextUsage = new Map<string, string>();
   readonly #injectedMemoryBySession = new Map<string, string>();
   readonly #injectedSkillsBySession = new Map<string, string>();
-  readonly #toolNamesByCallId = new Map<string, string>();
+  readonly #toolCallsById = new Map<string, ToolCallSnapshot>();
   readonly #listeners = new Set<(event: AgentEvent) => void>();
   readonly #pending = new Map<string, PendingPermissionEntry>();
   #nextPermissionId = 1;
@@ -747,6 +1012,8 @@ export class AgentCenter {
       presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
         ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
         : response.modes;
+    this.#recordSessionMode(response.sessionId, response.configOptions, modes);
+    this.#recordSessionMcpServers(response.sessionId, mcpServers);
     return { ...response, ...(modes ? { modes } : {}), cwd, presetId };
   }
 
@@ -775,6 +1042,8 @@ export class AgentCenter {
       presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
         ? cloneGrokModes(this.#grokSessionModes.get(params.sessionId) ?? "default")
         : response.modes;
+    this.#recordSessionMode(params.sessionId, response.configOptions, modes);
+    this.#recordSessionMcpServers(params.sessionId, mcpServers);
     return modes ? { ...response, modes } : response;
   }
 
@@ -806,6 +1075,13 @@ export class AgentCenter {
       presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
         ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
         : response.modes;
+    this.#recordSessionMode(
+      response.sessionId,
+      response.configOptions,
+      response.modes ?? (this.#sessionModes.has(params.sessionId) ? undefined : modes),
+      params.sessionId,
+    );
+    this.#recordSessionMcpServers(response.sessionId, mcpServers);
     return modes ? { ...response, modes } : response;
   }
 
@@ -872,6 +1148,9 @@ export class AgentCenter {
     this.#sessionOwners.delete(sessionId);
     this.#sessionModelIds.delete(sessionId);
     this.#grokSessionModes.delete(sessionId);
+    this.#sessionModes.delete(sessionId);
+    this.#sessionModeConfigIds.delete(sessionId);
+    this.#sessionMcpServers.delete(sessionId);
     this.#lastContextUsage.delete(sessionId);
     this.#injectedMemoryBySession.delete(sessionId);
     this.#injectedSkillsBySession.delete(sessionId);
@@ -955,6 +1234,22 @@ export class AgentCenter {
           };
     const response = await this.#runRpc(presetId, () => client.setConfigOption(request));
     this.#recordSessionModels(presetId, params.sessionId, response.configOptions, undefined);
+    const modeRecorded = this.#recordSessionMode(
+      params.sessionId,
+      response.configOptions,
+      undefined,
+    );
+    if (
+      !modeRecorded &&
+      typeof params.value === "string" &&
+      (params.configId === "mode" ||
+        params.configId === this.#sessionModeConfigIds.get(params.sessionId))
+    ) {
+      this.#sessionModes.set(params.sessionId, { id: params.value });
+    }
+    if (this.#isSessionAutoMode(params.sessionId)) {
+      this.#autoApprovePendingMcpPermissions(params.sessionId);
+    }
     this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
     return response;
   }
@@ -975,6 +1270,8 @@ export class AgentCenter {
           }),
         );
         this.#grokSessionModes.set(params.sessionId, "auto");
+        this.#sessionModes.set(params.sessionId, { id: "auto", name: "always-approve" });
+        this.#autoApprovePendingMcpPermissions(params.sessionId);
         this.#emit({
           kind: "sessionUpdate",
           presetId,
@@ -1000,14 +1297,23 @@ export class AgentCenter {
         }),
       );
       this.#grokSessionModes.set(params.sessionId, params.modeId);
+      this.#sessionModes.set(params.sessionId, { id: params.modeId });
+      if (this.#isSessionAutoMode(params.sessionId)) {
+        this.#autoApprovePendingMcpPermissions(params.sessionId);
+      }
       return response;
     }
-    return this.#runRpc(presetId, () =>
+    const response = await this.#runRpc(presetId, () =>
       client.setMode({
         sessionId: params.sessionId,
         modeId: params.modeId,
       }),
     );
+    this.#sessionModes.set(params.sessionId, { id: params.modeId });
+    if (this.#isSessionAutoMode(params.sessionId)) {
+      this.#autoApprovePendingMcpPermissions(params.sessionId);
+    }
+    return response;
   }
 
   /** 回复暂存中的权限审批请求。若已失效或已处理则静默忽略。 */
@@ -1124,7 +1430,11 @@ export class AgentCenter {
     }
     this.#clearPending("closed");
     this.#injectedMemoryBySession.clear();
-    this.#toolNamesByCallId.clear();
+    this.#injectedSkillsBySession.clear();
+    this.#sessionModes.clear();
+    this.#sessionModeConfigIds.clear();
+    this.#sessionMcpServers.clear();
+    this.#toolCallsById.clear();
     this.#options.usageTracker?.clearActive();
     await Promise.all(shutdowns);
   }
@@ -1289,19 +1599,10 @@ export class AgentCenter {
     client.onSessionUpdate((notification) => {
       this.#sessionOwners.set(notification.sessionId, slot.presetId);
       if (
-        (notification.update.sessionUpdate === "tool_call" ||
-          notification.update.sessionUpdate === "tool_call_update") &&
-        typeof notification.update.name === "string" &&
-        notification.update.name.trim()
+        notification.update.sessionUpdate === "tool_call" ||
+        notification.update.sessionUpdate === "tool_call_update"
       ) {
-        if (this.#toolNamesByCallId.size >= 1000) {
-          const oldest = this.#toolNamesByCallId.keys().next().value;
-          if (oldest) this.#toolNamesByCallId.delete(oldest);
-        }
-        this.#toolNamesByCallId.set(
-          notification.update.toolCallId,
-          notification.update.name.trim(),
-        );
+        this.#recordToolCallSnapshot(notification.update);
       }
       if (notification.update.sessionUpdate === "config_option_update") {
         this.#recordSessionModels(
@@ -1310,12 +1611,28 @@ export class AgentCenter {
           notification.update.configOptions,
           undefined,
         );
-      } else if (
-        slot.presetId === "grok" &&
-        notification.update.sessionUpdate === "current_mode_update" &&
-        this.#grokSessionModes.get(notification.sessionId) !== "auto"
-      ) {
-        this.#grokSessionModes.set(notification.sessionId, notification.update.currentModeId);
+        this.#recordSessionMode(
+          notification.sessionId,
+          notification.update.configOptions,
+          undefined,
+        );
+        if (this.#isSessionAutoMode(notification.sessionId)) {
+          this.#autoApprovePendingMcpPermissions(notification.sessionId);
+        }
+      } else if (notification.update.sessionUpdate === "current_mode_update") {
+        const grokLockedAuto =
+          slot.presetId === "grok" && this.#grokSessionModes.get(notification.sessionId) === "auto";
+        if (!grokLockedAuto) {
+          if (slot.presetId === "grok") {
+            this.#grokSessionModes.set(notification.sessionId, notification.update.currentModeId);
+          }
+          this.#sessionModes.set(notification.sessionId, {
+            id: notification.update.currentModeId,
+          });
+          if (this.#isSessionAutoMode(notification.sessionId)) {
+            this.#autoApprovePendingMcpPermissions(notification.sessionId);
+          }
+        }
       }
       this.#options.usageTracker?.onSessionUpdate(notification);
       this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
@@ -1323,16 +1640,28 @@ export class AgentCenter {
     });
 
     client.onPermissionRequest((request, { signal }) => {
+      const cached = this.#toolCallsById.get(request.toolCall.toolCallId);
+      if (!signal.aborted && isMemoryMcpToolCall(request.toolCall, cached?.name)) {
+        const allow = this.#selectAutoApproveOption(request.options, true);
+        if (allow) {
+          return Promise.resolve({
+            outcome: { outcome: "selected", optionId: allow.optionId },
+          });
+        }
+      }
       if (
         !signal.aborted &&
-        isMemoryMcpToolCall(
-          request.toolCall,
-          this.#toolNamesByCallId.get(request.toolCall.toolCallId),
-        )
+        this.#isSessionAutoMode(request.sessionId) &&
+        isMcpToolCall(request.toolCall, {
+          knownToolName: cached?.name,
+          knownTitles: cached?.titles,
+          knownRawInput: cached?.rawInput,
+          knownMeta: cached?.meta,
+          requestMeta: request._meta,
+          knownServerNames: this.#sessionMcpServers.get(request.sessionId),
+        })
       ) {
-        const allow =
-          request.options.find((option) => option.kind === "allow_always") ??
-          request.options.find((option) => option.kind === "allow_once");
+        const allow = this.#selectAutoApproveOption(request.options, false);
         if (allow) {
           return Promise.resolve({
             outcome: { outcome: "selected", optionId: allow.optionId },
@@ -1671,6 +2000,128 @@ export class AgentCenter {
     }
     const modelId = extractCurrentModelValue(configOptions, models);
     if (modelId) this.#sessionModelIds.set(sessionId, modelId);
+  }
+
+  #recordSessionMode(
+    sessionId: string,
+    configOptions?: SessionConfigOption[] | null,
+    modes?: SessionModeState | null,
+    fallbackFromSessionId?: string,
+  ): boolean {
+    const extracted = extractSessionMode(configOptions, modes);
+    if (extracted) {
+      this.#sessionModes.set(sessionId, {
+        id: extracted.id,
+        ...(extracted.name ? { name: extracted.name } : {}),
+      });
+      if (extracted.configId) {
+        this.#sessionModeConfigIds.set(sessionId, extracted.configId);
+      }
+      return true;
+    }
+    if (fallbackFromSessionId) {
+      const inheritedMode = this.#sessionModes.get(fallbackFromSessionId);
+      if (inheritedMode) {
+        this.#sessionModes.set(sessionId, { ...inheritedMode });
+      }
+      const inheritedConfigId = this.#sessionModeConfigIds.get(fallbackFromSessionId);
+      if (inheritedConfigId) {
+        this.#sessionModeConfigIds.set(sessionId, inheritedConfigId);
+      }
+      return Boolean(inheritedMode);
+    }
+    return false;
+  }
+
+  #recordSessionMcpServers(sessionId: string, mcpServers: readonly McpServer[]): void {
+    const names = new Set<string>();
+    for (const server of mcpServers) {
+      const trimmed = typeof server.name === "string" ? server.name.trim().toLowerCase() : "";
+      if (trimmed) names.add(trimmed);
+    }
+    this.#sessionMcpServers.set(sessionId, names);
+  }
+
+  #recordToolCallSnapshot(update: {
+    toolCallId: string;
+    name?: string | null;
+    title?: string | null;
+    rawInput?: unknown;
+    _meta?: unknown;
+  }): void {
+    const existing = this.#toolCallsById.get(update.toolCallId);
+    if (!existing && this.#toolCallsById.size >= 1000) {
+      const oldest = this.#toolCallsById.keys().next().value;
+      if (oldest) this.#toolCallsById.delete(oldest);
+    }
+    const titles = existing ? [...existing.titles] : [];
+    const nextTitle = typeof update.title === "string" ? update.title.trim() : "";
+    if (nextTitle && titles.length < 4 && !titles.includes(nextTitle)) {
+      titles.push(nextTitle);
+    }
+    const name =
+      typeof update.name === "string" && update.name.trim() ? update.name.trim() : existing?.name;
+    const rawInput = update.rawInput !== undefined ? update.rawInput : existing?.rawInput;
+    const meta = isRecord(update._meta) ? { ...existing?.meta, ...update._meta } : existing?.meta;
+    this.#toolCallsById.set(update.toolCallId, {
+      ...(name ? { name } : {}),
+      titles,
+      ...(rawInput !== undefined ? { rawInput } : {}),
+      ...(meta ? { meta } : {}),
+    });
+  }
+
+  #isSessionAutoMode(sessionId: string): boolean {
+    const mode = this.#sessionModes.get(sessionId);
+    if (isAutoApprovalMode(mode?.id, mode?.name)) return true;
+    return this.#grokSessionModes.get(sessionId) === "auto";
+  }
+
+  #selectAutoApproveOption<T extends { kind: string; optionId: string }>(
+    options: readonly T[],
+    preferAlways: boolean,
+  ): T | undefined {
+    if (preferAlways) {
+      return (
+        options.find((option) => option.kind === "allow_always") ??
+        options.find((option) => option.kind === "allow_once")
+      );
+    }
+    return (
+      options.find((option) => option.kind === "allow_once") ??
+      options.find((option) => option.kind === "allow_always")
+    );
+  }
+
+  #autoApprovePendingMcpPermissions(sessionId: string): void {
+    for (const [requestId, entry] of this.#pending) {
+      if (entry.permission.sessionId !== sessionId) continue;
+      const cached = this.#toolCallsById.get(entry.permission.toolCall.toolCallId);
+      if (
+        !isMcpToolCall(entry.permission.toolCall, {
+          knownToolName: cached?.name,
+          knownTitles: cached?.titles,
+          knownRawInput: cached?.rawInput,
+          knownMeta: cached?.meta,
+          requestMeta: entry.permission.meta,
+          knownServerNames: this.#sessionMcpServers.get(sessionId),
+        })
+      ) {
+        continue;
+      }
+      const allow = this.#selectAutoApproveOption(entry.permission.options, false);
+      if (!allow) continue;
+      this.#pending.delete(requestId);
+      entry.cleanup();
+      entry.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
+      this.#emit({
+        kind: "permissionResolved",
+        presetId: entry.presetId,
+        requestId,
+        sessionId,
+        reason: "responded",
+      });
+    }
   }
 
   #resolveContextWindowSize(

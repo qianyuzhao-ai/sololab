@@ -17,6 +17,7 @@ const NAMES: Record<string, string> = {
   notes_append: "追加笔记内容",
   notes_replace_block: "修改笔记块",
   notes_delete_block: "删除笔记块",
+  notes_edit_blocks: "批量修改笔记",
   notes_rename: "重命名笔记",
   notes_move: "移动笔记",
   ask_question: "向你提问",
@@ -34,7 +35,7 @@ const NAMES: Record<string, string> = {
 
 const MEMORY_MCP_TOOL_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
 const NOTES_MCP_TOOL_RE =
-  /^(?:mcp__?)?sololab_notes(?:__|[_:/.])(notes_(?:list|search|read|create|append|replace_block|delete_block|rename|move))$/i;
+  /^(?:mcp__?)?sololab_notes(?:__|[_:/.])(notes_(?:list|search|read|create|append|replace_block|delete_block|edit_blocks|rename|move))$/i;
 
 export function toolLabel(toolName: string): string {
   const direct = NAMES[toolName];

@@ -41,6 +41,7 @@ describe("笔记的 MCP 服务", () => {
       "notes_append",
       "notes_create",
       "notes_delete_block",
+      "notes_edit_blocks",
       "notes_list",
       "notes_move",
       "notes_read",
@@ -48,6 +49,12 @@ describe("笔记的 MCP 服务", () => {
       "notes_replace_block",
       "notes_search",
     ]);
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    expect(byName.get("notes_list")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("notes_search")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("notes_read")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("notes_edit_blocks")?.annotations?.readOnlyHint).toBe(false);
+    expect(byName.get("notes_edit_blocks")?.annotations?.destructiveHint).toBe(true);
   });
 
   it("走一遍：新建、列出、读、追加、按块改、按块删、改名、移动", async () => {
@@ -149,5 +156,45 @@ describe("笔记的 MCP 服务", () => {
 
     // 探测之后正常 MCP 工具调用不受影响
     expect((await call("notes_list")).text).toContain("联调笔记");
+  });
+
+  it("支持 notes_edit_blocks 一次批量修改多块并支持失败回滚", async () => {
+    const { store, call } = await connect();
+    const created = (
+      await call("notes_create", { title: "初稿", markdown: "段一\n\n段二\n\n段三" })
+    ).text;
+    const id = created.match(/\(id: (.+)\)$/)?.[1] ?? "";
+    const read = (await call("notes_read", { id })).text;
+    const [b1, b2, b3] = [...read.matchAll(/<!-- block:(.+?) -->/g)].map((m) => m[1] ?? "");
+
+    const edited = await call("notes_edit_blocks", {
+      id,
+      title: "定稿",
+      operations: [
+        { op: "replace", block_id: b1, markdown: "# 标题" },
+        { op: "insert", after_block_id: b2, markdown: "新增段" },
+        { op: "delete", block_id: b3 },
+      ],
+    });
+    expect(edited).toEqual({ text: "已批量应用 3 处修改并更新标题", isError: false });
+    const afterRead = (await call("notes_read", { id })).text;
+    expect(afterRead).toContain("标题：定稿");
+    expect(afterRead).toContain("# 标题");
+    expect(afterRead).toContain("新增段");
+    expect(afterRead).not.toContain("段三");
+
+    const beforeFail = store.read(id);
+    const failed = await call("notes_edit_blocks", {
+      id,
+      title: "失败后不应改名",
+      operations: [
+        { op: "replace", block_id: b2, markdown: "尝试替换" },
+        { op: "delete", block_id: "missing-block" },
+      ],
+    });
+    expect(failed.isError).toBe(true);
+    expect(failed.text).toContain("找不到这个块");
+    expect(store.read(id).title).toBe("定稿");
+    expect(store.read(id).blocks).toEqual(beforeFail.blocks);
   });
 });

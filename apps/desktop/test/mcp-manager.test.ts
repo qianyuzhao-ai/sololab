@@ -283,7 +283,7 @@ describe("McpManager", () => {
     const notesProbe = await manager.probeBuiltin("sololab_notes");
     expect(notesProbe.ok).toBe(true);
     expect(notesProbe.tools.map((t) => t.name)).toContain("notes_list");
-    expect(notesProbe.tools).toHaveLength(9);
+    expect(notesProbe.tools).toHaveLength(10);
 
     // 探测真实外部 HTTP MCP 并校验自定义请求头透传
     const remote = await startCustomHttpMcp();

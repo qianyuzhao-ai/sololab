@@ -151,3 +151,40 @@ export function removeBlock(store: NotesStore, id: string, blockId: string): Pag
   const ops: NoteOp[] = [{ type: "remove", id: blockId }];
   return store.edit(id, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
 }
+
+export type NoteBatchEditOp =
+  | { op: "insert"; markdown: string; afterBlockId?: string }
+  | { op: "replace"; blockId: string; markdown: string }
+  | { op: "delete"; blockId: string };
+
+/** 按顺序批量应用多处块级修改（可选顺手改标题），整批原子生效。 */
+export async function editNoteBlocks(
+  store: NotesStore,
+  id: string,
+  operations: readonly NoteBatchEditOp[],
+  options?: { title?: string },
+): Promise<Page> {
+  if (operations.length === 0) {
+    throw new NotesError("invalid-name", "至少提供一条修改操作");
+  }
+  const ops: NoteOp[] = [];
+  for (const item of operations) {
+    if (item.op === "insert") {
+      const afterId = item.afterBlockId?.trim() || null;
+      ops.push({ type: "insert", afterId, blocks: await parse(store, item.markdown) });
+    } else if (item.op === "replace") {
+      const blockId = item.blockId.trim();
+      if (!blockId) throw new NotesError("invalid-name", "缺少要操作的块 id");
+      ops.push({ type: "replace", id: blockId, blocks: await parse(store, item.markdown) });
+    } else {
+      const blockId = item.blockId.trim();
+      if (!blockId) throw new NotesError("invalid-name", "缺少要操作的块 id");
+      ops.push({ type: "remove", id: blockId });
+    }
+  }
+  const page = store.edit(id, (blocks) => ({ blocks: applyNoteOps(blocks, ops), ops }));
+  if (options?.title !== undefined) {
+    return store.rename(id, options.title);
+  }
+  return page;
+}

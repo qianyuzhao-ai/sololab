@@ -54,11 +54,37 @@ function buildServer(getStore: () => CanvasStore): McpServer {
     { instructions: INSTRUCTIONS },
   );
 
+  const readOnlyAnnotations = {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+  const createAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  };
+  const idempotentWriteAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+  const destructiveIdempotentAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+
   server.registerTool(
     "canvas_list",
     {
       title: "列出画布",
       description: `${PREFIX}列出所有 Excalidraw 画布（id、标题、元素数量、更新时间）。`,
+      annotations: readOnlyAnnotations,
     },
     () =>
       result(async () => {
@@ -81,6 +107,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
       inputSchema: {
         id: z.string().describe("画布 id，来自 canvas_list 或 canvas_create"),
       },
+      annotations: readOnlyAnnotations,
     },
     (args) =>
       result(async () => {
@@ -110,6 +137,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
         elements: z.array(elementSchema).optional().describe("可选的初始 Excalidraw 元素数组"),
         background_color: z.string().optional().describe("可选的背景色（例如 #ffffff）"),
       },
+      annotations: createAnnotations,
     },
     (args) =>
       result(async () => {
@@ -141,6 +169,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
         elements: z.array(elementSchema).describe("完整的 Excalidraw 元素数组"),
         background_color: z.string().optional().describe("可选的背景色"),
       },
+      annotations: destructiveIdempotentAnnotations,
     },
     (args) =>
       result(async () => {
@@ -169,6 +198,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
         id: z.string().describe("画布 id"),
         elements: z.array(elementSchema).describe("要追加的元素数组"),
       },
+      annotations: createAnnotations,
     },
     (args) =>
       result(async () => {
@@ -191,6 +221,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
         id: z.string().describe("画布 id"),
         updates: z.array(elementSchema).describe("要更新的元素补丁数组，每项必须包含 id 字段"),
       },
+      annotations: idempotentWriteAnnotations,
     },
     (args) =>
       result(async () => {
@@ -215,6 +246,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
         id: z.string().describe("画布 id"),
         element_ids: z.array(z.string()).describe("要删除的元素 id 列表"),
       },
+      annotations: destructiveIdempotentAnnotations,
     },
     (args) =>
       result(async () => {
@@ -239,6 +271,7 @@ function buildServer(getStore: () => CanvasStore): McpServer {
         id: z.string().describe("画布 id"),
         title: z.string().describe("新标题"),
       },
+      annotations: idempotentWriteAnnotations,
     },
     (args) =>
       result(async () => {

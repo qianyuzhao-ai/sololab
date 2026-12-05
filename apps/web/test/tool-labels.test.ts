@@ -8,6 +8,7 @@ describe("工具的显示", () => {
     expect(toolLabel("mcp__sololab_memory__recall")).toBe("查找记忆");
     expect(toolLabel("sololab_memory/forget")).toBe("删除记忆");
     expect(toolLabel("mcp_sololab_notes_notes_read")).toBe("读取笔记");
+    expect(toolLabel("mcp_sololab_notes_notes_edit_blocks")).toBe("批量修改笔记");
     expect(toolLabel("update_steps")).toBe("更新执行计划");
     expect(toolLabel("update_plan")).toBe("更新执行计划");
     expect(toolLabel("TodoWrite")).toBe("更新任务清单");

@@ -91,6 +91,12 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
     {
       title: "列出浏览器标签页",
       description: `${PREFIX}列出当前所有已打开的浏览器标签页（id、标题、网址、加载状态、报错数量）。`,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     () =>
       result(async () => {
@@ -127,6 +133,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .optional()
           .describe("等待加载超时毫秒数，默认 15000"),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     (args) =>
       result(async () => {
@@ -147,6 +158,12 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
       inputSchema: {
         tab_id: z.string().describe("标签页 id，来自 browser_list_tabs"),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     (args) =>
       result(async () => {
@@ -162,6 +179,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
       description: `${PREFIX}关闭指定标签页（不传 tab_id 时关闭当前活跃标签页）。`,
       inputSchema: {
         tab_id: tabIdSchema,
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: true,
       },
     },
     (args) =>
@@ -188,6 +210,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .describe("导航动作：goto（有 url 时默认）、back、forward、reload（无 url 时默认）"),
         wait_until: waitUntilSchema,
         timeout_ms: z.number().int().positive().optional().describe("等待超时毫秒数，默认 15000"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
       },
     },
     (args) =>
@@ -224,6 +251,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .optional()
           .describe("页面文本最大字符数，默认 6000"),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     (args) =>
       result(async () => {
@@ -259,6 +291,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .optional()
           .describe("最大输出宽度（像素），默认 1280"),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     (args) =>
       imageResult(() =>
@@ -284,6 +321,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
         y: z.number().optional().describe("视口 Y 坐标（像素，与 x 成对使用）"),
         button: z.enum(["left", "middle", "right"]).optional().describe("鼠标按键，默认 left"),
         double_click: z.boolean().optional().describe("是否双击，默认 false"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
       },
     },
     (args) =>
@@ -319,6 +361,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
         clear: z.boolean().optional().describe("是否先清空原内容（传 ref/selector 时默认 true）"),
         submit: z.boolean().optional().describe("输入完成后是否按 Enter 提交，默认 false"),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     (args) =>
       result(async () => {
@@ -343,6 +390,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
         tab_id: tabIdSchema,
         key: z.string().describe("按键或组合键名称"),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     (args) =>
       result(async () => {
@@ -366,6 +418,12 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .describe("滚动方向，未传像素位移时默认 down"),
         delta_x: z.number().optional().describe("水平相对滚动像素"),
         delta_y: z.number().optional().describe("垂直相对滚动像素"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
       },
     },
     (args) =>
@@ -404,6 +462,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .optional()
           .describe("条件等待超时毫秒数，默认 10000"),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     (args) =>
       result(async () => {
@@ -432,6 +495,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
         limit: z.number().int().positive().optional().describe("最多返回最近几条，默认 50"),
         clear: z.boolean().optional().describe("读取后是否清空日志缓存，默认 false"),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
     },
     (args) =>
       result(async () => {
@@ -456,6 +524,11 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           .string()
           .describe("要执行的 JavaScript 表达式，例如 document.title 或 (() => { ... })()"),
         timeout_ms: z.number().int().positive().optional().describe("执行超时毫秒数，默认 10000"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: true,
       },
     },
     (args) =>

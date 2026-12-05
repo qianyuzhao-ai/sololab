@@ -82,6 +82,12 @@ function buildServer(getStore: () => MemoryStore): McpServer {
           .optional()
           .describe("是否设为常驻记忆（每次新对话自动带入）。默认 true"),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     (args) =>
       result(async () => {
@@ -120,6 +126,12 @@ function buildServer(getStore: () => MemoryStore): McpServer {
         query: z.string().optional().describe("检索关键词，可用空格分隔多个词；留空则列出最近记忆"),
         limit: z.number().int().min(1).max(100).optional().describe("最多返回条数，默认 30"),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     (args) =>
       result(async () => {
@@ -140,6 +152,12 @@ function buildServer(getStore: () => MemoryStore): McpServer {
       description: `${PREFIX}按 id 删除一条过时或不再需要的个人记忆。`,
       inputSchema: {
         id: z.string().describe("要删除的记忆 id，来自常驻列表或 recall 结果"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
       },
     },
     (args) =>

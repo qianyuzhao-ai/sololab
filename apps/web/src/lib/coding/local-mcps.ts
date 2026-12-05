@@ -45,7 +45,7 @@ export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
     keywords: ["笔记", "biji", "notes", "note", "sololab_notes", "mcp"],
     unavailableLabel: "笔记 MCP 未运行",
     promptInstruction:
-      "- 本地 MCP「sololab_notes」（SoloLab 笔记）：请主动调用 `sololab_notes` 的工具（`notes_list`、`notes_search`、`notes_read`、`notes_create`、`notes_append`、`notes_replace_block`、`notes_delete_block`、`notes_rename`、`notes_move`）来搜索、读取、新建或按块修改用户的 SoloLab 笔记；修改已有页面时按 `<!-- block:ID -->` 局部修改，不要整页重写。",
+      "- 本地 MCP「sololab_notes」（SoloLab 笔记）：请主动调用 `sololab_notes` 的工具（`notes_list`、`notes_search`、`notes_read`、`notes_create`、`notes_append`、`notes_replace_block`、`notes_delete_block`、`notes_edit_blocks`、`notes_rename`、`notes_move`）来搜索、读取、新建或按块修改用户的 SoloLab 笔记；修改已有页面时按 `<!-- block:ID -->` 局部修改，不要整页重写；同一页有多处修改时优先用 `notes_edit_blocks` 一次批量提交。",
     icon: "notes",
   },
   {

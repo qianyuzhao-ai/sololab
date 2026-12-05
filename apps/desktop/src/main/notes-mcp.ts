@@ -17,7 +17,9 @@ import { z } from "zod";
 import {
   appendToNote,
   createNote,
+  editNoteBlocks,
   listNotes,
+  type NoteBatchEditOp,
   readNote,
   removeBlock,
   replaceBlock,
@@ -35,7 +37,7 @@ const INSTRUCTIONS = `这是用户在 SoloLab 里的笔记。笔记是一页一�
 
 读和写都用 Markdown。notes_read 返回的正文里，每个块前面有一行 <!-- block:ID -->，改某个块、在某个块后面插入内容时用这个 ID。
 
-修改已有的页面时，只改需要改的块（notes_replace_block、notes_append、notes_delete_block），不要把整页重写一遍：笔记里有 Markdown 表示不了的格式，没动的块会原样保留。
+修改已有的页面时，只改需要改的块（notes_edit_blocks、notes_replace_block、notes_append、notes_delete_block），不要把整页重写一遍：笔记里有 Markdown 表示不了的格式，没动的块会原样保留。同一页有多处改动时优先用 notes_edit_blocks 一次批量提交（可同时替换、插入、删除多个块，并可选顺手改标题），减少来回调用。
 
 支持的 Markdown：标题、加粗斜体、链接、列表、待办（- [ ]）、有序列表、引用、表格、代码块、图片。地址是 asset: 开头的图片是存在这一页名下的本地文件，改这个块时原样保留地址。思维导图写成语言名是 mindmap 的代码块，里面是缩进的列表。
 
@@ -68,10 +70,36 @@ function buildServer(getStore: () => NotesStore): McpServer {
     { instructions: INSTRUCTIONS },
   );
 
+  const readOnlyAnnotations = {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+  const createAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  };
+  const idempotentWriteAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+  const destructiveEditAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  };
+
   server.registerTool(
     "notes_list",
     {
       description: `${PREFIX}列出所有页面，一行一页，子页面缩进两格。每行是「- 标题 (id: …)」。`,
+      annotations: readOnlyAnnotations,
     },
     () => result(async () => listNotes(getStore())),
   );
@@ -80,6 +108,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
     {
       description: `${PREFIX}按标题和正文搜笔记。空格隔开的几个词要都出现。一条结果一行：标题 (id: …) — 命中处的一小段。`,
       inputSchema: { query: z.string().describe("要搜的词，可以用空格隔开几个") },
+      annotations: readOnlyAnnotations,
     },
     (args) => result(async () => searchNotes(getStore(), args.query)),
   );
@@ -88,6 +117,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
     {
       description: `${PREFIX}读一页，返回 Markdown。开头是标题、id、上级页面，后面每个块前面有一行 <!-- block:ID -->。`,
       inputSchema: { id },
+      annotations: readOnlyAnnotations,
     },
     (args) => result(async () => readNote(getStore(), args.id)),
   );
@@ -100,6 +130,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
         parent_id: z.string().optional().describe("建在哪一页下面（它的 id）。不给就建在最外层"),
         markdown: markdown.optional().describe("正文，Markdown。不给就是空的"),
       },
+      annotations: createAnnotations,
     },
     (args) =>
       result(async () => {
@@ -120,6 +151,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
         markdown,
         after_block_id: z.string().optional().describe("加在哪个块后面，ID 来自 notes_read"),
       },
+      annotations: createAnnotations,
     },
     (args) =>
       result(async () => {
@@ -132,6 +164,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
     {
       description: `${PREFIX}把一页里的一个块换成新内容，别的块不动。新内容可以是好几段。`,
       inputSchema: { id, block_id: z.string().describe("块的 ID，来自 notes_read"), markdown },
+      annotations: destructiveEditAnnotations,
     },
     (args) =>
       result(async () => {
@@ -144,6 +177,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
     {
       description: `${PREFIX}删掉一页里的一个块。`,
       inputSchema: { id, block_id: z.string().describe("块的 ID，来自 notes_read") },
+      annotations: destructiveEditAnnotations,
     },
     (args) =>
       result(async () => {
@@ -152,10 +186,89 @@ function buildServer(getStore: () => NotesStore): McpServer {
       }),
   );
   server.registerTool(
+    "notes_edit_blocks",
+    {
+      title: "批量修改笔记块",
+      description: `${PREFIX}一次按顺序对同一页执行多处块级修改（insert 插入、replace 替换块、delete 删除块），并可选顺手改标题。整批原子生效，任一步失败会回滚；修改多处时优先用它。`,
+      inputSchema: {
+        id,
+        operations: z
+          .array(
+            z.object({
+              op: z
+                .enum(["insert", "replace", "delete"])
+                .describe("操作类型：insert（插入）、replace（替换指定块）、delete（删除指定块）"),
+              block_id: z
+                .string()
+                .optional()
+                .describe("replace / delete 必填：目标块的 ID，来自 notes_read"),
+              after_block_id: z
+                .string()
+                .optional()
+                .describe("insert 可选：插在哪个块后面（来自 notes_read）；不传则追加到末尾"),
+              markdown: z
+                .string()
+                .optional()
+                .describe("insert / replace 必填：要写入的 Markdown 内容"),
+            }),
+          )
+          .min(1)
+          .describe("按顺序执行的修改操作列表"),
+        title: z.string().optional().describe("可选：顺手修改页面标题"),
+      },
+      annotations: destructiveEditAnnotations,
+    },
+    (args) =>
+      result(async () => {
+        const mappedOps: NoteBatchEditOp[] = args.operations.map((item) => {
+          if (item.op === "insert") {
+            if (item.markdown === undefined) {
+              throw new Error("insert 操作必须提供 markdown");
+            }
+            return {
+              op: "insert",
+              markdown: item.markdown,
+              afterBlockId: item.after_block_id,
+            };
+          }
+          if (item.op === "replace") {
+            if (!item.block_id?.trim()) {
+              throw new Error("replace 操作必须提供 block_id");
+            }
+            if (item.markdown === undefined) {
+              throw new Error("replace 操作必须提供 markdown");
+            }
+            return {
+              op: "replace",
+              blockId: item.block_id,
+              markdown: item.markdown,
+            };
+          }
+          if (!item.block_id?.trim()) {
+            throw new Error("delete 操作必须提供 block_id");
+          }
+          return {
+            op: "delete",
+            blockId: item.block_id,
+          };
+        });
+        await editNoteBlocks(
+          getStore(),
+          args.id,
+          mappedOps,
+          args.title !== undefined ? { title: args.title } : undefined,
+        );
+        return args.title !== undefined
+          ? `已批量应用 ${args.operations.length} 处修改并更新标题`
+          : `已批量应用 ${args.operations.length} 处修改`;
+      }),
+  );
+  server.registerTool(
     "notes_rename",
     {
       description: `${PREFIX}改一页的标题。id 不变。`,
       inputSchema: { id, title: z.string().describe("新标题") },
+      annotations: idempotentWriteAnnotations,
     },
     (args) =>
       result(async () => {
@@ -171,6 +284,7 @@ function buildServer(getStore: () => NotesStore): McpServer {
         id,
         parent_id: z.string().optional().describe("挪到哪一页下面（它的 id）。不给就挪到最外层"),
       },
+      annotations: idempotentWriteAnnotations,
     },
     (args) =>
       result(async () => {
