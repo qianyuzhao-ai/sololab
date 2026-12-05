@@ -411,6 +411,11 @@
   overflow-wrap: anywhere;
 }
 
+/* 折叠时只隐藏展示，保留 pre/code 节点挂载以免打断 ProseMirror 的内容引用。 */
+.bn-root .note-code-block[data-collapsed="true"] pre {
+  display: none;
+}
+
 /* BlockNote 默认把代码块做成黑底所以 .shiki 用暗色 token；浅色模式下切回 github-light。 */
 .bn-root[data-color-scheme="light"] .note-code-block .shiki {
   color: var(--bn-suggestion-token-color, var(--shiki-light));
