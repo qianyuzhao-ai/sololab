@@ -29,6 +29,8 @@
     "entitlements": "resources/entitlements.mac.plist",
     "entitlementsInherit": "resources/entitlements.mac.plist",
     "extendInfo": {
+      "CFBundleDevelopmentRegion": "zh_CN",
+      "CFBundleLocalizations": ["zh_CN", "en"],
       "NSMicrophoneUsageDescription": "SoloLab 需要访问麦克风以进行语音转文字输入。",
       "NSScreenCaptureUsageDescription": "SoloLab 需要录屏权限以进行屏幕截图与图内文字翻译。"
     },

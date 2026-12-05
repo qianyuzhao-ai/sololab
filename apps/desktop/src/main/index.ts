@@ -16,6 +16,7 @@ import {
   globalShortcut,
   type IpcMainInvokeEvent,
   ipcMain,
+  Menu,
   Notification,
   nativeImage,
   nativeTheme,
@@ -49,6 +50,7 @@ import { AgentProjectsStore } from "./agent-projects.ts";
 import { AgentSessionsStateStore } from "./agent-sessions-state.ts";
 import { AISettingsStore } from "./ai-settings.ts";
 import { setAppIdentity } from "./app-identity.ts";
+import { buildAppMenuTemplate } from "./app-menu.ts";
 import { AppUpdater } from "./app-updater.ts";
 import {
   type NormalizePastedImage,
@@ -1394,6 +1396,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(async () => {
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        buildAppMenuTemplate({
+          appName: app.name,
+          isMac: process.platform === "darwin",
+          onOpenSettings: () => openMainRoute("/settings/general"),
+        }),
+      ),
+    );
     if (!rendererUrl) handleAppProtocol(rendererRoot);
     // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
     if (app.isPackaged) await loadShellPath();
