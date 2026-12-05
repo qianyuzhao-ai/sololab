@@ -1,3 +1,4 @@
+import { stripInjectedSkillsText, wrapSkillInvokeBlock } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
   applySessionMetadata,
@@ -276,5 +277,67 @@ describe("ACP session-reducer", () => {
       content: { type: "text", text: "<sololab_memory>\n偏好：用中文\n</sololab_memory>" },
     });
     expect(state.turns).toHaveLength(countBefore);
+  });
+
+  it("剥离乐观发送与历史重放中的 <sololab_skills> 和 <sololab_skill_invoke> 隐式块", () => {
+    const invokeBlock = wrapSkillInvokeBlock(
+      {
+        name: "release-check",
+        skillFilePath: "/repo/.agents/skills/release-check/SKILL.md",
+        dirPath: "/repo/.agents/skills/release-check",
+      },
+      "跑全量检查",
+    );
+
+    // 乐观发送后的显示文本经 stripInjectedSkillsText 清理后仅保留用户可见指令。
+    const optimistic = startLocalTurn(createSessionState(), {
+      id: "turn-skill",
+      blocks: [
+        { type: "text", text: "使用 Skill「release-check」：跑全量检查" },
+        { type: "text", text: invokeBlock },
+      ],
+    });
+    const optimisticRaw = optimistic.turns[0]?.items[0];
+    expect(optimisticRaw?.type).toBe("userMessage");
+    if (optimisticRaw?.type === "userMessage") {
+      const joined = optimisticRaw.blocks
+        .filter((b): b is { type: "text"; text: string } => b.type === "text")
+        .map((b) => b.text)
+        .join("\n");
+      expect(stripInjectedSkillsText(joined)).toBe("使用 Skill「release-check」：跑全量检查");
+    }
+
+    // 历史分片重放时跨分片剥离 <sololab_skills> 与 <sololab_skill_invoke>
+    let replay = createSessionState();
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "user_message_chunk",
+      content: {
+        type: "text",
+        text: "使用 Skill「release-check」\n<sololab_skills>\n- [项目] release-check",
+      },
+    });
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "user_message_chunk",
+      content: {
+        type: "text",
+        text: `\n</sololab_skills>\n${invokeBlock}`,
+      },
+    });
+    expect(replay.turns[0]?.items[0]).toMatchObject({
+      type: "userMessage",
+      blocks: [{ type: "text", text: "使用 Skill「release-check」" }],
+    });
+
+    // 纯 Skill 索引块重放不产生空白消息
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "收到" },
+    });
+    const beforePureSkillBlock = replay.turns.length;
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "<sololab_skills>\n- demo\n</sololab_skills>" },
+    });
+    expect(replay.turns).toHaveLength(beforePureSkillBlock);
   });
 });

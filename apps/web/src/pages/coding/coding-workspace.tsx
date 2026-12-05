@@ -10,6 +10,7 @@ import type {
   PendingPermission,
   SessionConfigOption,
   SessionModeState,
+  SkillEntry,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -148,7 +149,7 @@ import {
   pickProject as pickProjectFolder,
   showDesktopNotification,
 } from "../../lib/desktop.ts";
-import { isDesktop } from "../../lib/platform.ts";
+import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
@@ -1341,6 +1342,30 @@ export function CodingWorkspace({
   // 右侧面板状态派生（与之前完全一致）。
   const currentProject = active ? active.project : draft ? (draft.project ?? undefined) : project;
 
+  const [skills, setSkills] = useState<SkillEntry[]>([]);
+  useEffect(() => {
+    if (!isDesktop) return;
+    let activeLoad = true;
+    const reloadSkills = () => {
+      void desktop()
+        .skills.snapshot(currentProject)
+        .then((snap) => {
+          if (activeLoad) setSkills(snap.skills);
+        })
+        .catch(() => {});
+    };
+    reloadSkills();
+    const off = desktop().skills.onEvent(() => reloadSkills());
+    return () => {
+      activeLoad = false;
+      off();
+    };
+  }, [currentProject]);
+  const activeLocalSkills = useMemo(
+    () => skills.filter((item) => item.enabled && !item.shadowedByProject),
+    [skills],
+  );
+
   // 右侧面板（浏览器报错「发给 AI」、笔记「引用到对话」、文件树「作为上下文附加」）触发时：
   // 如果右侧面板正处于全屏则先退回分栏，如果当前还没有活跃会话或草稿则自动打开新聊天草稿，
   // 返回 false 不截留消息，交由挂载好的 CodingMain 消费并填入输入框。
@@ -1750,7 +1775,7 @@ export function CodingWorkspace({
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
                 <span className="flex items-center gap-1.5 text-sm font-medium" data-drag-region>
                   <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-                  插件与 MCP
+                  插件
                 </span>
               </>
             ) : (
@@ -2051,6 +2076,7 @@ export function CodingWorkspace({
                 }
                 capabilities={capabilitiesForPreset(activeSessionPresetId)}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
+                localSkills={activeLocalSkills}
                 project={currentProject}
                 projectMenuDisabled={busy}
                 projects={projects}
@@ -2173,7 +2199,7 @@ export function CodingWorkspace({
                 }}
               />
             </div>
-            {pluginsView && <CodingPluginsPage />}
+            {pluginsView && <CodingPluginsPage projectPath={currentProject} projects={projects} />}
             {sessionOpen && !pluginsView && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"

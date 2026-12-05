@@ -4,6 +4,7 @@ import {
   type PendingPermission,
   type RequestPermissionOutcome,
   stripInjectedMemoryText,
+  stripInjectedSkillsText,
   type ToolCallContent,
   type ToolKind,
 } from "@sololab/desktop/api";
@@ -380,7 +381,7 @@ function UserMessage({
     .map((part) => part.text)
     .join("\n");
   const mentions = extractInjectedMentions(rawText);
-  const text = stripInjectedMentionsText(stripInjectedMemoryText(rawText));
+  const text = stripInjectedMentionsText(stripInjectedSkillsText(stripInjectedMemoryText(rawText)));
   const nonText = blocks.filter((part) => part.type !== "text");
   if (!text && nonText.length === 0 && mentions.length === 0) return null;
   const time = startedAtMs == null ? undefined : new Date(startedAtMs);

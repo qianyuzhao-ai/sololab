@@ -655,4 +655,52 @@ describe("AgentEventBatcher", () => {
       { type: "http", name: "linear", url: "https://mcp.linear.app/mcp", headers: [] },
     ]);
   });
+
+  it("按会话 cwd 注入渐进式 <sololab_skills> 索引，未变更不重复注入，变化后刷新补发", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-skills-"));
+    let skillListLabel = "review-v1";
+    const queriedCwds: Array<string | undefined> = [];
+
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      getSkillsPrompt: async (cwd) => {
+        queriedCwds.push(cwd);
+        return `索引(${cwd ?? ""}): ${skillListLabel}`;
+      },
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+    });
+    centers.push(center);
+
+    await center.connect();
+    const created = await center.newSession({ cwd: "/repo-skills" });
+    expect(queriedCwds).toEqual(["/repo-skills"]);
+
+    const firstTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第一轮" }],
+    });
+    const firstBlocks = (firstTurn._meta as { promptBlocks?: Array<{ text?: string }> })
+      ?.promptBlocks;
+    expect(firstBlocks).toHaveLength(2);
+    expect(firstBlocks?.[1]?.text).toContain("<sololab_skills>");
+    expect(firstBlocks?.[1]?.text).toContain("索引(/repo-skills): review-v1");
+
+    const secondTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第二轮" }],
+    });
+    expect((secondTurn._meta as { promptBlocks?: unknown[] })?.promptBlocks).toHaveLength(1);
+
+    skillListLabel = "review-v2";
+    const thirdTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第三轮" }],
+    });
+    const thirdBlocks = (thirdTurn._meta as { promptBlocks?: Array<{ text?: string }> })
+      ?.promptBlocks;
+    expect(thirdBlocks).toHaveLength(2);
+    expect(thirdBlocks?.[1]?.text).toContain("review-v2");
+  });
 });

@@ -4,6 +4,13 @@ import type {
   ExternalMcpServerInput,
   McpProbeResult,
   McpSnapshot,
+  SkillCreateInput,
+  SkillDetail,
+  SkillEntry,
+  SkillImportInput,
+  SkillImportInspectResult,
+  SkillScope,
+  SkillsSnapshot,
 } from "@sololab/desktop/api";
 import {
   Check,
@@ -18,6 +25,7 @@ import {
   Search,
   Share2,
   Trash2,
+  Upload,
   Wrench,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -41,10 +49,12 @@ import {
 import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
 import { findLocalMcp } from "../../lib/coding/local-mcps.ts";
 import { externalMcpToShareJson } from "../../lib/coding/mcp-plugins.ts";
 import { refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
+import { fileReveal } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { McpMentionIcon } from "./coding-mention-menu.tsx";
 import {
@@ -52,8 +62,16 @@ import {
   ExternalMcpFormDialog,
   RemoveExternalMcpDialog,
 } from "./coding-plugin-dialogs.tsx";
+import {
+  CreateSkillDialog,
+  ImportSkillDialog,
+  RemoveSkillDialog,
+  SkillDetailDialog,
+} from "./coding-skill-dialogs.tsx";
+import { CodingSkillsSection, CodingSkillsToolbar } from "./coding-skills-section.tsx";
 import { type RowAction, RowMenuButton } from "./row-actions.tsx";
 
+type PluginsTab = "mcp" | "skills";
 type SectionFilter = "builtins" | "externals";
 
 const BROWSER_PREVIEW_SNAPSHOT: McpSnapshot = {
@@ -90,6 +108,27 @@ const BROWSER_PREVIEW_SNAPSHOT: McpSnapshot = {
   externals: [],
 };
 
+const BROWSER_PREVIEW_SKILLS_SNAPSHOT: SkillsSnapshot = {
+  globalDir: "~/.agents/skills",
+  globalDirExists: true,
+  projectDirExists: false,
+  skills: [
+    {
+      id: "global:code-review",
+      dirName: "code-review",
+      name: "code-review",
+      description: "按照仓库规范执行代码审查，输出风险与测试缺口。",
+      scope: "global",
+      dirPath: "~/.agents/skills/code-review",
+      skillFilePath: "~/.agents/skills/code-review/SKILL.md",
+      isSymlink: false,
+      enabled: true,
+      extraFileCount: 1,
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    },
+  ],
+};
+
 const BUILTIN_DISPLAY_DESCRIPTIONS: Record<BuiltinMcpId, string> = {
   sololab_notes: "按块读写、搜索与整理本地 SoloLab 笔记库，支持双向链接与层级目录。",
   sololab_memory: "跨项目与跨客户端共享个人偏好记忆（remember / recall / forget）。",
@@ -121,6 +160,7 @@ function formatExternalCommandSummary(server: ExternalMcpServer): string {
 }
 
 export type CodingPluginsViewProps = {
+  initialTab?: PluginsTab;
   snapshot?: McpSnapshot;
   loading?: boolean;
   error?: string;
@@ -139,14 +179,36 @@ export type CodingPluginsViewProps = {
     inputs: ExternalMcpServerInput[],
   ) => Promise<{ addedCount: number; skippedCount: number }>;
   onRemoveExternal?: (server: ExternalMcpServer) => void;
+  skillsSnapshot?: SkillsSnapshot;
+  skillsLoading?: boolean;
+  skillsError?: string;
+  projects?: readonly string[];
+  selectedSkillProject?: string;
+  onSelectSkillProject?: (projectPath: string) => void;
+  busySkillIds?: ReadonlySet<string>;
+  onRefreshSkills?: () => void;
+  onToggleSkill?: (skill: SkillEntry, enabled: boolean) => void;
+  onReadSkillDetail?: (id: string) => Promise<SkillDetail>;
+  onRevealSkillPath?: (targetPath: string) => void;
+  onCreateSkill?: (input: SkillCreateInput) => Promise<void>;
+  onPickSkillImportSource?: () => Promise<string | null>;
+  onInspectSkillImportSource?: (sourcePath: string) => Promise<SkillImportInspectResult>;
+  onImportSkill?: (input: SkillImportInput) => Promise<void>;
+  onRemoveSkill?: (skill: SkillEntry) => void;
 };
 
 /**
- * Coding 工作台的独立「插件与 MCP」页面：
- * 1. 暴露 SoloLab 4 个内置本机 HTTP MCP 给其他 AI 应用使用；
- * 2. 连接、管理和测试第三方外部 MCP 工具（stdio / http / sse），并在会话中自动挂载。
+ * Coding 工作台的独立「插件」页面：
+ * 1. MCP 标签页：暴露 SoloLab 4 个内置本机 HTTP MCP 给其他 AI 应用，并连接外部 MCP；
+ * 2. Skills 标签页：读写 `~/.agents/skills/` 与项目 `.agents/skills/`（支持跨 Agent 调用）。
  */
-export function CodingPluginsPage() {
+export function CodingPluginsPage({
+  projectPath,
+  projects = [],
+}: {
+  projectPath?: string;
+  projects?: readonly string[];
+} = {}) {
   const [snapshot, setSnapshot] = useState<McpSnapshot | undefined>(() =>
     isDesktop ? undefined : BROWSER_PREVIEW_SNAPSHOT,
   );
@@ -157,6 +219,34 @@ export function CodingPluginsPage() {
   const [busyBuiltinIds, setBusyBuiltinIds] = useState<Set<BuiltinMcpId>>(() => new Set());
   const [busyExternalIds, setBusyExternalIds] = useState<Set<string>>(() => new Set());
   const autoProbedBuiltins = useRef(false);
+
+  const [selectedSkillProject, setSelectedSkillProject] = useState<string | undefined>(
+    () => projectPath ?? projects[0],
+  );
+  useEffect(() => {
+    if (projectPath) {
+      setSelectedSkillProject(projectPath);
+    }
+  }, [projectPath]);
+  const activeSkillProject =
+    selectedSkillProject &&
+    (selectedSkillProject === projectPath || projects.includes(selectedSkillProject))
+      ? selectedSkillProject
+      : (projectPath ?? projects[0]);
+  const projectOptions = useMemo(() => {
+    const merged: string[] = [];
+    for (const candidate of [activeSkillProject, ...projects]) {
+      if (candidate && !merged.includes(candidate)) merged.push(candidate);
+    }
+    return merged;
+  }, [activeSkillProject, projects]);
+
+  const [skillsSnapshot, setSkillsSnapshot] = useState<SkillsSnapshot | undefined>(() =>
+    isDesktop ? undefined : BROWSER_PREVIEW_SKILLS_SNAPSHOT,
+  );
+  const [skillsLoading, setSkillsLoading] = useState(isDesktop);
+  const [skillsError, setSkillsError] = useState("");
+  const [busySkillIds, setBusySkillIds] = useState<Set<string>>(() => new Set());
 
   const probeBuiltin = useCallback(async (id: BuiltinMcpId) => {
     if (!isDesktop) return;
@@ -245,6 +335,28 @@ export function CodingPluginsPage() {
       unsubscribe();
     };
   }, [reload]);
+
+  const reloadSkills = useCallback(async () => {
+    if (!isDesktop) return;
+    try {
+      const next = await desktop().skills.snapshot(activeSkillProject);
+      setSkillsSnapshot(next);
+      setSkillsError("");
+    } catch (reason) {
+      setSkillsError(reason instanceof Error ? reason.message : "无法读取 .agents/skills/ 目录");
+    } finally {
+      setSkillsLoading(false);
+    }
+  }, [activeSkillProject]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void reloadSkills();
+    const unsubscribe = desktop().skills.onEvent(() => {
+      void reloadSkills();
+    });
+    return unsubscribe;
+  }, [reloadSkills]);
 
   const handleToggleBuiltin = async (id: BuiltinMcpId, enabled: boolean) => {
     if (!isDesktop) return;
@@ -354,6 +466,62 @@ export function CodingPluginsPage() {
     }
   };
 
+  const handleToggleSkill = async (skill: SkillEntry, enabled: boolean) => {
+    if (!isDesktop) return;
+    setBusySkillIds((prev) => new Set(prev).add(skill.id));
+    try {
+      const next = await desktop().skills.setEnabled(skill.id, enabled, activeSkillProject);
+      setSkillsSnapshot(next);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "切换 Skill 状态失败");
+    } finally {
+      setBusySkillIds((prev) => {
+        const next = new Set(prev);
+        next.delete(skill.id);
+        return next;
+      });
+    }
+  };
+
+  const handleRevealSkillPath = (targetPath: string) => {
+    if (!isDesktop) return;
+    void fileReveal(targetPath).catch((reason) => {
+      toast.error(reason instanceof Error ? reason.message : "无法在 Finder 中打开");
+    });
+  };
+
+  const handleCreateSkill = async (input: SkillCreateInput) => {
+    if (!isDesktop) return;
+    const created = await desktop().skills.create(input);
+    await reloadSkills();
+    toast.success(`已创建 Skill「${created.name}」`);
+  };
+
+  const handleImportSkill = async (input: SkillImportInput) => {
+    if (!isDesktop) return;
+    const imported = await desktop().skills.importSkill(input);
+    await reloadSkills();
+    toast.success(`已导入 Skill「${imported.name}」`);
+  };
+
+  const handleRemoveSkill = async (skill: SkillEntry) => {
+    if (!isDesktop) return;
+    setBusySkillIds((prev) => new Set(prev).add(skill.id));
+    try {
+      await desktop().skills.remove(skill.id);
+      await reloadSkills();
+      toast.success(skill.isSymlink ? `已移除软链「${skill.name}」` : `已删除「${skill.name}」`);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "删除 Skill 失败");
+    } finally {
+      setBusySkillIds((prev) => {
+        const next = new Set(prev);
+        next.delete(skill.id);
+        return next;
+      });
+    }
+  };
+
   return (
     <CodingPluginsView
       snapshot={snapshot}
@@ -372,12 +540,29 @@ export function CodingPluginsPage() {
       onSaveExternal={handleSaveExternal}
       onImportExternals={handleImportExternals}
       onRemoveExternal={(server) => void handleRemoveExternal(server)}
+      skillsSnapshot={skillsSnapshot}
+      skillsLoading={skillsLoading}
+      skillsError={skillsError}
+      projects={projectOptions}
+      selectedSkillProject={activeSkillProject}
+      onSelectSkillProject={setSelectedSkillProject}
+      busySkillIds={busySkillIds}
+      onRefreshSkills={() => void reloadSkills()}
+      onToggleSkill={(skill, enabled) => void handleToggleSkill(skill, enabled)}
+      onReadSkillDetail={(id) => desktop().skills.read(id)}
+      onRevealSkillPath={handleRevealSkillPath}
+      onCreateSkill={handleCreateSkill}
+      onPickSkillImportSource={() => desktop().skills.pickImportSource()}
+      onInspectSkillImportSource={(sourcePath) => desktop().skills.inspectImportSource(sourcePath)}
+      onImportSkill={handleImportSkill}
+      onRemoveSkill={(skill) => void handleRemoveSkill(skill)}
     />
   );
 }
 
 /** 纯展示与交互视图（便于 Storybook 复用与测试各种状态）。 */
 export function CodingPluginsView({
+  initialTab = "mcp",
   snapshot,
   loading = false,
   error = "",
@@ -394,9 +579,28 @@ export function CodingPluginsView({
   onSaveExternal,
   onImportExternals,
   onRemoveExternal,
+  skillsSnapshot,
+  skillsLoading = false,
+  skillsError = "",
+  projects = [],
+  selectedSkillProject,
+  onSelectSkillProject,
+  busySkillIds = new Set<string>(),
+  onRefreshSkills,
+  onToggleSkill,
+  onReadSkillDetail,
+  onRevealSkillPath,
+  onCreateSkill,
+  onPickSkillImportSource,
+  onInspectSkillImportSource,
+  onImportSkill,
+  onRemoveSkill,
 }: CodingPluginsViewProps) {
+  const [tab, setTab] = useState<PluginsTab>(initialTab);
   const [section, setSection] = useState<SectionFilter>("builtins");
   const [keyword, setKeyword] = useState("");
+  const [skillsScope, setSkillsScope] = useState<SkillScope>("global");
+  const [skillsKeyword, setSkillsKeyword] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exposeState, setExposeState] = useState<{
     open: boolean;
@@ -408,6 +612,21 @@ export function CodingPluginsView({
     editing?: ExternalMcpServer;
   }>({ open: false, mode: "form" });
   const [removeTarget, setRemoveTarget] = useState<ExternalMcpServer | undefined>();
+  const [detailState, setDetailState] = useState<{
+    open: boolean;
+    loading: boolean;
+    detail?: SkillDetail;
+    error: string;
+  }>({ open: false, loading: false, error: "" });
+  const [createSkillState, setCreateSkillState] = useState<{
+    open: boolean;
+    defaultScope: SkillScope;
+  }>({ open: false, defaultScope: "global" });
+  const [importSkillState, setImportSkillState] = useState<{
+    open: boolean;
+    defaultScope: SkillScope;
+  }>({ open: false, defaultScope: "global" });
+  const [removeSkillTarget, setRemoveSkillTarget] = useState<SkillEntry | undefined>();
 
   const copyText = (key: string, value: string, successLabel?: string) => {
     void navigator.clipboard
@@ -422,10 +641,33 @@ export function CodingPluginsView({
       .catch(() => {});
   };
 
+  const openSkillDetail = async (skill: SkillEntry) => {
+    if (!onReadSkillDetail) return;
+    setDetailState({ open: true, loading: true, error: "" });
+    try {
+      const detail = await onReadSkillDetail(skill.id);
+      setDetailState({ open: true, loading: false, detail, error: "" });
+    } catch (reason) {
+      setDetailState({
+        open: true,
+        loading: false,
+        error: reason instanceof Error ? reason.message : "无法读取 SKILL.md",
+      });
+    }
+  };
+
   const builtins = snapshot?.builtins ?? [];
   const externals = snapshot?.externals ?? [];
   const runningBuiltinCount = builtins.filter((item) => item.running).length;
   const enabledExternalCount = externals.filter((item) => item.enabled).length;
+  const skillsList = skillsSnapshot?.skills ?? [];
+  const globalSkills = skillsList.filter((item) => item.scope === "global");
+  const projectSkills = skillsList.filter((item) => item.scope === "project");
+  const enabledGlobalSkillCount = globalSkills.filter((item) => item.enabled).length;
+  const enabledProjectSkillCount = projectSkills.filter((item) => item.enabled).length;
+  const canMutateMcp = isDesktop || Boolean(onSaveExternal || onImportExternals);
+  const canMutateSkills = isDesktop || Boolean(onCreateSkill || onImportSkill || onToggleSkill);
+  const activeSkillProjectPath = selectedSkillProject ?? skillsSnapshot?.projectPath;
   const normalizedQuery = keyword.trim().toLowerCase();
 
   const filteredBuiltins = useMemo(() => {
@@ -469,515 +711,623 @@ export function CodingPluginsView({
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <h1 className="m-0 text-xl font-semibold">插件与 MCP</h1>
-                {!loading && snapshot && (
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="m-0 text-xl font-semibold">插件</h1>
+                <Tabs
+                  value={tab}
+                  onValueChange={(value) => {
+                    if (value === "mcp" || value === "skills") setTab(value);
+                  }}
+                >
+                  <TabsList aria-label="插件模块切换">
+                    <TabsTrigger value="mcp">MCP</TabsTrigger>
+                    <TabsTrigger value="skills">Skills</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                {tab === "mcp" && !loading && snapshot && (
                   <Badge variant="secondary" className="font-normal">
                     内置 {runningBuiltinCount}/{builtins.length} 运行中 · 外部{" "}
                     {enabledExternalCount} 已启用
                   </Badge>
                 )}
+                {tab === "skills" && !skillsLoading && skillsSnapshot && (
+                  <Badge variant="secondary" className="font-normal">
+                    全局 {enabledGlobalSkillCount}/{globalSkills.length} · 项目{" "}
+                    {enabledProjectSkillCount}/{projectSkills.length}
+                  </Badge>
+                )}
               </div>
               <p className="m-0 text-sm text-muted-foreground">
-                把 SoloLab 的 4 个本机能力暴露给其他 AI 应用，并连接外部 MCP 工具到你的 Coding
-                会话。
+                {tab === "mcp"
+                  ? "把 SoloLab 的 4 个本机能力暴露给其他 AI 应用，并连接外部 MCP 工具到你的 Coding 会话。"
+                  : "读取与管理 ~/.agents/skills/ 及当前项目的 .agents/skills/，在任意 ACP Agent 中按需触发或用 / 调用。"}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={builtins.length === 0}
-                onClick={() => setExposeState({ open: true })}
-              >
-                <Share2 aria-hidden="true" /> 接入其他应用
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!isDesktop && !onSaveExternal}
-                onClick={() => setFormState({ open: true, mode: "form" })}
-              >
-                <Plus aria-hidden="true" /> 添加 MCP
-              </Button>
-              {onRefresh && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="刷新 MCP 状态"
-                  title="刷新并检测所有运行中的 MCP"
-                  onClick={onRefresh}
-                >
-                  <RefreshCw aria-hidden="true" />
-                </Button>
+              {tab === "mcp" ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={builtins.length === 0}
+                    onClick={() => setExposeState({ open: true })}
+                  >
+                    <Share2 aria-hidden="true" /> 接入其他应用
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canMutateMcp}
+                    onClick={() => setFormState({ open: true, mode: "form" })}
+                  >
+                    <Plus aria-hidden="true" /> 添加 MCP
+                  </Button>
+                  {onRefresh && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="刷新 MCP 状态"
+                      title="刷新并检测所有运行中的 MCP"
+                      onClick={onRefresh}
+                    >
+                      <RefreshCw aria-hidden="true" />
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!canMutateSkills}
+                    onClick={() => setImportSkillState({ open: true, defaultScope: skillsScope })}
+                  >
+                    <Upload aria-hidden="true" /> 导入文件夹
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canMutateSkills}
+                    onClick={() => setCreateSkillState({ open: true, defaultScope: skillsScope })}
+                  >
+                    <Plus aria-hidden="true" /> 新建 Skill
+                  </Button>
+                  {onRefreshSkills && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="刷新 Skills 列表"
+                      title="重新扫描 .agents/skills/ 目录"
+                      onClick={onRefreshSkills}
+                    >
+                      <RefreshCw aria-hidden="true" />
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              aria-label="筛选插件分类"
-              value={section}
-              onValueChange={(value) => {
-                if (value) setSection(value as SectionFilter);
-              }}
-            >
-              <ToggleGroupItem value="builtins">内置 MCP ({builtins.length})</ToggleGroupItem>
-              <ToggleGroupItem value="externals">外部 MCP ({externals.length})</ToggleGroupItem>
-            </ToggleGroup>
+          {tab === "mcp" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                aria-label="筛选插件分类"
+                value={section}
+                onValueChange={(value) => {
+                  if (value) setSection(value as SectionFilter);
+                }}
+              >
+                <ToggleGroupItem value="builtins">内置 MCP ({builtins.length})</ToggleGroupItem>
+                <ToggleGroupItem value="externals">外部 MCP ({externals.length})</ToggleGroupItem>
+              </ToggleGroup>
 
-            <div className="relative ml-auto min-w-52 flex-1 sm:max-w-72">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                aria-label="搜索 MCP"
-                placeholder="搜索服务名、地址或命令…"
-                value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
-                className="h-8 pl-8 text-sm"
-              />
+              <div className="relative ml-auto min-w-52 flex-1 sm:max-w-72">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  aria-label="搜索 MCP"
+                  placeholder="搜索服务名、地址或命令…"
+                  value={keyword}
+                  onChange={(event) => setKeyword(event.target.value)}
+                  className="h-8 pl-8 text-sm"
+                />
+              </div>
             </div>
-          </div>
+          ) : (
+            <CodingSkillsToolbar
+              scopeFilter={skillsScope}
+              onScopeFilterChange={setSkillsScope}
+              globalCount={globalSkills.length}
+              projectCount={projectSkills.length}
+              selectedProjectPath={activeSkillProjectPath}
+              projects={projects}
+              onSelectProjectPath={onSelectSkillProject}
+              keyword={skillsKeyword}
+              onKeywordChange={setSkillsKeyword}
+            />
+          )}
         </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
-          {!isDesktop && !onSaveExternal && (
+          {!isDesktop && !onSaveExternal && !onCreateSkill && (
             <p className="m-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              当前处于浏览器预览模式。启停本机 MCP 服务、添加外部 MCP 与实时连接测试请在 Mac App
-              中操作。
+              当前处于浏览器预览模式。启停、添加、导入或删除操作请在 Mac App 中执行。
             </p>
           )}
 
-          {error && (
-            <p role="alert" className="m-0 text-sm text-destructive">
-              {error}
-            </p>
-          )}
-
-          {loading ? (
-            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner aria-hidden="true" /> 正在读取 MCP 服务状态…
-            </p>
+          {tab === "skills" ? (
+            <CodingSkillsSection
+              snapshot={skillsSnapshot}
+              loading={skillsLoading}
+              error={skillsError}
+              scopeFilter={skillsScope}
+              keyword={skillsKeyword}
+              copiedKey={copiedKey}
+              busyIds={busySkillIds}
+              canMutate={canMutateSkills}
+              onToggleEnabled={onToggleSkill}
+              onOpenDetail={(skill) => void openSkillDetail(skill)}
+              onRevealPath={onRevealSkillPath}
+              onCopyCommand={(skill) =>
+                copyText(`skill-cmd-${skill.id}`, `/${skill.name}`, `已复制 /${skill.name}`)
+              }
+              onCopyPath={(skill) =>
+                copyText(`skill-path-${skill.id}`, skill.dirPath, "已复制路径")
+              }
+              onRemove={(skill) => setRemoveSkillTarget(skill)}
+              onOpenCreate={(scope) => setCreateSkillState({ open: true, defaultScope: scope })}
+              onOpenImport={(scope) => setImportSkillState({ open: true, defaultScope: scope })}
+            />
           ) : (
             <>
-              {showBuiltins && (
-                <section aria-label="SoloLab 内置 MCP" className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-col gap-0.5">
-                      <h2 className="m-0 text-base font-medium">
-                        SoloLab 内置 MCP · 可供其他应用使用
-                      </h2>
-                      <p className="m-0 text-xs text-muted-foreground">
-                        仅监听本机 127.0.0.1（拒绝浏览器网页跨域请求），SoloLab 运行期间可供
-                        Cursor、Claude Code、Codex 等直接调用。
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={builtins.length === 0}
-                      onClick={() => setExposeState({ open: true })}
-                    >
-                      <Code2 aria-hidden="true" /> 生成全部接入配置
-                    </Button>
-                  </div>
-
-                  {filteredBuiltins.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">没有匹配的内置 MCP 服务。</p>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                      {filteredBuiltins.map((item) => {
-                        const descriptor = findLocalMcp(item.id);
-                        const label = descriptor?.label ?? item.id;
-                        const probe = initialProbes[item.id];
-                        const probing = probingIds.has(item.id);
-                        const busy = busyBuiltinIds.has(item.id);
-                        const actualPort = parsePort(item.url);
-                        const fallbackPortUsed =
-                          item.running &&
-                          actualPort !== null &&
-                          item.preferredPort > 0 &&
-                          actualPort !== item.preferredPort;
-
-                        return (
-                          <Card
-                            key={item.id}
-                            className={`gap-0 py-0 ring-0 transition-colors ${
-                              item.running
-                                ? "border-foreground/15 bg-muted/60"
-                                : "border-border bg-muted/25"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                <McpMentionIcon server={item.id} />
-                                <span className="truncate text-sm font-medium">{label}</span>
-                                <Badge
-                                  variant="outline"
-                                  className="shrink-0 px-1.5 py-0 font-mono text-[11px]"
-                                >
-                                  {item.id}
-                                </Badge>
-                              </div>
-                              <Switch
-                                aria-label={`启用 ${label} MCP`}
-                                checked={item.enabled}
-                                disabled={busy || !onToggleBuiltin}
-                                onCheckedChange={(checked) => onToggleBuiltin?.(item.id, checked)}
-                              />
-                            </div>
-
-                            <CardContent className="flex flex-col gap-3 px-4 py-3">
-                              <p className="m-0 text-xs text-muted-foreground">
-                                {BUILTIN_DISPLAY_DESCRIPTIONS[item.id] ?? descriptor?.description}
-                              </p>
-
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span
-                                  aria-hidden="true"
-                                  className={`size-2 rounded-full ${
-                                    item.running
-                                      ? "bg-emerald-600 dark:bg-emerald-400"
-                                      : item.error
-                                        ? "bg-destructive"
-                                        : "bg-muted-foreground/50"
-                                  }`}
-                                />
-                                <span
-                                  className={
-                                    item.running
-                                      ? "font-medium text-emerald-600 dark:text-emerald-400"
-                                      : item.error
-                                        ? "font-medium text-destructive"
-                                        : "text-muted-foreground"
-                                  }
-                                >
-                                  {item.running
-                                    ? "运行中 · Streamable HTTP"
-                                    : item.error
-                                      ? "启动失败"
-                                      : "已停用"}
-                                </span>
-                                {fallbackPortUsed && (
-                                  <Badge
-                                    variant="outline"
-                                    className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
-                                  >
-                                    默认端口 {item.preferredPort} 被占用，已切至 {actualPort}
-                                  </Badge>
-                                )}
-                                {!item.running && item.error && onRestartBuiltin && (
-                                  <Button
-                                    type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    disabled={busy}
-                                    onClick={() => onRestartBuiltin(item.id)}
-                                  >
-                                    重试启动
-                                  </Button>
-                                )}
-                              </div>
-
-                              {item.error && !item.running && (
-                                <p className="m-0 text-xs text-destructive">{item.error}</p>
-                              )}
-
-                              <div className="flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5 py-1.5">
-                                <code
-                                  data-selectable
-                                  className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
-                                >
-                                  {item.url ??
-                                    `http://127.0.0.1:${item.preferredPort}/mcp（未运行）`}
-                                </code>
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  aria-label={`复制 ${label} MCP 地址`}
-                                  title="复制 MCP 地址"
-                                  disabled={!item.url}
-                                  onClick={() =>
-                                    item.url && copyText(`url-${item.id}`, item.url, "已复制地址")
-                                  }
-                                >
-                                  {copiedKey === `url-${item.id}` ? <Check /> : <Copy />}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="ghost"
-                                  disabled={!item.url}
-                                  onClick={() =>
-                                    setExposeState({ open: true, initialSelectedIds: [item.id] })
-                                  }
-                                >
-                                  接入配置
-                                </Button>
-                              </div>
-
-                              <ToolListSection
-                                probe={probe}
-                                probing={probing}
-                                canProbe={item.running && Boolean(onProbeBuiltin)}
-                                onProbe={() => onProbeBuiltin?.(item.id)}
-                              />
-                            </CardContent>
-                          </Card>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
+              {error && (
+                <p role="alert" className="m-0 text-sm text-destructive">
+                  {error}
+                </p>
               )}
 
-              {showExternals && (
-                <section aria-label="外部 MCP 工具" className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-col gap-0.5">
-                      <h2 className="m-0 text-base font-medium">外部 MCP 工具</h2>
-                      <p className="m-0 text-xs text-muted-foreground">
-                        支持本机 stdio 命令与远程 HTTP / SSE 服务；启用的工具会在新建或重新加载
-                        Coding 会话时自动挂载给当前 ACP Agent。
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!isDesktop && !onImportExternals}
-                        onClick={() => setFormState({ open: true, mode: "import" })}
-                      >
-                        <FileJson aria-hidden="true" /> 从 JSON 导入
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!isDesktop && !onSaveExternal}
-                        onClick={() => setFormState({ open: true, mode: "form" })}
-                      >
-                        <Plus aria-hidden="true" /> 添加 MCP
-                      </Button>
-                    </div>
-                  </div>
+              {loading ? (
+                <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Spinner aria-hidden="true" /> 正在读取 MCP 服务状态…
+                </p>
+              ) : (
+                <>
+                  {showBuiltins && (
+                    <section aria-label="SoloLab 内置 MCP" className="flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-col gap-0.5">
+                          <h2 className="m-0 text-base font-medium">
+                            SoloLab 内置 MCP · 可供其他应用使用
+                          </h2>
+                          <p className="m-0 text-xs text-muted-foreground">
+                            仅监听本机 127.0.0.1（拒绝浏览器网页跨域请求），SoloLab 运行期间可供
+                            Cursor、Claude Code、Codex 等直接调用。
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={builtins.length === 0}
+                          onClick={() => setExposeState({ open: true })}
+                        >
+                          <Code2 aria-hidden="true" /> 生成全部接入配置
+                        </Button>
+                      </div>
 
-                  {externals.length === 0 ? (
-                    <Card className="border-dashed border-border bg-muted/20 py-0 ring-0">
-                      <CardContent className="p-0">
-                        <Empty className="py-10">
-                          <EmptyHeader>
-                            <EmptyMedia variant="icon">
-                              <Plug aria-hidden="true" />
-                            </EmptyMedia>
-                            <EmptyTitle>还没有接入外部 MCP 工具</EmptyTitle>
-                            <EmptyDescription>
-                              可以接入 GitHub、Notion、数据库或任意支持 MCP
-                              的本机命令行与远程服务；支持直接粘贴 Cursor / Claude 的 mcpServers
-                              JSON 导入。
-                            </EmptyDescription>
-                          </EmptyHeader>
-                          <EmptyContent className="flex-row justify-center">
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={!isDesktop && !onSaveExternal}
-                              onClick={() => setFormState({ open: true, mode: "form" })}
-                            >
-                              <Plus aria-hidden="true" /> 添加外部 MCP
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={!isDesktop && !onImportExternals}
-                              onClick={() => setFormState({ open: true, mode: "import" })}
-                            >
-                              <FileJson aria-hidden="true" /> 从 JSON 导入
-                            </Button>
-                          </EmptyContent>
-                        </Empty>
-                      </CardContent>
-                    </Card>
-                  ) : filteredExternals.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">没有匹配的外部 MCP 工具。</p>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                      {filteredExternals.map((server) => {
-                        const probeKey = `ext:${server.id}`;
-                        const probe = initialProbes[probeKey];
-                        const probing = probingIds.has(probeKey);
-                        const busy = busyExternalIds.has(server.id);
-                        const summary = formatExternalCommandSummary(server);
-                        const extraCount =
-                          server.transport === "stdio" ? server.env.length : server.headers.length;
-                        const extraLabel =
-                          server.transport === "stdio"
-                            ? `${extraCount} 个环境变量`
-                            : `${extraCount} 个请求头`;
+                      {filteredBuiltins.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">没有匹配的内置 MCP 服务。</p>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                          {filteredBuiltins.map((item) => {
+                            const descriptor = findLocalMcp(item.id);
+                            const label = descriptor?.label ?? item.id;
+                            const probe = initialProbes[item.id];
+                            const probing = probingIds.has(item.id);
+                            const busy = busyBuiltinIds.has(item.id);
+                            const actualPort = parsePort(item.url);
+                            const fallbackPortUsed =
+                              item.running &&
+                              actualPort !== null &&
+                              item.preferredPort > 0 &&
+                              actualPort !== item.preferredPort;
 
-                        const actions: RowAction[] = [
-                          ...(onProbeExternal
-                            ? [
-                                {
-                                  key: "probe",
-                                  label: "测试连接",
-                                  icon: Wrench,
-                                  onSelect: () => onProbeExternal(server.id),
-                                },
-                              ]
-                            : []),
-                          ...(onSaveExternal
-                            ? [
-                                {
-                                  key: "edit",
-                                  label: "编辑配置",
-                                  icon: Pencil,
-                                  onSelect: () =>
-                                    setFormState({ open: true, mode: "form", editing: server }),
-                                },
-                              ]
-                            : []),
-                          {
-                            key: "copy-json",
-                            label: "复制配置 JSON",
-                            icon: Copy,
-                            onSelect: () =>
-                              copyText(
-                                `ext-json-${server.id}`,
-                                externalMcpToShareJson(server),
-                                "已复制配置 JSON",
-                              ),
-                          },
-                          ...(onRemoveExternal
-                            ? [
-                                {
-                                  key: "remove",
-                                  label: "删除",
-                                  icon: Trash2,
-                                  destructive: true,
-                                  separatorBefore: true,
-                                  onSelect: () => setRemoveTarget(server),
-                                },
-                              ]
-                            : []),
-                        ];
+                            return (
+                              <Card
+                                key={item.id}
+                                className={`gap-0 py-0 ring-0 transition-colors ${
+                                  item.running
+                                    ? "border-foreground/15 bg-muted/60"
+                                    : "border-border bg-muted/25"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <McpMentionIcon server={item.id} />
+                                    <span className="truncate text-sm font-medium">{label}</span>
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 px-1.5 py-0 font-mono text-[11px]"
+                                    >
+                                      {item.id}
+                                    </Badge>
+                                  </div>
+                                  <Switch
+                                    aria-label={`启用 ${label} MCP`}
+                                    checked={item.enabled}
+                                    disabled={busy || !onToggleBuiltin}
+                                    onCheckedChange={(checked) =>
+                                      onToggleBuiltin?.(item.id, checked)
+                                    }
+                                  />
+                                </div>
 
-                        return (
-                          <Card
-                            key={server.id}
-                            className={`gap-0 py-0 ring-0 transition-colors ${
-                              server.enabled
-                                ? "border-foreground/15 bg-muted/60"
-                                : "border-border bg-muted/25"
-                            }`}
+                                <CardContent className="flex flex-col gap-3 px-4 py-3">
+                                  <p className="m-0 text-xs text-muted-foreground">
+                                    {BUILTIN_DISPLAY_DESCRIPTIONS[item.id] ??
+                                      descriptor?.description}
+                                  </p>
+
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span
+                                      aria-hidden="true"
+                                      className={`size-2 rounded-full ${
+                                        item.running
+                                          ? "bg-emerald-600 dark:bg-emerald-400"
+                                          : item.error
+                                            ? "bg-destructive"
+                                            : "bg-muted-foreground/50"
+                                      }`}
+                                    />
+                                    <span
+                                      className={
+                                        item.running
+                                          ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                          : item.error
+                                            ? "font-medium text-destructive"
+                                            : "text-muted-foreground"
+                                      }
+                                    >
+                                      {item.running
+                                        ? "运行中 · Streamable HTTP"
+                                        : item.error
+                                          ? "启动失败"
+                                          : "已停用"}
+                                    </span>
+                                    {fallbackPortUsed && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
+                                      >
+                                        默认端口 {item.preferredPort} 被占用，已切至 {actualPort}
+                                      </Badge>
+                                    )}
+                                    {!item.running && item.error && onRestartBuiltin && (
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={busy}
+                                        onClick={() => onRestartBuiltin(item.id)}
+                                      >
+                                        重试启动
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  {item.error && !item.running && (
+                                    <p className="m-0 text-xs text-destructive">{item.error}</p>
+                                  )}
+
+                                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5 py-1.5">
+                                    <code
+                                      data-selectable
+                                      className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
+                                    >
+                                      {item.url ??
+                                        `http://127.0.0.1:${item.preferredPort}/mcp（未运行）`}
+                                    </code>
+                                    <Button
+                                      type="button"
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label={`复制 ${label} MCP 地址`}
+                                      title="复制 MCP 地址"
+                                      disabled={!item.url}
+                                      onClick={() =>
+                                        item.url &&
+                                        copyText(`url-${item.id}`, item.url, "已复制地址")
+                                      }
+                                    >
+                                      {copiedKey === `url-${item.id}` ? <Check /> : <Copy />}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="ghost"
+                                      disabled={!item.url}
+                                      onClick={() =>
+                                        setExposeState({
+                                          open: true,
+                                          initialSelectedIds: [item.id],
+                                        })
+                                      }
+                                    >
+                                      接入配置
+                                    </Button>
+                                  </div>
+
+                                  <ToolListSection
+                                    probe={probe}
+                                    probing={probing}
+                                    canProbe={item.running && Boolean(onProbeBuiltin)}
+                                    onProbe={() => onProbeBuiltin?.(item.id)}
+                                  />
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
+                  {showExternals && (
+                    <section aria-label="外部 MCP 工具" className="flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-col gap-0.5">
+                          <h2 className="m-0 text-base font-medium">外部 MCP 工具</h2>
+                          <p className="m-0 text-xs text-muted-foreground">
+                            支持本机 stdio 命令与远程 HTTP / SSE 服务；启用的工具会在新建或重新加载
+                            Coding 会话时自动挂载给当前 ACP Agent。
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!isDesktop && !onImportExternals}
+                            onClick={() => setFormState({ open: true, mode: "import" })}
                           >
-                            <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <Plug
-                                  aria-hidden="true"
-                                  className="size-4 shrink-0 text-muted-foreground"
-                                />
-                                <span className="truncate text-sm font-medium">{server.name}</span>
-                                <Badge
-                                  variant="outline"
-                                  className="shrink-0 px-1.5 py-0 text-[10px]"
-                                >
-                                  {transportBadgeLabel(server.transport)}
-                                </Badge>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                <Switch
-                                  aria-label={`启用外部 MCP ${server.name}`}
-                                  checked={server.enabled}
-                                  disabled={busy || !onToggleExternal}
-                                  onCheckedChange={(checked) =>
-                                    onToggleExternal?.(server.id, checked)
-                                  }
-                                />
-                                <RowMenuButton actions={actions} label={`${server.name} 的操作`} />
-                              </div>
-                            </div>
+                            <FileJson aria-hidden="true" /> 从 JSON 导入
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!isDesktop && !onSaveExternal}
+                            onClick={() => setFormState({ open: true, mode: "form" })}
+                          >
+                            <Plus aria-hidden="true" /> 添加 MCP
+                          </Button>
+                        </div>
+                      </div>
 
-                            <CardContent className="flex flex-col gap-3 px-4 py-3">
-                              {server.description && (
-                                <p className="m-0 text-xs text-muted-foreground">
-                                  {server.description}
-                                </p>
-                              )}
-
-                              <div className="flex items-center gap-2 text-xs">
-                                <span
-                                  aria-hidden="true"
-                                  className={`size-2 rounded-full ${
-                                    server.enabled
-                                      ? "bg-emerald-600 dark:bg-emerald-400"
-                                      : "bg-muted-foreground/50"
-                                  }`}
-                                />
-                                <span
-                                  className={
-                                    server.enabled
-                                      ? "font-medium text-emerald-600 dark:text-emerald-400"
-                                      : "text-muted-foreground"
-                                  }
-                                >
-                                  {server.enabled ? "已启用 · 新建/加载会话自动挂载" : "已停用"}
-                                </span>
-                                {extraCount > 0 && (
-                                  <span className="ml-auto text-muted-foreground">
-                                    {extraLabel}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5 py-1.5">
-                                <code
-                                  data-selectable
-                                  title={summary}
-                                  className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
-                                >
-                                  {summary}
-                                </code>
+                      {externals.length === 0 ? (
+                        <Card className="border-dashed border-border bg-muted/20 py-0 ring-0">
+                          <CardContent className="p-0">
+                            <Empty className="py-10">
+                              <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                  <Plug aria-hidden="true" />
+                                </EmptyMedia>
+                                <EmptyTitle>还没有接入外部 MCP 工具</EmptyTitle>
+                                <EmptyDescription>
+                                  可以接入 GitHub、Notion、数据库或任意支持 MCP
+                                  的本机命令行与远程服务；支持直接粘贴 Cursor / Claude 的 mcpServers
+                                  JSON 导入。
+                                </EmptyDescription>
+                              </EmptyHeader>
+                              <EmptyContent className="flex-row justify-center">
                                 <Button
                                   type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  aria-label={`复制 ${server.name} 的命令或地址`}
-                                  title="复制"
-                                  onClick={() =>
-                                    copyText(`ext-cmd-${server.id}`, summary, "已复制")
-                                  }
+                                  size="sm"
+                                  disabled={!isDesktop && !onSaveExternal}
+                                  onClick={() => setFormState({ open: true, mode: "form" })}
                                 >
-                                  {copiedKey === `ext-cmd-${server.id}` ? <Check /> : <Copy />}
+                                  <Plus aria-hidden="true" /> 添加外部 MCP
                                 </Button>
-                              </div>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={!isDesktop && !onImportExternals}
+                                  onClick={() => setFormState({ open: true, mode: "import" })}
+                                >
+                                  <FileJson aria-hidden="true" /> 从 JSON 导入
+                                </Button>
+                              </EmptyContent>
+                            </Empty>
+                          </CardContent>
+                        </Card>
+                      ) : filteredExternals.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">没有匹配的外部 MCP 工具。</p>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                          {filteredExternals.map((server) => {
+                            const probeKey = `ext:${server.id}`;
+                            const probe = initialProbes[probeKey];
+                            const probing = probingIds.has(probeKey);
+                            const busy = busyExternalIds.has(server.id);
+                            const summary = formatExternalCommandSummary(server);
+                            const extraCount =
+                              server.transport === "stdio"
+                                ? server.env.length
+                                : server.headers.length;
+                            const extraLabel =
+                              server.transport === "stdio"
+                                ? `${extraCount} 个环境变量`
+                                : `${extraCount} 个请求头`;
 
-                              <ToolListSection
-                                probe={probe}
-                                probing={probing}
-                                canProbe={Boolean(onProbeExternal)}
-                                onProbe={() => onProbeExternal?.(server.id)}
-                                idleLabel="点击测试连接以拉取可用工具"
-                              />
-                            </CardContent>
-                          </Card>
-                        );
-                      })}
-                    </div>
+                            const actions: RowAction[] = [
+                              ...(onProbeExternal
+                                ? [
+                                    {
+                                      key: "probe",
+                                      label: "测试连接",
+                                      icon: Wrench,
+                                      onSelect: () => onProbeExternal(server.id),
+                                    },
+                                  ]
+                                : []),
+                              ...(onSaveExternal
+                                ? [
+                                    {
+                                      key: "edit",
+                                      label: "编辑配置",
+                                      icon: Pencil,
+                                      onSelect: () =>
+                                        setFormState({ open: true, mode: "form", editing: server }),
+                                    },
+                                  ]
+                                : []),
+                              {
+                                key: "copy-json",
+                                label: "复制配置 JSON",
+                                icon: Copy,
+                                onSelect: () =>
+                                  copyText(
+                                    `ext-json-${server.id}`,
+                                    externalMcpToShareJson(server),
+                                    "已复制配置 JSON",
+                                  ),
+                              },
+                              ...(onRemoveExternal
+                                ? [
+                                    {
+                                      key: "remove",
+                                      label: "删除",
+                                      icon: Trash2,
+                                      destructive: true,
+                                      separatorBefore: true,
+                                      onSelect: () => setRemoveTarget(server),
+                                    },
+                                  ]
+                                : []),
+                            ];
+
+                            return (
+                              <Card
+                                key={server.id}
+                                className={`gap-0 py-0 ring-0 transition-colors ${
+                                  server.enabled
+                                    ? "border-foreground/15 bg-muted/60"
+                                    : "border-border bg-muted/25"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <Plug
+                                      aria-hidden="true"
+                                      className="size-4 shrink-0 text-muted-foreground"
+                                    />
+                                    <span className="truncate text-sm font-medium">
+                                      {server.name}
+                                    </span>
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 px-1.5 py-0 text-[10px]"
+                                    >
+                                      {transportBadgeLabel(server.transport)}
+                                    </Badge>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    <Switch
+                                      aria-label={`启用外部 MCP ${server.name}`}
+                                      checked={server.enabled}
+                                      disabled={busy || !onToggleExternal}
+                                      onCheckedChange={(checked) =>
+                                        onToggleExternal?.(server.id, checked)
+                                      }
+                                    />
+                                    <RowMenuButton
+                                      actions={actions}
+                                      label={`${server.name} 的操作`}
+                                    />
+                                  </div>
+                                </div>
+
+                                <CardContent className="flex flex-col gap-3 px-4 py-3">
+                                  {server.description && (
+                                    <p className="m-0 text-xs text-muted-foreground">
+                                      {server.description}
+                                    </p>
+                                  )}
+
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <span
+                                      aria-hidden="true"
+                                      className={`size-2 rounded-full ${
+                                        server.enabled
+                                          ? "bg-emerald-600 dark:bg-emerald-400"
+                                          : "bg-muted-foreground/50"
+                                      }`}
+                                    />
+                                    <span
+                                      className={
+                                        server.enabled
+                                          ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                          : "text-muted-foreground"
+                                      }
+                                    >
+                                      {server.enabled ? "已启用 · 新建/加载会话自动挂载" : "已停用"}
+                                    </span>
+                                    {extraCount > 0 && (
+                                      <span className="ml-auto text-muted-foreground">
+                                        {extraLabel}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5 py-1.5">
+                                    <code
+                                      data-selectable
+                                      title={summary}
+                                      className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
+                                    >
+                                      {summary}
+                                    </code>
+                                    <Button
+                                      type="button"
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label={`复制 ${server.name} 的命令或地址`}
+                                      title="复制"
+                                      onClick={() =>
+                                        copyText(`ext-cmd-${server.id}`, summary, "已复制")
+                                      }
+                                    >
+                                      {copiedKey === `ext-cmd-${server.id}` ? <Check /> : <Copy />}
+                                    </Button>
+                                  </div>
+
+                                  <ToolListSection
+                                    probe={probe}
+                                    probing={probing}
+                                    canProbe={Boolean(onProbeExternal)}
+                                    onProbe={() => onProbeExternal?.(server.id)}
+                                    idleLabel="点击测试连接以拉取可用工具"
+                                  />
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
                   )}
-                </section>
+                </>
               )}
             </>
           )}
@@ -1021,6 +1371,54 @@ export function CodingPluginsView({
         onConfirm={(server) => {
           setRemoveTarget(undefined);
           onRemoveExternal?.(server);
+        }}
+      />
+
+      <SkillDetailDialog
+        open={detailState.open}
+        onOpenChange={(open) => setDetailState((prev) => ({ ...prev, open }))}
+        detail={detailState.detail}
+        loading={detailState.loading}
+        error={detailState.error}
+        onRevealPath={onRevealSkillPath}
+      />
+
+      <CreateSkillDialog
+        open={createSkillState.open}
+        onOpenChange={(open) => setCreateSkillState((prev) => ({ ...prev, open }))}
+        defaultScope={createSkillState.defaultScope}
+        projectPath={activeSkillProjectPath}
+        onCreate={async (input) => {
+          if (onCreateSkill) {
+            await onCreateSkill(input);
+            setSkillsScope(input.scope);
+          }
+        }}
+      />
+
+      <ImportSkillDialog
+        open={importSkillState.open}
+        onOpenChange={(open) => setImportSkillState((prev) => ({ ...prev, open }))}
+        defaultScope={importSkillState.defaultScope}
+        projectPath={activeSkillProjectPath}
+        onPickSource={onPickSkillImportSource}
+        onInspectSource={onInspectSkillImportSource}
+        onImport={async (input) => {
+          if (onImportSkill) {
+            await onImportSkill(input);
+            setSkillsScope(input.scope);
+          }
+        }}
+      />
+
+      <RemoveSkillDialog
+        target={removeSkillTarget}
+        onOpenChange={(open) => {
+          if (!open) setRemoveSkillTarget(undefined);
+        }}
+        onConfirm={(skill) => {
+          setRemoveSkillTarget(undefined);
+          onRemoveSkill?.(skill);
         }}
       />
     </div>

@@ -18,6 +18,7 @@ import {
   type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
+  type SkillEvent,
   type TerminalEvent,
   type UpdateState,
   type UsageEvent,
@@ -340,6 +341,18 @@ const api: DesktopApi = {
     probeExternal: (id) => invoke(channels.mcpProbeExternal, id),
     probeInput: (input) => invoke(channels.mcpProbeInput, input),
     onEvent: (listener) => on<McpEvent>(channels.mcpEvent, listener),
+  },
+  skills: {
+    snapshot: (projectPath) => invoke(channels.skillsSnapshot, projectPath),
+    read: (id) => invoke(channels.skillsRead, id),
+    setEnabled: (id, enabled, projectPath) =>
+      invoke(channels.skillsSetEnabled, id, enabled, projectPath),
+    create: (input) => invoke(channels.skillsCreate, input),
+    pickImportSource: () => invoke(channels.skillsPickImportSource),
+    inspectImportSource: (sourcePath) => invoke(channels.skillsInspectImportSource, sourcePath),
+    importSkill: (input) => invoke(channels.skillsImport, input),
+    remove: (id) => invoke(channels.skillsRemove, id),
+    onEvent: (listener) => on<SkillEvent>(channels.skillsEvent, listener),
   },
 };
 

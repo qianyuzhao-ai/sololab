@@ -76,6 +76,7 @@ import {
   registerAppScheme,
 } from "./renderer-protocol.ts";
 import { loadShellPath } from "./shell-path.ts";
+import { SkillManager } from "./skill-manager.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
 import { listModelPrices } from "./usage-pricing.ts";
@@ -160,6 +161,9 @@ const mcpManager = new McpManager({
     { id: "sololab_browser", preferredPort: BROWSER_MCP_PORT, server: browserMcp },
   ],
 });
+const skillManager = new SkillManager({
+  configFile: join(app.getPath("userData"), "skills-config.json"),
+});
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
@@ -193,6 +197,7 @@ const agentCenter = new AgentCenter({
   getExternalMcpServers: () => mcpManager.getEnabledExternalAcpServers(),
   getExternalMcpStatuses: () => mcpManager.getEnabledExternalStatuses(),
   getMemoryPrompt: () => memories.promptContext(),
+  getSkillsPrompt: (cwd) => skillManager.promptContext(cwd),
   usageTracker,
 });
 
@@ -954,6 +959,26 @@ function registerIpc() {
   });
   handle(channels.mcpProbeExternal, (_event, id: unknown) => mcpManager.probeExternal(string(id)));
   handle(channels.mcpProbeInput, (_event, input: unknown) => mcpManager.probeInput(input));
+
+  // ---- Skills (.agents/skills/) ----
+  handle(channels.skillsSnapshot, (_event, projectPath: unknown) =>
+    skillManager.snapshot(optionalString(projectPath)),
+  );
+  handle(channels.skillsRead, (_event, id: unknown) => skillManager.read(string(id)));
+  handle(
+    channels.skillsSetEnabled,
+    (_event, id: unknown, enabled: unknown, projectPath: unknown) => {
+      if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+      return skillManager.setEnabled(string(id), enabled, optionalString(projectPath));
+    },
+  );
+  handle(channels.skillsCreate, (_event, input: unknown) => skillManager.create(input));
+  handle(channels.skillsPickImportSource, () => pickFolderDialog("选择要导入的 Skill 文件夹"));
+  handle(channels.skillsInspectImportSource, (_event, sourcePath: unknown) =>
+    skillManager.inspectImportSource(string(sourcePath)),
+  );
+  handle(channels.skillsImport, (_event, input: unknown) => skillManager.importSkill(input));
+  handle(channels.skillsRemove, (_event, id: unknown) => skillManager.remove(string(id)));
 }
 
 // 界面传来的参数都要检查类型，别信它。
@@ -1132,6 +1157,7 @@ if (!app.requestSingleInstanceLock()) {
     // 进废纸篓满 30 天的，启动时清掉。清不成不影响用。
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
     mcpManager.subscribe((event) => sendToUi(channels.mcpEvent, event));
+    skillManager.subscribe((event) => sendToUi(channels.skillsEvent, event));
     void mcpManager.startEnabledBuiltins();
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
     void agentCenter.connect().catch(() => {});

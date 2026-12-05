@@ -1,4 +1,10 @@
-import type { McpProbeResult, McpSnapshot } from "@sololab/desktop/api";
+import type {
+  McpProbeResult,
+  McpSnapshot,
+  SkillDetail,
+  SkillEntry,
+  SkillsSnapshot,
+} from "@sololab/desktop/api";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { CodingPluginsView } from "./coding-plugins-page.tsx";
 
@@ -191,6 +197,97 @@ export const PartialStoppedAndError: Story = {
         onSaveExternal={async () => {}}
         onImportExternals={async () => ({ addedCount: 0, skippedCount: 0 })}
         onRemoveExternal={() => {}}
+      />
+    </div>
+  ),
+};
+
+const sampleProjectSkillEntry: SkillEntry = {
+  id: "project:%2FUsers%2Fhugo%2FDeveloper%2Fsololab:release-check",
+  dirName: "release-check",
+  name: "release-check",
+  description: "验证工作区类型检查、单元测试、打包和 Git 状态是否满足发版条件。",
+  scope: "project",
+  projectPath: "/Users/hugo/Developer/sololab",
+  dirPath: "/Users/hugo/Developer/sololab/.agents/skills/release-check",
+  skillFilePath: "/Users/hugo/Developer/sololab/.agents/skills/release-check/SKILL.md",
+  isSymlink: false,
+  enabled: true,
+  extraFileCount: 2,
+  updatedAt: "2026-12-05T06:00:00.000Z",
+};
+
+const sampleSkillsSnapshot: SkillsSnapshot = {
+  globalDir: "~/.agents/skills",
+  globalDirExists: true,
+  projectPath: "/Users/hugo/Developer/sololab",
+  projectDir: "/Users/hugo/Developer/sololab/.agents/skills",
+  projectDirExists: true,
+  skills: [
+    sampleProjectSkillEntry,
+    {
+      id: "global:release-check",
+      dirName: "release-check",
+      name: "release-check",
+      description: "通用发版检查清单（当前会被同名项目 Skill 覆盖）。",
+      scope: "global",
+      dirPath: "~/.agents/skills/release-check",
+      skillFilePath: "~/.agents/skills/release-check/SKILL.md",
+      isSymlink: true,
+      enabled: true,
+      shadowedByProject: true,
+      extraFileCount: 0,
+      updatedAt: "2026-12-04T06:00:00.000Z",
+    },
+    {
+      id: "global:vercel-cli",
+      dirName: "vercel-cli",
+      name: "vercel-cli",
+      description: "部署、查看日志与环境变量排障指南。",
+      scope: "global",
+      dirPath: "~/.agents/skills/vercel-cli",
+      skillFilePath: "~/.agents/skills/vercel-cli/SKILL.md",
+      isSymlink: false,
+      enabled: false,
+      extraFileCount: 3,
+      updatedAt: "2026-12-03T06:00:00.000Z",
+    },
+  ],
+};
+
+const sampleSkillDetail: SkillDetail = {
+  ...sampleProjectSkillEntry,
+  rawContent: `---\nname: release-check\ndescription: 验证工作区类型检查、单元测试、打包和 Git 状态是否满足发版条件。\n---\n\n# 发版前检查\n\n1. 运行 \`pnpm typecheck\`。\n2. 运行测试与构建。\n`,
+  body: `# 发版前检查\n\n1. 运行 \`pnpm typecheck\`。\n2. 运行测试与构建。\n`,
+  frontmatter: {
+    name: "release-check",
+    description: "验证工作区类型检查、单元测试、打包和 Git 状态是否满足发版条件。",
+  },
+  extraFiles: [
+    { relativePath: "scripts/check.sh", size: 642 },
+    { relativePath: "references/checklist.md", size: 1280 },
+  ],
+  extraFilesTruncated: false,
+};
+
+export const SkillsTab: Story = {
+  render: () => (
+    <div className="flex h-dvh">
+      <CodingPluginsView
+        initialTab="skills"
+        snapshot={fullSnapshot}
+        skillsSnapshot={sampleSkillsSnapshot}
+        projects={["/Users/hugo/Developer/sololab"]}
+        selectedSkillProject="/Users/hugo/Developer/sololab"
+        onRefreshSkills={() => {}}
+        onToggleSkill={() => {}}
+        onReadSkillDetail={async () => sampleSkillDetail}
+        onRevealSkillPath={() => {}}
+        onCreateSkill={async () => {}}
+        onPickSkillImportSource={async () => null}
+        onInspectSkillImportSource={async () => ({ valid: false, error: "仅用于界面预览" })}
+        onImportSkill={async () => {}}
+        onRemoveSkill={() => {}}
       />
     </div>
   ),

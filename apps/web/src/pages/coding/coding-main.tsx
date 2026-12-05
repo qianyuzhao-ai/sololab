@@ -1,17 +1,19 @@
-import type {
-  AgentApi,
-  AgentCapabilities,
-  AgentMcpStatus,
-  AgentPresetId,
-  AgentPromptInput,
-  AttachmentKind,
-  AvailableCommand,
-  PageSearchHit,
-  PendingPermission,
-  RequestPermissionOutcome,
-  SessionConfigOption,
-  SessionModeState,
-  UsageDailyPoint,
+import {
+  type AgentApi,
+  type AgentCapabilities,
+  type AgentMcpStatus,
+  type AgentPresetId,
+  type AgentPromptInput,
+  type AttachmentKind,
+  type AvailableCommand,
+  type PageSearchHit,
+  type PendingPermission,
+  type RequestPermissionOutcome,
+  type SessionConfigOption,
+  type SessionModeState,
+  type SkillEntry,
+  type UsageDailyPoint,
+  wrapSkillInvokeBlock,
 } from "@sololab/desktop/api";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -227,6 +229,7 @@ type CodingMainProps = {
   onManageAgents?: () => void;
   capabilities?: AgentCapabilities | null;
   localMcps?: readonly AgentMcpStatus[];
+  localSkills?: readonly SkillEntry[];
   project?: string;
   projectMenuDisabled: boolean;
   projects?: string[];
@@ -279,6 +282,7 @@ function CodingMainContent({
   onManageAgents,
   capabilities,
   localMcps,
+  localSkills = [],
   project,
   projectMenuDisabled,
   projects = [],
@@ -548,18 +552,35 @@ function CodingMainContent({
   const effectiveAvailableCommands = sessionState?.availableCommands?.length
     ? sessionState.availableCommands
     : (draftAvailableCommands ?? []);
-  const slashFiltered = filterAgentSlash(draft, effectiveAvailableCommands, { canFork });
+  const slashFiltered = filterAgentSlash(draft, effectiveAvailableCommands, {
+    canFork,
+    localSkills,
+  });
+  const nativeCommandByName = new Map(
+    effectiveAvailableCommands.map((cmd) => [cmd.name.trim().toLowerCase(), cmd]),
+  );
+  const localSkillPairs = slashFiltered.localSkills.map((skill) => ({
+    skill,
+    nativeCommand:
+      nativeCommandByName.get(skill.name.trim().toLowerCase()) ??
+      nativeCommandByName.get(skill.dirName.trim().toLowerCase()),
+  }));
   const slashList = slashOpen
-    ? slashEntries(slashFiltered.core, slashFiltered.local, slashFiltered.skills, (command) =>
-        localSlashUnavailable(command, {
-          running: Boolean(activeTurn),
-          hasProject: Boolean(project),
-          hasSession: Boolean(sessionId),
-          canFork,
-        }),
+    ? slashEntries(
+        slashFiltered.core,
+        slashFiltered.local,
+        slashFiltered.skills,
+        (command) =>
+          localSlashUnavailable(command, {
+            running: Boolean(activeTurn),
+            hasProject: Boolean(project),
+            hasSession: Boolean(sessionId),
+            canFork,
+          }),
+        localSkillPairs,
       )
     : [];
-  const slashUsable = slashList.filter((entry) => entry.kind === "agent" || !entry.unavailable);
+  const slashUsable = slashList.filter((entry) => entry.kind !== "local" || !entry.unavailable);
   const slashCurrent =
     slashList.find((entry) => entry.key === slashSelected) ?? slashUsable[0] ?? slashList[0];
 
@@ -726,6 +747,8 @@ function CodingMainContent({
     else if (event.key === "Tab" && slashCurrent) {
       if (slashCurrent.kind === "agent") {
         changeDraft(`/${slashCurrent.command.name}${slashCurrent.command.input ? " " : ""}`);
+      } else if (slashCurrent.kind === "localSkill") {
+        changeDraft(`/${slashCurrent.skill.name} `);
       } else {
         const { command } = slashCurrent;
         changeDraft(`/${command.name}${command.argument ? " " : ""}`);
@@ -737,6 +760,34 @@ function CodingMainContent({
   }
 
   function pickSlash(entry: SlashEntry) {
+    if (entry.kind === "localSkill") {
+      const rawAfterSlash = agentSlashText(draft)?.trim() ?? "";
+      const lowerRaw = rawAfterSlash.toLowerCase();
+      let argument = "";
+      for (const candidate of [entry.skill.name, entry.skill.dirName]) {
+        const normalized = candidate.trim();
+        if (normalized && lowerRaw.startsWith(`${normalized.toLowerCase()} `)) {
+          argument = rawAfterSlash.slice(normalized.length).trim();
+          break;
+        }
+      }
+      changeDraft("");
+      if (entry.nativeCommand) {
+        const promptText = argument
+          ? `/${entry.nativeCommand.name} ${argument}`
+          : `/${entry.nativeCommand.name}`;
+        void send([{ type: "text", text: promptText }]);
+        return;
+      }
+      const userVisibleText = argument
+        ? `使用 Skill「${entry.skill.name}」：${argument}`
+        : `使用 Skill「${entry.skill.name}」`;
+      void send([
+        { type: "text", text: userVisibleText },
+        { type: "text", text: wrapSkillInvokeBlock(entry.skill, argument) },
+      ]);
+      return;
+    }
     if (entry.kind === "agent") {
       const text = agentSlashText(draft)?.trim() ?? "";
       const hasArg = text.toLowerCase().startsWith(`${entry.command.name.toLowerCase()} `);

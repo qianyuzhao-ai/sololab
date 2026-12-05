@@ -1,4 +1,4 @@
-import type { AvailableCommand } from "@sololab/desktop/api";
+import type { AvailableCommand, SkillEntry } from "@sololab/desktop/api";
 
 export type LocalSlashCommandId = "new" | "fork" | "diff" | "status" | "init";
 
@@ -109,18 +109,50 @@ function matchAgentCommands(
   return [...prefix, ...contains];
 }
 
+function matchLocalSkills(
+  skills: readonly SkillEntry[],
+  query: string,
+  typingArgument: boolean,
+): SkillEntry[] {
+  const token = query.split(" ")[0] ?? "";
+  if (typingArgument) {
+    return skills.filter(
+      (s) => s.name.toLowerCase() === token || s.dirName.toLowerCase() === token,
+    );
+  }
+  const prefix = skills.filter(
+    (s) => s.name.toLowerCase().startsWith(token) || s.dirName.toLowerCase().startsWith(token),
+  );
+  const contains = skills.filter(
+    (s) =>
+      !s.name.toLowerCase().startsWith(token) &&
+      !s.dirName.toLowerCase().startsWith(token) &&
+      (s.name.toLowerCase().includes(token) ||
+        s.dirName.toLowerCase().includes(token) ||
+        s.description.toLowerCase().includes(token)),
+  );
+  return [...prefix, ...contains];
+}
+
 export function filterAgentSlash(
   draft: string,
   agentCommands: AvailableCommand[],
-  options: { localCommands?: LocalSlashCommand[]; canFork?: boolean } = {},
+  options: {
+    localCommands?: LocalSlashCommand[];
+    canFork?: boolean;
+    localSkills?: readonly SkillEntry[];
+  } = {},
 ): {
   core: AvailableCommand[];
   local: LocalSlashCommand[];
+  localSkills: SkillEntry[];
   skills: AvailableCommand[];
   hiddenSkillCount: number;
 } {
   const text = agentSlashText(draft);
-  if (text === undefined) return { core: [], local: [], skills: [], hiddenSkillCount: 0 };
+  if (text === undefined) {
+    return { core: [], local: [], localSkills: [], skills: [], hiddenSkillCount: 0 };
+  }
 
   const baseLocal = (options.localCommands ?? LOCAL_SLASH_COMMANDS).filter(
     (c) => !(c.needsFork && options.canFork === false),
@@ -144,19 +176,32 @@ export function filterAgentSlash(
   const coreAll = dedupedAgent.filter(isCoreAgentCommand);
   const skillsAll = dedupedAgent.filter((c) => !isCoreAgentCommand(c));
 
+  // 已在 .agents/skills/ 扫出的同名 Skill 由 localSkills 统一承载，避免重复出现。
+  const localSkillList = [...(options.localSkills ?? [])];
+  const localSkillNames = new Set(
+    localSkillList.flatMap((s) => [s.name.trim().toLowerCase(), s.dirName.trim().toLowerCase()]),
+  );
+  const dedupedSkillsAll = skillsAll.filter(
+    (c) => !localSkillNames.has(c.name.trim().toLowerCase()),
+  );
+
   if (!query) {
+    const visibleLocalSkills = localSkillList.slice(0, 6);
     return {
       core: coreAll,
       local,
+      localSkills: visibleLocalSkills,
       skills: [],
-      hiddenSkillCount: skillsAll.length,
+      hiddenSkillCount:
+        Math.max(0, localSkillList.length - visibleLocalSkills.length) + dedupedSkillsAll.length,
     };
   }
 
   return {
     core: matchAgentCommands(coreAll, query, typingArgument),
     local,
-    skills: matchAgentCommands(skillsAll, query, typingArgument),
+    localSkills: matchLocalSkills(localSkillList, query, typingArgument),
+    skills: matchAgentCommands(dedupedSkillsAll, query, typingArgument),
     hiddenSkillCount: 0,
   };
 }

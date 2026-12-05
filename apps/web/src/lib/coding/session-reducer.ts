@@ -8,8 +8,11 @@ import {
   type SessionConfigOption,
   type SessionModeState,
   type SessionUpdate,
+  SKILL_INVOKE_TAG_OPEN,
+  SKILLS_TAG_OPEN,
   type StopReason,
   stripInjectedMemoryText,
+  stripInjectedSkillsText,
   type ToolCallContent,
   type ToolCallLocation,
   type ToolCallStatus,
@@ -348,8 +351,13 @@ function sanitizeUserBlocks(blocks: AgentPromptInput[]): AgentPromptInput[] {
       result.push(block);
       continue;
     }
-    const cleaned = stripInjectedMemoryText(block.text);
-    if (!cleaned && block.text.includes(MEMORY_TAG_OPEN)) {
+    const cleaned = stripInjectedSkillsText(stripInjectedMemoryText(block.text));
+    if (
+      !cleaned &&
+      (block.text.includes(MEMORY_TAG_OPEN) ||
+        block.text.includes(SKILLS_TAG_OPEN) ||
+        block.text.includes(SKILL_INVOKE_TAG_OPEN))
+    ) {
       continue;
     }
     result.push(cleaned === block.text ? block : { ...block, text: cleaned });

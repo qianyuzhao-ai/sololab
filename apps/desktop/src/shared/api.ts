@@ -33,6 +33,15 @@ import type {
   DesktopNotificationInput,
   DesktopNotificationResult,
 } from "./notifications.ts";
+import type {
+  SkillCreateInput,
+  SkillDetail,
+  SkillEntry,
+  SkillEvent,
+  SkillImportInput,
+  SkillImportInspectResult,
+  SkillsSnapshot,
+} from "./skills.ts";
 import type { UpdateState } from "./updater.ts";
 import type {
   QuotaSnapshot,
@@ -199,6 +208,33 @@ export type {
   DesktopNotificationResult,
 } from "./notifications.ts";
 export { isPageIcon } from "./page-icon.ts";
+export type {
+  SkillCreateInput,
+  SkillDetail,
+  SkillEntry,
+  SkillEvent,
+  SkillExtraFile,
+  SkillImportInput,
+  SkillImportInspectResult,
+  SkillScope,
+  SkillsSnapshot,
+} from "./skills.ts";
+export {
+  buildSkillMarkdown,
+  formatSkillsPrompt,
+  isValidSkillSlug,
+  MAX_SKILLS_CONTEXT_CHARS,
+  normalizeSkillSlug,
+  parseSkillMarkdown,
+  SKILL_INVOKE_TAG_CLOSE,
+  SKILL_INVOKE_TAG_OPEN,
+  SKILL_SLUG_RE,
+  SKILLS_TAG_CLOSE,
+  SKILLS_TAG_OPEN,
+  stripInjectedSkillsText,
+  wrapInjectedSkillsBlock,
+  wrapSkillInvokeBlock,
+} from "./skills.ts";
 export type { UpdatePhase, UpdateState } from "./updater.ts";
 export type {
   ActiveUsageTask,
@@ -565,6 +601,18 @@ export interface DesktopApi {
     probeInput(input: ExternalMcpServerInput): Promise<McpProbeResult>;
     onEvent(listener: (event: McpEvent) => void): () => void;
   };
+  /** 本地 `.agents/skills/` Skill 扫描、启停、新建、导入与删除。 */
+  skills: {
+    snapshot(projectPath?: string): Promise<SkillsSnapshot>;
+    read(id: string): Promise<SkillDetail>;
+    setEnabled(id: string, enabled: boolean, projectPath?: string): Promise<SkillsSnapshot>;
+    create(input: SkillCreateInput): Promise<SkillEntry>;
+    pickImportSource(): Promise<string | null>;
+    inspectImportSource(sourcePath: string): Promise<SkillImportInspectResult>;
+    importSkill(input: SkillImportInput): Promise<SkillEntry>;
+    remove(id: string): Promise<void>;
+    onEvent(listener: (event: SkillEvent) => void): () => void;
+  };
 }
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
@@ -715,4 +763,13 @@ export const channels = {
   mcpProbeExternal: "mcp:probe-external",
   mcpProbeInput: "mcp:probe-input",
   mcpEvent: "mcp:event",
+  skillsSnapshot: "skills:snapshot",
+  skillsRead: "skills:read",
+  skillsSetEnabled: "skills:set-enabled",
+  skillsCreate: "skills:create",
+  skillsPickImportSource: "skills:pick-import-source",
+  skillsInspectImportSource: "skills:inspect-import-source",
+  skillsImport: "skills:import",
+  skillsRemove: "skills:remove",
+  skillsEvent: "skills:event",
 } as const;
