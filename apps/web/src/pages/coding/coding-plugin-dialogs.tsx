@@ -538,7 +538,11 @@ export function ExternalMcpFormDialog({
   };
 
   const formContent = (
-    <form id={formId} className="flex flex-col gap-4" onSubmit={(e) => void handleSubmitForm(e)}>
+    <form
+      id={formId}
+      className="flex min-w-0 flex-col gap-4"
+      onSubmit={(e) => void handleSubmitForm(e)}
+    >
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">连接方式</span>
         <ToggleGroup
@@ -642,21 +646,32 @@ export function ExternalMcpFormDialog({
 
       {probeResult && (
         <div
-          className={`rounded-lg border px-3 py-2.5 text-xs ${
+          className={`min-w-0 rounded-lg border px-3 py-2.5 text-xs ${
             probeResult.ok
               ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300"
               : "border-destructive/40 bg-destructive/10 text-destructive"
           }`}
         >
           {probeResult.ok ? (
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 flex-col gap-1.5">
               <div className="font-medium">
                 连接成功 · 发现 {probeResult.tools.length} 个工具 · {probeResult.latencyMs}ms
               </div>
               {probeResult.tools.length > 0 && (
-                <div className="truncate font-mono text-[11px] opacity-85">
-                  {probeResult.tools.map((t) => t.name).join("、")}
-                </div>
+                <ul className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+                  {probeResult.tools.map((tool) => (
+                    <li key={tool.name} className="max-w-full">
+                      <Badge
+                        variant="secondary"
+                        data-selectable
+                        title={tool.description || tool.name}
+                        className="h-auto max-w-full rounded px-1.5 py-0.5 font-mono text-[11px] font-normal text-foreground"
+                      >
+                        <span className="truncate">{tool.name}</span>
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           ) : (
@@ -672,7 +687,7 @@ export function ExternalMcpFormDialog({
   );
 
   const importContent = (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <Field>
         <FieldLabel>粘贴 MCP JSON 配置</FieldLabel>
         <Textarea
@@ -781,13 +796,21 @@ export function ExternalMcpFormDialog({
       {editing ? (
         formContent
       ) : (
-        <Tabs value={mode} onValueChange={(value) => setMode(value as "form" | "import")}>
+        <Tabs
+          value={mode}
+          onValueChange={(value) => setMode(value as "form" | "import")}
+          className="min-w-0"
+        >
           <TabsList className="mb-3 grid w-full grid-cols-2">
             <TabsTrigger value="form">表单配置</TabsTrigger>
             <TabsTrigger value="import">从 JSON 导入</TabsTrigger>
           </TabsList>
-          <TabsContent value="form">{formContent}</TabsContent>
-          <TabsContent value="import">{importContent}</TabsContent>
+          <TabsContent value="form" className="min-w-0">
+            {formContent}
+          </TabsContent>
+          <TabsContent value="import" className="min-w-0">
+            {importContent}
+          </TabsContent>
         </Tabs>
       )}
     </Dialog>
