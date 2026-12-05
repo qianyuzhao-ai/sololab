@@ -1402,11 +1402,7 @@ function CodingMainContent({
                       />
                     )}
                     {voice.status === "recording"
-                      ? `${voice.mode === "stream" ? "实时转写中" : "正在录音"} ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · ${
-                          voice.mode === "stream"
-                            ? "再次点击麦克风结束，Esc 取消"
-                            : "停顿自动分段转写，再次点击结束，Esc 取消"
-                        }`
+                      ? `实时转写中 ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · 再次点击麦克风结束，Esc 取消`
                       : voice.status === "transcribing"
                         ? "正在识别语音…"
                         : "正在整理口述、去掉口水词…"}
@@ -1414,6 +1410,33 @@ function CodingMainContent({
                   <Button type="button" size="xs" variant="ghost" onClick={() => voice.cancel()}>
                     取消
                   </Button>
+                </div>
+              )}
+              {voice.status === "idle" && voice.canRestoreRaw && draft === voice.restorableText && (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
+                >
+                  <span>已自动去掉口水词</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => voice.restoreRaw()}
+                    >
+                      还原识别原文
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="关闭语音整理提示"
+                      onClick={() => voice.dismissRestore()}
+                    >
+                      <X />
+                    </Button>
+                  </div>
                 </div>
               )}
               {voice.error && (

@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { downsampleTo16k, encodeWavBase64, VadSegmenter } from "./audio-recorder.ts";
-import { composeVoiceDraft, joinVoiceSegments } from "./use-voice-input.ts";
-
-function makeChunk(sampleRate: number, durationMs: number, amplitude: number): Float32Array {
-  const length = Math.round((sampleRate * durationMs) / 1000);
-  const out = new Float32Array(length);
-  if (amplitude === 0) return out;
-  for (let i = 0; i < length; i++) {
-    out[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * amplitude;
-  }
-  return out;
-}
+import { downsampleTo16k } from "./audio-recorder.ts";
+import {
+  buildVoiceRestoreSnapshot,
+  composeVoiceDraft,
+  joinVoiceSegments,
+} from "./use-voice-input.ts";
 
 describe("audio-recorder", () => {
   it("downsamples 48kHz audio to 16kHz PCM16", () => {
@@ -22,75 +16,9 @@ describe("audio-recorder", () => {
     expect(pcm.length).toBe(160);
   });
 
-  it("encodes valid 16kHz mono PCM WAV header as base64", () => {
-    const pcm = new Int16Array([0, 1000, -1000, 32767, -32768]);
-    const base64 = encodeWavBase64(pcm, 16_000);
-    const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-    const view = new DataView(bytes.buffer);
-
-    expect(bytes.length).toBe(44 + pcm.byteLength);
-    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("RIFF");
-    expect(String.fromCharCode(...bytes.slice(8, 12))).toBe("WAVE");
-    expect(String.fromCharCode(...bytes.slice(12, 16))).toBe("fmt ");
-    expect(view.getUint16(20, true)).toBe(1); // PCM
-    expect(view.getUint16(22, true)).toBe(1); // mono
-    expect(view.getUint32(24, true)).toBe(16_000); // sampleRate
-    expect(view.getUint16(34, true)).toBe(16); // bitsPerSample
-    expect(String.fromCharCode(...bytes.slice(36, 40))).toBe("data");
-    expect(view.getUint32(40, true)).toBe(pcm.byteLength);
-  });
-});
-
-describe("VadSegmenter", () => {
-  const sampleRate = 16_000;
-
-  it("splits utterances on silence pause with pre-roll and continues listening for subsequent speech", () => {
-    const vad = new VadSegmenter({ sampleRate, silenceMs: 750, minSpeechMs: 350, preRollMs: 300 });
-    const segments: Float32Array[] = [];
-
-    // 400ms 环境底噪（用于提供前置缓冲）
-    segments.push(...vad.push(makeChunk(sampleRate, 400, 0.002)));
-    expect(segments).toHaveLength(0);
-
-    // 第一句说话 600ms，停顿 800ms
-    segments.push(...vad.push(makeChunk(sampleRate, 600, 0.12)));
-    expect(segments).toHaveLength(0);
-    segments.push(...vad.push(makeChunk(sampleRate, 800, 0.002)));
-    expect(segments).toHaveLength(1);
-    // 包含 300ms 前置缓冲 + 600ms 语音 + 200ms 尾缓冲（约 1100ms）
-    expect(segments[0]?.length).toBeGreaterThanOrEqual(sampleRate * 0.9);
-
-    // 停顿后再继续说第二句 500ms + 停顿 800ms
-    segments.push(...vad.push(makeChunk(sampleRate, 500, 0.14)));
-    segments.push(...vad.push(makeChunk(sampleRate, 800, 0.002)));
-    expect(segments).toHaveLength(2);
-    expect(vad.flush()).toBeNull();
-  });
-
-  it("does not emit during pure silence", () => {
-    const vad = new VadSegmenter({ sampleRate });
-    expect(vad.push(makeChunk(sampleRate, 2000, 0.001))).toHaveLength(0);
-  });
-
-  it("falls back to full buffer on flush when voice was too quiet to trigger auto-segmentation", () => {
-    const vad = new VadSegmenter({ sampleRate });
-    const quiet = makeChunk(sampleRate, 600, 0.009);
-    expect(vad.push(quiet)).toHaveLength(0);
-    const flushed = vad.flush();
-    expect(flushed).not.toBeNull();
-    expect(flushed?.length).toBe(quiet.length);
-  });
-
-  it("forces segment split when continuous speech hits maxUtteranceMs", () => {
-    const vad = new VadSegmenter({
-      sampleRate,
-      maxUtteranceMs: 1000,
-      preRollMs: 100,
-      silenceMs: 750,
-    });
-    const segments = vad.push(makeChunk(sampleRate, 1300, 0.15));
-    expect(segments).toHaveLength(1);
-    expect(segments[0]?.length).toBeGreaterThanOrEqual(sampleRate);
+  it("clamps out-of-range samples when sample rate already matches 16kHz", () => {
+    const pcm = downsampleTo16k(new Float32Array([-1.5, 0, 1.5]), 16_000, 16_000);
+    expect(Array.from(pcm)).toEqual([-32768, 0, 32767]);
   });
 });
 
@@ -148,6 +76,23 @@ describe("voice draft composition", () => {
       text: "Hello world",
       cursor: 11,
       pendingRange: null,
+    });
+  });
+
+  it("builds restore snapshot only when polish changed the raw ASR transcript", () => {
+    const unchanged = buildVoiceRestoreSnapshot("前缀：", "！", [
+      { id: "1", text: "帮我修一下", rawText: "帮我修一下", state: "done" },
+    ]);
+    expect(unchanged).toBeNull();
+
+    const changed = buildVoiceRestoreSnapshot("前缀：", "！", [
+      { id: "1", text: "帮我修一下", rawText: "嗯那个帮我修一下", state: "done" },
+      { id: "2", text: "这个报错。", rawText: "呃这个报错", state: "done" },
+    ]);
+    expect(changed).toEqual({
+      polishedText: "前缀：帮我修一下这个报错。！",
+      rawText: "前缀：嗯那个帮我修一下呃这个报错！",
+      rawCursor: "前缀：嗯那个帮我修一下呃这个报错".length,
     });
   });
 });

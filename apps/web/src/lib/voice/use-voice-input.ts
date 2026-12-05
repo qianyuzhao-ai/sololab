@@ -18,6 +18,12 @@ export interface VoiceDraftSegment {
   state: VoiceSegmentState;
 }
 
+export interface VoiceRestoreSnapshot {
+  polishedText: string;
+  rawText: string;
+  rawCursor: number;
+}
+
 interface UseVoiceInputOptions {
   /** 读取当前输入框内容和光标位置。 */
   getDraftSnapshot: () => { text: string; cursor: number };
@@ -89,6 +95,24 @@ export function composeVoiceDraft(
   return { text, cursor, pendingRange };
 }
 
+/**
+ * 计算一键“还原识别原文”的快照：仅当去水词确实改写了 ASR 原文时才返回。
+ */
+export function buildVoiceRestoreSnapshot(
+  prefix: string,
+  suffix: string,
+  segments: readonly VoiceDraftSegment[],
+): VoiceRestoreSnapshot | null {
+  const polishedBody = joinVoiceSegments(segments.map((segment) => segment.text));
+  const rawBody = joinVoiceSegments(segments.map((segment) => segment.rawText ?? segment.text));
+  if (!rawBody || rawBody === polishedBody) return null;
+  return {
+    polishedText: `${prefix}${polishedBody}${suffix}`,
+    rawText: `${prefix}${rawBody}${suffix}`,
+    rawCursor: prefix.length + rawBody.length,
+  };
+}
+
 function createId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -96,6 +120,7 @@ function createId(prefix: string): string {
 export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOptions) {
   const [status, setStatus] = useState<VoiceInputStatus>("idle");
   const [pendingRange, setPendingRange] = useState<VoicePendingRange | null>(null);
+  const [restoreSnapshot, setRestoreSnapshot] = useState<VoiceRestoreSnapshot | null>(null);
   const [error, setError] = useState<string>();
   const [needsSetup, setNeedsSetup] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -151,6 +176,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       if (session.disposed || sessionRef.current !== session) return;
       disposeSession(session);
       setPendingRange(null);
+      setRestoreSnapshot(null);
       setStatus("idle");
       if (message.includes("API Key")) setNeedsSetup(true);
       setError(message);
@@ -221,8 +247,14 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       }
 
       if (event.type === "session-done") {
+        const snapshot = buildVoiceRestoreSnapshot(
+          session.prefix,
+          session.suffix,
+          session.segments,
+        );
         disposeSession(session);
         setPendingRange(null);
+        setRestoreSnapshot(snapshot);
         setStatus("idle");
         return;
       }
@@ -237,6 +269,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
   const cancel = useCallback(() => {
     disposeSession(sessionRef.current);
     setPendingRange(null);
+    setRestoreSnapshot(null);
     setStatus("idle");
   }, [disposeSession]);
 
@@ -254,7 +287,22 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       setStatus("idle");
     }
     setPendingRange(null);
+    setRestoreSnapshot(null);
   }, [disposeSession]);
+
+  const dismissRestore = useCallback(() => {
+    setRestoreSnapshot(null);
+  }, []);
+
+  /** 把刚整理完的草稿一键退回 ASR 原始识别结果，避免轻量模型改偏专有名词。 */
+  const restoreRaw = useCallback(() => {
+    if (!restoreSnapshot) return;
+    const current = getDraftSnapshotRef.current();
+    if (current.text === restoreSnapshot.polishedText) {
+      applyDraftRef.current(restoreSnapshot.rawText, restoreSnapshot.rawCursor);
+    }
+    setRestoreSnapshot(null);
+  }, [restoreSnapshot]);
 
   const clearError = useCallback(() => {
     setError(undefined);
@@ -264,6 +312,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
   const startRecording = useCallback(async () => {
     setError(undefined);
     setNeedsSetup(false);
+    setRestoreSnapshot(null);
 
     if (!isDesktop) {
       setError("请在 Mac App 中使用语音输入");
@@ -370,13 +419,16 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
 
   return {
     status,
-    mode: "stream" as const,
     pendingRange,
+    canRestoreRaw: restoreSnapshot !== null,
+    restorableText: restoreSnapshot?.polishedText ?? null,
     error,
     needsSetup,
     elapsedSeconds,
     toggle,
     cancel,
+    restoreRaw,
+    dismissRestore,
     notifyManualEdit,
     clearError,
   };
