@@ -1,6 +1,6 @@
 import type { GitBranchesInfo } from "@sololab/desktop/api";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranch, Globe, Loader2, Plus } from "lucide-react";
+import { ChevronsUpDown, GitBranch, Globe, Loader2, Plus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { TextField } from "../../components/text-field.tsx";
@@ -40,7 +40,6 @@ const commandItemClass =
 export async function invalidateProjectGitQueries(queryClient: QueryClient, project: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["workspace", "git-branches", project] }),
-    queryClient.invalidateQueries({ queryKey: ["workspace", "session-branch-name", project] }),
     queryClient.invalidateQueries({ queryKey: ["workspace", "diff-branch", project] }),
     queryClient.invalidateQueries({ queryKey: ["workspace", "diff-base", project] }),
     queryClient.invalidateQueries({ queryKey: ["workspace", "diff-commits", project] }),
@@ -52,24 +51,24 @@ export async function invalidateProjectGitQueries(queryClient: QueryClient, proj
 }
 
 /**
- * 输入框底部工具栏的「分支选择」按钮。
+ * Git 分支选择与新建组件，支持新聊天输入框上方（composer）与会话面板（panel）两种样式。
  * 支持搜索并切换已有本地/远端分支，以及新建本地分支并立即切过去。
  */
 export function CodingBranchPicker({
   project,
+  variant = "composer",
   open,
   onOpenChange,
   disabled,
   activeTurnRunning,
-  onBranchChange,
   onError,
 }: {
   project: string;
+  variant?: "composer" | "panel";
   open: boolean;
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;
   activeTurnRunning?: boolean;
-  onBranchChange?: (branch: string | null) => void;
   onError?: (message: string | undefined) => void;
 }) {
   const queryClient = useQueryClient();
@@ -98,11 +97,7 @@ export function CodingBranchPicker({
 
   const info: GitBranchesInfo | undefined = branchesQuery.data;
   const displayBranch = info?.isGitRepo ? branchDisplayLabel(info) : null;
-
-  useEffect(() => {
-    onBranchChange?.(displayBranch);
-    return () => onBranchChange?.(null);
-  }, [displayBranch, onBranchChange]);
+  const isPanel = variant === "panel";
 
   // 每次打开面板清空上次搜索词并主动拉一次最新分支。
   useEffect(() => {
@@ -228,24 +223,44 @@ export function CodingBranchPicker({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="min-w-0 max-w-44"
+            size={isPanel ? "default" : "sm"}
+            className={
+              isPanel
+                ? "-mx-2 w-[calc(100%+1rem)] min-w-0 justify-start gap-3 px-2 font-normal"
+                : "min-w-0 max-w-56"
+            }
             disabled={disabled || busy}
             title={buttonTitle}
             aria-label={`Git 分支，当前 ${displayBranch}`}
           >
             {busy ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
+              <Loader2
+                className={isPanel ? "animate-spin text-muted-foreground" : "animate-spin"}
+                aria-hidden="true"
+              />
             ) : (
-              <GitBranch aria-hidden="true" />
+              <GitBranch
+                aria-hidden="true"
+                className={isPanel ? "text-muted-foreground" : undefined}
+              />
             )}
-            <span className="truncate">{displayBranch}</span>
+            {isPanel ? (
+              <>
+                <span className="min-w-0 flex-1 truncate text-left">{displayBranch}</span>
+                <ChevronsUpDown
+                  aria-hidden="true"
+                  className="ml-auto size-3.5 shrink-0 text-muted-foreground/70"
+                />
+              </>
+            ) : (
+              <span className="truncate">{displayBranch}</span>
+            )}
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          side="top"
+          side={isPanel ? "bottom" : "top"}
           align="start"
-          sideOffset={6}
+          sideOffset={isPanel ? 4 : 6}
           aria-label="切换或新建分支"
           className="w-64 gap-0 overflow-hidden p-0"
           onCloseAutoFocus={(event) => {

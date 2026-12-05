@@ -1,15 +1,6 @@
 import type { AgentMcpStatus } from "@sololab/desktop/api";
-import { useQuery } from "@tanstack/react-query";
-import {
-  ChevronRight,
-  Folder,
-  GitBranch,
-  Laptop,
-  LoaderCircle,
-  Minimize2,
-  Puzzle,
-} from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { ChevronRight, Folder, Laptop, LoaderCircle, Minimize2, Puzzle } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
   Collapsible,
@@ -32,10 +23,10 @@ import {
   type AgentUsagePoint,
   looksCompactedUsage,
 } from "../../lib/coding/session-reducer.ts";
-import { gitExec } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatTokens as formatCompactTokens } from "../../lib/usage-format.ts";
 import { cn } from "../../lib/utils.ts";
+import { CodingBranchPicker } from "./coding-branch-picker.tsx";
 import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
 /** 把 /Users/名字/xxx 写成 ~/xxx，路径短一点。 */
@@ -98,21 +89,14 @@ export function CodingSessionPanel({
   onOpenPlugins?: () => void;
   className?: string;
 }) {
-  const branch = useQuery({
-    queryKey: ["workspace", "session-branch-name", project],
-    enabled: isDesktop && Boolean(project),
-    retry: false,
-    refetchInterval: 10_000,
-    queryFn: async () => {
-      if (!project) return null;
-      const git = async (args: string[]) => {
-        const result = await gitExec(project, args);
-        return result.exitCode === 0 ? result.stdout.trim() : undefined;
-      };
-      const name = await git(["rev-parse", "--abbrev-ref", "HEAD"]);
-      return (name === "HEAD" ? await git(["rev-parse", "--short", "HEAD"]) : name) ?? null;
-    },
-  });
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [branchError, setBranchError] = useState<string>();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时收起分支弹层并清掉错误提示。
+  useEffect(() => {
+    setBranchOpen(false);
+    setBranchError(undefined);
+  }, [project]);
 
   const turns = sessionState?.turns ?? [];
   const tasks = useMemo(() => activeToolCalls(turns), [turns]);
@@ -165,7 +149,22 @@ export function CodingSessionPanel({
             <span className="text-muted-foreground">没有项目</span>
           )}
         </Row>
-        {branch.data && <Row icon={<GitBranch />}>{branch.data}</Row>}
+        {isDesktop && project && (
+          <CodingBranchPicker
+            project={project}
+            variant="panel"
+            open={branchOpen}
+            onOpenChange={setBranchOpen}
+            disabled={busy}
+            activeTurnRunning={busy}
+            onError={setBranchError}
+          />
+        )}
+        {branchError && (
+          <p role="alert" className="mt-1 break-words text-xs text-destructive">
+            {branchError}
+          </p>
+        )}
       </section>
 
       <Expandable

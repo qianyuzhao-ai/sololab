@@ -14,6 +14,7 @@ import type {
   SkillEntry,
   UsageDailyPoint,
 } from "@sololab/desktop/api";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Folder,
@@ -107,6 +108,7 @@ import {
   sanitizeComposerTokens,
 } from "../../lib/coding/composer-tokens.ts";
 import { buildContextUsageDetails } from "../../lib/coding/context-usage.ts";
+import { branchDisplayLabel } from "../../lib/coding/git-branch.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
   attachmentRequests,
@@ -117,7 +119,11 @@ import { extractTurnPlan } from "../../lib/coding/plan.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
-import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
+import {
+  droppedAttachments,
+  gitListBranches,
+  pickAttachments as pickAttachmentPaths,
+} from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { usePreferences } from "../../lib/preferences.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
@@ -407,10 +413,15 @@ function CodingMainContent({
   const [openMenu, setOpenMenu] = useState<
     "project" | "branch" | "agent" | "model" | "mode" | null
   >(null);
-  const [currentBranch, setCurrentBranch] = useState<string | null>(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
   const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
   const isNewChat = !sessionId && canCreateDraft;
+
+  useEffect(() => {
+    if (!isNewChat && (openMenu === "project" || openMenu === "branch")) {
+      setOpenMenu(null);
+    }
+  }, [isNewChat, openMenu]);
 
   useEffect(() => {
     if (!isDesktop || !isNewChat) return;
@@ -438,6 +449,15 @@ function CodingMainContent({
     };
   const [usageOpen, setUsageOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const statusBranchQuery = useQuery({
+    queryKey: ["workspace", "git-branches", project],
+    enabled: isDesktop && Boolean(project) && statusOpen,
+    retry: false,
+    queryFn: () => gitListBranches(project as string),
+  });
+  const currentBranch = statusBranchQuery.data?.isGitRepo
+    ? branchDisplayLabel(statusBranchQuery.data)
+    : null;
   const sendLock = useRef(false);
   const stopLock = useRef(false);
   const { scrollToEnd } = useMessageScroller();
@@ -1444,6 +1464,68 @@ function CodingMainContent({
                   isRunning
                 />
               )}
+              {isNewChat && (
+                <section
+                  aria-label="新聊天工作区"
+                  className="flex min-w-0 flex-wrap items-center gap-1 px-1"
+                >
+                  <DropdownMenu
+                    modal={false}
+                    open={openMenu === "project"}
+                    onOpenChange={handleMenuOpenChange("project")}
+                  >
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="min-w-0 max-w-56"
+                        disabled={projectMenuDisabled || sending}
+                        title={project}
+                        aria-label={`聊天项目，${project ? projectName(project) : "无项目"}`}
+                      >
+                        <Folder aria-hidden="true" />
+                        <span className="truncate">
+                          {project ? projectName(project) : "无项目"}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent side="top" align="start" className="w-max">
+                      <DropdownMenuItem disabled={!project} onSelect={() => onSelectProject(null)}>
+                        <MessageSquare aria-hidden="true" />
+                        不在项目中聊天
+                      </DropdownMenuItem>
+                      {projects.length > 0 && <DropdownMenuSeparator />}
+                      {projects.slice(0, 8).map((path) => (
+                        <DropdownMenuItem
+                          key={path}
+                          disabled={path === project}
+                          title={path}
+                          onSelect={() => onSelectProject(path)}
+                        >
+                          <Folder aria-hidden="true" />
+                          {projectName(path)}
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={onChooseProject}>
+                        <FolderOpen aria-hidden="true" />
+                        选择新项目
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  {isDesktop && project && (
+                    <CodingBranchPicker
+                      project={project}
+                      open={openMenu === "branch"}
+                      onOpenChange={handleMenuOpenChange("branch")}
+                      disabled={projectMenuDisabled || sending || Boolean(activeTurn)}
+                      activeTurnRunning={Boolean(activeTurn)}
+                      onError={setActionError}
+                    />
+                  )}
+                </section>
+              )}
               <Popover open={attachmentMenuOpen} onOpenChange={setAttachmentMenuOpen}>
                 <PopoverAnchor className="relative w-full">
                   {slashOpen && (
@@ -1588,66 +1670,7 @@ function CodingMainContent({
                 </PopoverContent>
               </Popover>
 
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 px-1">
-                <div className="mr-auto flex min-w-0 max-w-full items-center gap-1">
-                  <DropdownMenu
-                    modal={false}
-                    open={openMenu === "project"}
-                    onOpenChange={handleMenuOpenChange("project")}
-                  >
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="min-w-0 max-w-48"
-                        disabled={projectMenuDisabled || sending}
-                        title={project}
-                        aria-label={`聊天项目，${project ? projectName(project) : "无项目"}`}
-                      >
-                        <Folder aria-hidden="true" />
-                        <span className="truncate">
-                          {project ? projectName(project) : "无项目"}
-                        </span>
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent side="top" align="start" className="w-max">
-                      <DropdownMenuItem disabled={!project} onSelect={() => onSelectProject(null)}>
-                        <MessageSquare aria-hidden="true" />
-                        不在项目中聊天
-                      </DropdownMenuItem>
-                      {projects.length > 0 && <DropdownMenuSeparator />}
-                      {projects.slice(0, 8).map((path) => (
-                        <DropdownMenuItem
-                          key={path}
-                          disabled={path === project}
-                          title={path}
-                          onSelect={() => onSelectProject(path)}
-                        >
-                          <Folder aria-hidden="true" />
-                          {projectName(path)}
-                        </DropdownMenuItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onSelect={onChooseProject}>
-                        <FolderOpen aria-hidden="true" />
-                        选择新项目
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-
-                  {isDesktop && project && (
-                    <CodingBranchPicker
-                      project={project}
-                      open={openMenu === "branch"}
-                      onOpenChange={handleMenuOpenChange("branch")}
-                      disabled={projectMenuDisabled || sending || Boolean(activeTurn)}
-                      activeTurnRunning={Boolean(activeTurn)}
-                      onBranchChange={setCurrentBranch}
-                      onError={setActionError}
-                    />
-                  )}
-                </div>
-
+              <div className="flex min-w-0 flex-wrap items-center gap-1 px-1">
                 {agentOptions && agentOptions.length > 0 && (
                   <DropdownMenu
                     modal={false}
@@ -1739,7 +1762,7 @@ function CodingMainContent({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                       side="top"
-                      align="end"
+                      align="start"
                       className="max-h-96 min-w-48 overflow-y-auto"
                     >
                       {model && (
@@ -1950,7 +1973,7 @@ function CodingMainContent({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                       side="top"
-                      align="end"
+                      align="start"
                       className="w-72 min-w-0 max-w-(--radix-dropdown-menu-content-available-width) p-1.5"
                     >
                       <DropdownMenuLabel className="px-2 text-muted-foreground">
@@ -1994,6 +2017,7 @@ function CodingMainContent({
                     <Button
                       variant="ghost"
                       size="icon-xs"
+                      className="ml-auto"
                       aria-label={contextLabel}
                       title={contextLabel}
                     >

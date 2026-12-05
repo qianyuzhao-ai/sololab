@@ -200,9 +200,6 @@ export function CodingFilesPanel({
       if (gitRefChanged) {
         gitRefChanged = false;
         void queryClient.invalidateQueries({ queryKey: ["workspace", "git-branches", project] });
-        void queryClient.invalidateQueries({
-          queryKey: ["workspace", "session-branch-name", project],
-        });
       }
       dirs.clear();
       files.clear();
