@@ -388,6 +388,9 @@ const api: DesktopApi = {
     importExternals: (inputs) => invoke(channels.mcpImportExternals, inputs),
     probeExternal: (id) => invoke(channels.mcpProbeExternal, id),
     probeInput: (input) => invoke(channels.mcpProbeInput, input),
+    authorizeRemote: (input) => invoke(channels.mcpAuthorizeRemote, input),
+    cancelAuthorize: (url) => invoke(channels.mcpCancelAuthorize, url),
+    revokeRemoteAuth: (url) => invoke(channels.mcpRevokeRemoteAuth, url),
     onEvent: (listener) => on<McpEvent>(channels.mcpEvent, listener),
   },
   skills: {

@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -23,11 +23,18 @@ import {
   type ExternalMcpServerInput,
   type McpEvent,
   type McpKeyValue,
+  type McpOAuthStatus,
   type McpProbeResult,
+  type McpRemoteAuthInput,
   type McpSnapshot,
   type McpToolInfo,
 } from "../shared/mcp.ts";
 import { buildAugmentedPath, resolveBinaryPath } from "./agent-config.ts";
+import {
+  hasExplicitAuthorizationHeader,
+  McpOAuthManager,
+  normalizeOAuthServerKey,
+} from "./mcp-oauth.ts";
 
 export interface BuiltinMcpServerLike {
   readonly url: string | undefined;
@@ -43,6 +50,9 @@ export type BuiltinMcpEntry = {
 
 export type McpManagerOptions = {
   file: string;
+  oauthFile?: string;
+  openExternal?: (url: string) => Promise<void>;
+  oauthTimeoutMs?: number;
   builtins: readonly BuiltinMcpEntry[];
   clientInfo?: { name: string; version: string };
   builtinProbeTimeoutMs?: number;
@@ -262,6 +272,30 @@ export function validateExternalMcpInput(raw: unknown): ExternalMcpServerInput {
   throw new Error("不支持的 MCP 传输类型，仅支持 stdio、http 或 sse");
 }
 
+function validateRemoteAuthInput(raw: unknown): McpRemoteAuthInput {
+  if (!isRecord(raw)) throw new Error("远程 MCP 授权参数必须是对象");
+  const transport = raw.transport;
+  if (transport !== "http" && transport !== "sse") {
+    throw new Error("仅远程 HTTP 或 SSE MCP 支持浏览器 OAuth 授权");
+  }
+  if (typeof raw.url !== "string") throw new Error("服务地址必须是字符串");
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.url.trim());
+  } catch {
+    throw new Error("请输入合法的 http 或 https 服务地址");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("远程 MCP 地址只支持 http 或 https 协议");
+  }
+  const headers = normalizeHeadersList(raw.headers);
+  return {
+    transport,
+    url: parsed.toString(),
+    headers,
+  };
+}
+
 function buildProcessEnv(extraEnv: readonly McpKeyValue[]): Record<string, string> {
   const base = withLoopbackNoProxy({
     ...process.env,
@@ -321,6 +355,7 @@ function formatProbeError(error: unknown, stderrText: string): string {
 
 export class McpManager {
   readonly #file: string;
+  readonly #oauth: McpOAuthManager;
   readonly #builtins = new Map<BuiltinMcpId, BuiltinMcpEntry>();
   readonly #builtinOrder: BuiltinMcpId[] = [];
   readonly #builtinErrors = new Map<BuiltinMcpId, string>();
@@ -333,6 +368,15 @@ export class McpManager {
 
   constructor(options: McpManagerOptions) {
     this.#file = options.file;
+    this.#oauth = new McpOAuthManager({
+      file: options.oauthFile ?? join(dirname(options.file), "mcp-oauth.json"),
+      openExternal:
+        options.openExternal ??
+        (async () => {
+          throw new Error("当前环境不支持打开系统默认浏览器");
+        }),
+      authTimeoutMs: options.oauthTimeoutMs,
+    });
     this.#clientInfo = options.clientInfo ?? { name: "sololab-probe", version: "1.0.0" };
     this.#builtinProbeTimeoutMs = options.builtinProbeTimeoutMs ?? DEFAULT_BUILTIN_PROBE_TIMEOUT_MS;
     this.#externalProbeTimeoutMs =
@@ -365,6 +409,7 @@ export class McpManager {
   }
 
   async stopAllBuiltins(): Promise<void> {
+    this.#oauth.cancel();
     await Promise.allSettled(
       this.#builtinOrder.map(async (id) => {
         const entry = this.#builtins.get(id);
@@ -386,6 +431,7 @@ export class McpManager {
       await this.#startupPromise.catch(() => {});
     }
     const config = await this.#readConfig();
+    const oauthStatuses = await this.#oauth.getAllStatuses();
     const builtins: BuiltinMcpInfo[] = this.#builtinOrder.map((id) => {
       const entry = this.#builtins.get(id);
       const url = entry?.server.url ?? null;
@@ -401,7 +447,7 @@ export class McpManager {
     });
     return {
       builtins,
-      externals: config.externals.map((item) => this.#cloneExternal(item)),
+      externals: config.externals.map((item) => this.#cloneExternal(item, oauthStatuses)),
     };
   }
 
@@ -512,11 +558,22 @@ export class McpManager {
   async removeExternal(id: string): Promise<void> {
     const targetId = id.trim();
     if (!targetId) throw new Error("外部 MCP id 不能为空");
+    let orphanOAuthUrl: string | undefined;
     await this.#mutateConfig((config) => {
       const index = config.externals.findIndex((item) => item.id === targetId);
       if (index === -1) throw new Error("找不到要删除的外部 MCP 服务");
-      config.externals.splice(index, 1);
+      const [removed] = config.externals.splice(index, 1);
+      if (removed && removed.transport !== "stdio") {
+        const removedKey = normalizeOAuthServerKey(removed.url);
+        const stillUsed = config.externals.some(
+          (item) => item.transport !== "stdio" && normalizeOAuthServerKey(item.url) === removedKey,
+        );
+        if (!stillUsed) orphanOAuthUrl = removed.url;
+      }
     });
+    if (orphanOAuthUrl) {
+      await this.#oauth.revoke(orphanOAuthUrl).catch(() => {});
+    }
     this.#emitChanged();
   }
 
@@ -571,6 +628,39 @@ export class McpManager {
     return this.#probeServerSpec(input);
   }
 
+  /** 启动系统默认浏览器完成远程 MCP OAuth 2.1 授权，成功后自动再做一次连通性探测并返回工具列表。 */
+  async authorizeRemote(rawInput: unknown): Promise<McpProbeResult> {
+    const input = validateRemoteAuthInput(rawInput);
+    await this.#oauth.authorize(input);
+    this.#emitChanged();
+    return this.#probeServerSpec({
+      name: "oauth-probe",
+      transport: input.transport,
+      url: input.url,
+      headers: input.headers ?? [],
+    });
+  }
+
+  /** 取消正在等待中的浏览器 OAuth 授权回调。 */
+  cancelAuthorize(url?: string): void {
+    this.#oauth.cancel(url);
+  }
+
+  /** 清除某个远程 MCP 已保存的 OAuth 授权凭证。 */
+  async revokeRemoteAuth(url: string): Promise<void> {
+    let parsed: URL;
+    try {
+      parsed = new URL(url.trim());
+    } catch {
+      throw new Error("请输入合法的远程 MCP 地址");
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("远程 MCP 地址只支持 http 或 https 协议");
+    }
+    await this.#oauth.revoke(parsed.toString());
+    this.#emitChanged();
+  }
+
   /** 将已启用的外部 MCP 转成标准 ACP `McpServer[]` 配置，随 session/new/load/fork 下发。 */
   async getEnabledExternalAcpServers(): Promise<McpServer[]> {
     const config = await this.#readConfig();
@@ -586,11 +676,18 @@ export class McpManager {
           env: item.env.map((entry) => ({ name: entry.name, value: entry.value })),
         });
       } else {
+        const headers = item.headers.map((entry) => ({ name: entry.name, value: entry.value }));
+        if (!hasExplicitAuthorizationHeader(headers)) {
+          const accessToken = await this.#oauth.getValidAccessToken(item.url);
+          if (accessToken) {
+            headers.push({ name: "Authorization", value: `Bearer ${accessToken}` });
+          }
+        }
         servers.push({
           type: item.transport,
           name: item.name,
           url: item.url,
-          headers: item.headers.map((entry) => ({ name: entry.name, value: entry.value })),
+          headers,
         });
       }
     }
@@ -615,27 +712,51 @@ export class McpManager {
   async #probeServerSpec(
     spec: ExternalMcpServerInput | ExternalMcpServer,
   ): Promise<McpProbeResult> {
-    if (spec.transport === "http") {
+    if (spec.transport === "http" || spec.transport === "sse") {
       const headers = buildHeadersInit(spec.headers ?? []);
-      return this.#probeWithTransport(
-        () =>
-          new StreamableHTTPClientTransport(
-            new URL(spec.url),
-            headers ? { requestInit: { headers } } : undefined,
-          ),
+      const explicitAuth = hasExplicitAuthorizationHeader(spec.headers);
+      const hasTokens = !explicitAuth && (await this.#oauth.hasStoredTokens(spec.url));
+      const createRemoteTransport = (
+        authProvider?: ReturnType<McpOAuthManager["createSilentProvider"]>["provider"],
+      ) => {
+        const options = {
+          ...(headers ? { requestInit: { headers } } : {}),
+          ...(authProvider ? { authProvider } : {}),
+        };
+        const hasOptions = Object.keys(options).length > 0;
+        return spec.transport === "sse"
+          ? new SSEClientTransport(new URL(spec.url), hasOptions ? options : undefined)
+          : new StreamableHTTPClientTransport(new URL(spec.url), hasOptions ? options : undefined);
+      };
+
+      if (hasTokens) {
+        const silent = this.#oauth.createSilentProvider(spec.url);
+        const { result } = await this.#probeWithTransportDetailed(
+          () => createRemoteTransport(silent.provider),
+          this.#externalProbeTimeoutMs,
+        );
+        if (!result.ok && silent.didRequireInteractiveAuth()) {
+          return {
+            ...result,
+            authRequired: true,
+            error: "该远程 MCP 的授权已失效，需要重新通过浏览器完成 OAuth 授权登录",
+          };
+        }
+        return result;
+      }
+
+      const { result, rawError } = await this.#probeWithTransportDetailed(
+        () => createRemoteTransport(),
         this.#externalProbeTimeoutMs,
       );
-    }
-    if (spec.transport === "sse") {
-      const headers = buildHeadersInit(spec.headers ?? []);
-      return this.#probeWithTransport(
-        () =>
-          new SSEClientTransport(
-            new URL(spec.url),
-            headers ? { requestInit: { headers } } : undefined,
-          ),
-        this.#externalProbeTimeoutMs,
-      );
+      if (!result.ok && !explicitAuth && (await this.#oauth.supportsOAuth(spec.url, rawError))) {
+        return {
+          ...result,
+          authRequired: true,
+          error: "该远程 MCP 需要通过浏览器完成 OAuth 授权登录后才能连接",
+        };
+      }
+      return result;
     }
 
     if (spec.transport !== "stdio") {
@@ -684,6 +805,24 @@ export class McpManager {
       transport: StreamableHTTPClientTransport | SSEClientTransport | StdioClientTransport,
     ) => () => string,
   ): Promise<McpProbeResult> {
+    const { result } = await this.#probeWithTransportDetailed(
+      createTransport,
+      timeoutMs,
+      attachStderr,
+    );
+    return result;
+  }
+
+  async #probeWithTransportDetailed(
+    createTransport: () =>
+      | StreamableHTTPClientTransport
+      | SSEClientTransport
+      | StdioClientTransport,
+    timeoutMs: number,
+    attachStderr?: (
+      transport: StreamableHTTPClientTransport | SSEClientTransport | StdioClientTransport,
+    ) => () => string,
+  ): Promise<{ result: McpProbeResult; rawError?: unknown }> {
     const startedAt = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -699,26 +838,31 @@ export class McpManager {
       const serverVersion = client.getServerVersion();
       const instructions = client.getInstructions();
       return {
-        ok: true,
-        latencyMs: Date.now() - startedAt,
-        ...(serverVersion
-          ? {
-              serverInfo: {
-                name: serverVersion.name,
-                ...(serverVersion.title ? { title: serverVersion.title } : {}),
-                ...(serverVersion.version ? { version: serverVersion.version } : {}),
-              },
-            }
-          : {}),
-        ...(instructions ? { instructions } : {}),
-        tools,
+        result: {
+          ok: true,
+          latencyMs: Date.now() - startedAt,
+          ...(serverVersion
+            ? {
+                serverInfo: {
+                  name: serverVersion.name,
+                  ...(serverVersion.title ? { title: serverVersion.title } : {}),
+                  ...(serverVersion.version ? { version: serverVersion.version } : {}),
+                },
+              }
+            : {}),
+          ...(instructions ? { instructions } : {}),
+          tools,
+        },
       };
     } catch (error) {
       return {
-        ok: false,
-        latencyMs: Date.now() - startedAt,
-        tools: [],
-        error: formatProbeError(error, readStderr()),
+        result: {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          tools: [],
+          error: formatProbeError(error, readStderr()),
+        },
+        rawError: error,
       };
     } finally {
       clearTimeout(timer);
@@ -785,7 +929,10 @@ export class McpManager {
     };
   }
 
-  #cloneExternal(server: ExternalMcpServer): ExternalMcpServer {
+  #cloneExternal(
+    server: ExternalMcpServer,
+    oauthStatuses?: ReadonlyMap<string, McpOAuthStatus>,
+  ): ExternalMcpServer {
     if (server.transport === "stdio") {
       return {
         ...server,
@@ -793,9 +940,11 @@ export class McpManager {
         env: server.env.map((item) => ({ ...item })),
       };
     }
+    const oauth = oauthStatuses?.get(normalizeOAuthServerKey(server.url));
     return {
       ...server,
       headers: server.headers.map((item) => ({ ...item })),
+      ...(oauth ? { oauth: { ...oauth } } : {}),
     };
   }
 

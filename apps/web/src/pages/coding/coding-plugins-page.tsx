@@ -16,7 +16,9 @@ import {
   ChevronRight,
   Code2,
   Copy,
+  ExternalLink,
   FileJson,
+  KeyRound,
   Pencil,
   Plug,
   Plus,
@@ -167,6 +169,7 @@ export type CodingPluginsViewProps = {
   error?: string;
   initialProbes?: Record<string, McpProbeResult>;
   probingIds?: ReadonlySet<string>;
+  authorizingExternalIds?: ReadonlySet<string>;
   busyBuiltinIds?: ReadonlySet<BuiltinMcpId>;
   busyExternalIds?: ReadonlySet<string>;
   onRefresh?: () => void;
@@ -175,6 +178,8 @@ export type CodingPluginsViewProps = {
   onProbeBuiltin?: (id: BuiltinMcpId) => void;
   onToggleExternal?: (id: string, enabled: boolean) => void;
   onProbeExternal?: (id: string) => void;
+  onAuthorizeExternal?: (server: ExternalMcpServer) => void;
+  onRevokeExternalAuth?: (server: ExternalMcpServer) => void;
   onSaveExternal?: (input: ExternalMcpServerInput, editingId?: string) => Promise<void>;
   onImportExternals?: (
     inputs: ExternalMcpServerInput[],
@@ -208,6 +213,9 @@ export function CodingPluginsPage() {
   const [error, setError] = useState("");
   const [probes, setProbes] = useState<Record<string, McpProbeResult>>({});
   const [probingIds, setProbingIds] = useState<Set<string>>(() => new Set());
+  const [authorizingExternalIds, setAuthorizingExternalIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [busyBuiltinIds, setBusyBuiltinIds] = useState<Set<BuiltinMcpId>>(() => new Set());
   const [busyExternalIds, setBusyExternalIds] = useState<Set<string>>(() => new Set());
   const autoProbedBuiltins = useRef(false);
@@ -437,6 +445,60 @@ export function CodingPluginsPage() {
     }
   };
 
+  const handleAuthorizeExternal = async (server: ExternalMcpServer) => {
+    if (!isDesktop || server.transport === "stdio") return;
+    const key = `ext:${server.id}`;
+    setAuthorizingExternalIds((prev) => new Set(prev).add(server.id));
+    try {
+      const result = await desktop().mcp.authorizeRemote({
+        transport: server.transport,
+        url: server.url,
+        headers: server.headers,
+      });
+      setProbes((prev) => ({ ...prev, [key]: result }));
+      await reload();
+      await refreshAgentStatus().catch(() => {});
+      if (result.ok) {
+        toast.success(`已完成 ${server.name} 授权（发现 ${result.tools.length} 个工具）`);
+      } else {
+        toast.error(result.error || `${server.name} 连接失败`);
+      }
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : `授权 ${server.name} 失败`);
+    } finally {
+      setAuthorizingExternalIds((prev) => {
+        const next = new Set(prev);
+        next.delete(server.id);
+        return next;
+      });
+    }
+  };
+
+  const handleRevokeExternalAuth = async (server: ExternalMcpServer) => {
+    if (!isDesktop || server.transport === "stdio") return;
+    const key = `ext:${server.id}`;
+    setBusyExternalIds((prev) => new Set(prev).add(server.id));
+    try {
+      await desktop().mcp.revokeRemoteAuth(server.url);
+      setProbes((prev) => {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
+      await reload();
+      await refreshAgentStatus().catch(() => {});
+      toast.success(`已清除 ${server.name} 的浏览器授权`);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "清除授权失败");
+    } finally {
+      setBusyExternalIds((prev) => {
+        const next = new Set(prev);
+        next.delete(server.id);
+        return next;
+      });
+    }
+  };
+
   const handleToggleSkill = async (skill: SkillEntry, enabled: boolean) => {
     if (!isDesktop) return;
     setBusySkillIds((prev) => new Set(prev).add(skill.id));
@@ -500,6 +562,7 @@ export function CodingPluginsPage() {
       error={error}
       initialProbes={probes}
       probingIds={probingIds}
+      authorizingExternalIds={authorizingExternalIds}
       busyBuiltinIds={busyBuiltinIds}
       busyExternalIds={busyExternalIds}
       onRefresh={() => void reload({ probeBuiltins: true })}
@@ -508,6 +571,8 @@ export function CodingPluginsPage() {
       onProbeBuiltin={(id) => void probeBuiltin(id)}
       onToggleExternal={(id, enabled) => void handleToggleExternal(id, enabled)}
       onProbeExternal={(id) => void probeExternal(id)}
+      onAuthorizeExternal={(server) => void handleAuthorizeExternal(server)}
+      onRevokeExternalAuth={(server) => void handleRevokeExternalAuth(server)}
       onSaveExternal={handleSaveExternal}
       onImportExternals={handleImportExternals}
       onRemoveExternal={(server) => void handleRemoveExternal(server)}
@@ -536,6 +601,7 @@ export function CodingPluginsView({
   error = "",
   initialProbes = {},
   probingIds = new Set<string>(),
+  authorizingExternalIds = new Set<string>(),
   busyBuiltinIds = new Set<BuiltinMcpId>(),
   busyExternalIds = new Set<string>(),
   onRefresh,
@@ -544,6 +610,8 @@ export function CodingPluginsView({
   onProbeBuiltin,
   onToggleExternal,
   onProbeExternal,
+  onAuthorizeExternal,
+  onRevokeExternalAuth,
   onSaveExternal,
   onImportExternals,
   onRemoveExternal,
@@ -1114,7 +1182,10 @@ export function CodingPluginsView({
                             const probeKey = `ext:${server.id}`;
                             const probe = initialProbes[probeKey];
                             const probing = probingIds.has(probeKey);
+                            const authorizing = authorizingExternalIds.has(server.id);
                             const busy = busyExternalIds.has(server.id);
+                            const isRemote = server.transport !== "stdio";
+                            const isOAuthAuthorized = isRemote && Boolean(server.oauth?.authorized);
                             const summary = formatExternalCommandSummary(server);
                             const extraCount =
                               server.transport === "stdio"
@@ -1133,6 +1204,26 @@ export function CodingPluginsView({
                                       label: "测试连接",
                                       icon: Wrench,
                                       onSelect: () => onProbeExternal(server.id),
+                                    },
+                                  ]
+                                : []),
+                              ...(isRemote && onAuthorizeExternal
+                                ? [
+                                    {
+                                      key: "authorize",
+                                      label: isOAuthAuthorized ? "重新授权登录" : "浏览器授权登录",
+                                      icon: ExternalLink,
+                                      onSelect: () => onAuthorizeExternal(server),
+                                    },
+                                  ]
+                                : []),
+                              ...(isOAuthAuthorized && onRevokeExternalAuth
+                                ? [
+                                    {
+                                      key: "revoke-auth",
+                                      label: "清除授权",
+                                      icon: KeyRound,
+                                      onSelect: () => onRevokeExternalAuth(server),
                                     },
                                   ]
                                 : []),
@@ -1196,6 +1287,14 @@ export function CodingPluginsView({
                                     >
                                       {transportBadgeLabel(server.transport)}
                                     </Badge>
+                                    {isOAuthAuthorized && (
+                                      <Badge
+                                        variant="secondary"
+                                        className="shrink-0 px-1.5 py-0 text-[10px] text-emerald-700 dark:text-emerald-300"
+                                      >
+                                        已授权
+                                      </Badge>
+                                    )}
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1.5">
                                     <Switch
@@ -1270,8 +1369,14 @@ export function CodingPluginsView({
                                   <ToolListSection
                                     probe={probe}
                                     probing={probing}
+                                    authorizing={authorizing}
                                     canProbe={Boolean(onProbeExternal)}
                                     onProbe={() => onProbeExternal?.(server.id)}
+                                    onAuthorize={
+                                      isRemote && onAuthorizeExternal
+                                        ? () => onAuthorizeExternal(server)
+                                        : undefined
+                                    }
                                     idleLabel="点击测试连接以拉取可用工具"
                                   />
                                 </CardContent>
@@ -1377,14 +1482,18 @@ export function CodingPluginsView({
 function ToolListSection({
   probe,
   probing,
+  authorizing = false,
   canProbe,
   onProbe,
+  onAuthorize,
   idleLabel = "尚未探测工具列表",
 }: {
   probe?: McpProbeResult;
   probing: boolean;
+  authorizing?: boolean;
   canProbe: boolean;
   onProbe: () => void;
+  onAuthorize?: () => void;
   idleLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -1403,28 +1512,50 @@ function ToolListSection({
             />
           )}
           <span className="truncate">
-            {probing
-              ? "正在检测连接与工具…"
-              : probe
-                ? probe.ok
-                  ? `共 ${probe.tools.length} 个工具 · ${probe.latencyMs}ms`
-                  : `连接失败：${probe.error ?? "未知错误"}`
-                : idleLabel}
+            {authorizing
+              ? "等待系统默认浏览器完成授权…"
+              : probing
+                ? "正在检测连接与工具…"
+                : probe
+                  ? probe.ok
+                    ? `共 ${probe.tools.length} 个工具 · ${probe.latencyMs}ms`
+                    : probe.authRequired
+                      ? "需要浏览器 OAuth 授权登录"
+                      : `连接失败：${probe.error ?? "未知错误"}`
+                  : idleLabel}
           </span>
         </CollapsibleTrigger>
 
-        {canProbe && (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={probing}
-            onClick={onProbe}
-            className="shrink-0"
-          >
-            {probing ? <Spinner aria-hidden="true" className="size-3" /> : "测试连接"}
-          </Button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {!probing && !authorizing && probe && !probe.ok && probe.authRequired && onAuthorize && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={onAuthorize}
+              className="shrink-0"
+            >
+              <ExternalLink aria-hidden="true" className="size-3" />
+              前往浏览器授权
+            </Button>
+          )}
+          {canProbe && (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={probing || authorizing}
+              onClick={onProbe}
+              className="shrink-0"
+            >
+              {probing || authorizing ? (
+                <Spinner aria-hidden="true" className="size-3" />
+              ) : (
+                "测试连接"
+              )}
+            </Button>
+          )}
+        </div>
       </div>
 
       {probe?.ok && probe.tools.length > 0 && (

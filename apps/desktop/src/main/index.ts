@@ -175,6 +175,8 @@ const BROWSER_MCP_PORT = app.isPackaged ? 47827 : 47828;
 /** 统一管理 4 个内置 MCP 与用户接入的外部 MCP。 */
 const mcpManager = new McpManager({
   file: join(app.getPath("userData"), "mcp-config.json"),
+  oauthFile: join(app.getPath("userData"), "mcp-oauth.json"),
+  openExternal: (url) => shell.openExternal(url),
   clientInfo: { name: "sololab", version: app.getVersion() },
   builtins: [
     { id: "sololab_notes", preferredPort: NOTES_MCP_PORT, server: notesMcp },
@@ -1240,6 +1242,15 @@ function registerIpc() {
   });
   handle(channels.mcpProbeExternal, (_event, id: unknown) => mcpManager.probeExternal(string(id)));
   handle(channels.mcpProbeInput, (_event, input: unknown) => mcpManager.probeInput(input));
+  handle(channels.mcpAuthorizeRemote, (_event, input: unknown) =>
+    mcpManager.authorizeRemote(input),
+  );
+  handle(channels.mcpCancelAuthorize, (_event, url: unknown) => {
+    mcpManager.cancelAuthorize(typeof url === "string" && url.trim() ? url : undefined);
+  });
+  handle(channels.mcpRevokeRemoteAuth, (_event, url: unknown) =>
+    mcpManager.revokeRemoteAuth(string(url)),
+  );
 
   // ---- Skills (~/.agents/skills/) ----
   handle(channels.skillsSnapshot, () => skillManager.snapshot());

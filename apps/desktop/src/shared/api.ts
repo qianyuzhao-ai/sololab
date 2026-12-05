@@ -8,6 +8,7 @@ import type {
   ExternalMcpServerInput,
   McpEvent,
   McpProbeResult,
+  McpRemoteAuthInput,
   McpSnapshot,
 } from "./mcp.ts";
 import type {
@@ -189,7 +190,9 @@ export {
   type ExternalMcpTransport,
   type McpEvent,
   type McpKeyValue,
+  type McpOAuthStatus,
   type McpProbeResult,
+  type McpRemoteAuthInput,
   type McpSnapshot,
   type McpToolInfo,
 } from "./mcp.ts";
@@ -675,6 +678,9 @@ export interface DesktopApi {
     importExternals(inputs: ExternalMcpServerInput[]): Promise<ExternalMcpImportResult>;
     probeExternal(id: string): Promise<McpProbeResult>;
     probeInput(input: ExternalMcpServerInput): Promise<McpProbeResult>;
+    authorizeRemote(input: McpRemoteAuthInput): Promise<McpProbeResult>;
+    cancelAuthorize(url?: string): Promise<void>;
+    revokeRemoteAuth(url: string): Promise<void>;
     onEvent(listener: (event: McpEvent) => void): () => void;
   };
   /** 全局 `~/.agents/skills/` Skill 扫描、启停、新建、导入与删除。 */
@@ -858,6 +864,9 @@ export const channels = {
   mcpImportExternals: "mcp:import-externals",
   mcpProbeExternal: "mcp:probe-external",
   mcpProbeInput: "mcp:probe-input",
+  mcpAuthorizeRemote: "mcp:authorize-remote",
+  mcpCancelAuthorize: "mcp:cancel-authorize",
+  mcpRevokeRemoteAuth: "mcp:revoke-remote-auth",
   mcpEvent: "mcp:event",
   skillsSnapshot: "skills:snapshot",
   skillsRead: "skills:read",

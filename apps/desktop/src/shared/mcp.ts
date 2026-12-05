@@ -45,6 +45,20 @@ type ExternalMcpBase = {
   updatedAt: string;
 };
 
+/** 远程 MCP 的 OAuth 授权状态摘要（不包含原始令牌）。 */
+export type McpOAuthStatus = {
+  authorized: boolean;
+  expiresAt?: string;
+  scope?: string;
+};
+
+/** 发起远程 MCP 浏览器 OAuth 授权时的入参。 */
+export type McpRemoteAuthInput = {
+  url: string;
+  transport: "http" | "sse";
+  headers?: McpKeyValue[];
+};
+
 /** 用户配置的外部 MCP 服务（支持本机 stdio 命令与远程 HTTP / SSE）。 */
 export type ExternalMcpServer =
   | (ExternalMcpBase & {
@@ -57,6 +71,7 @@ export type ExternalMcpServer =
       transport: "http" | "sse";
       url: string;
       headers: McpKeyValue[];
+      oauth?: McpOAuthStatus;
     });
 
 export type ExternalMcpServerInput =
@@ -94,6 +109,8 @@ export type McpProbeResult = {
   instructions?: string;
   tools: McpToolInfo[];
   error?: string;
+  /** 远程 MCP 返回 401 且支持 OAuth 2.1 时为 true，提示界面引导用户去浏览器登录授权。 */
+  authRequired?: boolean;
 };
 
 export type McpSnapshot = {

@@ -7,7 +7,7 @@ import type {
   McpKeyValue,
   McpProbeResult,
 } from "@sololab/desktop/api";
-import { Check, Copy, Eye, EyeOff, Plug, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Eye, EyeOff, Plug, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { TextField } from "../../components/text-field.tsx";
@@ -448,6 +448,9 @@ export function ExternalMcpFormDialog({
   const [jsonText, setJsonText] = useState("");
   const [saving, setSaving] = useState(false);
   const [probing, setProbing] = useState(false);
+  const [authorizing, setAuthorizing] = useState(false);
+  const [revokingAuth, setRevokingAuth] = useState(false);
+  const [oauthAuthorized, setOauthAuthorized] = useState(false);
   const [probeResult, setProbeResult] = useState<McpProbeResult | null>(null);
   const [error, setError] = useState<string>();
 
@@ -457,12 +460,15 @@ export function ExternalMcpFormDialog({
     setProbeResult(null);
     setSaving(false);
     setProbing(false);
+    setAuthorizing(false);
+    setRevokingAuth(false);
     if (editing) {
       const nextDraft = externalMcpToDraft(editing);
       setMode("form");
       setDraft(nextDraft);
       setEnvRows(attachPairKeys(nextDraft.env));
       setHeaderRows(attachPairKeys(nextDraft.headers));
+      setOauthAuthorized(editing.transport !== "stdio" && Boolean(editing.oauth?.authorized));
     } else {
       const empty = emptyExternalMcpDraft();
       setMode(initialMode);
@@ -470,8 +476,20 @@ export function ExternalMcpFormDialog({
       setEnvRows([]);
       setHeaderRows([]);
       setJsonText("");
+      setOauthAuthorized(false);
     }
   }, [editing, initialMode, open]);
+
+  // 关闭弹窗时顺手取消正在等待中的浏览器 OAuth 回调，避免本地回调端口挂着
+  useEffect(() => {
+    if (open || !isDesktop) return;
+    if (authorizing) {
+      void desktop()
+        .mcp.cancelAuthorize(draft.url.trim() || undefined)
+        .catch(() => {});
+      setAuthorizing(false);
+    }
+  }, [authorizing, draft.url, open]);
 
   const parsedImport = useMemo(
     () => parseMcpJsonImport(jsonText, existingNames),
@@ -499,6 +517,62 @@ export function ExternalMcpFormDialog({
       setError(reason instanceof Error ? reason.message : "测试连接失败");
     } finally {
       setProbing(false);
+    }
+  };
+
+  const handleAuthorizeRemote = async () => {
+    if (draft.transport === "stdio") return;
+    const problem = validateExternalMcpDraft(draft, existingNames, editing?.name);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (!isDesktop) {
+      setError("浏览器 OAuth 授权仅在 Mac App 中可用");
+      return;
+    }
+    setError(undefined);
+    setAuthorizing(true);
+    try {
+      const input = draftToExternalMcpInput(draft, editing?.enabled ?? true);
+      if (input.transport === "stdio") return;
+      const result = await desktop().mcp.authorizeRemote({
+        transport: input.transport,
+        url: input.url,
+        headers: input.headers,
+      });
+      setProbeResult(result);
+      if (result.ok) {
+        setOauthAuthorized(true);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "浏览器授权失败");
+    } finally {
+      setAuthorizing(false);
+    }
+  };
+
+  const handleCancelAuthorize = () => {
+    if (!isDesktop) return;
+    void desktop()
+      .mcp.cancelAuthorize(draft.url.trim() || undefined)
+      .catch(() => {});
+  };
+
+  const handleRevokeRemoteAuth = async () => {
+    if (!isDesktop || draft.transport === "stdio") return;
+    const url = draft.url.trim();
+    if (!url) return;
+    setError(undefined);
+    setRevokingAuth(true);
+    try {
+      await desktop().mcp.revokeRemoteAuth(url);
+      setOauthAuthorized(false);
+      setProbeResult(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "清除授权失败");
+    } finally {
+      setRevokingAuth(false);
     }
   };
 
@@ -629,7 +703,7 @@ export function ExternalMcpFormDialog({
           />
           <KeyValueEditor
             label="HTTP 请求头（可选）"
-            helper="例如 Authorization: Bearer <token>。"
+            helper="例如 Authorization: Bearer <token>；支持 OAuth 2.1 的远程服务可留空，测试连接后会引导用系统浏览器授权。"
             nameColumnLabel="请求头名称"
             valueColumnLabel="请求头值"
             pasteSeparator=":"
@@ -641,6 +715,31 @@ export function ExternalMcpFormDialog({
               setDraft((prev) => ({ ...prev, headers: stripPairKeys(nextRows) }));
             }}
           />
+          {oauthAuthorized && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-400/35 dark:text-emerald-300">
+              <span>已通过浏览器完成 OAuth 授权，连接时会自动携带令牌。</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={authorizing || revokingAuth || probing}
+                  onClick={() => void handleAuthorizeRemote()}
+                >
+                  {authorizing ? <Spinner aria-hidden="true" className="size-3" /> : "重新授权"}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={authorizing || revokingAuth || probing}
+                  onClick={() => void handleRevokeRemoteAuth()}
+                >
+                  {revokingAuth ? "清除中…" : "清除授权"}
+                </Button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -649,7 +748,9 @@ export function ExternalMcpFormDialog({
           className={`min-w-0 rounded-lg border px-3 py-2.5 text-xs ${
             probeResult.ok
               ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300"
-              : "border-destructive/40 bg-destructive/10 text-destructive"
+              : probeResult.authRequired
+                ? "border-amber-600/40 bg-amber-500/10 text-amber-700 dark:border-amber-400/40 dark:text-amber-300"
+                : "border-destructive/40 bg-destructive/10 text-destructive"
           }`}
         >
           {probeResult.ok ? (
@@ -673,6 +774,32 @@ export function ExternalMcpFormDialog({
                   ))}
                 </ul>
               )}
+            </div>
+          ) : probeResult.authRequired ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 flex-1">
+                {authorizing
+                  ? "已打开系统默认浏览器，请在页面中登录并点击允许访问…"
+                  : probeResult.error || "该远程 MCP 需要通过系统默认浏览器完成 OAuth 授权登录"}
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {authorizing ? (
+                  <Button type="button" size="xs" variant="outline" onClick={handleCancelAuthorize}>
+                    取消等待
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={probing || saving}
+                    onClick={() => void handleAuthorizeRemote()}
+                  >
+                    <ExternalLink aria-hidden="true" className="size-3" />
+                    前往浏览器授权
+                  </Button>
+                )}
+              </div>
             </div>
           ) : (
             <pre data-selectable className="m-0 font-mono text-xs whitespace-pre-wrap break-all">
@@ -757,7 +884,7 @@ export function ExternalMcpFormDialog({
             <Button
               type="button"
               variant="outline"
-              disabled={probing || saving}
+              disabled={probing || authorizing || saving}
               onClick={() => void handleTestConnection()}
             >
               {probing ? (

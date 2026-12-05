@@ -329,4 +329,232 @@ describe("McpManager", () => {
     expect(stdioProbe.serverInfo?.name).toBe("stdio-mock");
     expect(stdioProbe.tools).toEqual([{ name: "hello_stdio", description: "来自 stdio 测试桩" }]);
   });
+
+  it("支持远程 HTTP MCP 的 OAuth 2.1 浏览器授权、令牌持久化、ACP 自动注入与清除授权", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-mcp-mgr-oauth-"));
+    const activeToken = "oauth-access-token-1";
+    const issuedCode = "oauth-auth-code-123";
+    const registeredClientId = "dyn-client-1";
+    let serverOrigin = "";
+
+    const oauthServer: Server = createServer(async (req, res) => {
+      const reqUrl = new URL(req.url ?? "/", serverOrigin);
+
+      if (req.method === "GET" && reqUrl.pathname === "/.well-known/oauth-protected-resource") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            resource: `${serverOrigin}/mcp`,
+            authorization_servers: [serverOrigin],
+            scopes_supported: ["mcp:read"],
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/.well-known/oauth-authorization-server") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            issuer: serverOrigin,
+            authorization_endpoint: `${serverOrigin}/authorize`,
+            token_endpoint: `${serverOrigin}/token`,
+            registration_endpoint: `${serverOrigin}/register`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/register") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+          redirect_uris?: string[];
+        };
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            client_id: registeredClientId,
+            redirect_uris: body.redirect_uris ?? [],
+            token_endpoint_auth_method: "none",
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/token") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const params = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+        const grantType = params.get("grant_type");
+        if (grantType === "authorization_code" && params.get("code") === issuedCode) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              access_token: activeToken,
+              token_type: "Bearer",
+              expires_in: 3600,
+              refresh_token: "oauth-refresh-token-1",
+              scope: "mcp:read",
+            }),
+          );
+          return;
+        }
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "invalid_grant" }));
+        return;
+      }
+
+      if (reqUrl.pathname === "/mcp") {
+        if (req.headers.authorization !== `Bearer ${activeToken}`) {
+          res.writeHead(401, {
+            "Content-Type": "application/json",
+            "WWW-Authenticate": `Bearer resource_metadata="${serverOrigin}/.well-known/oauth-protected-resource"`,
+          });
+          res.end(JSON.stringify({ error: "Unauthorized" }));
+          return;
+        }
+        if (req.method !== "POST") {
+          res.writeHead(405).end();
+          return;
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const server = new McpServer({ name: "figma-oauth-mock", version: "1.0.0" });
+        server.registerTool(
+          "get_design_context",
+          { description: "读取 Figma 设计稿上下文" },
+          async () => ({ content: [{ type: "text", text: "ok" }] }),
+        );
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+        res.on("close", () => {
+          void transport.close();
+          void server.close();
+        });
+        await server.connect(transport);
+        await transport.handleRequest(req, res, body);
+        return;
+      }
+
+      res.writeHead(404).end();
+    });
+
+    await new Promise<void>((resolve) => oauthServer.listen(0, "127.0.0.1", resolve));
+    const port = (oauthServer.address() as AddressInfo).port;
+    serverOrigin = `http://127.0.0.1:${port}`;
+    const mcpUrl = `${serverOrigin}/mcp`;
+    cleanups.push(async () => {
+      oauthServer.closeAllConnections();
+      await new Promise<void>((resolve) => oauthServer.close(() => resolve()));
+    });
+
+    const openedUrls: string[] = [];
+    const manager = new McpManager({
+      file: join(dir, "mcp-config.json"),
+      oauthFile: join(dir, "mcp-oauth.json"),
+      openExternal: async (url) => {
+        openedUrls.push(url);
+        const parsed = new URL(url);
+        const redirectUri = parsed.searchParams.get("redirect_uri");
+        const state = parsed.searchParams.get("state");
+        expect(redirectUri).toBeTruthy();
+        expect(state).toBeTruthy();
+        // 模拟用户在系统默认浏览器里点击「允许访问」后，授权服务器跳转回本地回环回调地址
+        const callbackUrl = new URL(redirectUri as string);
+        callbackUrl.searchParams.set("code", issuedCode);
+        callbackUrl.searchParams.set("state", state as string);
+        const callbackResponse = await fetch(callbackUrl);
+        expect(callbackResponse.status).toBe(200);
+      },
+      builtins: [
+        { id: "sololab_notes", preferredPort: 47822, server: createFakeBuiltin() },
+        { id: "sololab_memory", preferredPort: 47824, server: createFakeBuiltin() },
+        { id: "sololab_canvas", preferredPort: 47826, server: createFakeBuiltin() },
+        { id: "sololab_browser", preferredPort: 47828, server: createFakeBuiltin() },
+      ],
+      externalProbeTimeoutMs: 5000,
+      oauthTimeoutMs: 5000,
+    });
+
+    // 1. 未授权时测试连接不会弹浏览器，而是明确返回 authRequired: true
+    const beforeAuth = await manager.probeInput({
+      name: "Figma",
+      transport: "http",
+      url: mcpUrl,
+      headers: [],
+    });
+    expect(beforeAuth.ok).toBe(false);
+    expect(beforeAuth.authRequired).toBe(true);
+    expect(openedUrls).toHaveLength(0);
+
+    // 2. 点击「前往浏览器授权」后自动打开系统默认浏览器、换取令牌并拉取工具列表
+    const authorizedProbe = await manager.authorizeRemote({
+      transport: "http",
+      url: mcpUrl,
+      headers: [],
+    });
+    expect(openedUrls).toHaveLength(1);
+    expect(authorizedProbe.ok).toBe(true);
+    expect(authorizedProbe.serverInfo?.name).toBe("figma-oauth-mock");
+    expect(authorizedProbe.tools.map((t) => t.name)).toEqual(["get_design_context"]);
+
+    // 3. 保存外部 MCP 后，snapshot 带上 oauth.authorized 状态，且下发给 ACP 时自动注入 Bearer 令牌
+    const saved = await manager.addExternal({
+      name: "Figma",
+      transport: "http",
+      url: mcpUrl,
+      headers: [],
+    });
+    const snap = await manager.snapshot();
+    const figma = snap.externals.find((item) => item.id === saved.id);
+    expect(figma?.transport).toBe("http");
+    if (figma?.transport === "http") {
+      expect(figma.oauth?.authorized).toBe(true);
+    }
+
+    const acpServers = await manager.getEnabledExternalAcpServers();
+    expect(acpServers).toEqual([
+      {
+        type: "http",
+        name: "Figma",
+        url: mcpUrl,
+        headers: [{ name: "Authorization", value: `Bearer ${activeToken}` }],
+      },
+    ]);
+
+    // 4. 清除授权后状态归零，再次探测恢复为 authRequired: true
+    await manager.revokeRemoteAuth(mcpUrl);
+    const afterRevoke = await manager.probeExternal(saved.id);
+    expect(afterRevoke.ok).toBe(false);
+    expect(afterRevoke.authRequired).toBe(true);
+  });
+
+  it("普通不支持 OAuth 的 401 远程 MCP 不会误报 authRequired", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-mcp-mgr-plain-401-"));
+    const plainServer: Server = createServer((_req, res) => {
+      res.writeHead(401, { "Content-Type": "text/plain" });
+      res.end("API key required");
+    });
+    await new Promise<void>((resolve) => plainServer.listen(0, "127.0.0.1", resolve));
+    const port = (plainServer.address() as AddressInfo).port;
+    cleanups.push(async () => {
+      plainServer.closeAllConnections();
+      await new Promise<void>((resolve) => plainServer.close(() => resolve()));
+    });
+
+    const manager = makeManager(dir);
+    const probe = await manager.probeInput({
+      name: "plain-api",
+      transport: "http",
+      url: `http://127.0.0.1:${port}/mcp`,
+      headers: [],
+    });
+    expect(probe.ok).toBe(false);
+    expect(probe.authRequired).toBeUndefined();
+  });
 });
