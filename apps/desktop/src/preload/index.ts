@@ -18,6 +18,7 @@ import {
   type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
+  type ScreenshotSettings,
   type SkillEvent,
   type TerminalEvent,
   type UpdateState,
@@ -68,6 +69,32 @@ const voiceListeners = new Map<string, () => void>();
 const voiceStreamListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
+  ai: {
+    settings: () => invoke(channels.aiSettings),
+    saveSettings: (input) => invoke(channels.aiSaveSettings, input),
+    testConnection: (feature) => invoke(channels.aiTest, feature),
+  },
+  screenshot: {
+    settings: () => invoke(channels.screenshotSettings),
+    saveSettings: (input) => invoke(channels.screenshotSaveSettings, input),
+    permissionStatus: () => invoke(channels.screenshotPermissionStatus),
+    openPermissionSettings: () => invoke(channels.screenshotOpenPermissionSettings),
+    start: (options) => invoke(channels.screenshotStart, options),
+    getSession: (captureId, displayId) =>
+      invoke(channels.screenshotGetSession, captureId, displayId),
+    ready: (captureId, displayId) => invoke(channels.screenshotReady, captureId, displayId),
+    claimDisplay: (captureId, displayId) =>
+      invoke(channels.screenshotClaimDisplay, captureId, displayId),
+    copyAndClose: (captureId, pngBytes) =>
+      invoke(channels.screenshotCopyAndClose, captureId, pngBytes),
+    saveImage: (captureId, pngBytes) => invoke(channels.screenshotSaveImage, captureId, pngBytes),
+    cancel: (captureId) => invoke(channels.screenshotCancel, captureId),
+    translate: (captureId, request) => invoke(channels.screenshotTranslate, captureId, request),
+    cancelTranslate: (captureId) => invoke(channels.screenshotCancelTranslate, captureId),
+    openSettings: (captureId, path) => invoke(channels.screenshotOpenSettings, captureId, path),
+    onSettingsChanged: (listener) =>
+      on<ScreenshotSettings>(channels.screenshotSettingsChanged, listener),
+  },
   agent: {
     connect: (presetId) => invokeAgent(channels.agentConnect, presetId),
     status: () => invokeAgent(channels.agentStatus),

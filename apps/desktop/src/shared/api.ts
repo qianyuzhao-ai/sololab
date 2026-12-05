@@ -1,4 +1,5 @@
 import type { AgentApi } from "./agent.ts";
+import type { AISettings, AISettingsInput, AITestFeature } from "./ai.ts";
 import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
 import type {
   BuiltinMcpId,
@@ -33,6 +34,17 @@ import type {
   DesktopNotificationInput,
   DesktopNotificationResult,
 } from "./notifications.ts";
+import type {
+  ScreenshotCapturePayload,
+  ScreenshotPermissionStatus,
+  ScreenshotSaveResult,
+  ScreenshotSettings,
+  ScreenshotSettingsInput,
+  ScreenshotStartOptions,
+  ScreenshotStartResult,
+  ScreenshotTranslateRequest,
+  ScreenshotTranslateResult,
+} from "./screenshot.ts";
 import type {
   SkillCreateInput,
   SkillDetail,
@@ -137,6 +149,25 @@ export type {
   UsageUpdate,
 } from "./agent.ts";
 export { unwrapAgentOutcome } from "./agent.ts";
+export type {
+  AINotesFeatureConfig,
+  AIProviderConfig,
+  AIProviderConfigInput,
+  AIProviderId,
+  AIProviderMeta,
+  AIScreenshotTranslateFeatureConfig,
+  AISettings,
+  AISettingsInput,
+  AITestFeature,
+  AIVoiceFeatureConfig,
+  ScreenshotTargetLanguage,
+} from "./ai.ts";
+export {
+  AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_IDS,
+  DASHSCOPE_REGION_URLS,
+  SCREENSHOT_TARGET_LANGUAGES,
+} from "./ai.ts";
 
 export type {
   CanvasAppState,
@@ -208,6 +239,24 @@ export type {
   DesktopNotificationResult,
 } from "./notifications.ts";
 export { isPageIcon } from "./page-icon.ts";
+export type {
+  ScreenshotCapturePayload,
+  ScreenshotOcrBox,
+  ScreenshotPermissionStatus,
+  ScreenshotSaveResult,
+  ScreenshotSettings,
+  ScreenshotSettingsInput,
+  ScreenshotStartOptions,
+  ScreenshotStartResult,
+  ScreenshotTranslateBlock,
+  ScreenshotTranslateRequest,
+  ScreenshotTranslateResult,
+} from "./screenshot.ts";
+export {
+  DEFAULT_SCREENSHOT_SHORTCUT,
+  formatShortcutForDisplay,
+  isValidScreenshotAccelerator,
+} from "./screenshot.ts";
 export type {
   SkillCreateInput,
   SkillDetail,
@@ -397,6 +446,33 @@ export type GitBranchActionResult = {
 };
 
 export interface DesktopApi {
+  /** 统一 AI 模型配置（笔记 AI、语音输入、截屏翻译共用）。 */
+  ai: {
+    settings(): Promise<AISettings>;
+    saveSettings(input: AISettingsInput): Promise<AISettings>;
+    testConnection(feature: AITestFeature): Promise<void>;
+  };
+  /** 屏幕截图、标注与图内文字原位翻译。 */
+  screenshot: {
+    settings(): Promise<ScreenshotSettings>;
+    saveSettings(input: ScreenshotSettingsInput): Promise<ScreenshotSettings>;
+    permissionStatus(): Promise<ScreenshotPermissionStatus>;
+    openPermissionSettings(): Promise<void>;
+    start(options?: ScreenshotStartOptions): Promise<ScreenshotStartResult>;
+    getSession(captureId: string, displayId: string): Promise<ScreenshotCapturePayload>;
+    ready(captureId: string, displayId: string): Promise<void>;
+    claimDisplay(captureId: string, displayId: string): Promise<void>;
+    copyAndClose(captureId: string, pngBytes: Uint8Array): Promise<void>;
+    saveImage(captureId: string, pngBytes: Uint8Array): Promise<ScreenshotSaveResult>;
+    cancel(captureId?: string): Promise<void>;
+    translate(
+      captureId: string,
+      request: ScreenshotTranslateRequest,
+    ): Promise<ScreenshotTranslateResult>;
+    cancelTranslate(captureId: string): Promise<void>;
+    openSettings(captureId?: string, path?: string): Promise<void>;
+    onSettingsChanged(listener: (settings: ScreenshotSettings) => void): () => void;
+  };
   /** 标准 ACP 编码 Agent 引擎（默认本机 agy acp）。 */
   agent: AgentApi;
   notesAI: NotesAIPort & {
@@ -645,6 +721,24 @@ export const channels = {
   agentGetConfig: "agent:get-config",
   agentSaveConfig: "agent:save-config",
   agentProbe: "agent:probe",
+  aiSettings: "ai:settings",
+  aiSaveSettings: "ai:save-settings",
+  aiTest: "ai:test",
+  screenshotSettings: "screenshot:settings",
+  screenshotSaveSettings: "screenshot:save-settings",
+  screenshotPermissionStatus: "screenshot:permission-status",
+  screenshotOpenPermissionSettings: "screenshot:open-permission-settings",
+  screenshotStart: "screenshot:start",
+  screenshotGetSession: "screenshot:get-session",
+  screenshotReady: "screenshot:ready",
+  screenshotClaimDisplay: "screenshot:claim-display",
+  screenshotCopyAndClose: "screenshot:copy-and-close",
+  screenshotSaveImage: "screenshot:save-image",
+  screenshotCancel: "screenshot:cancel",
+  screenshotTranslate: "screenshot:translate",
+  screenshotCancelTranslate: "screenshot:cancel-translate",
+  screenshotOpenSettings: "screenshot:open-settings",
+  screenshotSettingsChanged: "screenshot:settings-changed",
   notesAISettings: "notes-ai:settings",
   notesAITest: "notes-ai:test",
   notesAIStart: "notes-ai:start",

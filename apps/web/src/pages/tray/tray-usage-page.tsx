@@ -12,7 +12,7 @@ import type {
   UsageSettings,
   UsageSummary,
 } from "@sololab/desktop/api";
-import { RefreshCw, Settings2, Sparkles } from "lucide-react";
+import { RefreshCw, Scissors, Settings2, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -306,16 +306,29 @@ export function TrayUsagePage() {
       </div>
 
       <footer className="flex items-center justify-between border-t border-border pt-2.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => void desktop().usage.openDetails()}
-        >
-          <Settings2 aria-hidden="true" className="size-3.5" />
-          用量详情
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => void desktop().usage.openDetails()}
+          >
+            <Settings2 aria-hidden="true" className="size-3.5" />
+            用量详情
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!isDesktop}
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => void desktop().screenshot.start({ hideTray: true })}
+          >
+            <Scissors aria-hidden="true" className="size-3.5" />
+            截屏
+          </Button>
+        </div>
         <Button
           type="button"
           variant="ghost"

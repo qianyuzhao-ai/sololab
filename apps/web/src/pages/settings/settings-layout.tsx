@@ -64,16 +64,14 @@ export function SettingsLayout() {
             <div className="flex gap-6 overflow-auto sm:flex-col">
               <NavGroup title="个人">
                 <NavItem to="/settings/general">外观与使用</NavItem>
-                <NavItem to="/settings/voice">语音输入</NavItem>
+                <NavItem to="/settings/screenshot">截屏</NavItem>
+                <NavItem to="/settings/ai">AI 模型</NavItem>
                 <NavItem to="/settings/memory">记忆</NavItem>
               </NavGroup>
               <NavGroup title="Coding">
                 <NavItem to="/settings/coding/editor">ACP Agent</NavItem>
                 <NavItem to="/settings/coding/usage">用量</NavItem>
                 <NavItem to="/settings/coding/archived">已归档对话</NavItem>
-              </NavGroup>
-              <NavGroup title="笔记">
-                <NavItem to="/settings/notes/ai">AI</NavItem>
               </NavGroup>
             </div>
           </nav>
@@ -108,12 +106,12 @@ function NavItem({
 }: {
   to:
     | "/settings/general"
-    | "/settings/voice"
+    | "/settings/screenshot"
+    | "/settings/ai"
     | "/settings/memory"
     | "/settings/coding/editor"
     | "/settings/coding/usage"
-    | "/settings/coding/archived"
-    | "/settings/notes/ai";
+    | "/settings/coding/archived";
   children: string;
 }) {
   const matchRoute = useMatchRoute();

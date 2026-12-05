@@ -9,6 +9,7 @@ import { sessionFocusRequests } from "./lib/coding/panel-requests.ts";
 import { AgentProvider } from "./lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "./lib/platform.ts";
 import { initAutoHideScrollbars } from "./lib/scrollbar.ts";
+import { ScreenshotOverlayPage } from "./pages/screenshot/screenshot-overlay-page.tsx";
 import { TrayUsagePage } from "./pages/tray/tray-usage-page.tsx";
 
 if (isDesktop && navigator.platform.startsWith("Mac")) {
@@ -25,10 +26,15 @@ const root = document.getElementById("root");
 if (!root) throw new Error("找不到 #root 节点");
 
 const isTrayUsage = window.location.pathname === "/tray/usage";
+const isScreenshotOverlay = window.location.pathname === "/screenshot";
 
 if (isTrayUsage) {
   document.documentElement.style.background = "transparent";
   document.body.style.background = "transparent";
+} else if (isScreenshotOverlay) {
+  document.documentElement.style.background = "transparent";
+  document.body.style.background = "transparent";
+  document.body.style.overflow = "hidden";
 } else if (isDesktop) {
   desktop().app.onNavigate((path) => {
     if (path.startsWith("/") && !path.startsWith("//")) {
@@ -46,6 +52,8 @@ createRoot(root).render(
   <StrictMode>
     {isTrayUsage ? (
       <TrayUsagePage />
+    ) : isScreenshotOverlay ? (
+      <ScreenshotOverlayPage />
     ) : (
       <QueryClientProvider client={queryClient}>
         <AgentProvider>

@@ -1,0 +1,192 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { AISettingsStore } from "../src/main/ai-settings.ts";
+import type { NotesAISecrets } from "../src/main/notes-ai-keychain.ts";
+import { createAIMessageModel } from "../src/main/notes-ai-model.ts";
+
+class MemorySecrets implements NotesAISecrets {
+  readonly map = new Map<string, string>();
+  async read(account: string): Promise<string | undefined> {
+    return this.map.get(account);
+  }
+  async write(account: string, value: string): Promise<void> {
+    this.map.set(account, value);
+  }
+}
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("AISettingsStore", () => {
+  it("loads defaults with hasKey=false and rejects missing provider credentials", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sololab-ai-"));
+    tempDirs.push(dir);
+    const store = new AISettingsStore(join(dir, "ai-settings.json"), new MemorySecrets());
+
+    const loaded = await store.load();
+    expect(loaded.providers.dashscope.hasKey).toBe(false);
+    expect(loaded.providers.deepseek.hasKey).toBe(false);
+    expect(loaded.notes.provider).toBe("deepseek");
+    expect(loaded.voice.provider).toBe("dashscope");
+    expect(loaded.screenshotTranslate.provider).toBe("dashscope");
+    expect(loaded.screenshotTranslate.targetLanguage).toBe("auto");
+
+    await expect(store.resolveNotesCredentials()).rejects.toThrow("配置 API Key");
+    await expect(store.resolveScreenshotTranslateCredentials()).rejects.toThrow("配置 API Key");
+  });
+
+  it("isolates keys in secrets store, blocks URL change without key, and rejects invalid inputs", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sololab-ai-"));
+    tempDirs.push(dir);
+    const configPath = join(dir, "ai-settings.json");
+    const secrets = new MemorySecrets();
+    const store = new AISettingsStore(configPath, secrets);
+
+    const saved = await store.save({
+      provider: {
+        id: "dashscope",
+        baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+        apiKey: "sk-dashscope-secret",
+      },
+    });
+    expect(saved.providers.dashscope.baseURL).toBe(
+      "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    );
+    expect(saved.providers.dashscope.hasKey).toBe(true);
+    expect(await readFile(configPath, "utf8")).not.toContain("sk-dashscope-secret");
+
+    // 修改特征模型分配不丢失密钥
+    await store.save({
+      screenshotTranslate: {
+        provider: "dashscope",
+        model: "qwen-plus",
+        targetLanguage: "zh-CN",
+      },
+    });
+    const creds = await store.resolveScreenshotTranslateCredentials();
+    expect(creds.apiKey).toBe("sk-dashscope-secret");
+    expect(creds.model).toBe("qwen-plus");
+
+    // 换地址但不提供新密钥时拒绝沿用旧密钥
+    await expect(
+      store.save({
+        provider: {
+          id: "dashscope",
+          baseURL: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        },
+      }),
+    ).rejects.toThrow("填写 API Key");
+
+    // 非 HTTPS 或带 query 参数应拒绝
+    await expect(
+      store.save({
+        provider: {
+          id: "openai",
+          baseURL: "http://api.openai.com/v1",
+          apiKey: "sk-1",
+        },
+      }),
+    ).rejects.toThrow("请检查");
+    await expect(
+      store.save({
+        provider: {
+          id: "openai",
+          baseURL: "https://api.openai.com/v1?token=1",
+          apiKey: "sk-1",
+        },
+      }),
+    ).rejects.toThrow("请检查");
+  });
+
+  it("migrates legacy notes-ai.json and voice.json with keychain secrets seamlessly", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sololab-ai-mig-"));
+    tempDirs.push(dir);
+
+    const legacyNotesPath = join(dir, "notes-ai.json");
+    const legacyVoicePath = join(dir, "voice.json");
+    await writeFile(
+      legacyNotesPath,
+      JSON.stringify({
+        provider: "deepseek",
+        model: "deepseek-chat",
+        baseURL: "https://api.deepseek.com",
+      }),
+    );
+    await writeFile(
+      legacyVoicePath,
+      JSON.stringify({
+        baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        asrModel: "qwen3-asr-flash-realtime",
+        polishEnabled: true,
+        polishModel: "qwen-flash",
+      }),
+    );
+
+    const legacyNotesSecrets = new MemorySecrets();
+    legacyNotesSecrets.map.set(
+      createHash("sha256").update("deepseek\nhttps://api.deepseek.com").digest("hex"),
+      "sk-legacy-notes",
+    );
+    const legacyVoiceSecrets = new MemorySecrets();
+    legacyVoiceSecrets.map.set(
+      createHash("sha256")
+        .update("dashscope-voice\nhttps://dashscope.aliyuncs.com/compatible-mode/v1")
+        .digest("hex"),
+      "sk-legacy-voice",
+    );
+
+    const newSecrets = new MemorySecrets();
+    const store = new AISettingsStore(join(dir, "ai-settings.json"), newSecrets, {
+      notesConfigPath: legacyNotesPath,
+      notesSecrets: legacyNotesSecrets,
+      voiceConfigPath: legacyVoicePath,
+      voiceSecrets: legacyVoiceSecrets,
+    });
+
+    const migrated = await store.load();
+    expect(migrated.providers.deepseek.hasKey).toBe(true);
+    expect(migrated.providers.dashscope.hasKey).toBe(true);
+    expect(migrated.notes).toEqual({ provider: "deepseek", model: "deepseek-chat" });
+    expect(migrated.voice).toEqual({
+      provider: "dashscope",
+      asrModel: "qwen3-asr-flash-realtime",
+      polishEnabled: true,
+      polishModel: "qwen-flash",
+    });
+    expect(migrated.screenshotTranslate).toEqual({
+      provider: "dashscope",
+      model: "qwen-flash",
+      targetLanguage: "auto",
+    });
+
+    expect((await store.resolveNotesCredentials()).apiKey).toBe("sk-legacy-notes");
+    expect((await store.resolveVoiceCredentials()).apiKey).toBe("sk-legacy-voice");
+    expect((await store.resolveScreenshotTranslateCredentials()).apiKey).toBe("sk-legacy-voice");
+  });
+
+  it("uses chat completions endpoint for dashscope and custom providers", () => {
+    const dashModel = createAIMessageModel({
+      provider: "dashscope",
+      model: "qwen-flash",
+      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      apiKey: "sk-test",
+    });
+    const customModel = createAIMessageModel({
+      provider: "custom",
+      model: "my-model",
+      baseURL: "https://example.com/v1",
+      apiKey: "sk-test",
+    });
+    expect((dashModel as { provider?: string }).provider).toBe("openai.chat");
+    expect((customModel as { provider?: string }).provider).toBe("openai.chat");
+  });
+});

@@ -14,14 +14,14 @@ import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
 import { CanvasPage } from "./pages/canvas/canvas-page.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
+import { AISettingsPage } from "./pages/settings/ai-settings-page.tsx";
 import { CodingArchivedSettingsPage } from "./pages/settings/coding-archived-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { MemoryPage } from "./pages/settings/memory-page.tsx";
-import { NotesAIPage } from "./pages/settings/notes-ai-page.tsx";
+import { ScreenshotPage } from "./pages/settings/screenshot-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { UsageSettingsPage } from "./pages/settings/usage-settings-page.tsx";
-import { VoicePage } from "./pages/settings/voice-page.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -102,10 +102,24 @@ const generalRoute = createRoute({
   component: GeneralPage,
 });
 
+const aiSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/ai",
+  component: AISettingsPage,
+});
+
+const screenshotSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/screenshot",
+  component: ScreenshotPage,
+});
+
 const voiceRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/voice",
-  component: VoicePage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/ai" });
+  },
 });
 
 const memoryRoute = createRoute({
@@ -143,7 +157,9 @@ const codingArchivedSettingsRoute = createRoute({
 const notesAISettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/notes/ai",
-  component: NotesAIPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/ai" });
+  },
 });
 
 function RouteError({ error, reset }: ErrorComponentProps) {
@@ -197,6 +213,8 @@ export const router = createRouter({
     settingsRoute.addChildren([
       settingsIndexRoute,
       generalRoute,
+      screenshotSettingsRoute,
+      aiSettingsRoute,
       voiceRoute,
       memoryRoute,
       codingSettingsRoute,

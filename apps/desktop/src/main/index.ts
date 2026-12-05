@@ -12,6 +12,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  globalShortcut,
   type IpcMainInvokeEvent,
   ipcMain,
   Notification,
@@ -24,6 +25,7 @@ import {
   type AgentPresetId,
   type AgentPromptInput,
   type AgentRequestOutcome,
+  type AITestFeature,
   type BrowserRect,
   BUILTIN_MCP_IDS,
   type BuiltinMcpId,
@@ -32,6 +34,7 @@ import {
   type DesktopNotificationKind,
   type NoteBlock,
   type RequestPermissionOutcome,
+  type ScreenshotSettings,
   type ThemeSource,
   type UsageEvent,
   type UsageRange,
@@ -43,6 +46,7 @@ import { AgentCenter } from "./agent-center.ts";
 import { AgentConfigStore } from "./agent-config.ts";
 import { AgentProjectsStore } from "./agent-projects.ts";
 import { AgentSessionsStateStore } from "./agent-sessions-state.ts";
+import { AISettingsStore } from "./ai-settings.ts";
 import { setAppIdentity } from "./app-identity.ts";
 import { AppUpdater } from "./app-updater.ts";
 import { resolveAttachments } from "./attachments.ts";
@@ -63,8 +67,7 @@ import {
 import { checkNotesAI } from "./notes-ai-check.ts";
 import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
-import { notesAIModel } from "./notes-ai-model.ts";
-import { NotesAISettingsStore } from "./notes-ai-settings.ts";
+import { createAIMessageModel } from "./notes-ai-model.ts";
 import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
 import { NotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
@@ -75,6 +78,13 @@ import {
   isAppProtocolUrl,
   registerAppScheme,
 } from "./renderer-protocol.ts";
+import { ScreenshotManager } from "./screenshot-manager.ts";
+import { ScreenshotSettingsStore } from "./screenshot-settings.ts";
+import {
+  ScreenshotTranslateJobs,
+  testScreenshotTranslateConnection,
+  translateScreenshot,
+} from "./screenshot-translate.ts";
 import { loadShellPath } from "./shell-path.ts";
 import { SkillManager } from "./skill-manager.ts";
 import { Terminals } from "./terminal.ts";
@@ -85,7 +95,6 @@ import { UsageStore } from "./usage-store.ts";
 import { UsageTracker } from "./usage-tracker.ts";
 import { UsageTrayController } from "./usage-tray.ts";
 import { testVoiceConnection, VoiceJobs } from "./voice-service.ts";
-import { VoiceSettingsStore } from "./voice-settings.ts";
 import { VoiceStreams } from "./voice-stream.ts";
 import {
   createWorkspaceDirectory,
@@ -99,19 +108,26 @@ import {
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
-const notesAISettings = new NotesAISettingsStore(
-  join(app.getPath("userData"), "notes-ai.json"),
-  new NotesAIKeychain(`${app.getName()}.notes-ai`),
+const aiSettings = new AISettingsStore(
+  join(app.getPath("userData"), "ai-settings.json"),
+  new NotesAIKeychain(`${app.getName()}.ai`),
+  {
+    notesConfigPath: join(app.getPath("userData"), "notes-ai.json"),
+    notesSecrets: new NotesAIKeychain(`${app.getName()}.notes-ai`),
+    voiceConfigPath: join(app.getPath("userData"), "voice.json"),
+    voiceSecrets: new NotesAIKeychain(`${app.getName()}.voice`),
+  },
 );
-const notesAIJobs = new NotesAIJobs(async () => notesAIModel(await notesAISettings.credentials()));
-let testingNotesAI = false;
-const voiceSettings = new VoiceSettingsStore(
-  join(app.getPath("userData"), "voice.json"),
-  new NotesAIKeychain(`${app.getName()}.voice`),
+const notesAIJobs = new NotesAIJobs(async () =>
+  createAIMessageModel(await aiSettings.resolveNotesCredentials()),
 );
-const voiceJobs = new VoiceJobs(() => voiceSettings.credentials());
-const voiceStreams = new VoiceStreams(() => voiceSettings.credentials());
-let testingVoice = false;
+const voiceJobs = new VoiceJobs(() => aiSettings.resolveVoiceCredentials());
+const voiceStreams = new VoiceStreams(() => aiSettings.resolveVoiceCredentials());
+const testingAiFeatures = new Set<AITestFeature>();
+const screenshotSettings = new ScreenshotSettingsStore(
+  join(app.getPath("userData"), "screenshot.json"),
+);
+const screenshotTranslateJobs = new ScreenshotTranslateJobs();
 // 自己的协议要在 app ready 之前登记。
 registerAppScheme();
 
@@ -184,6 +200,23 @@ const usageTray = new UsageTrayController({
     void usageQuota.refreshIfStale();
   },
 });
+const screenshotManager = new ScreenshotManager({
+  getUrl: (captureId, displayId) => {
+    const url = new URL("screenshot", rendererUrl ?? APP_URL);
+    url.searchParams.set("captureId", captureId);
+    url.searchParams.set("displayId", displayId);
+    return url.toString();
+  },
+  settingsStore: screenshotSettings,
+  aiSettingsStore: aiSettings,
+  onHideTray: () => usageTray.hide(),
+  onSettingsChanged: (settings) => sendScreenshotSettingsChanged(settings),
+  onOpenSettings: (path) => openMainRoute(path),
+  onAbortTranslations: (captureId) => {
+    if (captureId) screenshotTranslateJobs.cancel(captureId);
+    else screenshotTranslateJobs.cancelAll();
+  },
+});
 const agentCenter = new AgentCenter({
   config: agentConfig,
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
@@ -222,6 +255,32 @@ function sendUsageEvent(event: UsageEvent) {
   sendToUi(channels.usageEvent, event);
   const trayContents = usageTray.webContents;
   if (trayContents) trayContents.send(channels.usageEvent, event);
+}
+
+/** 截屏快捷键等设置变动时同步到主窗口与菜单栏 Popover。 */
+function sendScreenshotSettingsChanged(settings: ScreenshotSettings) {
+  sendToUi(channels.screenshotSettingsChanged, settings);
+  const trayContents = usageTray.webContents;
+  if (trayContents) trayContents.send(channels.screenshotSettingsChanged, settings);
+}
+
+/** 唤起或打开主窗口，并跳转到指定站内路由。 */
+function openMainRoute(path: string) {
+  usageTray.hide();
+  const existed = Boolean(mainWindow);
+  if (!mainWindow) createWindow();
+  const target = mainWindow;
+  if (!target) return;
+  if (process.platform === "darwin") app.show();
+  if (target.isMinimized()) target.restore();
+  target.show();
+  target.focus();
+  const go = () => sendToUi(channels.appNavigate, path);
+  if (!existed || target.webContents.isLoading()) {
+    target.webContents.once("did-finish-load", go);
+  } else {
+    go();
+  }
 }
 
 const desktopNotifications = new DesktopNotificationManager({
@@ -381,6 +440,46 @@ function handle<A extends unknown[], R>(
     }
     return handler(event, ...(args as A));
   });
+}
+
+/** 仅限活动中的截屏覆盖窗口（以及主窗口）调用的会话级截屏通道。 */
+function handleScreenshot<A extends unknown[], R>(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: A) => R,
+) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const frame = event.senderFrame;
+    const isMain = Boolean(mainWindow && event.sender === mainWindow.webContents);
+    const isTray = Boolean(usageTray.webContents && event.sender === usageTray.webContents);
+    const isScreenshot = screenshotManager.hasWebContents(event.sender);
+    if (
+      (!isMain && !isTray && !isScreenshot) ||
+      !frame ||
+      frame !== event.sender.mainFrame ||
+      !isAppUrl(frame.url)
+    ) {
+      throw new Error("拒绝来自未知页面的请求");
+    }
+    return handler(event, ...(args as A));
+  });
+}
+
+async function runAITest(feature: AITestFeature): Promise<void> {
+  if (testingAiFeatures.has(feature)) throw new Error("连接测试正在进行");
+  testingAiFeatures.add(feature);
+  try {
+    if (feature === "notes") {
+      await checkNotesAI(createAIMessageModel(await aiSettings.resolveNotesCredentials()));
+    } else if (feature === "voice") {
+      await testVoiceConnection(await aiSettings.resolveVoiceCredentials());
+    } else {
+      await testScreenshotTranslateConnection(
+        await aiSettings.resolveScreenshotTranslateCredentials(),
+      );
+    }
+  } finally {
+    testingAiFeatures.delete(feature);
+  }
 }
 
 function registerIpc() {
@@ -586,15 +685,90 @@ function registerIpc() {
     runAgentOutcome(() => agentCenter.probeAgent(optionalPresetId(presetId))),
   );
 
-  handle(channels.notesAITest, async () => {
-    if (testingNotesAI) throw new Error("连接测试正在进行");
-    testingNotesAI = true;
-    try {
-      await checkNotesAI(notesAIModel(await notesAISettings.credentials()));
-    } finally {
-      testingNotesAI = false;
-    }
+  // ---- 统一 AI 模型配置 ----
+  handle(channels.aiSettings, () => aiSettings.load());
+  handle(channels.aiSaveSettings, (_event, input: unknown) => aiSettings.save(input));
+  handle(channels.aiTest, (_event, feature: unknown) => runAITest(aiTestFeature(feature)));
+
+  // ---- 截屏与图内翻译 ----
+  handle(channels.screenshotSettings, () => screenshotManager.getSettings());
+  handle(channels.screenshotSaveSettings, (_event, input: unknown) =>
+    screenshotManager.saveSettings(input),
+  );
+  handle(channels.screenshotPermissionStatus, () => screenshotManager.permissionStatus());
+  handle(channels.screenshotOpenPermissionSettings, () =>
+    screenshotManager.openPermissionSettings(),
+  );
+  handle(channels.screenshotStart, (_event, options: unknown) => {
+    const obj = optionalRecord(options);
+    return screenshotManager.startCapture({
+      hideTray: obj.hideTray === true,
+      trigger: obj.hideTray === true ? "tray" : "ui",
+    });
   });
+  handleScreenshot(
+    channels.screenshotGetSession,
+    (_event, captureId: unknown, displayId: unknown) =>
+      screenshotManager.getSession(string(captureId), string(displayId)),
+  );
+  handleScreenshot(channels.screenshotReady, (_event, captureId: unknown, displayId: unknown) =>
+    screenshotManager.ready(string(captureId), string(displayId)),
+  );
+  handleScreenshot(
+    channels.screenshotClaimDisplay,
+    (_event, captureId: unknown, displayId: unknown) =>
+      screenshotManager.claimDisplay(string(captureId), string(displayId)),
+  );
+  handleScreenshot(
+    channels.screenshotCopyAndClose,
+    async (_event, captureId: unknown, pngBytes: unknown) => {
+      if (!(pngBytes instanceof Uint8Array)) throw new Error("截图数据格式不正确");
+      await screenshotManager.copyAndClose(string(captureId), pngBytes);
+    },
+  );
+  handleScreenshot(
+    channels.screenshotSaveImage,
+    (_event, captureId: unknown, pngBytes: unknown) => {
+      if (!(pngBytes instanceof Uint8Array)) throw new Error("截图数据格式不正确");
+      return screenshotManager.saveImage(string(captureId), pngBytes);
+    },
+  );
+  handleScreenshot(channels.screenshotCancel, (_event, captureId: unknown) =>
+    screenshotManager.cancel(optionalString(captureId)),
+  );
+  handleScreenshot(
+    channels.screenshotTranslate,
+    async (_event, captureId: unknown, request: unknown) => {
+      const id = string(captureId);
+      const obj = record(request, "截图翻译参数不对");
+      if (!(obj.pngBytes instanceof Uint8Array)) throw new Error("截图图片数据格式不正确");
+      const targetLanguage = optionalTargetLanguage(obj.targetLanguage);
+      const credentials = await aiSettings.resolveScreenshotTranslateCredentials();
+      const controller = screenshotTranslateJobs.startController(id);
+      try {
+        return await translateScreenshot(
+          credentials,
+          {
+            pngBytes: obj.pngBytes,
+            ...(targetLanguage ? { targetLanguage } : {}),
+          },
+          { signal: controller.signal },
+        );
+      } finally {
+        screenshotTranslateJobs.finishController(id, controller);
+      }
+    },
+  );
+  handleScreenshot(channels.screenshotCancelTranslate, (_event, captureId: unknown) =>
+    screenshotTranslateJobs.cancel(string(captureId)),
+  );
+  handleScreenshot(channels.screenshotOpenSettings, (_event, captureId: unknown, path: unknown) => {
+    const rawPath = optionalString(path);
+    const safePath = rawPath === "/settings/screenshot" ? rawPath : "/settings/ai";
+    screenshotManager.openSettings(optionalString(captureId), safePath);
+  });
+
+  handle(channels.notesAITest, () => runAITest("notes"));
   handle(channels.notesAIStart, (event, id: string, request: NotesAIRequest) => {
     notesAIJobs.start(id, request, (value) => {
       if (!event.sender.isDestroyed())
@@ -602,21 +776,49 @@ function registerIpc() {
     });
   });
   handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
-  handle(channels.notesAISettings, () => notesAISettings.load());
-  handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
+  handle(channels.notesAISettings, () => aiSettings.loadNotesCompat());
+  handle(channels.notesAISaveSettings, async (_event, input: unknown) => {
+    const obj = record(input, "笔记 AI 参数不对");
+    const provider = optionalString(obj.provider);
+    if (
+      provider !== "openai" &&
+      provider !== "google" &&
+      provider !== "xai" &&
+      provider !== "deepseek"
+    ) {
+      throw new Error("未知笔记 AI 服务商");
+    }
+    await aiSettings.save({
+      provider: {
+        id: provider,
+        baseURL: string(obj.baseURL),
+        ...(optionalString(obj.apiKey) ? { apiKey: string(obj.apiKey) } : {}),
+      },
+      notes: { provider, model: string(obj.model) },
+    });
+    return aiSettings.loadNotesCompat();
+  });
 
   // ---- 语音输入 ----
-  handle(channels.voiceSettings, () => voiceSettings.load());
-  handle(channels.voiceSaveSettings, (_event, input: unknown) => voiceSettings.save(input));
-  handle(channels.voiceTest, async () => {
-    if (testingVoice) throw new Error("连接测试正在进行");
-    testingVoice = true;
-    try {
-      await testVoiceConnection(await voiceSettings.credentials());
-    } finally {
-      testingVoice = false;
-    }
+  handle(channels.voiceSettings, () => aiSettings.loadVoiceCompat());
+  handle(channels.voiceSaveSettings, async (_event, input: unknown) => {
+    const obj = record(input, "语音输入参数不对");
+    await aiSettings.save({
+      provider: {
+        id: "dashscope",
+        baseURL: string(obj.baseURL),
+        ...(optionalString(obj.apiKey) ? { apiKey: string(obj.apiKey) } : {}),
+      },
+      voice: {
+        provider: "dashscope",
+        asrModel: string(obj.asrModel),
+        polishEnabled: obj.polishEnabled === true,
+        polishModel: string(obj.polishModel),
+      },
+    });
+    return aiSettings.loadVoiceCompat();
   });
+  handle(channels.voiceTest, () => runAITest("voice"));
   handle(channels.voiceRequestMic, async () => {
     if (process.platform !== "darwin") return true;
     const status = systemPreferences.getMediaAccessStatus("microphone");
@@ -885,22 +1087,7 @@ function registerIpc() {
   handle(channels.usageResizeTray, (_event, height: unknown) => {
     usageTray.setContentHeight(number(height));
   });
-  handle(channels.usageOpenDetails, () => {
-    usageTray.hide();
-    const existed = Boolean(mainWindow);
-    if (!mainWindow) createWindow();
-    const target = mainWindow;
-    if (!target) return;
-    if (target.isMinimized()) target.restore();
-    target.show();
-    target.focus();
-    const go = () => sendToUi(channels.appNavigate, "/settings/coding/usage");
-    if (!existed || target.webContents.isLoading()) {
-      target.webContents.once("did-finish-load", go);
-    } else {
-      go();
-    }
-  });
+  handle(channels.usageOpenDetails, () => openMainRoute("/settings/coding/usage"));
 
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
@@ -1078,6 +1265,19 @@ function permissionOutcome(value: unknown): RequestPermissionOutcome {
   throw new Error("权限回复必须是 selected 或 cancelled");
 }
 
+function aiTestFeature(value: unknown): AITestFeature {
+  if (value === "notes" || value === "voice" || value === "screenshotTranslate") return value;
+  throw new Error(`未知 AI 测试功能：${String(value)}`);
+}
+
+function optionalTargetLanguage(value: unknown): "auto" | "zh-CN" | "en" | "ja" | "ko" | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === "auto" || value === "zh-CN" || value === "en" || value === "ja" || value === "ko") {
+    return value;
+  }
+  throw new Error(`未知翻译目标语言：${String(value)}`);
+}
+
 function usageRange(value: unknown): UsageRange {
   if (value === "today" || value === "7d" || value === "30d" || value === "all") return value;
   throw new Error(`未知统计范围：${String(value)}`);
@@ -1136,6 +1336,7 @@ if (!app.requestSingleInstanceLock()) {
       return false;
     });
     registerIpc();
+    await screenshotManager.init();
     appUpdater.subscribe((state) => sendToUi(channels.updaterEvent, state));
     appUpdater.start();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
@@ -1191,6 +1392,9 @@ function prepareForQuit(): Promise<void> {
   if (!cleanupPromise) {
     cleanupPromise = (async () => {
       appUpdater.stop();
+      screenshotTranslateJobs.cancelAll();
+      screenshotManager.destroy();
+      globalShortcut.unregisterAll();
       desktopNotifications.closeAll();
       terminals.stopAll();
       browsers.closeAll();

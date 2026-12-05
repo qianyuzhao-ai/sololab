@@ -1393,7 +1393,7 @@ function CodingMainContent({
                         onClick={() => {
                           voice.clearError();
                           void navigate({
-                            to: "/settings/voice",
+                            to: "/settings/ai",
                             state: { settingsReturnTo: "/" },
                           });
                         }}
