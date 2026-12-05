@@ -264,7 +264,7 @@ export function CodingTimeline({
               (first.type === "toolCall" && questionsByItemId.has(first.id))
             );
           });
-        if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage")) {
+        if (!isActivity) {
           const itemQuestions = questionsByItemId.get(item.id);
           const isInteractiveQuestion =
             item.id === openQuestionId || (isRunning && item.id === runningQuestionId);
@@ -309,48 +309,58 @@ export function CodingTimeline({
         }
         const activity = [item, ...rest];
         const activityItems = activity.map((entry) => (
-          <Fragment key={entry.id}>
-            <TimelineItem item={entry} progress />
-            {entry.type === "toolCall" && renderApprovals(entry)}
-          </Fragment>
+          <TimelineItem key={entry.id} item={entry} progress />
         ));
-        // 回复进行中时，如果下面已经出现新的回复或提问，就把上面多条思考/工具自动收起；
-        // 还没出现新回复的最新一段继续展开，方便实时看进度。
-        const collapseRunningActivity = isRunning && hasFollowingReply && rest.length > 0;
-        if (isRunning && !collapseRunningActivity) {
-          return <Fragment key={item.id}>{activityItems}</Fragment>;
-        }
         const failures = activity.filter(
           (entry) => entry.type === "toolCall" && entry.status === "failed",
         ).length;
-        const running = activity.some(
-          (entry) =>
-            entry.type === "toolCall" &&
-            (entry.status === "in_progress" || entry.status === "pending"),
-        );
-        const hasPendingApproval = activity.some(
-          (entry) =>
-            entry.type === "toolCall" &&
-            approvals.some((permission) => permission.toolCall.toolCallId === entry.toolCallId),
+        const runningTool = [...activity]
+          .reverse()
+          .find(
+            (entry): entry is AgentToolCallItem =>
+              entry.type === "toolCall" &&
+              (entry.status === "in_progress" || entry.status === "pending"),
+          );
+        // 回复进行中且下方尚未出现新回复时，这一段是正在推进的最新执行过程：
+        // 默认收起成单行，在标题里顺手露出当前步骤名与总项数，用户需要时自己点开看。
+        const isActiveSegment = isRunning && !hasFollowingReply;
+        const activeLabel = isActiveSegment
+          ? activeActivityLabel(activity, runningTool)
+          : undefined;
+        const showTurnDuration =
+          !isRunning &&
+          durationMs !== undefined &&
+          ((beforeReply && (next?.items[0] === latestMessage || nextIsQuestion)) ||
+            (!hasFollowingReply && index === groups.length - 1));
+        const baseTitle = showTurnDuration
+          ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
+          : `执行过程 · ${activity.length} 项`;
+        const failureNode = failures > 0 && (
+          <span className="text-destructive">{failures} 项失败</span>
         );
         return (
           <Fragment key={item.id}>
             <Step
-              title={
-                beforeReply &&
-                (next?.items[0] === latestMessage || nextIsQuestion) &&
-                durationMs !== undefined
-                  ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
-                  : `执行过程 · ${activity.length} 项`
+              title={activeLabel ? `执行过程 · ${activeLabel}` : baseTitle}
+              openTitle={activeLabel ? baseTitle : undefined}
+              status={isActiveSegment || runningTool ? "in_progress" : undefined}
+              detail={
+                activeLabel ? (
+                  <>
+                    <span>{activity.length} 项</span>
+                    {failures > 0 && <span className="text-destructive"> · {failures} 项失败</span>}
+                  </>
+                ) : (
+                  failureNode
+                )
               }
-              forceOpen={hasPendingApproval}
-              status={running ? "in_progress" : undefined}
-              detail={failures > 0 && <span className="text-destructive">{failures} 项失败</span>}
+              openDetail={activeLabel ? failureNode : undefined}
             >
               <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
                 {activityItems}
               </ol>
             </Step>
+            {activity.map((entry) => (entry.type === "toolCall" ? renderApprovals(entry) : null))}
             {beforeReply && (
               <li aria-hidden="true" className="-mt-2.5">
                 <Separator />
@@ -556,6 +566,31 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
   );
 }
 
+function activeActivityLabel(
+  activity: readonly AgentTimelineItem[],
+  runningTool?: AgentToolCallItem,
+): string | undefined {
+  if (runningTool?.title) return runningTool.title;
+  const last = activity.at(-1);
+  if (!last) return undefined;
+  if (last.type === "thought") return "思考中";
+  if (last.type === "toolCall") return last.title;
+  return undefined;
+}
+
+function summarizeThought(text: string): string {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*+>]\s+/, "")
+      .replace(/^\d+\.\s+/, "")
+      .replace(/[*_`~]/g, "")
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return "";
+}
+
 function toolIcon(kind: ToolKind | undefined): ReactNode {
   switch (kind) {
     case "execute":
@@ -728,12 +763,20 @@ function TimelineItem({
         </li>
       );
     }
-    case "thought":
-      return item.text.trim() ? (
-        <Step icon={<Brain />} title="思考过程">
+    case "thought": {
+      const trimmed = item.text.trim();
+      if (!trimmed) return null;
+      const summary = summarizeThought(trimmed);
+      return (
+        <Step
+          icon={<Brain />}
+          title={summary ? `思考过程 · ${summary}` : "思考过程"}
+          openTitle="思考过程"
+        >
           <Markdown text={item.text} />
         </Step>
-      ) : null;
+      );
+    }
     case "toolCall": {
       if (questions?.length) {
         if (interactiveQuestion) {
@@ -974,20 +1017,27 @@ function Output({ title, text }: { title: string; text: string }) {
 
 function Step({
   title,
+  openTitle,
   icon,
   detail,
+  openDetail,
   forceOpen = false,
   status,
   children,
 }: {
   title: string;
+  openTitle?: string;
   icon?: ReactNode;
   detail?: ReactNode;
+  openDetail?: ReactNode;
   forceOpen?: boolean;
   status?: string;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const isOpen = forceOpen || open;
+  const effectiveTitle = isOpen && openTitle !== undefined ? openTitle : title;
+  const effectiveDetail = isOpen && openDetail !== undefined ? openDetail : detail;
   const traceStatus =
     status === "in_progress" || status === "pending"
       ? "running"
@@ -997,15 +1047,15 @@ function Step({
   const line = (
     <TraceLine status={traceStatus}>
       {icon && <TraceIcon>{icon}</TraceIcon>}
-      <TraceTitle title={title}>{title}</TraceTitle>
-      {detail && <TraceDescription>{detail}</TraceDescription>}
+      <TraceTitle title={effectiveTitle}>{effectiveTitle}</TraceTitle>
+      {effectiveDetail && <TraceDescription>{effectiveDetail}</TraceDescription>}
     </TraceLine>
   );
   return (
     <li>
       <Trace>
         {children ? (
-          <TraceCollapsible open={forceOpen || open} onOpenChange={setOpen}>
+          <TraceCollapsible open={isOpen} onOpenChange={setOpen}>
             <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
             <TraceCollapsibleContent
               className="flex flex-col gap-2 text-sm [&_[data-slot=message]]:text-sm"

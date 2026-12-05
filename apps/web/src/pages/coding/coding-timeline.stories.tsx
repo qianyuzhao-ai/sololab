@@ -326,3 +326,41 @@ export const RunningProgressFolded: StoryObj<typeof meta> = {
     ],
   },
 };
+
+export const PreReplyStepsFolded: StoryObj<typeof meta> = {
+  args: {
+    isRunning: true,
+    items: [
+      {
+        type: "userMessage",
+        id: "pre-u1",
+        blocks: [{ type: "text", text: "检查回复排版样式并定位相关文件" }],
+      },
+      {
+        type: "thought",
+        id: "pre-th1",
+        text: "先搜索 Markdown 组件被哪些页面引用，再逐个读取样式配置。",
+      },
+      {
+        type: "toolCall",
+        id: "pre-tc1",
+        toolCallId: "tc-grep-md",
+        title: 'grep -rn "Markdown" apps/web/src',
+        kind: "search",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        type: "toolCall",
+        id: "pre-tc2",
+        toolCallId: "tc-read-style",
+        title: "读取 apps/web/src/styles.css",
+        kind: "read",
+        status: "in_progress",
+        content: [],
+        locations: [{ path: "/project/apps/web/src/styles.css" }],
+      },
+    ],
+  },
+};

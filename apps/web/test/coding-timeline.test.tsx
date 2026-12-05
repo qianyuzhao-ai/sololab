@@ -65,12 +65,32 @@ describe("CodingTimeline 回复过程折叠行为", () => {
     },
   ];
 
-  it("回复进行中：下方出现新回复后自动折叠中间过程，最新一段步骤保持展开", () => {
+  it("回复尚未开始时：思考过程与工具调用默认收起为单行并展示当前步骤摘要", () => {
+    const preReplyItems: AgentTimelineItem[] = [
+      baseRunningItems[0] as AgentTimelineItem,
+      baseRunningItems[2] as AgentTimelineItem,
+      baseRunningItems[3] as AgentTimelineItem,
+      {
+        id: "th-tail",
+        type: "thought",
+        text: "分析测试结果并准备修改。",
+      },
+    ];
+
+    const html = renderToStaticMarkup(<CodingTimeline items={preReplyItems} isRunning />);
+
+    expect(html).toContain("执行过程 · 思考中");
+    expect(html).toContain("3 项");
+    expect(html).not.toContain('data-state="open"');
+    expect(html).not.toContain("pnpm --filter @sololab/web test");
+    expect(html).not.toContain("先运行测试看看结果。");
+  });
+
+  it("回复进行中：阶段性回复前后的执行过程均默认收起，阶段性回复正常展示", () => {
     const html = renderToStaticMarkup(<CodingTimeline items={baseRunningItems} isRunning />);
 
-    // 上一段多条思考/工具被折进默认收起（data-state="closed"）的「执行过程 · 3 项」
+    // 前一段已结束的过程收起为「执行过程 · 3 项」
     expect(html).toContain("执行过程 · 3 项");
-    expect(html).toContain('data-state="closed"');
     expect(html).not.toContain("pnpm --filter @sololab/web test");
     expect(html).not.toContain("pnpm --filter @sololab/desktop test");
 
@@ -79,11 +99,14 @@ describe("CodingTimeline 回复过程折叠行为", () => {
     expect(html).toContain("已完成代码实现，正在运行检查。");
     expect(html).toContain("正在重新执行全量构建，等待命令完成。");
 
-    // 新回复之后还没有后续回复的最新一段过程继续平铺展开
-    expect(html).toContain("pnpm build");
+    // 新回复之后正在推进的最新执行过程同样默认收起，仅在单行标题展示当前步骤与项数
+    expect(html).toContain("执行过程 · pnpm build");
+    expect(html).toContain("2 项");
+    expect(html).not.toContain("观察构建输出。");
+    expect(html).not.toContain('data-state="open"');
   });
 
-  it("回复进行中：被折叠的中间过程包含待审批工具调用时强制展开并展示审批卡片", () => {
+  it("回复进行中：包含待审批工具调用时过程保持收起，审批卡片直接展示在外部", () => {
     const approval: PendingPermission = {
       requestId: "req-1",
       sessionId: "sess-1",
@@ -108,12 +131,13 @@ describe("CodingTimeline 回复过程折叠行为", () => {
     );
 
     expect(html).toContain("执行过程 · 3 项");
-    expect(html).toContain('data-state="open"');
+    expect(html).not.toContain('data-state="open"');
     expect(html).toContain("允许运行命令？");
-    expect(html).toContain("pnpm --filter @sololab/desktop test");
+    expect(html).toContain("运行桌面端测试");
+    expect(html).not.toContain("pnpm --filter @sololab/web test");
   });
 
-  it("回复进行中：末尾仅出现空白文本分片时，不提前折叠上方正在执行的步骤", () => {
+  it("回复进行中：末尾仅出现空白文本分片时，不误把当前执行过程判定为历史分段", () => {
     const withBlankTail: AgentTimelineItem[] = [
       baseRunningItems[0] as AgentTimelineItem,
       baseRunningItems[2] as AgentTimelineItem,
@@ -128,8 +152,9 @@ describe("CodingTimeline 回复过程折叠行为", () => {
 
     const html = renderToStaticMarkup(<CodingTimeline items={withBlankTail} isRunning />);
 
-    expect(html).not.toContain("执行过程 ·");
-    expect(html).toContain("pnpm --filter @sololab/web test");
+    expect(html).toContain("执行过程 · pnpm --filter @sololab/web test");
+    expect(html).toContain("2 项");
+    expect(html).not.toContain('data-state="open"');
   });
 
   it("回复结束后：将前置步骤与中间进度更新合并收进最终回复前的统一折叠块", () => {
