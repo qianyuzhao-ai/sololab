@@ -54,7 +54,7 @@ import {
 } from "./coding-plugin-dialogs.tsx";
 import { type RowAction, RowMenuButton } from "./row-actions.tsx";
 
-type SectionFilter = "all" | "builtins" | "externals";
+type SectionFilter = "builtins" | "externals";
 
 const BROWSER_PREVIEW_SNAPSHOT: McpSnapshot = {
   builtins: [
@@ -395,7 +395,7 @@ export function CodingPluginsView({
   onImportExternals,
   onRemoveExternal,
 }: CodingPluginsViewProps) {
-  const [section, setSection] = useState<SectionFilter>("all");
+  const [section, setSection] = useState<SectionFilter>("builtins");
   const [keyword, setKeyword] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exposeState, setExposeState] = useState<{
@@ -460,8 +460,8 @@ export function CodingPluginsView({
   }, [externals, normalizedQuery]);
 
   const existingExternalNames = useMemo(() => externals.map((item) => item.name), [externals]);
-  const showBuiltins = section === "all" || section === "builtins";
-  const showExternals = section === "all" || section === "externals";
+  const showBuiltins = section === "builtins";
+  const showExternals = section === "externals";
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -516,7 +516,7 @@ export function CodingPluginsView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <ToggleGroup
               type="single"
               variant="outline"
@@ -526,12 +526,11 @@ export function CodingPluginsView({
                 if (value) setSection(value as SectionFilter);
               }}
             >
-              <ToggleGroupItem value="all">全部</ToggleGroupItem>
               <ToggleGroupItem value="builtins">内置 MCP ({builtins.length})</ToggleGroupItem>
               <ToggleGroupItem value="externals">外部 MCP ({externals.length})</ToggleGroupItem>
             </ToggleGroup>
 
-            <div className="relative min-w-52 flex-1 sm:max-w-72">
+            <div className="relative ml-auto min-w-52 flex-1 sm:max-w-72">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -999,10 +998,17 @@ export function CodingPluginsView({
         initialMode={formState.mode}
         existingNames={existingExternalNames}
         onSave={async (input, editingId) => {
-          if (onSaveExternal) await onSaveExternal(input, editingId);
+          if (onSaveExternal) {
+            await onSaveExternal(input, editingId);
+            setSection("externals");
+          }
         }}
         onImport={async (inputs) => {
-          if (onImportExternals) return onImportExternals(inputs);
+          if (onImportExternals) {
+            const result = await onImportExternals(inputs);
+            setSection("externals");
+            return result;
+          }
           return { addedCount: 0, skippedCount: 0 };
         }}
       />
