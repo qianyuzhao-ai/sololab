@@ -165,6 +165,7 @@ import {
   pickProject as pickProjectFolder,
   showDesktopNotification,
 } from "../../lib/desktop.ts";
+import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
@@ -245,6 +246,7 @@ export function CodingWorkspace({
   defaultDraftProject,
   onSessionChange,
   onAuthRequired,
+  onInitialLoadReady,
 }: {
   api: AgentApi;
   connectResult: AgentConnectResult;
@@ -253,6 +255,8 @@ export function CodingWorkspace({
   defaultDraftProject?: string;
   onSessionChange: (selection?: CodingSessionSelection) => void;
   onAuthRequired: (message: string) => void;
+  /** 首次挂载时本机项目、会话列表与上次对话恢复全部就绪后的回调，用来通知冷启动动画淡出。 */
+  onInitialLoadReady?: () => void;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -447,6 +451,19 @@ export function CodingWorkspace({
   const [loadingSessionId, setLoadingSessionId] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
   const [restoring, setRestoring] = useState(Boolean(restoreTarget && !initialRestoreSnapshot));
+  const initialLoadReportedRef = useRef(false);
+  const initialLoadReady = isCodingWorkspaceInitialLoadReady({
+    projectsPending: savedProjectsQuery.isPending,
+    canListSessions,
+    sessionsPending: allSessionsQuery.isPending,
+    restoring,
+  });
+
+  useEffect(() => {
+    if (!initialLoadReady || initialLoadReportedRef.current) return;
+    initialLoadReportedRef.current = true;
+    onInitialLoadReady?.();
+  }, [initialLoadReady, onInitialLoadReady]);
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
