@@ -53,25 +53,23 @@ describe("ACP prompt 调度与排队发送", () => {
       ["q-3", "waiting"],
     ]);
 
-    // 第一轮结束 → 自动发送第二条。
+    // 第一轮结束 → 自动发送第二条，并立刻从排队列表移除（只剩等待中的第三条）。
     calls[0]?.gate.resolve(true);
     await Promise.resolve();
     await Promise.resolve();
     expect(calls).toHaveLength(2);
     expect(calls[1]?.text).toBe("第二条");
     expect(controller.hasWaiting("sess-1")).toBe(true);
-    expect(controller.getQueue().map((q) => [q.id, q.status])).toEqual([
-      ["q-2", "sending"],
-      ["q-3", "waiting"],
-    ]);
+    expect(controller.getQueue().map((q) => [q.id, q.status])).toEqual([["q-3", "waiting"]]);
 
-    // 第二轮结束 → 自动发送第三条。
+    // 第二轮结束 → 自动发送第三条，并立刻清空排队列表。
     calls[1]?.gate.resolve(true);
     await Promise.resolve();
     await Promise.resolve();
     expect(calls).toHaveLength(3);
     expect(calls[2]?.text).toBe("第三条");
     expect(controller.hasWaiting("sess-1")).toBe(false);
+    expect(controller.getQueue()).toEqual([]);
 
     // 第三轮结束 → 队列清空、running 释放。
     calls[2]?.gate.resolve(true);
@@ -321,7 +319,7 @@ describe("ACP prompt 调度与排队发送", () => {
     await Promise.resolve();
     expect(calls.map((c) => c.text)).toEqual(["首轮", "B 紧急插话"]);
 
-    // q-b 跑的时候再把 q-c 不带补丁直接插话。
+    // q-b 已发出离开排队区，此时把 q-c 不带补丁直接插话。
     await controller.steerQueued(
       "q-c",
       async () => {
@@ -330,7 +328,7 @@ describe("ACP prompt 调度与排队发送", () => {
       execute,
     );
     expect(cancelCount).toBe(2);
-    expect(controller.getQueue().map((q) => q.id)).toEqual(["q-c", "q-b", "q-a"]);
+    expect(controller.getQueue().map((q) => q.id)).toEqual(["q-c", "q-a"]);
 
     calls[1]?.gate.reject(new Error("cancelled"));
     await Promise.resolve();
@@ -347,7 +345,7 @@ describe("ACP prompt 调度与排队发送", () => {
     expect(controller.getQueue()).toEqual([]);
   });
 
-  it("remove 删除编辑中队首后 drain 继续派发后续消息，并拒绝删除 sending 中的消息", async () => {
+  it("remove 删除编辑中队首后 drain 继续派发后续消息，派发后立刻从队列消失", async () => {
     const controller = createPromptQueueController();
     const calls: { text: string; gate: ReturnType<typeof deferred<boolean>> }[] = [];
     const execute = (_sessionId: string, blocks: AgentPromptInput[]) => {
@@ -375,11 +373,10 @@ describe("ACP prompt 调度与排队发送", () => {
     const drainPromise = controller.drain("sess-7", execute);
     await Promise.resolve();
     expect(calls.map((c) => c.text)).toEqual(["下一条"]);
-    expect(controller.getQueue().map((q) => [q.id, q.status])).toEqual([["q-next", "sending"]]);
+    expect(controller.getQueue()).toEqual([]);
 
-    // 发送中不可移除
+    // 已发出移出队列后，再次 remove 返回 null。
     expect(controller.remove("q-next")).toBeNull();
-    expect(controller.getQueue()).toHaveLength(1);
 
     calls[0]?.gate.resolve(true);
     await drainPromise;

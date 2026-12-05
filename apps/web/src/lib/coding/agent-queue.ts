@@ -81,11 +81,23 @@ export function createPromptQueueController(
   };
 
   // 严格按队头顺序派发：如果队头正在编辑或失败停住，后续等待项不得越位抢发。
+  // 一旦派发进入对话时间线就立刻从排队列表移除，避免整轮回复期间一直滞留在下方。
   const shiftNext = (sessionId: string): QueuedPrompt | undefined => {
     const head = queue.find((item) => item.sessionId === sessionId);
     if (head?.status !== "waiting") return undefined;
-    setQueue(queue.map((item) => (item.id === head.id ? { ...item, status: "sending" } : item)));
+    setQueue(queue.filter((item) => item.id !== head.id));
     return head;
+  };
+
+  // 发送失败时放回该会话队头并标为 failed，供用户重试、编辑或取消，同时阻塞后续排队项。
+  const restoreFailed = (entry: QueuedPrompt) => {
+    const failed: QueuedPrompt = { ...entry, status: "failed" };
+    const firstIndex = queue.findIndex((item) => item.sessionId === entry.sessionId);
+    if (firstIndex < 0) {
+      setQueue([...queue, failed]);
+      return;
+    }
+    setQueue([...queue.slice(0, firstIndex), failed, ...queue.slice(firstIndex)]);
   };
 
   const drainInternal = async (
@@ -98,20 +110,15 @@ export function createPromptQueueController(
       try {
         const ok = await execute(sessionId, next.prompt);
         const wasSteering = steering.delete(sessionId);
-        if (ok || wasSteering) {
-          setQueue(queue.filter((item) => item.id !== next.id));
-        } else {
-          setQueue(
-            queue.map((item) => (item.id === next.id ? { ...item, status: "failed" } : item)),
-          );
+        if (!ok && !wasSteering) {
+          restoreFailed(next);
           return;
         }
       } catch {
         if (steering.delete(sessionId)) {
-          setQueue(queue.filter((item) => item.id !== next.id));
           continue;
         }
-        setQueue(queue.map((item) => (item.id === next.id ? { ...item, status: "failed" } : item)));
+        restoreFailed(next);
         return;
       }
     }
