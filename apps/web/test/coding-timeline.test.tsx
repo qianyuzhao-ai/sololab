@@ -179,10 +179,49 @@ describe("CodingTimeline 回复过程折叠行为", () => {
       />,
     );
 
-    // 5 项前置步骤/进度更新（m-1, th-1, tc-1, tc-2, m-2）收进最终回复前的统一折叠项
-    expect(html).toContain("用时 5.0s - 5 项");
+    // 5 项前置步骤/进度更新（m-1, th-1, tc-1, tc-2, m-2）收进最终回复前的统一折叠项，并同时展示项数与总耗时
+    expect(html).toContain("执行过程 · 5 项 · 用时 5.0s");
     expect(html).toContain("全部检查与构建都已完成。");
     expect(html).not.toContain("已完成代码实现，正在运行检查。");
-    expect(html).not.toContain("执行过程 ·");
+  });
+
+  it("轮次级时间戳缺失时，自动从步骤时间戳回退计算执行过程总耗时", () => {
+    const itemsWithItemTimes: AgentTimelineItem[] = [
+      {
+        id: "u-fallback",
+        type: "userMessage",
+        blocks: [{ type: "text", text: "查看日志" }],
+      },
+      {
+        id: "th-fallback",
+        type: "thought",
+        text: "先定位日志文件。",
+        startedAtMs: 1_700_000_000_000,
+        completedAtMs: 1_700_000_001_200,
+      },
+      {
+        id: "tc-fallback",
+        type: "toolCall",
+        toolCallId: "tc-log",
+        title: "读取 app.log",
+        kind: "read",
+        status: "completed",
+        content: [],
+        locations: [],
+        startedAtMs: 1_700_000_001_200,
+        completedAtMs: 1_700_000_004_500,
+      },
+      {
+        id: "m-fallback",
+        type: "agentMessage",
+        text: "日志无异常。",
+        blocks: [{ type: "text", text: "日志无异常。" }],
+      },
+    ];
+
+    const html = renderToStaticMarkup(<CodingTimeline items={itemsWithItemTimes} />);
+
+    expect(html).toContain("执行过程 · 2 项 · 用时 4.5s");
+    expect(html).toContain("日志无异常。");
   });
 });

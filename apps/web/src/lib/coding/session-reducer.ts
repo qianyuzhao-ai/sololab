@@ -34,6 +34,8 @@ export type AgentThoughtItem = {
   type: "thought";
   text: string;
   messageId?: string | null;
+  startedAtMs?: number;
+  completedAtMs?: number;
 };
 
 export type AgentMessageItem = {
@@ -58,6 +60,8 @@ export type AgentToolCallItem = {
   locations: ToolCallLocation[];
   rawInput?: unknown;
   rawOutput?: unknown;
+  startedAtMs?: number;
+  completedAtMs?: number;
 };
 
 export type AgentPlanItem = {
@@ -100,6 +104,8 @@ export type AgentTurn = {
   usage?: PromptResponse["usage"];
   /** 仅标记本地刚乐观插入的用户消息，避免服务端如果回显 user_message_chunk 时重复显示。 */
   localEchoPending?: boolean;
+  /** 标记由本次进程实时发起的轮次，用于后台异步唤醒追加内容时顺延轮次完成时间。 */
+  live?: boolean;
   items: AgentTimelineItem[];
 };
 
@@ -206,21 +212,134 @@ export function resetSessionTimeline(state: AgentSessionState): AgentSessionStat
   };
 }
 
-/** loadSession 完成后把重放出来的未收尾轮次标记为 completed，并标记已加载。 */
+function inferTurnBoundsFromItems(items: readonly AgentTimelineItem[]): {
+  startedAtMs?: number;
+  completedAtMs?: number;
+} {
+  let minStart: number | undefined;
+  let maxEnd: number | undefined;
+  for (const item of items) {
+    if (item.type !== "thought" && item.type !== "toolCall" && item.type !== "agentMessage") {
+      continue;
+    }
+    const start = item.startedAtMs ?? item.completedAtMs;
+    const end = item.completedAtMs ?? item.startedAtMs;
+    if (start != null && (minStart === undefined || start < minStart)) minStart = start;
+    if (end != null && (maxEnd === undefined || end > maxEnd)) maxEnd = end;
+  }
+  return { startedAtMs: minStart, completedAtMs: maxEnd };
+}
+
+function userPromptSignature(turn: AgentTurn): string {
+  const user = turn.items.find((item): item is AgentUserItem => item.type === "userMessage");
+  if (!user) return "";
+  return user.blocks
+    .filter((block): block is Extract<AgentPromptInput, { type: "text" }> => block.type === "text")
+    .map((block) => stripInjectedSkillsText(stripInjectedMemoryText(block.text)).trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** loadSession 完成后把重放出来的未收尾轮次标记为 completed，补全可推导的时间范围并标记已加载。 */
 export function finishSessionReplay(state: AgentSessionState): AgentSessionState {
-  const hasRunning = state.turns.some((turn) => turn.status === "inProgress");
   return {
     ...state,
     hydrated: true,
     emptyHistory: state.turns.length === 0,
-    turns: hasRunning
-      ? state.turns.map((turn) =>
-          turn.status === "inProgress"
-            ? { ...turn, status: "completed", localEchoPending: undefined }
-            : turn,
-        )
-      : state.turns,
+    turns: state.turns.map((turn) => {
+      const inferred =
+        turn.startedAtMs === undefined || turn.completedAtMs === undefined
+          ? inferTurnBoundsFromItems(turn.items)
+          : undefined;
+      const startedAtMs = turn.startedAtMs ?? inferred?.startedAtMs;
+      const completedAtMs = turn.completedAtMs ?? inferred?.completedAtMs;
+      return {
+        ...turn,
+        status: turn.status === "inProgress" ? "completed" : turn.status,
+        ...(startedAtMs !== undefined ? { startedAtMs } : {}),
+        ...(completedAtMs !== undefined ? { completedAtMs } : {}),
+        localEchoPending: undefined,
+        live: undefined,
+      };
+    }),
   };
+}
+
+/**
+ * 将本地已记录的轮次耗时与消息完成时间合并回 `session/load` 重放结果。
+ * 标准 ACP `session/load` 重放流不带每轮起止时间戳，合并后重启或切回会话不会丢失总耗时。
+ */
+export function preserveReplayTimings(
+  state: AgentSessionState,
+  previous?: AgentSessionState,
+): AgentSessionState {
+  if (!previous?.turns.length || !state.turns.length) return state;
+  const usedIndices = new Set<number>();
+  const turns = state.turns.map((turn, index) => {
+    const signature = userPromptSignature(turn);
+    let matchedIndex = -1;
+    const direct = previous.turns[index];
+    if (direct && !usedIndices.has(index) && userPromptSignature(direct) === signature) {
+      matchedIndex = index;
+    } else if (signature) {
+      matchedIndex = previous.turns.findIndex(
+        (candidate, idx) => !usedIndices.has(idx) && userPromptSignature(candidate) === signature,
+      );
+    }
+    if (matchedIndex < 0) return turn;
+    usedIndices.add(matchedIndex);
+    const prevTurn = previous.turns[matchedIndex] as AgentTurn;
+
+    const prevTools = new Map<string, AgentToolCallItem>();
+    const prevMessages: AgentMessageItem[] = [];
+    const prevThoughts: AgentThoughtItem[] = [];
+    for (const entry of prevTurn.items) {
+      if (entry.type === "toolCall") prevTools.set(entry.toolCallId, entry);
+      else if (entry.type === "agentMessage") prevMessages.push(entry);
+      else if (entry.type === "thought") prevThoughts.push(entry);
+    }
+    let msgIdx = 0;
+    let thoughtIdx = 0;
+    const items = turn.items.map((item) => {
+      if (item.type === "toolCall") {
+        const prev = prevTools.get(item.toolCallId);
+        if (!prev) return item;
+        return {
+          ...item,
+          startedAtMs: item.startedAtMs ?? prev.startedAtMs,
+          completedAtMs: item.completedAtMs ?? prev.completedAtMs,
+        };
+      }
+      if (item.type === "agentMessage") {
+        const prev = prevMessages[msgIdx++];
+        if (!prev) return item;
+        return {
+          ...item,
+          startedAtMs: item.startedAtMs ?? prev.startedAtMs,
+          completedAtMs: item.completedAtMs ?? prev.completedAtMs,
+        };
+      }
+      if (item.type === "thought") {
+        const prev = prevThoughts[thoughtIdx++];
+        if (!prev) return item;
+        return {
+          ...item,
+          startedAtMs: item.startedAtMs ?? prev.startedAtMs,
+          completedAtMs: item.completedAtMs ?? prev.completedAtMs,
+        };
+      }
+      return item;
+    });
+
+    return {
+      ...turn,
+      startedAtMs: turn.startedAtMs ?? prevTurn.startedAtMs,
+      completedAtMs: turn.completedAtMs ?? prevTurn.completedAtMs,
+      usage: turn.usage ?? prevTurn.usage,
+      items,
+    };
+  });
+  return { ...state, turns };
 }
 
 /** 用户发出一条 prompt 时，乐观创建新一轮对话。 */
@@ -239,6 +358,7 @@ export function startLocalTurn(
     status: "inProgress",
     startedAtMs,
     localEchoPending: true,
+    live: true,
     items: [userItem],
   };
   return {
@@ -290,7 +410,8 @@ export function finishLocalTurn(
     turns: state.turns.map((turn) => {
       if (turn.id !== turnId) return turn;
       const items = turn.items.map((item) =>
-        item.type === "agentMessage" && item.completedAtMs === undefined
+        (item.type === "agentMessage" || item.type === "thought" || item.type === "toolCall") &&
+        item.completedAtMs === undefined
           ? { ...item, completedAtMs }
           : item,
       );
@@ -384,9 +505,86 @@ function resolveToolTitle(
   return rawTitle || (rawName ? toolLabel(rawName) : "") || "工具调用";
 }
 
+const CREATED_AT_RE = /Created At:\s*(\d{4}-\d{2}-\d{2}T[^\s\r\n]+)/;
+const COMPLETED_AT_RE = /Completed At:\s*(\d{4}-\d{2}-\d{2}T[^\s\r\n]+)/;
+const LOCAL_TIME_META_RE = /The current local time is:\s*(\d{4}-\d{2}-\d{2}T[^\s<\r\n]+)/;
+
+function parseTimestampMs(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return value >= 1e12 ? value : value >= 1e9 ? value * 1000 : undefined;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Date.parse(value.trim());
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+function extractMetaTimeRange(
+  updateMeta: unknown,
+  notificationMeta?: unknown,
+): { startedAtMs?: number; completedAtMs?: number } {
+  let startedAtMs: number | undefined;
+  let completedAtMs: number | undefined;
+  for (const candidate of [updateMeta, notificationMeta]) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const record = candidate as Record<string, unknown>;
+    startedAtMs ??=
+      parseTimestampMs(record.startedAt) ??
+      parseTimestampMs(record.createdAt) ??
+      parseTimestampMs(record.timestamp) ??
+      parseTimestampMs(record.time);
+    completedAtMs ??=
+      parseTimestampMs(record.completedAt) ??
+      parseTimestampMs(record.updatedAt) ??
+      parseTimestampMs(record.timestamp);
+  }
+  return { startedAtMs, completedAtMs };
+}
+
+function extractToolContentTimeRange(
+  content?: readonly ToolCallContent[] | null,
+  rawOutput?: unknown,
+): { startedAtMs?: number; completedAtMs?: number } {
+  const texts: string[] = [];
+  if (content) {
+    for (const entry of content) {
+      if (entry.type === "content" && entry.content.type === "text" && entry.content.text) {
+        texts.push(entry.content.text);
+      }
+    }
+  }
+  if (typeof rawOutput === "string" && rawOutput) texts.push(rawOutput);
+  let startedAtMs: number | undefined;
+  let completedAtMs: number | undefined;
+  for (const text of texts) {
+    if (startedAtMs === undefined) {
+      const m = CREATED_AT_RE.exec(text);
+      if (m?.[1]) startedAtMs = parseTimestampMs(m[1]);
+    }
+    if (completedAtMs === undefined) {
+      const m = COMPLETED_AT_RE.exec(text);
+      if (m?.[1]) completedAtMs = parseTimestampMs(m[1]);
+    }
+  }
+  return { startedAtMs, completedAtMs };
+}
+
+function extractUserBlocksTimestamp(blocks: readonly AgentPromptInput[]): number | undefined {
+  for (const block of blocks) {
+    if (block.type !== "text") continue;
+    const match = LOCAL_TIME_META_RE.exec(block.text);
+    if (match?.[1]) {
+      const ts = parseTimestampMs(match[1]);
+      if (ts !== undefined) return ts;
+    }
+  }
+  return undefined;
+}
+
 function ensureActiveTurn(
   state: AgentSessionState,
-  nowMs: number,
+  startedAtMs: number | undefined,
 ): {
   turns: AgentTurn[];
   index: number;
@@ -399,7 +597,7 @@ function ensureActiveTurn(
   const turn: AgentTurn = {
     id: `turn-${seq}`,
     status: "completed",
-    startedAtMs: nowMs,
+    ...(startedAtMs !== undefined ? { startedAtMs } : {}),
     items: [],
   };
   return { turns: [turn], index: 0, nextSeq: seq + 1 };
@@ -426,7 +624,13 @@ export function applySessionUpdate(
   state: AgentSessionState,
   update: SessionUpdate,
   nowMs = Date.now(),
+  notificationMeta?: Record<string, unknown> | null,
 ): AgentSessionState {
+  const isLive = Boolean(state.hydrated);
+  const metaTimes = extractMetaTimeRange((update as { _meta?: unknown })._meta, notificationMeta);
+  const eventStartMs = metaTimes.startedAtMs ?? (isLive ? nowMs : undefined);
+  const eventEndMs = metaTimes.completedAtMs ?? (isLive ? nowMs : undefined);
+
   switch (update.sessionUpdate) {
     case "user_message_chunk": {
       const lastTurn = state.turns.at(-1);
@@ -448,12 +652,19 @@ export function applySessionUpdate(
             turns: state.turns.slice(0, -1),
           };
         }
+        const promptTs = extractUserBlocksTimestamp(nextRawBlocks) ?? metaTimes.startedAtMs;
         const updatedItem: AgentUserItem = {
           ...lastItem,
           blocks: sanitizedBlocks,
           rawBlocks: nextRawBlocks,
         };
-        const updatedTurn: AgentTurn = { ...lastTurn, items: [updatedItem] };
+        const updatedTurn: AgentTurn = {
+          ...lastTurn,
+          ...(lastTurn.startedAtMs === undefined && promptTs !== undefined
+            ? { startedAtMs: promptTs }
+            : {}),
+          items: [updatedItem],
+        };
         return {
           ...state,
           turns: [...state.turns.slice(0, -1), updatedTurn],
@@ -464,16 +675,26 @@ export function applySessionUpdate(
       if (sanitizedNewBlocks.length === 0) {
         return state;
       }
+      const promptTs =
+        extractUserBlocksTimestamp(rawNewBlocks) ??
+        metaTimes.startedAtMs ??
+        (isLive ? nowMs : undefined);
       // 否则开启新一轮，同时把前一轮收尾为 completed。
       const seq = state.nextSeq;
       const closedPrevious = state.turns.map((turn, idx) =>
         idx === state.turns.length - 1 && turn.status === "inProgress"
-          ? { ...turn, status: "completed" as const, localEchoPending: undefined }
+          ? {
+              ...turn,
+              status: "completed" as const,
+              completedAtMs: turn.completedAtMs ?? eventEndMs,
+              localEchoPending: undefined,
+            }
           : turn,
       );
       const newTurn: AgentTurn = {
         id: `turn-${seq}`,
         status: "completed",
+        ...(promptTs !== undefined ? { startedAtMs: promptTs } : {}),
         items: [
           {
             id: `item-${seq}-user`,
@@ -493,7 +714,7 @@ export function applySessionUpdate(
     case "agent_thought_chunk": {
       const chunkText = textOfBlock(update.content);
       if (!chunkText) return state;
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const { turns, index, nextSeq } = ensureActiveTurn(state, eventStartMs);
       const turn = turns[index] as AgentTurn;
       const lastItem = turn.items.at(-1);
       let items: AgentTimelineItem[];
@@ -502,7 +723,17 @@ export function applySessionUpdate(
         lastItem?.type === "thought" &&
         (update.messageId == null || lastItem.messageId === update.messageId)
       ) {
-        items = [...turn.items.slice(0, -1), { ...lastItem, text: lastItem.text + chunkText }];
+        items = [
+          ...turn.items.slice(0, -1),
+          {
+            ...lastItem,
+            text: lastItem.text + chunkText,
+            ...(lastItem.startedAtMs === undefined && eventStartMs !== undefined
+              ? { startedAtMs: eventStartMs }
+              : {}),
+            ...(eventEndMs !== undefined ? { completedAtMs: eventEndMs } : {}),
+          },
+        ];
       } else {
         items = [
           ...turn.items,
@@ -511,11 +742,22 @@ export function applySessionUpdate(
             type: "thought",
             text: chunkText,
             messageId: update.messageId,
+            ...(eventStartMs !== undefined ? { startedAtMs: eventStartMs } : {}),
+            ...(eventEndMs !== undefined ? { completedAtMs: eventEndMs } : {}),
           },
         ];
         seq += 1;
       }
-      const nextTurn: AgentTurn = { ...turn, localEchoPending: undefined, items };
+      const extendLiveCompleted = Boolean(turn.live && turn.status !== "inProgress" && eventEndMs);
+      const nextTurn: AgentTurn = {
+        ...turn,
+        ...(turn.startedAtMs === undefined && eventStartMs !== undefined
+          ? { startedAtMs: eventStartMs }
+          : {}),
+        ...(extendLiveCompleted ? { completedAtMs: eventEndMs } : {}),
+        localEchoPending: undefined,
+        items,
+      };
       return {
         ...state,
         turns: turns.map((entry, idx) => (idx === index ? nextTurn : entry)),
@@ -525,9 +767,10 @@ export function applySessionUpdate(
 
     case "agent_message_chunk": {
       const chunkText = textOfBlock(update.content);
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const { turns, index, nextSeq } = ensureActiveTurn(state, eventStartMs);
       const turn = turns[index] as AgentTurn;
       const lastItem = turn.items.at(-1);
+      const extendLiveCompleted = Boolean(turn.live && turn.status !== "inProgress" && eventEndMs);
       let items: AgentTimelineItem[];
       let seq = nextSeq;
       if (
@@ -540,6 +783,12 @@ export function applySessionUpdate(
             ...lastItem,
             text: lastItem.text + chunkText,
             blocks: appendReplyBlock(lastItem.blocks, update.content),
+            ...(lastItem.startedAtMs === undefined && eventStartMs !== undefined
+              ? { startedAtMs: eventStartMs }
+              : {}),
+            ...(extendLiveCompleted || metaTimes.completedAtMs !== undefined
+              ? { completedAtMs: metaTimes.completedAtMs ?? eventEndMs }
+              : {}),
           },
         ];
       } else {
@@ -551,12 +800,23 @@ export function applySessionUpdate(
             text: chunkText,
             blocks: [update.content],
             messageId: update.messageId,
-            startedAtMs: nowMs,
+            ...(eventStartMs !== undefined ? { startedAtMs: eventStartMs } : {}),
+            ...(extendLiveCompleted || metaTimes.completedAtMs !== undefined
+              ? { completedAtMs: metaTimes.completedAtMs ?? eventEndMs }
+              : {}),
           },
         ];
         seq += 1;
       }
-      const nextTurn: AgentTurn = { ...turn, localEchoPending: undefined, items };
+      const nextTurn: AgentTurn = {
+        ...turn,
+        ...(turn.startedAtMs === undefined && eventStartMs !== undefined
+          ? { startedAtMs: eventStartMs }
+          : {}),
+        ...(extendLiveCompleted ? { completedAtMs: eventEndMs } : {}),
+        localEchoPending: undefined,
+        items,
+      };
       return {
         ...state,
         turns: turns.map((entry, idx) => (idx === index ? nextTurn : entry)),
@@ -565,13 +825,23 @@ export function applySessionUpdate(
     }
 
     case "tool_call": {
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const contentTimes = extractToolContentTimeRange(update.content, update.rawOutput);
+      const toolStartMs = contentTimes.startedAtMs ?? eventStartMs;
+      const status = update.status ?? "in_progress";
+      const isDone = status === "completed" || status === "failed";
+      const toolEndMs =
+        contentTimes.completedAtMs ?? (isDone ? eventEndMs : metaTimes.completedAtMs);
+      const { turns, index, nextSeq } = ensureActiveTurn(state, toolStartMs);
       const turn = turns[index] as AgentTurn;
       const existingIndex = turn.items.findIndex(
         (item) => item.type === "toolCall" && item.toolCallId === update.toolCallId,
       );
+      const existing =
+        existingIndex >= 0 ? (turn.items[existingIndex] as AgentToolCallItem) : undefined;
       const rawInput =
         update.rawInput !== undefined ? update.rawInput : (update as { args?: unknown }).args;
+      const resolvedStartMs = existing?.startedAtMs ?? toolStartMs;
+      const resolvedEndMs = toolEndMs ?? existing?.completedAtMs;
       const nextItem: AgentToolCallItem = {
         id: `tool-${update.toolCallId}`,
         type: "toolCall",
@@ -579,17 +849,32 @@ export function applySessionUpdate(
         title: resolveToolTitle(update.title, update.name),
         name: update.name,
         kind: update.kind,
-        status: update.status ?? "in_progress",
+        status,
         content: update.content ? [...update.content] : [],
         locations: update.locations ? [...update.locations] : [],
         rawInput,
         rawOutput: update.rawOutput,
+        ...(resolvedStartMs !== undefined ? { startedAtMs: resolvedStartMs } : {}),
+        ...(resolvedEndMs !== undefined ? { completedAtMs: resolvedEndMs } : {}),
       };
       const items =
         existingIndex >= 0
           ? turn.items.map((item, idx) => (idx === existingIndex ? nextItem : item))
           : [...turn.items, nextItem];
-      const nextTurn: AgentTurn = { ...turn, localEchoPending: undefined, items };
+      const extendLiveCompleted = Boolean(
+        turn.live && turn.status !== "inProgress" && (resolvedEndMs ?? eventEndMs),
+      );
+      const nextTurn: AgentTurn = {
+        ...turn,
+        ...(turn.startedAtMs === undefined && resolvedStartMs !== undefined
+          ? { startedAtMs: resolvedStartMs }
+          : {}),
+        ...(extendLiveCompleted
+          ? { completedAtMs: Math.max(turn.completedAtMs ?? 0, resolvedEndMs ?? eventEndMs ?? 0) }
+          : {}),
+        localEchoPending: undefined,
+        items,
+      };
       return {
         ...state,
         turns: turns.map((entry, idx) => (idx === index ? nextTurn : entry)),
@@ -598,7 +883,11 @@ export function applySessionUpdate(
     }
 
     case "tool_call_update": {
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const contentTimes = extractToolContentTimeRange(update.content, update.rawOutput);
+      const { turns, index, nextSeq } = ensureActiveTurn(
+        state,
+        contentTimes.startedAtMs ?? eventStartMs,
+      );
       // toolCallId 可能属于当前轮，也可能属于稍早一轮（如后台异步更新）。
       let targetTurnIndex = -1;
       let targetItemIndex = -1;
@@ -617,6 +906,13 @@ export function applySessionUpdate(
         const previous = targetTurn.items[targetItemIndex] as AgentToolCallItem;
         const nextName =
           update.name !== undefined && update.name !== null ? update.name : previous.name;
+        const nextStatus =
+          update.status !== undefined && update.status !== null ? update.status : previous.status;
+        const isDone = nextStatus === "completed" || nextStatus === "failed";
+        const resolvedStartMs = previous.startedAtMs ?? contentTimes.startedAtMs ?? eventStartMs;
+        const resolvedEndMs =
+          contentTimes.completedAtMs ??
+          (isDone ? (eventEndMs ?? previous.completedAtMs) : previous.completedAtMs);
         const merged: AgentToolCallItem = {
           ...previous,
           title:
@@ -625,8 +921,7 @@ export function applySessionUpdate(
               : previous.title,
           name: nextName,
           kind: update.kind !== undefined && update.kind !== null ? update.kind : previous.kind,
-          status:
-            update.status !== undefined && update.status !== null ? update.status : previous.status,
+          status: nextStatus,
           content:
             update.content !== undefined && update.content !== null
               ? [...update.content]
@@ -642,9 +937,25 @@ export function applySessionUpdate(
                 ? (update as { args?: unknown }).args
                 : previous.rawInput,
           rawOutput: update.rawOutput !== undefined ? update.rawOutput : previous.rawOutput,
+          ...(resolvedStartMs !== undefined ? { startedAtMs: resolvedStartMs } : {}),
+          ...(resolvedEndMs !== undefined ? { completedAtMs: resolvedEndMs } : {}),
         };
+        const extendLiveCompleted = Boolean(
+          targetTurn.live && targetTurn.status !== "inProgress" && (resolvedEndMs ?? eventEndMs),
+        );
         const updatedTurn: AgentTurn = {
           ...targetTurn,
+          ...(targetTurn.startedAtMs === undefined && resolvedStartMs !== undefined
+            ? { startedAtMs: resolvedStartMs }
+            : {}),
+          ...(extendLiveCompleted
+            ? {
+                completedAtMs: Math.max(
+                  targetTurn.completedAtMs ?? 0,
+                  resolvedEndMs ?? eventEndMs ?? 0,
+                ),
+              }
+            : {}),
           localEchoPending: undefined,
           items: targetTurn.items.map((item, idx) => (idx === targetItemIndex ? merged : item)),
         };
@@ -656,6 +967,11 @@ export function applySessionUpdate(
       }
       // 如果服务端先发了 tool_call_update 而未先发 tool_call，兜底建一条。
       const turn = turns[index] as AgentTurn;
+      const createdStatus = update.status ?? "in_progress";
+      const createdDone = createdStatus === "completed" || createdStatus === "failed";
+      const createdStartMs = contentTimes.startedAtMs ?? eventStartMs;
+      const createdEndMs =
+        contentTimes.completedAtMs ?? (createdDone ? eventEndMs : metaTimes.completedAtMs);
       const created: AgentToolCallItem = {
         id: `tool-${update.toolCallId}`,
         type: "toolCall",
@@ -663,15 +979,26 @@ export function applySessionUpdate(
         title: resolveToolTitle(update.title, update.name),
         name: update.name,
         kind: update.kind ?? undefined,
-        status: update.status ?? "in_progress",
+        status: createdStatus,
         content: update.content ? [...update.content] : [],
         locations: update.locations ? [...update.locations] : [],
         rawInput:
           update.rawInput !== undefined ? update.rawInput : (update as { args?: unknown }).args,
         rawOutput: update.rawOutput,
+        ...(createdStartMs !== undefined ? { startedAtMs: createdStartMs } : {}),
+        ...(createdEndMs !== undefined ? { completedAtMs: createdEndMs } : {}),
       };
+      const extendLiveCompleted = Boolean(
+        turn.live && turn.status !== "inProgress" && (createdEndMs ?? eventEndMs),
+      );
       const nextTurn: AgentTurn = {
         ...turn,
+        ...(turn.startedAtMs === undefined && createdStartMs !== undefined
+          ? { startedAtMs: createdStartMs }
+          : {}),
+        ...(extendLiveCompleted
+          ? { completedAtMs: Math.max(turn.completedAtMs ?? 0, createdEndMs ?? eventEndMs ?? 0) }
+          : {}),
         localEchoPending: undefined,
         items: [...turn.items, created],
       };
@@ -683,7 +1010,7 @@ export function applySessionUpdate(
     }
 
     case "plan": {
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const { turns, index, nextSeq } = ensureActiveTurn(state, eventStartMs);
       const turn = turns[index] as AgentTurn;
       const existingIndex = turn.items.findIndex((item) => item.type === "plan");
       let seq = nextSeq;
@@ -773,7 +1100,7 @@ export function applySessionUpdate(
     }
 
     case "compaction_update": {
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const { turns, index, nextSeq } = ensureActiveTurn(state, eventStartMs);
       const turn = turns[index] as AgentTurn;
       if (turn.items.at(-1)?.type === "compaction") return state;
       const nextTurn: AgentTurn = {
@@ -790,7 +1117,7 @@ export function applySessionUpdate(
     case "notice": {
       const message = [update.title, update.description].filter(Boolean).join("：");
       if (!message) return state;
-      const { turns, index, nextSeq } = ensureActiveTurn(state, nowMs);
+      const { turns, index, nextSeq } = ensureActiveTurn(state, eventStartMs);
       const turn = turns[index] as AgentTurn;
       const nextTurn: AgentTurn = {
         ...turn,

@@ -130,6 +130,7 @@ import {
   dismissToolCall,
   finishLocalTurn,
   finishSessionReplay,
+  preserveReplayTimings,
   resetSessionTimeline,
   startLocalTurn,
 } from "../../lib/coding/session-reducer.ts";
@@ -608,7 +609,12 @@ export function CodingWorkspace({
               );
             }
             const prev = next[sid] ?? createSessionState();
-            const updated = applySessionUpdate(prev, event.notification.update, now);
+            const updated = applySessionUpdate(
+              prev,
+              event.notification.update,
+              now,
+              event.notification._meta,
+            );
             if (updated !== prev) {
               if (next === current) next = { ...current };
               next[sid] = updated;
@@ -756,9 +762,10 @@ export function CodingWorkspace({
       }
 
       // 若本地已有快照（且非手动强制重试），先用快照秒开展示，后台静默同步服务端历史。
-      const cached = forceReload
-        ? undefined
-        : readSessionSnapshot(targetPresetId, target.sessionId);
+      const rawCachedSnapshot = readSessionSnapshot(targetPresetId, target.sessionId);
+      const cached = forceReload ? undefined : rawCachedSnapshot;
+      const existingInMemory = sessionsRef.current[target.sessionId];
+      const timingSource = existingInMemory?.turns.length ? existingInMemory : rawCachedSnapshot;
       setPreviewSnapshots((current) => {
         if (cached) return { ...current, [target.sessionId]: cached };
         if (!(target.sessionId in current)) return current;
@@ -792,14 +799,17 @@ export function CodingWorkspace({
           rememberConfigTemplate(targetPresetId, loaded.configOptions ?? undefined, loaded.modes);
           setSessions((current) => {
             const base = current[target.sessionId] ?? createSessionState();
-            const nextState = finishSessionReplay(
-              applySessionMetadata(base, {
-                title: info?.title ?? undefined,
-                updatedAt: info?.updatedAt ?? undefined,
-                configOptions: loaded.configOptions,
-                modes: loaded.modes,
-                _meta: loaded._meta,
-              }),
+            const nextState = preserveReplayTimings(
+              finishSessionReplay(
+                applySessionMetadata(base, {
+                  title: info?.title ?? undefined,
+                  updatedAt: info?.updatedAt ?? undefined,
+                  configOptions: loaded.configOptions,
+                  modes: loaded.modes,
+                  _meta: loaded._meta,
+                }),
+              ),
+              timingSource,
             );
             writeSessionSnapshot(targetPresetId, target.sessionId, nextState);
             return {

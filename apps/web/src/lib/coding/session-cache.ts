@@ -75,6 +75,7 @@ function sanitizeSessionSnapshot(state: AgentSessionState): AgentSessionState {
     turns: state.turns.map((turn) => ({
       ...turn,
       localEchoPending: undefined,
+      live: undefined,
       status: turn.status === "inProgress" ? "completed" : turn.status,
     })),
   };

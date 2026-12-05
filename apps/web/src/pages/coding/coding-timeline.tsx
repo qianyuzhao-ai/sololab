@@ -298,8 +298,9 @@ export function CodingTimeline({
                 hideDuration={
                   !isRunning &&
                   item === latestMessage &&
-                  durationMs !== undefined &&
-                  groups[index - 1]?.activity
+                  Boolean(groups[index - 1]?.activity) &&
+                  (durationMs !== undefined ||
+                    activityDurationMs(groups[index - 1]?.items ?? []) !== undefined)
                 }
                 onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
               />
@@ -327,14 +328,19 @@ export function CodingTimeline({
         const activeLabel = isActiveSegment
           ? activeActivityLabel(activity, runningTool)
           : undefined;
-        const showTurnDuration =
+        const isMainTurnSummary =
           !isRunning &&
-          durationMs !== undefined &&
           ((beforeReply && (next?.items[0] === latestMessage || nextIsQuestion)) ||
             (!hasFollowingReply && index === groups.length - 1));
-        const baseTitle = showTurnDuration
-          ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
-          : `执行过程 · ${activity.length} 项`;
+        const groupDurationMs = isMainTurnSummary
+          ? (durationMs ?? activityDurationMs(activity))
+          : !isActiveSegment
+            ? activityDurationMs(activity)
+            : undefined;
+        const baseTitle =
+          groupDurationMs !== undefined
+            ? `执行过程 · ${activity.length} 项 · 用时 ${formatDuration(groupDurationMs)}`
+            : `执行过程 · ${activity.length} 项`;
         const failureNode = failures > 0 && (
           <span className="text-destructive">{failures} 项失败</span>
         );
@@ -564,6 +570,27 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
       {label}
     </time>
   );
+}
+
+function activityDurationMs(activity: readonly AgentTimelineItem[]): number | undefined {
+  let minStart: number | undefined;
+  let maxEnd: number | undefined;
+  let hasClosedSpan = false;
+  for (const item of activity) {
+    if (item.type !== "thought" && item.type !== "toolCall" && item.type !== "agentMessage") {
+      continue;
+    }
+    if (item.startedAtMs != null && item.completedAtMs != null) {
+      hasClosedSpan = true;
+    }
+    const start = item.startedAtMs ?? item.completedAtMs;
+    const end = item.completedAtMs ?? item.startedAtMs;
+    if (start != null && (minStart === undefined || start < minStart)) minStart = start;
+    if (end != null && (maxEnd === undefined || end > maxEnd)) maxEnd = end;
+  }
+  if (minStart === undefined || maxEnd === undefined || maxEnd < minStart) return undefined;
+  if (maxEnd === minStart && !hasClosedSpan) return undefined;
+  return maxEnd - minStart;
 }
 
 function activeActivityLabel(
