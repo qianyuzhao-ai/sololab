@@ -804,7 +804,7 @@ const LAUNCHER_ITEMS: LauncherItem[] = [
   {
     kind: "canvas",
     title: "画布",
-    description: "边聊边画、编辑本地 Excalidraw 画布",
+    description: "边聊边画、编辑本地画布",
     icon: PenTool,
     requiresProject: false,
   },
