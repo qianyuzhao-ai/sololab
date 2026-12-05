@@ -64,15 +64,26 @@ export function mentionKey(mention: CodingMention): string {
 /**
  * 根据当前输入文本与光标位置识别正在输入的 `@query`。
  * 支持句首、空白后以及中文字符后直接敲 `@`（如「帮我整理到@笔记」），
- * 遇到换行、空白或 `/`（如 `@sololab/api`）自动退出匹配。
+ * 遇到换行、空白、`/`（如 `@sololab/api`）或已占用内联标签区间时自动退出匹配。
  */
 export function findActiveMentionQuery(
   draft: string,
   cursor: number = draft.length,
+  occupiedRanges: readonly { from: number; to: number }[] = [],
 ): ActiveMentionQuery | undefined {
   if (!draft) return undefined;
   const end = Math.max(0, Math.min(cursor, draft.length));
-  const minIndex = Math.max(0, end - MAX_MENTION_QUERY_LENGTH - 1);
+  if (occupiedRanges.some((range) => range.from < end && end < range.to)) {
+    return undefined;
+  }
+
+  let stopBoundary = 0;
+  for (const range of occupiedRanges) {
+    if (range.to <= end && range.to > stopBoundary) {
+      stopBoundary = range.to;
+    }
+  }
+  const minIndex = Math.max(stopBoundary, end - MAX_MENTION_QUERY_LENGTH - 1);
 
   for (let index = end - 1; index >= minIndex; index--) {
     const ch = draft[index];
@@ -80,7 +91,7 @@ export function findActiveMentionQuery(
       return undefined;
     }
     if (ch === "@") {
-      const prev = index > 0 ? (draft[index - 1] ?? "") : "";
+      const prev = index > stopBoundary ? (draft[index - 1] ?? "") : "";
       if (prev && PRECEDING_WORD_OR_CODE_CHAR.test(prev)) {
         return undefined;
       }

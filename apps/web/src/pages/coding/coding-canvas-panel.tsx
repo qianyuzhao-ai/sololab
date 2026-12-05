@@ -62,7 +62,7 @@ export function CodingCanvasPanel({
                   title="引用到对话"
                   disabled={!isDesktop || !current}
                   onClick={() => {
-                    // 把当前画布作为 @ 标签挂到输入框上方，发送时自动带上画布 id 让 Agent 走画布 MCP 读写。
+                    // 把当前画布作为 @ 内联标签插入到输入框正文，发送时自动带上画布 id 让 Agent 走画布 MCP 读写。
                     if (current) {
                       mentionRequests.send({
                         kind: "canvas",

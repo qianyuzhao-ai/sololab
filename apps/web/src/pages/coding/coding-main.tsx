@@ -1,19 +1,18 @@
-import {
-  type AgentApi,
-  type AgentCapabilities,
-  type AgentMcpStatus,
-  type AgentPresetId,
-  type AgentPromptInput,
-  type AttachmentKind,
-  type AvailableCommand,
-  type PageSearchHit,
-  type PendingPermission,
-  type RequestPermissionOutcome,
-  type SessionConfigOption,
-  type SessionModeState,
-  type SkillEntry,
-  type UsageDailyPoint,
-  wrapSkillInvokeBlock,
+import type {
+  AgentApi,
+  AgentCapabilities,
+  AgentMcpStatus,
+  AgentPresetId,
+  AgentPromptInput,
+  AttachmentKind,
+  AvailableCommand,
+  PageSearchHit,
+  PendingPermission,
+  RequestPermissionOutcome,
+  SessionConfigOption,
+  SessionModeState,
+  SkillEntry,
+  UsageDailyPoint,
 } from "@sololab/desktop/api";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -29,8 +28,9 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
+import type { ComposerKeyEvent } from "../../components/composer-token-input.tsx";
 import { AgentIcon, ModelIcon } from "../../components/provider-icon.tsx";
 import { SoloLabMascot } from "../../components/sololab-mascot.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -79,23 +79,18 @@ import {
   sortThoughtLevelOptions,
 } from "../../lib/coding/agent-config-options.ts";
 import {
-  type CodingMention,
   filterMentionEntries,
   findActiveMentionQuery,
-  formatMentionsPromptBlock,
   type MentionMenuEntry,
   mentionEntryToModel,
-  mentionKey,
-  removeMentionQueryFromDraft,
 } from "../../lib/coding/agent-mentions.ts";
 import type { QueuedPrompt } from "../../lib/coding/agent-queue.ts";
 import {
   AGENT_INIT_PROMPT,
-  agentSlashText,
-  filterAgentSlash,
+  filterAgentSlashQuery,
+  findActiveSlashQuery,
   type LocalSlashCommand,
   localSlashUnavailable,
-  parseLocalSlash,
 } from "../../lib/coding/agent-slash.ts";
 import {
   clearComposerDraft,
@@ -103,6 +98,14 @@ import {
   writeComposerDraft,
 } from "../../lib/coding/composer-drafts.ts";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
+import {
+  type CodingSlashToken,
+  type ComposerInlineToken,
+  insertComposerToken,
+  remapComposerTokensForTextEdit,
+  resolveComposerSubmit,
+  sanitizeComposerTokens,
+} from "../../lib/coding/composer-tokens.ts";
 import { buildContextUsageDetails } from "../../lib/coding/context-usage.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
@@ -123,7 +126,6 @@ import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
-import { CodingMentionCard, mentionDisplayMeta } from "./coding-mention-card.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingPlanCard } from "./coding-plan-card.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
@@ -344,13 +346,14 @@ function CodingMainContent({
   const [attachments, setAttachments] = useState<
     { path: string; name: string; kind: AttachmentKind }[]
   >(() => readComposerDraft(draftKey).attachments);
-  const [mentions, setMentions] = useState<CodingMention[]>(
-    () => readComposerDraft(draftKey).mentions ?? [],
-  );
+  const [tokens, setTokens] = useState<ComposerInlineToken[]>(() => {
+    const entry = readComposerDraft(draftKey);
+    return entry.tokens ? sanitizeComposerTokens(entry.text, entry.tokens) : [];
+  });
 
   useEffect(() => {
-    writeComposerDraft(draftKey, { text: draft, attachments, mentions });
-  }, [draftKey, draft, attachments, mentions]);
+    writeComposerDraft(draftKey, { text: draft, attachments, tokens });
+  }, [draftKey, draft, attachments, tokens]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [updatingConfig, setUpdatingConfig] = useState(false);
@@ -363,13 +366,24 @@ function CodingMainContent({
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const tokensRef = useRef(tokens);
+  tokensRef.current = tokens;
   const cursorPosRef = useRef(cursorPos);
   cursorPosRef.current = cursorPos;
 
   const voice = useVoiceInput({
     getDraftSnapshot: () => ({ text: draftRef.current, cursor: cursorPosRef.current }),
     applyDraft: (nextText, nextCursor) => {
+      const nextTokens = remapComposerTokensForTextEdit(
+        draftRef.current,
+        tokensRef.current,
+        nextText,
+      );
+      draftRef.current = nextText;
+      tokensRef.current = nextTokens;
+      cursorPosRef.current = nextCursor;
       setDraft(nextText);
+      setTokens(nextTokens);
       setCursorPos(nextCursor);
       setComposerCursorOffset(nextCursor);
       setComposerFocus((count) => count + 1);
@@ -548,14 +562,21 @@ function CodingMainContent({
   }
 
   // ---- / 命令面板与 @ 本地 MCP 面板 ----
-  const slashOpen = agentSlashText(draft) !== undefined && !slashDismissed && hasComposer;
+  const slashMatch = useMemo(
+    () => (hasComposer ? findActiveSlashQuery(draft, cursorPos, tokens) : undefined),
+    [hasComposer, draft, cursorPos, tokens],
+  );
+  const slashOpen = slashMatch !== undefined && !slashDismissed;
   const effectiveAvailableCommands = sessionState?.availableCommands?.length
     ? sessionState.availableCommands
     : (draftAvailableCommands ?? []);
-  const slashFiltered = filterAgentSlash(draft, effectiveAvailableCommands, {
-    canFork,
-    localSkills,
-  });
+  const slashFiltered = slashMatch
+    ? filterAgentSlashQuery(slashMatch.query, effectiveAvailableCommands, {
+        canFork,
+        includeLocal: slashMatch.atStart,
+        localSkills,
+      })
+    : { core: [], local: [], localSkills: [], skills: [], hiddenSkillCount: 0 };
   const nativeCommandByName = new Map(
     effectiveAvailableCommands.map((cmd) => [cmd.name.trim().toLowerCase(), cmd]),
   );
@@ -585,8 +606,9 @@ function CodingMainContent({
     slashList.find((entry) => entry.key === slashSelected) ?? slashUsable[0] ?? slashList[0];
 
   const mentionMatch = useMemo(
-    () => (!slashOpen && hasComposer ? findActiveMentionQuery(draft, cursorPos) : undefined),
-    [slashOpen, hasComposer, draft, cursorPos],
+    () =>
+      !slashOpen && hasComposer ? findActiveMentionQuery(draft, cursorPos, tokens) : undefined,
+    [slashOpen, hasComposer, draft, cursorPos, tokens],
   );
   const mentionOpen = mentionMatch !== undefined && !mentionDismissed;
   const mentionQuery = mentionMatch?.query ?? "";
@@ -657,13 +679,21 @@ function CodingMainContent({
     mentionUsable[0] ??
     mentionList[0];
 
-  function changeDraft(value: string, selectionStart?: number | null) {
+  function changeDraftWithTokens(
+    nextValue: string,
+    nextTokens: ComposerInlineToken[],
+    nextCursor: number,
+  ) {
     voice.notifyManualEdit();
     voice.clearError();
     if (!slashOpen) setSlashSelected(undefined);
     if (!mentionOpen) setMentionSelected(undefined);
-    setDraft(value);
-    setCursorPos(selectionStart ?? value.length);
+    draftRef.current = nextValue;
+    tokensRef.current = nextTokens;
+    cursorPosRef.current = nextCursor;
+    setDraft(nextValue);
+    setTokens(nextTokens);
+    setCursorPos(nextCursor);
     setSlashDismissed(false);
     setMentionDismissed(false);
     setNotice(undefined);
@@ -671,17 +701,14 @@ function CodingMainContent({
 
   function handleCursorChange(selectionStart: number | null) {
     if (selectionStart === null) return;
+    cursorPosRef.current = selectionStart;
     setCursorPos((prev) => {
-      if (prev !== selectionStart) setMentionDismissed(false);
+      if (prev !== selectionStart) {
+        setSlashDismissed(false);
+        setMentionDismissed(false);
+      }
       return selectionStart;
     });
-  }
-
-  function addMention(item: CodingMention) {
-    const key = mentionKey(item);
-    setMentions((current) =>
-      current.some((existing) => mentionKey(existing) === key) ? current : [...current, item],
-    );
   }
 
   function moveMention(step: number) {
@@ -698,22 +725,30 @@ function CodingMainContent({
       setMentionDismissed(true);
       return;
     }
-    addMention(mentionEntryToModel(entry));
-    if (mentionMatch) {
-      const next = removeMentionQueryFromDraft(draft, mentionMatch);
-      setDraft(next.text);
-      setCursorPos(next.cursor);
-      setComposerCursorOffset(next.cursor);
-    } else {
-      setComposerCursorOffset(undefined);
-    }
+    const replaceFrom = mentionMatch?.start ?? cursorPosRef.current;
+    const replaceTo = mentionMatch?.end ?? cursorPosRef.current;
+    const result = insertComposerToken({
+      text: draftRef.current,
+      tokens: tokensRef.current,
+      replaceFrom,
+      replaceTo,
+      token: { kind: "mention", mention: mentionEntryToModel(entry) },
+      appendSpace: true,
+    });
+    draftRef.current = result.text;
+    tokensRef.current = result.tokens;
+    cursorPosRef.current = result.cursor;
+    setDraft(result.text);
+    setTokens(result.tokens);
+    setCursorPos(result.cursor);
+    setComposerCursorOffset(result.cursor);
     setMentionSelected(undefined);
     setMentionDismissed(false);
     setNotice(undefined);
     setComposerFocus((value) => value + 1);
   }
 
-  function mentionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function mentionKeyDown(event: ComposerKeyEvent) {
     if (!mentionOpen) return false;
     if (event.key === "ArrowDown") moveMention(1);
     else if (event.key === "ArrowUp") moveMention(-1);
@@ -727,7 +762,7 @@ function CodingMainContent({
     return true;
   }
 
-  function inputKeyDownBefore(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function inputKeyDownBefore(event: ComposerKeyEvent) {
     if (slashKeyDown(event)) return true;
     return mentionKeyDown(event);
   }
@@ -739,85 +774,72 @@ function CodingMainContent({
     if (next) setSlashSelected(next.key);
   }
 
-  function slashKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function slashKeyDown(event: ComposerKeyEvent) {
     if (!slashOpen) return false;
     if (event.key === "ArrowDown") moveSlash(1);
     else if (event.key === "ArrowUp") moveSlash(-1);
     else if (event.key === "Escape") setSlashDismissed(true);
-    else if (event.key === "Tab" && slashCurrent) {
-      if (slashCurrent.kind === "agent") {
-        changeDraft(`/${slashCurrent.command.name}${slashCurrent.command.input ? " " : ""}`);
-      } else if (slashCurrent.kind === "localSkill") {
-        changeDraft(`/${slashCurrent.skill.name} `);
-      } else {
-        const { command } = slashCurrent;
-        changeDraft(`/${command.name}${command.argument ? " " : ""}`);
-      }
-    } else if (event.key === "Enter" && !event.shiftKey && slashCurrent) {
+    else if ((event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) && slashCurrent) {
       pickSlash(slashCurrent);
     } else return false;
     return true;
   }
 
   function pickSlash(entry: SlashEntry) {
-    if (entry.kind === "localSkill") {
-      const rawAfterSlash = agentSlashText(draft)?.trim() ?? "";
-      const lowerRaw = rawAfterSlash.toLowerCase();
-      let argument = "";
-      for (const candidate of [entry.skill.name, entry.skill.dirName]) {
-        const normalized = candidate.trim();
-        if (normalized && lowerRaw.startsWith(`${normalized.toLowerCase()} `)) {
-          argument = rawAfterSlash.slice(normalized.length).trim();
-          break;
-        }
-      }
-      changeDraft("");
-      if (entry.nativeCommand) {
-        const promptText = argument
-          ? `/${entry.nativeCommand.name} ${argument}`
-          : `/${entry.nativeCommand.name}`;
-        void send([{ type: "text", text: promptText }]);
-        return;
-      }
-      const userVisibleText = argument
-        ? `使用 Skill「${entry.skill.name}」：${argument}`
-        : `使用 Skill「${entry.skill.name}」`;
-      void send([
-        { type: "text", text: userVisibleText },
-        { type: "text", text: wrapSkillInvokeBlock(entry.skill, argument) },
-      ]);
+    if (entry.kind === "local" && entry.unavailable) {
+      setNotice(`/${entry.command.name}：${entry.unavailable}`);
+      setSlashDismissed(true);
       return;
     }
-    if (entry.kind === "agent") {
-      const text = agentSlashText(draft)?.trim() ?? "";
-      const hasArg = text.toLowerCase().startsWith(`${entry.command.name.toLowerCase()} `);
-      if (entry.command.input && !hasArg) {
-        changeDraft(`/${entry.command.name} `);
-        return;
-      }
-      const promptText = hasArg ? `/${text}` : `/${entry.command.name}`;
-      changeDraft("");
-      void send([{ type: "text", text: promptText }]);
-      return;
+    let slash: CodingSlashToken;
+    if (entry.kind === "local") {
+      slash = {
+        kind: "local",
+        commandId: entry.command.id,
+        name: entry.command.name,
+        description: entry.command.description,
+      };
+    } else if (entry.kind === "localSkill") {
+      slash = {
+        kind: "localSkill",
+        skill: entry.skill,
+        ...(entry.nativeCommand ? { nativeCommandName: entry.nativeCommand.name } : {}),
+      };
+    } else {
+      slash = {
+        kind: "agent",
+        name: entry.command.name,
+        description: entry.command.description,
+      };
     }
-    const { command } = entry;
-    if (entry.unavailable) {
-      setNotice(`/${command.name}：${entry.unavailable}`);
-      return;
-    }
-    const parsed = parseLocalSlash(draft);
-    const argument = parsed?.command.id === command.id ? parsed.argument : "";
-    if (command.argument?.required && !argument) {
-      changeDraft(`/${command.name} `);
-      return;
-    }
-    void runLocalSlash(command);
+
+    const replaceFrom = slashMatch?.start ?? cursorPosRef.current;
+    const replaceTo = slashMatch?.end ?? cursorPosRef.current;
+    const appendSpace = entry.kind !== "local" || Boolean(entry.command.argument);
+    const result = insertComposerToken({
+      text: draftRef.current,
+      tokens: tokensRef.current,
+      replaceFrom,
+      replaceTo,
+      token: { kind: "slash", slash },
+      appendSpace,
+    });
+    draftRef.current = result.text;
+    tokensRef.current = result.tokens;
+    cursorPosRef.current = result.cursor;
+    setDraft(result.text);
+    setTokens(result.tokens);
+    setCursorPos(result.cursor);
+    setComposerCursorOffset(result.cursor);
+    setSlashSelected(undefined);
+    setSlashDismissed(false);
+    setNotice(undefined);
+    setComposerFocus((value) => value + 1);
   }
 
   async function runLocalSlash(command: LocalSlashCommand) {
     setActionError(undefined);
     setNotice(undefined);
-    changeDraft("");
     try {
       switch (command.id) {
         case "new":
@@ -846,26 +868,45 @@ function CodingMainContent({
     return composerRequests.subscribe((request) => {
       if (!request.text) return false;
       if (request.project !== undefined && request.project !== project) return false;
-      setDraft((current) => {
-        const next = current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text;
-        setCursorPos(next.length);
-        return next;
-      });
+      const prevText = draftRef.current;
+      const nextText = prevText.trim() ? `${prevText.trimEnd()}\n\n${request.text}` : request.text;
+      const nextTokens = remapComposerTokensForTextEdit(prevText, tokensRef.current, nextText);
+      draftRef.current = nextText;
+      tokensRef.current = nextTokens;
+      cursorPosRef.current = nextText.length;
+      setDraft(nextText);
+      setTokens(nextTokens);
+      setCursorPos(nextText.length);
       setComposerCursorOffset(undefined);
       setComposerFocus((value) => value + 1);
       return true;
     });
   }, [hasComposer, project]);
 
-  // 右侧笔记「引用到对话」：把页面作为 @ 标签挂到输入框上方。
+  // 右侧笔记/画布「引用到对话」：把条目作为 @ 内联标签插入输入框光标处。
   useEffect(() => {
     if (!hasComposer) return;
     return mentionRequests.subscribe((mention) => {
-      const key = mentionKey(mention);
-      setMentions((current) =>
-        current.some((existing) => mentionKey(existing) === key) ? current : [...current, mention],
-      );
-      setComposerCursorOffset(undefined);
+      let pos = Math.max(0, Math.min(cursorPosRef.current, draftRef.current.length));
+      const covering = tokensRef.current.find((token) => token.from < pos && pos < token.to);
+      if (covering) pos = covering.to;
+      const result = insertComposerToken({
+        text: draftRef.current,
+        tokens: tokensRef.current,
+        replaceFrom: pos,
+        replaceTo: pos,
+        token: { kind: "mention", mention },
+        prependSpaceIfNeeded: true,
+        appendSpace: true,
+      });
+      draftRef.current = result.text;
+      tokensRef.current = result.tokens;
+      cursorPosRef.current = result.cursor;
+      setDraft(result.text);
+      setTokens(result.tokens);
+      setCursorPos(result.cursor);
+      setComposerCursorOffset(result.cursor);
+      setMentionDismissed(false);
       setComposerFocus((value) => value + 1);
       return true;
     });
@@ -937,54 +978,70 @@ function CodingMainContent({
     editedInput?: AgentPromptInput[],
     followUpMode?: "queue" | "steer",
   ): Promise<boolean> {
-    const text = draft.trim();
-    if (
-      (!editedInput && !text && !attachments.length && !mentions.length) ||
-      !hasComposer ||
-      loading ||
-      loadError ||
-      sendLock.current ||
-      (editedInput && activeTurn)
-    ) {
+    if (!hasComposer || loading || loadError || sendLock.current || (editedInput && activeTurn)) {
       return false;
     }
 
-    const blocks: AgentPromptInput[] = editedInput ? [...editedInput] : [];
-    if (!editedInput) {
-      if (text) blocks.push({ type: "text", text });
-      if (mentions.length > 0) {
-        blocks.push({ type: "text", text: formatMentionsPromptBlock(mentions) });
-      }
-      const fileRefs = attachments.filter(({ kind }) => kind !== "image" || !supportsImage);
-      if (fileRefs.length) {
-        blocks.push({
-          type: "text",
-          text: `本地文件和文件夹：\n${fileRefs.map(({ path }) => JSON.stringify(path)).join("\n")}`,
-        });
-      }
-      if (supportsImage) {
-        for (const { path, kind } of attachments) {
-          if (kind === "image") blocks.push({ type: "localImage", path });
-        }
-      }
-    }
+    const draftSnapshot = draft;
+    const tokensSnapshot = tokens;
+    let blocks: AgentPromptInput[];
+    let queueLabel = "附件";
 
-    const firstMentionTitle = mentions[0] ? mentionDisplayMeta(mentions[0]).title : undefined;
+    if (editedInput) {
+      blocks = [...editedInput];
+    } else {
+      const resolution = resolveComposerSubmit({
+        text: draftSnapshot,
+        tokens: tokensSnapshot,
+        attachments,
+        supportsImage,
+      });
+      if (resolution.kind === "empty") return false;
+      if (resolution.kind === "localSlash") {
+        const unavailable = localSlashUnavailable(resolution.command, {
+          running: Boolean(activeTurn),
+          hasProject: Boolean(project),
+          hasSession: Boolean(sessionId),
+          canFork,
+        });
+        if (unavailable) {
+          setNotice(`/${resolution.command.name}：${unavailable}`);
+          return false;
+        }
+        clearComposerDraft(draftKey);
+        draftRef.current = "";
+        tokensRef.current = [];
+        cursorPosRef.current = 0;
+        setDraft((value) => (value === draftSnapshot ? "" : value));
+        setTokens((current) => (current === tokensSnapshot ? [] : current));
+        setCursorPos(0);
+        setComposerCursorOffset(undefined);
+        await runLocalSlash(resolution.command);
+        return true;
+      }
+      blocks = resolution.blocks;
+      queueLabel = resolution.label;
+    }
 
     // 模型正在回复时，按排队（等待当前轮结束）或插话（取消当前轮并插队发送）处理。
     if (activeTurn && sessionId) {
       const entry = {
         id: crypto.randomUUID(),
         sessionId,
-        label: text || firstMentionTitle || attachments[0]?.name || "附件",
+        label: queueLabel,
         prompt: blocks,
       };
       const mode = followUpMode ?? preferences.codingFollowUp;
       if (!editedInput) {
         clearComposerDraft(draftKey);
-        setDraft((value) => (value === draft ? "" : value));
+        draftRef.current = "";
+        tokensRef.current = [];
+        cursorPosRef.current = 0;
+        setDraft((value) => (value === draftSnapshot ? "" : value));
+        setTokens((current) => (current === tokensSnapshot ? [] : current));
+        setCursorPos(0);
+        setComposerCursorOffset(undefined);
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
-        setMentions((current) => current.filter((item) => !mentions.includes(item)));
       }
       if (mode === "steer") {
         void onSteerPrompt(entry);
@@ -1004,9 +1061,14 @@ function CodingMainContent({
       if (!ok) return false;
       if (!editedInput) {
         clearComposerDraft(draftKey);
-        setDraft((value) => (value === draft ? "" : value));
+        if (draftRef.current === draftSnapshot) draftRef.current = "";
+        if (tokensRef.current === tokensSnapshot) tokensRef.current = [];
+        cursorPosRef.current = draftRef.current.length;
+        setDraft((value) => (value === draftSnapshot ? "" : value));
+        setTokens((current) => (current === tokensSnapshot ? [] : current));
+        setCursorPos(draftRef.current.length);
+        setComposerCursorOffset(undefined);
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
-        setMentions((current) => current.filter((item) => !mentions.includes(item)));
       }
       stickToBottom.current = true;
       scrollToEnd({ behavior: "auto" });
@@ -1037,25 +1099,11 @@ function CodingMainContent({
     }
   }
 
-  const attachmentContent = (mentions.length > 0 || attachments.length > 0) && (
+  const attachmentContent = attachments.length > 0 && (
     <ul
       aria-label="附件"
       className="flex w-full flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden py-1"
     >
-      {mentions.map((mention) => {
-        const key = mentionKey(mention);
-        return (
-          <li key={key} className="max-w-full shrink-0">
-            <CodingMentionCard
-              mention={mention}
-              disabled={sending}
-              onRemove={() =>
-                setMentions((current) => current.filter((item) => mentionKey(item) !== key))
-              }
-            />
-          </li>
-        );
-      })}
       {attachments.map((attachment) => (
         <li key={attachment.path} className="max-w-full shrink-0">
           <CodingAttachmentCard
@@ -1425,10 +1473,22 @@ function CodingMainContent({
                     attachments={attachmentContent}
                     onKeyDownBefore={inputKeyDownBefore}
                     value={draft}
+                    tokens={tokens}
                     pendingRange={voice.pendingRange}
                     focusKey={composerFocus}
                     cursorOffset={composerCursorOffset}
-                    onChange={changeDraft}
+                    onChange={(nextValue, selectionStart) =>
+                      changeDraftWithTokens(
+                        nextValue,
+                        remapComposerTokensForTextEdit(
+                          draftRef.current,
+                          tokensRef.current,
+                          nextValue,
+                        ),
+                        selectionStart ?? nextValue.length,
+                      )
+                    }
+                    onTokensChange={changeDraftWithTokens}
                     onCursorChange={handleCursorChange}
                     onSend={() => void send(undefined, preferences.codingFollowUp)}
                     onAlternateSend={() =>
@@ -1450,7 +1510,7 @@ function CodingMainContent({
                     sendPending={sending}
                     disabled={Boolean(loading) || Boolean(loadError)}
                     variant="coding"
-                    hasAttachments={attachments.length > 0 || mentions.length > 0}
+                    hasAttachments={attachments.length > 0}
                     leadingAction={
                       <PopoverTrigger asChild>
                         <InputGroupButton

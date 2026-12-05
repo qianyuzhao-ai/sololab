@@ -6,6 +6,7 @@
  */
 import type { AttachmentKind } from "@sololab/desktop/api";
 import type { CodingMention } from "./agent-mentions.ts";
+import type { ComposerInlineToken } from "./composer-tokens.ts";
 import type { AgentSessionState } from "./session-reducer.ts";
 
 export type ComposerDraftAttachment = {
@@ -18,6 +19,7 @@ export type ComposerDraftEntry = {
   text: string;
   attachments: ComposerDraftAttachment[];
   mentions?: CodingMention[];
+  tokens?: ComposerInlineToken[];
 };
 
 const EMPTY_DRAFT: ComposerDraftEntry = { text: "", attachments: [] };
@@ -40,13 +42,20 @@ export function readComposerDraft(key?: string): ComposerDraftEntry {
     text: entry.text,
     attachments: [...entry.attachments],
     ...(entry.mentions?.length ? { mentions: [...entry.mentions] } : {}),
+    ...(entry.tokens?.length ? { tokens: [...entry.tokens] } : {}),
   };
 }
 
 export function writeComposerDraft(key: string | undefined, entry: ComposerDraftEntry): void {
   if (!key) return;
   const mentions = entry.mentions ?? [];
-  if (!entry.text && entry.attachments.length === 0 && mentions.length === 0) {
+  const tokens = entry.tokens ?? [];
+  if (
+    !entry.text &&
+    entry.attachments.length === 0 &&
+    mentions.length === 0 &&
+    tokens.length === 0
+  ) {
     drafts.delete(key);
     return;
   }
@@ -54,6 +63,7 @@ export function writeComposerDraft(key: string | undefined, entry: ComposerDraft
     text: entry.text,
     attachments: [...entry.attachments],
     ...(mentions.length > 0 ? { mentions: [...mentions] } : {}),
+    ...(tokens.length > 0 ? { tokens: [...tokens] } : {}),
   });
 }
 

@@ -1,12 +1,21 @@
 import { ArrowUp, CornerDownLeft, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import type { ComposerInlineToken } from "../lib/coding/composer-tokens.ts";
 import { useFileDrop } from "../lib/coding/use-file-drop.ts";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
+import {
+  type ComposerKeyEvent,
+  ComposerTokenInput,
+  type ComposerTokenInputHandle,
+} from "./composer-token-input.tsx";
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "./ui/input-group.tsx";
 
 export interface ComposerProps {
   value: string;
   onChange: (value: string, selectionStart?: number | null) => void;
+  /** 传入内联标签后，输入区升级为支持 `@` / `/` 原子标签的编辑器。 */
+  tokens?: readonly ComposerInlineToken[];
+  onTokensChange?: (value: string, tokens: ComposerInlineToken[], selectionStart: number) => void;
   onCursorChange?: (selectionStart: number | null) => void;
   onSend: () => void;
   onAlternateSend?: () => void;
@@ -26,7 +35,7 @@ export interface ComposerProps {
   attachments?: ReactNode;
   renderSendAction?: (canSend: boolean) => ReactNode;
   /** 先给外面处理按键（比如 / 命令面板接管方向键和 Enter）。返回 true 表示已处理，输入框不再发送。 */
-  onKeyDownBefore?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  onKeyDownBefore?: (event: ComposerKeyEvent) => boolean;
   /** 这个值一变，就把光标放进输入框；传了 cursorOffset 就放到指定位置，否则移到最后。 */
   focusKey?: number;
   cursorOffset?: number;
@@ -43,6 +52,8 @@ export interface ComposerProps {
 export function Composer({
   value,
   onChange,
+  tokens,
+  onTokensChange,
   onCursorChange,
   onSend,
   onAlternateSend,
@@ -66,21 +77,32 @@ export function Composer({
   pendingRange,
 }: ComposerProps) {
   const coding = variant === "coding";
+  const usingTokenInput = tokens !== undefined;
   const ref = useRef<HTMLTextAreaElement>(null);
+  const tokenInputRef = useRef<ComposerTokenInputHandle>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const cursorOffsetRef = useRef(cursorOffset);
   cursorOffsetRef.current = cursorOffset;
+
+  function focusInput() {
+    if (usingTokenInput) {
+      tokenInputRef.current?.focus();
+      return;
+    }
+    ref.current?.focus();
+  }
+
   const { draggingFiles, dropHandlers } = useFileDrop(
     onFilesDrop
       ? (files) => {
           onFilesDrop(files);
-          ref.current?.focus();
+          focusInput();
         }
       : undefined,
     !disabled && !sendPending,
   );
   useEffect(() => {
-    if (!focusKey) return;
+    if (!focusKey || usingTokenInput) return;
     const input = ref.current;
     if (!input) return;
     input.focus();
@@ -89,10 +111,11 @@ export function Composer({
         ? Math.max(0, Math.min(cursorOffsetRef.current, input.value.length))
         : input.value.length;
     input.setSelectionRange(pos, pos);
-  }, [focusKey]);
+  }, [focusKey, usingTokenInput]);
   const hasContent = Boolean(value.trim()) || hasAttachments;
   const canSend = hasContent && !disabled && !sendPending && (!generating || allowSteer);
   const activePending =
+    !usingTokenInput &&
     pendingRange &&
     pendingRange.start >= 0 &&
     pendingRange.end > pendingRange.start &&
@@ -140,39 +163,67 @@ export function Composer({
       <div className="flex w-full min-w-0 items-end gap-2">
         {leadingAction}
         <div className="relative min-w-0 flex-1">
-          {activePending && (
-            <div
-              ref={mirrorRef}
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words ${textLayoutClass}`}
-            >
-              <span className="text-foreground">{value.slice(0, activePending.start)}</span>
-              <span className="text-muted-foreground">
-                {value.slice(activePending.start, activePending.end)}
-              </span>
-              <span className="text-foreground">{value.slice(activePending.end)}</span>
-              {value.endsWith("\n") ? "\n" : null}
-            </div>
+          {usingTokenInput ? (
+            <ComposerTokenInput
+              ref={tokenInputRef}
+              value={value}
+              tokens={tokens}
+              onChange={(nextValue, nextTokens, selectionStart) => {
+                if (onTokensChange) {
+                  onTokensChange(nextValue, nextTokens, selectionStart);
+                } else {
+                  onChange(nextValue, selectionStart);
+                }
+              }}
+              onCursorChange={(selectionStart) => onCursorChange?.(selectionStart)}
+              onKeyDownBefore={onKeyDownBefore}
+              onSend={onSend}
+              onAlternateSend={onAlternateSend}
+              canSend={canSend}
+              disabled={disabled}
+              placeholder={placeholder}
+              variant={variant}
+              focusKey={focusKey}
+              cursorOffset={cursorOffset}
+              pendingRange={pendingRange}
+            />
+          ) : (
+            <>
+              {activePending && (
+                <div
+                  ref={mirrorRef}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words ${textLayoutClass}`}
+                >
+                  <span className="text-foreground">{value.slice(0, activePending.start)}</span>
+                  <span className="text-muted-foreground">
+                    {value.slice(activePending.start, activePending.end)}
+                  </span>
+                  <span className="text-foreground">{value.slice(activePending.end)}</span>
+                  {value.endsWith("\n") ? "\n" : null}
+                </div>
+              )}
+              <InputGroupTextarea
+                ref={ref}
+                rows={1}
+                value={value}
+                disabled={disabled}
+                placeholder={placeholder}
+                aria-label="消息"
+                onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
+                onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart)}
+                onScroll={(e) => {
+                  if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
+                }}
+                onKeyDown={onKeyDown}
+                className={`field-sizing-content max-h-48 w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${textLayoutClass} ${
+                  activePending
+                    ? "text-transparent caret-foreground selection:bg-primary/20"
+                    : "text-foreground"
+                }`}
+              />
+            </>
           )}
-          <InputGroupTextarea
-            ref={ref}
-            rows={1}
-            value={value}
-            disabled={disabled}
-            placeholder={placeholder}
-            aria-label="消息"
-            onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
-            onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart)}
-            onScroll={(e) => {
-              if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
-            }}
-            onKeyDown={onKeyDown}
-            className={`field-sizing-content max-h-48 w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed ${textLayoutClass} ${
-              activePending
-                ? "text-transparent caret-foreground selection:bg-primary/20"
-                : "text-foreground"
-            }`}
-          />
         </div>
         {generating && (
           <InputGroupButton
@@ -204,7 +255,7 @@ export function Composer({
               title={sendLabel ?? (generating ? "插话" : "发送")}
               onClick={() => {
                 onSend();
-                ref.current?.focus();
+                focusInput();
               }}
               disabled={!canSend}
               size="icon-sm"
@@ -218,7 +269,7 @@ export function Composer({
               )}
             </InputGroupButton>
           ))}
-        {trailingAction?.(() => ref.current?.focus())}
+        {trailingAction?.(focusInput)}
       </div>
     </InputGroup>
   );
