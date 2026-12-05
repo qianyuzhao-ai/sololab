@@ -119,6 +119,14 @@ export function CodingTimeline({
       ? completedAtMs - startedAtMs
       : undefined;
 
+  const [liveNowMs, setLiveNowMs] = useState(Date.now);
+  useEffect(() => {
+    if (!isRunning) return;
+    setLiveNowMs(Date.now());
+    const timer = setInterval(() => setLiveNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isRunning]);
+
   const questionsByItemId = new Map<string, CodingQuestion[]>();
   const suppressedFallbackIds = new Set<string>();
   let recentQuestions: CodingQuestion[] | undefined;
@@ -229,6 +237,7 @@ export function CodingTimeline({
       </li>
     ) : null;
   const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
+  const firstActivityGroupIndex = groups.findIndex((group) => group.activity);
 
   return (
     <ol aria-label="对话记录" className="flex flex-col gap-5">
@@ -312,9 +321,6 @@ export function CodingTimeline({
         const activityItems = activity.map((entry) => (
           <TimelineItem key={entry.id} item={entry} progress />
         ));
-        const failures = activity.filter(
-          (entry) => entry.type === "toolCall" && entry.status === "failed",
-        ).length;
         const runningTool = [...activity]
           .reverse()
           .find(
@@ -323,7 +329,7 @@ export function CodingTimeline({
               (entry.status === "in_progress" || entry.status === "pending"),
           );
         // 回复进行中且下方尚未出现新回复时，这一段是正在推进的最新执行过程：
-        // 默认收起成单行，在标题里顺手露出当前步骤名与总项数，用户需要时自己点开看。
+        // 单行固定按「执行过程 · 耗时 · x 项 · 正在执行的内容」展示，末尾过长自动省略。
         const isActiveSegment = isRunning && !hasFollowingReply;
         const activeLabel = isActiveSegment
           ? activeActivityLabel(activity, runningTool)
@@ -332,35 +338,33 @@ export function CodingTimeline({
           !isRunning &&
           ((beforeReply && (next?.items[0] === latestMessage || nextIsQuestion)) ||
             (!hasFollowingReply && index === groups.length - 1));
+        const activeStartMs = isActiveSegment
+          ? ((index === firstActivityGroupIndex ? startedAtMs : undefined) ??
+            activityStartMs(activity) ??
+            startedAtMs)
+          : undefined;
         const groupDurationMs = isMainTurnSummary
           ? (durationMs ?? activityDurationMs(activity))
           : !isActiveSegment
             ? activityDurationMs(activity)
             : undefined;
-        const baseTitle =
-          groupDurationMs !== undefined
-            ? `执行过程 · ${activity.length} 项 · 用时 ${formatDuration(groupDurationMs)}`
-            : `执行过程 · ${activity.length} 项`;
-        const failureNode = failures > 0 && (
-          <span className="text-destructive">{failures} 项失败</span>
-        );
+        const durationText = isActiveSegment
+          ? activeStartMs != null
+            ? formatLiveElapsed(Math.max(0, liveNowMs - activeStartMs))
+            : undefined
+          : groupDurationMs !== undefined
+            ? formatDuration(groupDurationMs)
+            : undefined;
+        const baseTitle = ["执行过程", durationText, `${activity.length} 项`]
+          .filter(Boolean)
+          .join(" · ");
+        const closedTitle = activeLabel ? `${baseTitle} · ${activeLabel}` : baseTitle;
         return (
           <Fragment key={item.id}>
             <Step
-              title={activeLabel ? `执行过程 · ${activeLabel}` : baseTitle}
+              title={closedTitle}
               openTitle={activeLabel ? baseTitle : undefined}
               status={isActiveSegment || runningTool ? "in_progress" : undefined}
-              detail={
-                activeLabel ? (
-                  <>
-                    <span>{activity.length} 项</span>
-                    {failures > 0 && <span className="text-destructive"> · {failures} 项失败</span>}
-                  </>
-                ) : (
-                  failureNode
-                )
-              }
-              openDetail={activeLabel ? failureNode : undefined}
             >
               <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
                 {activityItems}
@@ -570,6 +574,24 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
       {label}
     </time>
   );
+}
+
+function activityStartMs(activity: readonly AgentTimelineItem[]): number | undefined {
+  let minStart: number | undefined;
+  for (const item of activity) {
+    if (item.type !== "thought" && item.type !== "toolCall" && item.type !== "agentMessage") {
+      continue;
+    }
+    const start = item.startedAtMs ?? item.completedAtMs;
+    if (start != null && (minStart === undefined || start < minStart)) minStart = start;
+  }
+  return minStart;
+}
+
+function formatLiveElapsed(ms: number): string {
+  const seconds = Math.max(1, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
 }
 
 function activityDurationMs(activity: readonly AgentTimelineItem[]): number | undefined {
@@ -1074,12 +1096,14 @@ function Step({
   const line = (
     <TraceLine status={traceStatus}>
       {icon && <TraceIcon>{icon}</TraceIcon>}
-      <TraceTitle title={effectiveTitle}>{effectiveTitle}</TraceTitle>
+      <TraceTitle title={effectiveTitle} className="tabular-nums">
+        {effectiveTitle}
+      </TraceTitle>
       {effectiveDetail && <TraceDescription>{effectiveDetail}</TraceDescription>}
     </TraceLine>
   );
   return (
-    <li>
+    <li className="min-w-0">
       <Trace>
         {children ? (
           <TraceCollapsible open={isOpen} onOpenChange={setOpen}>

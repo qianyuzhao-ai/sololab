@@ -65,11 +65,22 @@ describe("CodingTimeline 回复过程折叠行为", () => {
     },
   ];
 
-  it("回复尚未开始时：思考过程与工具调用默认收起为单行并展示当前步骤摘要", () => {
+  it("回复尚未开始时：按「执行过程 · 耗时 · x 项 · 正在执行的内容」单行收起且不透出失败计数", () => {
+    const startedAtMs = Date.now() - 8_000;
     const preReplyItems: AgentTimelineItem[] = [
       baseRunningItems[0] as AgentTimelineItem,
       baseRunningItems[2] as AgentTimelineItem,
-      baseRunningItems[3] as AgentTimelineItem,
+      {
+        ...(baseRunningItems[3] as AgentTimelineItem),
+        type: "toolCall",
+        id: "tc-fail",
+        toolCallId: "tc-fail",
+        title: "grep -rn nonexistent",
+        kind: "search",
+        status: "failed",
+        content: [],
+        locations: [],
+      },
       {
         id: "th-tail",
         type: "thought",
@@ -77,12 +88,13 @@ describe("CodingTimeline 回复过程折叠行为", () => {
       },
     ];
 
-    const html = renderToStaticMarkup(<CodingTimeline items={preReplyItems} isRunning />);
+    const html = renderToStaticMarkup(
+      <CodingTimeline items={preReplyItems} isRunning startedAtMs={startedAtMs} />,
+    );
 
-    expect(html).toContain("执行过程 · 思考中");
-    expect(html).toContain("3 项");
+    expect(html).toMatch(/执行过程 · \d+s · 3 项 · 思考中/);
+    expect(html).not.toContain("项失败");
     expect(html).not.toContain('data-state="open"');
-    expect(html).not.toContain("pnpm --filter @sololab/web test");
     expect(html).not.toContain("先运行测试看看结果。");
   });
 
@@ -99,9 +111,8 @@ describe("CodingTimeline 回复过程折叠行为", () => {
     expect(html).toContain("已完成代码实现，正在运行检查。");
     expect(html).toContain("正在重新执行全量构建，等待命令完成。");
 
-    // 新回复之后正在推进的最新执行过程同样默认收起，仅在单行标题展示当前步骤与项数
-    expect(html).toContain("执行过程 · pnpm build");
-    expect(html).toContain("2 项");
+    // 新回复之后正在推进的最新执行过程同样默认收起，按「执行过程 · x 项 · 当前内容」展示
+    expect(html).toContain("执行过程 · 2 项 · pnpm build");
     expect(html).not.toContain("观察构建输出。");
     expect(html).not.toContain('data-state="open"');
   });
@@ -152,8 +163,7 @@ describe("CodingTimeline 回复过程折叠行为", () => {
 
     const html = renderToStaticMarkup(<CodingTimeline items={withBlankTail} isRunning />);
 
-    expect(html).toContain("执行过程 · pnpm --filter @sololab/web test");
-    expect(html).toContain("2 项");
+    expect(html).toContain("执行过程 · 2 项 · pnpm --filter @sololab/web test");
     expect(html).not.toContain('data-state="open"');
   });
 
@@ -179,8 +189,8 @@ describe("CodingTimeline 回复过程折叠行为", () => {
       />,
     );
 
-    // 5 项前置步骤/进度更新（m-1, th-1, tc-1, tc-2, m-2）收进最终回复前的统一折叠项，并同时展示项数与总耗时
-    expect(html).toContain("执行过程 · 5 项 · 用时 5.0s");
+    // 5 项前置步骤/进度更新（m-1, th-1, tc-1, tc-2, m-2）收进最终回复前的统一折叠项，按「执行过程 · 耗时 · x 项」展示
+    expect(html).toContain("执行过程 · 5.0s · 5 项");
     expect(html).toContain("全部检查与构建都已完成。");
     expect(html).not.toContain("已完成代码实现，正在运行检查。");
   });
@@ -221,7 +231,7 @@ describe("CodingTimeline 回复过程折叠行为", () => {
 
     const html = renderToStaticMarkup(<CodingTimeline items={itemsWithItemTimes} />);
 
-    expect(html).toContain("执行过程 · 2 项 · 用时 4.5s");
+    expect(html).toContain("执行过程 · 4.5s · 2 项");
     expect(html).toContain("日志无异常。");
   });
 });
