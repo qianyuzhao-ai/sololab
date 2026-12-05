@@ -57,6 +57,12 @@ const blocks: NoteBlock[] = [
     content: "父项",
     children: [{ type: "mindmap", props: { outline: "- 中心\n  - 分支" } }],
   },
+  {
+    type: "callout",
+    props: { backgroundColor: "brown" },
+    content: "高亮第一段",
+    children: [{ type: "paragraph", content: "高亮第二段" }],
+  },
   { type: "image", props: { url: "asset:pixel.png", caption: "本地图片", name: "pixel.png" } },
 ];
 const labelOf = (id: string) => (id === "linked" ? "最新标题" : undefined);
@@ -65,12 +71,18 @@ describe("笔记导出", () => {
   it("转换表格、嵌套的专有块和链接，附件去重且不改原文", async () => {
     const original = structuredClone(blocks);
     const read = vi.fn(async () => image);
-    const prepared = await prepareNoteExport([...blocks, blocks[4] as NoteBlock], labelOf, read);
+    const prepared = await prepareNoteExport([...blocks, blocks[5] as NoteBlock], labelOf, read);
     expect(JSON.stringify(prepared)).toContain("最新标题");
     expect(JSON.stringify(prepared)).not.toContain('"noteLink"');
     expect(prepared[3]?.children?.[0]).toMatchObject({
       type: "codeBlock",
       content: [{ text: "- 中心\n  - 分支" }],
+    });
+    expect(prepared[4]).toMatchObject({
+      type: "quote",
+      props: { backgroundColor: "brown" },
+      content: "高亮第一段",
+      children: [{ type: "paragraph", content: "高亮第二段" }],
     });
     expect(read).toHaveBeenCalledTimes(1);
     expect(blocks).toEqual(original);

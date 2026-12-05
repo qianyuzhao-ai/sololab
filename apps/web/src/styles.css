@@ -364,6 +364,181 @@
   color: color-mix(in oklab, var(--foreground) 80%, transparent);
 }
 
+/* 高亮块（类似 Notion Callout）：整张卡片包裹首段与子段落，支持 10 种背景颜色切换。 */
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"],
+    > .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]
+  ) {
+  position: relative;
+  border-radius: calc(var(--radius) + 2px);
+  padding: 1rem 1.25rem;
+  margin-block: 0.5rem;
+  transition: background-color 150ms ease;
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"]:not([data-background-color]),
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"]:not([data-background-color])
+  ) {
+  background-color: var(--note-highlight-default);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--border) 70%, transparent);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="gray"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="gray"]
+  ) {
+  background-color: var(--note-highlight-gray);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="brown"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="brown"]
+  ) {
+  background-color: var(--note-highlight-brown);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="red"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="red"]
+  ) {
+  background-color: var(--note-highlight-red);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="orange"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="orange"]
+  ) {
+  background-color: var(--note-highlight-orange);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="yellow"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="yellow"]
+  ) {
+  background-color: var(--note-highlight-yellow);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="green"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="green"]
+  ) {
+  background-color: var(--note-highlight-green);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="blue"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="blue"]
+  ) {
+  background-color: var(--note-highlight-blue);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="purple"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="purple"]
+  ) {
+  background-color: var(--note-highlight-purple);
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"][data-background-color="pink"],
+    > .bn-react-node-view-renderer
+      > .bn-block-content[data-content-type="callout"][data-background-color="pink"]
+  ) {
+  background-color: var(--note-highlight-pink);
+}
+
+.bn-root .bn-block-content[data-content-type="callout"] {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+.bn-root .note-callout {
+  width: 100%;
+}
+
+.bn-root .note-callout-body {
+  min-height: 1.7em;
+  padding-right: 1.75rem;
+}
+
+.bn-root .note-callout-actions {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.bn-root .note-callout[data-color-open="true"] > .note-callout-actions,
+.bn-root
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]):is(
+    :hover,
+    :focus-within
+  )
+  > .bn-react-node-view-renderer
+  > .bn-block-content[data-content-type="callout"]
+  > .note-callout
+  > .note-callout-actions {
+  opacity: 1;
+}
+
+/* 高亮块直属子段落不缩进、不画嵌套竖线，和首段严格左对齐。 */
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"],
+    > .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]
+  )
+  > .bn-block-group {
+  margin-left: 0;
+  margin-top: 0.5rem;
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"],
+    > .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]
+  )
+  > .bn-block-group
+  > .bn-block-outer::before {
+  border-left: none;
+  content: none;
+}
+
+.bn-root
+  .bn-block:has(
+    > .bn-block-content[data-content-type="callout"],
+    > .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]
+  )
+  > .bn-block-group
+  > .bn-block-outer
+  > .bn-block
+  > .bn-block-content:not([data-background-color]) {
+  padding-inline: 0;
+}
+
 /* 分隔线：跟随主题边框色，留足上下间距。 */
 .bn-root .bn-block-content[data-content-type="divider"] {
   padding-block: 0.75rem;
@@ -555,6 +730,17 @@
   --sololab-scrollbar-thumb: oklch(0 0 0 / 44%);
   --sololab-scrollbar-thumb-hover: oklch(0 0 0 / 58%);
   --sololab-scrollbar-thumb-active: oklch(0 0 0 / 70%);
+  /* 笔记高亮块与块背景色板（浅色与 BlockNote 默认高亮色保持一致，挂在 :root 以便 Portal 调色板共用）。 */
+  --note-highlight-default: color-mix(in oklab, var(--muted) 72%, var(--background));
+  --note-highlight-gray: #ebeced;
+  --note-highlight-brown: #e9e5e3;
+  --note-highlight-red: #fbe4e4;
+  --note-highlight-orange: #f6e9d9;
+  --note-highlight-yellow: #fbf3db;
+  --note-highlight-green: #ddedea;
+  --note-highlight-blue: #ddebf1;
+  --note-highlight-purple: #eae4f2;
+  --note-highlight-pink: #f4dfeb;
 }
 
 .dark {
@@ -592,6 +778,17 @@
   --sololab-scrollbar-thumb: oklch(1 0 0 / 38%);
   --sololab-scrollbar-thumb-hover: oklch(1 0 0 / 54%);
   --sololab-scrollbar-thumb-active: oklch(1 0 0 / 68%);
+  /* 深色下的高亮底色采用低饱和暗色阶（类似 Notion），避免默认亮色块刺眼。 */
+  --note-highlight-default: color-mix(in oklab, var(--muted) 68%, var(--background));
+  --note-highlight-gray: oklch(0.355 0 0);
+  --note-highlight-brown: oklch(0.345 0.032 52);
+  --note-highlight-red: oklch(0.345 0.068 25);
+  --note-highlight-orange: oklch(0.355 0.064 60);
+  --note-highlight-yellow: oklch(0.365 0.06 92);
+  --note-highlight-green: oklch(0.345 0.048 158);
+  --note-highlight-blue: oklch(0.345 0.058 240);
+  --note-highlight-purple: oklch(0.345 0.064 295);
+  --note-highlight-pink: oklch(0.345 0.066 348);
 }
 
 @media (prefers-contrast: more) {
@@ -645,15 +842,15 @@
   --bn-colors-selected-text: var(--foreground);
   --bn-colors-border: var(--border);
   /* 深色下的高亮底色改为低饱和暗色阶（类似 Notion），避免默认亮色块刺眼。 */
-  --bn-colors-highlights-gray-background: oklch(0.355 0 0);
-  --bn-colors-highlights-brown-background: oklch(0.345 0.032 52);
-  --bn-colors-highlights-red-background: oklch(0.345 0.068 25);
-  --bn-colors-highlights-orange-background: oklch(0.355 0.064 60);
-  --bn-colors-highlights-yellow-background: oklch(0.365 0.06 92);
-  --bn-colors-highlights-green-background: oklch(0.345 0.048 158);
-  --bn-colors-highlights-blue-background: oklch(0.345 0.058 240);
-  --bn-colors-highlights-purple-background: oklch(0.345 0.064 295);
-  --bn-colors-highlights-pink-background: oklch(0.345 0.066 348);
+  --bn-colors-highlights-gray-background: var(--note-highlight-gray);
+  --bn-colors-highlights-brown-background: var(--note-highlight-brown);
+  --bn-colors-highlights-red-background: var(--note-highlight-red);
+  --bn-colors-highlights-orange-background: var(--note-highlight-orange);
+  --bn-colors-highlights-yellow-background: var(--note-highlight-yellow);
+  --bn-colors-highlights-green-background: var(--note-highlight-green);
+  --bn-colors-highlights-blue-background: var(--note-highlight-blue);
+  --bn-colors-highlights-purple-background: var(--note-highlight-purple);
+  --bn-colors-highlights-pink-background: var(--note-highlight-pink);
 }
 
 @theme inline {

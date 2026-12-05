@@ -33,6 +33,20 @@ export async function prepareNoteExport(
         children: copy.children,
       };
     }
+    if (item.type === "callout") {
+      const quoteProps: Record<string, unknown> = {};
+      if (typeof props?.backgroundColor === "string") {
+        quoteProps.backgroundColor = props.backgroundColor;
+      }
+      if (typeof props?.textColor === "string") {
+        quoteProps.textColor = props.textColor;
+      }
+      return {
+        ...copy,
+        type: "quote",
+        props: quoteProps,
+      };
+    }
     if (props && typeof props.url === "string" && props.url.startsWith(ASSET_PREFIX)) {
       let url = assets.get(props.url);
       if (!url) {

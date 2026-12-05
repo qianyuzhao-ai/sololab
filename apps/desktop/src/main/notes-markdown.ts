@@ -128,8 +128,9 @@ export async function blocksToMarkdown(
   const plain = mapBlocks(blocks, (block) => {
     const prop = FENCED_BLOCKS[block.type];
     if (!prop) {
-      if (typeof block.content !== "object") return block;
-      const content = mapInline(block.content, (item) => {
+      const normalized = block.type === "callout" ? { ...block, type: "quote" } : block;
+      if (typeof normalized.content !== "object") return normalized;
+      const content = mapInline(normalized.content, (item) => {
         if (item.type !== NOTE_LINK_TYPE) return undefined;
         const id = (item.props as { id?: unknown } | undefined)?.id;
         const label = typeof id === "string" ? labelOf?.(id) : undefined;
@@ -137,7 +138,7 @@ export async function blocksToMarkdown(
           label === undefined ? "（已删除的笔记）" : `\uE000${labels.push(label) - 1}\uE001`;
         return [{ type: "text", text, styles: {} }];
       });
-      return { ...block, content };
+      return { ...normalized, content };
     }
     const text = block.props?.[prop];
     return {
