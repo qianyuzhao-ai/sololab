@@ -656,18 +656,18 @@ describe("AgentEventBatcher", () => {
     ]);
   });
 
-  it("按会话 cwd 注入渐进式 <sololab_skills> 索引，未变更不重复注入，变化后刷新补发", async () => {
+  it("注入全局渐进式 <sololab_skills> 索引，未变更不重复注入，变化后刷新补发", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sololab-agent-skills-"));
     let skillListLabel = "review-v1";
-    const queriedCwds: Array<string | undefined> = [];
+    let fetchCount = 0;
 
     const center = new AgentCenter({
       config: new AgentConfigStore(join(dir, "agent-config.json")),
       clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
       origins: new ThreadOrigins(join(dir, "origins.json")),
-      getSkillsPrompt: async (cwd) => {
-        queriedCwds.push(cwd);
-        return `索引(${cwd ?? ""}): ${skillListLabel}`;
+      getSkillsPrompt: async () => {
+        fetchCount += 1;
+        return `全局索引: ${skillListLabel}`;
       },
       launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
     });
@@ -675,7 +675,7 @@ describe("AgentEventBatcher", () => {
 
     await center.connect();
     const created = await center.newSession({ cwd: "/repo-skills" });
-    expect(queriedCwds).toEqual(["/repo-skills"]);
+    expect(fetchCount).toBe(1);
 
     const firstTurn = await center.prompt({
       sessionId: created.sessionId,
@@ -685,7 +685,7 @@ describe("AgentEventBatcher", () => {
       ?.promptBlocks;
     expect(firstBlocks).toHaveLength(2);
     expect(firstBlocks?.[1]?.text).toContain("<sololab_skills>");
-    expect(firstBlocks?.[1]?.text).toContain("索引(/repo-skills): review-v1");
+    expect(firstBlocks?.[1]?.text).toContain("全局索引: review-v1");
 
     const secondTurn = await center.prompt({
       sessionId: created.sessionId,

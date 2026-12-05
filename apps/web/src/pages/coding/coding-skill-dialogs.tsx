@@ -5,7 +5,6 @@ import {
   type SkillEntry,
   type SkillImportInput,
   type SkillImportInspectResult,
-  type SkillScope,
 } from "@sololab/desktop/api";
 import { Check, Copy, FileText, FolderOpen, Link2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -38,7 +37,6 @@ import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
-import { projectName } from "./project-picker.tsx";
 
 const DEFAULT_SKILL_BODY_TEMPLATE = `## 适用场景
 
@@ -76,45 +74,6 @@ function useCopyText() {
   return { copiedKey, copy };
 }
 
-function SkillScopeToggle({
-  label,
-  scope,
-  projectPath,
-  onScopeChange,
-}: {
-  label: string;
-  scope: SkillScope;
-  projectPath?: string;
-  onScopeChange: (scope: SkillScope) => void;
-}) {
-  return (
-    <Field>
-      <FieldLabel>{label}</FieldLabel>
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        value={scope}
-        onValueChange={(value) => {
-          if (value === "global" || value === "project") {
-            if (value === "project" && !projectPath) return;
-            onScopeChange(value);
-          }
-        }}
-        className="w-full"
-      >
-        <ToggleGroupItem value="global" className="flex-1 text-xs">
-          全局（~/.agents/skills）
-        </ToggleGroupItem>
-        <ToggleGroupItem value="project" disabled={!projectPath} className="flex-1 text-xs">
-          {projectPath
-            ? `项目（${projectName(projectPath)}/.agents/skills）`
-            : "项目（需先选项目）"}
-        </ToggleGroupItem>
-      </ToggleGroup>
-    </Field>
-  );
-}
-
 /** Skill 只读详情弹窗（预览 SKILL.md 渲染/原文与附属文件，不提供在线编辑）。 */
 export function SkillDetailDialog({
   open,
@@ -150,11 +109,6 @@ export function SkillDetailDialog({
         <DialogHeader className="pr-8">
           <DialogTitle className="flex flex-wrap items-center gap-2">
             <span>{detail?.name ?? "Skill 详情"}</span>
-            {detail && (
-              <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
-                {detail.scope === "project" ? "项目" : "全局"}
-              </Badge>
-            )}
             {detail?.isSymlink && (
               <Badge variant="outline" className="gap-1 px-1.5 py-0 text-[10px] font-normal">
                 <Link2 aria-hidden="true" className="size-3" /> 软链
@@ -344,23 +298,18 @@ export function SkillDetailDialog({
   );
 }
 
-/** 新建 Skill 弹窗：在 `~/.agents/skills/` 或 `<project>/.agents/skills/` 生成标准 `SKILL.md`。 */
+/** 新建 Skill 弹窗：在全局 `~/.agents/skills/` 生成标准 `SKILL.md`。 */
 export function CreateSkillDialog({
   open,
   onOpenChange,
-  defaultScope,
-  projectPath,
   onCreate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  defaultScope: SkillScope;
-  projectPath?: string;
   onCreate: (input: SkillCreateInput) => Promise<void>;
 }) {
   const formId = useId();
   const bodyId = useId();
-  const [scope, setScope] = useState<SkillScope>(defaultScope);
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -370,19 +319,16 @@ export function CreateSkillDialog({
 
   useEffect(() => {
     if (!open) return;
-    setScope(defaultScope === "project" && projectPath ? "project" : "global");
     setSlug("");
     setName("");
     setDescription("");
     setBody(DEFAULT_SKILL_BODY_TEMPLATE);
     setSubmitting(false);
     setError("");
-  }, [defaultScope, open, projectPath]);
+  }, [open]);
 
   const trimmedSlug = slug.trim();
   const slugInvalid = trimmedSlug.length > 0 && !isValidSkillSlug(trimmedSlug);
-  const destinationBase =
-    scope === "project" && projectPath ? `${projectPath}/.agents/skills` : "~/.agents/skills";
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -398,17 +344,11 @@ export function CreateSkillDialog({
       setError("请填写 Skill 指令正文");
       return;
     }
-    if (scope === "project" && !projectPath) {
-      setError("请先在左侧选择一个项目");
-      return;
-    }
 
     setSubmitting(true);
     setError("");
     try {
       await onCreate({
-        scope,
-        ...(scope === "project" && projectPath ? { projectPath } : {}),
         slug: trimmedSlug,
         ...(name.trim() ? { name: name.trim() } : {}),
         description: description.trim(),
@@ -427,8 +367,8 @@ export function CreateSkillDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="m"
-      title="新建 Skill"
-      description="按 Agent Skills 标准生成 SKILL.md，其他兼容 .agents/skills 的 CLI 也可直接读取。"
+      title="新建全局 Skill"
+      description="按 Agent Skills 标准保存到 ~/.agents/skills/，跨项目与兼容 CLI 均可共享使用。"
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -441,18 +381,11 @@ export function CreateSkillDialog({
       }
     >
       <form id={formId} className="flex flex-col gap-3.5" onSubmit={handleSubmit}>
-        <SkillScopeToggle
-          label="保存位置"
-          scope={scope}
-          projectPath={projectPath}
-          onScopeChange={setScope}
-        />
-
         <TextField
           label="目录名（slug）"
           required
           placeholder="如 code-review-checklist"
-          helper={`将保存为 ${destinationBase}/${trimmedSlug || "<dir-name>"}/SKILL.md`}
+          helper={`将保存为 ~/.agents/skills/${trimmedSlug || "<dir-name>"}/SKILL.md`}
           error={
             slugInvalid
               ? "仅支持小写字母、数字、连字符 - 与下划线 _，且须以字母或数字开头"
@@ -509,27 +442,22 @@ export function CreateSkillDialog({
   );
 }
 
-/** 从本地文件夹（或 .md 文件）导入 Skill 到 `.agents/skills/`。 */
+/** 从本地文件夹（或 .md 文件）导入全局 Skill 到 `~/.agents/skills/`。 */
 export function ImportSkillDialog({
   open,
   onOpenChange,
-  defaultScope,
-  projectPath,
   onPickSource,
   onInspectSource,
   onImport,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  defaultScope: SkillScope;
-  projectPath?: string;
   onPickSource?: () => Promise<string | null>;
   onInspectSource?: (sourcePath: string) => Promise<SkillImportInspectResult>;
   onImport: (input: SkillImportInput) => Promise<void>;
 }) {
   const pathInputId = useId();
   const overwriteId = useId();
-  const [scope, setScope] = useState<SkillScope>(defaultScope);
   const [sourcePath, setSourcePath] = useState("");
   const [inspectResult, setInspectResult] = useState<SkillImportInspectResult | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -542,7 +470,6 @@ export function ImportSkillDialog({
   useEffect(() => {
     if (!open) return;
     inspectedPathRef.current = "";
-    setScope(defaultScope === "project" && projectPath ? "project" : "global");
     setSourcePath("");
     setInspectResult(null);
     setInspecting(false);
@@ -550,7 +477,7 @@ export function ImportSkillDialog({
     setOverwrite(false);
     setSubmitting(false);
     setError("");
-  }, [defaultScope, open, projectPath]);
+  }, [open]);
 
   const runInspect = async (candidatePath: string) => {
     const trimmed = candidatePath.trim();
@@ -597,8 +524,6 @@ export function ImportSkillDialog({
 
   const trimmedSlug = slug.trim();
   const slugInvalid = trimmedSlug.length > 0 && !isValidSkillSlug(trimmedSlug);
-  const destinationBase =
-    scope === "project" && projectPath ? `${projectPath}/.agents/skills` : "~/.agents/skills";
 
   const handleImport = async () => {
     const trimmedSource = sourcePath.trim();
@@ -614,18 +539,12 @@ export function ImportSkillDialog({
       setError("目标目录名须以小写字母或数字开头，仅支持小写字母、数字、- 和 _");
       return;
     }
-    if (scope === "project" && !projectPath) {
-      setError("请先在左侧选择一个项目");
-      return;
-    }
 
     setSubmitting(true);
     setError("");
     try {
       await onImport({
         sourcePath: trimmedSource,
-        scope,
-        ...(scope === "project" && projectPath ? { projectPath } : {}),
         slug: trimmedSlug,
         overwrite,
       });
@@ -642,8 +561,8 @@ export function ImportSkillDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="m"
-      title="导入 Skill"
-      description="从本地文件夹导入包含 SKILL.md 的 Skill（会一并复制其中的脚本与参考文件）。"
+      title="导入全局 Skill"
+      description="从本地文件夹导入到 ~/.agents/skills/（会一并复制其中的脚本与参考文件）。"
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -660,13 +579,6 @@ export function ImportSkillDialog({
       }
     >
       <div className="flex flex-col gap-4">
-        <SkillScopeToggle
-          label="导入到"
-          scope={scope}
-          projectPath={projectPath}
-          onScopeChange={setScope}
-        />
-
         <Field>
           <FieldLabel htmlFor={pathInputId}>源文件夹路径</FieldLabel>
           <div className="flex items-center gap-2">
@@ -726,7 +638,7 @@ export function ImportSkillDialog({
         <TextField
           label="目标目录名（slug）"
           placeholder="如 imported-skill"
-          helper={`将复制到 ${destinationBase}/${trimmedSlug || "<dir-name>"}/`}
+          helper={`将复制到 ~/.agents/skills/${trimmedSlug || "<dir-name>"}/`}
           error={
             slugInvalid
               ? "仅支持小写字母、数字、连字符 - 与下划线 _，且须以字母或数字开头"

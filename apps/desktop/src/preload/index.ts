@@ -343,10 +343,9 @@ const api: DesktopApi = {
     onEvent: (listener) => on<McpEvent>(channels.mcpEvent, listener),
   },
   skills: {
-    snapshot: (projectPath) => invoke(channels.skillsSnapshot, projectPath),
+    snapshot: () => invoke(channels.skillsSnapshot),
     read: (id) => invoke(channels.skillsRead, id),
-    setEnabled: (id, enabled, projectPath) =>
-      invoke(channels.skillsSetEnabled, id, enabled, projectPath),
+    setEnabled: (id, enabled) => invoke(channels.skillsSetEnabled, id, enabled),
     create: (input) => invoke(channels.skillsCreate, input),
     pickImportSource: () => invoke(channels.skillsPickImportSource),
     inspectImportSource: (sourcePath) => invoke(channels.skillsInspectImportSource, sourcePath),

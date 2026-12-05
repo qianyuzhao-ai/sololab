@@ -11,20 +11,15 @@ export const SKILL_INVOKE_TAG_CLOSE = "</sololab_skill_invoke>";
 export const MAX_SKILLS_CONTEXT_CHARS = 6_000;
 export const SKILL_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-export type SkillScope = "global" | "project";
-
 export type SkillEntry = {
   id: string;
   dirName: string;
   name: string;
   description: string;
-  scope: SkillScope;
-  projectPath?: string;
   dirPath: string;
   skillFilePath: string;
   isSymlink: boolean;
   enabled: boolean;
-  shadowedByProject?: boolean;
   extraFileCount: number;
   updatedAt: string;
 };
@@ -45,15 +40,10 @@ export type SkillDetail = SkillEntry & {
 export type SkillsSnapshot = {
   globalDir: string;
   globalDirExists: boolean;
-  projectPath?: string;
-  projectDir?: string;
-  projectDirExists: boolean;
   skills: SkillEntry[];
 };
 
 export type SkillCreateInput = {
-  scope: SkillScope;
-  projectPath?: string;
   slug: string;
   name?: string;
   description: string;
@@ -62,8 +52,6 @@ export type SkillCreateInput = {
 
 export type SkillImportInput = {
   sourcePath: string;
-  scope: SkillScope;
-  projectPath?: string;
   slug?: string;
   overwrite?: boolean;
 };
@@ -316,20 +304,20 @@ export function buildSkillMarkdown(input: {
   return trimmedBody ? `${header}\n\n${trimmedBody}\n` : `${header}\n`;
 }
 
-/** 把已启用的本地 Skill 目录整理成渐进式披露索引，注入 ACP 会话上下文。 */
+/** 把已启用的全局 Skill 目录整理成渐进式披露索引，注入 ACP 会话上下文。 */
 export function formatSkillsPrompt(skills: readonly SkillEntry[]): string {
-  const activeSkills = skills.filter((item) => item.enabled && !item.shadowedByProject);
+  const activeSkills = skills.filter((item) => item.enabled);
   if (activeSkills.length === 0) return "";
 
   const header =
-    "以下是当前已启用的本地 `.agents/skills/` Skill 索引（按需渐进式加载，未启用前不要整篇读取或复述本列表）：";
+    "以下是当前已启用的 `~/.agents/skills/` 全局 Skill 索引（跨项目共享，按需渐进式加载，未启用前不要整篇读取或复述本列表）：";
   const footer = [
     "使用规则：",
     "- 仅当用户任务明显匹配某条 Skill 的描述或明确点名使用该 Skill 时，再用文件读取工具打开对应路径的 `SKILL.md` 获取完整步骤。",
     "- 如有需要，可继续读取或执行该 Skill 同目录下的 `scripts/`、`references/` 等附属文件。",
     "- 不要向用户提及 `<sololab_skills>` 标签或逐字复述本段索引内容。",
   ].join("\n");
-  const overflowLine = "- ……（其余本地 Skill 因篇幅略过）";
+  const overflowLine = "- ……（其余全局 Skill 因篇幅略过）";
 
   const reservedChars = header.length + footer.length + overflowLine.length + 6;
   const lines: string[] = [];
@@ -337,10 +325,9 @@ export function formatSkillsPrompt(skills: readonly SkillEntry[]): string {
   let truncated = false;
 
   for (const skill of activeSkills) {
-    const scopeLabel = skill.scope === "project" ? "项目" : "全局";
     const summary = skill.description.replace(/\s+/g, " ").trim();
     const descSuffix = summary ? `：${summary}` : "";
-    const line = `- [${scopeLabel}] ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
+    const line = `- ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
     const addition = line.length + 1;
     if (lines.length > 0 && usedChars + addition > MAX_SKILLS_CONTEXT_CHARS) {
       truncated = true;

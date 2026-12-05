@@ -202,15 +202,13 @@ export const PartialStoppedAndError: Story = {
   ),
 };
 
-const sampleProjectSkillEntry: SkillEntry = {
-  id: "project:%2FUsers%2Fhugo%2FDeveloper%2Fsololab:release-check",
+const samplePrimarySkillEntry: SkillEntry = {
+  id: "global:release-check",
   dirName: "release-check",
   name: "release-check",
   description: "验证工作区类型检查、单元测试、打包和 Git 状态是否满足发版条件。",
-  scope: "project",
-  projectPath: "/Users/hugo/Developer/sololab",
-  dirPath: "/Users/hugo/Developer/sololab/.agents/skills/release-check",
-  skillFilePath: "/Users/hugo/Developer/sololab/.agents/skills/release-check/SKILL.md",
+  dirPath: "~/.agents/skills/release-check",
+  skillFilePath: "~/.agents/skills/release-check/SKILL.md",
   isSymlink: false,
   enabled: true,
   extraFileCount: 2,
@@ -220,31 +218,64 @@ const sampleProjectSkillEntry: SkillEntry = {
 const sampleSkillsSnapshot: SkillsSnapshot = {
   globalDir: "~/.agents/skills",
   globalDirExists: true,
-  projectPath: "/Users/hugo/Developer/sololab",
-  projectDir: "/Users/hugo/Developer/sololab/.agents/skills",
-  projectDirExists: true,
   skills: [
-    sampleProjectSkillEntry,
+    samplePrimarySkillEntry,
     {
-      id: "global:release-check",
-      dirName: "release-check",
-      name: "release-check",
-      description: "通用发版检查清单（当前会被同名项目 Skill 覆盖）。",
-      scope: "global",
-      dirPath: "~/.agents/skills/release-check",
-      skillFilePath: "~/.agents/skills/release-check/SKILL.md",
+      id: "global:aigeek-documentary",
+      dirName: "aigeek-documentary",
+      name: "aigeek-documentary",
+      description:
+        "Guided end-to-end pipeline for creating professionally edited 1080p evidence-board documentary videos.",
+      dirPath: "~/.agents/skills/aigeek-documentary",
+      skillFilePath: "~/.agents/skills/aigeek-documentary/SKILL.md",
       isSymlink: true,
       enabled: true,
-      shadowedByProject: true,
-      extraFileCount: 0,
+      extraFileCount: 4,
       updatedAt: "2026-12-04T06:00:00.000Z",
+    },
+    {
+      id: "global:gemini-frontend-design",
+      dirName: "gemini-frontend-design",
+      name: "gemini-frontend-design",
+      description: "Design and build polished websites and web apps tailored to the brief.",
+      dirPath: "~/.agents/skills/gemini-frontend-design",
+      skillFilePath: "~/.agents/skills/gemini-frontend-design/SKILL.md",
+      isSymlink: false,
+      enabled: true,
+      extraFileCount: 0,
+      updatedAt: "2026-12-04T03:00:00.000Z",
+    },
+    {
+      id: "global:gsap-core",
+      dirName: "gsap-core",
+      name: "gsap-core",
+      description:
+        "Official GSAP skill for the core API — gsap.to(), from(), easing and matchMedia().",
+      dirPath: "~/.agents/skills/gsap-core",
+      skillFilePath: "~/.agents/skills/gsap-core/SKILL.md",
+      isSymlink: false,
+      enabled: true,
+      extraFileCount: 0,
+      updatedAt: "2026-12-03T12:00:00.000Z",
+    },
+    {
+      id: "global:gsap-scrolltrigger",
+      dirName: "gsap-scrolltrigger",
+      name: "gsap-scrolltrigger",
+      description:
+        "Official GSAP skill for ScrollTrigger — scroll-linked animations, pinning, scrub.",
+      dirPath: "~/.agents/skills/gsap-scrolltrigger",
+      skillFilePath: "~/.agents/skills/gsap-scrolltrigger/SKILL.md",
+      isSymlink: true,
+      enabled: true,
+      extraFileCount: 1,
+      updatedAt: "2026-12-03T08:00:00.000Z",
     },
     {
       id: "global:vercel-cli",
       dirName: "vercel-cli",
       name: "vercel-cli",
       description: "部署、查看日志与环境变量排障指南。",
-      scope: "global",
       dirPath: "~/.agents/skills/vercel-cli",
       skillFilePath: "~/.agents/skills/vercel-cli/SKILL.md",
       isSymlink: false,
@@ -256,7 +287,7 @@ const sampleSkillsSnapshot: SkillsSnapshot = {
 };
 
 const sampleSkillDetail: SkillDetail = {
-  ...sampleProjectSkillEntry,
+  ...samplePrimarySkillEntry,
   rawContent: `---\nname: release-check\ndescription: 验证工作区类型检查、单元测试、打包和 Git 状态是否满足发版条件。\n---\n\n# 发版前检查\n\n1. 运行 \`pnpm typecheck\`。\n2. 运行测试与构建。\n`,
   body: `# 发版前检查\n\n1. 运行 \`pnpm typecheck\`。\n2. 运行测试与构建。\n`,
   frontmatter: {
@@ -277,8 +308,6 @@ export const SkillsTab: Story = {
         initialTab="skills"
         snapshot={fullSnapshot}
         skillsSnapshot={sampleSkillsSnapshot}
-        projects={["/Users/hugo/Developer/sololab"]}
-        selectedSkillProject="/Users/hugo/Developer/sololab"
         onRefreshSkills={() => {}}
         onToggleSkill={() => {}}
         onReadSkillDetail={async () => sampleSkillDetail}

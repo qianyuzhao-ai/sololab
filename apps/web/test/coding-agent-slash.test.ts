@@ -78,14 +78,12 @@ describe("ACP 斜杠命令", () => {
   it("支持匹配本地 .agents/skills/ 列表并与 Agent 原生同名 Skill 去重", () => {
     const localSkills: SkillEntry[] = [
       {
-        id: "project:%2Frepo:vercel-cli",
+        id: "global:vercel-cli",
         dirName: "vercel-cli",
         name: "vercel-cli",
-        description: "项目覆盖版 Vercel CLI",
-        scope: "project",
-        projectPath: "/repo",
-        dirPath: "/repo/.agents/skills/vercel-cli",
-        skillFilePath: "/repo/.agents/skills/vercel-cli/SKILL.md",
+        description: "全局版 Vercel CLI",
+        dirPath: "~/.agents/skills/vercel-cli",
+        skillFilePath: "~/.agents/skills/vercel-cli/SKILL.md",
         isSymlink: false,
         enabled: true,
         extraFileCount: 0,
@@ -96,7 +94,6 @@ describe("ACP 斜杠命令", () => {
         dirName: "release-check",
         name: "发布前检查",
         description: "检查测试与构建",
-        scope: "global",
         dirPath: "~/.agents/skills/release-check",
         skillFilePath: "~/.agents/skills/release-check/SKILL.md",
         isSymlink: false,

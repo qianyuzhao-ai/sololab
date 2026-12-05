@@ -216,7 +216,6 @@ export type {
   SkillExtraFile,
   SkillImportInput,
   SkillImportInspectResult,
-  SkillScope,
   SkillsSnapshot,
 } from "./skills.ts";
 export {
@@ -601,11 +600,11 @@ export interface DesktopApi {
     probeInput(input: ExternalMcpServerInput): Promise<McpProbeResult>;
     onEvent(listener: (event: McpEvent) => void): () => void;
   };
-  /** 本地 `.agents/skills/` Skill 扫描、启停、新建、导入与删除。 */
+  /** 全局 `~/.agents/skills/` Skill 扫描、启停、新建、导入与删除。 */
   skills: {
-    snapshot(projectPath?: string): Promise<SkillsSnapshot>;
+    snapshot(): Promise<SkillsSnapshot>;
     read(id: string): Promise<SkillDetail>;
-    setEnabled(id: string, enabled: boolean, projectPath?: string): Promise<SkillsSnapshot>;
+    setEnabled(id: string, enabled: boolean): Promise<SkillsSnapshot>;
     create(input: SkillCreateInput): Promise<SkillEntry>;
     pickImportSource(): Promise<string | null>;
     inspectImportSource(sourcePath: string): Promise<SkillImportInspectResult>;

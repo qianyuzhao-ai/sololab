@@ -1,7 +1,6 @@
 /**
  * 主进程 Skill 管理中心：
- * - 直接扫描并读写 `~/.agents/skills/`（全局）与 `<projectPath>/.agents/skills/`（项目级），
- *   与支持 Agent Skills 规范的其他命令行工具互通；
+ * - 直接扫描并读写全局 `~/.agents/skills/` 目录，跨所有项目与支持 Agent Skills 规范的其他 CLI 工具互通；
  * - 启停开关独立持久化在 SoloLab 数据目录 `skills-config.json`，不修改共享目录里的原始文件；
  * - 支持查看详情、新建 `SKILL.md`、从本地文件夹导入与删除（软链接仅取消链接，不动原目录）。
  */
@@ -34,7 +33,6 @@ import {
   type SkillEvent,
   type SkillExtraFile,
   type SkillImportInspectResult,
-  type SkillScope,
   type SkillsSnapshot,
 } from "../shared/skills.ts";
 
@@ -59,8 +57,6 @@ const storedConfigSchema = z.object({
 });
 
 const createInputSchema = z.object({
-  scope: z.enum(["global", "project"]),
-  projectPath: z.string().optional(),
   slug: z.string(),
   name: z.string().optional(),
   description: z.string(),
@@ -69,8 +65,6 @@ const createInputSchema = z.object({
 
 const importInputSchema = z.object({
   sourcePath: z.string(),
-  scope: z.enum(["global", "project"]),
-  projectPath: z.string().optional(),
   slug: z.string().optional(),
   overwrite: z.boolean().optional(),
 });
@@ -80,20 +74,10 @@ type PersistedSkillsConfig = {
   disabledIds: string[];
 };
 
-type ParsedSkillId =
-  | {
-      scope: "global";
-      dirName: string;
-      skillsRoot: string;
-      dirPath: string;
-    }
-  | {
-      scope: "project";
-      projectPath: string;
-      dirName: string;
-      skillsRoot: string;
-      dirPath: string;
-    };
+type ParsedSkillId = {
+  dirName: string;
+  dirPath: string;
+};
 
 function defaultConfig(): PersistedSkillsConfig {
   return { version: 1, disabledIds: [] };
@@ -125,14 +109,8 @@ function validateDirName(dirName: string): void {
   }
 }
 
-export function buildSkillId(scope: SkillScope, dirName: string, projectPath?: string): string {
-  if (scope === "global") {
-    return `global:${encodeURIComponent(dirName)}`;
-  }
-  if (!projectPath) {
-    throw new Error("项目级 Skill 必须提供 projectPath");
-  }
-  return `project:${encodeURIComponent(resolve(projectPath))}:${encodeURIComponent(dirName)}`;
+export function buildSkillId(dirName: string): string {
+  return `global:${encodeURIComponent(dirName)}`;
 }
 
 async function safeLstat(targetPath: string): Promise<Stats | null> {
@@ -290,59 +268,30 @@ export class SkillManager {
     return () => this.#listeners.delete(listener);
   }
 
-  /** 扫描全局与当前项目 `.agents/skills/` 目录，返回汇总快照（不主动创建目录）。 */
-  async snapshot(projectPath?: string): Promise<SkillsSnapshot> {
+  /** 扫描全局 `~/.agents/skills/` 目录，返回汇总快照（不主动创建目录）。 */
+  async snapshot(): Promise<SkillsSnapshot> {
     const config = await this.#readConfig();
     const disabledSet = new Set(config.disabledIds);
 
     const globalStat = await safeStat(this.#globalDir);
     const globalDirExists = Boolean(globalStat?.isDirectory());
-    const globalEntries = globalDirExists
-      ? await this.#scanRoot(this.#globalDir, "global", undefined, disabledSet)
-      : [];
-
-    const trimmedProject = projectPath?.trim();
-    const normalizedProject =
-      trimmedProject && isAbsolute(trimmedProject) ? resolve(trimmedProject) : undefined;
-    const projectDir = normalizedProject ? join(normalizedProject, ".agents", "skills") : undefined;
-    const projectStat = projectDir ? await safeStat(projectDir) : null;
-    const projectDirExists = Boolean(projectStat?.isDirectory());
-    const projectEntries =
-      projectDir && projectDirExists && normalizedProject
-        ? await this.#scanRoot(projectDir, "project", normalizedProject, disabledSet)
-        : [];
-
-    projectEntries.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
-    globalEntries.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
-
-    const enabledProjectNames = new Set(
-      projectEntries
-        .filter((entry) => entry.enabled)
-        .map((entry) => entry.name.trim().toLowerCase()),
-    );
-    const annotatedGlobal = globalEntries.map((entry) =>
-      enabledProjectNames.has(entry.name.trim().toLowerCase())
-        ? { ...entry, shadowedByProject: true }
-        : entry,
-    );
+    const skills = globalDirExists ? await this.#scanGlobal(disabledSet) : [];
+    skills.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
 
     return {
       globalDir: this.#globalDir,
       globalDirExists,
-      ...(normalizedProject ? { projectPath: normalizedProject } : {}),
-      ...(projectDir ? { projectDir } : {}),
-      projectDirExists,
-      skills: [...projectEntries, ...annotatedGlobal],
+      skills,
     };
   }
 
-  /** 返回当前对话生效的已启用 Skill（同名时项目级覆盖全局级）。 */
-  async getEffectiveSkills(cwd?: string): Promise<SkillEntry[]> {
-    const snap = await this.snapshot(cwd);
+  /** 返回当前生效的已启用全局 Skill。 */
+  async getEffectiveSkills(): Promise<SkillEntry[]> {
+    const snap = await this.snapshot();
     const seen = new Set<string>();
     const result: SkillEntry[] = [];
     for (const skill of snap.skills) {
-      if (!skill.enabled || skill.shadowedByProject) continue;
+      if (!skill.enabled) continue;
       const key = skill.name.trim().toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -352,8 +301,8 @@ export class SkillManager {
   }
 
   /** 生成注入 ACP 会话的渐进式 Skill 索引文本。 */
-  async promptContext(cwd?: string): Promise<string> {
-    const effective = await this.getEffectiveSkills(cwd);
+  async promptContext(): Promise<string> {
+    const effective = await this.getEffectiveSkills();
     return formatSkillsPrompt(effective);
   }
 
@@ -389,8 +338,6 @@ export class SkillManager {
       dirName: parsedId.dirName,
       name: parsedMd.name,
       description: parsedMd.description,
-      scope: parsedId.scope,
-      ...(parsedId.scope === "project" ? { projectPath: parsedId.projectPath } : {}),
       dirPath: parsedId.dirPath,
       skillFilePath: found.path,
       isSymlink: entryLstat.isSymbolicLink(),
@@ -405,8 +352,8 @@ export class SkillManager {
     };
   }
 
-  /** 切换单个 Skill 在 SoloLab 中的启用状态（仅写本地配置，不修改 `.agents/skills/`）。 */
-  async setEnabled(id: string, enabled: boolean, projectPath?: string): Promise<SkillsSnapshot> {
+  /** 切换单个 Skill 在 SoloLab 中的启用状态（仅写本地配置，不修改 `~/.agents/skills/`）。 */
+  async setEnabled(id: string, enabled: boolean): Promise<SkillsSnapshot> {
     this.#parseSkillId(id);
     await this.#mutateConfig((config) => {
       const next = config.disabledIds.filter((item) => item !== id);
@@ -414,10 +361,10 @@ export class SkillManager {
       config.disabledIds = next;
     });
     this.#emitChanged();
-    return this.snapshot(projectPath);
+    return this.snapshot();
   }
 
-  /** 在全局或项目 `.agents/skills/` 中新建一份标准 `SKILL.md`。 */
+  /** 在全局 `~/.agents/skills/` 中新建一份标准 `SKILL.md`。 */
   async create(rawInput: unknown): Promise<SkillEntry> {
     const parsed = createInputSchema.safeParse(rawInput);
     if (!parsed.success) {
@@ -443,13 +390,9 @@ export class SkillManager {
       throw new Error("Skill 指令正文过长");
     }
 
-    const { skillsRoot, projectPath } = await this.#resolveTargetRoot(
-      input.scope,
-      input.projectPath,
-    );
-    await mkdir(skillsRoot, { recursive: true });
+    await mkdir(this.#globalDir, { recursive: true });
 
-    const dirPath = join(skillsRoot, slug);
+    const dirPath = join(this.#globalDir, slug);
     try {
       await mkdir(dirPath, { recursive: false });
     } catch (error) {
@@ -469,16 +412,10 @@ export class SkillManager {
       throw error;
     }
 
-    const id = buildSkillId(input.scope, slug, projectPath);
+    const id = buildSkillId(slug);
     await this.#removeDisabledId(id);
 
-    const entry = await this.#readSingleSkillDir(
-      dirPath,
-      slug,
-      input.scope,
-      projectPath,
-      new Set(),
-    );
+    const entry = await this.#readSingleSkillDir(dirPath, slug, new Set());
     if (!entry) {
       throw new Error("新建后无法读取 Skill 文件");
     }
@@ -582,15 +519,11 @@ export class SkillManager {
     }
 
     const resolvedSource = resolve(input.sourcePath.trim());
-    const { skillsRoot, projectPath } = await this.#resolveTargetRoot(
-      input.scope,
-      input.projectPath,
-    );
-    await mkdir(skillsRoot, { recursive: true });
+    await mkdir(this.#globalDir, { recursive: true });
 
     const realSource = await realpath(resolvedSource);
-    const realTargetRoot = await realpath(skillsRoot);
-    const targetDir = join(skillsRoot, finalSlug);
+    const realTargetRoot = await realpath(this.#globalDir);
+    const targetDir = join(this.#globalDir, finalSlug);
     const canonicalTargetDir = join(realTargetRoot, finalSlug);
 
     if (
@@ -607,7 +540,7 @@ export class SkillManager {
       throw new Error(`已存在同名 Skill「${finalSlug}」，可勾选“覆盖已有同名 Skill”或修改目录名`);
     }
 
-    const tempDir = join(skillsRoot, `.sololab-import-${randomUUID().slice(0, 8)}`);
+    const tempDir = join(this.#globalDir, `.sololab-import-${randomUUID().slice(0, 8)}`);
     try {
       if (inspect.sourceKind === "directory") {
         const visitedDirs = new Set<string>([realSource]);
@@ -642,16 +575,10 @@ export class SkillManager {
       throw error;
     }
 
-    const id = buildSkillId(input.scope, finalSlug, projectPath);
+    const id = buildSkillId(finalSlug);
     await this.#removeDisabledId(id);
 
-    const entry = await this.#readSingleSkillDir(
-      targetDir,
-      finalSlug,
-      input.scope,
-      projectPath,
-      new Set(),
-    );
+    const entry = await this.#readSingleSkillDir(targetDir, finalSlug, new Set());
     if (!entry) {
       throw new Error("导入完成但未检测到有效的 SKILL.md");
     }
@@ -681,102 +608,32 @@ export class SkillManager {
     this.#emitChanged();
   }
 
-  async #resolveTargetRoot(
-    scope: SkillScope,
-    projectPath?: string,
-  ): Promise<{ skillsRoot: string; projectPath?: string }> {
-    if (scope === "global") {
-      return { skillsRoot: this.#globalDir };
-    }
-    const trimmed = projectPath?.trim();
-    if (!trimmed || !isAbsolute(trimmed)) {
-      throw new Error("项目级 Skill 必须指定有效的项目目录");
-    }
-    const normalizedProject = resolve(trimmed);
-    const projectStat = await safeStat(normalizedProject);
-    if (!projectStat?.isDirectory()) {
-      throw new Error("指定的项目目录不存在");
-    }
-    return {
-      skillsRoot: join(normalizedProject, ".agents", "skills"),
-      projectPath: normalizedProject,
-    };
-  }
-
   #parseSkillId(id: string): ParsedSkillId {
-    if (typeof id !== "string" || !id) {
+    if (typeof id !== "string" || !id.startsWith("global:")) {
       throw new Error("无效的 Skill ID");
     }
-    if (id.startsWith("global:")) {
-      let dirName: string;
-      try {
-        dirName = decodeURIComponent(id.slice("global:".length));
-      } catch {
-        throw new Error("无效的 Skill ID");
-      }
-      validateDirName(dirName);
-      const dirPath = resolve(this.#globalDir, dirName);
-      const rel = relative(this.#globalDir, dirPath);
-      if (!rel || rel !== dirName || rel.includes(sep)) {
-        throw new Error("无效的 Skill ID");
-      }
-      return { scope: "global", dirName, skillsRoot: this.#globalDir, dirPath };
+    let dirName: string;
+    try {
+      dirName = decodeURIComponent(id.slice("global:".length));
+    } catch {
+      throw new Error("无效的 Skill ID");
     }
-
-    if (id.startsWith("project:")) {
-      const parts = id.slice("project:".length).split(":");
-      if (parts.length !== 2) {
-        throw new Error("无效的 Skill ID");
-      }
-      let rawProject: string;
-      let dirName: string;
-      try {
-        rawProject = decodeURIComponent(parts[0] ?? "");
-        dirName = decodeURIComponent(parts[1] ?? "");
-      } catch {
-        throw new Error("无效的 Skill ID");
-      }
-      if (!rawProject || rawProject.includes("\0") || !isAbsolute(rawProject)) {
-        throw new Error("无效的 Skill ID");
-      }
-      validateDirName(dirName);
-      const normalizedProject = resolve(rawProject);
-      const skillsRoot = join(normalizedProject, ".agents", "skills");
-      const dirPath = resolve(skillsRoot, dirName);
-      const rel = relative(skillsRoot, dirPath);
-      if (!rel || rel !== dirName || rel.includes(sep)) {
-        throw new Error("无效的 Skill ID");
-      }
-      return {
-        scope: "project",
-        projectPath: normalizedProject,
-        dirName,
-        skillsRoot,
-        dirPath,
-      };
+    validateDirName(dirName);
+    const dirPath = resolve(this.#globalDir, dirName);
+    const rel = relative(this.#globalDir, dirPath);
+    if (!rel || rel !== dirName || rel.includes(sep)) {
+      throw new Error("无效的 Skill ID");
     }
-
-    throw new Error("无效的 Skill ID");
+    return { dirName, dirPath };
   }
 
-  async #scanRoot(
-    skillsRoot: string,
-    scope: SkillScope,
-    projectPath: string | undefined,
-    disabledSet: ReadonlySet<string>,
-  ): Promise<SkillEntry[]> {
-    const names = await readdir(skillsRoot).catch(() => []);
+  async #scanGlobal(disabledSet: ReadonlySet<string>): Promise<SkillEntry[]> {
+    const names = await readdir(this.#globalDir).catch(() => []);
     const entries: SkillEntry[] = [];
     for (const dirName of names) {
       if (!dirName || dirName.startsWith(".")) continue;
-      const dirPath = join(skillsRoot, dirName);
-      const entry = await this.#readSingleSkillDir(
-        dirPath,
-        dirName,
-        scope,
-        projectPath,
-        disabledSet,
-      );
+      const dirPath = join(this.#globalDir, dirName);
+      const entry = await this.#readSingleSkillDir(dirPath, dirName, disabledSet);
       if (entry) entries.push(entry);
     }
     return entries;
@@ -785,8 +642,6 @@ export class SkillManager {
   async #readSingleSkillDir(
     dirPath: string,
     dirName: string,
-    scope: SkillScope,
-    projectPath: string | undefined,
     disabledSet: ReadonlySet<string>,
   ): Promise<SkillEntry | null> {
     const entryLstat = await safeLstat(dirPath);
@@ -807,15 +662,13 @@ export class SkillManager {
 
     const parsedMd = parseSkillMarkdown(rawContent, dirName);
     const { files: extraFiles } = await collectExtraFiles(dirPath);
-    const id = buildSkillId(scope, dirName, projectPath);
+    const id = buildSkillId(dirName);
 
     return {
       id,
       dirName,
       name: parsedMd.name,
       description: parsedMd.description,
-      scope,
-      ...(projectPath ? { projectPath } : {}),
       dirPath,
       skillFilePath: found.path,
       isSymlink,

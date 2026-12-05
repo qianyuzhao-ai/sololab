@@ -91,13 +91,12 @@ notes: "Line 1\\n\\"Quoted\\""
     expect(parsed.body.trim()).toBe("1. Step one\n2. Step two");
   });
 
-  it("formatSkillsPrompt 过滤未启用与被覆盖项，并在超预算时截断", () => {
+  it("formatSkillsPrompt 过滤未启用项，并在超预算时截断", () => {
     const makeSkill = (overrides: Partial<SkillEntry>): SkillEntry => ({
       id: "global:s",
       dirName: "s",
       name: "s",
       description: "desc",
-      scope: "global",
       dirPath: "/tmp/s",
       skillFilePath: "/tmp/s/SKILL.md",
       isSymlink: false,
@@ -109,11 +108,11 @@ notes: "Line 1\\n\\"Quoted\\""
 
     expect(formatSkillsPrompt([makeSkill({ enabled: false })])).toBe("");
     const text = formatSkillsPrompt([
-      makeSkill({ id: "p:a", scope: "project", name: "proj-a", description: "项目 Skill" }),
-      makeSkill({ id: "g:b", scope: "global", name: "glob-b", shadowedByProject: true }),
+      makeSkill({ id: "global:a", name: "skill-a", description: "全局 Skill" }),
+      makeSkill({ id: "global:b", name: "skill-b", enabled: false }),
     ]);
-    expect(text).toContain("[项目] proj-a");
-    expect(text).not.toContain("glob-b");
+    expect(text).toContain("skill-a");
+    expect(text).not.toContain("skill-b");
 
     const many = Array.from({ length: 80 }, (_, idx) =>
       makeSkill({
@@ -126,11 +125,11 @@ notes: "Line 1\\n\\"Quoted\\""
     );
     const budgeted = formatSkillsPrompt(many);
     expect(budgeted.length).toBeLessThanOrEqual(MAX_SKILLS_CONTEXT_CHARS + 50);
-    expect(budgeted).toContain("其余本地 Skill 因篇幅略过");
+    expect(budgeted).toContain("其余全局 Skill 因篇幅略过");
   });
 
   it("stripInjectedSkillsText 清理完整的与半截的注入标签块", () => {
-    const catalog = wrapInjectedSkillsBlock("- [全局] demo");
+    const catalog = wrapInjectedSkillsBlock("- demo");
     const invoke = wrapSkillInvokeBlock(
       { name: "demo", skillFilePath: "/a/SKILL.md", dirPath: "/a" },
       "参数",
@@ -141,20 +140,16 @@ notes: "Line 1\\n\\"Quoted\\""
 });
 
 describe("SkillManager", () => {
-  it("扫描全局与项目目录（含软链接与附属文件计数），不主动创建不存在的目录", async () => {
+  it("仅扫描全局 ~/.agents/skills/ 目录（含软链接与附属文件计数），不主动创建不存在的目录", async () => {
     const root = makeTempDir();
     const globalDir = join(root, "home-agents-skills");
-    const projectDir = join(root, "my-project");
     const configFile = join(root, "skills-config.json");
-    mkdirSync(projectDir, { recursive: true });
 
     const manager = new SkillManager({ configFile, globalDir });
-    const emptySnap = await manager.snapshot(projectDir);
+    const emptySnap = await manager.snapshot();
     expect(emptySnap.globalDirExists).toBe(false);
-    expect(emptySnap.projectDirExists).toBe(false);
     expect(emptySnap.skills).toEqual([]);
     expect(existsSync(globalDir)).toBe(false);
-    expect(existsSync(join(projectDir, ".agents", "skills"))).toBe(false);
 
     // 准备真实全局 skill、外部软链 target、损坏的软链、隐藏目录
     const globalSkill = join(globalDir, "lint-helper");
@@ -177,60 +172,33 @@ describe("SkillManager", () => {
     symlinkSync(join(root, "does-not-exist"), join(globalDir, "broken-link"));
     mkdirSync(join(globalDir, ".hidden-dir"), { recursive: true });
 
-    // 项目级同名 Skill 覆盖全局 shared-review
-    const projectSkillsDir = join(projectDir, ".agents", "skills");
-    mkdirSync(join(projectSkillsDir, "proj-shared-review"), { recursive: true });
-    writeFileSync(
-      join(projectSkillsDir, "proj-shared-review", "SKILL.md"),
-      "---\nname: shared-review\ndescription: 项目覆盖版本\n---\n项目审查\n",
-    );
-
-    const snap = await manager.snapshot(projectDir);
+    const snap = await manager.snapshot();
     expect(snap.globalDirExists).toBe(true);
-    expect(snap.projectDirExists).toBe(true);
-    expect(snap.skills.map((s) => `${s.scope}:${s.dirName}`)).toEqual([
-      "project:proj-shared-review",
-      "global:lint-helper",
-      "global:shared-review",
-    ]);
+    expect(snap.skills.map((s) => s.dirName)).toEqual(["lint-helper", "shared-review"]);
 
     const lintEntry = snap.skills.find((s) => s.dirName === "lint-helper");
     expect(lintEntry?.extraFileCount).toBe(1);
     expect(lintEntry?.isSymlink).toBe(false);
 
-    const globalShadowed = snap.skills.find(
-      (s) => s.scope === "global" && s.dirName === "shared-review",
-    );
-    expect(globalShadowed?.isSymlink).toBe(true);
-    expect(globalShadowed?.shadowedByProject).toBe(true);
+    const linkedEntry = snap.skills.find((s) => s.dirName === "shared-review");
+    expect(linkedEntry?.isSymlink).toBe(true);
 
-    const effective = await manager.getEffectiveSkills(projectDir);
-    expect(effective.map((s) => `${s.scope}:${s.name}`)).toEqual([
-      "project:shared-review",
-      "global:lint-helper",
-    ]);
+    const effective = await manager.getEffectiveSkills();
+    expect(effective.map((s) => s.name)).toEqual(["lint-helper", "shared-review"]);
 
-    // 停用项目覆盖版后，全局版自动恢复生效；且原始 SKILL.md 文件未被改动。
-    const projSkill = snap.skills.find((s) => s.scope === "project");
-    expect(projSkill).toBeDefined();
-    if (!projSkill) return;
-    await manager.setEnabled(projSkill.id, false, projectDir);
+    // 停用某个 Skill 后仅写入 SoloLab 配置，不改动原始 SKILL.md 文件。
+    expect(lintEntry).toBeDefined();
+    if (!lintEntry) return;
+    await manager.setEnabled(lintEntry.id, false);
     expect(statSync(configFile).mode & 0o777).toBe(0o600);
-    const afterDisable = await manager.getEffectiveSkills(projectDir);
-    expect(afterDisable.map((s) => `${s.scope}:${s.name}`)).toEqual([
-      "global:lint-helper",
-      "global:shared-review",
-    ]);
-    expect(
-      readFileSync(join(projectSkillsDir, "proj-shared-review", "SKILL.md"), "utf8"),
-    ).toContain("项目覆盖版本");
+    const afterDisable = await manager.getEffectiveSkills();
+    expect(afterDisable.map((s) => s.name)).toEqual(["shared-review"]);
+    expect(readFileSync(join(globalSkill, "SKILL.md"), "utf8")).toContain("全局 Lint 检查");
   });
 
   it("新建、只读详情（含附属文件列表）、导入（含覆盖与防自导入）与软链安全删除", async () => {
     const root = makeTempDir();
     const globalDir = join(root, "global-skills");
-    const projectDir = join(root, "proj");
-    mkdirSync(projectDir, { recursive: true });
     const manager = new SkillManager({
       configFile: join(root, "skills-config.json"),
       globalDir,
@@ -238,19 +206,14 @@ describe("SkillManager", () => {
 
     // 1. 新建与重名校验
     const created = await manager.create({
-      scope: "project",
-      projectPath: projectDir,
       slug: "api-design",
       name: "API 设计规范",
       description: "统一 REST 与 IPC 设计规约",
       body: "## 规则\n\n保持向后兼容。",
     });
-    expect(created.scope).toBe("project");
     expect(created.dirName).toBe("api-design");
     await expect(
       manager.create({
-        scope: "project",
-        projectPath: projectDir,
         slug: "api-design",
         description: "dup",
         body: "dup",
@@ -261,9 +224,10 @@ describe("SkillManager", () => {
     expect(detail.body).toContain("保持向后兼容");
     expect(detail.frontmatter.name).toBe("API 设计规范");
 
-    // 路径穿越 ID 拒绝
+    // 路径穿越与非法前缀 ID 拒绝
     await expect(manager.read("global:..")).rejects.toThrow("无效的 Skill ID");
     await expect(manager.read("global:..%2Fsecret")).rejects.toThrow("无效的 Skill ID");
+    await expect(manager.read("project:%2Ftmp:demo")).rejects.toThrow("无效的 Skill ID");
 
     // 2. 导入检查与复制（含附属文件、跳过 .git/node_modules、拒绝缺少 SKILL.md 与自导入）
     const badSource = join(root, "no-skill-dir");
@@ -295,7 +259,6 @@ describe("SkillManager", () => {
 
     const imported = await manager.importSkill({
       sourcePath: importSource,
-      scope: "global",
       slug: "imported-tool",
     });
     const importedDetail = await manager.read(imported.id);
@@ -307,7 +270,6 @@ describe("SkillManager", () => {
     await expect(
       manager.importSkill({
         sourcePath: importSource,
-        scope: "global",
         slug: "imported-tool",
       }),
     ).rejects.toThrow("已存在同名 Skill");
@@ -315,7 +277,6 @@ describe("SkillManager", () => {
     await expect(
       manager.importSkill({
         sourcePath: imported.dirPath,
-        scope: "global",
         slug: "imported-tool",
         overwrite: true,
       }),
@@ -327,7 +288,6 @@ describe("SkillManager", () => {
     );
     const overwritten = await manager.importSkill({
       sourcePath: importSource,
-      scope: "global",
       slug: "imported-tool",
       overwrite: true,
     });

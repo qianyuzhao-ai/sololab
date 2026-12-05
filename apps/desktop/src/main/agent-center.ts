@@ -145,8 +145,8 @@ export type AgentCenterOptions = {
   getExternalMcpStatuses?: () => Promise<AgentMcpStatus[]>;
   /** 可选：读取需要自动带入新会话的常驻记忆提示文本。 */
   getMemoryPrompt?: () => string;
-  /** 可选：读取当前工作目录生效的 `.agents/skills/` 渐进式 Skill 索引文本。 */
-  getSkillsPrompt?: (cwd?: string) => Promise<string> | string;
+  /** 可选：读取需要自动带入新会话的全局 `~/.agents/skills/` 渐进式 Skill 索引文本。 */
+  getSkillsPrompt?: () => Promise<string> | string;
   /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
   defaultCwd?: string;
   /** 可选：ACP 会话用量与活跃任务跟踪器。 */
@@ -529,7 +529,6 @@ export class AgentCenter {
   readonly #options: AgentCenterOptions;
   readonly #slots = new Map<AgentPresetId, AgentSlot>();
   readonly #sessionOwners = new Map<string, AgentPresetId>();
-  readonly #sessionCwds = new Map<string, string>();
   readonly #sessionModelIds = new Map<string, string>();
   readonly #grokSessionModes = new Map<string, string>();
   readonly #lastContextUsage = new Map<string, string>();
@@ -649,7 +648,6 @@ export class AgentCenter {
       const sessions: AgentSessionInfo[] = [];
       for (const session of response.sessions) {
         this.#sessionOwners.set(session.sessionId, targetPresetId);
-        if (session.cwd?.trim()) this.#sessionCwds.set(session.sessionId, session.cwd.trim());
         if (hiddenKeys?.has(sessionStateKey(targetPresetId, session.sessionId))) continue;
         sessions.push({ ...session, presetId: targetPresetId });
       }
@@ -669,7 +667,6 @@ export class AgentCenter {
       const sessions: AgentSessionInfo[] = [];
       for (const session of response.sessions) {
         this.#sessionOwners.set(session.sessionId, targetId);
-        if (session.cwd?.trim()) this.#sessionCwds.set(session.sessionId, session.cwd.trim());
         if (hiddenKeys?.has(sessionStateKey(targetId, session.sessionId))) continue;
         sessions.push({ ...session, presetId: targetId });
       }
@@ -713,7 +710,7 @@ export class AgentCenter {
       await mkdir(cwd, { recursive: true });
     }
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
-    const skillsPrompt = await this.#skillsPrompt(cwd);
+    const skillsPrompt = await this.#skillsPrompt();
     const supportsSystemPrompt = Boolean(
       this.#slots.get(presetId)?.initialized?.agentCapabilities?.sessionCapabilities?.systemPrompt,
     );
@@ -738,7 +735,6 @@ export class AgentCenter {
       this.#injectedSkillsBySession.set(response.sessionId, skillsPrompt);
     }
     this.#sessionOwners.set(response.sessionId, presetId);
-    this.#sessionCwds.set(response.sessionId, cwd);
     this.#recordSessionModels(
       presetId,
       response.sessionId,
@@ -768,7 +764,6 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(params.sessionId, presetId);
-    if (params.cwd?.trim()) this.#sessionCwds.set(params.sessionId, params.cwd.trim());
     this.#recordSessionModels(
       presetId,
       params.sessionId,
@@ -799,7 +794,6 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(response.sessionId, presetId);
-    if (params.cwd?.trim()) this.#sessionCwds.set(response.sessionId, params.cwd.trim());
     this.#recordSessionModels(
       presetId,
       response.sessionId,
@@ -876,7 +870,6 @@ export class AgentCenter {
 
   #cleanupSessionMemory(sessionId: string): void {
     this.#sessionOwners.delete(sessionId);
-    this.#sessionCwds.delete(sessionId);
     this.#sessionModelIds.delete(sessionId);
     this.#grokSessionModes.delete(sessionId);
     this.#lastContextUsage.delete(sessionId);
@@ -899,7 +892,7 @@ export class AgentCenter {
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
     const needsMemoryBlock =
       Boolean(memoryPrompt) && this.#injectedMemoryBySession.get(params.sessionId) !== memoryPrompt;
-    const skillsPrompt = await this.#skillsPrompt(this.#sessionCwds.get(params.sessionId));
+    const skillsPrompt = await this.#skillsPrompt();
     const needsSkillsBlock =
       Boolean(skillsPrompt) && this.#injectedSkillsBySession.get(params.sessionId) !== skillsPrompt;
     const promptBlocks: ContentBlock[] = [
@@ -1207,7 +1200,6 @@ export class AgentCenter {
       const response = await this.#runRpc(presetId, () => client.listSessions({ cwd, cursor }));
       for (const session of response.sessions) {
         this.#sessionOwners.set(session.sessionId, presetId);
-        if (session.cwd?.trim()) this.#sessionCwds.set(session.sessionId, session.cwd.trim());
         sessions.push({ ...session, presetId });
       }
       const next = response.nextCursor ?? undefined;
@@ -1489,10 +1481,10 @@ export class AgentCenter {
     }
   }
 
-  async #skillsPrompt(cwd?: string): Promise<string> {
+  async #skillsPrompt(): Promise<string> {
     if (!this.#options.getSkillsPrompt) return "";
     try {
-      return (await this.#options.getSkillsPrompt(cwd)).trim();
+      return (await this.#options.getSkillsPrompt()).trim();
     } catch {
       return "";
     }

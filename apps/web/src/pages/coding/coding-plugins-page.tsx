@@ -9,7 +9,6 @@ import type {
   SkillEntry,
   SkillImportInput,
   SkillImportInspectResult,
-  SkillScope,
   SkillsSnapshot,
 } from "@sololab/desktop/api";
 import {
@@ -68,7 +67,11 @@ import {
   RemoveSkillDialog,
   SkillDetailDialog,
 } from "./coding-skill-dialogs.tsx";
-import { CodingSkillsSection, CodingSkillsToolbar } from "./coding-skills-section.tsx";
+import {
+  CodingSkillsSection,
+  CodingSkillsToolbar,
+  type SkillStatusFilter,
+} from "./coding-skills-section.tsx";
 import { type RowAction, RowMenuButton } from "./row-actions.tsx";
 
 type PluginsTab = "mcp" | "skills";
@@ -111,14 +114,12 @@ const BROWSER_PREVIEW_SNAPSHOT: McpSnapshot = {
 const BROWSER_PREVIEW_SKILLS_SNAPSHOT: SkillsSnapshot = {
   globalDir: "~/.agents/skills",
   globalDirExists: true,
-  projectDirExists: false,
   skills: [
     {
       id: "global:code-review",
       dirName: "code-review",
       name: "code-review",
       description: "按照仓库规范执行代码审查，输出风险与测试缺口。",
-      scope: "global",
       dirPath: "~/.agents/skills/code-review",
       skillFilePath: "~/.agents/skills/code-review/SKILL.md",
       isSymlink: false,
@@ -182,9 +183,6 @@ export type CodingPluginsViewProps = {
   skillsSnapshot?: SkillsSnapshot;
   skillsLoading?: boolean;
   skillsError?: string;
-  projects?: readonly string[];
-  selectedSkillProject?: string;
-  onSelectSkillProject?: (projectPath: string) => void;
   busySkillIds?: ReadonlySet<string>;
   onRefreshSkills?: () => void;
   onToggleSkill?: (skill: SkillEntry, enabled: boolean) => void;
@@ -200,15 +198,9 @@ export type CodingPluginsViewProps = {
 /**
  * Coding 工作台的独立「插件」页面：
  * 1. MCP 标签页：暴露 SoloLab 4 个内置本机 HTTP MCP 给其他 AI 应用，并连接外部 MCP；
- * 2. Skills 标签页：读写 `~/.agents/skills/` 与项目 `.agents/skills/`（支持跨 Agent 调用）。
+ * 2. Skills 标签页：管理 `~/.agents/skills/` 全局技能，跨所有项目与 ACP Agent 共用。
  */
-export function CodingPluginsPage({
-  projectPath,
-  projects = [],
-}: {
-  projectPath?: string;
-  projects?: readonly string[];
-} = {}) {
+export function CodingPluginsPage() {
   const [snapshot, setSnapshot] = useState<McpSnapshot | undefined>(() =>
     isDesktop ? undefined : BROWSER_PREVIEW_SNAPSHOT,
   );
@@ -219,27 +211,6 @@ export function CodingPluginsPage({
   const [busyBuiltinIds, setBusyBuiltinIds] = useState<Set<BuiltinMcpId>>(() => new Set());
   const [busyExternalIds, setBusyExternalIds] = useState<Set<string>>(() => new Set());
   const autoProbedBuiltins = useRef(false);
-
-  const [selectedSkillProject, setSelectedSkillProject] = useState<string | undefined>(
-    () => projectPath ?? projects[0],
-  );
-  useEffect(() => {
-    if (projectPath) {
-      setSelectedSkillProject(projectPath);
-    }
-  }, [projectPath]);
-  const activeSkillProject =
-    selectedSkillProject &&
-    (selectedSkillProject === projectPath || projects.includes(selectedSkillProject))
-      ? selectedSkillProject
-      : (projectPath ?? projects[0]);
-  const projectOptions = useMemo(() => {
-    const merged: string[] = [];
-    for (const candidate of [activeSkillProject, ...projects]) {
-      if (candidate && !merged.includes(candidate)) merged.push(candidate);
-    }
-    return merged;
-  }, [activeSkillProject, projects]);
 
   const [skillsSnapshot, setSkillsSnapshot] = useState<SkillsSnapshot | undefined>(() =>
     isDesktop ? undefined : BROWSER_PREVIEW_SKILLS_SNAPSHOT,
@@ -339,15 +310,15 @@ export function CodingPluginsPage({
   const reloadSkills = useCallback(async () => {
     if (!isDesktop) return;
     try {
-      const next = await desktop().skills.snapshot(activeSkillProject);
+      const next = await desktop().skills.snapshot();
       setSkillsSnapshot(next);
       setSkillsError("");
     } catch (reason) {
-      setSkillsError(reason instanceof Error ? reason.message : "无法读取 .agents/skills/ 目录");
+      setSkillsError(reason instanceof Error ? reason.message : "无法读取 ~/.agents/skills/ 目录");
     } finally {
       setSkillsLoading(false);
     }
-  }, [activeSkillProject]);
+  }, []);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -470,7 +441,7 @@ export function CodingPluginsPage({
     if (!isDesktop) return;
     setBusySkillIds((prev) => new Set(prev).add(skill.id));
     try {
-      const next = await desktop().skills.setEnabled(skill.id, enabled, activeSkillProject);
+      const next = await desktop().skills.setEnabled(skill.id, enabled);
       setSkillsSnapshot(next);
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : "切换 Skill 状态失败");
@@ -543,9 +514,6 @@ export function CodingPluginsPage({
       skillsSnapshot={skillsSnapshot}
       skillsLoading={skillsLoading}
       skillsError={skillsError}
-      projects={projectOptions}
-      selectedSkillProject={activeSkillProject}
-      onSelectSkillProject={setSelectedSkillProject}
       busySkillIds={busySkillIds}
       onRefreshSkills={() => void reloadSkills()}
       onToggleSkill={(skill, enabled) => void handleToggleSkill(skill, enabled)}
@@ -582,9 +550,6 @@ export function CodingPluginsView({
   skillsSnapshot,
   skillsLoading = false,
   skillsError = "",
-  projects = [],
-  selectedSkillProject,
-  onSelectSkillProject,
   busySkillIds = new Set<string>(),
   onRefreshSkills,
   onToggleSkill,
@@ -599,7 +564,7 @@ export function CodingPluginsView({
   const [tab, setTab] = useState<PluginsTab>(initialTab);
   const [section, setSection] = useState<SectionFilter>("builtins");
   const [keyword, setKeyword] = useState("");
-  const [skillsScope, setSkillsScope] = useState<SkillScope>("global");
+  const [skillStatusFilter, setSkillStatusFilter] = useState<SkillStatusFilter>("all");
   const [skillsKeyword, setSkillsKeyword] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exposeState, setExposeState] = useState<{
@@ -618,14 +583,8 @@ export function CodingPluginsView({
     detail?: SkillDetail;
     error: string;
   }>({ open: false, loading: false, error: "" });
-  const [createSkillState, setCreateSkillState] = useState<{
-    open: boolean;
-    defaultScope: SkillScope;
-  }>({ open: false, defaultScope: "global" });
-  const [importSkillState, setImportSkillState] = useState<{
-    open: boolean;
-    defaultScope: SkillScope;
-  }>({ open: false, defaultScope: "global" });
+  const [createSkillOpen, setCreateSkillOpen] = useState(false);
+  const [importSkillOpen, setImportSkillOpen] = useState(false);
   const [removeSkillTarget, setRemoveSkillTarget] = useState<SkillEntry | undefined>();
 
   const copyText = (key: string, value: string, successLabel?: string) => {
@@ -661,13 +620,10 @@ export function CodingPluginsView({
   const runningBuiltinCount = builtins.filter((item) => item.running).length;
   const enabledExternalCount = externals.filter((item) => item.enabled).length;
   const skillsList = skillsSnapshot?.skills ?? [];
-  const globalSkills = skillsList.filter((item) => item.scope === "global");
-  const projectSkills = skillsList.filter((item) => item.scope === "project");
-  const enabledGlobalSkillCount = globalSkills.filter((item) => item.enabled).length;
-  const enabledProjectSkillCount = projectSkills.filter((item) => item.enabled).length;
+  const enabledSkillCount = skillsList.filter((item) => item.enabled).length;
+  const disabledSkillCount = skillsList.length - enabledSkillCount;
   const canMutateMcp = isDesktop || Boolean(onSaveExternal || onImportExternals);
   const canMutateSkills = isDesktop || Boolean(onCreateSkill || onImportSkill || onToggleSkill);
-  const activeSkillProjectPath = selectedSkillProject ?? skillsSnapshot?.projectPath;
   const normalizedQuery = keyword.trim().toLowerCase();
 
   const filteredBuiltins = useMemo(() => {
@@ -732,15 +688,14 @@ export function CodingPluginsView({
                 )}
                 {tab === "skills" && !skillsLoading && skillsSnapshot && (
                   <Badge variant="secondary" className="font-normal">
-                    全局 {enabledGlobalSkillCount}/{globalSkills.length} · 项目{" "}
-                    {enabledProjectSkillCount}/{projectSkills.length}
+                    {enabledSkillCount}/{skillsList.length} 已启用
                   </Badge>
                 )}
               </div>
               <p className="m-0 text-sm text-muted-foreground">
                 {tab === "mcp"
                   ? "把 SoloLab 的 4 个本机能力暴露给其他 AI 应用，并连接外部 MCP 工具到你的 Coding 会话。"
-                  : "读取与管理 ~/.agents/skills/ 及当前项目的 .agents/skills/，在任意 ACP Agent 中按需触发或用 / 调用。"}
+                  : "统一管理 ~/.agents/skills/ 中的全局技能，跨所有项目与 ACP Agent 自动按需读取或通过 / 调用。"}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -783,7 +738,7 @@ export function CodingPluginsView({
                     variant="outline"
                     size="sm"
                     disabled={!canMutateSkills}
-                    onClick={() => setImportSkillState({ open: true, defaultScope: skillsScope })}
+                    onClick={() => setImportSkillOpen(true)}
                   >
                     <Upload aria-hidden="true" /> 导入文件夹
                   </Button>
@@ -791,7 +746,7 @@ export function CodingPluginsView({
                     type="button"
                     size="sm"
                     disabled={!canMutateSkills}
-                    onClick={() => setCreateSkillState({ open: true, defaultScope: skillsScope })}
+                    onClick={() => setCreateSkillOpen(true)}
                   >
                     <Plus aria-hidden="true" /> 新建 Skill
                   </Button>
@@ -801,7 +756,7 @@ export function CodingPluginsView({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="刷新 Skills 列表"
-                      title="重新扫描 .agents/skills/ 目录"
+                      title="重新扫描 ~/.agents/skills/ 目录"
                       onClick={onRefreshSkills}
                     >
                       <RefreshCw aria-hidden="true" />
@@ -843,15 +798,16 @@ export function CodingPluginsView({
             </div>
           ) : (
             <CodingSkillsToolbar
-              scopeFilter={skillsScope}
-              onScopeFilterChange={setSkillsScope}
-              globalCount={globalSkills.length}
-              projectCount={projectSkills.length}
-              selectedProjectPath={activeSkillProjectPath}
-              projects={projects}
-              onSelectProjectPath={onSelectSkillProject}
+              globalDir={skillsSnapshot?.globalDir}
+              globalDirExists={Boolean(skillsSnapshot?.globalDirExists)}
+              statusFilter={skillStatusFilter}
+              onStatusFilterChange={setSkillStatusFilter}
+              totalCount={skillsList.length}
+              enabledCount={enabledSkillCount}
+              disabledCount={disabledSkillCount}
               keyword={skillsKeyword}
               onKeywordChange={setSkillsKeyword}
+              onRevealDir={onRevealSkillPath}
             />
           )}
         </div>
@@ -870,23 +826,22 @@ export function CodingPluginsView({
               snapshot={skillsSnapshot}
               loading={skillsLoading}
               error={skillsError}
-              scopeFilter={skillsScope}
+              statusFilter={skillStatusFilter}
               keyword={skillsKeyword}
-              copiedKey={copiedKey}
               busyIds={busySkillIds}
               canMutate={canMutateSkills}
               onToggleEnabled={onToggleSkill}
               onOpenDetail={(skill) => void openSkillDetail(skill)}
               onRevealPath={onRevealSkillPath}
-              onCopyCommand={(skill) =>
-                copyText(`skill-cmd-${skill.id}`, `/${skill.name}`, `已复制 /${skill.name}`)
-              }
-              onCopyPath={(skill) =>
-                copyText(`skill-path-${skill.id}`, skill.dirPath, "已复制路径")
-              }
+              onCopyCommand={(skill) => {
+                copyText(`skill-cmd-${skill.id}`, `/${skill.name}`, `已复制 /${skill.name}`);
+              }}
+              onCopyPath={(skill) => {
+                copyText(`skill-path-${skill.id}`, skill.dirPath, "已复制路径");
+              }}
               onRemove={(skill) => setRemoveSkillTarget(skill)}
-              onOpenCreate={(scope) => setCreateSkillState({ open: true, defaultScope: scope })}
-              onOpenImport={(scope) => setImportSkillState({ open: true, defaultScope: scope })}
+              onOpenCreate={() => setCreateSkillOpen(true)}
+              onOpenImport={() => setImportSkillOpen(true)}
             />
           ) : (
             <>
@@ -1384,29 +1339,23 @@ export function CodingPluginsView({
       />
 
       <CreateSkillDialog
-        open={createSkillState.open}
-        onOpenChange={(open) => setCreateSkillState((prev) => ({ ...prev, open }))}
-        defaultScope={createSkillState.defaultScope}
-        projectPath={activeSkillProjectPath}
+        open={createSkillOpen}
+        onOpenChange={setCreateSkillOpen}
         onCreate={async (input) => {
           if (onCreateSkill) {
             await onCreateSkill(input);
-            setSkillsScope(input.scope);
           }
         }}
       />
 
       <ImportSkillDialog
-        open={importSkillState.open}
-        onOpenChange={(open) => setImportSkillState((prev) => ({ ...prev, open }))}
-        defaultScope={importSkillState.defaultScope}
-        projectPath={activeSkillProjectPath}
+        open={importSkillOpen}
+        onOpenChange={setImportSkillOpen}
         onPickSource={onPickSkillImportSource}
         onInspectSource={onInspectSkillImportSource}
         onImport={async (input) => {
           if (onImportSkill) {
             await onImportSkill(input);
-            setSkillsScope(input.scope);
           }
         }}
       />

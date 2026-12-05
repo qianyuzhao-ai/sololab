@@ -183,9 +183,6 @@ export function CodingSlashMenu({
                 className={itemClass}
               >
                 <span className="shrink-0">/{entry.skill.name}</span>
-                <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                  {entry.skill.scope === "project" ? "项目" : "全局"}
-                </span>
                 <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
                   {entry.skill.description || entry.skill.dirName}
                 </span>

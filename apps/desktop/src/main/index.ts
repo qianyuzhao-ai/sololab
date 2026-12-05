@@ -197,7 +197,7 @@ const agentCenter = new AgentCenter({
   getExternalMcpServers: () => mcpManager.getEnabledExternalAcpServers(),
   getExternalMcpStatuses: () => mcpManager.getEnabledExternalStatuses(),
   getMemoryPrompt: () => memories.promptContext(),
-  getSkillsPrompt: (cwd) => skillManager.promptContext(cwd),
+  getSkillsPrompt: () => skillManager.promptContext(),
   usageTracker,
 });
 
@@ -960,18 +960,13 @@ function registerIpc() {
   handle(channels.mcpProbeExternal, (_event, id: unknown) => mcpManager.probeExternal(string(id)));
   handle(channels.mcpProbeInput, (_event, input: unknown) => mcpManager.probeInput(input));
 
-  // ---- Skills (.agents/skills/) ----
-  handle(channels.skillsSnapshot, (_event, projectPath: unknown) =>
-    skillManager.snapshot(optionalString(projectPath)),
-  );
+  // ---- Skills (~/.agents/skills/) ----
+  handle(channels.skillsSnapshot, () => skillManager.snapshot());
   handle(channels.skillsRead, (_event, id: unknown) => skillManager.read(string(id)));
-  handle(
-    channels.skillsSetEnabled,
-    (_event, id: unknown, enabled: unknown, projectPath: unknown) => {
-      if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
-      return skillManager.setEnabled(string(id), enabled, optionalString(projectPath));
-    },
-  );
+  handle(channels.skillsSetEnabled, (_event, id: unknown, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+    return skillManager.setEnabled(string(id), enabled);
+  });
   handle(channels.skillsCreate, (_event, input: unknown) => skillManager.create(input));
   handle(channels.skillsPickImportSource, () => pickFolderDialog("选择要导入的 Skill 文件夹"));
   handle(channels.skillsInspectImportSource, (_event, sourcePath: unknown) =>

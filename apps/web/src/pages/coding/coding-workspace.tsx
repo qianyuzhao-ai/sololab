@@ -1348,7 +1348,7 @@ export function CodingWorkspace({
     let activeLoad = true;
     const reloadSkills = () => {
       void desktop()
-        .skills.snapshot(currentProject)
+        .skills.snapshot()
         .then((snap) => {
           if (activeLoad) setSkills(snap.skills);
         })
@@ -1360,11 +1360,8 @@ export function CodingWorkspace({
       activeLoad = false;
       off();
     };
-  }, [currentProject]);
-  const activeLocalSkills = useMemo(
-    () => skills.filter((item) => item.enabled && !item.shadowedByProject),
-    [skills],
-  );
+  }, []);
+  const activeLocalSkills = useMemo(() => skills.filter((item) => item.enabled), [skills]);
 
   // 右侧面板（浏览器报错「发给 AI」、笔记「引用到对话」、文件树「作为上下文附加」）触发时：
   // 如果右侧面板正处于全屏则先退回分栏，如果当前还没有活跃会话或草稿则自动打开新聊天草稿，
@@ -2199,7 +2196,7 @@ export function CodingWorkspace({
                 }}
               />
             </div>
-            {pluginsView && <CodingPluginsPage projectPath={currentProject} projects={projects} />}
+            {pluginsView && <CodingPluginsPage />}
             {sessionOpen && !pluginsView && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"
