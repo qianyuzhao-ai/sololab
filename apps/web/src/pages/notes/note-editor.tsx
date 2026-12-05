@@ -83,7 +83,7 @@ const mindmapBlock = createReactBlockSpec(
   },
   {
     render: ({ block, editor }) => (
-      <div className="flex w-full flex-col gap-2 rounded-lg border border-border bg-muted p-3">
+      <div className="my-1.5 flex w-full flex-col gap-2 rounded-lg border border-border bg-muted p-3">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Network aria-hidden="true" className="size-3.5" />
           思维导图（占位）

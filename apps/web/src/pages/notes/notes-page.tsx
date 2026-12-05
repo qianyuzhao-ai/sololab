@@ -625,9 +625,9 @@ function NotePane({
         if (path) toast.success("笔记已导出", { description: path });
       }}
     >
-      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-10">
-        <header className="group/note-title flex flex-col gap-2 pt-16 pb-8">
-          <div className="px-13.5">
+      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-16">
+        <header className="group/note-title flex flex-col gap-2.5 pt-14 pb-7 @max-[560px]:pt-8 @max-[560px]:pb-5">
+          <div className="px-15.5 @max-[560px]:pr-7 @max-[560px]:pl-14">
             <PageIconPicker
               hideAddUntilHover
               icon={trail.at(-1)?.icon}
@@ -640,7 +640,7 @@ function NotePane({
             ref={titleInput}
             aria-label="标题"
             placeholder="未命名"
-            className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
+            className="w-full bg-transparent px-15.5 text-[2rem] leading-[1.25] font-bold tracking-[-0.02em] outline-none placeholder:text-muted-foreground/50 @max-[560px]:pr-7 @max-[560px]:pl-14 @max-[560px]:text-[1.75rem]"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             onBlur={() => void commitTitle()}

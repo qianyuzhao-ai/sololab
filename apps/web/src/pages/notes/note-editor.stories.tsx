@@ -111,6 +111,126 @@ export const AllBlocks: Story = {
   },
 };
 
+/** 完整排版核对：页面标题与正文对齐、H1-H6 与可折叠标题、行内样式、列表、待办、引用、代码块、表格、高亮底色。 */
+export const TypographyShowcase: Story = {
+  render: () => (
+    <div className="@container min-h-screen bg-background text-foreground">
+      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-16">
+        <header className="flex flex-col gap-2.5 pt-14 pb-7 @max-[560px]:pt-8 @max-[560px]:pb-5">
+          <div className="px-15.5 text-4xl leading-none @max-[560px]:pr-7 @max-[560px]:pl-14">
+            📝
+          </div>
+          <h1 className="px-15.5 text-[2rem] leading-[1.25] font-bold tracking-[-0.02em] @max-[560px]:pr-7 @max-[560px]:pl-14 @max-[560px]:text-[1.75rem]">
+            SoloLab 笔记排版视觉核对
+          </h1>
+        </header>
+        <NoteEditor
+          linkTargets={[{ id: "ref-1", title: "设计规范", icon: "🎨", trail: "项目" }]}
+          initialContent={[
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "这是一段中英文混排正文，用来核对 ", styles: {} },
+                { type: "text", text: "16px 字号与 1.7 行高", styles: { bold: true } },
+                { type: "text", text: " 的阅读舒适度。这里包含 ", styles: {} },
+                { type: "text", text: "inline code", styles: { code: true } },
+                { type: "text", text: "、", styles: {} },
+                {
+                  type: "link",
+                  href: "https://example.com",
+                  content: [{ type: "text", text: "外部链接", styles: {} }],
+                },
+                { type: "text", text: "，以及指向 ", styles: {} },
+                { type: "noteLink", props: { id: "ref-1" } },
+                { type: "text", text: " 的双向链接。", styles: {} },
+              ],
+            },
+            {
+              type: "paragraph",
+              content:
+                "第二段正文用来观察段与段之间的呼吸感：长文阅读时，段落之间比列表项略宽一点，既不会显得松散，也不会粘连成一整堵文字墙。",
+            },
+            { type: "heading", props: { level: 1 }, content: "一级标题 H1（26px）" },
+            { type: "paragraph", content: "一级标题明显小于 32px 页面主标题，层级清晰不倒挂。" },
+            { type: "heading", props: { level: 2 }, content: "二级标题 H2（21px）" },
+            { type: "paragraph", content: "二级标题负责章节划分，字重 600，与 H1 拉开层次。" },
+            { type: "heading", props: { level: 3 }, content: "三级标题 H3（18px）" },
+            { type: "heading", props: { level: 4 }, content: "四级标题 H4（16px）" },
+            { type: "heading", props: { level: 5 }, content: "五级标题 H5（15px）" },
+            { type: "heading", props: { level: 6 }, content: "六级标题 H6（14px 弱化）" },
+            {
+              type: "heading",
+              props: { level: 2, isToggleable: true },
+              content: "可折叠二级标题（箭头居中对齐）",
+              children: [{ type: "paragraph", content: "展开后显示的段落内容。" }],
+            },
+            { type: "divider" },
+            { type: "bulletListItem", content: "无序列表第一项" },
+            {
+              type: "bulletListItem",
+              content: "无序列表第二项（带嵌套）",
+              children: [
+                { type: "bulletListItem", content: "二级嵌套列表项，左侧有浅色缩进线" },
+                { type: "bulletListItem", content: "另一条二级嵌套列表项" },
+              ],
+            },
+            { type: "numberedListItem", content: "有序列表：先确认信息架构" },
+            { type: "numberedListItem", content: "有序列表：再微调间距与对比度" },
+            {
+              type: "checkListItem",
+              props: { checked: true },
+              content: "已完成的待办（文字变淡）",
+            },
+            { type: "checkListItem", props: { checked: false }, content: "待处理的检查项" },
+            {
+              type: "toggleListItem",
+              content: "可折叠列表项",
+              children: [{ type: "paragraph", content: "折叠列表里的补充说明。" }],
+            },
+            {
+              type: "quote",
+              content: "好的排版应当隐身：读者感受到的是清晰的结构与节奏，而不是样式本身。",
+            },
+            {
+              type: "codeBlock",
+              props: { language: "typescript" },
+              content:
+                'export function formatCount(count: number): string {\n  return count.toLocaleString("zh-CN") + " 字";\n}',
+            },
+            {
+              type: "table",
+              content: {
+                type: "tableContent",
+                headerRows: 1,
+                rows: [
+                  { cells: ["元素", "字号", "说明"] },
+                  { cells: ["页面主标题", "32px", "与正文左边界对齐"] },
+                  { cells: ["正文段落", "16px", "行高 1.7，段距舒展"] },
+                  { cells: ["代码块", "14px", "带边框、顶栏分隔与语言切换"] },
+                ],
+              },
+            },
+            {
+              type: "paragraph",
+              props: { backgroundColor: "blue" },
+              content: "带蓝色高亮底色的提示块（验证深浅色模式可读性）。",
+            },
+            {
+              type: "paragraph",
+              props: { backgroundColor: "yellow" },
+              content: "带黄色高亮底色的提醒块。",
+            },
+            {
+              type: "mindmap",
+              props: { outline: "- 笔记视觉\n  - 标题层级\n  - 间距节奏\n  - 块级细节" },
+            },
+          ]}
+        />
+      </article>
+    </div>
+  ),
+};
+
 /** 把 onChange 拿到的文档原样打出来，确认自定义块的数据跟着文档走。 */
 export const ShowsDocumentJson: Story = {
   render: () => {

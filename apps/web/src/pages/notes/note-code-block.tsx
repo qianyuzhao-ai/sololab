@@ -46,7 +46,10 @@ function NoteCodeBlock({
 
   return (
     <div className="note-code-block" data-wrap={wrap}>
-      <div className="flex items-center justify-between gap-2 px-2 py-1.5" contentEditable={false}>
+      <div
+        className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5"
+        contentEditable={false}
+      >
         <Select
           value={block.props.language}
           disabled={!editor.isEditable}
@@ -54,7 +57,7 @@ function NoteCodeBlock({
         >
           <SelectTrigger
             size="sm"
-            className="max-w-48 border-0 bg-transparent shadow-none"
+            className="h-7 max-w-48 border-0 bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:text-foreground"
             aria-label="代码语言"
           >
             <SelectValue />
@@ -77,11 +80,16 @@ function NoteCodeBlock({
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  className={
+                    wrap
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }
                   aria-label="自动换行"
                   aria-pressed={wrap}
                   onClick={() => setWrap(!wrap)}
                 >
-                  <WrapText className="size-4" />
+                  <WrapText className="size-3.5" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="whitespace-nowrap">
@@ -93,10 +101,11 @@ function NoteCodeBlock({
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  className="text-muted-foreground hover:text-foreground"
                   aria-label={copied ? "已复制" : "复制代码"}
                   onClick={() => void copyCode()}
                 >
-                  {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                  {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="whitespace-nowrap">
