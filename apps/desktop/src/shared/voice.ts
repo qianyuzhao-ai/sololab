@@ -9,6 +9,8 @@ export const VOICE_BUILTIN_MODELS = {
   polishModel: "qwen-flash",
 } as const;
 
+export type VoiceAsrProtocol = "dashscope-ws-inference" | "dashscope-ws-realtime";
+
 export type VoiceSettings = {
   /** 阿里云百炼 OpenAI 兼容接口地址，默认北京地域。 */
   baseURL: string;
@@ -22,56 +24,15 @@ export type VoiceSettings = {
   hasKey: boolean;
 };
 
-export type VoiceSettingsInput = Omit<VoiceSettings, "hasKey"> & { apiKey?: string };
-
-export type VoiceTranscribeRequest = {
-  /** WAV 音频的 base64 字符串（不含 data URL 前缀）。 */
-  audioBase64: string;
-  /** 音频 MIME 类型，默认 audio/wav。 */
-  mimeType?: string;
+export type VoiceSettingsInput = {
+  baseURL: string;
+  polishEnabled: boolean;
+  apiKey?: string;
 };
-
-export type VoiceAsrProtocol =
-  | "dashscope-ws-inference"
-  | "dashscope-ws-realtime"
-  | "dashscope-http-native"
-  | "openai-http-compatible";
-
-/**
- * 按模型名判断应该走哪种语音识别接入协议（WebSocket 流式 / 原生 HTTP / OpenAI 兼容）。
- */
-export function resolveVoiceAsrProtocol(model: string): VoiceAsrProtocol {
-  const normalized = model.trim();
-  if (/^qwen.*-realtime(?:-|$)/i.test(normalized)) {
-    return "dashscope-ws-realtime";
-  }
-  if (
-    /^qwen-audio-.*-(?:streaming|message)(?:-|$)|^(?:paraformer|fun-asr)-realtime(?:-|$)/i.test(
-      normalized,
-    )
-  ) {
-    return "dashscope-ws-inference";
-  }
-  if (/^qwen-audio-/i.test(normalized)) {
-    return "dashscope-http-native";
-  }
-  return "openai-http-compatible";
-}
-
-export function isStreamingAsrModel(model: string): boolean {
-  const protocol = resolveVoiceAsrProtocol(model);
-  return protocol === "dashscope-ws-inference" || protocol === "dashscope-ws-realtime";
-}
-
-export type VoiceEvent =
-  | { type: "asr-delta"; text: string }
-  | { type: "asr-done"; text: string }
-  | { type: "polished"; text: string }
-  | { type: "error"; message: string };
 
 export type VoiceStreamEvent =
   | { type: "segment-update"; segmentId: string; text: string }
   | { type: "segment-committed"; segmentId: string; text: string }
-  | { type: "segment-polished"; segmentId: string; text: string }
+  | { type: "segment-polished"; segmentId: string; text: string; rawText: string }
   | { type: "session-done" }
   | { type: "error"; message: string };

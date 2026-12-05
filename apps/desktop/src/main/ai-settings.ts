@@ -13,7 +13,7 @@ import {
 import type { NotesAISettings } from "../shared/notes-ai.ts";
 import { VOICE_BUILTIN_MODELS, type VoiceSettings } from "../shared/voice.ts";
 import type { NotesAISecrets } from "./notes-ai-keychain.ts";
-import type { VoiceCredentials } from "./voice-settings.ts";
+import type { VoiceCredentials } from "./voice-service.ts";
 
 const providerIdSchema = z.enum(AI_PROVIDER_IDS);
 const targetLanguageSchema = z.enum(SCREENSHOT_TARGET_LANGUAGES);

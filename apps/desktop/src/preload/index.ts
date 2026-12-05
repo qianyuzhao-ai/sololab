@@ -25,7 +25,6 @@ import {
   type UpdateState,
   type UsageEvent,
   unwrapAgentOutcome,
-  type VoiceEvent,
   type VoiceStreamEvent,
 } from "../shared/api.ts";
 
@@ -66,7 +65,6 @@ function onFor<T>(channel: string, id: string, listener: (event: T) => void): ()
 const terminals = new Map<string, () => void>();
 const browsers = new Map<string, () => void>();
 const noteAIListeners = new Map<string, () => void>();
-const voiceListeners = new Map<string, () => void>();
 const voiceStreamListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
@@ -310,29 +308,6 @@ const api: DesktopApi = {
     saveSettings: (input) => invoke(channels.voiceSaveSettings, input),
     testConnection: () => invoke(channels.voiceTest),
     requestMicrophonePermission: () => invoke(channels.voiceRequestMic),
-    async start(id, request, listener) {
-      voiceListeners.get(id)?.();
-      const off = onFor<VoiceEvent>(channels.voiceEvent, id, (event) => {
-        listener(event);
-        if (event.type === "polished" || event.type === "error") {
-          off();
-          voiceListeners.delete(id);
-        }
-      });
-      voiceListeners.set(id, off);
-      try {
-        await invoke(channels.voiceStart, id, request);
-      } catch (error) {
-        off();
-        voiceListeners.delete(id);
-        throw error;
-      }
-    },
-    async cancel(id) {
-      voiceListeners.get(id)?.();
-      voiceListeners.delete(id);
-      await invoke(channels.voiceCancel, id);
-    },
     async startStream(id, listener) {
       voiceStreamListeners.get(id)?.();
       const off = onFor<VoiceStreamEvent>(channels.voiceStreamEvent, id, (event) => {

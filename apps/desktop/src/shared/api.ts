@@ -68,13 +68,7 @@ import type {
   UsageSummary,
   UsageTurnLog,
 } from "./usage.ts";
-import type {
-  VoiceEvent,
-  VoiceSettings,
-  VoiceSettingsInput,
-  VoiceStreamEvent,
-  VoiceTranscribeRequest,
-} from "./voice.ts";
+import type { VoiceSettings, VoiceSettingsInput, VoiceStreamEvent } from "./voice.ts";
 
 export type {
   AgentApi,
@@ -310,13 +304,11 @@ export type {
 } from "./usage.ts";
 export type {
   VoiceAsrProtocol,
-  VoiceEvent,
   VoiceSettings,
   VoiceSettingsInput,
   VoiceStreamEvent,
-  VoiceTranscribeRequest,
 } from "./voice.ts";
-export { isStreamingAsrModel, resolveVoiceAsrProtocol, VOICE_BUILTIN_MODELS } from "./voice.ts";
+export { VOICE_BUILTIN_MODELS } from "./voice.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -625,18 +617,12 @@ export interface DesktopApi {
     resizeTray(height: number): Promise<void>;
     onEvent(listener: (event: UsageEvent) => void): () => void;
   };
-  /** 语音输入（流式 WebSocket / 分段识别 + 逐句去口水词）。 */
+  /** 语音输入（内置阿里云百炼纯声学流式 ASR + 轻量模型去口水词）。 */
   voice: {
     settings(): Promise<VoiceSettings>;
     saveSettings(input: VoiceSettingsInput): Promise<VoiceSettings>;
     testConnection(): Promise<void>;
     requestMicrophonePermission(): Promise<boolean>;
-    start(
-      id: string,
-      request: VoiceTranscribeRequest,
-      listener: (event: VoiceEvent) => void,
-    ): Promise<void>;
-    cancel(id: string): Promise<void>;
     startStream(id: string, listener: (event: VoiceStreamEvent) => void): Promise<void>;
     pushStreamAudio(id: string, pcm16: Uint8Array): Promise<void>;
     finishStream(id: string): Promise<void>;
@@ -834,9 +820,6 @@ export const channels = {
   voiceSaveSettings: "voice:save-settings",
   voiceTest: "voice:test",
   voiceRequestMic: "voice:request-mic",
-  voiceStart: "voice:start",
-  voiceCancel: "voice:cancel",
-  voiceEvent: "voice:event",
   voiceStreamStart: "voice:stream-start",
   voiceStreamAudio: "voice:stream-audio",
   voiceStreamFinish: "voice:stream-finish",

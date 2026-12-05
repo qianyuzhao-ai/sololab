@@ -1,15 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { resolveVoiceAsrProtocol, type VoiceStreamEvent } from "../shared/voice.ts";
+import {
+  VOICE_BUILTIN_MODELS,
+  type VoiceAsrProtocol,
+  type VoiceStreamEvent,
+} from "../shared/voice.ts";
 import {
   dashScopeWsInferenceUrl,
   dashScopeWsRealtimeUrl,
   polishTranscript,
+  testVoicePolishConnection,
+  type VoiceCredentials,
 } from "./voice-service.ts";
-import type { VoiceCredentials } from "./voice-settings.ts";
 
 const SAMPLE_RATE = 16_000;
 const MAX_PENDING_FRAMES = 64;
 const FINISH_TIMEOUT_MS = 8_000;
+const PROBE_TIMEOUT_MS = 10_000;
+const MAX_PREV_CONTEXT_SEGMENTS = 2;
 const WS_OPEN = 1;
 
 export type VoiceWebSocketEvent = {
@@ -34,8 +41,6 @@ export type CreateWebSocketFn = (url: string, headers: Record<string, string>) =
 const defaultCreateWebSocket: CreateWebSocketFn = (url, headers) =>
   new WebSocket(url, { headers }) as unknown as VoiceWebSocket;
 
-type StreamProtocol = "dashscope-ws-inference" | "dashscope-ws-realtime";
-
 type InferenceMessage = {
   header?: {
     event?: string;
@@ -50,6 +55,7 @@ type InferenceMessage = {
         sentence_id?: string | number;
         text?: string;
         sentence_end?: boolean;
+        end_time?: number | null;
       };
     };
   };
@@ -66,10 +72,53 @@ type RealtimeMessage = {
   error?: { message?: string };
 };
 
+function buildInferenceRunTaskPayload(taskId: string, model: string) {
+  return {
+    header: {
+      action: "run-task",
+      task_id: taskId,
+      streaming: "duplex",
+    },
+    payload: {
+      task_group: "audio",
+      task: "asr",
+      function: "recognition",
+      model,
+      parameters: {
+        format: "pcm",
+        sample_rate: SAMPLE_RATE,
+        // 关掉语义断句后 max_sentence_silence 才生效；保留口水词交给第二阶段轻量文本模型统一清理。
+        semantic_punctuation_enabled: false,
+        max_sentence_silence: 800,
+        disfluency_removal_enabled: false,
+        language_hints: ["zh", "en"],
+        heartbeat: true,
+      },
+      input: {},
+    },
+  };
+}
+
+function buildRealtimeSessionUpdatePayload() {
+  return {
+    type: "session.update",
+    session: {
+      modalities: ["text"],
+      input_audio_format: "pcm",
+      sample_rate: SAMPLE_RATE,
+      turn_detection: {
+        type: "server_vad",
+        threshold: 0.2,
+        silence_duration_ms: 800,
+      },
+    },
+  };
+}
+
 class VoiceStreamSession {
   readonly id: string;
   private readonly credentials: VoiceCredentials;
-  private readonly protocol: StreamProtocol;
+  private readonly protocol: VoiceAsrProtocol;
   private readonly emit: (event: VoiceStreamEvent) => void;
   private readonly fetchImpl: typeof fetch;
   private readonly onDispose: () => void;
@@ -80,6 +129,9 @@ class VoiceStreamSession {
   private readonly committedSegments = new Set<string>();
   private readonly realtimeTexts = new Map<string, string>();
   private readonly polishTasks = new Set<Promise<void>>();
+  /** 按顺序保存已定稿段落（优先放去水词后文本），给后续句子提供只读语境参考。 */
+  private readonly segmentContextOrder: string[] = [];
+  private readonly segmentContextText = new Map<string, string>();
   private pendingFrames: Uint8Array[] = [];
 
   private ready = false;
@@ -93,7 +145,7 @@ class VoiceStreamSession {
   constructor(options: {
     id: string;
     credentials: VoiceCredentials;
-    protocol: StreamProtocol;
+    protocol: VoiceAsrProtocol;
     emit: (event: VoiceStreamEvent) => void;
     fetchImpl: typeof fetch;
     createWebSocket: CreateWebSocketFn;
@@ -152,26 +204,7 @@ class VoiceStreamSession {
     this.ws.addEventListener("open", () => {
       if (this.closed) return;
       if (this.protocol === "dashscope-ws-inference") {
-        this.sendJson({
-          header: {
-            action: "run-task",
-            task_id: this.taskId,
-            streaming: "duplex",
-          },
-          payload: {
-            task_group: "audio",
-            task: "asr",
-            function: "recognition",
-            model: this.credentials.asrModel,
-            parameters: {
-              format: "pcm",
-              sample_rate: SAMPLE_RATE,
-              heartbeat: true,
-              max_sentence_silence: 800,
-            },
-            input: {},
-          },
-        });
+        this.sendJson(buildInferenceRunTaskPayload(this.taskId, this.credentials.asrModel));
       } else {
         this.ensureRealtimeSessionUpdate();
       }
@@ -225,7 +258,10 @@ class VoiceStreamSession {
       if (text) {
         this.emit({ type: "segment-update", segmentId, text });
       }
-      if (sentence.sentence_end === true && !this.committedSegments.has(segmentId)) {
+      const isSentenceEnd =
+        sentence.sentence_end === true ||
+        (sentence.sentence_end === undefined && typeof sentence.end_time === "number");
+      if (isSentenceEnd && !this.committedSegments.has(segmentId)) {
         this.committedSegments.add(segmentId);
         this.commitSegment(segmentId, text);
       }
@@ -301,19 +337,7 @@ class VoiceStreamSession {
   private ensureRealtimeSessionUpdate(): void {
     if (this.sessionUpdateSent || this.closed) return;
     this.sessionUpdateSent = true;
-    this.sendJson({
-      type: "session.update",
-      session: {
-        modalities: ["text"],
-        input_audio_format: "pcm",
-        sample_rate: SAMPLE_RATE,
-        turn_detection: {
-          type: "server_vad",
-          threshold: 0.2,
-          silence_duration_ms: 800,
-        },
-      },
-    });
+    this.sendJson(buildRealtimeSessionUpdatePayload());
   }
 
   private markReady(): void {
@@ -358,11 +382,25 @@ class VoiceStreamSession {
     }
   }
 
+  private snapshotPrevContext(): string | undefined {
+    const recentIds = this.segmentContextOrder.slice(-MAX_PREV_CONTEXT_SEGMENTS);
+    const parts = recentIds
+      .map((id) => this.segmentContextText.get(id)?.trim() ?? "")
+      .filter((text) => text.length > 0);
+    return parts.length > 0 ? parts.join("") : undefined;
+  }
+
   private commitSegment(segmentId: string, rawText: string): void {
     const trimmed = rawText.trim();
+    const prevContext = this.snapshotPrevContext();
+    if (trimmed) {
+      this.segmentContextOrder.push(segmentId);
+      this.segmentContextText.set(segmentId, trimmed);
+    }
+
     this.emit({ type: "segment-committed", segmentId, text: trimmed });
     if (!trimmed || !this.credentials.polishEnabled) {
-      this.emit({ type: "segment-polished", segmentId, text: trimmed });
+      this.emit({ type: "segment-polished", segmentId, text: trimmed, rawText: trimmed });
       return;
     }
 
@@ -374,13 +412,17 @@ class VoiceStreamSession {
           trimmed,
           this.abortController.signal,
           this.fetchImpl,
+          prevContext,
         );
       } catch {
-        // 单句整理失败时兜底保留原始识别文本，保证口述内容不丢失。
+        // 单句整理失败或超时时兜底保留原始识别文本，保证口述内容不丢失。
         polished = trimmed;
       }
       if (!this.abortController.signal.aborted && !this.closed) {
-        this.emit({ type: "segment-polished", segmentId, text: polished });
+        if (polished) {
+          this.segmentContextText.set(segmentId, polished);
+        }
+        this.emit({ type: "segment-polished", segmentId, text: polished, rawText: trimmed });
       }
     })();
     this.polishTasks.add(task);
@@ -449,6 +491,162 @@ function decodeSocketMessage(data: unknown): string {
   return "";
 }
 
+/**
+ * 探测纯 ASR WebSocket 握手与鉴权是否可用（收到 task-started / session.updated 即算通过）。
+ */
+export function probeVoiceAsrStream(
+  credentials: VoiceCredentials,
+  createWebSocket: CreateWebSocketFn = defaultCreateWebSocket,
+  protocol: VoiceAsrProtocol = VOICE_BUILTIN_MODELS.asrProtocol,
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const taskId = randomUUID();
+    const url =
+      protocol === "dashscope-ws-inference"
+        ? dashScopeWsInferenceUrl(credentials.baseURL)
+        : dashScopeWsRealtimeUrl(credentials.baseURL, credentials.asrModel);
+
+    let settled = false;
+    let sessionUpdateSent = false;
+    const ws = createWebSocket(url, {
+      Authorization: `Bearer ${credentials.apiKey}`,
+    });
+
+    const timer = setTimeout(() => {
+      finishError("连接超时，请检查网络和阿里云百炼接入地域");
+    }, timeoutMs);
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      try {
+        ws.close(1000, "probe-done");
+      } catch {
+        // 忽略关闭异常
+      }
+    };
+
+    const finishOk = () => {
+      if (settled) return;
+      settled = true;
+      if (ws.readyState === WS_OPEN) {
+        try {
+          if (protocol === "dashscope-ws-inference") {
+            ws.send(
+              JSON.stringify({
+                header: { action: "finish-task", task_id: taskId, streaming: "duplex" },
+                payload: { input: {} },
+              }),
+            );
+          } else {
+            ws.send(JSON.stringify({ type: "session.finish" }));
+          }
+        } catch {
+          // 探测已通过，忽略结束指令发送异常
+        }
+      }
+      cleanup();
+      resolve();
+    };
+
+    const finishError = (message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(message));
+    };
+
+    ws.addEventListener("open", () => {
+      if (settled) return;
+      if (protocol === "dashscope-ws-inference") {
+        ws.send(JSON.stringify(buildInferenceRunTaskPayload(taskId, credentials.asrModel)));
+      } else if (!sessionUpdateSent) {
+        sessionUpdateSent = true;
+        ws.send(JSON.stringify(buildRealtimeSessionUpdatePayload()));
+      }
+    });
+
+    ws.addEventListener("message", (event) => {
+      if (settled) return;
+      const raw = decodeSocketMessage(event.data);
+      if (!raw) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      if (protocol === "dashscope-ws-inference") {
+        const msg = parsed as InferenceMessage;
+        if (msg.header?.event === "task-started") {
+          finishOk();
+          return;
+        }
+        if (msg.header?.event === "task-failed") {
+          finishError(
+            msg.header?.error_message ||
+              msg.header?.message ||
+              msg.payload?.message ||
+              "语音识别任务启动失败",
+          );
+        }
+        return;
+      }
+
+      const msg = parsed as RealtimeMessage;
+      if (msg.type === "session.created" && !sessionUpdateSent) {
+        sessionUpdateSent = true;
+        if (ws.readyState === WS_OPEN) {
+          ws.send(JSON.stringify(buildRealtimeSessionUpdatePayload()));
+        }
+        return;
+      }
+      if (msg.type === "session.updated") {
+        finishOk();
+        return;
+      }
+      if (msg.type === "error") {
+        finishError(msg.error?.message || msg.message || "语音识别会话初始化失败");
+      }
+    });
+
+    ws.addEventListener("error", (event) => {
+      finishError(event.message || "无法连接到实时语音识别服务");
+    });
+
+    ws.addEventListener("close", (event) => {
+      if (!settled) {
+        const detail = event.reason ? `（${event.reason}）` : "";
+        finishError(`实时语音连接被服务端关闭${detail}`);
+      }
+    });
+  });
+}
+
+/**
+ * 双段连接测试：同时校验纯语音识别 WebSocket 与轻量去水词模型，哪段不通就明确报哪段。
+ */
+export async function testVoiceConnection(
+  credentials: VoiceCredentials,
+  fetchImpl: typeof fetch = fetch,
+  createWebSocket: CreateWebSocketFn = defaultCreateWebSocket,
+  protocol: VoiceAsrProtocol = VOICE_BUILTIN_MODELS.asrProtocol,
+): Promise<void> {
+  const asrCheck = probeVoiceAsrStream(credentials, createWebSocket, protocol).catch((error) => {
+    const detail = error instanceof Error ? error.message : "未知错误";
+    throw new Error(`纯语音识别连接失败：${detail}`);
+  });
+
+  const polishCheck = credentials.polishEnabled
+    ? testVoicePolishConnection(credentials, fetchImpl).catch((error) => {
+        const detail = error instanceof Error ? error.message : "未知错误";
+        throw new Error(`去水词模型连接失败：${detail}`);
+      })
+    : Promise.resolve();
+
+  await Promise.all([asrCheck, polishCheck]);
+}
+
 export class VoiceStreams {
   private readonly sessions = new Map<string, VoiceStreamSession>();
   private readonly pendingStarts = new Set<string>();
@@ -456,15 +654,18 @@ export class VoiceStreams {
   private readonly getCredentials: () => Promise<VoiceCredentials>;
   private readonly fetchImpl: typeof fetch;
   private readonly createWebSocket: CreateWebSocketFn;
+  private readonly protocol: VoiceAsrProtocol;
 
   constructor(
     getCredentials: () => Promise<VoiceCredentials>,
     fetchImpl: typeof fetch = fetch,
     createWebSocket: CreateWebSocketFn = defaultCreateWebSocket,
+    protocol: VoiceAsrProtocol = VOICE_BUILTIN_MODELS.asrProtocol,
   ) {
     this.getCredentials = getCredentials;
     this.fetchImpl = fetchImpl;
     this.createWebSocket = createWebSocket;
+    this.protocol = protocol;
   }
 
   async start(id: string, emit: (event: VoiceStreamEvent) => void): Promise<void> {
@@ -475,17 +676,10 @@ export class VoiceStreams {
       const credentials = await this.getCredentials();
       if (!this.pendingStarts.has(id)) return;
 
-      const protocol = resolveVoiceAsrProtocol(credentials.asrModel);
-      if (protocol !== "dashscope-ws-inference" && protocol !== "dashscope-ws-realtime") {
-        throw new Error(
-          `当前识别模型「${credentials.asrModel}」不支持 WebSocket 流式，请切换流式模型或使用停顿分段模式`,
-        );
-      }
-
       const session = new VoiceStreamSession({
         id,
         credentials,
-        protocol,
+        protocol: this.protocol,
         emit,
         fetchImpl: this.fetchImpl,
         createWebSocket: this.createWebSocket,

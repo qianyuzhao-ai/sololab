@@ -42,7 +42,6 @@ import {
   type UsageRange,
 } from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
-import type { VoiceTranscribeRequest } from "../shared/voice.ts";
 import { AgentEventBatcher } from "./agent-batcher.ts";
 import { AgentCenter } from "./agent-center.ts";
 import { AgentConfigStore } from "./agent-config.ts";
@@ -100,8 +99,7 @@ import { UsageQuotaService } from "./usage-quota.ts";
 import { UsageStore } from "./usage-store.ts";
 import { UsageTracker } from "./usage-tracker.ts";
 import { UsageTrayController } from "./usage-tray.ts";
-import { testVoiceConnection, VoiceJobs } from "./voice-service.ts";
-import { VoiceStreams } from "./voice-stream.ts";
+import { testVoiceConnection, VoiceStreams } from "./voice-stream.ts";
 import {
   createWorkspaceDirectory,
   FileWatchers,
@@ -127,7 +125,6 @@ const aiSettings = new AISettingsStore(
 const notesAIJobs = new NotesAIJobs(async () =>
   createAIMessageModel(await aiSettings.resolveNotesCredentials()),
 );
-const voiceJobs = new VoiceJobs(() => aiSettings.resolveVoiceCredentials());
 const voiceStreams = new VoiceStreams(() => aiSettings.resolveVoiceCredentials());
 const testingAiFeatures = new Set<AITestFeature>();
 const screenshotSettings = new ScreenshotSettingsStore(
@@ -398,21 +395,18 @@ function createWindow() {
   });
   window.on("closed", () => {
     notesAIJobs.cancelAll();
-    voiceJobs.cancelAll();
     voiceStreams.cancelAll();
     fileWatchers.closeAll();
     mainWindow = undefined;
   });
   window.webContents.on("render-process-gone", () => {
     notesAIJobs.cancelAll();
-    voiceJobs.cancelAll();
     voiceStreams.cancelAll();
     fileWatchers.closeAll();
   });
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) {
       notesAIJobs.cancelAll();
-      voiceJobs.cancelAll();
       voiceStreams.cancelAll();
       fileWatchers.closeAll();
     }
@@ -924,21 +918,6 @@ function registerIpc() {
     }
     return false;
   });
-  handle(channels.voiceStart, (event, id: unknown, request: unknown) => {
-    const req = request as VoiceTranscribeRequest;
-    voiceJobs.start(
-      string(id),
-      {
-        audioBase64: string(req?.audioBase64),
-        ...(typeof req?.mimeType === "string" ? { mimeType: req.mimeType } : {}),
-      },
-      (value) => {
-        if (!event.sender.isDestroyed())
-          event.sender.send(channels.voiceEvent, { id, event: value });
-      },
-    );
-  });
-  handle(channels.voiceCancel, (_event, id: unknown) => voiceJobs.cancel(string(id)));
   handle(channels.voiceStreamStart, (event, id: unknown) =>
     voiceStreams.start(string(id), (value) => {
       if (!event.sender.isDestroyed()) {

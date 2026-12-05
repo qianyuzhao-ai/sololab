@@ -1,10 +1,9 @@
-import { isStreamingAsrModel, type VoiceStreamEvent } from "@sololab/desktop/api";
+import type { VoiceStreamEvent } from "@sololab/desktop/api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, isDesktop } from "../platform.ts";
-import { VoiceRecorder, type VoiceRecorderSegment } from "./audio-recorder.ts";
+import { VoiceRecorder } from "./audio-recorder.ts";
 
 export type VoiceInputStatus = "idle" | "recording" | "transcribing" | "polishing";
-export type VoiceInputMode = "stream" | "vad";
 export type VoiceSegmentState = "asr" | "polishing" | "done";
 
 export interface VoicePendingRange {
@@ -15,6 +14,7 @@ export interface VoicePendingRange {
 export interface VoiceDraftSegment {
   id: string;
   text: string;
+  rawText?: string;
   state: VoiceSegmentState;
 }
 
@@ -26,11 +26,9 @@ interface UseVoiceInputOptions {
 }
 
 interface VoiceSessionState {
-  mode: VoiceInputMode;
   prefix: string;
   suffix: string;
   segments: VoiceDraftSegment[];
-  activeJobIds: Set<string>;
   streamId: string | null;
   hadAnySegment: boolean;
   stopped: boolean;
@@ -97,7 +95,6 @@ function createId(prefix: string): string {
 
 export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOptions) {
   const [status, setStatus] = useState<VoiceInputStatus>("idle");
-  const [mode, setMode] = useState<VoiceInputMode | null>(null);
   const [pendingRange, setPendingRange] = useState<VoicePendingRange | null>(null);
   const [error, setError] = useState<string>();
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -131,15 +128,9 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       sessionRef.current = null;
     }
     recorderRef.current?.cancel();
-    if (isDesktop) {
-      if (session.streamId) {
-        void desktop().voice.cancelStream(session.streamId);
-      }
-      for (const jobId of session.activeJobIds) {
-        void desktop().voice.cancel(jobId);
-      }
+    if (isDesktop && session.streamId) {
+      void desktop().voice.cancelStream(session.streamId);
     }
-    session.activeJobIds.clear();
   }, []);
 
   const syncDraft = useCallback((session: VoiceSessionState) => {
@@ -151,14 +142,6 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
 
   const refreshPostStopStatus = useCallback((session: VoiceSessionState) => {
     if (session.disposed || sessionRef.current !== session || !session.stopped) return;
-    if (session.mode === "vad" && session.activeJobIds.size === 0) {
-      session.disposed = true;
-      sessionRef.current = null;
-      setPendingRange(null);
-      setStatus("idle");
-      setMode(null);
-      return;
-    }
     const hasAsrPending = session.segments.some((segment) => segment.state === "asr");
     setStatus(hasAsrPending ? "transcribing" : "polishing");
   }, []);
@@ -169,7 +152,6 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       disposeSession(session);
       setPendingRange(null);
       setStatus("idle");
-      setMode(null);
       if (message.includes("API Key")) setNeedsSetup(true);
       setError(message);
     },
@@ -177,13 +159,20 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
   );
 
   const upsertSegment = useCallback(
-    (session: VoiceSessionState, id: string, text: string, state: VoiceSegmentState) => {
+    (
+      session: VoiceSessionState,
+      id: string,
+      text: string,
+      state: VoiceSegmentState,
+      rawText?: string,
+    ) => {
       const existing = session.segments.find((segment) => segment.id === id);
       if (existing) {
         existing.text = text;
         existing.state = state;
+        if (rawText !== undefined) existing.rawText = rawText;
       } else {
-        session.segments.push({ id, text, state });
+        session.segments.push({ id, text, rawText, state });
       }
       syncDraft(session);
     },
@@ -200,73 +189,13 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     [syncDraft],
   );
 
-  const startVadSegmentJob = useCallback(
-    async (session: VoiceSessionState, segment: VoiceRecorderSegment) => {
-      if (!segment.audioBase64 || session.disposed || sessionRef.current !== session) return;
-      session.hadAnySegment = true;
-      const segId = createId("voice-seg");
-      session.activeJobIds.add(segId);
-      session.segments.push({ id: segId, text: "", state: "asr" });
-
-      try {
-        await desktop().voice.start(
-          segId,
-          { audioBase64: segment.audioBase64, mimeType: "audio/wav" },
-          (event) => {
-            if (session.disposed || sessionRef.current !== session) return;
-
-            if (event.type === "asr-delta") {
-              const target = session.segments.find((item) => item.id === segId);
-              const nextText = `${target?.text ?? ""}${event.text}`;
-              upsertSegment(session, segId, nextText, "asr");
-              return;
-            }
-
-            if (event.type === "asr-done") {
-              const trimmed = event.text.trim();
-              if (!trimmed) {
-                removeEmptySegment(session, segId);
-              } else {
-                upsertSegment(session, segId, trimmed, "polishing");
-              }
-              refreshPostStopStatus(session);
-              return;
-            }
-
-            if (event.type === "polished") {
-              session.activeJobIds.delete(segId);
-              const trimmed = event.text.trim();
-              if (!trimmed) {
-                removeEmptySegment(session, segId);
-              } else {
-                upsertSegment(session, segId, trimmed, "done");
-              }
-              refreshPostStopStatus(session);
-              return;
-            }
-
-            if (event.type === "error") {
-              session.activeJobIds.delete(segId);
-              abortWithError(session, event.message);
-            }
-          },
-        );
-      } catch (reason) {
-        session.activeJobIds.delete(segId);
-        const message = reason instanceof Error ? reason.message : "语音识别启动失败";
-        abortWithError(session, message);
-      }
-    },
-    [abortWithError, refreshPostStopStatus, removeEmptySegment, upsertSegment],
-  );
-
   const handleStreamEvent = useCallback(
     (session: VoiceSessionState, event: VoiceStreamEvent) => {
       if (session.disposed || sessionRef.current !== session) return;
 
       if (event.type === "segment-update") {
         session.hadAnySegment = true;
-        upsertSegment(session, event.segmentId, event.text, "asr");
+        upsertSegment(session, event.segmentId, event.text, "asr", event.text);
         return;
       }
 
@@ -275,7 +204,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
         if (!event.text.trim()) {
           removeEmptySegment(session, event.segmentId);
         } else {
-          upsertSegment(session, event.segmentId, event.text, "polishing");
+          upsertSegment(session, event.segmentId, event.text, "polishing", event.text);
         }
         refreshPostStopStatus(session);
         return;
@@ -285,7 +214,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
         if (!event.text.trim()) {
           removeEmptySegment(session, event.segmentId);
         } else {
-          upsertSegment(session, event.segmentId, event.text, "done");
+          upsertSegment(session, event.segmentId, event.text, "done", event.rawText);
         }
         refreshPostStopStatus(session);
         return;
@@ -295,7 +224,6 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
         disposeSession(session);
         setPendingRange(null);
         setStatus("idle");
-        setMode(null);
         return;
       }
 
@@ -310,7 +238,6 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     disposeSession(sessionRef.current);
     setPendingRange(null);
     setStatus("idle");
-    setMode(null);
   }, [disposeSession]);
 
   useEffect(() => {
@@ -325,7 +252,6 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     if (current) {
       disposeSession(current);
       setStatus("idle");
-      setMode(null);
     }
     setPendingRange(null);
   }, [disposeSession]);
@@ -349,11 +275,9 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     const snapshot = getDraftSnapshotRef.current();
     const pos = Math.max(0, Math.min(snapshot.cursor, snapshot.text.length));
     const session: VoiceSessionState = {
-      mode: "vad",
       prefix: snapshot.text.slice(0, pos),
       suffix: snapshot.text.slice(pos),
       segments: [],
-      activeJobIds: new Set(),
       streamId: null,
       hadAnySegment: false,
       stopped: false,
@@ -367,7 +291,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       if (!settings.hasKey) {
         disposeSession(session);
         setNeedsSetup(true);
-        setError("尚未配置 DashScope API Key");
+        setError("尚未配置阿里云百炼 API Key");
         return;
       }
 
@@ -380,93 +304,57 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       }
 
       if (!recorderRef.current) recorderRef.current = new VoiceRecorder();
-      const useStream = isStreamingAsrModel(settings.asrModel);
-      session.mode = useStream ? "stream" : "vad";
-
-      if (useStream) {
-        const streamId = createId("voice-stream");
-        session.streamId = streamId;
-        await desktop().voice.startStream(streamId, (event) => handleStreamEvent(session, event));
-        if (session.disposed || sessionRef.current !== session) {
-          void desktop().voice.cancelStream(streamId);
-          return;
-        }
-        await recorderRef.current.start({
-          onPcmChunk: (pcm16Bytes) => {
-            if (session.disposed || sessionRef.current !== session || !session.streamId) return;
-            void desktop().voice.pushStreamAudio(session.streamId, pcm16Bytes);
-          },
-        });
-      } else {
-        await recorderRef.current.start({
-          onSegment: (segment) => {
-            void startVadSegmentJob(session, segment);
-          },
-        });
+      const streamId = createId("voice-stream");
+      session.streamId = streamId;
+      await desktop().voice.startStream(streamId, (event) => handleStreamEvent(session, event));
+      if (session.disposed || sessionRef.current !== session) {
+        void desktop().voice.cancelStream(streamId);
+        return;
       }
+      await recorderRef.current.start({
+        onPcmChunk: (pcm16Bytes) => {
+          if (session.disposed || sessionRef.current !== session || !session.streamId) return;
+          void desktop().voice.pushStreamAudio(session.streamId, pcm16Bytes);
+        },
+      });
 
       if (session.disposed || sessionRef.current !== session) {
         recorderRef.current.cancel();
         return;
       }
-      setMode(session.mode);
       setStatus("recording");
     } catch (reason) {
       disposeSession(session);
       setStatus("idle");
-      setMode(null);
       setError(reason instanceof Error ? reason.message : "无法启动麦克风录音");
     }
-  }, [disposeSession, handleStreamEvent, startVadSegmentJob]);
+  }, [disposeSession, handleStreamEvent]);
 
   const stopRecordingAndFinish = useCallback(async () => {
     const session = sessionRef.current;
     const recorder = recorderRef.current;
     if (!session || session.disposed || !recorder) {
       setStatus("idle");
-      setMode(null);
       return;
     }
 
     session.stopped = true;
-    const tail = recorder.stop();
+    recorder.stop();
 
-    if (session.mode === "stream") {
-      if (!session.streamId) {
-        disposeSession(session);
-        setStatus("idle");
-        setMode(null);
-        return;
-      }
-      const hasAsrPending = session.segments.some((s) => s.state === "asr");
-      setStatus(hasAsrPending || session.segments.length === 0 ? "transcribing" : "polishing");
-      try {
-        await desktop().voice.finishStream(session.streamId);
-      } catch (reason) {
-        const message = reason instanceof Error ? reason.message : "结束实时转写失败";
-        abortWithError(session, message);
-      }
-      return;
-    }
-
-    if (tail.audioBase64) {
-      void startVadSegmentJob(session, tail);
-    }
-
-    if (session.activeJobIds.size === 0) {
-      const hadAny = session.hadAnySegment;
+    if (!session.streamId) {
       disposeSession(session);
-      setPendingRange(null);
       setStatus("idle");
-      setMode(null);
-      if (!hadAny) {
-        setError("说话时间太短，没有录到有效语音");
-      }
       return;
     }
-
-    refreshPostStopStatus(session);
-  }, [abortWithError, disposeSession, refreshPostStopStatus, startVadSegmentJob]);
+    const hasAsrPending = session.segments.some((s) => s.state === "asr");
+    setStatus(hasAsrPending || session.segments.length === 0 ? "transcribing" : "polishing");
+    try {
+      await desktop().voice.finishStream(session.streamId);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "结束实时转写失败";
+      abortWithError(session, message);
+    }
+  }, [abortWithError, disposeSession]);
 
   const toggle = useCallback(() => {
     if (statusRef.current === "idle") {
@@ -482,7 +370,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
 
   return {
     status,
-    mode,
+    mode: "stream" as const,
     pendingRange,
     error,
     needsSetup,
