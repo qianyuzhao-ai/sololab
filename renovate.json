@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "依赖自动升级。规则跟 CLAUDE.md 一致：发布满两周、写死版本号。",
+  "description": "依赖自动升级。规则跟 AGENTS.md 一致：发布满两周、写死版本号。",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "timezone": "Asia/Shanghai",
   "schedule": ["before 9am on monday"],
