@@ -1429,22 +1429,27 @@ function ToolListSection({
 
       {probe?.ok && probe.tools.length > 0 && (
         <CollapsibleContent className="pt-2">
-          <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-md border border-border bg-background/70 p-2.5 text-xs">
-            {probe.tools.map((tool) => (
-              <li key={tool.name} className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-1.5">
-                  <code data-selectable className="font-mono font-medium text-foreground">
-                    {tool.name}
-                  </code>
-                  {tool.title && tool.title !== tool.name && (
-                    <span className="text-muted-foreground">· {tool.title}</span>
-                  )}
-                </div>
-                {tool.description && (
-                  <p className="m-0 text-muted-foreground">{tool.description}</p>
-                )}
-              </li>
-            ))}
+          <ul className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-border bg-background/70 p-2.5">
+            {probe.tools.map((tool) => {
+              const tooltip = [
+                tool.title && tool.title !== tool.name ? tool.title : undefined,
+                tool.description?.trim() || undefined,
+              ]
+                .filter(Boolean)
+                .join("\n");
+              return (
+                <li key={tool.name} className="max-w-full">
+                  <Badge
+                    variant="secondary"
+                    data-selectable
+                    title={tooltip || tool.name}
+                    className="h-auto max-w-full rounded-md px-2 py-0.5 font-mono text-[11px] font-normal text-foreground"
+                  >
+                    <span className="truncate">{tool.name}</span>
+                  </Badge>
+                </li>
+              );
+            })}
           </ul>
         </CollapsibleContent>
       )}
