@@ -200,9 +200,9 @@ export function ExposeMcpDialog({
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium text-muted-foreground">目标应用</span>
           <Tabs value={target} onValueChange={(value) => setTarget(value as ExternalAppTargetId)}>
-            <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
+            <TabsList className="grid w-full grid-cols-3 gap-1 group-data-horizontal/tabs:h-auto">
               {EXTERNAL_APP_TARGETS.map((entry) => (
-                <TabsTrigger key={entry.id} value={entry.id} className="text-xs">
+                <TabsTrigger key={entry.id} value={entry.id} className="h-7 flex-none px-2 text-xs">
                   {entry.label}
                 </TabsTrigger>
               ))}
