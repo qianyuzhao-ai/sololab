@@ -9,6 +9,11 @@ describe("工具的显示", () => {
     expect(toolLabel("sololab_memory/forget")).toBe("删除记忆");
     expect(toolLabel("mcp_sololab_notes_notes_read")).toBe("读取笔记");
     expect(toolLabel("mcp_sololab_notes_notes_edit_blocks")).toBe("批量修改笔记");
+    expect(toolLabel("canvas_read")).toBe("读取画布");
+    expect(toolLabel("mcp__sololab_canvas__canvas_add_elements")).toBe("追加画布元素");
+    expect(toolLabel("browser_open")).toBe("打开网页");
+    expect(toolLabel("mcp__sololab_browser__browser_snapshot")).toBe("读取页面快照");
+    expect(toolLabel("sololab_browser/browser_evaluate")).toBe("执行页面脚本");
     expect(toolLabel("update_steps")).toBe("更新执行计划");
     expect(toolLabel("update_plan")).toBe("更新执行计划");
     expect(toolLabel("TodoWrite")).toBe("更新任务清单");

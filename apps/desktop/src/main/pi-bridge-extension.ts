@@ -22,6 +22,8 @@ export const PI_BRIDGE_EXTENSION_SOURCE = `const READ_ONLY_TOOLS = new Set([
   "list_mcp_resources",
   "list_mcp_resource_templates",
   "read_mcp_resource",
+  "update_steps",
+  "ask_question",
 ]);
 
 const VALID_MODES = new Set(["default", "accept-edits", "auto", "plan"]);
@@ -73,6 +75,101 @@ export default function (pi) {
       }
     },
   });
+
+  if (typeof pi.registerTool === "function") {
+    pi.registerTool({
+      name: "update_steps",
+      label: "Update Steps",
+      description:
+        "Show the user a live checklist of the steps you are carrying out. Always send the full ordered list when starting a multi-step task and update statuses as you move on.",
+      promptSnippet: "Show and update a live checklist of ordered task steps in the UI",
+      promptGuidelines: [
+        "Use update_steps when carrying out a multi-step task (3+ steps) to show live progress in SoloLab; always send the full ordered list and update statuses as you progress.",
+      ],
+      parameters: {
+        type: "object",
+        properties: {
+          explanation: { type: "string" },
+          steps: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                status: {
+                  type: "string",
+                  enum: ["pending", "in_progress", "done", "skipped", "failed"],
+                },
+              },
+              required: ["title", "status"],
+            },
+          },
+        },
+        required: ["steps"],
+      },
+      async execute(_toolCallId, params) {
+        const steps = Array.isArray(params?.steps) ? params.steps : [];
+        return {
+          content: [{ type: "text", text: "Updated checklist (" + steps.length + " steps)." }],
+          details: { steps },
+        };
+      },
+    });
+
+    pi.registerTool({
+      name: "ask_question",
+      label: "Ask Question",
+      description:
+        "Ask the user one or more multiple-choice questions to clarify requirements. After calling this tool, stop your turn immediately without extra text so the user can respond.",
+      promptSnippet: "Ask the user one or more structured multiple-choice questions via an interactive card",
+      promptGuidelines: [
+        "Use ask_question to clarify ambiguous requirements with multiple-choice options. Immediately after calling ask_question, stop your turn with NO additional text output so the interactive questionnaire card stays active for the user.",
+      ],
+      parameters: {
+        type: "object",
+        properties: {
+          questions: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                header: { type: "string" },
+                question: { type: "string" },
+                is_multi_select: { type: "boolean" },
+                options: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      label: { type: "string" },
+                      description: { type: "string" },
+                      recommended: { type: "boolean" },
+                    },
+                    required: ["label"],
+                  },
+                },
+              },
+              required: ["question", "options"],
+            },
+          },
+        },
+        required: ["questions"],
+      },
+      async execute(_toolCallId, params) {
+        const questions = Array.isArray(params?.questions) ? params.questions : [];
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Questions have been presented to the user in SoloLab. End your turn immediately with NO extra text so the user can submit their answers in the next message.",
+            },
+          ],
+          details: { questions },
+        };
+      },
+    });
+  }
 
   pi.on("tool_call", async (event, ctx) => {
     const toolName = String(event.toolName || "");

@@ -1769,7 +1769,7 @@ function CodingMainContent({
                     <DropdownMenuContent
                       side="top"
                       align="start"
-                      className="max-h-96 min-w-48 overflow-y-auto"
+                      className="max-h-96 w-max min-w-48 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
                     >
                       {model && (
                         <DropdownMenuRadioGroup
@@ -1798,7 +1798,7 @@ function CodingMainContent({
                                         modelName={entry.name}
                                         presetId={selectedAgentId}
                                       />
-                                      <span>{entry.name}</span>
+                                      <span className="whitespace-nowrap">{entry.name}</span>
                                     </DropdownMenuRadioItem>
                                   );
                                 }
@@ -1813,14 +1813,14 @@ function CodingMainContent({
                                         modelName={item.label}
                                         presetId={selectedAgentId}
                                       />
-                                      <span>{item.label}</span>
+                                      <span className="whitespace-nowrap">{item.label}</span>
                                       {activeChild && (
                                         <span className="ml-auto max-w-24 truncate pl-2 text-xs text-muted-foreground">
                                           {activeChild.variantLabel}
                                         </span>
                                       )}
                                     </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="min-w-44">
+                                    <DropdownMenuSubContent className="w-max min-w-44">
                                       <DropdownMenuRadioGroup
                                         value={model.currentValue}
                                         onValueChange={(value) =>
@@ -1839,7 +1839,9 @@ function CodingMainContent({
                                               modelName={variantLabel}
                                               presetId={selectedAgentId}
                                             />
-                                            <span>{variantLabel}</span>
+                                            <span className="whitespace-nowrap">
+                                              {variantLabel}
+                                            </span>
                                           </DropdownMenuRadioItem>
                                         ))}
                                       </DropdownMenuRadioGroup>

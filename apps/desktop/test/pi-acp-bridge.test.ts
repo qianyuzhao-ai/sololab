@@ -290,6 +290,13 @@ describe("pi-bridge-extension", () => {
     const handlers = new Map<string, (event: unknown, ctx?: unknown) => Promise<unknown>>();
     const commands = new Map<string, (args?: string) => Promise<void>>();
     const registeredMcps: Array<{ name: string; config: unknown }> = [];
+    const registeredTools = new Map<
+      string,
+      {
+        name: string;
+        execute: (id: string, params: unknown) => Promise<unknown>;
+      }
+    >();
 
     const prevMcp = process.env.SOLOLAB_PI_MCP_SERVERS;
     const prevMode = process.env.SOLOLAB_PI_MODE;
@@ -307,6 +314,10 @@ describe("pi-bridge-extension", () => {
           handlers.set(event, fn),
         registerCommand: (name: string, spec: { handler: (args?: string) => Promise<void> }) =>
           commands.set(name, spec.handler),
+        registerTool: (def: {
+          name: string;
+          execute: (id: string, params: unknown) => Promise<unknown>;
+        }) => registeredTools.set(def.name, def),
       });
 
       expect(registeredMcps).toEqual([
@@ -316,24 +327,45 @@ describe("pi-bridge-extension", () => {
         },
       ]);
 
+      expect(registeredTools.has("update_steps")).toBe(true);
+      expect(registeredTools.has("ask_question")).toBe(true);
+
+      const updateStepsRes = await registeredTools
+        .get("update_steps")
+        ?.execute("tc-steps", { steps: [{ title: "第一步", status: "in_progress" }] });
+      expect(updateStepsRes).toMatchObject({
+        details: { steps: [{ title: "第一步", status: "in_progress" }] },
+      });
+
+      const askQuestionRes = await registeredTools.get("ask_question")?.execute("tc-q", {
+        questions: [{ question: "选哪个", options: [{ label: "A" }] }],
+      });
+      expect(askQuestionRes).toMatchObject({
+        details: { questions: [{ question: "选哪个", options: [{ label: "A" }] }] },
+      });
+
       const beforeStart = handlers.get("before_agent_start");
       expect(await beforeStart?.({ systemPrompt: "基础提示" })).toEqual({
         systemPrompt: "基础提示\n\n常驻记忆段落",
       });
 
       const toolCall = handlers.get("tool_call");
-      // 只读工具与记忆 MCP 默认放行
+      // 只读工具、记忆 MCP 及交互 UI 工具默认放行
       expect(await toolCall?.({ toolName: "read" }, { hasUI: false })).toBeUndefined();
+      expect(await toolCall?.({ toolName: "update_steps" }, { hasUI: false })).toBeUndefined();
+      expect(await toolCall?.({ toolName: "ask_question" }, { hasUI: false })).toBeUndefined();
       expect(
         await toolCall?.({ toolName: "mcp__sololab_memory__remember" }, { hasUI: false }),
       ).toBeUndefined();
 
-      // 切换为 plan 拦截写入
+      // 切换为 plan 拦截写入，但仍放行 update_steps 与 ask_question
       await commands.get("sololab-mode")?.("plan");
       const blockedPlan = (await toolCall?.({ toolName: "edit" }, { hasUI: true })) as {
         block?: boolean;
       };
       expect(blockedPlan?.block).toBe(true);
+      expect(await toolCall?.({ toolName: "update_steps" }, { hasUI: true })).toBeUndefined();
+      expect(await toolCall?.({ toolName: "ask_question" }, { hasUI: true })).toBeUndefined();
 
       // 切换为 accept-edits 自动放行 edit 但仍确认 bash
       await commands.get("sololab-mode")?.("accept-edits");

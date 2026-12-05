@@ -55,7 +55,6 @@ const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
   { value: "all", label: "全部" },
 ];
 
-const DEFAULT_PRESET_OPTIONS = ["agy", "grok"] as const;
 const LOG_PAGE_SIZE = 20;
 
 const PRESET_LABELS: Record<string, string> = {
@@ -102,6 +101,7 @@ export function UsageSettingsPage() {
   const [logsLoading, setLogsLoading] = useState(false);
   const [pricing, setPricing] = useState<UsagePriceItem[]>([]);
   const [settings, setSettings] = useState<UsageSettings | null>(null);
+  const [enabledPresets, setEnabledPresets] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
@@ -191,6 +191,12 @@ export function UsageSettingsPage() {
           if (active) setPricing(items);
         })
         .catch(() => {}),
+      desktop()
+        .agent.getConfig()
+        .then((snapshot) => {
+          if (active) setEnabledPresets(snapshot.config.enabledPresetIds);
+        })
+        .catch(() => {}),
     ]);
 
     const off = desktop().usage.onEvent((event) => {
@@ -207,12 +213,12 @@ export function UsageSettingsPage() {
   }, [loadAll, range, presetFilter, modelFilter, logPage]);
 
   const presetOptions = useMemo(() => {
-    const merged = new Set<string>(DEFAULT_PRESET_OPTIONS);
+    const merged = new Set<string>(enabledPresets);
     for (const id of summary?.availablePresets ?? []) {
       if (id) merged.add(id);
     }
     return Array.from(merged);
-  }, [summary?.availablePresets]);
+  }, [enabledPresets, summary?.availablePresets]);
 
   const modelOptions = useMemo(() => summary?.availableModels ?? [], [summary?.availableModels]);
 
@@ -276,7 +282,7 @@ export function UsageSettingsPage() {
                     <div className="flex flex-col gap-0.5">
                       <span className="text-sm font-medium">macOS 菜单栏配额</span>
                       <span className="text-xs text-muted-foreground">
-                        常驻系统顶部菜单栏，查看 Antigravity 剩余限额与 Grok 今日用量。
+                        常驻系统顶部菜单栏，查看 Antigravity 订阅剩余配额与重置倒计时。
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-border pt-2.5">
