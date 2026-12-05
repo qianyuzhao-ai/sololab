@@ -16,7 +16,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
-  Clock,
   Copy,
   Ellipsis,
   EyeOff,
@@ -1888,14 +1887,6 @@ export function CodingWorkspace({
                   onClick={() => setPluginsView(true)}
                 >
                   <Puzzle /> 插件
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start gap-2 text-muted-foreground hover:bg-foreground/20!"
-                  disabled
-                  title="定时任务即将上线"
-                >
-                  <Clock /> 定时任务
                 </Button>
               </header>
 
