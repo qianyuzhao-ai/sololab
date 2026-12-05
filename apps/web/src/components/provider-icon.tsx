@@ -157,6 +157,26 @@ function OpenAIIcon({ className }: IconProps) {
   );
 }
 
+/** Pi Coding Agent 几何 π 标志。 */
+function PiIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn("size-3.5 shrink-0 text-foreground", className)}
+    >
+      <path d="M5 7h14" />
+      <path d="M9.5 7v11" />
+      <path d="M15 7v8.5c0 1.4.8 2.5 2 2.5h1" />
+    </svg>
+  );
+}
+
 /** 按 ACP Agent 预设渲染对应官方品牌小图标。 */
 export function AgentIcon({
   presetId,
@@ -174,6 +194,8 @@ export function AgentIcon({
       return <ClaudeIcon className={className} />;
     case "codex":
       return <OpenAIIcon className={className} />;
+    case "pi":
+      return <PiIcon className={className} />;
     default:
       return <Cpu aria-hidden="true" className={cn("size-3.5 shrink-0", className)} />;
   }

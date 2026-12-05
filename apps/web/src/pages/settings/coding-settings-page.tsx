@@ -24,6 +24,7 @@ const INSTALL_COMMANDS: Partial<Record<AgentPresetId, string>> = {
   grok: "curl -fsSL https://x.ai/cli/install.sh | bash",
   codex: "npm install -g @openai/codex",
   claude: "npm install -g @anthropic-ai/claude-code",
+  pi: "curl -fsSL https://pi.dev/install.sh | sh",
 };
 
 function formatProbeVersion(raw: string | null | undefined): string | null {

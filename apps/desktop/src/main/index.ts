@@ -240,6 +240,7 @@ const agentCenter = new AgentCenter({
   getMemoryPrompt: () => memories.promptContext(),
   getSkillsPrompt: () => skillManager.promptContext(),
   usageTracker,
+  piExtensionDir: join(app.getPath("userData"), "pi-bridge"),
 });
 
 /** 中心的事件攒一帧再发给界面。 */
@@ -1355,7 +1356,14 @@ function builtinMcpId(value: unknown): BuiltinMcpId {
 function optionalPresetId(value: unknown): AgentPresetId | undefined {
   if (value === undefined || value === null) return undefined;
   const id = string(value);
-  if (id !== "agy" && id !== "grok" && id !== "codex" && id !== "claude" && id !== "custom") {
+  if (
+    id !== "agy" &&
+    id !== "grok" &&
+    id !== "codex" &&
+    id !== "claude" &&
+    id !== "pi" &&
+    id !== "custom"
+  ) {
     throw new Error(`未知 Agent 预设：${id}`);
   }
   return id;

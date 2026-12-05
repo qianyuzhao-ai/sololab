@@ -101,4 +101,20 @@ describe("AgentBridge", () => {
     expect(bridge.running).toBe(true);
     await bridge.stop();
   });
+
+  it("严格仅按 LF 分帧，不把 JSON 字符串内的 U+2028/U+2029 拆断", async () => {
+    const { bridge, lines, until } = recorder();
+    const payload = JSON.stringify({
+      text: "第一段\u2028第二段\u2029结束",
+    });
+    await bridge.start(
+      shell(
+        `node -e 'process.stdout.write(${JSON.stringify(`${payload}\n`)}); setTimeout(() => process.exit(0), 50)'`,
+      ),
+    );
+    await until(() => lines.length >= 1);
+    expect(lines).toEqual([payload]);
+    expect(JSON.parse(lines[0] ?? "")).toEqual({ text: "第一段\u2028第二段\u2029结束" });
+    await bridge.stop();
+  });
 });

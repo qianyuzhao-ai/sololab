@@ -19,6 +19,7 @@ const NOISE_SEGMENTS = [
   "/.gemini/",
   "/.codex/",
   "/.claude/",
+  "/.pi/",
   "/worktrees/",
   "/Library/Caches/",
   "/Library/Application Support/",

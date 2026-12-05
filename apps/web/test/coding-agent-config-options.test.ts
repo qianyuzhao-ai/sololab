@@ -12,6 +12,7 @@ import {
   partitionConfigOptions,
   pendingConfigOverrides,
   pendingLegacyModeOverride,
+  sortThoughtLevelOptions,
 } from "../src/lib/coding/agent-config-options.ts";
 
 const sampleOptions: SessionConfigOption[] = [
@@ -96,8 +97,16 @@ describe("ACP configOptions 辅助函数", () => {
   });
 
   it("格式化思考等级与模式文案", () => {
+    expect(formatThoughtLevelLabel({ value: "off", name: "Off" })).toBe("关闭");
     expect(formatThoughtLevelLabel({ value: "xhigh", name: "Extra High" })).toBe("极高");
     expect(formatThoughtLevelLabel({ value: "custom-lv", name: "Custom" })).toBe("Custom");
+    expect(
+      sortThoughtLevelOptions([
+        { value: "max", name: "Max" },
+        { value: "off", name: "Off" },
+        { value: "high", name: "High" },
+      ]).map((o) => o.value),
+    ).toEqual(["off", "high", "max"]);
     expect(formatModeOption({ value: "accept-edits", name: "Accept Edits" })).toEqual({
       label: "Accept Edits",
       description: "自动写文件，执行命令前仍需确认",

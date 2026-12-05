@@ -52,6 +52,14 @@ describe("插件页 MCP 配置生成与外部 MCP 导入", () => {
       command: "npx",
       args: ["-y", "mcp-remote", "http://127.0.0.1:47821/mcp"],
     });
+
+    const piCli = buildExternalAppConfig("pi", sampleBuiltins);
+    expect(piCli).toBe(
+      [
+        "pi mcp add sololab_notes --url http://127.0.0.1:47821/mcp",
+        "pi mcp add sololab_browser --url http://127.0.0.1:47827/mcp",
+      ].join("\n"),
+    );
   });
 
   it("解析多格式标准 MCP JSON 并识别冲突与传输类型", () => {

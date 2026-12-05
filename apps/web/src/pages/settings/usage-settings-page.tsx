@@ -63,6 +63,7 @@ const PRESET_LABELS: Record<string, string> = {
   grok: "Grok Build",
   codex: "Codex",
   claude: "Claude Code",
+  pi: "Pi",
   gemini: "Gemini CLI",
   custom: "自定义 Agent",
 };

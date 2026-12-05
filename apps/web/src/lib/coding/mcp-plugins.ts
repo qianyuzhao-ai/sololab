@@ -18,6 +18,7 @@ export type ExternalAppTargetId =
   | "generic"
   | "claude-code"
   | "codex"
+  | "pi"
   | "antigravity"
   | "vscode"
   | "claude-desktop";
@@ -47,6 +48,12 @@ export const EXTERNAL_APP_TARGETS: readonly ExternalAppTargetInfo[] = [
     label: "Codex CLI",
     hint: "追加到 ~/.codex/config.toml",
     language: "toml",
+  },
+  {
+    id: "pi",
+    label: "Pi CLI",
+    hint: "在系统终端运行以下命令，把选中的 SoloLab MCP 加进 ~/.pi/agent/mcp.json",
+    language: "bash",
   },
   {
     id: "antigravity",
@@ -97,6 +104,11 @@ export function buildExternalAppConfig(
       return servers
         .map((item) => `[mcp_servers.${item.id}]\nurl = ${JSON.stringify(item.url)}`)
         .join("\n\n");
+    }
+    case "pi": {
+      return servers
+        .map((item) => `pi mcp add ${shellQuote(item.id)} --url ${shellQuote(item.url)}`)
+        .join("\n");
     }
     case "antigravity": {
       const mcpServers = Object.fromEntries(

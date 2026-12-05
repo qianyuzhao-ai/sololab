@@ -94,6 +94,7 @@ export function saveProjectAgentPreset(project: string | undefined, presetId: Ag
 }
 
 const THOUGHT_LABELS: Record<string, string> = {
+  off: "关闭",
   none: "无",
   minimal: "极低",
   low: "低",
@@ -105,6 +106,7 @@ const THOUGHT_LABELS: Record<string, string> = {
 };
 
 const THOUGHT_ORDER: Record<string, number> = {
+  off: 0,
   none: 0,
   minimal: 1,
   low: 2,

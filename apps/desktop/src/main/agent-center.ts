@@ -70,13 +70,14 @@ import type {
 } from "../shared/agent.ts";
 import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
 import { wrapInjectedSkillsBlock } from "../shared/skills.ts";
-import { AgentBridge, type AgentLaunch } from "./agent-bridge.ts";
+import { AgentBridge, type AgentLaunch, type AgentProcessBridge } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
 import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
+import { clonePiModes, PiAcpBridge } from "./pi-acp-bridge.ts";
 import type { ThreadOrigin, ThreadOrigins } from "./thread-origins.ts";
 import type { UsageTracker } from "./usage-tracker.ts";
 
@@ -109,7 +110,7 @@ type PendingPermissionEntry = {
 
 type AgentSlot = {
   presetId: AgentPresetId;
-  bridge: AgentBridge;
+  bridge: AgentProcessBridge;
   transport: {
     messages: Set<(line: string) => void>;
     closes: Set<(reason: string) => void>;
@@ -155,6 +156,10 @@ export type AgentCenterOptions = {
   usageTracker?: UsageTracker;
   /** 测试用：自定义子进程启动命令，跳过本机 CLI 路径解析。 */
   launchOverride?: (presetId?: AgentPresetId) => Promise<AgentLaunch & { preset?: AgentPreset }>;
+  /** 可选：Pi 桥接扩展的写盘目录。 */
+  piExtensionDir?: string;
+  /** 测试用：覆盖 Pi 会话目录。 */
+  piSessionsDir?: string;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
   restartDelaysMs?: number[];
   stableMs?: number;
@@ -247,6 +252,7 @@ export function extractInitialModes(
 ): SessionModeState | undefined {
   if (!initialized) return undefined;
   if (presetId === "grok") return cloneGrokModes("default");
+  if (presetId === "pi") return clonePiModes("default");
   return undefined;
 }
 
@@ -571,14 +577,18 @@ function extractThoughtOptionFromModelMeta(
 
   const firstEffort = effortOptions[0];
   if (!firstEffort) return null;
+  const optionId =
+    typeof rawMeta.reasoningEffortId === "string" && rawMeta.reasoningEffortId.trim()
+      ? rawMeta.reasoningEffortId.trim()
+      : "reasoning_effort";
   const currentEffort =
     typeof rawMeta.reasoningEffort === "string" &&
     effortOptions.some((item) => item.value === rawMeta.reasoningEffort)
       ? rawMeta.reasoningEffort
       : firstEffort.value;
   return {
-    id: "reasoning_effort",
-    name: "Reasoning Effort",
+    id: optionId,
+    name: optionId === "thought_level" ? "Thinking Level" : "Reasoning Effort",
     category: "thought_level",
     type: "select",
     currentValue: currentEffort,
@@ -904,6 +914,11 @@ export class AgentCenter {
     if (params.presetId) {
       const targetPresetId = params.presetId;
       const { client } = await this.#ensureClient(targetPresetId);
+      if (
+        !this.#slots.get(targetPresetId)?.initialized?.agentCapabilities?.sessionCapabilities?.list
+      ) {
+        return { sessions: [] };
+      }
       const response = await this.#runRpc(targetPresetId, () =>
         client.listSessions({
           cwd: params.cwd,
@@ -923,6 +938,9 @@ export class AgentCenter {
     if (enabledIds.length === 1) {
       const targetId = enabledIds[0] ?? snapshot.activePreset.id;
       const { client } = await this.#ensureClient(targetId);
+      if (!this.#slots.get(targetId)?.initialized?.agentCapabilities?.sessionCapabilities?.list) {
+        return { sessions: [] };
+      }
       const response = await this.#runRpc(targetId, () =>
         client.listSessions({
           cwd: params.cwd,
@@ -1442,14 +1460,22 @@ export class AgentCenter {
   #getOrCreateSlot(presetId: AgentPresetId): AgentSlot {
     const existing = this.#slots.get(presetId);
     if (existing) return existing;
+    const onMessage = (line: string) => {
+      for (const listener of slot.transport.messages) listener(line);
+    };
+    const onClose = (reason: string) => this.#onSlotClosed(slot, reason);
+    const bridge: AgentProcessBridge =
+      presetId === "pi"
+        ? new PiAcpBridge({
+            onMessage,
+            onClose,
+            extensionDir: this.#options.piExtensionDir,
+            sessionsDir: this.#options.piSessionsDir,
+          })
+        : new AgentBridge({ onMessage, onClose });
     const slot: AgentSlot = {
       presetId,
-      bridge: new AgentBridge({
-        onMessage: (line) => {
-          for (const listener of slot.transport.messages) listener(line);
-        },
-        onClose: (reason) => this.#onSlotClosed(slot, reason),
-      }),
+      bridge,
       transport: {
         messages: new Set(),
         closes: new Set(),
@@ -1502,6 +1528,7 @@ export class AgentCenter {
   ): Promise<AgentSessionInfo[]> {
     const slot = this.#slots.get(presetId);
     if (!slot?.client || slot.client.closed) return [];
+    if (!slot.initialized?.agentCapabilities?.sessionCapabilities?.list) return [];
     const client = slot.client;
     const sessions: AgentSessionInfo[] = [];
     let cursor: string | undefined;

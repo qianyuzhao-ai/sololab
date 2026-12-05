@@ -12,7 +12,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AgentPresetId, ArchivedAgentSession } from "../shared/agent.ts";
 
-const VALID_PRESET_IDS = new Set<AgentPresetId>(["agy", "grok", "codex", "claude", "custom"]);
+const VALID_PRESET_IDS = new Set<AgentPresetId>(["agy", "grok", "codex", "claude", "pi", "custom"]);
 
 type DeletedSessionEntry = {
   presetId: AgentPresetId;
