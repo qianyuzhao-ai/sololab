@@ -1,6 +1,14 @@
 import type { PageSearchHit, PageTreeNode } from "@sololab/desktop/api";
-import { ChevronsDownUp, ChevronsUpDown, FolderInput, Plus, SquarePen, Trash2 } from "lucide-react";
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FolderInput,
+  Library,
+  Plus,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
 import { Kbd } from "../../components/ui/kbd.tsx";
@@ -13,8 +21,8 @@ import {
 import { cn } from "../../lib/utils.ts";
 import { RowContextMenu } from "../coding/row-actions.tsx";
 import { PageIcon } from "./page-icon.tsx";
-import { type DropZone, dropPlacement, findTrail, pageTitle } from "./page-tree.ts";
-import { PageTreeRow } from "./page-tree-row.tsx";
+import { collectParentIds, type DropZone, dropPlacement, pageTitle } from "./page-tree.ts";
+import { HighlightedText, PageTreeRow } from "./page-tree-row.tsx";
 
 /** 拖动时带着的数据类型。只认自己的，别处拖进来的文字、文件不当成移动。 */
 const DRAG_TYPE = "application/x-sololab-page";
@@ -30,31 +38,11 @@ function readExpanded(): Set<string> {
   }
 }
 
-/** 把命中的词标出来。terms 是搜索框里用空格隔开的那几个词。 */
-function Highlighted({ text, terms }: { text: string; terms: string[] }): ReactNode {
-  if (!terms.length) return text;
-  const escaped = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  // 用带括号的正则切开：奇数位就是命中的词。
-  const parts = text.split(new RegExp(`(${escaped.join("|")})`, "gi"));
-  let offset = 0;
-  return parts.map((part, index) => {
-    const key = offset;
-    offset += part.length;
-    return index % 2 ? (
-      <mark key={key} className="rounded-xs bg-amber-200 text-foreground dark:bg-amber-500/40">
-        {part}
-      </mark>
-    ) : (
-      part
-    );
-  });
-}
-
 /**
- * 笔记页的左栏：顶部是常驻搜索框和新页面入口，中间是页面树，底部是废纸篓的入口；搜索框里有字时换成搜索结果。
+ * 笔记页的左栏：顶部是常驻搜索框、新建页面和库入口，中间是页面树，底部是废纸篓的入口；搜索框里有字时换成搜索结果。
  * 只管显示和把操作报给外面，读写页面由 notes-page.tsx 做。
  *
- * 页面里能再放页面。有子页面的行悬停时图标变箭头，点箭头展开，点标题打开。
+ * 页面里能再放页面。有子页面的行悬停时图标变箭头，点箭头展开，点标题打开（只打开页面，不自动展开上级）。
  * 挪动有两条路：右键「移到…」，或者直接拖。拖到一行的中间是放进它里面，
  * 拖到上、下边缘是排到它前面、后面，拖到空白处是挪到最外层的最后。
  */
@@ -70,6 +58,8 @@ export function NotesSidebar({
   onRemove,
   onRequestMove,
   onMove,
+  libraryOpen = false,
+  onOpenLibrary,
   trashOpen = false,
   onOpenTrash,
 }: {
@@ -89,6 +79,9 @@ export function NotesSidebar({
   onRequestMove: (id: string) => void;
   /** 拖完了：挪到 parentId 下面（null 是最外层），排第 index 个；不给就排最后。 */
   onMove: (id: string, parentId: string | null, index?: number) => void;
+  /** 正文的位置现在显示的是不是库视图。是的话顶部的「库」入口显示成选中。 */
+  libraryOpen?: boolean;
+  onOpenLibrary: () => void;
   /** 正文的位置现在显示的是不是废纸篓。是的话底部的入口显示成选中。 */
   trashOpen?: boolean;
   onOpenTrash: () => void;
@@ -105,16 +98,6 @@ export function NotesSidebar({
       }
       return next;
     });
-  // 开着的那一页要看得见：把它的上级页面都展开。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换了一页时展开一次，之后人可以自己收起来。
-  useEffect(() => {
-    const parents = selectedId ? findTrail(tree, selectedId)?.slice(0, -1) : undefined;
-    if (parents?.some((page) => !expanded.has(page.id))) {
-      updateExpanded((ids) => {
-        for (const page of parents) ids.add(page.id);
-      });
-    }
-  }, [selectedId, tree]);
 
   // 正在拖的页面，和它现在悬在哪一行的哪个位置（id 是 null 表示悬在空白处）。
   const [dragging, setDragging] = useState<string>();
@@ -142,15 +125,7 @@ export function NotesSidebar({
     window.addEventListener("keydown", focusSearch);
     return () => window.removeEventListener("keydown", focusSearch);
   }, []);
-  const parentIds: string[] = [];
-  const collectParents = (nodes: PageTreeNode[]) => {
-    for (const node of nodes) {
-      if (!node.children.length) continue;
-      parentIds.push(node.id);
-      collectParents(node.children);
-    }
-  };
-  collectParents(tree);
+  const parentIds = collectParentIds(tree);
   const allExpanded = parentIds.length > 0 && parentIds.every((id) => expanded.has(id));
   const expandLabel = allExpanded ? "全部折叠" : "全部展开";
   const endDrag = () => {
@@ -298,14 +273,28 @@ export function NotesSidebar({
             <Kbd>⌘K</Kbd>
           </InputGroupAddon>
         </InputGroup>
-        <Button
-          variant="ghost"
-          aria-label="新页面"
-          className="h-9 w-full justify-start gap-2 px-1.5 font-normal"
-          onClick={() => onCreate()}
-        >
-          <SquarePen className="size-4" /> 新页面
-        </Button>
+        <div className="flex flex-col gap-0.5">
+          <Button
+            variant="ghost"
+            aria-label="新页面"
+            className="h-9 w-full justify-start gap-2 px-1.5 font-normal"
+            onClick={() => onCreate()}
+          >
+            <SquarePen className="size-4" /> 新页面
+          </Button>
+          <Button
+            variant="ghost"
+            aria-label="库"
+            aria-current={libraryOpen || undefined}
+            className={cn(
+              "h-9 w-full justify-start gap-2 px-1.5 font-normal",
+              libraryOpen && "bg-accent",
+            )}
+            onClick={onOpenLibrary}
+          >
+            <Library className="size-4" /> 库
+          </Button>
+        </div>
       </div>
       <div className="group/pages flex h-8 shrink-0 items-center justify-between px-4.5 pb-1">
         <h2 className="text-xs font-medium text-muted-foreground">页面</h2>
@@ -352,12 +341,12 @@ export function NotesSidebar({
                   <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
                     <PageIcon icon={hit.icon} />
                     <span className="truncate">
-                      <Highlighted text={pageTitle(hit.title)} terms={terms} />
+                      <HighlightedText text={pageTitle(hit.title)} terms={terms} />
                     </span>
                   </span>
                   {hit.snippet && (
                     <span className="line-clamp-2 text-xs text-muted-foreground">
-                      <Highlighted text={hit.snippet} terms={terms} />
+                      <HighlightedText text={hit.snippet} terms={terms} />
                     </span>
                   )}
                 </button>

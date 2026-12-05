@@ -13,6 +13,7 @@ const meta = {
     onRemove: () => {},
     onRequestMove: () => {},
     onMove: () => {},
+    onOpenLibrary: () => {},
     onOpenTrash: () => {},
   },
   decorators: [
@@ -84,6 +85,16 @@ export const WithPages: Story = {
         ]),
       ]),
       page("scratch", "随手记"),
+    ],
+  },
+};
+
+export const LibraryOpen: Story = {
+  args: {
+    libraryOpen: true,
+    tree: [
+      page("inbox", "收件箱", [page("ux", "Jarvis UI-UX 快速上手方法")]),
+      page("project", "项目", [page("sololab", "SoloLab")]),
     ],
   },
 };
