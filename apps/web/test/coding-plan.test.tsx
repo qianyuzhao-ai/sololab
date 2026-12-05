@@ -171,7 +171,7 @@ describe("coding plan helpers", () => {
 });
 
 describe("CodingPlanCard & CodingTimeline plan rendering", () => {
-  it("docked 运行中默认展开，全部完成或历史轮次默认收起且不转圈", () => {
+  it("始终直接铺开展示全部步骤，运行中显示转圈态，历史轮次不转圈且无折叠控件", () => {
     const runningHtml = renderToStaticMarkup(
       <CodingPlanCard
         plan={{
@@ -181,15 +181,13 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
             { title: "第三步", status: "skipped" },
           ],
         }}
-        variant="docked"
         isRunning
       />,
     );
-    expect(runningHtml).toContain('data-variant="docked"');
-    expect(runningHtml).toContain('data-state="open"');
     expect(runningHtml).toContain("正在执行第二步");
     expect(runningHtml).toContain("已跳过");
     expect(runningHtml).toContain("animate-spin");
+    expect(runningHtml).not.toContain("<button");
 
     const doneHtml = renderToStaticMarkup(
       <CodingPlanCard
@@ -199,13 +197,13 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
             { title: "第二步", status: "completed" },
           ],
         }}
-        variant="docked"
         isRunning
       />,
     );
-    expect(doneHtml).toContain('data-state="closed"');
     expect(doneHtml).toContain("已完成");
     expect(doneHtml).toContain("2/2");
+    expect(doneHtml).toContain("第一步");
+    expect(doneHtml).toContain("第二步");
 
     const historyInterruptedHtml = renderToStaticMarkup(
       <CodingPlanCard
@@ -216,9 +214,7 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
             { title: "第三步", status: "failed" },
           ],
         }}
-        variant="inline"
         isRunning={false}
-        defaultOpen
       />,
     );
     expect(historyInterruptedHtml).toContain("未完成");
@@ -226,12 +222,17 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
     expect(historyInterruptedHtml).not.toContain("animate-spin");
   });
 
-  it("CodingTimeline 合并 Run update_steps 为执行计划卡片，hidePlan 时隐藏且不漏出原始 JSON", () => {
+  it("CodingTimeline 合并 Run update_steps 为常驻展开的执行计划卡片，并排在执行过程下方与最终回复上方", () => {
     const items: AgentTimelineItem[] = [
       {
         id: "u-1",
         type: "userMessage",
         blocks: [{ type: "text", text: "开始按步骤实现功能" }],
+      },
+      {
+        id: "th-1",
+        type: "thought",
+        text: "先梳理步骤并检查配置。",
       },
       {
         id: "tool-steps-1",
@@ -274,11 +275,17 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
 
     const timelineHtml = renderToStaticMarkup(<CodingTimeline items={items} />);
     expect(timelineHtml).toContain('data-slot="coding-plan-card"');
-    expect(timelineHtml).toContain('data-variant="inline"');
-    expect(timelineHtml).toContain('data-state="closed"');
     expect(timelineHtml).toContain("已完成");
     expect(timelineHtml).toContain("2/2");
+    expect(timelineHtml).toContain("新增本地预检与钩子脚本");
+    expect(timelineHtml).toContain("配置根与桌面端打包脚本");
     expect(timelineHtml).not.toContain("Run update_steps");
+    const tracePos = timelineHtml.indexOf("执行过程 · 1 项");
+    const planPos = timelineHtml.indexOf('data-slot="coding-plan-card"');
+    const replyPos = timelineHtml.indexOf("全部步骤已完成。");
+    expect(tracePos).toBeGreaterThan(-1);
+    expect(planPos).toBeGreaterThan(tracePos);
+    expect(replyPos).toBeGreaterThan(planPos);
 
     const runningTimelineHtml = renderToStaticMarkup(
       <CodingTimeline
@@ -307,15 +314,12 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
       />,
     );
     expect(runningTimelineHtml).toContain('data-slot="coding-plan-card"');
-    expect(runningTimelineHtml).toContain('data-state="open"');
     expect(runningTimelineHtml).toContain("新增本地预检与钩子脚本");
     expect(runningTimelineHtml).toContain("配置根与桌面端打包脚本");
     expect(runningTimelineHtml).toContain("1/2");
     expect(runningTimelineHtml).not.toContain("Run update_steps");
-
-    const hiddenHtml = renderToStaticMarkup(<CodingTimeline items={items} isRunning hidePlan />);
-    expect(hiddenHtml).not.toContain('data-slot="coding-plan-card"');
-    expect(hiddenHtml).not.toContain("Run update_steps");
-    expect(hiddenHtml).toContain("开始按步骤实现功能");
+    expect(runningTimelineHtml.indexOf('data-slot="coding-plan-card"')).toBeGreaterThan(
+      runningTimelineHtml.indexOf("执行过程 · 1 项 · 思考中"),
+    );
   });
 });

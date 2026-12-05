@@ -115,7 +115,6 @@ import {
   composerRequests,
   mentionRequests,
 } from "../../lib/coding/panel-requests.ts";
-import { extractTurnPlan } from "../../lib/coding/plan.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
@@ -135,7 +134,6 @@ import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
-import { CodingPlanCard } from "./coding-plan-card.tsx";
 import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
@@ -475,10 +473,6 @@ function CodingMainContent({
 
   const turns = sessionState?.turns ?? [];
   const activeTurn = turns.filter((turn) => turn.status === "inProgress").at(-1);
-  const activeTurnPlan = useMemo(
-    () => (activeTurn ? extractTurnPlan(activeTurn.items)?.plan : undefined),
-    [activeTurn],
-  );
   const canFork = Boolean(capabilities?.sessionCapabilities?.fork);
   const supportsImage = capabilities?.promptCapabilities?.image !== false;
   const settingsDisabled =
@@ -1291,7 +1285,6 @@ function CodingMainContent({
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
                       answerable={isLastTurn && turn.status !== "inProgress"}
-                      hidePlan={hasComposer && turn === activeTurn && Boolean(activeTurnPlan)}
                       onBranch={
                         sessionId && canFork && isLastTurn && turn.status !== "inProgress"
                           ? () => void onSlashAction("fork")
@@ -1301,7 +1294,7 @@ function CodingMainContent({
                     {turn === activeTurn && (
                       <p
                         role="status"
-                        className="mt-3 flex w-fit items-center gap-2 text-sm text-muted-foreground"
+                        className="mt-4 flex w-fit items-center gap-2 text-sm text-muted-foreground"
                       >
                         {approvals.length ? (
                           "等待审批"
@@ -1473,14 +1466,6 @@ function CodingMainContent({
                   }}
                   onRemove={onRemoveQueuedPrompt}
                   onRetry={onRetryQueuedPrompt}
-                />
-              )}
-              {activeTurn && activeTurnPlan && (
-                <CodingPlanCard
-                  key={`${sessionId ?? "draft"}-${activeTurn.id}`}
-                  plan={activeTurnPlan}
-                  variant="docked"
-                  isRunning
                 />
               )}
               {isNewChat && (

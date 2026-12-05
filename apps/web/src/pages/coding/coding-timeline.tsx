@@ -96,7 +96,6 @@ export function CodingTimeline({
   onResend,
   resendDisabled,
   answerable = false,
-  hidePlan = false,
   onBranch,
 }: {
   items: AgentTimelineItem[];
@@ -109,8 +108,6 @@ export function CodingTimeline({
   resendDisabled?: boolean;
   /** 是否允许交互回答本轮的结构化提问（通常仅最新且已结束的一轮为 true）。 */
   answerable?: boolean;
-  /** 当外层输入框上方正在停靠展示本轮计划时，隐藏对话流内的计划卡片。 */
-  hidePlan?: boolean;
   /** 从当前会话分叉出一个新聊天（只在这一轮结束后有）。 */
   onBranch?: () => void;
 }) {
@@ -230,18 +227,32 @@ export function CodingTimeline({
     ));
   }
 
-  const planNode =
-    turnPlan && !hidePlan ? (
-      <li key="turn-plan">
-        <CodingPlanCard plan={turnPlan.plan} variant="inline" isRunning={isRunning} />
-      </li>
-    ) : null;
+  const planNode = turnPlan ? (
+    <li key="turn-plan">
+      <CodingPlanCard plan={turnPlan.plan} isRunning={isRunning} />
+    </li>
+  ) : null;
   const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
   const firstActivityGroupIndex = groups.findIndex((group) => group.activity);
+  let lastActivityGroupIndex = -1;
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    if (groups[i]?.activity) {
+      lastActivityGroupIndex = i;
+      break;
+    }
+  }
+  // 执行计划紧跟最新一段「执行过程」下方展示（位于「模型回复中」与最终回复上方）；
+  // 若本轮尚无执行过程步骤，则在运行中挂在末尾、结束后挂在用户消息下方。
+  const planAnchorIndex =
+    lastActivityGroupIndex >= 0
+      ? lastActivityGroupIndex
+      : isRunning
+        ? groups.length - 1
+        : leadingUserGroupIndex;
 
   return (
     <ol aria-label="对话记录" className="flex flex-col gap-5">
-      {leadingUserGroupIndex < 0 && planNode}
+      {planAnchorIndex < 0 && planNode}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
           return (
@@ -252,7 +263,7 @@ export function CodingTimeline({
                 onResend={onResend}
                 resendDisabled={resendDisabled}
               />
-              {index === leadingUserGroupIndex && planNode}
+              {index === planAnchorIndex && planNode}
             </Fragment>
           );
         }
@@ -314,6 +325,7 @@ export function CodingTimeline({
                 onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
               />
               {item.type === "toolCall" && renderApprovals(item)}
+              {index === planAnchorIndex && planNode}
             </Fragment>
           );
         }
@@ -371,6 +383,7 @@ export function CodingTimeline({
               </ol>
             </Step>
             {activity.map((entry) => (entry.type === "toolCall" ? renderApprovals(entry) : null))}
+            {index === planAnchorIndex && planNode}
             {beforeReply && (
               <li aria-hidden="true" className="-mt-2.5">
                 <Separator />

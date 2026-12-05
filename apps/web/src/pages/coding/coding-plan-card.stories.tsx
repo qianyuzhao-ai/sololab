@@ -40,36 +40,24 @@ const meta = {
   ],
   args: {
     plan: runningPlan,
-    variant: "docked",
     isRunning: true,
   },
 } satisfies Meta<typeof CodingPlanCard>;
 
 export default meta;
 
-export const DockedRunning: StoryObj<typeof meta> = {};
+export const Running: StoryObj<typeof meta> = {};
 
-export const DockedAllDoneCollapsed: StoryObj<typeof meta> = {
+export const AllDone: StoryObj<typeof meta> = {
   args: {
     plan: completedPlan,
-    variant: "docked",
-    isRunning: true,
-  },
-};
-
-export const InlineCollapsedHistory: StoryObj<typeof meta> = {
-  args: {
-    plan: completedPlan,
-    variant: "inline",
     isRunning: false,
   },
 };
 
-export const InlineMixedExpanded: StoryObj<typeof meta> = {
+export const MixedInterrupted: StoryObj<typeof meta> = {
   args: {
     plan: mixedPlan,
-    variant: "inline",
     isRunning: false,
-    defaultOpen: true,
   },
 };
