@@ -141,3 +141,68 @@ describe("正式发布打包配置 electron-builder.release.mjs", () => {
     expect(cfg.mac.timestamp).toBeUndefined();
   });
 });
+
+describe("打包依赖检查脚本 check-packaged.mjs", () => {
+  const checkPackagedUrl = new URL("../scripts/check-packaged.mjs", import.meta.url).href;
+
+  it("提取静态、重导出和动态导入，并去重排序", async () => {
+    const { extractExternalModules } = (await import(checkPackagedUrl)) as {
+      extractExternalModules: (source: string) => string[];
+    };
+
+    const source = `
+      import "zod";
+      import { z } from "zod";
+      import { streamText } from "ai";
+      export { createOpenAI } from "@ai-sdk/openai";
+      const updater = await import("electron-updater");
+      const pty = await import(\`node-pty\`);
+    `;
+
+    expect(extractExternalModules(source)).toEqual([
+      "@ai-sdk/openai",
+      "ai",
+      "electron-updater",
+      "node-pty",
+      "zod",
+    ]);
+  });
+
+  it("过滤相对路径、绝对路径、Node 内置模块与 electron", async () => {
+    const { extractExternalModules } = (await import(checkPackagedUrl)) as {
+      extractExternalModules: (source: string) => string[];
+    };
+
+    const source = `
+      import "./local.js";
+      import "../parent.js";
+      import "/abs/path.js";
+      import fs from "node:fs";
+      import path from "path";
+      import { app } from "electron";
+      import { createDeepSeek } from "@ai-sdk/deepseek";
+    `;
+
+    expect(extractExternalModules(source)).toEqual(["@ai-sdk/deepseek"]);
+  });
+
+  it("不把字符串、模板字符串、注释或对象方法调用误判为模块", async () => {
+    const { extractExternalModules } = (await import(checkPackagedUrl)) as {
+      extractExternalModules: (source: string) => string[];
+    };
+
+    const source = `
+      const channels = {
+        skillsImport: "skills:import",
+        skillsRemove: "skills:remove",
+      };
+      const doc = 'from "fake-string-pkg" import("fake-dynamic-pkg")';
+      const tpl = \`import "fake-template-pkg"\`;
+      // import "fake-comment-pkg"
+      obj.import("fake-method-pkg");
+      import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+    `;
+
+    expect(extractExternalModules(source)).toEqual(["@modelcontextprotocol/sdk/server/mcp.js"]);
+  });
+});

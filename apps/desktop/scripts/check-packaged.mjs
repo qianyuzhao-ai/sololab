@@ -9,42 +9,98 @@
  * 用法：用打好的 App 自己的程序、以普通 Node 的方式跑这个脚本，参数是包里 app.asar 的路径。
  *   ELECTRON_RUN_AS_NODE=1 SoloLab.app/Contents/MacOS/SoloLab check-packaged.mjs <app.asar>
  */
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { createRequire, isBuiltin } from "node:module";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
-const asar = process.argv[2];
-if (!asar) {
-  console.error("要给 app.asar 的路径");
-  process.exit(1);
+/**
+ * 从主进程打包后的代码里，挑出运行时才加载的外部库名。
+ * 用 TypeScript 把代码解析成语法树（AST，就是按代码结构拆开的树形结构），
+ * 只认真正的 import / export 语句，不拿正则硬扫，免得把普通字符串或注释误当成模块名。
+ */
+export function extractExternalModules(source) {
+  const sourceFile = ts.createSourceFile(
+    "index.js",
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.JS,
+  );
+  const names = new Set();
+
+  function record(spec) {
+    if (!spec || spec.startsWith(".") || spec.startsWith("/")) return;
+    // Node 自带的和 electron 不用查：electron 只在真正的主进程里才有。
+    if (spec.startsWith("node:") || isBuiltin(spec) || spec === "electron") return;
+    names.add(spec);
+  }
+
+  function visit(node) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      record(node.moduleSpecifier.text);
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      record(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      record(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return [...names].sort();
 }
-const entry = join(asar, "out", "main", "index.js");
-const require = createRequire(entry);
 
-// 主进程打包后的文件里，没被打进去、运行时才去找的库，都是 from "名字" 或 import("名字") 的样子。
-const source = readFileSync(entry, "utf8");
-const names = new Set();
-for (const match of source.matchAll(/(?:from|import)\s*\(?\s*["']([^"'./][^"']*)["']/g)) {
-  const name = match[1];
-  // Node 自带的和 electron 不用查：electron 只在真正的主进程里才有。
-  if (name.startsWith("node:") || name === "electron") continue;
-  names.add(name);
-}
+async function main() {
+  const asar = process.argv[2];
+  if (!asar) {
+    console.error("要给 app.asar 的路径");
+    process.exit(1);
+  }
+  const entry = join(resolve(asar), "out", "main", "index.js");
+  const require = createRequire(entry);
 
-let failed = false;
-for (const name of [...names].sort()) {
-  try {
-    await import(require.resolve(name));
-    console.log(`  ✓ ${name}`);
-  } catch (error) {
-    failed = true;
-    const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    console.error(`  ✗ ${name}：${reason}`);
+  const source = readFileSync(entry, "utf8");
+  const names = extractExternalModules(source);
+
+  let failed = false;
+  for (const name of names) {
+    try {
+      await import(require.resolve(name));
+      console.log(`  ✓ ${name}`);
+    } catch (error) {
+      failed = true;
+      const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      console.error(`  ✗ ${name}：${reason}`);
+    }
+  }
+  if (failed) {
+    console.error(
+      "\n有库在打好的包里加载不了。多半是缺依赖：把报错里说找不到的包加进 apps/desktop 的 dependencies。",
+    );
+    process.exit(1);
   }
 }
-if (failed) {
-  console.error(
-    "\n有库在打好的包里加载不了。多半是缺依赖：把报错里说找不到的包加进 apps/desktop 的 dependencies。",
-  );
-  process.exit(1);
+
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
+  await main();
 }
