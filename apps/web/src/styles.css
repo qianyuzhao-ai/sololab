@@ -558,7 +558,7 @@
 }
 
 .dark {
-  --background: oklch(0.213423 0 0);
+  --background: oklch(0.251965 0 0);
   --foreground: oklch(0.952339 0.00288 84.559);
   --card: var(--sidebar);
   --card-foreground: var(--foreground);
@@ -566,28 +566,28 @@
   --popover-foreground: var(--foreground);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
+  --secondary: oklch(0.317136 0 0);
   --secondary-foreground: var(--foreground);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --muted: oklch(0.317136 0 0);
+  --muted-foreground: oklch(0.735 0 0);
+  --accent: oklch(0.317136 0 0);
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 16%);
   --ring: oklch(0.556 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.243535 0 0);
-  --sidebar-foreground: oklch(0.757207 0 0);
+  --chart-5: oklch(0.317136 0 0);
+  --sidebar: oklch(0.285017 0 0);
+  --sidebar-foreground: oklch(0.775 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
   --sidebar-primary-foreground: var(--foreground);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent: oklch(0.317136 0 0);
   --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: oklch(1 0 0 / 11%);
   --sidebar-ring: oklch(0.556 0 0);
   --sololab-scrollbar-thumb: oklch(1 0 0 / 38%);
   --sololab-scrollbar-thumb-hover: oklch(1 0 0 / 54%);
@@ -645,15 +645,15 @@
   --bn-colors-selected-text: var(--foreground);
   --bn-colors-border: var(--border);
   /* 深色下的高亮底色改为低饱和暗色阶（类似 Notion），避免默认亮色块刺眼。 */
-  --bn-colors-highlights-gray-background: oklch(0.32 0 0);
-  --bn-colors-highlights-brown-background: oklch(0.31 0.032 52);
-  --bn-colors-highlights-red-background: oklch(0.31 0.068 25);
-  --bn-colors-highlights-orange-background: oklch(0.32 0.064 60);
-  --bn-colors-highlights-yellow-background: oklch(0.33 0.06 92);
-  --bn-colors-highlights-green-background: oklch(0.31 0.048 158);
-  --bn-colors-highlights-blue-background: oklch(0.31 0.058 240);
-  --bn-colors-highlights-purple-background: oklch(0.31 0.064 295);
-  --bn-colors-highlights-pink-background: oklch(0.31 0.066 348);
+  --bn-colors-highlights-gray-background: oklch(0.355 0 0);
+  --bn-colors-highlights-brown-background: oklch(0.345 0.032 52);
+  --bn-colors-highlights-red-background: oklch(0.345 0.068 25);
+  --bn-colors-highlights-orange-background: oklch(0.355 0.064 60);
+  --bn-colors-highlights-yellow-background: oklch(0.365 0.06 92);
+  --bn-colors-highlights-green-background: oklch(0.345 0.048 158);
+  --bn-colors-highlights-blue-background: oklch(0.345 0.058 240);
+  --bn-colors-highlights-purple-background: oklch(0.345 0.064 295);
+  --bn-colors-highlights-pink-background: oklch(0.345 0.066 348);
 }
 
 @theme inline {
