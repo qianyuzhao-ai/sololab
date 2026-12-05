@@ -20,6 +20,14 @@ import {
   type UsageUpdate,
 } from "@sololab/desktop/api";
 import { toolLabel } from "../tool-labels.ts";
+import { stripInjectedMentionsText } from "./agent-mentions.ts";
+import { stripLocalAttachmentsText } from "./local-attachments.ts";
+
+export type SessionTurnImages = {
+  turnIndex: number;
+  signature: string;
+  paths: string[];
+};
 
 export type AgentUserItem = {
   id: string;
@@ -233,11 +241,130 @@ function inferTurnBoundsFromItems(items: readonly AgentTimelineItem[]): {
 function userPromptSignature(turn: AgentTurn): string {
   const user = turn.items.find((item): item is AgentUserItem => item.type === "userMessage");
   if (!user) return "";
-  return user.blocks
+  const joined = user.blocks
     .filter((block): block is Extract<AgentPromptInput, { type: "text" }> => block.type === "text")
-    .map((block) => stripInjectedSkillsText(stripInjectedMemoryText(block.text)).trim())
-    .filter(Boolean)
+    .map((block) => block.text)
     .join("\n");
+  if (!joined) return "";
+  const cleaned = stripLocalAttachmentsText(
+    stripInjectedMentionsText(stripInjectedSkillsText(stripInjectedMemoryText(joined))),
+  );
+  return cleaned.replace(/\s+/g, " ").trim();
+}
+
+function isImagePromptBlock(
+  block: AgentPromptInput,
+): block is Extract<AgentPromptInput, { type: "localImage" | "image" }> {
+  return block.type === "localImage" || block.type === "image";
+}
+
+function hasImagePromptBlocks(blocks: readonly AgentPromptInput[]): boolean {
+  return blocks.some(isImagePromptBlock);
+}
+
+/** 提取会话中各轮用户消息附带的本地图片路径，供重启或 `session/load` 重放后还原预览。 */
+export function extractSessionSentImages(state: AgentSessionState): SessionTurnImages[] {
+  const records: SessionTurnImages[] = [];
+  for (let turnIndex = 0; turnIndex < state.turns.length; turnIndex += 1) {
+    const turn = state.turns[turnIndex];
+    if (!turn) continue;
+    const paths: string[] = [];
+    const seen = new Set<string>();
+    for (const item of turn.items) {
+      if (item.type !== "userMessage") continue;
+      for (const block of item.blocks) {
+        if (block.type !== "localImage" || !block.path.trim()) continue;
+        const normalized = block.path.trim();
+        if (seen.has(normalized)) continue;
+        seen.add(normalized);
+        paths.push(normalized);
+      }
+    }
+    if (paths.length > 0) {
+      records.push({
+        turnIndex,
+        signature: userPromptSignature(turn),
+        paths,
+      });
+    }
+  }
+  return records;
+}
+
+/**
+ * 将本地持久化的用户发送图片路径还原到 `session/load` 重放结果中。
+ * 部分 ACP Agent（如 `agy acp`）重放历史时只回放用户文本不回放图片块；
+ * 若服务端已经回放了图片块（如 Pi），则保持原样不重复追加。
+ */
+export function restoreSessionSentImages(
+  state: AgentSessionState,
+  saved: readonly SessionTurnImages[],
+): AgentSessionState {
+  if (saved.length === 0 || state.turns.length === 0) return state;
+  const usedTurnIndices = new Set<number>();
+  const additionsByTurn = new Map<number, string[]>();
+
+  for (const record of saved) {
+    if (record.paths.length === 0) continue;
+    let matchedIndex = -1;
+    const direct = state.turns[record.turnIndex];
+    if (
+      direct &&
+      !usedTurnIndices.has(record.turnIndex) &&
+      userPromptSignature(direct) === record.signature
+    ) {
+      matchedIndex = record.turnIndex;
+    } else if (record.signature) {
+      matchedIndex = state.turns.findIndex(
+        (candidate, idx) =>
+          !usedTurnIndices.has(idx) && userPromptSignature(candidate) === record.signature,
+      );
+    } else if (direct && !usedTurnIndices.has(record.turnIndex)) {
+      const hasUser = direct.items.some((item) => item.type === "userMessage");
+      if (!hasUser) matchedIndex = record.turnIndex;
+    }
+    if (matchedIndex < 0) continue;
+    usedTurnIndices.add(matchedIndex);
+    additionsByTurn.set(matchedIndex, record.paths);
+  }
+
+  if (additionsByTurn.size === 0) return state;
+
+  let changed = false;
+  const turns = state.turns.map((turn, index) => {
+    const paths = additionsByTurn.get(index);
+    if (!paths || paths.length === 0) return turn;
+    const userIndex = turn.items.findIndex((item) => item.type === "userMessage");
+    const imageBlocks: AgentPromptInput[] = paths.map((path) => ({ type: "localImage", path }));
+    if (userIndex < 0) {
+      changed = true;
+      const syntheticUser: AgentUserItem = {
+        id: `${turn.id}-user-restored`,
+        type: "userMessage",
+        blocks: imageBlocks,
+      };
+      return {
+        ...turn,
+        items: [syntheticUser, ...turn.items],
+      };
+    }
+    const existingUser = turn.items[userIndex] as AgentUserItem;
+    if (hasImagePromptBlocks(existingUser.blocks)) {
+      return turn;
+    }
+    changed = true;
+    const updatedUser: AgentUserItem = {
+      ...existingUser,
+      blocks: [...existingUser.blocks, ...imageBlocks],
+      ...(existingUser.rawBlocks ? { rawBlocks: [...existingUser.rawBlocks, ...imageBlocks] } : {}),
+    };
+    return {
+      ...turn,
+      items: turn.items.map((item, idx) => (idx === userIndex ? updatedUser : item)),
+    };
+  });
+
+  return changed ? { ...state, turns } : state;
 }
 
 /** loadSession 完成后把重放出来的未收尾轮次标记为 completed，补全可推导的时间范围并标记已加载。 */
@@ -293,14 +420,36 @@ export function preserveReplayTimings(
     const prevTools = new Map<string, AgentToolCallItem>();
     const prevMessages: AgentMessageItem[] = [];
     const prevThoughts: AgentThoughtItem[] = [];
+    const prevUserImages: AgentPromptInput[] = [];
     for (const entry of prevTurn.items) {
       if (entry.type === "toolCall") prevTools.set(entry.toolCallId, entry);
       else if (entry.type === "agentMessage") prevMessages.push(entry);
       else if (entry.type === "thought") prevThoughts.push(entry);
+      else if (entry.type === "userMessage") {
+        for (const block of entry.blocks) {
+          if (isImagePromptBlock(block)) prevUserImages.push(block);
+        }
+      }
     }
     let msgIdx = 0;
     let thoughtIdx = 0;
+    let restoredUserImages = false;
     const items = turn.items.map((item) => {
+      if (item.type === "userMessage") {
+        if (
+          restoredUserImages ||
+          prevUserImages.length === 0 ||
+          hasImagePromptBlocks(item.blocks)
+        ) {
+          return item;
+        }
+        restoredUserImages = true;
+        return {
+          ...item,
+          blocks: [...item.blocks, ...prevUserImages],
+          ...(item.rawBlocks ? { rawBlocks: [...item.rawBlocks, ...prevUserImages] } : {}),
+        };
+      }
       if (item.type === "toolCall") {
         const prev = prevTools.get(item.toolCallId);
         if (!prev) return item;

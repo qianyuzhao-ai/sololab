@@ -5,11 +5,13 @@ import {
   applySessionUpdate,
   createSessionState,
   extractAgentTier,
+  extractSessionSentImages,
   finishLocalTurn,
   finishSessionReplay,
   looksCompactedUsage,
   preserveReplayTimings,
   resetSessionTimeline,
+  restoreSessionSentImages,
   startLocalTurn,
 } from "../src/lib/coding/session-reducer.ts";
 
@@ -423,5 +425,81 @@ describe("ACP session-reducer", () => {
     expect(
       (coldReplay.turns[0]?.completedAtMs ?? 0) - (coldReplay.turns[0]?.startedAtMs ?? 0),
     ).toBe(6_000);
+  });
+
+  it("preserveReplayTimings 与 restoreSessionSentImages 在重放缺失图片块时还原图片且不重复追加", () => {
+    let live = createSessionState();
+    live = startLocalTurn(live, {
+      id: "turn-img-1",
+      blocks: [
+        { type: "text", text: "看看这张截图里的问题" },
+        { type: "localImage", path: "/Users/hugo/pasted-images/shot-1.png" },
+      ],
+      startedAtMs: 20_000,
+    });
+    live = finishLocalTurn(live, "turn-img-1", {
+      ok: true,
+      response: { stopReason: "end_turn" },
+      completedAtMs: 22_000,
+    });
+
+    const savedImages = extractSessionSentImages(live);
+    expect(savedImages).toEqual([
+      {
+        turnIndex: 0,
+        signature: "看看这张截图里的问题",
+        paths: ["/Users/hugo/pasted-images/shot-1.png"],
+      },
+    ]);
+
+    // 1) 模拟重放只返回文本、未返回图片块：preserveReplayTimings 自动从本地状态合并图片
+    let replayed = resetSessionTimeline(live);
+    replayed = applySessionUpdate(replayed, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "看看这张截图里的问题" },
+    });
+    const mergedFromSnapshot = preserveReplayTimings(finishSessionReplay(replayed), live);
+    const mergedUser = mergedFromSnapshot.turns[0]?.items[0];
+    expect(mergedUser?.type).toBe("userMessage");
+    if (mergedUser?.type === "userMessage") {
+      expect(mergedUser.blocks).toContainEqual({
+        type: "localImage",
+        path: "/Users/hugo/pasted-images/shot-1.png",
+      });
+    }
+
+    // 2) 无本地全量快照时，通过独立持久化的 savedImages 还原图片
+    const restoredCold = restoreSessionSentImages(finishSessionReplay(replayed), savedImages);
+    const coldUser = restoredCold.turns[0]?.items[0];
+    expect(coldUser?.type).toBe("userMessage");
+    if (coldUser?.type === "userMessage") {
+      expect(coldUser.blocks).toContainEqual({
+        type: "localImage",
+        path: "/Users/hugo/pasted-images/shot-1.png",
+      });
+    }
+
+    // 3) 服务端重放已经包含 image 块（如 Pi）时，不重复追加
+    let replayWithServerImage = createSessionState();
+    replayWithServerImage = applySessionUpdate(replayWithServerImage, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "看看这张截图里的问题" },
+    });
+    replayWithServerImage = applySessionUpdate(replayWithServerImage, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+    });
+    const deduped = restoreSessionSentImages(
+      finishSessionReplay(replayWithServerImage),
+      savedImages,
+    );
+    const dedupedUser = deduped.turns[0]?.items[0];
+    expect(dedupedUser?.type).toBe("userMessage");
+    if (dedupedUser?.type === "userMessage") {
+      const imageBlocks = dedupedUser.blocks.filter(
+        (b) => b.type === "image" || b.type === "localImage",
+      );
+      expect(imageBlocks).toHaveLength(1);
+    }
   });
 });

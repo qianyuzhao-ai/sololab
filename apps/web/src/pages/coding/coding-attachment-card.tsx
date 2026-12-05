@@ -85,10 +85,13 @@ export function CodingAttachmentCard({
         <Button
           variant="secondary"
           size="icon-xs"
-          className="absolute right-1 top-1 rounded-full shadow-sm"
+          className="absolute right-1 top-1 z-20 rounded-full shadow-sm"
           aria-label={`移除 ${name}`}
           disabled={disabled}
-          onClick={onRemove}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
         >
           <X />
         </Button>

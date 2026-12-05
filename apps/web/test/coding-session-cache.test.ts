@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  copySessionSentImages,
   readAgentConfigTemplate,
+  readSessionSentImages,
   readSessionSnapshot,
+  removeSessionSentImages,
   removeSessionSnapshot,
   writeAgentConfigTemplate,
+  writeSessionSentImages,
   writeSessionSnapshot,
 } from "../src/lib/coding/session-cache.ts";
-import { createSessionState, startLocalTurn } from "../src/lib/coding/session-reducer.ts";
+import {
+  applySessionUpdate,
+  createSessionState,
+  startLocalTurn,
+} from "../src/lib/coding/session-reducer.ts";
 
 describe("本地会话快照与 Agent 配置模板缓存", () => {
   beforeEach(() => {
@@ -67,5 +75,46 @@ describe("本地会话快照与 Agent 配置模板缓存", () => {
     expect(template?.configOptions).toHaveLength(1);
     expect(template?.modes?.currentModeId).toBe("default");
     expect(readAgentConfigTemplate("claude")).toBeUndefined();
+  });
+
+  it("独立持久化已发送图片路径：即使全量快照超限被丢弃，图片记录仍可恢复并支持分叉与清理", () => {
+    let state = createSessionState({ title: "长对话", hydrated: true });
+    state = startLocalTurn(state, {
+      id: "turn-1",
+      blocks: [
+        { type: "text", text: "帮我看下这张截图" },
+        { type: "localImage", path: "/Users/hugo/pasted-images/demo.png" },
+      ],
+    });
+    // 构造超大回复使全量快照超过 350KB 上限
+    state = applySessionUpdate(state, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "x".repeat(400_000) },
+    });
+
+    writeSessionSnapshot("agy", "sess-huge", state);
+    expect(readSessionSnapshot("agy", "sess-huge")).toBeUndefined();
+    expect(readSessionSentImages("agy", "sess-huge")).toEqual([
+      {
+        turnIndex: 0,
+        signature: "帮我看下这张截图",
+        paths: ["/Users/hugo/pasted-images/demo.png"],
+      },
+    ]);
+
+    copySessionSentImages("agy", "sess-huge", "sess-fork");
+    expect(readSessionSentImages("agy", "sess-fork")).toEqual([
+      {
+        turnIndex: 0,
+        signature: "帮我看下这张截图",
+        paths: ["/Users/hugo/pasted-images/demo.png"],
+      },
+    ]);
+
+    writeSessionSentImages("agy", "sess-huge", createSessionState({ hydrated: true }));
+    expect(readSessionSentImages("agy", "sess-huge")).toHaveLength(1);
+
+    removeSessionSentImages("agy", "sess-huge");
+    expect(readSessionSentImages("agy", "sess-huge")).toEqual([]);
   });
 });

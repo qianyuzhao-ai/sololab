@@ -126,10 +126,14 @@ import {
 } from "../../lib/coding/project-grouping.ts";
 import {
   type AgentConfigTemplate,
+  copySessionSentImages,
   readAgentConfigTemplate,
+  readSessionSentImages,
   readSessionSnapshot,
+  removeSessionSentImages,
   removeSessionSnapshot,
   writeAgentConfigTemplate,
+  writeSessionSentImages,
   writeSessionSnapshot,
 } from "../../lib/coding/session-cache.ts";
 import {
@@ -142,6 +146,7 @@ import {
   finishSessionReplay,
   preserveReplayTimings,
   resetSessionTimeline,
+  restoreSessionSentImages,
   startLocalTurn,
 } from "../../lib/coding/session-reducer.ts";
 import {
@@ -478,6 +483,7 @@ export function CodingWorkspace({
     rightExpanded,
   };
   const allSessionsRef = useRef<AgentSessionInfo[]>([]);
+  const sessionPresetByIdRef = useRef(new Map<string, AgentPresetId>());
   const projectPathByKeyRef = useRef(new Map<string, string>());
   const pendingCompletionNotifyRef = useRef(
     new Map<
@@ -800,6 +806,8 @@ export function CodingWorkspace({
         rememberConfigTemplate(targetPresetId, cached.configOptions, cached.modes);
       }
 
+      const savedImages = readSessionSentImages(targetPresetId, target.sessionId);
+      sessionPresetByIdRef.current.set(target.sessionId, targetPresetId);
       setLoadingSessionId(target.sessionId);
       setSessions((current) => ({
         ...current,
@@ -856,7 +864,7 @@ export function CodingWorkspace({
           rememberConfigTemplate(targetPresetId, syncedConfigOptions, syncedModes);
           setSessions((current) => {
             const base = current[target.sessionId] ?? createSessionState();
-            const nextState = preserveReplayTimings(
+            const withTimings = preserveReplayTimings(
               finishSessionReplay(
                 applySessionMetadata(base, {
                   title: info?.title ?? undefined,
@@ -868,6 +876,7 @@ export function CodingWorkspace({
               ),
               timingSource,
             );
+            const nextState = restoreSessionSentImages(withTimings, savedImages);
             writeSessionSnapshot(targetPresetId, target.sessionId, nextState);
             return {
               ...current,
@@ -1168,6 +1177,7 @@ export function CodingWorkspace({
       updatedAt: new Date().toISOString(),
       presetId: sessionPresetId,
     };
+    sessionPresetByIdRef.current.set(result.sessionId, sessionPresetId);
     setSessions((current) => ({ ...current, [result.sessionId]: initialState }));
     setCreatedSessions((items) => [
       created,
@@ -1196,9 +1206,16 @@ export function CodingWorkspace({
       discardedSessionsRef.current.delete(sessionId);
       pendingCompletionNotifyRef.current.delete(sessionId);
       setUnreadSessionIds((current) => markSessionRead(current, sessionId));
+      const sessionPresetId =
+        sessionPresetByIdRef.current.get(sessionId) ??
+        allSessionsRef.current.find((item) => item.sessionId === sessionId)?.presetId ??
+        (activeRef.current?.sessionId === sessionId ? activeRef.current.presetId : undefined) ??
+        defaultPresetId;
       setSessions((current) => {
         const base = current[sessionId] ?? createSessionState();
-        return { ...current, [sessionId]: startLocalTurn(base, { id: turnId, blocks }) };
+        const next = startLocalTurn(base, { id: turnId, blocks });
+        writeSessionSentImages(sessionPresetId, sessionId, next);
+        return { ...current, [sessionId]: next };
       });
 
       try {
@@ -1252,7 +1269,7 @@ export function CodingWorkspace({
         throw err;
       }
     },
-    [api, hasWaitingPrompt, isSteeringPrompt, onAuthRequired, queryClient],
+    [api, defaultPresetId, hasWaitingPrompt, isSteeringPrompt, onAuthRequired, queryClient],
   );
 
   useEffect(() => {
@@ -1326,6 +1343,8 @@ export function CodingWorkspace({
     if (Object.keys(sourceChoices).length > 0) {
       saveSessionConfigChoices(targetPresetId, result.sessionId, sourceChoices);
     }
+    copySessionSentImages(targetPresetId, target.sessionId, result.sessionId);
+    sessionPresetByIdRef.current.set(result.sessionId, targetPresetId);
     const created: AgentSessionInfo = {
       sessionId: result.sessionId,
       cwd,
@@ -1357,7 +1376,9 @@ export function CodingWorkspace({
       clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
     }
     removeSessionSnapshot(targetPresetId, target.sessionId);
+    removeSessionSentImages(targetPresetId, target.sessionId);
     removeSessionConfigChoices(targetPresetId, target.sessionId);
+    sessionPresetByIdRef.current.delete(target.sessionId);
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
     setPreviewSnapshots((current) => {
       if (!(target.sessionId in current)) return current;

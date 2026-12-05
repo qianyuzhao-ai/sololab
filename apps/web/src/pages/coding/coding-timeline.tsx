@@ -25,6 +25,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { ImagePreviewDialog } from "../../components/image-preview-dialog.tsx";
 import { Markdown } from "../../components/markdown.tsx";
 import {
   Attachment,
@@ -32,6 +33,7 @@ import {
   AttachmentDescription,
   AttachmentMedia,
   AttachmentTitle,
+  AttachmentTrigger,
 } from "../../components/ui/attachment.tsx";
 import { Bubble, BubbleContent } from "../../components/ui/bubble.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -966,6 +968,20 @@ function TimelineItem({
   }
 }
 
+function localPathFromImageUri(uri?: string | null): string | undefined {
+  if (!uri) return undefined;
+  const trimmed = uri.trim();
+  if (trimmed.startsWith("/")) return trimmed;
+  if (trimmed.startsWith("file://")) {
+    try {
+      return decodeURIComponent(new URL(trimmed).pathname);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 export function UserAttachment({
   part,
   imageClassName = "w-24!",
@@ -973,7 +989,12 @@ export function UserAttachment({
   part: Exclude<AgentPromptInput, { type: "text" }>;
   imageClassName?: string;
 }) {
-  const path = part.type === "localImage" ? part.path : undefined;
+  const path =
+    part.type === "localImage"
+      ? part.path
+      : part.type === "image" && !part.data
+        ? localPathFromImageUri(part.uri)
+        : undefined;
   const [preview, setPreview] = useState<{ path: string; image?: string; error?: boolean }>();
   useEffect(() => {
     if (!path || !isDesktop) return;
@@ -1007,12 +1028,13 @@ export function UserAttachment({
       );
     }
     case "image": {
+      const fallbackLocal = path && preview?.path === path ? preview : undefined;
       const dataUrl = part.data
         ? `data:${part.mimeType || "image/png"};base64,${part.data}`
-        : undefined;
+        : fallbackLocal?.image;
       return (
         <MediaAttachment
-          title="图片"
+          title={fallbackLocal?.error ? "无法预览图片" : "图片"}
           image={dataUrl}
           icon={<Image aria-hidden="true" />}
           imageClassName={imageClassName}
@@ -1057,34 +1079,66 @@ function MediaAttachment({
   thumbnailOnly?: boolean;
 }) {
   const [failedImage, setFailedImage] = useState<string>();
+  const [previewOpen, setPreviewOpen] = useState(false);
   const preview =
     image &&
     image !== failedImage &&
     /^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,/i.test(image);
+  const previewSrc = preview ? image : undefined;
+
+  useEffect(() => {
+    if (!previewSrc) setPreviewOpen(false);
+  }, [previewSrc]);
+
   return (
-    <Attachment
-      size="sm"
-      className={thumbnailOnly ? "min-w-0" : undefined}
-      aria-label={thumbnailOnly ? title : undefined}
-    >
-      {preview ? (
-        <AttachmentMedia variant="image" className={imageClassName}>
-          <img src={image} alt={title} loading="lazy" onError={() => setFailedImage(image)} />
-        </AttachmentMedia>
-      ) : icon ? (
-        <AttachmentMedia className={thumbnailOnly ? imageClassName : undefined}>
-          {icon}
-        </AttachmentMedia>
-      ) : null}
-      {!thumbnailOnly && (
-        <AttachmentContent>
-          <AttachmentTitle>{title}</AttachmentTitle>
-          {description && (
-            <AttachmentDescription title={description}>{description}</AttachmentDescription>
-          )}
-        </AttachmentContent>
+    <>
+      <Attachment
+        size="sm"
+        className={thumbnailOnly ? "min-w-0" : undefined}
+        aria-label={thumbnailOnly ? title : undefined}
+      >
+        {previewSrc ? (
+          <AttachmentMedia variant="image" className={imageClassName}>
+            <img
+              src={previewSrc}
+              alt={title}
+              loading="lazy"
+              className="transition-transform duration-150 group-hover/attachment:scale-[1.03]"
+              onError={() => setFailedImage(previewSrc)}
+            />
+          </AttachmentMedia>
+        ) : icon ? (
+          <AttachmentMedia className={thumbnailOnly ? imageClassName : undefined}>
+            {icon}
+          </AttachmentMedia>
+        ) : null}
+        {!thumbnailOnly && (
+          <AttachmentContent>
+            <AttachmentTitle>{title}</AttachmentTitle>
+            {description && (
+              <AttachmentDescription title={description}>{description}</AttachmentDescription>
+            )}
+          </AttachmentContent>
+        )}
+        {previewSrc && (
+          <AttachmentTrigger
+            aria-label={`预览${title}`}
+            title="点击查看大图"
+            className="cursor-zoom-in rounded-xl"
+            onClick={() => setPreviewOpen(true)}
+            onDoubleClick={() => setPreviewOpen(true)}
+          />
+        )}
+      </Attachment>
+      {previewSrc && (
+        <ImagePreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          src={previewSrc}
+          alt={title}
+        />
       )}
-    </Attachment>
+    </>
   );
 }
 
