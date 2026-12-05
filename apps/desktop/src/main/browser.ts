@@ -1,22 +1,48 @@
 /**
  * Coding 工作台的内置浏览器：每个标签页是一个 WebContentsView（原生视图），叠在界面里浏览器面板的位置上。
- * 界面负责算位置、大小，这里只管创建、移动、导航和回传事件。
+ * 界面负责算位置、大小，这里管创建、移动、导航、回传事件，以及通过本机 MCP 给 Agent 操作。
  *
- * 跟原来 Tauri 版的 Rust 代码（已删，在 git 历史里能找到）的规矩一样：
  * - 所有标签共用一个独立的持久化分区 persist:browser，登录状态重启后还在，跟 App 自己的数据完全分开；
  * - 不加预加载脚本，开沙箱，网页碰不到 window.sololab；
  * - 只开 http 和 https；网页要开新窗口时，交给界面开成新标签；
  * - 摄像头、定位、通知这些权限一律拒绝，只允许写剪贴板；
- * - 页面的报错（控制台 error、没接住的异常、加载失败）推给界面，可以一键填进 Codex 的输入框。
+ * - 页面的所有控制台消息和加载失败都会记在对应标签里，error 级别还会推给界面角标。
  */
+
+import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { type BrowserWindow, type Rectangle, session, shell, WebContentsView } from "electron";
-import type { BrowserEvent, BrowserRect } from "../shared/api.ts";
+import type { BrowserControlEvent, BrowserEvent, BrowserRect } from "../shared/api.ts";
+import {
+  type BrowserClickResult,
+  type BrowserConsoleLevel,
+  type BrowserConsoleMessage,
+  type BrowserEvaluateResult,
+  type BrowserMcpController,
+  type BrowserNavigateAction,
+  type BrowserScreenshotResult,
+  type BrowserScrollResult,
+  type BrowserSnapshotResult,
+  type BrowserTabInfo,
+  type BrowserTypeResult,
+  type BrowserWaitResult,
+  type BrowserWaitUntil,
+  buildCheckConditionScript,
+  buildEvaluateScript,
+  buildResolveElementCenterScript,
+  buildScrollScript,
+  buildSnapshotScript,
+  buildTypeElementScript,
+  parseKeyCombo,
+} from "./browser-page-scripts.ts";
 
 const PARTITION = "persist:browser";
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** 页面里点链接、跳转时允许的协议。about:blank、blob、data 是网页自己会用到的。 */
 const NAVIGABLE = new Set(["http:", "https:", "about:", "blob:", "data:"]);
+const MAX_CONSOLE_MESSAGES = 200;
+const DEFAULT_VIEW_BOUNDS: BrowserRect = { x: 0, y: 0, width: 1280, height: 800 };
+const UI_OPEN_HANDOFF_MS = 500;
 
 /** 只开 http、https。别的协议（file、javascript、自定义协议）一律拒绝。 */
 export function parseUrl(url: string): string {
@@ -41,6 +67,20 @@ function toBounds({ x, y, width, height }: BrowserRect): Rectangle {
   };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 let sessionReady = false;
 
 /** 浏览器分区的权限设置，只做一次。 */
@@ -58,111 +98,131 @@ function browserSession() {
   return browser;
 }
 
-export class Browsers {
-  readonly #window: () => BrowserWindow | undefined;
-  readonly #views = new Map<string, WebContentsView>();
+type LoadSignal =
+  | { type: "dom" }
+  | { type: "load" }
+  | { type: "error"; error: string }
+  | { type: "closed" };
 
-  constructor(window: () => BrowserWindow | undefined) {
+type BrowserTabEntry = {
+  id: string;
+  view: WebContentsView;
+  url: string;
+  title: string;
+  loading: boolean;
+  domReady: boolean;
+  lastLoadError?: string;
+  visible: boolean;
+  bounds: BrowserRect;
+  lastActiveAt: number;
+  onEvent?: (event: BrowserEvent) => void;
+  consoleMessages: BrowserConsoleMessage[];
+  createdByMcp: boolean;
+  loadWaiters: Set<(signal: LoadSignal) => void>;
+};
+
+export class Browsers implements BrowserMcpController {
+  readonly #window: () => BrowserWindow | undefined;
+  readonly #onControl?: (event: BrowserControlEvent) => void;
+  readonly #views = new Map<string, BrowserTabEntry>();
+  readonly #pendingUiOpens = new Map<string, () => void>();
+
+  constructor(
+    window: () => BrowserWindow | undefined,
+    onControl?: (event: BrowserControlEvent) => void,
+  ) {
     this.#window = window;
+    this.#onControl = onControl;
   }
 
   open(id: string, url: string, rect: BrowserRect, onEvent: (event: BrowserEvent) => void): void {
     if (!ID.test(id)) throw new Error("标签页 id 无效");
-    if (this.#views.has(id)) throw new Error("标签页已经存在");
+    const target = parseUrl(url);
+    const existing = this.#views.get(id);
+    if (existing) {
+      if (existing.onEvent || !existing.createdByMcp) {
+        throw new Error("标签页已经存在");
+      }
+      // 之前是 MCP 在后台先建起来的标签，现在右侧栏 UI 挂载好了，直接无缝接管。
+      existing.onEvent = onEvent;
+      existing.bounds = { ...rect };
+      existing.visible = true;
+      existing.lastActiveAt = Date.now();
+      const window = this.#window();
+      if (window && !window.isDestroyed()) {
+        if (!window.contentView.children.includes(existing.view)) {
+          window.contentView.addChildView(existing.view);
+        }
+        existing.view.setBounds(toBounds(rect));
+        existing.view.setVisible(true);
+      }
+      this.#replayToUi(existing, onEvent);
+      this.#resolvePendingOpen(id);
+      return;
+    }
+
     const window = this.#window();
     if (!window) throw new Error("窗口已关闭");
-    const target = parseUrl(url);
 
-    const view = new WebContentsView({
-      webPreferences: {
-        session: browserSession(),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    const contents = view.webContents;
-    const load = (loading: boolean) => onEvent({ type: "load", url: contents.getURL(), loading });
-    contents.on("did-start-loading", () => load(true));
-    contents.on("did-stop-loading", () => load(false));
-    contents.on("did-navigate-in-page", () => load(contents.isLoading()));
-    contents.on("page-title-updated", (_event, title) => onEvent({ type: "title", title }));
-    // 报错：没接住的异常在 Chromium 里也是一条 error 级别的控制台消息。
-    contents.on("console-message", (details) => {
-      if (details.level !== "error") return;
-      onEvent({
-        type: "consoleError",
-        error: {
-          message: details.message,
-          ...(details.sourceId && { source: details.sourceId }),
-          ...(details.lineNumber > 0 && { line: details.lineNumber }),
-          pageUrl: contents.getURL(),
-          at: Date.now(),
-        },
-      });
-    });
-    contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
-      // -3 是「已取消」：用户点了停止、或者又跳到别的地址，不算报错。
-      if (code === -3) return;
-      onEvent({
-        type: "consoleError",
-        error: {
-          message: `${isMainFrame ? "页面" : "页面里的子框架"}加载失败：${description}（${code}）`,
-          pageUrl: url,
-          at: Date.now(),
-        },
-      });
-    });
-    contents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) onEvent({ type: "consoleCleared" });
-    });
-    contents.on("will-navigate", (event, next) => {
-      if (!NAVIGABLE.has(new URL(next).protocol)) event.preventDefault();
-    });
-    contents.setWindowOpenHandler(({ url: next }) => {
-      onEvent({ type: "newTab", url: next });
-      return { action: "deny" };
-    });
-
-    this.#views.set(id, view);
-    window.contentView.addChildView(view);
-    view.setBounds(toBounds(rect));
-    void contents.loadURL(target).catch(() => {
+    const entry = this.#createEntry(id, target, rect, false, onEvent);
+    window.contentView.addChildView(entry.view);
+    entry.view.setBounds(toBounds(rect));
+    entry.view.setVisible(true);
+    this.#resolvePendingOpen(id);
+    void entry.view.webContents.loadURL(target).catch(() => {
       // 加载失败（比如本机服务还没起来）由页面自己显示错误，这里不用管。
     });
   }
 
   setBounds(id: string, rect: BrowserRect): void {
-    this.#view(id).setBounds(toBounds(rect));
+    const entry = this.#entry(id);
+    entry.bounds = { ...rect };
+    entry.view.setBounds(toBounds(rect));
   }
 
   setVisible(id: string, visible: boolean): void {
-    this.#view(id).setVisible(visible);
+    const entry = this.#entry(id);
+    entry.visible = visible;
+    if (visible) entry.lastActiveAt = Date.now();
+    entry.view.setVisible(visible);
   }
 
   navigate(id: string, url: string): void {
-    void this.#view(id)
-      .webContents.loadURL(parseUrl(url))
-      .catch(() => {});
+    const entry = this.#entry(id);
+    const target = parseUrl(url);
+    this.#prepareNavigation(entry, target);
+    void entry.view.webContents.loadURL(target).catch(() => {});
   }
 
   /** 后退（-1）、前进（1）。 */
   go(id: string, delta: number): void {
-    const history = this.#view(id).webContents.navigationHistory;
-    if (delta < 0 && history.canGoBack()) history.goBack();
-    if (delta > 0 && history.canGoForward()) history.goForward();
+    const entry = this.#entry(id);
+    const history = entry.view.webContents.navigationHistory;
+    if (delta < 0 && history.canGoBack()) {
+      this.#prepareNavigation(entry);
+      history.goBack();
+    } else if (delta > 0 && history.canGoForward()) {
+      this.#prepareNavigation(entry);
+      history.goForward();
+    }
   }
 
   reload(id: string): void {
-    this.#view(id).webContents.reload();
+    const entry = this.#entry(id);
+    this.#prepareNavigation(entry);
+    entry.view.webContents.reload();
   }
 
   close(id: string): void {
-    const view = this.#views.get(id);
-    if (!view) return;
+    const entry = this.#views.get(id);
+    this.#resolvePendingOpen(id);
+    if (!entry) return;
     this.#views.delete(id);
-    this.#window()?.contentView.removeChildView(view);
-    view.webContents.close();
+    this.#notifyLoadWaiters(entry, { type: "closed" });
+    this.#window()?.contentView.removeChildView(entry.view);
+    if (!entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.close();
+    }
   }
 
   closeAll(): void {
@@ -176,10 +236,774 @@ export class Browsers {
     await browser.clearCache();
   }
 
-  #view(id: string): WebContentsView {
-    const view = this.#views.get(id);
-    if (!view) throw new Error("标签页不存在");
-    return view;
+  // ---- BrowserMcpController 实现 ----
+
+  listTabs(): BrowserTabInfo[] {
+    const entries = [...this.#views.values()];
+    const activeId = entries.length > 0 ? this.#pickActiveEntry(entries)?.id : undefined;
+    return entries.map((entry) => this.#tabInfo(entry, entry.id === activeId));
+  }
+
+  async openTab(input: {
+    url: string;
+    waitUntil?: BrowserWaitUntil;
+    timeoutMs?: number;
+  }): Promise<BrowserTabInfo> {
+    const target = parseUrl(input.url);
+    const tabId = randomUUID();
+    const waitUntil = input.waitUntil ?? "load";
+    const timeoutMs = this.#clampTimeout(input.timeoutMs, 15_000, 60_000);
+
+    const handoff = this.#waitForUiOpen(tabId, UI_OPEN_HANDOFF_MS);
+    this.#onControl?.({ type: "openTab", tabId, url: target, activate: true });
+    await handoff;
+
+    let entry = this.#views.get(tabId);
+    if (!entry) {
+      // 右侧栏没挂载（比如窗口不在 Coding 页或处于隐藏态）时，主进程先在后台建起 WebContentsView，
+      // 共享同一份 persist:browser 登录态；等用户点开右侧栏时再通过 open() 接管过去。
+      entry = this.#createEntry(tabId, target, DEFAULT_VIEW_BOUNDS, true);
+      entry.visible = false;
+      const window = this.#window();
+      if (window && !window.isDestroyed()) {
+        window.contentView.addChildView(entry.view);
+        entry.view.setBounds(toBounds(DEFAULT_VIEW_BOUNDS));
+        entry.view.setVisible(false);
+      }
+      void entry.view.webContents.loadURL(target).catch(() => {});
+    }
+
+    await this.#waitForNavigation(entry, waitUntil, timeoutMs);
+    return this.#tabInfo(entry, true);
+  }
+
+  async selectTab(tabId: string): Promise<BrowserTabInfo> {
+    const entry = this.#resolveTab(tabId);
+    entry.lastActiveAt = Date.now();
+    this.#onControl?.({ type: "focusTab", tabId: entry.id, url: entry.url });
+    return this.#tabInfo(entry, true);
+  }
+
+  async closeTab(tabId?: string): Promise<{ closedTabId: string }> {
+    const entry = this.#resolveTab(tabId);
+    const id = entry.id;
+    this.close(id);
+    this.#onControl?.({ type: "closeTab", tabId: id });
+    return { closedTabId: id };
+  }
+
+  async navigateTab(input: {
+    tabId?: string;
+    url?: string;
+    action?: BrowserNavigateAction;
+    waitUntil?: BrowserWaitUntil;
+    timeoutMs?: number;
+  }): Promise<BrowserTabInfo> {
+    const action = input.action ?? (input.url ? "goto" : "reload");
+    if (!input.tabId && this.#views.size === 0 && action === "goto" && input.url) {
+      return this.openTab({
+        url: input.url,
+        waitUntil: input.waitUntil,
+        timeoutMs: input.timeoutMs,
+      });
+    }
+
+    const entry = this.#resolveTab(input.tabId);
+    const waitUntil = input.waitUntil ?? "load";
+    const timeoutMs = this.#clampTimeout(input.timeoutMs, 15_000, 60_000);
+
+    if (action === "goto") {
+      if (!input.url?.trim()) throw new Error("action 为 goto 时必须提供 url");
+      const target = parseUrl(input.url);
+      this.#prepareNavigation(entry, target);
+      void entry.view.webContents.loadURL(target).catch(() => {});
+    } else if (action === "back") {
+      const history = entry.view.webContents.navigationHistory;
+      if (!history.canGoBack()) throw new Error("当前标签页没有可后退的历史记录");
+      this.#prepareNavigation(entry);
+      history.goBack();
+    } else if (action === "forward") {
+      const history = entry.view.webContents.navigationHistory;
+      if (!history.canGoForward()) throw new Error("当前标签页没有可前进的历史记录");
+      this.#prepareNavigation(entry);
+      history.goForward();
+    } else {
+      this.#prepareNavigation(entry);
+      entry.view.webContents.reload();
+    }
+
+    await this.#waitForNavigation(entry, waitUntil, timeoutMs);
+    const activeId = this.#pickActiveEntry([...this.#views.values()])?.id;
+    return this.#tabInfo(entry, entry.id === activeId);
+  }
+
+  async snapshot(input?: {
+    tabId?: string;
+    selector?: string;
+    maxElements?: number;
+    maxTextLength?: number;
+  }): Promise<BrowserSnapshotResult> {
+    const entry = this.#resolveTab(input?.tabId);
+    const raw = await this.#exec<{ error: string } | Omit<BrowserSnapshotResult, "tabId">>(
+      entry,
+      buildSnapshotScript(input),
+    );
+    if ("error" in raw) throw new Error(raw.error);
+    return {
+      tabId: entry.id,
+      ...raw,
+    };
+  }
+
+  async screenshot(input?: {
+    tabId?: string;
+    format?: "png" | "jpeg";
+    quality?: number;
+    maxWidth?: number;
+  }): Promise<BrowserScreenshotResult> {
+    const entry = this.#resolveTab(input?.tabId);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    let image = await withTimeout(
+      contents.capturePage(undefined, { stayHidden: !entry.visible }),
+      10_000,
+      "页面截图超时，请稍后重试",
+    );
+    if (image.isEmpty()) {
+      throw new Error("页面当前画面为空（可能还在加载中），请稍后再试或先打开右侧浏览器面板");
+    }
+
+    const maxWidth = Math.max(200, Math.min(3840, Math.round(input?.maxWidth ?? 1280)));
+    const initialSize = image.getSize();
+    if (initialSize.width > maxWidth) {
+      image = image.resize({ width: maxWidth });
+    }
+
+    const finalSize = image.getSize();
+    const format = input?.format === "png" ? "png" : "jpeg";
+    const quality = Math.max(10, Math.min(100, Math.round(input?.quality ?? 82)));
+    const buffer = format === "png" ? image.toPNG() : image.toJPEG(quality);
+
+    return {
+      tabId: entry.id,
+      url: contents.getURL() || entry.url,
+      title: entry.title || contents.getTitle(),
+      mimeType: format === "png" ? "image/png" : "image/jpeg",
+      dataBase64: buffer.toString("base64"),
+      width: finalSize.width,
+      height: finalSize.height,
+    };
+  }
+
+  async click(input: {
+    tabId?: string;
+    ref?: string;
+    selector?: string;
+    x?: number;
+    y?: number;
+    button?: "left" | "middle" | "right";
+    doubleClick?: boolean;
+  }): Promise<BrowserClickResult> {
+    const entry = this.#resolveTab(input.tabId);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    let x: number;
+    let y: number;
+    let tag: string | undefined;
+    let text: string | undefined;
+
+    if (input.ref?.trim() || input.selector?.trim()) {
+      const resolved = await this.#exec<
+        | { found: false; reason: string }
+        | {
+            found: true;
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            tag: string;
+            disabled: boolean;
+            text: string;
+          }
+      >(
+        entry,
+        buildResolveElementCenterScript({
+          ref: input.ref?.trim(),
+          selector: input.selector?.trim(),
+        }),
+      );
+      if (!resolved.found) throw new Error(resolved.reason);
+      if (resolved.disabled) throw new Error("目标元素处于禁用状态，无法点击");
+      x = resolved.x;
+      y = resolved.y;
+      tag = resolved.tag;
+      text = resolved.text || undefined;
+    } else if (typeof input.x === "number" && typeof input.y === "number") {
+      if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || input.x < 0 || input.y < 0) {
+        throw new Error("点击坐标无效");
+      }
+      x = Math.round(input.x);
+      y = Math.round(input.y);
+    } else {
+      throw new Error("点击需要提供 ref、selector 或 x/y 坐标");
+    }
+
+    const button = input.button ?? "left";
+    contents.focus();
+    contents.sendInputEvent({ type: "mouseMove", x, y });
+    contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 1 });
+    await sleep(20);
+    if (!contents.isDestroyed()) {
+      contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 1 });
+    }
+    if (input.doubleClick && !contents.isDestroyed()) {
+      await sleep(20);
+      contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 2 });
+      await sleep(20);
+      if (!contents.isDestroyed()) {
+        contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 2 });
+      }
+    }
+    await sleep(100);
+
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
+      clicked: { x, y, ...(tag ? { tag } : {}), ...(text ? { text } : {}) },
+    };
+  }
+
+  async typeText(input: {
+    tabId?: string;
+    ref?: string;
+    selector?: string;
+    text: string;
+    clear?: boolean;
+    submit?: boolean;
+  }): Promise<BrowserTypeResult> {
+    const entry = this.#resolveTab(input.tabId);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    const ref = input.ref?.trim();
+    const selector = input.selector?.trim();
+    const clear = input.clear ?? Boolean(ref || selector);
+    contents.focus();
+    const result = await this.#exec<
+      { ok: false; error: string } | { ok: true; target: string; length: number }
+    >(entry, buildTypeElementScript({ ref, selector }, input.text, clear));
+    if (!result.ok) throw new Error(result.error);
+
+    if (input.submit) {
+      await this.pressKey({ tabId: entry.id, key: "Enter" });
+    }
+    await sleep(60);
+
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
+      target: result.target,
+      length: result.length,
+      submitted: Boolean(input.submit),
+    };
+  }
+
+  async pressKey(input: { tabId?: string; key: string }): Promise<{ tabId: string; key: string }> {
+    const entry = this.#resolveTab(input.tabId);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    const parsed = parseKeyCombo(input.key);
+    contents.focus();
+    contents.sendInputEvent({
+      type: "keyDown",
+      keyCode: parsed.keyCode,
+      modifiers: parsed.modifiers,
+    });
+    if (parsed.char) {
+      contents.sendInputEvent({
+        type: "char",
+        keyCode: parsed.char,
+        modifiers: parsed.modifiers,
+      });
+    }
+    await sleep(15);
+    if (!contents.isDestroyed()) {
+      contents.sendInputEvent({
+        type: "keyUp",
+        keyCode: parsed.keyCode,
+        modifiers: parsed.modifiers,
+      });
+    }
+    return { tabId: entry.id, key: input.key };
+  }
+
+  async scroll(input?: {
+    tabId?: string;
+    ref?: string;
+    selector?: string;
+    direction?: "up" | "down" | "top" | "bottom";
+    deltaX?: number;
+    deltaY?: number;
+  }): Promise<BrowserScrollResult> {
+    const entry = this.#resolveTab(input?.tabId);
+    const res = await this.#exec<
+      | { ok: false; error: string }
+      | {
+          ok: true;
+          x: number;
+          y: number;
+          scrollWidth: number;
+          scrollHeight: number;
+          clientWidth: number;
+          clientHeight: number;
+        }
+    >(entry, buildScrollScript(input));
+    if (!res.ok) throw new Error(res.error);
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      x: res.x,
+      y: res.y,
+      scrollWidth: res.scrollWidth,
+      scrollHeight: res.scrollHeight,
+      clientWidth: res.clientWidth,
+      clientHeight: res.clientHeight,
+    };
+  }
+
+  async waitFor(input: {
+    tabId?: string;
+    selector?: string;
+    text?: string;
+    ms?: number;
+    timeoutMs?: number;
+  }): Promise<BrowserWaitResult> {
+    const entry = this.#resolveTab(input.tabId);
+    const selector = input.selector?.trim();
+    const text = input.text;
+    const hasCondition = Boolean(selector || (text !== undefined && text !== ""));
+
+    if (!hasCondition && input.ms === undefined) {
+      throw new Error("请至少提供 selector、text 或 ms 中的一项");
+    }
+
+    const start = Date.now();
+    if (!hasCondition && input.ms !== undefined) {
+      const waitMs = Math.max(0, Math.min(15_000, Math.round(input.ms)));
+      await sleep(waitMs);
+      const contents = entry.view.webContents;
+      return {
+        tabId: entry.id,
+        url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+        title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
+        satisfied: true,
+        elapsedMs: Date.now() - start,
+      };
+    }
+
+    const timeoutMs = this.#clampTimeout(input.timeoutMs, 10_000, 30_000);
+    const deadline = start + timeoutMs;
+    const script = buildCheckConditionScript({ selector, text });
+
+    while (true) {
+      const check = await this.#exec<{ error?: string; satisfied?: boolean }>(entry, script);
+      if (check.error) throw new Error(check.error);
+      if (check.satisfied) {
+        const contents = entry.view.webContents;
+        return {
+          tabId: entry.id,
+          url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+          title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
+          satisfied: true,
+          elapsedMs: Date.now() - start,
+        };
+      }
+      if (Date.now() >= deadline) {
+        const targetDesc = [selector ? `选择器 ${selector}` : "", text ? `文本「${text}」` : ""]
+          .filter(Boolean)
+          .join(" 且 ");
+        throw new Error(`等待超时（${timeoutMs}ms）：页面未出现${targetDesc}`);
+      }
+      await sleep(150);
+    }
+  }
+
+  async readConsole(input?: {
+    tabId?: string;
+    level?: "all" | BrowserConsoleLevel;
+    limit?: number;
+    clear?: boolean;
+  }): Promise<{
+    tabId: string;
+    url: string;
+    entries: BrowserConsoleMessage[];
+    totalCount: number;
+  }> {
+    const entry = this.#resolveTab(input?.tabId);
+    const level = input?.level ?? "all";
+    const limit = Math.max(1, Math.min(MAX_CONSOLE_MESSAGES, Math.round(input?.limit ?? 50)));
+    const filtered =
+      level === "all"
+        ? entry.consoleMessages
+        : entry.consoleMessages.filter((item) => item.level === level);
+    const entries = filtered.slice(-limit);
+    const totalCount = filtered.length;
+    if (input?.clear) {
+      entry.consoleMessages = [];
+      entry.onEvent?.({ type: "consoleCleared" });
+    }
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      entries,
+      totalCount,
+    };
+  }
+
+  async evaluate(input: {
+    tabId?: string;
+    expression: string;
+    timeoutMs?: number;
+  }): Promise<BrowserEvaluateResult> {
+    if (!input.expression.trim()) throw new Error("expression 不能为空");
+    const entry = this.#resolveTab(input.tabId);
+    const timeoutMs = this.#clampTimeout(input.timeoutMs, 10_000, 30_000);
+    const res = await this.#exec<
+      { ok: false; error: string } | { ok: true; result: string; truncated: boolean }
+    >(entry, buildEvaluateScript(input.expression), timeoutMs);
+    if (!res.ok) throw new Error(res.error);
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      result: res.result,
+      truncated: res.truncated,
+    };
+  }
+
+  // ---- 内部辅助 ----
+
+  #createEntry(
+    id: string,
+    initialUrl: string,
+    rect: BrowserRect,
+    createdByMcp: boolean,
+    onEvent?: (event: BrowserEvent) => void,
+  ): BrowserTabEntry {
+    const view = new WebContentsView({
+      webPreferences: {
+        session: browserSession(),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    const entry: BrowserTabEntry = {
+      id,
+      view,
+      url: initialUrl,
+      title: "",
+      loading: true,
+      domReady: false,
+      visible: !createdByMcp,
+      bounds: { ...rect },
+      lastActiveAt: Date.now(),
+      onEvent,
+      consoleMessages: [],
+      createdByMcp,
+      loadWaiters: new Set(),
+    };
+    this.#views.set(id, entry);
+
+    const contents = view.webContents;
+    const emitLoad = (loading: boolean) => {
+      const currentUrl = contents.getURL() || entry.url;
+      entry.url = currentUrl;
+      entry.onEvent?.({ type: "load", url: currentUrl, loading });
+    };
+
+    contents.on("did-start-loading", () => {
+      entry.loading = true;
+      entry.domReady = false;
+      entry.lastLoadError = undefined;
+      emitLoad(true);
+    });
+    contents.on("dom-ready", () => {
+      entry.domReady = true;
+      entry.url = contents.getURL() || entry.url;
+      this.#notifyLoadWaiters(entry, { type: "dom" });
+    });
+    contents.on("did-stop-loading", () => {
+      entry.loading = false;
+      entry.url = contents.getURL() || entry.url;
+      emitLoad(false);
+      this.#notifyLoadWaiters(entry, { type: "load" });
+    });
+    contents.on("did-navigate-in-page", () => {
+      const isLoading = contents.isLoading();
+      entry.loading = isLoading;
+      if (!isLoading) entry.domReady = true;
+      emitLoad(isLoading);
+      if (!isLoading) this.#notifyLoadWaiters(entry, { type: "load" });
+    });
+    contents.on("page-title-updated", (_event, title) => {
+      entry.title = title;
+      entry.onEvent?.({ type: "title", title });
+    });
+    // 记录全部级别的控制台输出，供 Agent 排障；error 级别同时同步到页面报错角标。
+    contents.on("console-message", (details) => {
+      const pageUrl = contents.getURL() || entry.url;
+      const msg: BrowserConsoleMessage = {
+        level: details.level,
+        message: details.message,
+        ...(details.sourceId && { source: details.sourceId }),
+        ...(details.lineNumber > 0 && { line: details.lineNumber }),
+        pageUrl,
+        at: Date.now(),
+      };
+      this.#pushConsole(entry, msg);
+      if (details.level === "error") {
+        entry.onEvent?.({
+          type: "consoleError",
+          error: {
+            message: details.message,
+            ...(details.sourceId && { source: details.sourceId }),
+            ...(details.lineNumber > 0 && { line: details.lineNumber }),
+            pageUrl,
+            at: msg.at,
+          },
+        });
+      }
+    });
+    contents.on("did-fail-load", (_event, code, description, failedUrl, isMainFrame) => {
+      // -3 是「已取消」：用户点了停止、或者又跳到别的地址，不算报错。
+      if (code === -3) return;
+      const message = `${isMainFrame ? "页面" : "页面里的子框架"}加载失败：${description}（${code}）`;
+      const at = Date.now();
+      this.#pushConsole(entry, {
+        level: "error",
+        message,
+        pageUrl: failedUrl,
+        at,
+      });
+      entry.onEvent?.({
+        type: "consoleError",
+        error: {
+          message,
+          pageUrl: failedUrl,
+          at,
+        },
+      });
+      if (isMainFrame) {
+        entry.loading = false;
+        entry.lastLoadError = message;
+        this.#notifyLoadWaiters(entry, { type: "error", error: message });
+      }
+    });
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) {
+        entry.consoleMessages = [];
+        entry.domReady = false;
+        entry.lastLoadError = undefined;
+        entry.onEvent?.({ type: "consoleCleared" });
+      }
+    });
+    contents.on("will-navigate", (event, next) => {
+      try {
+        if (!NAVIGABLE.has(new URL(next).protocol)) event.preventDefault();
+      } catch {
+        event.preventDefault();
+      }
+    });
+    contents.setWindowOpenHandler(({ url: next }) => {
+      entry.onEvent?.({ type: "newTab", url: next });
+      return { action: "deny" };
+    });
+
+    return entry;
+  }
+
+  #pushConsole(entry: BrowserTabEntry, message: BrowserConsoleMessage): void {
+    entry.consoleMessages.push(message);
+    if (entry.consoleMessages.length > MAX_CONSOLE_MESSAGES) {
+      entry.consoleMessages.splice(0, entry.consoleMessages.length - MAX_CONSOLE_MESSAGES);
+    }
+  }
+
+  #replayToUi(entry: BrowserTabEntry, onEvent: (event: BrowserEvent) => void): void {
+    const currentUrl = entry.view.webContents.isDestroyed()
+      ? entry.url
+      : entry.view.webContents.getURL() || entry.url;
+    onEvent({ type: "load", url: currentUrl, loading: entry.loading });
+    const title =
+      entry.title ||
+      (entry.view.webContents.isDestroyed() ? "" : entry.view.webContents.getTitle());
+    if (title) onEvent({ type: "title", title });
+    for (const msg of entry.consoleMessages) {
+      if (msg.level !== "error") continue;
+      onEvent({
+        type: "consoleError",
+        error: {
+          message: msg.message,
+          ...(msg.source && { source: msg.source }),
+          ...(msg.line && { line: msg.line }),
+          pageUrl: msg.pageUrl,
+          at: msg.at,
+        },
+      });
+    }
+  }
+
+  #prepareNavigation(entry: BrowserTabEntry, nextUrl?: string): void {
+    if (nextUrl) entry.url = nextUrl;
+    entry.lastActiveAt = Date.now();
+    entry.loading = true;
+    entry.domReady = false;
+    entry.lastLoadError = undefined;
+  }
+
+  #notifyLoadWaiters(entry: BrowserTabEntry, signal: LoadSignal): void {
+    for (const waiter of [...entry.loadWaiters]) {
+      waiter(signal);
+    }
+  }
+
+  async #waitForNavigation(
+    entry: BrowserTabEntry,
+    waitUntil: BrowserWaitUntil,
+    timeoutMs: number,
+  ): Promise<void> {
+    if (waitUntil === "none") return;
+    if (entry.lastLoadError) throw new Error(entry.lastLoadError);
+    if (waitUntil === "domcontentloaded" && (entry.domReady || !entry.loading)) return;
+    if (waitUntil === "load" && !entry.loading) return;
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        entry.loadWaiters.delete(onSignal);
+      };
+      const finish = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (err) reject(err);
+        else resolve();
+      };
+      const onSignal = (signal: LoadSignal) => {
+        if (signal.type === "error") {
+          finish(new Error(signal.error));
+          return;
+        }
+        if (signal.type === "closed") {
+          finish(new Error("标签页在加载过程中被关闭"));
+          return;
+        }
+        if (waitUntil === "domcontentloaded" && (signal.type === "dom" || signal.type === "load")) {
+          finish();
+          return;
+        }
+        if (waitUntil === "load" && signal.type === "load") {
+          finish();
+        }
+      };
+      const timer = setTimeout(() => {
+        // 超时不阻断后续读取；有些长连接或大资源页面已经渲染完但一直不触发 stop-loading。
+        finish();
+      }, timeoutMs);
+      entry.loadWaiters.add(onSignal);
+    });
+  }
+
+  #waitForUiOpen(tabId: string, timeoutMs: number): Promise<void> {
+    if (this.#views.has(tabId)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.#pendingUiOpens.delete(tabId);
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.#pendingUiOpens.set(tabId, done);
+    });
+  }
+
+  #resolvePendingOpen(tabId: string): void {
+    this.#pendingUiOpens.get(tabId)?.();
+  }
+
+  #pickActiveEntry(entries: BrowserTabEntry[]): BrowserTabEntry | undefined {
+    const visible = entries.filter((item) => item.visible);
+    const pool = visible.length > 0 ? visible : entries;
+    return pool.reduce<BrowserTabEntry | undefined>((best, cur) => {
+      if (!best || cur.lastActiveAt > best.lastActiveAt) return cur;
+      return best;
+    }, undefined);
+  }
+
+  #resolveTab(tabId?: string): BrowserTabEntry {
+    const wanted = tabId?.trim();
+    if (wanted) {
+      const found = this.#views.get(wanted);
+      if (!found) {
+        const list = [...this.#views.values()].map((item) => item.id).join(", ");
+        throw new Error(
+          list ? `找不到标签页 ${wanted}（当前打开：${list}）` : `找不到标签页 ${wanted}`,
+        );
+      }
+      return found;
+    }
+    const entries = [...this.#views.values()];
+    const active = this.#pickActiveEntry(entries);
+    if (!active) {
+      throw new Error("当前没有打开的内置浏览器标签页，请先调用 browser_open 打开网址");
+    }
+    return active;
+  }
+
+  #tabInfo(entry: BrowserTabEntry, active: boolean): BrowserTabInfo {
+    const contents = entry.view.webContents;
+    const url = contents.isDestroyed() ? entry.url : contents.getURL() || entry.url;
+    const title = entry.title || (contents.isDestroyed() ? "" : contents.getTitle());
+    const errorCount = entry.consoleMessages.filter((item) => item.level === "error").length;
+    return {
+      id: entry.id,
+      url,
+      title,
+      loading: entry.loading,
+      visible: entry.visible,
+      active,
+      errorCount,
+    };
+  }
+
+  async #exec<T>(entry: BrowserTabEntry, script: string, timeoutMs = 10_000): Promise<T> {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+    return withTimeout(
+      contents.executeJavaScript(script, true) as Promise<T>,
+      timeoutMs,
+      `页面脚本执行超时（${timeoutMs}ms）`,
+    );
+  }
+
+  #clampTimeout(value: number | undefined, fallback: number, max: number): number {
+    if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+    return Math.max(200, Math.min(max, Math.round(value)));
+  }
+
+  #entry(id: string): BrowserTabEntry {
+    const entry = this.#views.get(id);
+    if (!entry) throw new Error("标签页不存在");
+    return entry;
   }
 }
 

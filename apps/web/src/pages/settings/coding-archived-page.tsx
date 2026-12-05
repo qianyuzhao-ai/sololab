@@ -40,6 +40,7 @@ const PRESET_LABELS: Record<AgentPresetId, string> = {
   grok: "Grok Build",
   codex: "Codex",
   claude: "Claude Code",
+  pi: "Pi",
   custom: "自定义 Agent",
 };
 

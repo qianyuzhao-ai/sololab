@@ -33,6 +33,7 @@ import type { NoteHeading } from "./note-outline.ts";
 import { NotePaneLayout } from "./note-pane-layout.tsx";
 import { countNoteText } from "./note-word-count.ts";
 import { MoveDialog } from "./notes-dialogs.tsx";
+import { NotesLibraryPage } from "./notes-library.tsx";
 import { NotesSidebar } from "./notes-sidebar.tsx";
 import { NotesTrashPage } from "./notes-trash.tsx";
 import { PageIconPicker } from "./page-icon-picker.tsx";
@@ -167,8 +168,8 @@ export function NotesWorkspace({
   selectedNow.current = selected;
   const pending = useRef<Pending | null>(null);
   const [initialSidebarWidth] = useState(readSidebarWidth);
-  // 正文的位置显示的是不是废纸篓。打开任何一页就回到页面。
-  const [trashOpen, setTrashOpen] = useState(false);
+  // 正文的位置显示的是当前页面、库还是废纸篓。打开任何一页就回到页面。
+  const [view, setView] = useState<"page" | "library" | "trash">("page");
   // 正在「移到…」的页面。
   const [moving, setMoving] = useState<string>();
   const [query, setQuery] = useState("");
@@ -181,49 +182,65 @@ export function NotesWorkspace({
   );
   const selectedTitle = trail?.at(-1)?.title;
   const selectedIcon = trail?.at(-1)?.icon;
+  const onSelectedChangeRef = useRef(onSelectedChange);
+  onSelectedChangeRef.current = onSelectedChange;
   useEffect(() => {
-    onSelectedChange?.(
+    onSelectedChangeRef.current?.(
       selected && selectedTitle !== undefined
         ? { id: selected, title: pageTitle(selectedTitle), icon: selectedIcon }
         : undefined,
     );
-  }, [onSelectedChange, selected, selectedTitle, selectedIcon]);
+  }, [selected, selectedTitle, selectedIcon]);
+
+  const clearSelected = useCallback(() => {
+    pending.current?.discard();
+    selectedNow.current = undefined;
+    setSelected(undefined);
+    writeLastPage(undefined);
+  }, []);
 
   const select = useCallback((id: string | undefined) => {
     selectedNow.current = id;
     setSelected(id);
     writeLastPage(id);
-    setTrashOpen(false);
+    setView("page");
     setOpened((count) => count + 1);
   }, []);
 
-  // 读页面树；之后结构有变化（新建、改标题、挪动、删除）主进程会通知，再读一次。
-  useEffect(() => {
-    const load = () =>
+  const loadTree = useCallback(
+    () =>
       desktop()
         .pages.tree()
         .then(
           (next) => {
             setTree(next);
-            // 开着的那一页不在了（进了废纸篓）：关掉它，没保存的改动不要了。
+            // 开着的那一页不在了（进了废纸篓）：清空选中状态，没保存的改动不要了；仍在库或废纸篓里就不打断。
             const open = selectedNow.current;
-            if (open && !findTrail(next, open)) {
-              pending.current?.discard();
-              select(undefined);
-            }
+            if (open && !findTrail(next, open)) clearSelected();
           },
           (reason) => setError(message(reason)),
-        );
-    void load();
+        ),
+    [clearSelected],
+  );
+
+  const openLibrary = useCallback(() => {
+    const flushing = pending.current?.flush();
+    setView("library");
+    void Promise.resolve(flushing).finally(() => void loadTree());
+  }, [loadTree]);
+
+  // 读页面树；之后结构有变化（新建、改标题、挪动、删除）主进程会通知，再读一次。
+  useEffect(() => {
+    void loadTree();
     return desktop().pages.onEvent((event) => {
-      if (event.kind === "tree") void load();
+      if (event.kind === "tree") void loadTree();
       else if (event.id === selectedNow.current && event.ops) {
         // agent 改了开着的这一页。编辑器还没加载出来的话，重新打开一次，读到的就是改完的。
         if (editor.current) editor.current.applyOps(event.ops);
         else setOpened((count) => count + 1);
       }
     });
-  }, [select]);
+  }, [loadTree]);
 
   // 搜索框里有字就搜。停手一小会儿再搜，免得每敲一个字都搜一次。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 页面标题或图标改变后，刷新已有搜索结果。
@@ -298,7 +315,7 @@ export function NotesWorkspace({
     <NotesSidebar
       className={resizable ? "w-full" : sidebarClassName}
       tree={tree}
-      selectedId={trashOpen ? undefined : selected}
+      selectedId={view === "page" ? selected : undefined}
       query={query}
       onQueryChange={setQuery}
       results={results}
@@ -307,8 +324,10 @@ export function NotesWorkspace({
       onRemove={(id) => void remove(id)}
       onRequestMove={setMoving}
       onMove={(id, parentId, index) => void move(id, parentId, index)}
-      trashOpen={trashOpen}
-      onOpenTrash={() => setTrashOpen(true)}
+      libraryOpen={view === "library"}
+      onOpenLibrary={openLibrary}
+      trashOpen={view === "trash"}
+      onOpenTrash={() => setView("trash")}
     />
   );
 
@@ -330,7 +349,7 @@ export function NotesWorkspace({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {trashOpen ? (
+      {view === "trash" ? (
         <NotesTrashPage
           load={loadTrash}
           // 页面树一变（在左栏里又删了一页）就重新查。
@@ -341,6 +360,14 @@ export function NotesWorkspace({
             select(id);
           }}
           onPurge={(id) => desktop().pages.purge(id)}
+        />
+      ) : view === "library" ? (
+        <NotesLibraryPage
+          tree={tree}
+          onSelect={select}
+          onCreate={(parentId) => void create(parentId)}
+          onRequestMove={setMoving}
+          onRemove={(id) => void remove(id)}
         />
       ) : selected && trail ? (
         <NotePane
@@ -623,9 +650,9 @@ function NotePane({
         if (path) toast.success("笔记已导出", { description: path });
       }}
     >
-      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-10">
-        <header className="group/note-title flex flex-col gap-2 pt-16 pb-8">
-          <div className="px-13.5">
+      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-16">
+        <header className="group/note-title flex flex-col gap-2.5 pt-14 pb-7 @max-[560px]:pt-8 @max-[560px]:pb-5">
+          <div className="px-15.5 @max-[560px]:pr-7 @max-[560px]:pl-14">
             <PageIconPicker
               hideAddUntilHover
               icon={trail.at(-1)?.icon}
@@ -638,7 +665,7 @@ function NotePane({
             ref={titleInput}
             aria-label="标题"
             placeholder="未命名"
-            className="w-full bg-transparent px-13.5 text-4xl font-bold outline-none placeholder:text-muted-foreground"
+            className="w-full bg-transparent px-15.5 text-[2rem] leading-[1.25] font-bold tracking-[-0.02em] outline-none placeholder:text-muted-foreground/50 @max-[560px]:pr-7 @max-[560px]:pl-14 @max-[560px]:text-[1.75rem]"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             onBlur={() => void commitTitle()}

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   appendToNote,
   createNote,
+  editNoteBlocks,
   listNotes,
   readNote,
   removeBlock,
@@ -190,5 +191,74 @@ describe("agent 用笔记", () => {
 
     store.remove(target.id);
     expect(await readNote(store, page.id)).toContain("见 （已删除的笔记） 和");
+  });
+
+  it("批量修改块：支持混合替换、中间插入、末尾追加、删除与顺手改标题，且仅推一次事件", async () => {
+    const store = makeStore();
+    const page = await createNote(store, {
+      title: "旧标题",
+      markdown: "第一段\n\n第二段\n\n第三段",
+    });
+    const [b1, b2, b3] = blockIds(await readNote(store, page.id));
+    const events: PagesEvent[] = [];
+    const off = store.subscribe((event) => events.push(event));
+
+    const updated = await editNoteBlocks(
+      store,
+      page.id,
+      [
+        { op: "replace", blockId: b1 ?? "", markdown: "## 改后的标题" },
+        { op: "insert", afterBlockId: b2, markdown: "插在第二段后" },
+        { op: "delete", blockId: b3 ?? "" },
+        { op: "insert", markdown: "追加到末尾" },
+      ],
+      { title: "新标题" },
+    );
+    off();
+
+    expect(updated.title).toBe("新标题");
+    const text = await readNote(store, page.id);
+    expect(text).toContain("## 改后的标题");
+    expect(text).toContain("第二段");
+    expect(text).toContain("插在第二段后");
+    expect(text).toContain("追加到末尾");
+    expect(text).not.toContain("第三段");
+
+    const pageEvents = events.filter((e) => e.kind === "page");
+    expect(pageEvents).toHaveLength(1);
+    expect(pageEvents[0]?.kind === "page" && pageEvents[0].ops).toHaveLength(4);
+    expect(events.some((e) => e.kind === "tree")).toBe(true);
+  });
+
+  it("批量修改块遇到无效操作或不存在的块时原子回滚，内容与标题均不改", async () => {
+    const store = makeStore();
+    const page = await createNote(store, { title: "原标题", markdown: "第一段\n\n第二段" });
+    const [b1] = blockIds(await readNote(store, page.id));
+
+    await expect(editNoteBlocks(store, page.id, [], { title: "不应改名" })).rejects.toThrow(
+      "至少提供一条修改操作",
+    );
+
+    await expect(
+      editNoteBlocks(store, page.id, [{ op: "replace", blockId: "   ", markdown: "新的" }], {
+        title: "不应改名",
+      }),
+    ).rejects.toThrow("缺少要操作的块 id");
+
+    await expect(
+      editNoteBlocks(
+        store,
+        page.id,
+        [
+          { op: "replace", blockId: b1 ?? "", markdown: "第一步改了" },
+          { op: "delete", blockId: "不存在的块" },
+        ],
+        { title: "不应改名" },
+      ),
+    ).rejects.toMatchObject({ code: "not-found" });
+
+    const current = store.read(page.id);
+    expect(current.title).toBe("原标题");
+    expect(current.blocks).toEqual(page.blocks);
   });
 });

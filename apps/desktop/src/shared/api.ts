@@ -1,5 +1,16 @@
 import type { AgentApi } from "./agent.ts";
+import type { AISettings, AISettingsInput, AITestFeature } from "./ai.ts";
 import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
+import type {
+  BuiltinMcpId,
+  ExternalMcpImportResult,
+  ExternalMcpServer,
+  ExternalMcpServerInput,
+  McpEvent,
+  McpProbeResult,
+  McpRemoteAuthInput,
+  McpSnapshot,
+} from "./mcp.ts";
 import type {
   MemoryCreateInput,
   MemoryEvent,
@@ -19,6 +30,31 @@ import type {
   TrashedPage,
 } from "./notes.ts";
 import type { NotesAIPort, NotesAISettings, NotesAISettingsInput } from "./notes-ai.ts";
+import type {
+  DesktopNotificationClickEvent,
+  DesktopNotificationInput,
+  DesktopNotificationResult,
+} from "./notifications.ts";
+import type {
+  ScreenshotCapturePayload,
+  ScreenshotPermissionStatus,
+  ScreenshotSaveResult,
+  ScreenshotSettings,
+  ScreenshotSettingsInput,
+  ScreenshotStartOptions,
+  ScreenshotStartResult,
+  ScreenshotTranslateRequest,
+  ScreenshotTranslateResult,
+} from "./screenshot.ts";
+import type {
+  SkillCreateInput,
+  SkillDetail,
+  SkillEntry,
+  SkillEvent,
+  SkillImportInput,
+  SkillImportInspectResult,
+  SkillsSnapshot,
+} from "./skills.ts";
 import type { UpdateState } from "./updater.ts";
 import type {
   QuotaSnapshot,
@@ -32,12 +68,7 @@ import type {
   UsageSummary,
   UsageTurnLog,
 } from "./usage.ts";
-import type {
-  VoiceEvent,
-  VoiceSettings,
-  VoiceSettingsInput,
-  VoiceTranscribeRequest,
-} from "./voice.ts";
+import type { VoiceSettings, VoiceSettingsInput, VoiceStreamEvent } from "./voice.ts";
 
 export type {
   AgentApi,
@@ -62,6 +93,7 @@ export type {
   AgentMcpStatus,
   AgentNewSessionParams,
   AgentNewSessionResult,
+  AgentPastedImageInput,
   AgentPreset,
   AgentPresetId,
   AgentPresetOverride,
@@ -113,6 +145,25 @@ export type {
   UsageUpdate,
 } from "./agent.ts";
 export { unwrapAgentOutcome } from "./agent.ts";
+export type {
+  AINotesFeatureConfig,
+  AIProviderConfig,
+  AIProviderConfigInput,
+  AIProviderId,
+  AIProviderMeta,
+  AIScreenshotTranslateFeatureConfig,
+  AISettings,
+  AISettingsInput,
+  AITestFeature,
+  AIVoiceFeatureConfig,
+  ScreenshotTargetLanguage,
+} from "./ai.ts";
+export {
+  AI_PROVIDER_DEFAULTS,
+  AI_PROVIDER_IDS,
+  DASHSCOPE_REGION_URLS,
+  SCREENSHOT_TARGET_LANGUAGES,
+} from "./ai.ts";
 
 export type {
   CanvasAppState,
@@ -123,6 +174,22 @@ export type {
   CanvasSaveInput,
   CanvasSummary,
 } from "./canvas.ts";
+export {
+  BUILTIN_MCP_IDS,
+  type BuiltinMcpId,
+  type BuiltinMcpInfo,
+  type ExternalMcpImportResult,
+  type ExternalMcpServer,
+  type ExternalMcpServerInput,
+  type ExternalMcpTransport,
+  type McpEvent,
+  type McpKeyValue,
+  type McpOAuthStatus,
+  type McpProbeResult,
+  type McpRemoteAuthInput,
+  type McpSnapshot,
+  type McpToolInfo,
+} from "./mcp.ts";
 export type {
   MemoryCreateInput,
   MemoryErrorCode,
@@ -163,7 +230,57 @@ export type {
   NotesAISettings,
   NotesAISettingsInput,
 } from "./notes-ai.ts";
+export type {
+  DesktopNotificationClickEvent,
+  DesktopNotificationInput,
+  DesktopNotificationKind,
+  DesktopNotificationResult,
+} from "./notifications.ts";
 export { isPageIcon } from "./page-icon.ts";
+export type {
+  ScreenshotCapturePayload,
+  ScreenshotOcrBox,
+  ScreenshotPermissionStatus,
+  ScreenshotSaveResult,
+  ScreenshotSettings,
+  ScreenshotSettingsInput,
+  ScreenshotStartOptions,
+  ScreenshotStartResult,
+  ScreenshotTranslateBlock,
+  ScreenshotTranslateRequest,
+  ScreenshotTranslateResult,
+} from "./screenshot.ts";
+export {
+  DEFAULT_SCREENSHOT_SHORTCUT,
+  formatShortcutForDisplay,
+  isValidScreenshotAccelerator,
+} from "./screenshot.ts";
+export type {
+  SkillCreateInput,
+  SkillDetail,
+  SkillEntry,
+  SkillEvent,
+  SkillExtraFile,
+  SkillImportInput,
+  SkillImportInspectResult,
+  SkillsSnapshot,
+} from "./skills.ts";
+export {
+  buildSkillMarkdown,
+  formatSkillsPrompt,
+  isValidSkillSlug,
+  MAX_SKILLS_CONTEXT_CHARS,
+  normalizeSkillSlug,
+  parseSkillMarkdown,
+  SKILL_INVOKE_TAG_CLOSE,
+  SKILL_INVOKE_TAG_OPEN,
+  SKILL_SLUG_RE,
+  SKILLS_TAG_CLOSE,
+  SKILLS_TAG_OPEN,
+  stripInjectedSkillsText,
+  wrapInjectedSkillsBlock,
+  wrapSkillInvokeBlock,
+} from "./skills.ts";
 export type { UpdatePhase, UpdateState } from "./updater.ts";
 export type {
   ActiveUsageTask,
@@ -186,11 +303,12 @@ export type {
   UsageTurnLog,
 } from "./usage.ts";
 export type {
-  VoiceEvent,
+  VoiceAsrProtocol,
   VoiceSettings,
   VoiceSettingsInput,
-  VoiceTranscribeRequest,
+  VoiceStreamEvent,
 } from "./voice.ts";
+export { VOICE_BUILTIN_MODELS } from "./voice.ts";
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -230,6 +348,12 @@ export type BrowserEvent =
   /** 页面跳走了（不是页内跳转），之前的报错清空。 */
   | { type: "consoleCleared" };
 
+/** 主进程（如 MCP）要求界面打开、切换或关闭内置浏览器标签的控制事件。 */
+export type BrowserControlEvent =
+  | { type: "openTab"; tabId: string; url: string; activate: boolean }
+  | { type: "focusTab"; tabId: string; url: string }
+  | { type: "closeTab"; tabId: string };
+
 /** 浏览器视图在窗口里的位置和大小，单位是 CSS 像素。 */
 export type BrowserRect = { x: number; y: number; width: number; height: number };
 
@@ -265,7 +389,86 @@ export type GitExecResult = {
   stderr: string;
 };
 
+/** 单个本地 Git 分支信息。 */
+export type GitBranchEntry = {
+  name: string;
+  current: boolean;
+  /** 分支已在别的 worktree 打开，当前工作区切过去会冲突。 */
+  checkedOutElsewhere?: boolean;
+  upstream?: string;
+  /** 最近一次提交的时间戳（秒）。 */
+  committerDate?: number;
+};
+
+/** 单个远端 Git 分支信息。 */
+export type GitRemoteBranchEntry = {
+  /** 去掉 refs/remotes/ 后的引用名，比如 origin/main。 */
+  ref: string;
+  /** 切到本地跟踪时对应的短分支名，比如 main。 */
+  name: string;
+  /** 最近一次提交的时间戳（秒）。 */
+  committerDate?: number;
+};
+
+/** 项目目录当前的 Git 分支概况。 */
+export type GitBranchesInfo = {
+  isGitRepo: boolean;
+  /** 当前所在分支名；游离 HEAD 时为 null。 */
+  current: string | null;
+  detached: boolean;
+  /** 游离 HEAD 时当前指向的短提交号。 */
+  detachedCommit?: string;
+  /** 刚 git init 还没有任何提交的仓库。 */
+  unborn: boolean;
+  branches: GitBranchEntry[];
+  remoteBranches: GitRemoteBranchEntry[];
+};
+
+/** 切换分支的参数：切本地分支，或按远端分支建本地跟踪分支。 */
+export type GitSwitchBranchInput =
+  | { kind?: "local"; name: string }
+  | { kind: "remote"; ref: string };
+
+/** 新建分支的参数。 */
+export type GitCreateBranchInput = {
+  name: string;
+  /** 基于哪个已有本地分支创建；不填就从当前位置拉。 */
+  startPoint?: string;
+};
+
+/** 切换或新建分支后的结果。 */
+export type GitBranchActionResult = {
+  branch: string;
+};
+
 export interface DesktopApi {
+  /** 统一 AI 模型配置（笔记 AI、语音输入、截屏翻译共用）。 */
+  ai: {
+    settings(): Promise<AISettings>;
+    saveSettings(input: AISettingsInput): Promise<AISettings>;
+    testConnection(feature: AITestFeature): Promise<void>;
+  };
+  /** 屏幕截图、标注与图内文字原位翻译。 */
+  screenshot: {
+    settings(): Promise<ScreenshotSettings>;
+    saveSettings(input: ScreenshotSettingsInput): Promise<ScreenshotSettings>;
+    permissionStatus(): Promise<ScreenshotPermissionStatus>;
+    openPermissionSettings(): Promise<void>;
+    start(options?: ScreenshotStartOptions): Promise<ScreenshotStartResult>;
+    getSession(captureId: string, displayId: string): Promise<ScreenshotCapturePayload>;
+    ready(captureId: string, displayId: string): Promise<void>;
+    claimDisplay(captureId: string, displayId: string): Promise<void>;
+    copyAndClose(captureId: string, pngBytes: Uint8Array): Promise<void>;
+    saveImage(captureId: string, pngBytes: Uint8Array): Promise<ScreenshotSaveResult>;
+    cancel(captureId?: string): Promise<void>;
+    translate(
+      captureId: string,
+      request: ScreenshotTranslateRequest,
+    ): Promise<ScreenshotTranslateResult>;
+    cancelTranslate(captureId: string): Promise<void>;
+    openSettings(captureId?: string, path?: string): Promise<void>;
+    onSettingsChanged(listener: (settings: ScreenshotSettings) => void): () => void;
+  };
   /** 标准 ACP 编码 Agent 引擎（默认本机 agy acp）。 */
   agent: AgentApi;
   notesAI: NotesAIPort & {
@@ -307,6 +510,8 @@ export interface DesktopApi {
     portOpen(port: number): Promise<boolean>;
     /** 用 Chrome 打开，没装就用系统默认浏览器。 */
     openInChrome(url: string): Promise<void>;
+    /** 接收主进程（如 MCP）发来的标签页控制指令。 */
+    onControl(listener: (event: BrowserControlEvent) => void): () => void;
   };
   files: {
     /** 本机装了的「打开方式」应用。 */
@@ -333,6 +538,12 @@ export interface DesktopApi {
     searchFiles(root: string, query: string): Promise<FileSearchHit[]>;
     /** 执行受白名单限制的只读 Git 子命令。 */
     gitExec(cwd: string, args: string[]): Promise<GitExecResult>;
+    /** 列出当前项目的本地与远端 Git 分支。 */
+    gitListBranches(cwd: string): Promise<GitBranchesInfo>;
+    /** 切换到指定本地分支或远端分支（自动建立本地跟踪分支）。 */
+    gitSwitchBranch(cwd: string, input: GitSwitchBranchInput): Promise<GitBranchActionResult>;
+    /** 新建本地分支并立即切换过去。 */
+    gitCreateBranch(cwd: string, input: GitCreateBranchInput): Promise<GitBranchActionResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -406,18 +617,16 @@ export interface DesktopApi {
     resizeTray(height: number): Promise<void>;
     onEvent(listener: (event: UsageEvent) => void): () => void;
   };
-  /** 语音输入（DashScope qwen3-asr-flash 识别 + 轻量模型去口水词）。 */
+  /** 语音输入（内置阿里云百炼纯声学流式 ASR + 轻量模型去口水词）。 */
   voice: {
     settings(): Promise<VoiceSettings>;
     saveSettings(input: VoiceSettingsInput): Promise<VoiceSettings>;
     testConnection(): Promise<void>;
     requestMicrophonePermission(): Promise<boolean>;
-    start(
-      id: string,
-      request: VoiceTranscribeRequest,
-      listener: (event: VoiceEvent) => void,
-    ): Promise<void>;
-    cancel(id: string): Promise<void>;
+    startStream(id: string, listener: (event: VoiceStreamEvent) => void): Promise<void>;
+    pushStreamAudio(id: string, pcm16: Uint8Array): Promise<void>;
+    finishStream(id: string): Promise<void>;
+    cancelStream(id: string): Promise<void>;
   };
   app: {
     /** 打开系统表情面板，字符会插入界面当前聚焦的输入框。 */
@@ -429,12 +638,48 @@ export interface DesktopApi {
     /** 主进程请求主窗口跳转到指定站内路径（例如菜单栏点击打开用量详情）。 */
     onNavigate(listener: (path: string) => void): () => void;
   };
+  /** macOS 原生桌面通知（主进程托管，点击可唤回窗口并跳回对应对话）。 */
+  notifications: {
+    show(input: DesktopNotificationInput): Promise<DesktopNotificationResult>;
+    dismiss(target: { tag?: string; sessionId?: string }): Promise<void>;
+    onClick(listener: (event: DesktopNotificationClickEvent) => void): () => void;
+  };
   /** 应用内自动更新（基于 GitHub Releases + electron-updater）。 */
   updater: {
     state(): Promise<UpdateState>;
     check(): Promise<UpdateState>;
     quitAndInstall(): Promise<void>;
     onEvent(listener: (state: UpdateState) => void): () => void;
+  };
+  /** 插件与 MCP 管理（暴露 4 个内置 MCP 给其他应用，以及连接外部 MCP 工具）。 */
+  mcp: {
+    snapshot(): Promise<McpSnapshot>;
+    setBuiltinEnabled(id: BuiltinMcpId, enabled: boolean): Promise<McpSnapshot>;
+    restartBuiltin(id: BuiltinMcpId): Promise<McpSnapshot>;
+    probeBuiltin(id: BuiltinMcpId): Promise<McpProbeResult>;
+    addExternal(input: ExternalMcpServerInput): Promise<ExternalMcpServer>;
+    updateExternal(id: string, input: ExternalMcpServerInput): Promise<ExternalMcpServer>;
+    setExternalEnabled(id: string, enabled: boolean): Promise<ExternalMcpServer>;
+    removeExternal(id: string): Promise<void>;
+    importExternals(inputs: ExternalMcpServerInput[]): Promise<ExternalMcpImportResult>;
+    probeExternal(id: string): Promise<McpProbeResult>;
+    probeInput(input: ExternalMcpServerInput): Promise<McpProbeResult>;
+    authorizeRemote(input: McpRemoteAuthInput): Promise<McpProbeResult>;
+    cancelAuthorize(url?: string): Promise<void>;
+    revokeRemoteAuth(url: string): Promise<void>;
+    onEvent(listener: (event: McpEvent) => void): () => void;
+  };
+  /** 全局 `~/.agents/skills/` Skill 扫描、启停、新建、导入与删除。 */
+  skills: {
+    snapshot(): Promise<SkillsSnapshot>;
+    read(id: string): Promise<SkillDetail>;
+    setEnabled(id: string, enabled: boolean): Promise<SkillsSnapshot>;
+    create(input: SkillCreateInput): Promise<SkillEntry>;
+    pickImportSource(): Promise<string | null>;
+    inspectImportSource(sourcePath: string): Promise<SkillImportInspectResult>;
+    importSkill(input: SkillImportInput): Promise<SkillEntry>;
+    remove(id: string): Promise<void>;
+    onEvent(listener: (event: SkillEvent) => void): () => void;
   };
 }
 
@@ -466,9 +711,29 @@ export const channels = {
   agentPickFolder: "agent:pick-folder",
   agentPickAttachments: "agent:pick-attachments",
   agentDroppedAttachments: "agent:dropped-attachments",
+  agentPastedAttachments: "agent:pasted-attachments",
+  agentPasteClipboardImages: "agent:paste-clipboard-images",
   agentGetConfig: "agent:get-config",
   agentSaveConfig: "agent:save-config",
   agentProbe: "agent:probe",
+  aiSettings: "ai:settings",
+  aiSaveSettings: "ai:save-settings",
+  aiTest: "ai:test",
+  screenshotSettings: "screenshot:settings",
+  screenshotSaveSettings: "screenshot:save-settings",
+  screenshotPermissionStatus: "screenshot:permission-status",
+  screenshotOpenPermissionSettings: "screenshot:open-permission-settings",
+  screenshotStart: "screenshot:start",
+  screenshotGetSession: "screenshot:get-session",
+  screenshotReady: "screenshot:ready",
+  screenshotClaimDisplay: "screenshot:claim-display",
+  screenshotCopyAndClose: "screenshot:copy-and-close",
+  screenshotSaveImage: "screenshot:save-image",
+  screenshotCancel: "screenshot:cancel",
+  screenshotTranslate: "screenshot:translate",
+  screenshotCancelTranslate: "screenshot:cancel-translate",
+  screenshotOpenSettings: "screenshot:open-settings",
+  screenshotSettingsChanged: "screenshot:settings-changed",
   notesAISettings: "notes-ai:settings",
   notesAITest: "notes-ai:test",
   notesAIStart: "notes-ai:start",
@@ -491,6 +756,7 @@ export const channels = {
   browserPortOpen: "browser:port-open",
   browserOpenInChrome: "browser:open-in-chrome",
   browserEvent: "browser:event",
+  browserControl: "browser:control",
   filesOpenWithApps: "files:open-with-apps",
   filesOpenWith: "files:open-with",
   filesReveal: "files:reveal",
@@ -503,6 +769,9 @@ export const channels = {
   filesChanged: "files:changed",
   filesSearch: "files:search",
   filesGitExec: "files:git-exec",
+  filesGitListBranches: "files:git-list-branches",
+  filesGitSwitchBranch: "files:git-switch-branch",
+  filesGitCreateBranch: "files:git-create-branch",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",
@@ -551,15 +820,44 @@ export const channels = {
   voiceSaveSettings: "voice:save-settings",
   voiceTest: "voice:test",
   voiceRequestMic: "voice:request-mic",
-  voiceStart: "voice:start",
-  voiceCancel: "voice:cancel",
-  voiceEvent: "voice:event",
+  voiceStreamStart: "voice:stream-start",
+  voiceStreamAudio: "voice:stream-audio",
+  voiceStreamFinish: "voice:stream-finish",
+  voiceStreamCancel: "voice:stream-cancel",
+  voiceStreamEvent: "voice:stream-event",
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
   appNavigate: "app:navigate",
+  notificationsShow: "notifications:show",
+  notificationsDismiss: "notifications:dismiss",
+  notificationsClick: "notifications:click",
   updaterState: "updater:state",
   updaterCheck: "updater:check",
   updaterQuitAndInstall: "updater:quit-and-install",
   updaterEvent: "updater:event",
+  mcpSnapshot: "mcp:snapshot",
+  mcpSetBuiltinEnabled: "mcp:set-builtin-enabled",
+  mcpRestartBuiltin: "mcp:restart-builtin",
+  mcpProbeBuiltin: "mcp:probe-builtin",
+  mcpAddExternal: "mcp:add-external",
+  mcpUpdateExternal: "mcp:update-external",
+  mcpSetExternalEnabled: "mcp:set-external-enabled",
+  mcpRemoveExternal: "mcp:remove-external",
+  mcpImportExternals: "mcp:import-externals",
+  mcpProbeExternal: "mcp:probe-external",
+  mcpProbeInput: "mcp:probe-input",
+  mcpAuthorizeRemote: "mcp:authorize-remote",
+  mcpCancelAuthorize: "mcp:cancel-authorize",
+  mcpRevokeRemoteAuth: "mcp:revoke-remote-auth",
+  mcpEvent: "mcp:event",
+  skillsSnapshot: "skills:snapshot",
+  skillsRead: "skills:read",
+  skillsSetEnabled: "skills:set-enabled",
+  skillsCreate: "skills:create",
+  skillsPickImportSource: "skills:pick-import-source",
+  skillsInspectImportSource: "skills:inspect-import-source",
+  skillsImport: "skills:import",
+  skillsRemove: "skills:remove",
+  skillsEvent: "skills:event",
 } as const;

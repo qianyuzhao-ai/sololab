@@ -82,4 +82,14 @@ describe("笔记代码块兼容性", () => {
     expect(block?.props.language).toBe("typescript");
     expect(block && plainContentToString(block.content)).toBe(source);
   });
+
+  it("正确统计代码行数并忽略末尾单个换行", async () => {
+    const { countCodeLines } = await import("../src/pages/notes/note-code-block.tsx");
+    expect(countCodeLines("")).toBe(0);
+    expect(countCodeLines("\n")).toBe(1);
+    expect(countCodeLines("const a = 1;")).toBe(1);
+    expect(countCodeLines("const a = 1;\n")).toBe(1);
+    expect(countCodeLines("a\nb\nc")).toBe(3);
+    expect(countCodeLines("a\nb\nc\n")).toBe(3);
+  });
 });

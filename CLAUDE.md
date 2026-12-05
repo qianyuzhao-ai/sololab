@@ -51,11 +51,11 @@
 
 ### 样式规范
 
-- 主题沿用 shadcn/ui 的 radix-nova 风格和语义变量，写在 `apps/web/src/styles.css`。浅色保持 neutral 默认值；深色配色：侧栏背景 #202020、常规文字 #B0B0B0、选中文字 #F0EFED，主区背景 #191919、正文 #F0EFED，转换为 OKLCH 集中定义。Mac 主窗口只有顶部、左侧功能栏和外围窄边使用原生 vibrancy；内部侧栏保持 #202020 实色，主内容区保持 #191919 实色，浏览器回退为实色。业务组件仍用语义色，不散落写死颜色。字号、间距、圆角继续用 Tailwind 默认值。
+- 主题沿用 shadcn/ui 的 radix-nova 风格和语义变量，写在 `apps/web/src/styles.css`。浅色保持 neutral 默认值；深色配色：侧栏背景 #2A2A2A、常规文字 #B6B6B6、选中文字 #F0EFED，主区背景 #222222、气泡与次级表面 #323232、正文 #F0EFED，转换为 OKLCH 集中定义。Mac 主窗口只有顶部、左侧功能栏和外围窄边使用原生 vibrancy；内部侧栏保持 #2A2A2A 实色，主内容区保持 #222222 实色，浏览器回退为实色。业务组件仍用语义色，不散落写死颜色。字号、间距、圆角继续用 Tailwind 默认值。
 - 颜色优先用 shadcn 的语义色：`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`、`border`……语义色里没有的（比如 diff 的增删改、警告），用 Tailwind 自带色板，深色模式用 `dark:` 配一个：增 `text-green-600 dark:text-green-400`，删 `text-red-600 dark:text-red-400`，改和警告 `text-amber-600 dark:text-amber-400`。不要写死颜色值。
 - 深浅色跟 shadcn 一样，靠 `<html>` 上的 `.dark` class 切换（`src/lib/preferences.ts` 负责加减）。组件里可以写 `dark:`。
 - 危险按钮照 shadcn：底色 `bg-destructive`，字 `text-white`。
-- Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签，并使用系统滚动条。可用按钮和菜单项统一用手形光标。消息等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
+- Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签；全局滚动条统一为极简细条（自动隐藏）样式。可用按钮和菜单项统一用手形光标。消息等需要复制的正文容器加 `data-selectable`；输入框默认可选。不要给整块侧栏或工具栏加这个标记。本地浏览器不启用这些规则。
 - 新增界面样式前先找现有组件及其变体。找不到匹配的组件时，先确认后再决定新增组件还是调整设计。
 - 新写的通用组件放在 `apps/web/src/components/`，同时写一个 `*.stories.tsx`，把它的各种状态都摆出来。
 - `apps/web/src/components/ui/` 是 shadcn/ui 复制进来的组件（还有 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`），当作上游代码：不过 Biome，不要改。想要不一样的样子，在业务组件里包一层或者传 `className`。在 `apps/web` 下用 `pnpm exec shadcn add <组件> --dry-run` 能看出哪些跟上游不一样，`-o` 拉回上游版本。

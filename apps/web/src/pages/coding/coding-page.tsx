@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { useAgent } from "../../lib/coding/use-agent.tsx";
+import type { LaunchSplashStage } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences } from "../../lib/preferences.ts";
 import { type CodingSessionSelection, CodingWorkspace } from "./coding-workspace.tsx";
@@ -104,7 +105,13 @@ function StderrDetails() {
   );
 }
 
-export function CodingPage() {
+export function CodingPage({
+  onLaunchStageChange,
+  onInitialLoadReady,
+}: {
+  onLaunchStageChange?: (stage: LaunchSplashStage) => void;
+  onInitialLoadReady?: (options?: { immediate?: boolean }) => void;
+} = {}) {
   const navigate = useNavigate();
   const { state, connect, restart, markAuthRequired } = useAgent();
   const [selection, setSelection] = useState(readSelection);
@@ -117,6 +124,19 @@ export function CodingPage() {
   useEffect(() => {
     if (state.status === "idle") void connect().catch(() => {});
   }, [connect, state.status]);
+
+  // 把连接进度同步给启动动画页；如果缺 CLI、未登录或出错，立刻撤掉动画把引导页露出来。
+  useEffect(() => {
+    if (state.status === "idle" || state.status === "connecting") {
+      onLaunchStageChange?.("connecting");
+      return;
+    }
+    if (state.status === "ready") {
+      onLaunchStageChange?.("loadingSessions");
+      return;
+    }
+    onInitialLoadReady?.({ immediate: true });
+  }, [onInitialLoadReady, onLaunchStageChange, state.status]);
 
   const openAgentSettings = () => {
     void navigate({
@@ -143,6 +163,7 @@ export function CodingPage() {
           defaultDraftProject={selection?.project}
           onSessionChange={changeSelection}
           onAuthRequired={markAuthRequired}
+          onInitialLoadReady={onInitialLoadReady}
         />
       ) : (
         <StatusFrame>

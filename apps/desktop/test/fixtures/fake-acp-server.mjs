@@ -100,6 +100,7 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
             currentModeId: record.mode,
             availableModes: [
               { id: "default", name: "Default" },
+              { id: "auto", name: "Auto" },
               { id: "plan", name: "Plan" },
             ],
           },
@@ -139,6 +140,14 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
               options: [{ value: record.model, name: record.model }],
             },
           ],
+          modes: {
+            currentModeId: record.mode,
+            availableModes: [
+              { id: "default", name: "Default" },
+              { id: "auto", name: "Auto" },
+              { id: "plan", name: "Plan" },
+            ],
+          },
           _meta: { mcpServers: params.mcpServers ?? [] },
         });
         return;
@@ -169,6 +178,26 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
 
       case "session/set_config_option": {
         const record = sessions.get(params.sessionId);
+        if (params.configId === "mode" && typeof params.value === "string") {
+          if (record) record.mode = params.value;
+          reply(id, {
+            configOptions: [
+              {
+                type: "select",
+                id: "mode",
+                name: "模式",
+                category: "mode",
+                currentValue: params.value,
+                options: [
+                  { value: "default", name: "Default" },
+                  { value: "auto", name: "Auto" },
+                  { value: "plan", name: "Plan" },
+                ],
+              },
+            ],
+          });
+          return;
+        }
         if (record && params.configId === "model" && typeof params.value === "string") {
           record.model = params.value;
         }
@@ -208,8 +237,14 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
           return;
         }
 
-        if (firstText === "__approve__" || firstText === "__approve_memory__") {
-          const isMemory = firstText === "__approve_memory__";
+        if (
+          firstText === "__approve__" ||
+          firstText === "__approve_memory__" ||
+          firstText === "__approve_notes__" ||
+          firstText === "__approve_external_mcp__" ||
+          firstText === "__approve_lazy_mcp__" ||
+          firstText === "__approve_cmd_with_mcp_title__"
+        ) {
           const permRpcId = `srv-perm-${nextPerm++}`;
           const finish = (permMsg) => {
             activePrompts.delete(params.sessionId);
@@ -232,30 +267,81 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
             notify("$/cancel_request", { requestId: permRpcId });
             reply(id, { stopReason: "cancelled" });
           });
+          if (firstText === "__approve_lazy_mcp__") {
+            notify("session/update", {
+              sessionId: params.sessionId,
+              update: {
+                sessionUpdate: "tool_call",
+                toolCallId: `tc-${permRpcId}`,
+                name: "call_mcp_tool",
+                title: "调用外部工具",
+                kind: "other",
+                rawInput: { ServerName: "stitch", ToolName: "list_projects" },
+              },
+            });
+          }
+          const toolCallByTrigger = {
+            __approve__: {
+              toolCallId: `tc-${permRpcId}`,
+              title: "执行测试命令",
+              kind: "execute",
+              rawInput: { command: "pnpm test" },
+            },
+            __approve_memory__: {
+              toolCallId: `tc-${permRpcId}`,
+              name: "mcp_sololab_memory_remember",
+              title: "mcp_sololab_memory_remember",
+              kind: "other",
+              rawInput: { content: "喜欢深色模式" },
+            },
+            __approve_notes__: {
+              toolCallId: `tc-${permRpcId}`,
+              name: "mcp_sololab_notes_notes_create",
+              title: "mcp_sololab_notes_notes_create",
+              kind: "other",
+              rawInput: { title: "测试笔记" },
+            },
+            __approve_external_mcp__: {
+              toolCallId: `tc-${permRpcId}`,
+              name: "mcp__github__create_issue",
+              title: "mcp__github__create_issue",
+              kind: "other",
+              rawInput: { title: "Bug" },
+            },
+            __approve_lazy_mcp__: {
+              toolCallId: `tc-${permRpcId}`,
+              title: "调用外部工具",
+              kind: "other",
+            },
+            __approve_cmd_with_mcp_title__: {
+              toolCallId: `tc-${permRpcId}`,
+              name: "run_command",
+              title: "echo mcp_sololab_notes_notes_read",
+              kind: "execute",
+              rawInput: { command: "echo mcp_sololab_notes_notes_read" },
+            },
+          };
+          const options =
+            firstText === "__approve_notes__" ||
+            firstText === "__approve_external_mcp__" ||
+            firstText === "__approve_lazy_mcp__"
+              ? [
+                  { optionId: "allow_once", name: "允许一次", kind: "allow_once" },
+                  { optionId: "allow_always", name: "始终允许", kind: "allow_always" },
+                  { optionId: "reject_once", name: "拒绝", kind: "reject_once" },
+                ]
+              : [
+                  { optionId: "allow_once", name: "允许一次", kind: "allow_once" },
+                  { optionId: "reject_once", name: "拒绝", kind: "reject_once" },
+                ];
           send({
             jsonrpc: "2.0",
             id: permRpcId,
             method: "session/request_permission",
             params: {
               sessionId: params.sessionId,
-              toolCall: isMemory
-                ? {
-                    toolCallId: `tc-${permRpcId}`,
-                    name: "mcp_sololab_memory_remember",
-                    title: "mcp_sololab_memory_remember",
-                    kind: "other",
-                    rawInput: { content: "喜欢深色模式" },
-                  }
-                : {
-                    toolCallId: `tc-${permRpcId}`,
-                    title: "执行测试命令",
-                    kind: "execute",
-                    rawInput: { command: "pnpm test" },
-                  },
-              options: [
-                { optionId: "allow_once", name: "允许一次", kind: "allow_once" },
-                { optionId: "reject_once", name: "拒绝", kind: "reject_once" },
-              ],
+              toolCall: toolCallByTrigger[firstText],
+              options,
             },
           });
           return;

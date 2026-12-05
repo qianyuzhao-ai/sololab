@@ -9,30 +9,36 @@ describe("偏好设置", () => {
       codingFollowUp: "queue",
       codingRestoreLastSession: true,
       codingDefaultPermission: "agent",
+      codingDesktopNotifications: true,
+      codingDesktopNotificationSound: true,
     });
   });
   it("只接受已知设置值", () => {
     expect(
       parsePreferences(
-        '{"theme":"invalid","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope","codingDefaultPermission":"sudo"}',
+        '{"theme":"invalid","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope","codingDefaultPermission":"sudo","codingDesktopNotifications":"yes","codingDesktopNotificationSound":1}',
       ),
     ).toEqual({
       theme: "system",
       codingFollowUp: "queue",
       codingRestoreLastSession: true,
       codingDefaultPermission: "agent",
+      codingDesktopNotifications: true,
+      codingDesktopNotificationSound: true,
     });
   });
-  it("恢复配色、后续消息、启动恢复与默认权限偏好，并忽略旧的快捷键和通知设置", () => {
+  it("恢复配色、后续消息、启动恢复、默认权限与桌面通知偏好，并忽略旧的快捷键和通知设置", () => {
     expect(
       parsePreferences(
-        '{"theme":"dark","sendMode":"modifier-enter","notifications":true,"codingFollowUp":"steer","codingRestoreLastSession":false,"codingDefaultPermission":"auto"}',
+        '{"theme":"dark","sendMode":"modifier-enter","notifications":false,"codingFollowUp":"steer","codingRestoreLastSession":false,"codingDefaultPermission":"auto","codingDesktopNotifications":false,"codingDesktopNotificationSound":false}',
       ),
     ).toEqual({
       theme: "dark",
       codingFollowUp: "steer",
       codingRestoreLastSession: false,
       codingDefaultPermission: "auto",
+      codingDesktopNotifications: false,
+      codingDesktopNotificationSound: false,
     });
   });
   it("深色：手动选深色，或者跟随系统且系统是深色", () => {

@@ -2,6 +2,21 @@ import { ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "./page-icon.tsx";
+import { splitHighlightParts } from "./page-tree.ts";
+
+/** 把搜索/筛选命中的词标出来。terms 是用空格隔开的那几个词。 */
+export function HighlightedText({ text, terms }: { text: string; terms: string[] }): ReactNode {
+  if (!terms.length) return text;
+  return splitHighlightParts(text, terms).map((part) =>
+    part.matched ? (
+      <mark key={part.key} className="rounded-xs bg-amber-200 text-foreground dark:bg-amber-500/40">
+        {part.text}
+      </mark>
+    ) : (
+      part.text
+    ),
+  );
+}
 
 /**
  * 页面树的一行。平时显示图标，有子页面时悬停或键盘聚焦才在原位换成展开箭头。

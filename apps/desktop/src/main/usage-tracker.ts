@@ -46,6 +46,7 @@ function finiteNonNeg(value: unknown): number {
 export function extractPromptUsage(response?: PromptResponse): ExtractedPromptUsage | null {
   if (!response) return null;
 
+  const meta = isRecord(response._meta) ? response._meta : undefined;
   const standard = response.usage;
   if (standard) {
     const inputTokens = finiteNonNeg(standard.inputTokens);
@@ -61,6 +62,17 @@ export function extractPromptUsage(response?: PromptResponse): ExtractedPromptUs
       cachedReadTokens > 0 ||
       thoughtTokens > 0
     ) {
+      const reportedCostUsd =
+        meta &&
+        typeof meta.costUsd === "number" &&
+        Number.isFinite(meta.costUsd) &&
+        meta.costUsd >= 0
+          ? meta.costUsd
+          : undefined;
+      const modelId =
+        meta && typeof meta.modelId === "string" && meta.modelId.trim()
+          ? meta.modelId.trim()
+          : undefined;
       return {
         inputTokens,
         outputTokens,
@@ -68,11 +80,12 @@ export function extractPromptUsage(response?: PromptResponse): ExtractedPromptUs
         cachedWriteTokens,
         thoughtTokens,
         totalTokens,
+        ...(reportedCostUsd !== undefined ? { reportedCostUsd } : {}),
+        ...(modelId ? { modelId } : {}),
       };
     }
   }
 
-  const meta = isRecord(response._meta) ? response._meta : undefined;
   if (!meta) return null;
   const metaUsage = isRecord(meta.usage) ? meta.usage : undefined;
   const src = metaUsage ?? meta;

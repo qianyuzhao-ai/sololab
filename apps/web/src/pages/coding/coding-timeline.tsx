@@ -4,6 +4,7 @@ import {
   type PendingPermission,
   type RequestPermissionOutcome,
   stripInjectedMemoryText,
+  stripInjectedSkillsText,
   type ToolCallContent,
   type ToolKind,
 } from "@sololab/desktop/api";
@@ -11,8 +12,6 @@ import {
   AudioLines,
   Brain,
   Check,
-  CheckCircle2,
-  Circle,
   Copy,
   FileCode2,
   FileSearch,
@@ -21,13 +20,12 @@ import {
   Globe,
   Image,
   Link,
-  ListTodo,
-  LoaderCircle,
   Pencil,
   Terminal,
   Wrench,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { ImagePreviewDialog } from "../../components/image-preview-dialog.tsx";
 import { Markdown } from "../../components/markdown.tsx";
 import {
   Attachment,
@@ -35,6 +33,7 @@ import {
   AttachmentDescription,
   AttachmentMedia,
   AttachmentTitle,
+  AttachmentTrigger,
 } from "../../components/ui/attachment.tsx";
 import { Bubble, BubbleContent } from "../../components/ui/bubble.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -71,6 +70,12 @@ import {
   stripInjectedMentionsText,
 } from "../../lib/coding/agent-mentions.ts";
 import {
+  extractLocalAttachments,
+  formatLocalAttachmentsPromptBlock,
+  stripLocalAttachmentsText,
+} from "../../lib/coding/local-attachments.ts";
+import { extractTurnPlan } from "../../lib/coding/plan.ts";
+import {
   type CodingQuestion,
   extractQuestionsFromToolCall,
   findOpenQuestionId,
@@ -82,7 +87,9 @@ import { readWorkspaceFile } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
+import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
+import { CodingPlanCard } from "./coding-plan-card.tsx";
 import { CodingQuestionnaire, CodingQuestionSummary } from "./coding-questionnaire.tsx";
 
 type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
@@ -116,6 +123,14 @@ export function CodingTimeline({
     startedAtMs != null && completedAtMs != null && completedAtMs >= startedAtMs
       ? completedAtMs - startedAtMs
       : undefined;
+
+  const [liveNowMs, setLiveNowMs] = useState(Date.now);
+  useEffect(() => {
+    if (!isRunning) return;
+    setLiveNowMs(Date.now());
+    const timer = setInterval(() => setLiveNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isRunning]);
 
   const questionsByItemId = new Map<string, CodingQuestion[]>();
   const suppressedFallbackIds = new Set<string>();
@@ -166,20 +181,28 @@ export function CodingTimeline({
     .at(-1);
   const firstUserMessage = items.find((item) => item.type === "userMessage");
 
+  const turnPlan = extractTurnPlan(items);
+  const consumedPlanIds = turnPlan?.consumedItemIds;
+
   const groups: { activity: boolean; items: [AgentTimelineItem, ...AgentTimelineItem[]] }[] = [];
   for (const item of items) {
     if (
+      consumedPlanIds?.has(item.id) ||
       suppressedFallbackIds.has(item.id) ||
-      (item.type === "agentMessage" && !item.text && !item.blocks.some((b) => b.type !== "text")) ||
+      (item.type === "agentMessage" &&
+        !item.text.trim() &&
+        !item.blocks.some((b) => b.type !== "text")) ||
       (item.type === "thought" && !item.text.trim()) ||
       (item.type === "plan" && !item.entries.length)
     ) {
       continue;
     }
     const isQuestionTool = item.type === "toolCall" && questionsByItemId.has(item.id);
+    // 回复进行中保留阶段性正文作为分隔，只把夹在回复之前的思考和工具调用归为过程组；
+    // 整轮结束后再连同中间「进度更新」一起收进最终回复前的统一折叠项。
     const activity =
       item.type === "agentMessage"
-        ? latestMessage?.type === "agentMessage" && item !== latestMessage
+        ? !isRunning && latestMessage?.type === "agentMessage" && item !== latestMessage
         : !isQuestionTool &&
           item.type !== "userMessage" &&
           item.type !== "plan" &&
@@ -200,7 +223,9 @@ export function CodingTimeline({
         ? permission.toolCall.toolCallId === toolCall.toolCallId
         : !items.some(
             (entry) =>
-              entry.type === "toolCall" && entry.toolCallId === permission.toolCall.toolCallId,
+              !consumedPlanIds?.has(entry.id) &&
+              entry.type === "toolCall" &&
+              entry.toolCallId === permission.toolCall.toolCallId,
           ),
     );
     return matched.map((permission) => (
@@ -210,18 +235,44 @@ export function CodingTimeline({
     ));
   }
 
+  const planNode = turnPlan ? (
+    <li key="turn-plan">
+      <CodingPlanCard plan={turnPlan.plan} isRunning={isRunning} />
+    </li>
+  ) : null;
+  const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
+  const firstActivityGroupIndex = groups.findIndex((group) => group.activity);
+  let lastActivityGroupIndex = -1;
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    if (groups[i]?.activity) {
+      lastActivityGroupIndex = i;
+      break;
+    }
+  }
+  // 执行计划紧跟最新一段「执行过程」下方展示（位于「模型回复中」与最终回复上方）；
+  // 若本轮尚无执行过程步骤，则在运行中挂在末尾、结束后挂在用户消息下方。
+  const planAnchorIndex =
+    lastActivityGroupIndex >= 0
+      ? lastActivityGroupIndex
+      : isRunning
+        ? groups.length - 1
+        : leadingUserGroupIndex;
+
   return (
-    <ol aria-label="对话记录" className="flex flex-col gap-4">
+    <ol aria-label="对话记录" className="flex flex-col gap-5">
+      {planAnchorIndex < 0 && planNode}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
           return (
-            <UserMessage
-              key={item.id}
-              blocks={item.blocks}
-              startedAtMs={item === firstUserMessage ? startedAtMs : undefined}
-              onResend={onResend}
-              resendDisabled={resendDisabled}
-            />
+            <Fragment key={item.id}>
+              <UserMessage
+                blocks={item.blocks}
+                startedAtMs={item === firstUserMessage ? startedAtMs : undefined}
+                onResend={onResend}
+                resendDisabled={resendDisabled}
+              />
+              {index === planAnchorIndex && planNode}
+            </Fragment>
           );
         }
         const next = groups[index + 1];
@@ -232,7 +283,16 @@ export function CodingTimeline({
           !isRunning &&
           !next?.activity &&
           (next?.items[0].type === "agentMessage" || nextIsQuestion);
-        if (!beforeReply && !rest.length && (!isActivity || item.type !== "agentMessage")) {
+        const hasFollowingReply =
+          isActivity &&
+          groups.slice(index + 1).some((group) => {
+            const first = group.items[0];
+            return (
+              first.type === "agentMessage" ||
+              (first.type === "toolCall" && questionsByItemId.has(first.id))
+            );
+          });
+        if (!isActivity) {
           const itemQuestions = questionsByItemId.get(item.id);
           const isInteractiveQuestion =
             item.id === openQuestionId || (isRunning && item.id === runningQuestionId);
@@ -240,6 +300,11 @@ export function CodingTimeline({
             <Fragment key={item.id}>
               <TimelineItem
                 item={item}
+                progress={
+                  item.type === "agentMessage" &&
+                  latestMessage?.type === "agentMessage" &&
+                  item !== latestMessage
+                }
                 questions={itemQuestions}
                 interactiveQuestion={isInteractiveQuestion}
                 onAnswer={
@@ -261,56 +326,74 @@ export function CodingTimeline({
                 hideDuration={
                   !isRunning &&
                   item === latestMessage &&
-                  durationMs !== undefined &&
-                  groups[index - 1]?.activity
+                  Boolean(groups[index - 1]?.activity) &&
+                  (durationMs !== undefined ||
+                    activityDurationMs(groups[index - 1]?.items ?? []) !== undefined)
                 }
                 onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
               />
               {item.type === "toolCall" && renderApprovals(item)}
+              {index === planAnchorIndex && planNode}
             </Fragment>
           );
         }
         const activity = [item, ...rest];
         const activityItems = activity.map((entry) => (
-          <Fragment key={entry.id}>
-            <TimelineItem item={entry} progress />
-            {entry.type === "toolCall" && renderApprovals(entry)}
-          </Fragment>
+          <TimelineItem key={entry.id} item={entry} progress />
         ));
-        if (isRunning) return <Fragment key={item.id}>{activityItems}</Fragment>;
-        const failures = activity.filter(
-          (entry) => entry.type === "toolCall" && entry.status === "failed",
-        ).length;
-        const running = activity.some(
-          (entry) =>
-            entry.type === "toolCall" &&
-            (entry.status === "in_progress" || entry.status === "pending"),
-        );
-        const hasPendingApproval = activity.some(
-          (entry) =>
-            entry.type === "toolCall" &&
-            approvals.some((permission) => permission.toolCall.toolCallId === entry.toolCallId),
-        );
+        const runningTool = [...activity]
+          .reverse()
+          .find(
+            (entry): entry is AgentToolCallItem =>
+              entry.type === "toolCall" &&
+              (entry.status === "in_progress" || entry.status === "pending"),
+          );
+        // 回复进行中且下方尚未出现新回复时，这一段是正在推进的最新执行过程：
+        // 单行固定按「执行过程 · 耗时 · x 项 · 正在执行的内容」展示，末尾过长自动省略。
+        const isActiveSegment = isRunning && !hasFollowingReply;
+        const activeLabel = isActiveSegment
+          ? activeActivityLabel(activity, runningTool)
+          : undefined;
+        const isMainTurnSummary =
+          !isRunning &&
+          ((beforeReply && (next?.items[0] === latestMessage || nextIsQuestion)) ||
+            (!hasFollowingReply && index === groups.length - 1));
+        const activeStartMs = isActiveSegment
+          ? ((index === firstActivityGroupIndex ? startedAtMs : undefined) ??
+            activityStartMs(activity) ??
+            startedAtMs)
+          : undefined;
+        const groupDurationMs = isMainTurnSummary
+          ? (durationMs ?? activityDurationMs(activity))
+          : !isActiveSegment
+            ? activityDurationMs(activity)
+            : undefined;
+        const durationText = isActiveSegment
+          ? activeStartMs != null
+            ? formatLiveElapsed(Math.max(0, liveNowMs - activeStartMs))
+            : undefined
+          : groupDurationMs !== undefined
+            ? formatDuration(groupDurationMs)
+            : undefined;
+        const baseTitle = ["执行过程", durationText, `${activity.length} 项`]
+          .filter(Boolean)
+          .join(" · ");
+        const closedTitle = activeLabel ? `${baseTitle} · ${activeLabel}` : baseTitle;
         return (
           <Fragment key={item.id}>
             <Step
-              title={
-                beforeReply &&
-                (next?.items[0] === latestMessage || nextIsQuestion) &&
-                durationMs !== undefined
-                  ? `用时 ${formatDuration(durationMs)} - ${activity.length} 项`
-                  : `执行过程 · ${activity.length} 项`
-              }
-              forceOpen={hasPendingApproval}
-              status={running ? "in_progress" : undefined}
-              detail={failures > 0 && <span className="text-destructive">{failures} 项失败</span>}
+              title={closedTitle}
+              openTitle={activeLabel ? baseTitle : undefined}
+              status={isActiveSegment || runningTool ? "in_progress" : undefined}
             >
               <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
                 {activityItems}
               </ol>
             </Step>
+            {activity.map((entry) => (entry.type === "toolCall" ? renderApprovals(entry) : null))}
+            {index === planAnchorIndex && planNode}
             {beforeReply && (
-              <li aria-hidden="true" className="-mt-2">
+              <li aria-hidden="true" className="-mt-2.5">
                 <Separator />
               </li>
             )}
@@ -339,9 +422,15 @@ function UserMessage({
     .map((part) => part.text)
     .join("\n");
   const mentions = extractInjectedMentions(rawText);
-  const text = stripInjectedMentionsText(stripInjectedMemoryText(rawText));
+  const cleanedBase = stripInjectedMentionsText(
+    stripInjectedSkillsText(stripInjectedMemoryText(rawText)),
+  );
+  const localAttachments = extractLocalAttachments(cleanedBase);
+  const text = stripLocalAttachmentsText(cleanedBase);
   const nonText = blocks.filter((part) => part.type !== "text");
-  if (!text && nonText.length === 0 && mentions.length === 0) return null;
+  if (!text && nonText.length === 0 && mentions.length === 0 && localAttachments.length === 0) {
+    return null;
+  }
   const time = startedAtMs == null ? undefined : new Date(startedAtMs);
 
   async function resend() {
@@ -351,6 +440,9 @@ function UserMessage({
       ...(mentions.length > 0
         ? [{ type: "text" as const, text: formatMentionsPromptBlock(mentions) }]
         : []),
+      ...(localAttachments.length > 0
+        ? [{ type: "text" as const, text: formatLocalAttachmentsPromptBlock(localAttachments) }]
+        : []),
       ...nonText,
     ];
     if (await onResend(input)) setEdit(undefined);
@@ -358,14 +450,17 @@ function UserMessage({
 
   return (
     <li>
-      <Message align="end" data-selectable>
-        <MessageContent className="group/user-message w-fit max-w-4/5 gap-1">
+      <Message align="end" data-selectable className="text-base">
+        <MessageContent className="group/user-message w-fit max-w-4/5 gap-1.5">
           {edit === undefined ? (
             <Bubble align="end" variant="muted" className="max-w-full">
-              <BubbleContent className="rounded-2xl! border-0 [&_p]:whitespace-pre-line">
+              <BubbleContent className="rounded-2xl! border-0 px-4 py-2.5 text-base [&_p]:whitespace-pre-line">
                 {text && <Markdown text={text} />}
-                {(mentions.length > 0 || nonText.length > 0) && (
-                  <ul aria-label="已发送的附件" className="flex flex-wrap gap-2">
+                {(mentions.length > 0 || localAttachments.length > 0 || nonText.length > 0) && (
+                  <ul
+                    aria-label="已发送的附件"
+                    className="mt-2 flex flex-wrap items-end gap-2 first:mt-0"
+                  >
                     {mentions.map((mention) => {
                       const meta = mentionDisplayMeta(mention);
                       return (
@@ -378,6 +473,15 @@ function UserMessage({
                         </li>
                       );
                     })}
+                    {localAttachments.map((attachment) => (
+                      <li key={`localAttachment:${attachment.path}`} className="min-w-0 max-w-full">
+                        <CodingAttachmentCard
+                          name={attachment.name}
+                          path={attachment.path}
+                          kind={attachment.kind}
+                        />
+                      </li>
+                    ))}
                     {nonText.map((part, index) => (
                       <li key={attachmentKey(part, index)} className="min-w-0 max-w-full">
                         <UserAttachment part={part} />
@@ -512,6 +616,70 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
       {label}
     </time>
   );
+}
+
+function activityStartMs(activity: readonly AgentTimelineItem[]): number | undefined {
+  let minStart: number | undefined;
+  for (const item of activity) {
+    if (item.type !== "thought" && item.type !== "toolCall" && item.type !== "agentMessage") {
+      continue;
+    }
+    const start = item.startedAtMs ?? item.completedAtMs;
+    if (start != null && (minStart === undefined || start < minStart)) minStart = start;
+  }
+  return minStart;
+}
+
+function formatLiveElapsed(ms: number): string {
+  const seconds = Math.max(1, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+}
+
+function activityDurationMs(activity: readonly AgentTimelineItem[]): number | undefined {
+  let minStart: number | undefined;
+  let maxEnd: number | undefined;
+  let hasClosedSpan = false;
+  for (const item of activity) {
+    if (item.type !== "thought" && item.type !== "toolCall" && item.type !== "agentMessage") {
+      continue;
+    }
+    if (item.startedAtMs != null && item.completedAtMs != null) {
+      hasClosedSpan = true;
+    }
+    const start = item.startedAtMs ?? item.completedAtMs;
+    const end = item.completedAtMs ?? item.startedAtMs;
+    if (start != null && (minStart === undefined || start < minStart)) minStart = start;
+    if (end != null && (maxEnd === undefined || end > maxEnd)) maxEnd = end;
+  }
+  if (minStart === undefined || maxEnd === undefined || maxEnd < minStart) return undefined;
+  if (maxEnd === minStart && !hasClosedSpan) return undefined;
+  return maxEnd - minStart;
+}
+
+function activeActivityLabel(
+  activity: readonly AgentTimelineItem[],
+  runningTool?: AgentToolCallItem,
+): string | undefined {
+  if (runningTool?.title) return runningTool.title;
+  const last = activity.at(-1);
+  if (!last) return undefined;
+  if (last.type === "thought") return "思考中";
+  if (last.type === "toolCall") return last.title;
+  return undefined;
+}
+
+function summarizeThought(text: string): string {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*+>]\s+/, "")
+      .replace(/^\d+\.\s+/, "")
+      .replace(/[*_`~]/g, "")
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return "";
 }
 
 function toolIcon(kind: ToolKind | undefined): ReactNode {
@@ -651,8 +819,8 @@ function TimelineItem({
       if (!item.text && !mediaBlocks.length) return null;
       return (
         <li>
-          <Message data-selectable className="group/agent-message">
-            <MessageContent className={progress ? "gap-1 text-foreground" : undefined}>
+          <Message data-selectable className="group/agent-message text-base">
+            <MessageContent className={progress ? "gap-1.5 text-foreground" : "gap-3"}>
               {progress && <MessageHeader className="px-0">进度更新</MessageHeader>}
               {item.text && <Markdown text={item.text} />}
               {mediaBlocks.length > 0 && (
@@ -686,12 +854,20 @@ function TimelineItem({
         </li>
       );
     }
-    case "thought":
-      return item.text.trim() ? (
-        <Step icon={<Brain />} title="思考过程">
+    case "thought": {
+      const trimmed = item.text.trim();
+      if (!trimmed) return null;
+      const summary = summarizeThought(trimmed);
+      return (
+        <Step
+          icon={<Brain />}
+          title={summary ? `思考过程 · ${summary}` : "思考过程"}
+          openTitle="思考过程"
+        >
           <Markdown text={item.text} />
         </Step>
-      ) : null;
+      );
+    }
     case "toolCall": {
       if (questions?.length) {
         if (interactiveQuestion) {
@@ -754,46 +930,8 @@ function TimelineItem({
         </Step>
       );
     }
-    case "plan": {
-      const doneCount = item.entries.filter((entry) => entry.status === "completed").length;
-      return (
-        <Step icon={<ListTodo />} title="执行计划" detail={`${doneCount}/${item.entries.length}`}>
-          <ul className="flex flex-col gap-1.5 text-sm">
-            {item.entries.map((entry, index) => (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: ACP plan entries 无独立 ID，按服务端顺序渲染。
-                key={`${index}:${entry.content}`}
-                className="flex items-start gap-2"
-              >
-                {entry.status === "completed" ? (
-                  <CheckCircle2
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-green-600 dark:text-green-400"
-                  />
-                ) : entry.status === "in_progress" ? (
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"
-                  />
-                ) : (
-                  <Circle
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                  />
-                )}
-                <span
-                  className={
-                    entry.status === "completed" ? "text-muted-foreground line-through" : undefined
-                  }
-                >
-                  {entry.content}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Step>
-      );
-    }
+    case "plan":
+      return null;
     case "compaction":
       return (
         <li
@@ -830,6 +968,20 @@ function TimelineItem({
   }
 }
 
+function localPathFromImageUri(uri?: string | null): string | undefined {
+  if (!uri) return undefined;
+  const trimmed = uri.trim();
+  if (trimmed.startsWith("/")) return trimmed;
+  if (trimmed.startsWith("file://")) {
+    try {
+      return decodeURIComponent(new URL(trimmed).pathname);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 export function UserAttachment({
   part,
   imageClassName = "w-24!",
@@ -837,7 +989,12 @@ export function UserAttachment({
   part: Exclude<AgentPromptInput, { type: "text" }>;
   imageClassName?: string;
 }) {
-  const path = part.type === "localImage" ? part.path : undefined;
+  const path =
+    part.type === "localImage"
+      ? part.path
+      : part.type === "image" && !part.data
+        ? localPathFromImageUri(part.uri)
+        : undefined;
   const [preview, setPreview] = useState<{ path: string; image?: string; error?: boolean }>();
   useEffect(() => {
     if (!path || !isDesktop) return;
@@ -871,12 +1028,13 @@ export function UserAttachment({
       );
     }
     case "image": {
+      const fallbackLocal = path && preview?.path === path ? preview : undefined;
       const dataUrl = part.data
         ? `data:${part.mimeType || "image/png"};base64,${part.data}`
-        : undefined;
+        : fallbackLocal?.image;
       return (
         <MediaAttachment
-          title="图片"
+          title={fallbackLocal?.error ? "无法预览图片" : "图片"}
           image={dataUrl}
           icon={<Image aria-hidden="true" />}
           imageClassName={imageClassName}
@@ -921,34 +1079,66 @@ function MediaAttachment({
   thumbnailOnly?: boolean;
 }) {
   const [failedImage, setFailedImage] = useState<string>();
+  const [previewOpen, setPreviewOpen] = useState(false);
   const preview =
     image &&
     image !== failedImage &&
     /^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,/i.test(image);
+  const previewSrc = preview ? image : undefined;
+
+  useEffect(() => {
+    if (!previewSrc) setPreviewOpen(false);
+  }, [previewSrc]);
+
   return (
-    <Attachment
-      size="sm"
-      className={thumbnailOnly ? "min-w-0" : undefined}
-      aria-label={thumbnailOnly ? title : undefined}
-    >
-      {preview ? (
-        <AttachmentMedia variant="image" className={imageClassName}>
-          <img src={image} alt={title} loading="lazy" onError={() => setFailedImage(image)} />
-        </AttachmentMedia>
-      ) : icon ? (
-        <AttachmentMedia className={thumbnailOnly ? imageClassName : undefined}>
-          {icon}
-        </AttachmentMedia>
-      ) : null}
-      {!thumbnailOnly && (
-        <AttachmentContent>
-          <AttachmentTitle>{title}</AttachmentTitle>
-          {description && (
-            <AttachmentDescription title={description}>{description}</AttachmentDescription>
-          )}
-        </AttachmentContent>
+    <>
+      <Attachment
+        size="sm"
+        className={thumbnailOnly ? "min-w-0" : undefined}
+        aria-label={thumbnailOnly ? title : undefined}
+      >
+        {previewSrc ? (
+          <AttachmentMedia variant="image" className={imageClassName}>
+            <img
+              src={previewSrc}
+              alt={title}
+              loading="lazy"
+              className="transition-transform duration-150 group-hover/attachment:scale-[1.03]"
+              onError={() => setFailedImage(previewSrc)}
+            />
+          </AttachmentMedia>
+        ) : icon ? (
+          <AttachmentMedia className={thumbnailOnly ? imageClassName : undefined}>
+            {icon}
+          </AttachmentMedia>
+        ) : null}
+        {!thumbnailOnly && (
+          <AttachmentContent>
+            <AttachmentTitle>{title}</AttachmentTitle>
+            {description && (
+              <AttachmentDescription title={description}>{description}</AttachmentDescription>
+            )}
+          </AttachmentContent>
+        )}
+        {previewSrc && (
+          <AttachmentTrigger
+            aria-label={`预览${title}`}
+            title="点击查看大图"
+            className="cursor-zoom-in rounded-xl"
+            onClick={() => setPreviewOpen(true)}
+            onDoubleClick={() => setPreviewOpen(true)}
+          />
+        )}
+      </Attachment>
+      {previewSrc && (
+        <ImagePreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          src={previewSrc}
+          alt={title}
+        />
       )}
-    </Attachment>
+    </>
   );
 }
 
@@ -970,20 +1160,27 @@ function Output({ title, text }: { title: string; text: string }) {
 
 function Step({
   title,
+  openTitle,
   icon,
   detail,
+  openDetail,
   forceOpen = false,
   status,
   children,
 }: {
   title: string;
+  openTitle?: string;
   icon?: ReactNode;
   detail?: ReactNode;
+  openDetail?: ReactNode;
   forceOpen?: boolean;
   status?: string;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const isOpen = forceOpen || open;
+  const effectiveTitle = isOpen && openTitle !== undefined ? openTitle : title;
+  const effectiveDetail = isOpen && openDetail !== undefined ? openDetail : detail;
   const traceStatus =
     status === "in_progress" || status === "pending"
       ? "running"
@@ -993,17 +1190,22 @@ function Step({
   const line = (
     <TraceLine status={traceStatus}>
       {icon && <TraceIcon>{icon}</TraceIcon>}
-      <TraceTitle title={title}>{title}</TraceTitle>
-      {detail && <TraceDescription>{detail}</TraceDescription>}
+      <TraceTitle title={effectiveTitle} className="tabular-nums">
+        {effectiveTitle}
+      </TraceTitle>
+      {effectiveDetail && <TraceDescription>{effectiveDetail}</TraceDescription>}
     </TraceLine>
   );
   return (
-    <li>
+    <li className="min-w-0">
       <Trace>
         {children ? (
-          <TraceCollapsible open={forceOpen || open} onOpenChange={setOpen}>
+          <TraceCollapsible open={isOpen} onOpenChange={setOpen}>
             <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-            <TraceCollapsibleContent className="flex flex-col gap-2" data-selectable>
+            <TraceCollapsibleContent
+              className="flex flex-col gap-2 text-sm [&_[data-slot=message]]:text-sm"
+              data-selectable
+            >
               {children}
             </TraceCollapsibleContent>
           </TraceCollapsible>

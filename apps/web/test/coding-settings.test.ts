@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADAPTED_AGENT_PRESET_IDS,
   buildAgentConfigInput,
   formatArgsInput,
+  isAdaptedAgentPreset,
   parseArgsInput,
 } from "../src/pages/settings/coding-settings-page.tsx";
 
@@ -47,5 +49,15 @@ describe("Coding ACP Agent 设置辅助函数", () => {
         loginCommand: "agy acp --login",
       },
     });
+  });
+
+  it("仅展示已适配的 ACP Agent 预设，过滤未适配的 codex/claude/custom", () => {
+    expect(ADAPTED_AGENT_PRESET_IDS).toEqual(["agy", "grok", "pi"]);
+    expect(isAdaptedAgentPreset("agy")).toBe(true);
+    expect(isAdaptedAgentPreset("grok")).toBe(true);
+    expect(isAdaptedAgentPreset("pi")).toBe(true);
+    expect(isAdaptedAgentPreset("codex")).toBe(false);
+    expect(isAdaptedAgentPreset("claude")).toBe(false);
+    expect(isAdaptedAgentPreset("custom")).toBe(false);
   });
 });

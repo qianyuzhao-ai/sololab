@@ -4,11 +4,17 @@
  * 2. 按 presetId 记住最近一次看到的 configOptions / modes 结构，让「新聊天」草稿窗口也能直接选择模型、思考强度与权限模式。
  */
 import type { AvailableCommand, SessionConfigOption, SessionModeState } from "@sololab/desktop/api";
-import type { AgentSessionState } from "./session-reducer.ts";
+import {
+  type AgentSessionState,
+  extractSessionSentImages,
+  type SessionTurnImages,
+} from "./session-reducer.ts";
 
 const SNAPSHOT_STORAGE_KEY = "sololab.coding.sessionSnapshots.v1";
+const SENT_IMAGES_STORAGE_KEY = "sololab.coding.sessionSentImages.v1";
 const TEMPLATE_STORAGE_PREFIX = "sololab.coding.agentConfigTemplate.v1:";
 const MAX_SNAPSHOTS = 6;
+const MAX_IMAGE_SESSIONS = 200;
 const MAX_SINGLE_SNAPSHOT_CHARS = 350_000;
 const MAX_TOTAL_SNAPSHOT_CHARS = 1_200_000;
 
@@ -18,6 +24,13 @@ type SnapshotEnvelope = {
 };
 
 type SnapshotStore = Record<string, SnapshotEnvelope>;
+
+type SentImagesEnvelope = {
+  savedAt: number;
+  turns: SessionTurnImages[];
+};
+
+type SentImagesStore = Record<string, SentImagesEnvelope>;
 
 export type AgentConfigTemplate = {
   configOptions: SessionConfigOption[];
@@ -75,6 +88,7 @@ function sanitizeSessionSnapshot(state: AgentSessionState): AgentSessionState {
     turns: state.turns.map((turn) => ({
       ...turn,
       localEchoPending: undefined,
+      live: undefined,
       status: turn.status === "inProgress" ? "completed" : turn.status,
     })),
   };
@@ -98,6 +112,7 @@ export function writeSessionSnapshot(
 ): void {
   if (!presetId || !sessionId) return;
   if (state.turns.length === 0 && !state.title) return;
+  writeSessionSentImages(presetId, sessionId, state);
   const store = readSnapshotStore();
   store[snapshotKey(presetId, sessionId)] = {
     savedAt: Date.now(),
@@ -113,6 +128,113 @@ export function removeSessionSnapshot(presetId: string, sessionId: string): void
   if (!(key in store)) return;
   delete store[key];
   writeSnapshotStore(store);
+}
+
+function readSentImagesStore(): SentImagesStore {
+  try {
+    const raw = localStorage.getItem(SENT_IMAGES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as SentImagesStore;
+  } catch {
+    return {};
+  }
+}
+
+function writeSentImagesStore(store: SentImagesStore): void {
+  const entries = Object.entries(store)
+    .sort((a, b) => b[1].savedAt - a[1].savedAt)
+    .slice(0, MAX_IMAGE_SESSIONS);
+  const kept: SentImagesStore = {};
+  for (const [key, envelope] of entries) {
+    kept[key] = envelope;
+  }
+  try {
+    if (Object.keys(kept).length === 0) {
+      localStorage.removeItem(SENT_IMAGES_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SENT_IMAGES_STORAGE_KEY, JSON.stringify(kept));
+    }
+  } catch {
+    // 存储空间不足时静默降级，不影响正常对话。
+  }
+}
+
+function sanitizeTurnImages(raw: unknown): SessionTurnImages[] {
+  if (!Array.isArray(raw)) return [];
+  const result: SessionTurnImages[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.turnIndex !== "number" || !Number.isInteger(record.turnIndex)) continue;
+    if (record.turnIndex < 0) continue;
+    const signature = typeof record.signature === "string" ? record.signature : "";
+    if (!Array.isArray(record.paths)) continue;
+    const paths = record.paths.filter(
+      (item): item is string => typeof item === "string" && item.trim().length > 0,
+    );
+    if (paths.length === 0) continue;
+    result.push({ turnIndex: record.turnIndex, signature, paths });
+  }
+  return result;
+}
+
+export function readSessionSentImages(presetId: string, sessionId: string): SessionTurnImages[] {
+  if (!presetId || !sessionId) return [];
+  const store = readSentImagesStore();
+  return sanitizeTurnImages(store[snapshotKey(presetId, sessionId)]?.turns);
+}
+
+/** 持久化会话中用户发送过的本地图片路径，独立于全量快照大小限制，避免重启后丢失。 */
+export function writeSessionSentImages(
+  presetId: string,
+  sessionId: string,
+  state: AgentSessionState,
+): void {
+  if (!presetId || !sessionId) return;
+  const extracted = extractSessionSentImages(state);
+  if (extracted.length === 0) return;
+  const store = readSentImagesStore();
+  const key = snapshotKey(presetId, sessionId);
+  const existing = sanitizeTurnImages(store[key]?.turns);
+  const merged = new Map<string, SessionTurnImages>();
+  for (const item of existing) {
+    merged.set(`${item.turnIndex}:${item.signature}`, item);
+  }
+  for (const item of extracted) {
+    merged.set(`${item.turnIndex}:${item.signature}`, item);
+  }
+  store[key] = {
+    savedAt: Date.now(),
+    turns: [...merged.values()].sort((a, b) => a.turnIndex - b.turnIndex),
+  };
+  writeSentImagesStore(store);
+}
+
+export function copySessionSentImages(
+  presetId: string,
+  fromSessionId: string,
+  toSessionId: string,
+): void {
+  if (!presetId || !fromSessionId || !toSessionId) return;
+  const existing = readSessionSentImages(presetId, fromSessionId);
+  if (existing.length === 0) return;
+  const store = readSentImagesStore();
+  store[snapshotKey(presetId, toSessionId)] = {
+    savedAt: Date.now(),
+    turns: existing,
+  };
+  writeSentImagesStore(store);
+}
+
+export function removeSessionSentImages(presetId: string, sessionId: string): void {
+  if (!presetId || !sessionId) return;
+  const store = readSentImagesStore();
+  const key = snapshotKey(presetId, sessionId);
+  if (!(key in store)) return;
+  delete store[key];
+  writeSentImagesStore(store);
 }
 
 export function readAgentConfigTemplate(presetId: string): AgentConfigTemplate | undefined {

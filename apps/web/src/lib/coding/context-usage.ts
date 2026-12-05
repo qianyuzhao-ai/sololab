@@ -1,5 +1,5 @@
 import type { PromptResponse } from "@sololab/desktop/api";
-import { type AgentSessionState, looksCompactedUsage } from "./session-reducer.ts";
+import { type AgentSessionState, type AgentTurn, looksCompactedUsage } from "./session-reducer.ts";
 
 export type NormalizedTurnTokens = {
   /** 新增非缓存输入 tokens。 */
@@ -24,6 +24,7 @@ export type ContextSessionTotals = {
   inputTokens: number;
   outputTokens: number;
   cachedReadTokens: number;
+  cachedWriteTokens: number;
   thoughtTokens: number;
   cacheHitRate: number | null;
 };
@@ -107,6 +108,51 @@ export function normalizeTurnUsage(
   };
 }
 
+/** 汇总各轮次归一化后的最近一轮与会话累计 Token 拆解。 */
+export function summarizeTurnUsages(turns: readonly AgentTurn[]): {
+  latestTurn: NormalizedTurnTokens | null;
+  sessionTotals: ContextSessionTotals | null;
+} {
+  let latestTurn: NormalizedTurnTokens | null = null;
+  let turnsWithUsage = 0;
+  let totalTokens = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cachedReadTokens = 0;
+  let cachedWriteTokens = 0;
+  let thoughtTokens = 0;
+
+  for (const turn of turns) {
+    const normalized = normalizeTurnUsage(turn.usage);
+    if (!normalized) continue;
+    latestTurn = normalized;
+    turnsWithUsage += 1;
+    totalTokens += normalized.totalTokens;
+    inputTokens += normalized.inputTokens;
+    outputTokens += normalized.outputTokens;
+    cachedReadTokens += normalized.cachedReadTokens;
+    cachedWriteTokens += normalized.cachedWriteTokens;
+    thoughtTokens += normalized.thoughtTokens;
+  }
+
+  const totalInputDenom = inputTokens + cachedReadTokens;
+  const sessionTotals: ContextSessionTotals | null =
+    turnsWithUsage > 0
+      ? {
+          turns: turnsWithUsage,
+          totalTokens,
+          inputTokens,
+          outputTokens,
+          cachedReadTokens,
+          cachedWriteTokens,
+          thoughtTokens,
+          cacheHitRate: totalInputDenom > 0 ? cachedReadTokens / totalInputDenom : null,
+        }
+      : null;
+
+  return { latestTurn, sessionTotals };
+}
+
 /** 从会话状态汇总上下文窗口占用、增长趋势、最近一轮拆解与本会话累计统计。 */
 export function buildContextUsageDetails(
   sessionState: AgentSessionState | undefined,
@@ -138,39 +184,7 @@ export function buildContextUsageDetails(
     percent: point.size > 0 ? clampPercent((point.used / point.size) * 100) : 0,
   }));
 
-  let latestTurn: NormalizedTurnTokens | null = null;
-  let turnsWithUsage = 0;
-  let totalTokens = 0;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cachedReadTokens = 0;
-  let thoughtTokens = 0;
-
-  for (const turn of sessionState.turns) {
-    const normalized = normalizeTurnUsage(turn.usage);
-    if (!normalized) continue;
-    latestTurn = normalized;
-    turnsWithUsage += 1;
-    totalTokens += normalized.totalTokens;
-    inputTokens += normalized.inputTokens;
-    outputTokens += normalized.outputTokens;
-    cachedReadTokens += normalized.cachedReadTokens;
-    thoughtTokens += normalized.thoughtTokens;
-  }
-
-  const totalInputDenom = inputTokens + cachedReadTokens;
-  const sessionTotals: ContextSessionTotals | null =
-    turnsWithUsage > 0
-      ? {
-          turns: turnsWithUsage,
-          totalTokens,
-          inputTokens,
-          outputTokens,
-          cachedReadTokens,
-          thoughtTokens,
-          cacheHitRate: totalInputDenom > 0 ? cachedReadTokens / totalInputDenom : null,
-        }
-      : null;
+  const { latestTurn, sessionTotals } = summarizeTurnUsages(sessionState.turns);
 
   return {
     used,

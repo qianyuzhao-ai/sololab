@@ -11,9 +11,14 @@ import { serializeAgentError } from "@sololab/agent-protocol";
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
+  globalShortcut,
   type IpcMainInvokeEvent,
   ipcMain,
+  Menu,
+  Notification,
+  nativeImage,
   nativeTheme,
   session,
   shell,
@@ -23,28 +28,42 @@ import {
   type AgentPresetId,
   type AgentPromptInput,
   type AgentRequestOutcome,
+  type AITestFeature,
   type BrowserRect,
+  BUILTIN_MCP_IDS,
+  type BuiltinMcpId,
   channels,
+  type DesktopNotificationInput,
+  type DesktopNotificationKind,
   type NoteBlock,
   type RequestPermissionOutcome,
+  type ScreenshotSettings,
   type ThemeSource,
   type UsageEvent,
   type UsageRange,
 } from "../shared/api.ts";
 import type { NotesAIRequest } from "../shared/notes-ai.ts";
-import type { VoiceTranscribeRequest } from "../shared/voice.ts";
 import { AgentEventBatcher } from "./agent-batcher.ts";
 import { AgentCenter } from "./agent-center.ts";
 import { AgentConfigStore } from "./agent-config.ts";
 import { AgentProjectsStore } from "./agent-projects.ts";
 import { AgentSessionsStateStore } from "./agent-sessions-state.ts";
+import { AISettingsStore } from "./ai-settings.ts";
 import { setAppIdentity } from "./app-identity.ts";
+import { buildAppMenuTemplate } from "./app-menu.ts";
 import { AppUpdater } from "./app-updater.ts";
-import { resolveAttachments } from "./attachments.ts";
+import {
+  type NormalizePastedImage,
+  resolveAttachments,
+  resolvePastedAttachments,
+} from "./attachments.ts";
 import { Browsers, openInChrome, portOpen } from "./browser.ts";
+import { BrowserMcp } from "./browser-mcp.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
+import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
+import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
   MemoryStore,
@@ -55,18 +74,26 @@ import {
 import { checkNotesAI } from "./notes-ai-check.ts";
 import { NotesAIJobs } from "./notes-ai-jobs.ts";
 import { NotesAIKeychain } from "./notes-ai-keychain.ts";
-import { notesAIModel } from "./notes-ai-model.ts";
-import { NotesAISettingsStore } from "./notes-ai-settings.ts";
+import { createAIMessageModel } from "./notes-ai-model.ts";
 import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
 import { NotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
+import { DesktopNotificationManager } from "./notifications.ts";
 import {
   APP_URL,
   handleAppProtocol,
   isAppProtocolUrl,
   registerAppScheme,
 } from "./renderer-protocol.ts";
+import { ScreenshotManager } from "./screenshot-manager.ts";
+import { ScreenshotSettingsStore } from "./screenshot-settings.ts";
+import {
+  ScreenshotTranslateJobs,
+  testScreenshotTranslateConnection,
+  translateScreenshot,
+} from "./screenshot-translate.ts";
 import { loadShellPath } from "./shell-path.ts";
+import { SkillManager } from "./skill-manager.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
 import { listModelPrices } from "./usage-pricing.ts";
@@ -74,8 +101,7 @@ import { UsageQuotaService } from "./usage-quota.ts";
 import { UsageStore } from "./usage-store.ts";
 import { UsageTracker } from "./usage-tracker.ts";
 import { UsageTrayController } from "./usage-tray.ts";
-import { testVoiceConnection, VoiceJobs } from "./voice-service.ts";
-import { VoiceSettingsStore } from "./voice-settings.ts";
+import { testVoiceConnection, VoiceStreams } from "./voice-stream.ts";
 import {
   createWorkspaceDirectory,
   FileWatchers,
@@ -88,18 +114,25 @@ import {
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
-const notesAISettings = new NotesAISettingsStore(
-  join(app.getPath("userData"), "notes-ai.json"),
-  new NotesAIKeychain(`${app.getName()}.notes-ai`),
+const aiSettings = new AISettingsStore(
+  join(app.getPath("userData"), "ai-settings.json"),
+  new NotesAIKeychain(`${app.getName()}.ai`),
+  {
+    notesConfigPath: join(app.getPath("userData"), "notes-ai.json"),
+    notesSecrets: new NotesAIKeychain(`${app.getName()}.notes-ai`),
+    voiceConfigPath: join(app.getPath("userData"), "voice.json"),
+    voiceSecrets: new NotesAIKeychain(`${app.getName()}.voice`),
+  },
 );
-const notesAIJobs = new NotesAIJobs(async () => notesAIModel(await notesAISettings.credentials()));
-let testingNotesAI = false;
-const voiceSettings = new VoiceSettingsStore(
-  join(app.getPath("userData"), "voice.json"),
-  new NotesAIKeychain(`${app.getName()}.voice`),
+const notesAIJobs = new NotesAIJobs(async () =>
+  createAIMessageModel(await aiSettings.resolveNotesCredentials()),
 );
-const voiceJobs = new VoiceJobs(() => voiceSettings.credentials());
-let testingVoice = false;
+const voiceStreams = new VoiceStreams(() => aiSettings.resolveVoiceCredentials());
+const testingAiFeatures = new Set<AITestFeature>();
+const screenshotSettings = new ScreenshotSettingsStore(
+  join(app.getPath("userData"), "screenshot.json"),
+);
+const screenshotTranslateJobs = new ScreenshotTranslateJobs();
 // 自己的协议要在 app ready 之前登记。
 registerAppScheme();
 
@@ -120,20 +153,40 @@ const pages = new NotesStore(join(app.getPath("userData"), "notes"));
 /** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
 const notesMcp = new NotesMcp(() => pages);
 const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
-/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，ACP Agent 照常能用，只是没有笔记工具。 */
-let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 /** 全局个人记忆：存在 App 数据目录的数据库里，跨项目与跨 Agent 共享。 */
 const memories = new MemoryStore(join(app.getPath("userData"), "memories"));
 const memoryMcp = new MemoryMcp(() => memories);
 const MEMORY_MCP_PORT = app.isPackaged ? 47823 : 47824;
-let memoryMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 /** 内置 Excalidraw 画布：存在 App 数据目录的 SQLite 里，通过 MCP 暴露给 Coding Agent。 */
 const canvases = new CanvasStore(join(app.getPath("userData"), "canvases"));
 const canvasMcp = new CanvasMcp(() => canvases);
 const CANVAS_MCP_PORT = app.isPackaged ? 47825 : 47826;
-let canvasMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
+const browsers = new Browsers(
+  () => mainWindow,
+  (event) => sendToUi(channels.browserControl, event),
+);
+const browserMcp = new BrowserMcp(() => browsers);
+const BROWSER_MCP_PORT = app.isPackaged ? 47827 : 47828;
+
+/** 统一管理 4 个内置 MCP 与用户接入的外部 MCP。 */
+const mcpManager = new McpManager({
+  file: join(app.getPath("userData"), "mcp-config.json"),
+  oauthFile: join(app.getPath("userData"), "mcp-oauth.json"),
+  openExternal: (url) => shell.openExternal(url),
+  clientInfo: { name: "sololab", version: app.getVersion() },
+  builtins: [
+    { id: "sololab_notes", preferredPort: NOTES_MCP_PORT, server: notesMcp },
+    { id: "sololab_memory", preferredPort: MEMORY_MCP_PORT, server: memoryMcp },
+    { id: "sololab_canvas", preferredPort: CANVAS_MCP_PORT, server: canvasMcp },
+    { id: "sololab_browser", preferredPort: BROWSER_MCP_PORT, server: browserMcp },
+  ],
+});
+const skillManager = new SkillManager({
+  configFile: join(app.getPath("userData"), "skills-config.json"),
+});
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
@@ -154,17 +207,39 @@ const usageTray = new UsageTrayController({
     void usageQuota.refreshIfStale();
   },
 });
+const screenshotManager = new ScreenshotManager({
+  getUrl: (captureId, displayId) => {
+    const url = new URL("screenshot", rendererUrl ?? APP_URL);
+    url.searchParams.set("captureId", captureId);
+    url.searchParams.set("displayId", displayId);
+    return url.toString();
+  },
+  settingsStore: screenshotSettings,
+  aiSettingsStore: aiSettings,
+  onHideTray: () => usageTray.hide(),
+  onSettingsChanged: (settings) => sendScreenshotSettingsChanged(settings),
+  onOpenSettings: (path) => openMainRoute(path),
+  onAbortTranslations: (captureId) => {
+    if (captureId) screenshotTranslateJobs.cancel(captureId);
+    else screenshotTranslateJobs.cancelAll();
+  },
+});
 const agentCenter = new AgentCenter({
   config: agentConfig,
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
   sessionStates: agentSessionStates,
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
-  getNotesMcpUrl: () => notesMcpUrl,
-  getMemoryMcpUrl: () => memoryMcpUrl,
-  getCanvasMcpUrl: () => canvasMcpUrl,
+  getNotesMcpUrl: () => mcpManager.getBuiltinUrl("sololab_notes"),
+  getMemoryMcpUrl: () => mcpManager.getBuiltinUrl("sololab_memory"),
+  getCanvasMcpUrl: () => mcpManager.getBuiltinUrl("sololab_canvas"),
+  getBrowserMcpUrl: () => mcpManager.getBuiltinUrl("sololab_browser"),
+  getExternalMcpServers: () => mcpManager.getEnabledExternalAcpServers(),
+  getExternalMcpStatuses: () => mcpManager.getEnabledExternalStatuses(),
   getMemoryPrompt: () => memories.promptContext(),
+  getSkillsPrompt: () => skillManager.promptContext(),
   usageTracker,
+  piExtensionDir: join(app.getPath("userData"), "pi-bridge"),
 });
 
 /** 中心的事件攒一帧再发给界面。 */
@@ -176,7 +251,6 @@ const agentBatcher = new AgentEventBatcher((events) => {
 let unsubscribeAgentUi: (() => void) | undefined;
 
 const terminals = new Terminals();
-const browsers = new Browsers(() => mainWindow);
 const fileWatchers = new FileWatchers();
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
@@ -191,10 +265,73 @@ function sendUsageEvent(event: UsageEvent) {
   if (trayContents) trayContents.send(channels.usageEvent, event);
 }
 
+/** 截屏快捷键等设置变动时同步到主窗口与菜单栏 Popover。 */
+function sendScreenshotSettingsChanged(settings: ScreenshotSettings) {
+  sendToUi(channels.screenshotSettingsChanged, settings);
+  const trayContents = usageTray.webContents;
+  if (trayContents) trayContents.send(channels.screenshotSettingsChanged, settings);
+}
+
+/** 唤起或打开主窗口，并跳转到指定站内路由。 */
+function openMainRoute(path: string) {
+  usageTray.hide();
+  const existed = Boolean(mainWindow);
+  if (!mainWindow) createWindow();
+  const target = mainWindow;
+  if (!target) return;
+  if (process.platform === "darwin") app.show();
+  if (target.isMinimized()) target.restore();
+  target.show();
+  target.focus();
+  const go = () => sendToUi(channels.appNavigate, path);
+  if (!existed || target.webContents.isLoading()) {
+    target.webContents.once("did-finish-load", go);
+  } else {
+    go();
+  }
+}
+
+const desktopNotifications = new DesktopNotificationManager({
+  isSupported: () => Notification.isSupported(),
+  createNotification: (options) => new Notification(options),
+  isMainWindowForeground: () =>
+    Boolean(
+      mainWindow &&
+        !mainWindow.isDestroyed() &&
+        mainWindow.isVisible() &&
+        !mainWindow.isMinimized() &&
+        mainWindow.isFocused(),
+    ),
+  onActivate: (event) => {
+    usageTray.hide();
+    const existed = Boolean(mainWindow);
+    if (!mainWindow) createWindow();
+    const target = mainWindow;
+    if (!target) return;
+    if (process.platform === "darwin") app.show();
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+    if (event.sessionId || event.tag) {
+      const dispatch = () => sendToUi(channels.notificationsClick, event);
+      if (!existed || target.webContents.isLoading()) {
+        target.webContents.once("did-finish-load", dispatch);
+      } else {
+        dispatch();
+      }
+    }
+  },
+});
+
 function attachAgentUi() {
   unsubscribeAgentUi?.();
   agentBatcher.clear();
-  unsubscribeAgentUi = agentCenter.subscribe((event) => agentBatcher.push(event));
+  unsubscribeAgentUi = agentCenter.subscribe((event) => {
+    if (event.kind === "permissionResolved") {
+      desktopNotifications.dismiss({ tag: `perm:${event.requestId}` });
+    }
+    agentBatcher.push(event);
+  });
 }
 
 async function runAgentOutcome<T>(op: () => Promise<T>): Promise<AgentRequestOutcome<T>> {
@@ -232,6 +369,8 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // 关闭 Chromium 原生拼写检查，避免笔记和输入框里的代码、英文词被画红波浪线。
+      spellcheck: false,
     },
   });
   mainWindow = window;
@@ -258,19 +397,19 @@ function createWindow() {
   });
   window.on("closed", () => {
     notesAIJobs.cancelAll();
-    voiceJobs.cancelAll();
+    voiceStreams.cancelAll();
     fileWatchers.closeAll();
     mainWindow = undefined;
   });
   window.webContents.on("render-process-gone", () => {
     notesAIJobs.cancelAll();
-    voiceJobs.cancelAll();
+    voiceStreams.cancelAll();
     fileWatchers.closeAll();
   });
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) {
       notesAIJobs.cancelAll();
-      voiceJobs.cancelAll();
+      voiceStreams.cancelAll();
       fileWatchers.closeAll();
     }
   });
@@ -287,6 +426,85 @@ async function openExternal(url: string) {
   const { protocol } = new URL(url);
   if (protocol !== "https:" && protocol !== "http:") throw new Error("只能打开 http 和 https 链接");
   await shell.openExternal(url);
+}
+
+const PREFERRED_CLIPBOARD_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const RESIZE_COMPRESSION_SCALES = [0.75, 0.55, 0.4, 0.3, 0.2];
+
+/** 借助 Electron nativeImage 对超大截屏或非直出格式（TIFF/BMP 等）执行格式转换与等比压缩。 */
+const normalizePastedImageWithElectron: NormalizePastedImage = (
+  bytes,
+  { maxBytes, requireConvert },
+) => {
+  const image = nativeImage.createFromBuffer(
+    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+  );
+  if (image.isEmpty()) {
+    throw new Error("粘贴的图片数据无效或格式不受支持。");
+  }
+
+  if (requireConvert) {
+    const png = image.toPNG();
+    if (png.byteLength > 0 && png.byteLength <= maxBytes) {
+      return { bytes: new Uint8Array(png), ext: ".png" };
+    }
+  }
+
+  for (const quality of [88, 80]) {
+    const jpeg = image.toJPEG(quality);
+    if (jpeg.byteLength > 0 && jpeg.byteLength <= maxBytes) {
+      return { bytes: new Uint8Array(jpeg), ext: ".jpg" };
+    }
+  }
+
+  const size = image.getSize();
+  if (size.width > 0 && size.height > 0) {
+    for (const scale of RESIZE_COMPRESSION_SCALES) {
+      const resized = image.resize({
+        width: Math.max(1, Math.round(size.width * scale)),
+        quality: "good",
+      });
+      const jpeg = resized.toJPEG(80);
+      if (jpeg.byteLength > 0 && jpeg.byteLength <= maxBytes) {
+        return { bytes: new Uint8Array(jpeg), ext: ".jpg" };
+      }
+    }
+  }
+
+  throw new Error("图片体积超过 5 MB，自动压缩后仍超出限制。");
+};
+
+/** Electron 异步系统剪贴板兜底读取，兼容剪贴板事件未暴露 File 对象的场景。 */
+async function pasteClipboardImagesFromSystem(dir: string) {
+  const clipboardItems = await clipboard.read().catch(() => []);
+  const collected: { bytes: Uint8Array; mimeType: string }[] = [];
+
+  for (const item of clipboardItems) {
+    const lowerTypes = item.types.map((type) => type.toLowerCase());
+    const preferred = PREFERRED_CLIPBOARD_IMAGE_MIMES.find((mime) => lowerTypes.includes(mime));
+    const fallbackIndex = lowerTypes.findIndex(
+      (type) => type.startsWith("image/") && type !== "image/svg+xml",
+    );
+    const selectedType = preferred ?? (fallbackIndex >= 0 ? item.types[fallbackIndex] : undefined);
+    if (!selectedType) continue;
+
+    const payload = await item.getType(selectedType).catch(() => null);
+    if (!payload || !("arrayBuffer" in payload) || typeof payload.arrayBuffer !== "function") {
+      continue;
+    }
+    const arrayBuffer = await payload.arrayBuffer();
+    if (arrayBuffer.byteLength === 0) continue;
+    collected.push({
+      bytes: new Uint8Array(arrayBuffer),
+      mimeType: selectedType,
+    });
+  }
+
+  if (collected.length === 0) return [];
+  return resolvePastedAttachments(collected, {
+    dir,
+    normalizeImage: normalizePastedImageWithElectron,
+  });
 }
 
 /** 只认主窗口和菜单栏 Popover 发来的请求，别的（比如内置浏览器）一律拒绝。 */
@@ -308,6 +526,46 @@ function handle<A extends unknown[], R>(
     }
     return handler(event, ...(args as A));
   });
+}
+
+/** 仅限活动中的截屏覆盖窗口（以及主窗口）调用的会话级截屏通道。 */
+function handleScreenshot<A extends unknown[], R>(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: A) => R,
+) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const frame = event.senderFrame;
+    const isMain = Boolean(mainWindow && event.sender === mainWindow.webContents);
+    const isTray = Boolean(usageTray.webContents && event.sender === usageTray.webContents);
+    const isScreenshot = screenshotManager.hasWebContents(event.sender);
+    if (
+      (!isMain && !isTray && !isScreenshot) ||
+      !frame ||
+      frame !== event.sender.mainFrame ||
+      !isAppUrl(frame.url)
+    ) {
+      throw new Error("拒绝来自未知页面的请求");
+    }
+    return handler(event, ...(args as A));
+  });
+}
+
+async function runAITest(feature: AITestFeature): Promise<void> {
+  if (testingAiFeatures.has(feature)) throw new Error("连接测试正在进行");
+  testingAiFeatures.add(feature);
+  try {
+    if (feature === "notes") {
+      await checkNotesAI(createAIMessageModel(await aiSettings.resolveNotesCredentials()));
+    } else if (feature === "voice") {
+      await testVoiceConnection(await aiSettings.resolveVoiceCredentials());
+    } else {
+      await testScreenshotTranslateConnection(
+        await aiSettings.resolveScreenshotTranslateCredentials(),
+      );
+    }
+  } finally {
+    testingAiFeatures.delete(feature);
+  }
 }
 
 function registerIpc() {
@@ -505,6 +763,15 @@ function registerIpc() {
   handle(channels.agentPickFolder, (_event, title: unknown) => pickFolderDialog(title));
   handle(channels.agentPickAttachments, () => pickAttachmentsDialog());
   handle(channels.agentDroppedAttachments, (_event, paths: unknown) => resolveAttachments(paths));
+  handle(channels.agentPastedAttachments, (_event, items: unknown) =>
+    resolvePastedAttachments(items, {
+      dir: join(app.getPath("userData"), "pasted-images"),
+      normalizeImage: normalizePastedImageWithElectron,
+    }),
+  );
+  handle(channels.agentPasteClipboardImages, () =>
+    pasteClipboardImagesFromSystem(join(app.getPath("userData"), "pasted-images")),
+  );
   handle(channels.agentGetConfig, () => runAgentOutcome(() => agentCenter.getConfig()));
   handle(channels.agentSaveConfig, (_event, input: unknown) =>
     runAgentOutcome(() => agentCenter.saveConfig(input)),
@@ -513,15 +780,90 @@ function registerIpc() {
     runAgentOutcome(() => agentCenter.probeAgent(optionalPresetId(presetId))),
   );
 
-  handle(channels.notesAITest, async () => {
-    if (testingNotesAI) throw new Error("连接测试正在进行");
-    testingNotesAI = true;
-    try {
-      await checkNotesAI(notesAIModel(await notesAISettings.credentials()));
-    } finally {
-      testingNotesAI = false;
-    }
+  // ---- 统一 AI 模型配置 ----
+  handle(channels.aiSettings, () => aiSettings.load());
+  handle(channels.aiSaveSettings, (_event, input: unknown) => aiSettings.save(input));
+  handle(channels.aiTest, (_event, feature: unknown) => runAITest(aiTestFeature(feature)));
+
+  // ---- 截屏与图内翻译 ----
+  handle(channels.screenshotSettings, () => screenshotManager.getSettings());
+  handle(channels.screenshotSaveSettings, (_event, input: unknown) =>
+    screenshotManager.saveSettings(input),
+  );
+  handle(channels.screenshotPermissionStatus, () => screenshotManager.permissionStatus());
+  handle(channels.screenshotOpenPermissionSettings, () =>
+    screenshotManager.openPermissionSettings(),
+  );
+  handle(channels.screenshotStart, (_event, options: unknown) => {
+    const obj = optionalRecord(options);
+    return screenshotManager.startCapture({
+      hideTray: obj.hideTray === true,
+      trigger: obj.hideTray === true ? "tray" : "ui",
+    });
   });
+  handleScreenshot(
+    channels.screenshotGetSession,
+    (_event, captureId: unknown, displayId: unknown) =>
+      screenshotManager.getSession(string(captureId), string(displayId)),
+  );
+  handleScreenshot(channels.screenshotReady, (_event, captureId: unknown, displayId: unknown) =>
+    screenshotManager.ready(string(captureId), string(displayId)),
+  );
+  handleScreenshot(
+    channels.screenshotClaimDisplay,
+    (_event, captureId: unknown, displayId: unknown) =>
+      screenshotManager.claimDisplay(string(captureId), string(displayId)),
+  );
+  handleScreenshot(
+    channels.screenshotCopyAndClose,
+    async (_event, captureId: unknown, pngBytes: unknown) => {
+      if (!(pngBytes instanceof Uint8Array)) throw new Error("截图数据格式不正确");
+      await screenshotManager.copyAndClose(string(captureId), pngBytes);
+    },
+  );
+  handleScreenshot(
+    channels.screenshotSaveImage,
+    (_event, captureId: unknown, pngBytes: unknown) => {
+      if (!(pngBytes instanceof Uint8Array)) throw new Error("截图数据格式不正确");
+      return screenshotManager.saveImage(string(captureId), pngBytes);
+    },
+  );
+  handleScreenshot(channels.screenshotCancel, (_event, captureId: unknown) =>
+    screenshotManager.cancel(optionalString(captureId)),
+  );
+  handleScreenshot(
+    channels.screenshotTranslate,
+    async (_event, captureId: unknown, request: unknown) => {
+      const id = string(captureId);
+      const obj = record(request, "截图翻译参数不对");
+      if (!(obj.pngBytes instanceof Uint8Array)) throw new Error("截图图片数据格式不正确");
+      const targetLanguage = optionalTargetLanguage(obj.targetLanguage);
+      const credentials = await aiSettings.resolveScreenshotTranslateCredentials();
+      const controller = screenshotTranslateJobs.startController(id);
+      try {
+        return await translateScreenshot(
+          credentials,
+          {
+            pngBytes: obj.pngBytes,
+            ...(targetLanguage ? { targetLanguage } : {}),
+          },
+          { signal: controller.signal },
+        );
+      } finally {
+        screenshotTranslateJobs.finishController(id, controller);
+      }
+    },
+  );
+  handleScreenshot(channels.screenshotCancelTranslate, (_event, captureId: unknown) =>
+    screenshotTranslateJobs.cancel(string(captureId)),
+  );
+  handleScreenshot(channels.screenshotOpenSettings, (_event, captureId: unknown, path: unknown) => {
+    const rawPath = optionalString(path);
+    const safePath = rawPath === "/settings/screenshot" ? rawPath : "/settings/ai";
+    screenshotManager.openSettings(optionalString(captureId), safePath);
+  });
+
+  handle(channels.notesAITest, () => runAITest("notes"));
   handle(channels.notesAIStart, (event, id: string, request: NotesAIRequest) => {
     notesAIJobs.start(id, request, (value) => {
       if (!event.sender.isDestroyed())
@@ -529,21 +871,46 @@ function registerIpc() {
     });
   });
   handle(channels.notesAICancel, (_event, id: string) => notesAIJobs.cancel(id));
-  handle(channels.notesAISettings, () => notesAISettings.load());
-  handle(channels.notesAISaveSettings, (_event, input: unknown) => notesAISettings.save(input));
+  handle(channels.notesAISettings, () => aiSettings.loadNotesCompat());
+  handle(channels.notesAISaveSettings, async (_event, input: unknown) => {
+    const obj = record(input, "笔记 AI 参数不对");
+    const provider = optionalString(obj.provider);
+    if (
+      provider !== "openai" &&
+      provider !== "google" &&
+      provider !== "xai" &&
+      provider !== "deepseek"
+    ) {
+      throw new Error("未知笔记 AI 服务商");
+    }
+    await aiSettings.save({
+      provider: {
+        id: provider,
+        baseURL: string(obj.baseURL),
+        ...(optionalString(obj.apiKey) ? { apiKey: string(obj.apiKey) } : {}),
+      },
+      notes: { provider, model: string(obj.model) },
+    });
+    return aiSettings.loadNotesCompat();
+  });
 
   // ---- 语音输入 ----
-  handle(channels.voiceSettings, () => voiceSettings.load());
-  handle(channels.voiceSaveSettings, (_event, input: unknown) => voiceSettings.save(input));
-  handle(channels.voiceTest, async () => {
-    if (testingVoice) throw new Error("连接测试正在进行");
-    testingVoice = true;
-    try {
-      await testVoiceConnection(await voiceSettings.credentials());
-    } finally {
-      testingVoice = false;
-    }
+  handle(channels.voiceSettings, () => aiSettings.loadVoiceCompat());
+  handle(channels.voiceSaveSettings, async (_event, input: unknown) => {
+    const obj = record(input, "语音输入参数不对");
+    await aiSettings.save({
+      provider: {
+        id: "dashscope",
+        baseURL: string(obj.baseURL),
+        ...(optionalString(obj.apiKey) ? { apiKey: string(obj.apiKey) } : {}),
+      },
+      voice: {
+        polishEnabled: obj.polishEnabled === true,
+      },
+    });
+    return aiSettings.loadVoiceCompat();
   });
+  handle(channels.voiceTest, () => runAITest("voice"));
   handle(channels.voiceRequestMic, async () => {
     if (process.platform !== "darwin") return true;
     const status = systemPreferences.getMediaAccessStatus("microphone");
@@ -553,21 +920,19 @@ function registerIpc() {
     }
     return false;
   });
-  handle(channels.voiceStart, (event, id: unknown, request: unknown) => {
-    const req = request as VoiceTranscribeRequest;
-    voiceJobs.start(
-      string(id),
-      {
-        audioBase64: string(req?.audioBase64),
-        ...(typeof req?.mimeType === "string" ? { mimeType: req.mimeType } : {}),
-      },
-      (value) => {
-        if (!event.sender.isDestroyed())
-          event.sender.send(channels.voiceEvent, { id, event: value });
-      },
-    );
+  handle(channels.voiceStreamStart, (event, id: unknown) =>
+    voiceStreams.start(string(id), (value) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send(channels.voiceStreamEvent, { id, event: value });
+      }
+    }),
+  );
+  handle(channels.voiceStreamAudio, (_event, id: unknown, data: unknown) => {
+    if (!(data instanceof Uint8Array)) throw new Error("音频数据格式不正确");
+    voiceStreams.pushAudio(string(id), data);
   });
-  handle(channels.voiceCancel, (_event, id: unknown) => voiceJobs.cancel(string(id)));
+  handle(channels.voiceStreamFinish, (_event, id: unknown) => voiceStreams.finish(string(id)));
+  handle(channels.voiceStreamCancel, (_event, id: unknown) => voiceStreams.cancel(string(id)));
   // ---- 终端 ----
   handle(
     channels.terminalStart,
@@ -643,6 +1008,25 @@ function registerIpc() {
   handle(channels.filesGitExec, (_event, cwd: unknown, args: unknown) => {
     if (!Array.isArray(args)) throw new Error("Git 参数必须是数组");
     return gitExec(string(cwd), args as string[]);
+  });
+  handle(channels.filesGitListBranches, (_event, cwd: unknown) => gitListBranches(string(cwd)));
+  handle(channels.filesGitSwitchBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "切换分支参数不对");
+    if (obj.kind === "remote") {
+      return gitSwitchBranch(string(cwd), { kind: "remote", ref: string(obj.ref) });
+    }
+    if (obj.kind !== undefined && obj.kind !== "local") {
+      throw new Error("未知的切换分支类型");
+    }
+    return gitSwitchBranch(string(cwd), { kind: "local", name: string(obj.name) });
+  });
+  handle(channels.filesGitCreateBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "新建分支参数不对");
+    const startPoint = optionalString(obj.startPoint);
+    return gitCreateBranch(string(cwd), {
+      name: string(obj.name),
+      ...(startPoint !== undefined ? { startPoint } : {}),
+    });
   });
 
   // ---- 笔记 ----
@@ -780,22 +1164,7 @@ function registerIpc() {
   handle(channels.usageResizeTray, (_event, height: unknown) => {
     usageTray.setContentHeight(number(height));
   });
-  handle(channels.usageOpenDetails, () => {
-    usageTray.hide();
-    const existed = Boolean(mainWindow);
-    if (!mainWindow) createWindow();
-    const target = mainWindow;
-    if (!target) return;
-    if (target.isMinimized()) target.restore();
-    target.show();
-    target.focus();
-    const go = () => sendToUi(channels.appNavigate, "/settings/coding/usage");
-    if (!existed || target.webContents.isLoading()) {
-      target.webContents.once("did-finish-load", go);
-    } else {
-      go();
-    }
-  });
+  handle(channels.usageOpenDetails, () => openMainRoute("/settings/coding/usage"));
 
   handle(channels.appOpenExternal, (_event, url: unknown) => {
     if (typeof url !== "string") throw new Error("链接必须是字符串");
@@ -811,9 +1180,73 @@ function registerIpc() {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
     nativeTheme.themeSource = theme satisfies ThemeSource;
   });
+  handle(channels.notificationsShow, (_event, input: unknown) =>
+    desktopNotifications.show(notificationInput(input)),
+  );
+  handle(channels.notificationsDismiss, (_event, target: unknown) => {
+    const obj = optionalRecord(target);
+    desktopNotifications.dismiss({
+      tag: optionalString(obj.tag),
+      sessionId: optionalString(obj.sessionId),
+    });
+  });
   handle(channels.updaterState, () => appUpdater.getState());
   handle(channels.updaterCheck, () => appUpdater.check());
   handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
+
+  // ---- 插件与 MCP ----
+  handle(channels.mcpSnapshot, () => mcpManager.snapshot());
+  handle(channels.mcpSetBuiltinEnabled, (_event, id: unknown, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+    return mcpManager.setBuiltinEnabled(builtinMcpId(id), enabled);
+  });
+  handle(channels.mcpRestartBuiltin, (_event, id: unknown) =>
+    mcpManager.restartBuiltin(builtinMcpId(id)),
+  );
+  handle(channels.mcpProbeBuiltin, (_event, id: unknown) =>
+    mcpManager.probeBuiltin(builtinMcpId(id)),
+  );
+  handle(channels.mcpAddExternal, (_event, input: unknown) => mcpManager.addExternal(input));
+  handle(channels.mcpUpdateExternal, (_event, id: unknown, input: unknown) =>
+    mcpManager.updateExternal(string(id), input),
+  );
+  handle(channels.mcpSetExternalEnabled, (_event, id: unknown, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+    return mcpManager.setExternalEnabled(string(id), enabled);
+  });
+  handle(channels.mcpRemoveExternal, (_event, id: unknown) =>
+    mcpManager.removeExternal(string(id)),
+  );
+  handle(channels.mcpImportExternals, (_event, inputs: unknown) => {
+    if (!Array.isArray(inputs)) throw new Error("导入参数必须是数组");
+    return mcpManager.importExternals(inputs);
+  });
+  handle(channels.mcpProbeExternal, (_event, id: unknown) => mcpManager.probeExternal(string(id)));
+  handle(channels.mcpProbeInput, (_event, input: unknown) => mcpManager.probeInput(input));
+  handle(channels.mcpAuthorizeRemote, (_event, input: unknown) =>
+    mcpManager.authorizeRemote(input),
+  );
+  handle(channels.mcpCancelAuthorize, (_event, url: unknown) => {
+    mcpManager.cancelAuthorize(typeof url === "string" && url.trim() ? url : undefined);
+  });
+  handle(channels.mcpRevokeRemoteAuth, (_event, url: unknown) =>
+    mcpManager.revokeRemoteAuth(string(url)),
+  );
+
+  // ---- Skills (~/.agents/skills/) ----
+  handle(channels.skillsSnapshot, () => skillManager.snapshot());
+  handle(channels.skillsRead, (_event, id: unknown) => skillManager.read(string(id)));
+  handle(channels.skillsSetEnabled, (_event, id: unknown, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+    return skillManager.setEnabled(string(id), enabled);
+  });
+  handle(channels.skillsCreate, (_event, input: unknown) => skillManager.create(input));
+  handle(channels.skillsPickImportSource, () => pickFolderDialog("选择要导入的 Skill 文件夹"));
+  handle(channels.skillsInspectImportSource, (_event, sourcePath: unknown) =>
+    skillManager.inspectImportSource(string(sourcePath)),
+  );
+  handle(channels.skillsImport, (_event, input: unknown) => skillManager.importSkill(input));
+  handle(channels.skillsRemove, (_event, id: unknown) => skillManager.remove(string(id)));
 }
 
 // 界面传来的参数都要检查类型，别信它。
@@ -850,10 +1283,67 @@ function optionalStringArray(value: unknown): string[] | undefined {
   return value as string[];
 }
 
+function optionalBoolean(value: unknown): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new Error("参数必须是布尔值");
+  return value;
+}
+
+function notificationKind(value: unknown): DesktopNotificationKind {
+  if (
+    value === "completed" ||
+    value === "failed" ||
+    value === "permission" ||
+    value === "decision" ||
+    value === "test"
+  ) {
+    return value;
+  }
+  throw new Error(`未知通知类型：${String(value)}`);
+}
+
+function notificationInput(value: unknown): DesktopNotificationInput {
+  const obj = record(value, "通知参数必须是对象");
+  const tag = optionalString(obj.tag);
+  const subtitle = optionalString(obj.subtitle);
+  const sessionId = optionalString(obj.sessionId);
+  const isSessionActiveInUi = optionalBoolean(obj.isSessionActiveInUi);
+  const silent = optionalBoolean(obj.silent);
+  const force = optionalBoolean(obj.force);
+  const oncePerTag = optionalBoolean(obj.oncePerTag);
+  return {
+    ...(tag !== undefined ? { tag } : {}),
+    kind: notificationKind(obj.kind),
+    title: string(obj.title),
+    ...(subtitle !== undefined ? { subtitle } : {}),
+    body: string(obj.body),
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(isSessionActiveInUi !== undefined ? { isSessionActiveInUi } : {}),
+    ...(silent !== undefined ? { silent } : {}),
+    ...(force !== undefined ? { force } : {}),
+    ...(oncePerTag !== undefined ? { oncePerTag } : {}),
+  };
+}
+
+function builtinMcpId(value: unknown): BuiltinMcpId {
+  const id = string(value);
+  if ((BUILTIN_MCP_IDS as readonly string[]).includes(id)) {
+    return id as BuiltinMcpId;
+  }
+  throw new Error(`未知内置 MCP：${id}`);
+}
+
 function optionalPresetId(value: unknown): AgentPresetId | undefined {
   if (value === undefined || value === null) return undefined;
   const id = string(value);
-  if (id !== "agy" && id !== "grok" && id !== "codex" && id !== "claude" && id !== "custom") {
+  if (
+    id !== "agy" &&
+    id !== "grok" &&
+    id !== "codex" &&
+    id !== "claude" &&
+    id !== "pi" &&
+    id !== "custom"
+  ) {
     throw new Error(`未知 Agent 预设：${id}`);
   }
   return id;
@@ -866,6 +1356,19 @@ function permissionOutcome(value: unknown): RequestPermissionOutcome {
     return { outcome: "selected", optionId: obj.optionId };
   }
   throw new Error("权限回复必须是 selected 或 cancelled");
+}
+
+function aiTestFeature(value: unknown): AITestFeature {
+  if (value === "notes" || value === "voice" || value === "screenshotTranslate") return value;
+  throw new Error(`未知 AI 测试功能：${String(value)}`);
+}
+
+function optionalTargetLanguage(value: unknown): "auto" | "zh-CN" | "en" | "ja" | "ko" | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === "auto" || value === "zh-CN" || value === "en" || value === "ja" || value === "ko") {
+    return value;
+  }
+  throw new Error(`未知翻译目标语言：${String(value)}`);
 }
 
 function usageRange(value: unknown): UsageRange {
@@ -893,6 +1396,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(async () => {
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate(
+        buildAppMenuTemplate({
+          appName: app.name,
+          isMac: process.platform === "darwin",
+          onOpenSettings: () => openMainRoute("/settings/general"),
+        }),
+      ),
+    );
     if (!rendererUrl) handleAppProtocol(rendererRoot);
     // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
     if (app.isPackaged) await loadShellPath();
@@ -926,6 +1438,7 @@ if (!app.requestSingleInstanceLock()) {
       return false;
     });
     registerIpc();
+    await screenshotManager.init();
     appUpdater.subscribe((state) => sendToUi(channels.updaterEvent, state));
     appUpdater.start();
     pages.subscribe((event) => sendToUi(channels.pagesEvent, event));
@@ -941,18 +1454,9 @@ if (!app.requestSingleInstanceLock()) {
     }
     // 进废纸篓满 30 天的，启动时清掉。清不成不影响用。
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
-    notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
-      console.error("笔记的 MCP 服务没起来：", error);
-      return undefined;
-    });
-    memoryMcpUrl = memoryMcp.start(MEMORY_MCP_PORT).catch((error) => {
-      console.error("记忆的 MCP 服务没起来：", error);
-      return undefined;
-    });
-    canvasMcpUrl = canvasMcp.start(CANVAS_MCP_PORT).catch((error) => {
-      console.error("画布的 MCP 服务没起来：", error);
-      return undefined;
-    });
+    mcpManager.subscribe((event) => sendToUi(channels.mcpEvent, event));
+    skillManager.subscribe((event) => sendToUi(channels.skillsEvent, event));
+    void mcpManager.startEnabledBuiltins();
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
     void agentCenter.connect().catch(() => {});
     createWindow();
@@ -985,26 +1489,47 @@ const appUpdater = new AppUpdater({
   },
 });
 
+const QUIT_CLEANUP_TIMEOUT_MS = 1_500;
+
 function prepareForQuit(): Promise<void> {
   quitting = true;
   if (!cleanupPromise) {
     cleanupPromise = (async () => {
-      appUpdater.stop();
-      terminals.stopAll();
+      // 先同步收起窗口和菜单栏托盘图标，让 Cmd+Q / 菜单退出立刻响应，不再出现托盘先消失、窗口僵住几秒的割裂感。
       browsers.closeAll();
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed()) continue;
+        if (win.isFullScreen()) win.destroy();
+        else win.hide();
+      }
+      usageTray.destroy();
+
+      appUpdater.stop();
+      notesAIJobs.cancelAll();
+      voiceStreams.cancelAll();
+      screenshotTranslateJobs.cancelAll();
+      screenshotManager.destroy();
+      globalShortcut.unregisterAll();
+      desktopNotifications.closeAll();
+      terminals.stopAll();
       fileWatchers.closeAll();
       usageQuota.stopPolling();
-      usageTray.destroy();
       usageStore.close();
       pages.close();
       memories.close();
       canvases.close();
-      await Promise.allSettled([
-        notesMcp.stop(),
-        memoryMcp.stop(),
-        canvasMcp.stop(),
-        agentCenter.shutdown(),
-      ]);
+
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          Promise.allSettled([mcpManager.stopAllBuiltins(), agentCenter.shutdown()]),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, QUIT_CLEANUP_TIMEOUT_MS);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
       cleanedUp = true;
     })();
   }

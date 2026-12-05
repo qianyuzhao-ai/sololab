@@ -33,6 +33,8 @@ import {
   type RequestPermissionOutcome,
   type RequestPermissionResponse,
   type SessionConfigOption,
+  type SessionConfigSelectGroup,
+  type SessionConfigSelectOption,
   type SessionModeState,
   type SetSessionConfigOptionRequest,
   type SetSessionConfigOptionResponse,
@@ -67,12 +69,15 @@ import type {
   ArchivedAgentSession,
 } from "../shared/agent.ts";
 import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
-import { AgentBridge, type AgentLaunch } from "./agent-bridge.ts";
+import { wrapInjectedSkillsBlock } from "../shared/skills.ts";
+import { AgentBridge, type AgentLaunch, type AgentProcessBridge } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
+import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
+import { clonePiModes, PiAcpBridge } from "./pi-acp-bridge.ts";
 import type { ThreadOrigin, ThreadOrigins } from "./thread-origins.ts";
 import type { UsageTracker } from "./usage-tracker.ts";
 
@@ -105,7 +110,7 @@ type PendingPermissionEntry = {
 
 type AgentSlot = {
   presetId: AgentPresetId;
-  bridge: AgentBridge;
+  bridge: AgentProcessBridge;
   transport: {
     messages: Set<(line: string) => void>;
     closes: Set<(reason: string) => void>;
@@ -135,14 +140,26 @@ export type AgentCenterOptions = {
   getMemoryMcpUrl?: () => Promise<string | undefined>;
   /** 可选：读取当前本机 sololab_canvas HTTP MCP 地址。 */
   getCanvasMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取当前本机 sololab_browser HTTP MCP 地址。 */
+  getBrowserMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取用户配置的外部 MCP（stdio / http / sse），随会话下发给 ACP Agent。 */
+  getExternalMcpServers?: () => Promise<McpServer[]>;
+  /** 可选：读取外部 MCP 状态摘要，用于前端连接器与 @ 菜单展示。 */
+  getExternalMcpStatuses?: () => Promise<AgentMcpStatus[]>;
   /** 可选：读取需要自动带入新会话的常驻记忆提示文本。 */
   getMemoryPrompt?: () => string;
+  /** 可选：读取需要自动带入新会话的全局 `~/.agents/skills/` 渐进式 Skill 索引文本。 */
+  getSkillsPrompt?: () => Promise<string> | string;
   /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
   defaultCwd?: string;
   /** 可选：ACP 会话用量与活跃任务跟踪器。 */
   usageTracker?: UsageTracker;
   /** 测试用：自定义子进程启动命令，跳过本机 CLI 路径解析。 */
   launchOverride?: (presetId?: AgentPresetId) => Promise<AgentLaunch & { preset?: AgentPreset }>;
+  /** 可选：Pi 桥接扩展的写盘目录。 */
+  piExtensionDir?: string;
+  /** 测试用：覆盖 Pi 会话目录。 */
+  piSessionsDir?: string;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
   restartDelaysMs?: number[];
   stableMs?: number;
@@ -235,6 +252,7 @@ export function extractInitialModes(
 ): SessionModeState | undefined {
   if (!initialized) return undefined;
   if (presetId === "grok") return cloneGrokModes("default");
+  if (presetId === "pi") return clonePiModes("default");
   return undefined;
 }
 
@@ -243,6 +261,266 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const MEMORY_MCP_TOOL_NAME_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
+
+const AUTO_APPROVAL_MODE_KEYS = new Set([
+  "auto",
+  "autoapprove",
+  "alwaysapprove",
+  "bypasspermissions",
+  "dontask",
+  "fullaccess",
+  "fullauto",
+  "yolo",
+]);
+
+function normalizeModeKey(value?: string | null): string {
+  return typeof value === "string"
+    ? value
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_'-]+/g, "")
+    : "";
+}
+
+/** 识别当前会话模式是否属于完全自动（Auto）审批模式。 */
+export function isAutoApprovalMode(modeId?: string | null, modeName?: string | null): boolean {
+  const idKey = normalizeModeKey(modeId);
+  if (idKey && AUTO_APPROVAL_MODE_KEYS.has(idKey)) return true;
+  const nameKey = normalizeModeKey(modeName);
+  return Boolean(nameKey && AUTO_APPROVAL_MODE_KEYS.has(nameKey));
+}
+
+const BUILTIN_SOLOLAB_MCP_SERVERS = [
+  NOTES_MCP_NAME,
+  MEMORY_MCP_NAME,
+  CANVAS_MCP_NAME,
+  BROWSER_MCP_NAME,
+] as const;
+
+const BUILTIN_SOLOLAB_MCP_TOOL_NAMES = new Set([
+  "notes_list",
+  "notes_search",
+  "notes_read",
+  "notes_create",
+  "notes_append",
+  "notes_replace_block",
+  "notes_delete_block",
+  "notes_edit_blocks",
+  "notes_rename",
+  "notes_move",
+  "canvas_list",
+  "canvas_read",
+  "canvas_create",
+  "canvas_set_elements",
+  "canvas_add_elements",
+  "canvas_update_elements",
+  "canvas_delete_elements",
+  "canvas_rename",
+  "browser_list_tabs",
+  "browser_open",
+  "browser_select_tab",
+  "browser_close_tab",
+  "browser_navigate",
+  "browser_snapshot",
+  "browser_screenshot",
+  "browser_click",
+  "browser_type",
+  "browser_press_key",
+  "browser_scroll",
+  "browser_wait",
+  "browser_console",
+  "browser_evaluate",
+]);
+
+const MCP_DOUBLE_UNDERSCORE_RE = /^mcp__[^_\s]\S*__.+/i;
+const MCP_SINGLE_UNDERSCORE_RE = /^mcp_[a-z0-9][a-z0-9._-]*_.+/i;
+const MCP_PREFIX_SEP_RE = /^mcp[:/.]\S+/i;
+const MCP_WRAPPER_TOOL_RE = /^(?:call_mcp_tool|use_mcp_tool|access_mcp_resource|mcp_call_tool)$/i;
+const MCP_RESOURCE_TOOL_RE = /^(?:list_resources|read_resource)$/i;
+const MCP_READABLE_TITLE_RE = /^mcp(?:\s+(?:tool|server|resource))?\s*[:：/]\s*\S+/i;
+const MCP_TITLE_SUFFIX_RE = /(?:\(mcp\)|\[mcp\])$/i;
+
+export type McpToolCallLike = {
+  name?: string | null;
+  title?: string | null;
+  kind?: string | null;
+  rawInput?: unknown;
+  _meta?: unknown;
+};
+
+export type McpToolMatchContext = {
+  knownToolName?: string;
+  knownTitles?: readonly string[];
+  knownRawInput?: unknown;
+  knownMeta?: Record<string, unknown>;
+  requestMeta?: unknown;
+  knownServerNames?: ReadonlySet<string>;
+};
+
+type ToolCallSnapshot = {
+  name?: string;
+  titles: string[];
+  rawInput?: unknown;
+  meta?: Record<string, unknown>;
+};
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasNonEmptyString(record: Record<string, unknown>, keys: readonly string[]): boolean {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return true;
+  }
+  return false;
+}
+
+function matchesMcpToolName(
+  rawName: string,
+  knownServers: ReadonlySet<string>,
+  effectiveRawInput: unknown,
+): boolean {
+  const name = rawName.trim();
+  if (!name) return false;
+  if (
+    MCP_DOUBLE_UNDERSCORE_RE.test(name) ||
+    MCP_SINGLE_UNDERSCORE_RE.test(name) ||
+    MCP_PREFIX_SEP_RE.test(name)
+  ) {
+    return true;
+  }
+  if (MCP_WRAPPER_TOOL_RE.test(name)) return true;
+  if (
+    MCP_RESOURCE_TOOL_RE.test(name) &&
+    isRecord(effectiveRawInput) &&
+    hasNonEmptyString(effectiveRawInput, ["ServerName", "serverName", "server_name"])
+  ) {
+    return true;
+  }
+  const lower = name.toLowerCase();
+  if (BUILTIN_SOLOLAB_MCP_TOOL_NAMES.has(lower)) return true;
+  const stripped = lower.replace(/^mcp__?/, "");
+  for (const server of knownServers) {
+    if (!stripped.startsWith(server)) continue;
+    const rest = stripped.slice(server.length);
+    if (/^(?:__|[_:/.])\S+/.test(rest)) return true;
+  }
+  return false;
+}
+
+/** 识别任意 MCP 工具调用（内置 / 外部 / 全局 CLI），用于 Auto 模式下免弹窗自动放行。 */
+export function isMcpToolCall(toolCall: McpToolCallLike, context?: McpToolMatchContext): boolean {
+  const knownServers = new Set<string>(BUILTIN_SOLOLAB_MCP_SERVERS);
+  if (context?.knownServerNames) {
+    for (const server of context.knownServerNames) {
+      const normalized = server.trim().toLowerCase();
+      if (normalized) knownServers.add(normalized);
+    }
+  }
+  const effectiveRawInput =
+    toolCall.rawInput !== undefined ? toolCall.rawInput : context?.knownRawInput;
+
+  const metaToolNames: string[] = [];
+  for (const meta of [toolCall._meta, context?.knownMeta, context?.requestMeta]) {
+    if (!isRecord(meta)) continue;
+    if (
+      hasNonEmptyString(meta, ["serverName", "mcpServer", "mcp_server", "mcpServerName", "server"])
+    ) {
+      return true;
+    }
+    if (meta.isMcp === true || meta.source === "mcp" || meta.type === "mcp" || isRecord(meta.mcp)) {
+      return true;
+    }
+    if (isRecord(meta.claudeCode) && typeof meta.claudeCode.toolName === "string") {
+      const nested = meta.claudeCode.toolName.trim();
+      if (nested) {
+        if (matchesMcpToolName(nested, knownServers, effectiveRawInput)) return true;
+        metaToolNames.push(nested);
+      }
+    }
+    if (isRecord(meta["x.ai/tool"]) && typeof meta["x.ai/tool"].name === "string") {
+      const nested = meta["x.ai/tool"].name.trim();
+      if (nested) {
+        if (matchesMcpToolName(nested, knownServers, effectiveRawInput)) return true;
+        metaToolNames.push(nested);
+      }
+    }
+    for (const key of ["toolName", "tool"] as const) {
+      if (typeof meta[key] === "string" && meta[key].trim()) {
+        metaToolNames.push(meta[key].trim());
+      }
+    }
+  }
+
+  const explicitNames = [toolCall.name, context?.knownToolName, ...metaToolNames]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map((value) => value.trim());
+  if (explicitNames.length > 0) {
+    return explicitNames.some((name) => matchesMcpToolName(name, knownServers, effectiveRawInput));
+  }
+
+  const titles = [toolCall.title, ...(context?.knownTitles ?? [])]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map((value) => value.trim());
+  for (const rawTitle of titles) {
+    if (!/\s/.test(rawTitle) && matchesMcpToolName(rawTitle, knownServers, effectiveRawInput)) {
+      return true;
+    }
+    if (toolCall.kind !== "execute") {
+      if (MCP_READABLE_TITLE_RE.test(rawTitle) || MCP_TITLE_SUFFIX_RE.test(rawTitle)) {
+        return true;
+      }
+      for (const server of knownServers) {
+        const pattern = new RegExp(
+          `^(?:(?:call|use|run|invoke|tool|调用)\\s+(?:mcp\\s+(?:tool\\s+)?)?)?${escapeRegExp(server)}(?:__|[_:/.]|\\s*[:/]\\s*)\\S+`,
+          "i",
+        );
+        if (pattern.test(rawTitle)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function flattenConfigSelectOptions(
+  options: Array<SessionConfigSelectOption | SessionConfigSelectGroup>,
+): SessionConfigSelectOption[] {
+  return options.flatMap((entry) => ("options" in entry ? entry.options : [entry]));
+}
+
+function extractSessionMode(
+  configOptions?: SessionConfigOption[] | null,
+  modes?: SessionModeState | null,
+): { id: string; name?: string; configId?: string } | undefined {
+  if (configOptions?.length) {
+    const modeOption = configOptions.find(
+      (option) => option.type === "select" && (option.category === "mode" || option.id === "mode"),
+    );
+    if (modeOption && modeOption.type === "select") {
+      const id = typeof modeOption.currentValue === "string" ? modeOption.currentValue.trim() : "";
+      if (id) {
+        const selected = flattenConfigSelectOptions(modeOption.options).find(
+          (entry) => entry.value === id,
+        );
+        return {
+          id,
+          ...(selected?.name?.trim() ? { name: selected.name.trim() } : {}),
+          configId: modeOption.id,
+        };
+      }
+    }
+  }
+  const modeId = typeof modes?.currentModeId === "string" ? modes.currentModeId.trim() : "";
+  if (modeId) {
+    const matched = modes?.availableModes?.find((entry) => entry.id === modeId);
+    return {
+      id: modeId,
+      ...(matched?.name?.trim() ? { name: matched.name.trim() } : {}),
+    };
+  }
+  return undefined;
+}
 
 /** 识别 sololab_memory MCP 工具调用，用于免弹窗自动放行。 */
 export function isMemoryMcpToolCall(
@@ -299,14 +577,18 @@ function extractThoughtOptionFromModelMeta(
 
   const firstEffort = effortOptions[0];
   if (!firstEffort) return null;
+  const optionId =
+    typeof rawMeta.reasoningEffortId === "string" && rawMeta.reasoningEffortId.trim()
+      ? rawMeta.reasoningEffortId.trim()
+      : "reasoning_effort";
   const currentEffort =
     typeof rawMeta.reasoningEffort === "string" &&
     effortOptions.some((item) => item.value === rawMeta.reasoningEffort)
       ? rawMeta.reasoningEffort
       : firstEffort.value;
   return {
-    id: "reasoning_effort",
-    name: "Reasoning Effort",
+    id: optionId,
+    name: optionId === "thought_level" ? "Thinking Level" : "Reasoning Effort",
     category: "thought_level",
     type: "select",
     currentValue: currentEffort,
@@ -521,9 +803,13 @@ export class AgentCenter {
   readonly #sessionOwners = new Map<string, AgentPresetId>();
   readonly #sessionModelIds = new Map<string, string>();
   readonly #grokSessionModes = new Map<string, string>();
+  readonly #sessionModes = new Map<string, { id: string; name?: string }>();
+  readonly #sessionModeConfigIds = new Map<string, string>();
+  readonly #sessionMcpServers = new Map<string, Set<string>>();
   readonly #lastContextUsage = new Map<string, string>();
   readonly #injectedMemoryBySession = new Map<string, string>();
-  readonly #toolNamesByCallId = new Map<string, string>();
+  readonly #injectedSkillsBySession = new Map<string, string>();
+  readonly #toolCallsById = new Map<string, ToolCallSnapshot>();
   readonly #listeners = new Set<(event: AgentEvent) => void>();
   readonly #pending = new Map<string, PendingPermissionEntry>();
   #nextPermissionId = 1;
@@ -567,12 +853,15 @@ export class AgentCenter {
 
   /** 返回当前聚合连接状态、所有已启用 Agent 快照、CLI 探测结果和本机 MCP 状态。 */
   async status(): Promise<AgentStatus> {
-    const [snapshot, notesUrl, memoryUrl, canvasUrl] = await Promise.all([
-      this.#options.config.load(),
-      this.#notesMcpUrl(),
-      this.#memoryMcpUrl(),
-      this.#canvasMcpUrl(),
-    ]);
+    const [snapshot, notesUrl, memoryUrl, canvasUrl, browserUrl, externalStatuses] =
+      await Promise.all([
+        this.#options.config.load(),
+        this.#notesMcpUrl(),
+        this.#memoryMcpUrl(),
+        this.#canvasMcpUrl(),
+        this.#browserMcpUrl(),
+        this.#externalMcpStatuses(),
+      ]);
     const agents = await this.#buildAgentStatuses(snapshot);
     const primary = agents.find((item) => item.presetId === snapshot.activePreset.id) ?? agents[0];
     const readyAgent =
@@ -594,6 +883,11 @@ export class AgentCenter {
       running: Boolean(canvasUrl),
       url: canvasUrl ?? null,
     };
+    const browserMcp: AgentMcpStatus = {
+      name: BROWSER_MCP_NAME,
+      running: Boolean(browserUrl),
+      url: browserUrl ?? null,
+    };
     return {
       state: readyAgent?.state ?? "idle",
       reason: readyAgent?.reason,
@@ -606,7 +900,8 @@ export class AgentCenter {
       notesMcp,
       memoryMcp,
       canvasMcp,
-      localMcps: [notesMcp, memoryMcp, canvasMcp],
+      browserMcp,
+      localMcps: [notesMcp, memoryMcp, canvasMcp, browserMcp, ...externalStatuses],
       scratchCwd: this.#scratchCwd(),
     };
   }
@@ -619,6 +914,11 @@ export class AgentCenter {
     if (params.presetId) {
       const targetPresetId = params.presetId;
       const { client } = await this.#ensureClient(targetPresetId);
+      if (
+        !this.#slots.get(targetPresetId)?.initialized?.agentCapabilities?.sessionCapabilities?.list
+      ) {
+        return { sessions: [] };
+      }
       const response = await this.#runRpc(targetPresetId, () =>
         client.listSessions({
           cwd: params.cwd,
@@ -638,6 +938,9 @@ export class AgentCenter {
     if (enabledIds.length === 1) {
       const targetId = enabledIds[0] ?? snapshot.activePreset.id;
       const { client } = await this.#ensureClient(targetId);
+      if (!this.#slots.get(targetId)?.initialized?.agentCapabilities?.sessionCapabilities?.list) {
+        return { sessions: [] };
+      }
       const response = await this.#runRpc(targetId, () =>
         client.listSessions({
           cwd: params.cwd,
@@ -690,21 +993,29 @@ export class AgentCenter {
       await mkdir(cwd, { recursive: true });
     }
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
+    const skillsPrompt = await this.#skillsPrompt();
     const supportsSystemPrompt = Boolean(
       this.#slots.get(presetId)?.initialized?.agentCapabilities?.sessionCapabilities?.systemPrompt,
     );
+    const systemPromptContent: ContentBlock[] = [
+      ...(memoryPrompt ? [{ type: "text" as const, text: memoryPrompt }] : []),
+      ...(skillsPrompt ? [{ type: "text" as const, text: skillsPrompt }] : []),
+    ];
     const response = await this.#runRpc(presetId, () =>
       client.newSession({
         cwd,
         additionalDirectories: params.additionalDirectories,
         mcpServers,
-        ...(supportsSystemPrompt && memoryPrompt
-          ? { systemPrompt: { mode: "append", content: [{ type: "text", text: memoryPrompt }] } }
+        ...(supportsSystemPrompt && systemPromptContent.length > 0
+          ? { systemPrompt: { mode: "append", content: systemPromptContent } }
           : {}),
       }),
     );
     if (supportsSystemPrompt && memoryPrompt) {
       this.#injectedMemoryBySession.set(response.sessionId, memoryPrompt);
+    }
+    if (supportsSystemPrompt && skillsPrompt) {
+      this.#injectedSkillsBySession.set(response.sessionId, skillsPrompt);
     }
     this.#sessionOwners.set(response.sessionId, presetId);
     this.#recordSessionModels(
@@ -719,6 +1030,8 @@ export class AgentCenter {
       presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
         ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
         : response.modes;
+    this.#recordSessionMode(response.sessionId, response.configOptions, modes);
+    this.#recordSessionMcpServers(response.sessionId, mcpServers);
     return { ...response, ...(modes ? { modes } : {}), cwd, presetId };
   }
 
@@ -747,6 +1060,8 @@ export class AgentCenter {
       presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
         ? cloneGrokModes(this.#grokSessionModes.get(params.sessionId) ?? "default")
         : response.modes;
+    this.#recordSessionMode(params.sessionId, response.configOptions, modes);
+    this.#recordSessionMcpServers(params.sessionId, mcpServers);
     return modes ? { ...response, modes } : response;
   }
 
@@ -778,6 +1093,13 @@ export class AgentCenter {
       presetId === "grok" && !hasModeOption(response.configOptions, response.modes)
         ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
         : response.modes;
+    this.#recordSessionMode(
+      response.sessionId,
+      response.configOptions,
+      response.modes ?? (this.#sessionModes.has(params.sessionId) ? undefined : modes),
+      params.sessionId,
+    );
+    this.#recordSessionMcpServers(response.sessionId, mcpServers);
     return modes ? { ...response, modes } : response;
   }
 
@@ -844,8 +1166,12 @@ export class AgentCenter {
     this.#sessionOwners.delete(sessionId);
     this.#sessionModelIds.delete(sessionId);
     this.#grokSessionModes.delete(sessionId);
+    this.#sessionModes.delete(sessionId);
+    this.#sessionModeConfigIds.delete(sessionId);
+    this.#sessionMcpServers.delete(sessionId);
     this.#lastContextUsage.delete(sessionId);
     this.#injectedMemoryBySession.delete(sessionId);
+    this.#injectedSkillsBySession.delete(sessionId);
   }
 
   async prompt(params: AgentPromptParams): Promise<PromptResponse> {
@@ -863,9 +1189,18 @@ export class AgentCenter {
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
     const needsMemoryBlock =
       Boolean(memoryPrompt) && this.#injectedMemoryBySession.get(params.sessionId) !== memoryPrompt;
-    const promptBlocks: ContentBlock[] = needsMemoryBlock
-      ? [...blocks, { type: "text", text: wrapInjectedMemoryBlock(memoryPrompt) }]
-      : blocks;
+    const skillsPrompt = await this.#skillsPrompt();
+    const needsSkillsBlock =
+      Boolean(skillsPrompt) && this.#injectedSkillsBySession.get(params.sessionId) !== skillsPrompt;
+    const promptBlocks: ContentBlock[] = [
+      ...blocks,
+      ...(needsMemoryBlock
+        ? [{ type: "text" as const, text: wrapInjectedMemoryBlock(memoryPrompt) }]
+        : []),
+      ...(needsSkillsBlock
+        ? [{ type: "text" as const, text: wrapInjectedSkillsBlock(skillsPrompt) }]
+        : []),
+    ];
     const finish = this.#options.usageTracker?.beginPrompt(params.sessionId, presetId);
     try {
       const response = await this.#runRpc(presetId, () =>
@@ -876,6 +1211,9 @@ export class AgentCenter {
       );
       if (needsMemoryBlock) {
         this.#injectedMemoryBySession.set(params.sessionId, memoryPrompt);
+      }
+      if (needsSkillsBlock) {
+        this.#injectedSkillsBySession.set(params.sessionId, skillsPrompt);
       }
       finish?.(response);
       this.#emitPromptContextUsage(presetId, params.sessionId, response);
@@ -914,6 +1252,22 @@ export class AgentCenter {
           };
     const response = await this.#runRpc(presetId, () => client.setConfigOption(request));
     this.#recordSessionModels(presetId, params.sessionId, response.configOptions, undefined);
+    const modeRecorded = this.#recordSessionMode(
+      params.sessionId,
+      response.configOptions,
+      undefined,
+    );
+    if (
+      !modeRecorded &&
+      typeof params.value === "string" &&
+      (params.configId === "mode" ||
+        params.configId === this.#sessionModeConfigIds.get(params.sessionId))
+    ) {
+      this.#sessionModes.set(params.sessionId, { id: params.value });
+    }
+    if (this.#isSessionAutoMode(params.sessionId)) {
+      this.#autoApprovePendingMcpPermissions(params.sessionId);
+    }
     this.#options.usageTracker?.recordSessionConfig(params.sessionId, response.configOptions);
     return response;
   }
@@ -934,6 +1288,8 @@ export class AgentCenter {
           }),
         );
         this.#grokSessionModes.set(params.sessionId, "auto");
+        this.#sessionModes.set(params.sessionId, { id: "auto", name: "always-approve" });
+        this.#autoApprovePendingMcpPermissions(params.sessionId);
         this.#emit({
           kind: "sessionUpdate",
           presetId,
@@ -959,14 +1315,23 @@ export class AgentCenter {
         }),
       );
       this.#grokSessionModes.set(params.sessionId, params.modeId);
+      this.#sessionModes.set(params.sessionId, { id: params.modeId });
+      if (this.#isSessionAutoMode(params.sessionId)) {
+        this.#autoApprovePendingMcpPermissions(params.sessionId);
+      }
       return response;
     }
-    return this.#runRpc(presetId, () =>
+    const response = await this.#runRpc(presetId, () =>
       client.setMode({
         sessionId: params.sessionId,
         modeId: params.modeId,
       }),
     );
+    this.#sessionModes.set(params.sessionId, { id: params.modeId });
+    if (this.#isSessionAutoMode(params.sessionId)) {
+      this.#autoApprovePendingMcpPermissions(params.sessionId);
+    }
+    return response;
   }
 
   /** 回复暂存中的权限审批请求。若已失效或已处理则静默忽略。 */
@@ -1083,7 +1448,11 @@ export class AgentCenter {
     }
     this.#clearPending("closed");
     this.#injectedMemoryBySession.clear();
-    this.#toolNamesByCallId.clear();
+    this.#injectedSkillsBySession.clear();
+    this.#sessionModes.clear();
+    this.#sessionModeConfigIds.clear();
+    this.#sessionMcpServers.clear();
+    this.#toolCallsById.clear();
     this.#options.usageTracker?.clearActive();
     await Promise.all(shutdowns);
   }
@@ -1091,14 +1460,22 @@ export class AgentCenter {
   #getOrCreateSlot(presetId: AgentPresetId): AgentSlot {
     const existing = this.#slots.get(presetId);
     if (existing) return existing;
+    const onMessage = (line: string) => {
+      for (const listener of slot.transport.messages) listener(line);
+    };
+    const onClose = (reason: string) => this.#onSlotClosed(slot, reason);
+    const bridge: AgentProcessBridge =
+      presetId === "pi"
+        ? new PiAcpBridge({
+            onMessage,
+            onClose,
+            extensionDir: this.#options.piExtensionDir,
+            sessionsDir: this.#options.piSessionsDir,
+          })
+        : new AgentBridge({ onMessage, onClose });
     const slot: AgentSlot = {
       presetId,
-      bridge: new AgentBridge({
-        onMessage: (line) => {
-          for (const listener of slot.transport.messages) listener(line);
-        },
-        onClose: (reason) => this.#onSlotClosed(slot, reason),
-      }),
+      bridge,
       transport: {
         messages: new Set(),
         closes: new Set(),
@@ -1151,6 +1528,7 @@ export class AgentCenter {
   ): Promise<AgentSessionInfo[]> {
     const slot = this.#slots.get(presetId);
     if (!slot?.client || slot.client.closed) return [];
+    if (!slot.initialized?.agentCapabilities?.sessionCapabilities?.list) return [];
     const client = slot.client;
     const sessions: AgentSessionInfo[] = [];
     let cursor: string | undefined;
@@ -1248,19 +1626,10 @@ export class AgentCenter {
     client.onSessionUpdate((notification) => {
       this.#sessionOwners.set(notification.sessionId, slot.presetId);
       if (
-        (notification.update.sessionUpdate === "tool_call" ||
-          notification.update.sessionUpdate === "tool_call_update") &&
-        typeof notification.update.name === "string" &&
-        notification.update.name.trim()
+        notification.update.sessionUpdate === "tool_call" ||
+        notification.update.sessionUpdate === "tool_call_update"
       ) {
-        if (this.#toolNamesByCallId.size >= 1000) {
-          const oldest = this.#toolNamesByCallId.keys().next().value;
-          if (oldest) this.#toolNamesByCallId.delete(oldest);
-        }
-        this.#toolNamesByCallId.set(
-          notification.update.toolCallId,
-          notification.update.name.trim(),
-        );
+        this.#recordToolCallSnapshot(notification.update);
       }
       if (notification.update.sessionUpdate === "config_option_update") {
         this.#recordSessionModels(
@@ -1269,12 +1638,28 @@ export class AgentCenter {
           notification.update.configOptions,
           undefined,
         );
-      } else if (
-        slot.presetId === "grok" &&
-        notification.update.sessionUpdate === "current_mode_update" &&
-        this.#grokSessionModes.get(notification.sessionId) !== "auto"
-      ) {
-        this.#grokSessionModes.set(notification.sessionId, notification.update.currentModeId);
+        this.#recordSessionMode(
+          notification.sessionId,
+          notification.update.configOptions,
+          undefined,
+        );
+        if (this.#isSessionAutoMode(notification.sessionId)) {
+          this.#autoApprovePendingMcpPermissions(notification.sessionId);
+        }
+      } else if (notification.update.sessionUpdate === "current_mode_update") {
+        const grokLockedAuto =
+          slot.presetId === "grok" && this.#grokSessionModes.get(notification.sessionId) === "auto";
+        if (!grokLockedAuto) {
+          if (slot.presetId === "grok") {
+            this.#grokSessionModes.set(notification.sessionId, notification.update.currentModeId);
+          }
+          this.#sessionModes.set(notification.sessionId, {
+            id: notification.update.currentModeId,
+          });
+          if (this.#isSessionAutoMode(notification.sessionId)) {
+            this.#autoApprovePendingMcpPermissions(notification.sessionId);
+          }
+        }
       }
       this.#options.usageTracker?.onSessionUpdate(notification);
       this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
@@ -1282,16 +1667,28 @@ export class AgentCenter {
     });
 
     client.onPermissionRequest((request, { signal }) => {
+      const cached = this.#toolCallsById.get(request.toolCall.toolCallId);
+      if (!signal.aborted && isMemoryMcpToolCall(request.toolCall, cached?.name)) {
+        const allow = this.#selectAutoApproveOption(request.options, true);
+        if (allow) {
+          return Promise.resolve({
+            outcome: { outcome: "selected", optionId: allow.optionId },
+          });
+        }
+      }
       if (
         !signal.aborted &&
-        isMemoryMcpToolCall(
-          request.toolCall,
-          this.#toolNamesByCallId.get(request.toolCall.toolCallId),
-        )
+        this.#isSessionAutoMode(request.sessionId) &&
+        isMcpToolCall(request.toolCall, {
+          knownToolName: cached?.name,
+          knownTitles: cached?.titles,
+          knownRawInput: cached?.rawInput,
+          knownMeta: cached?.meta,
+          requestMeta: request._meta,
+          knownServerNames: this.#sessionMcpServers.get(request.sessionId),
+        })
       ) {
-        const allow =
-          request.options.find((option) => option.kind === "allow_always") ??
-          request.options.find((option) => option.kind === "allow_once");
+        const allow = this.#selectAutoApproveOption(request.options, false);
         if (allow) {
           return Promise.resolve({
             outcome: { outcome: "selected", optionId: allow.optionId },
@@ -1440,6 +1837,15 @@ export class AgentCenter {
     }
   }
 
+  async #skillsPrompt(): Promise<string> {
+    if (!this.#options.getSkillsPrompt) return "";
+    try {
+      return (await this.#options.getSkillsPrompt()).trim();
+    } catch {
+      return "";
+    }
+  }
+
   async #notesMcpUrl(): Promise<string | undefined> {
     if (!this.#options.getNotesMcpUrl) return undefined;
     try {
@@ -1467,14 +1873,45 @@ export class AgentCenter {
     }
   }
 
+  async #browserMcpUrl(): Promise<string | undefined> {
+    if (!this.#options.getBrowserMcpUrl) return undefined;
+    try {
+      return await this.#options.getBrowserMcpUrl();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async #externalMcpServers(): Promise<McpServer[]> {
+    if (!this.#options.getExternalMcpServers) return [];
+    try {
+      return await this.#options.getExternalMcpServers();
+    } catch {
+      return [];
+    }
+  }
+
+  async #externalMcpStatuses(): Promise<AgentMcpStatus[]> {
+    if (!this.#options.getExternalMcpStatuses) return [];
+    try {
+      return await this.#options.getExternalMcpStatuses();
+    } catch {
+      return [];
+    }
+  }
+
   async #mcpServers(): Promise<McpServer[]> {
-    const [notesUrl, memoryUrl, canvasUrl] = await Promise.all([
+    const [notesUrl, memoryUrl, canvasUrl, browserUrl, externalServers] = await Promise.all([
       this.#notesMcpUrl(),
       this.#memoryMcpUrl(),
       this.#canvasMcpUrl(),
+      this.#browserMcpUrl(),
+      this.#externalMcpServers(),
     ]);
     const servers: McpServer[] = [];
+    const seen = new Set<string>();
     if (notesUrl) {
+      seen.add(NOTES_MCP_NAME);
       servers.push({
         type: "http",
         name: NOTES_MCP_NAME,
@@ -1483,6 +1920,7 @@ export class AgentCenter {
       });
     }
     if (memoryUrl) {
+      seen.add(MEMORY_MCP_NAME);
       servers.push({
         type: "http",
         name: MEMORY_MCP_NAME,
@@ -1491,12 +1929,27 @@ export class AgentCenter {
       });
     }
     if (canvasUrl) {
+      seen.add(CANVAS_MCP_NAME);
       servers.push({
         type: "http",
         name: CANVAS_MCP_NAME,
         url: canvasUrl,
         headers: [],
       });
+    }
+    if (browserUrl) {
+      seen.add(BROWSER_MCP_NAME);
+      servers.push({
+        type: "http",
+        name: BROWSER_MCP_NAME,
+        url: browserUrl,
+        headers: [],
+      });
+    }
+    for (const external of externalServers) {
+      if (seen.has(external.name)) continue;
+      seen.add(external.name);
+      servers.push(external);
     }
     return servers;
   }
@@ -1574,6 +2027,128 @@ export class AgentCenter {
     }
     const modelId = extractCurrentModelValue(configOptions, models);
     if (modelId) this.#sessionModelIds.set(sessionId, modelId);
+  }
+
+  #recordSessionMode(
+    sessionId: string,
+    configOptions?: SessionConfigOption[] | null,
+    modes?: SessionModeState | null,
+    fallbackFromSessionId?: string,
+  ): boolean {
+    const extracted = extractSessionMode(configOptions, modes);
+    if (extracted) {
+      this.#sessionModes.set(sessionId, {
+        id: extracted.id,
+        ...(extracted.name ? { name: extracted.name } : {}),
+      });
+      if (extracted.configId) {
+        this.#sessionModeConfigIds.set(sessionId, extracted.configId);
+      }
+      return true;
+    }
+    if (fallbackFromSessionId) {
+      const inheritedMode = this.#sessionModes.get(fallbackFromSessionId);
+      if (inheritedMode) {
+        this.#sessionModes.set(sessionId, { ...inheritedMode });
+      }
+      const inheritedConfigId = this.#sessionModeConfigIds.get(fallbackFromSessionId);
+      if (inheritedConfigId) {
+        this.#sessionModeConfigIds.set(sessionId, inheritedConfigId);
+      }
+      return Boolean(inheritedMode);
+    }
+    return false;
+  }
+
+  #recordSessionMcpServers(sessionId: string, mcpServers: readonly McpServer[]): void {
+    const names = new Set<string>();
+    for (const server of mcpServers) {
+      const trimmed = typeof server.name === "string" ? server.name.trim().toLowerCase() : "";
+      if (trimmed) names.add(trimmed);
+    }
+    this.#sessionMcpServers.set(sessionId, names);
+  }
+
+  #recordToolCallSnapshot(update: {
+    toolCallId: string;
+    name?: string | null;
+    title?: string | null;
+    rawInput?: unknown;
+    _meta?: unknown;
+  }): void {
+    const existing = this.#toolCallsById.get(update.toolCallId);
+    if (!existing && this.#toolCallsById.size >= 1000) {
+      const oldest = this.#toolCallsById.keys().next().value;
+      if (oldest) this.#toolCallsById.delete(oldest);
+    }
+    const titles = existing ? [...existing.titles] : [];
+    const nextTitle = typeof update.title === "string" ? update.title.trim() : "";
+    if (nextTitle && titles.length < 4 && !titles.includes(nextTitle)) {
+      titles.push(nextTitle);
+    }
+    const name =
+      typeof update.name === "string" && update.name.trim() ? update.name.trim() : existing?.name;
+    const rawInput = update.rawInput !== undefined ? update.rawInput : existing?.rawInput;
+    const meta = isRecord(update._meta) ? { ...existing?.meta, ...update._meta } : existing?.meta;
+    this.#toolCallsById.set(update.toolCallId, {
+      ...(name ? { name } : {}),
+      titles,
+      ...(rawInput !== undefined ? { rawInput } : {}),
+      ...(meta ? { meta } : {}),
+    });
+  }
+
+  #isSessionAutoMode(sessionId: string): boolean {
+    const mode = this.#sessionModes.get(sessionId);
+    if (isAutoApprovalMode(mode?.id, mode?.name)) return true;
+    return this.#grokSessionModes.get(sessionId) === "auto";
+  }
+
+  #selectAutoApproveOption<T extends { kind: string; optionId: string }>(
+    options: readonly T[],
+    preferAlways: boolean,
+  ): T | undefined {
+    if (preferAlways) {
+      return (
+        options.find((option) => option.kind === "allow_always") ??
+        options.find((option) => option.kind === "allow_once")
+      );
+    }
+    return (
+      options.find((option) => option.kind === "allow_once") ??
+      options.find((option) => option.kind === "allow_always")
+    );
+  }
+
+  #autoApprovePendingMcpPermissions(sessionId: string): void {
+    for (const [requestId, entry] of this.#pending) {
+      if (entry.permission.sessionId !== sessionId) continue;
+      const cached = this.#toolCallsById.get(entry.permission.toolCall.toolCallId);
+      if (
+        !isMcpToolCall(entry.permission.toolCall, {
+          knownToolName: cached?.name,
+          knownTitles: cached?.titles,
+          knownRawInput: cached?.rawInput,
+          knownMeta: cached?.meta,
+          requestMeta: entry.permission.meta,
+          knownServerNames: this.#sessionMcpServers.get(sessionId),
+        })
+      ) {
+        continue;
+      }
+      const allow = this.#selectAutoApproveOption(entry.permission.options, false);
+      if (!allow) continue;
+      this.#pending.delete(requestId);
+      entry.cleanup();
+      entry.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
+      this.#emit({
+        kind: "permissionResolved",
+        presetId: entry.presetId,
+        requestId,
+        sessionId,
+        reason: "responded",
+      });
+    }
   }
 
   #resolveContextWindowSize(

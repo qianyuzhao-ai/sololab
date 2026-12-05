@@ -103,7 +103,7 @@ export function unwrapAgentOutcome<T>(outcome: AgentRequestOutcome<T>): T {
 }
 
 /** 内置与自定义 ACP Agent 预设标识。 */
-export type AgentPresetId = "agy" | "grok" | "codex" | "claude" | "custom";
+export type AgentPresetId = "agy" | "grok" | "codex" | "claude" | "pi" | "custom";
 
 /** 单个 ACP Agent 预设定义。SoloLab 只拉起本机官方 CLI，绝不触碰任何 OAuth token。 */
 export type AgentPreset = {
@@ -161,11 +161,14 @@ export type AgentProbeResult = {
   error?: string;
 };
 
-/** 本机 sololab_notes HTTP MCP 的挂载状态。 */
+/** 本机或外部 MCP 的挂载状态。 */
 export type AgentMcpStatus = {
   name: string;
   running: boolean;
   url: string | null;
+  source?: "builtin" | "external";
+  transport?: "http" | "sse" | "stdio";
+  description?: string;
 };
 
 /** 单个已启用 ACP Agent 的连接状态、能力与初始模型配置。 */
@@ -218,6 +221,7 @@ export type AgentStatus = {
   notesMcp: AgentMcpStatus;
   memoryMcp: AgentMcpStatus;
   canvasMcp?: AgentMcpStatus;
+  browserMcp?: AgentMcpStatus;
   /** 本机内置 MCP 服务统一状态列表（按展示顺序排列）。 */
   localMcps?: AgentMcpStatus[];
   scratchCwd: string;
@@ -341,6 +345,14 @@ export type AgentProjectsSnapshot = {
 
 export type AgentAttachmentKind = "folder" | "file" | "image";
 
+/** 粘贴进输入框的单个图片条目：带本机绝对路径（Finder 复制）或原始图片字节（截图/网页复制）。 */
+export type AgentPastedImageInput = {
+  path?: string;
+  bytes?: Uint8Array;
+  mimeType?: string;
+  name?: string;
+};
+
 /**
  * 预加载脚本挂在 `window.sololab.agent` 上的接口契约（将在 Block 2 接入 IPC）。
  * Block 1 先把类型定稳，方便 @frontend 提前对齐。
@@ -390,6 +402,8 @@ export interface AgentApi {
   pickFolder(title: string): Promise<string | null>;
   pickAttachments(): Promise<[path: string, kind: AgentAttachmentKind][]>;
   droppedAttachments(files: File[]): Promise<[path: string, kind: AgentAttachmentKind][]>;
+  pastedAttachments(files: File[]): Promise<[path: string, kind: AgentAttachmentKind][]>;
+  pasteClipboardImages(): Promise<[path: string, kind: AgentAttachmentKind][]>;
 
   /** 多 Agent 预设配置与 CLI 可用性探测。 */
   getConfig(): Promise<AgentConfigSnapshot>;

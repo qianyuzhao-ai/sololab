@@ -188,6 +188,7 @@ export function CodingFilesPanel({
     const watchId = `files-${crypto.randomUUID()}`;
     const dirs = new Set<string>();
     const files = new Set<string>();
+    let gitRefChanged = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       timer = undefined;
@@ -196,6 +197,10 @@ export function CodingFilesPanel({
       for (const file of files)
         void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-file", project, file] });
       void queryClient.invalidateQueries({ queryKey: ["workspace", "fs-git-status", project] });
+      if (gitRefChanged) {
+        gitRefChanged = false;
+        void queryClient.invalidateQueries({ queryKey: ["workspace", "git-branches", project] });
+      }
       dirs.clear();
       files.clear();
     };
@@ -204,6 +209,9 @@ export function CodingFilesPanel({
       for (const changed of params.changedPaths) {
         const relative = relativePath(project, changed);
         if (relative === undefined) continue;
+        if (relative === ".git/HEAD" || relative.startsWith(".git/refs/")) {
+          gitRefChanged = true;
+        }
         files.add(relative);
         dirs.add(relative);
         dirs.add(parentPath(relative));

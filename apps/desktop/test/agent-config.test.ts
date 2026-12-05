@@ -16,7 +16,7 @@ function makeFakeCli(dir: string, name: string, versionText: string): string {
 }
 
 describe("AgentConfigStore & PATH 解析", () => {
-  it("默认预设为 agy acp，并包含 grok/codex/claude/custom", async () => {
+  it("默认预设为 agy acp，并包含 grok/codex/claude/pi/custom", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sololab-agent-cfg-"));
     const store = new AgentConfigStore(join(dir, "agent-config.json"));
     const snapshot = await store.load();
@@ -25,11 +25,22 @@ describe("AgentConfigStore & PATH 解析", () => {
     expect(snapshot.activePreset.command).toBe("agy");
     expect(snapshot.activePreset.args).toEqual(["acp"]);
     expect(snapshot.activePreset.loginCommand).toBe("agy acp --login");
-    expect(snapshot.presets.map((p) => p.id)).toEqual(["agy", "grok", "codex", "claude", "custom"]);
+    expect(snapshot.presets.map((p) => p.id)).toEqual([
+      "agy",
+      "grok",
+      "codex",
+      "claude",
+      "pi",
+      "custom",
+    ]);
     const grok = snapshot.presets.find((p) => p.id === "grok");
     expect(grok?.command).toBe("grok");
     expect(grok?.args).toEqual(["agent", "stdio"]);
     expect(grok?.loginCommand).toBe("grok login");
+    const piPreset = snapshot.presets.find((p) => p.id === "pi");
+    expect(piPreset?.command).toBe("pi");
+    expect(piPreset?.args).toEqual([]);
+    expect(piPreset?.loginCommand).toBe("pi auth login");
   });
 
   it("支持同时启用多个预设并自动包含默认预设", async () => {
@@ -61,6 +72,12 @@ describe("AgentConfigStore & PATH 解析", () => {
     const found = await resolveBinaryPath("agy", { envPath: "/usr/bin:/bin", home });
     expect(found).toBe(agyBin);
 
+    const piBinDir = join(home, ".pi", "agent", "bin");
+    mkdirSync(piBinDir, { recursive: true });
+    const piBin = makeFakeCli(piBinDir, "pi", "1.8.0");
+    const foundPi = await resolveBinaryPath("pi", { envPath: "/usr/bin:/bin", home });
+    expect(foundPi).toBe(piBin);
+
     const store = new AgentConfigStore(join(cfgDir, "agent-config.json"), {
       home,
       env: () => ({ PATH: "/usr/bin:/bin" }),
@@ -69,6 +86,11 @@ describe("AgentConfigStore & PATH 解析", () => {
     expect(probe.installed).toBe(true);
     expect(probe.resolvedPath).toBe(agyBin);
     expect(probe.version).toBe("1.5.23");
+
+    const piProbe = await store.probe("pi");
+    expect(piProbe.installed).toBe(true);
+    expect(piProbe.resolvedPath).toBe(piBin);
+    expect(piProbe.version).toBe("1.8.0");
 
     const launch = await store.resolveLaunch();
     expect(launch.bin).toBe(agyBin);

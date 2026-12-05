@@ -80,6 +80,7 @@ describe("NotesStore", () => {
     store.rename(page.id, "新标题");
     store.save(page.id, [linkTo(target.id)]);
     expect(store.tree()[0]?.icon).toBe("👩🏽‍💻");
+    expect(store.tree()[0]?.updatedAt).toBe(store.read(page.id).updatedAt);
     expect(store.search("新标题")[0]?.icon).toBe("👩🏽‍💻");
     expect(store.backlinks(target.id)[0]?.icon).toBe("👩🏽‍💻");
     store.remove(page.id);

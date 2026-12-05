@@ -1,13 +1,17 @@
+import { stripInjectedSkillsText, wrapSkillInvokeBlock } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
   applySessionMetadata,
   applySessionUpdate,
   createSessionState,
   extractAgentTier,
+  extractSessionSentImages,
   finishLocalTurn,
   finishSessionReplay,
   looksCompactedUsage,
+  preserveReplayTimings,
   resetSessionTimeline,
+  restoreSessionSentImages,
   startLocalTurn,
 } from "../src/lib/coding/session-reducer.ts";
 
@@ -276,5 +280,226 @@ describe("ACP session-reducer", () => {
       content: { type: "text", text: "<sololab_memory>\n偏好：用中文\n</sololab_memory>" },
     });
     expect(state.turns).toHaveLength(countBefore);
+  });
+
+  it("剥离乐观发送与历史重放中的 <sololab_skills> 和 <sololab_skill_invoke> 隐式块", () => {
+    const invokeBlock = wrapSkillInvokeBlock(
+      {
+        name: "release-check",
+        skillFilePath: "/repo/.agents/skills/release-check/SKILL.md",
+        dirPath: "/repo/.agents/skills/release-check",
+      },
+      "跑全量检查",
+    );
+
+    // 乐观发送后的显示文本经 stripInjectedSkillsText 清理后仅保留用户可见指令。
+    const optimistic = startLocalTurn(createSessionState(), {
+      id: "turn-skill",
+      blocks: [
+        { type: "text", text: "使用 Skill「release-check」：跑全量检查" },
+        { type: "text", text: invokeBlock },
+      ],
+    });
+    const optimisticRaw = optimistic.turns[0]?.items[0];
+    expect(optimisticRaw?.type).toBe("userMessage");
+    if (optimisticRaw?.type === "userMessage") {
+      const joined = optimisticRaw.blocks
+        .filter((b): b is { type: "text"; text: string } => b.type === "text")
+        .map((b) => b.text)
+        .join("\n");
+      expect(stripInjectedSkillsText(joined)).toBe("使用 Skill「release-check」：跑全量检查");
+    }
+
+    // 历史分片重放时跨分片剥离 <sololab_skills> 与 <sololab_skill_invoke>
+    let replay = createSessionState();
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "user_message_chunk",
+      content: {
+        type: "text",
+        text: "使用 Skill「release-check」\n<sololab_skills>\n- [项目] release-check",
+      },
+    });
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "user_message_chunk",
+      content: {
+        type: "text",
+        text: `\n</sololab_skills>\n${invokeBlock}`,
+      },
+    });
+    expect(replay.turns[0]?.items[0]).toMatchObject({
+      type: "userMessage",
+      blocks: [{ type: "text", text: "使用 Skill「release-check」" }],
+    });
+
+    // 纯 Skill 索引块重放不产生空白消息
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "收到" },
+    });
+    const beforePureSkillBlock = replay.turns.length;
+    replay = applySessionUpdate(replay, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "<sololab_skills>\n- demo\n</sololab_skills>" },
+    });
+    expect(replay.turns).toHaveLength(beforePureSkillBlock);
+  });
+
+  it("preserveReplayTimings 在 session/load 重放后保留本地记录的轮次耗时，并支持从工具输出提取历史时间戳", () => {
+    let live = createSessionState();
+    live = startLocalTurn(live, {
+      id: "turn-live",
+      blocks: [{ type: "text", text: "优化回复样式" }],
+      startedAtMs: 10_000,
+    });
+    live = applySessionUpdate(
+      live,
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-1",
+        title: "读取 styles.css",
+        status: "completed",
+      },
+      12_000,
+    );
+    live = applySessionUpdate(
+      live,
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "已完成" } },
+      13_000,
+    );
+    live = finishLocalTurn(live, "turn-live", {
+      ok: true,
+      response: { stopReason: "end_turn" },
+      completedAtMs: 15_500,
+    });
+    // 后台任务异步唤醒继续追加内容时，自动顺延轮次完成时间
+    live = applySessionUpdate(
+      live,
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "并已通过构建。" } },
+      18_000,
+    );
+    expect(live.turns[0]?.completedAtMs).toBe(18_000);
+
+    // 模拟重开应用触发 session/load 重放（无时间戳流），合并回本地快照耗时
+    let replayed = resetSessionTimeline(live);
+    replayed = applySessionUpdate(replayed, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "优化回复样式" },
+    });
+    replayed = applySessionUpdate(replayed, {
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-1",
+      title: "读取 styles.css",
+      status: "completed",
+    });
+    replayed = applySessionUpdate(replayed, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "已完成并已通过构建。" },
+    });
+    replayed = preserveReplayTimings(finishSessionReplay(replayed), live);
+
+    expect(replayed.turns[0]?.startedAtMs).toBe(10_000);
+    expect(replayed.turns[0]?.completedAtMs).toBe(18_000);
+
+    // 无本地快照时，从工具输出中的 Created At / Completed At 推导耗时
+    let coldReplay = createSessionState();
+    coldReplay = applySessionUpdate(coldReplay, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "检查仓库" },
+    });
+    coldReplay = applySessionUpdate(coldReplay, {
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-cold",
+      title: "git status",
+      status: "completed",
+      content: [
+        {
+          type: "content",
+          content: {
+            type: "text",
+            text: "Created At: 2026-12-05T20:27:00+08:00\nCompleted At: 2026-12-05T20:27:06+08:00\nok",
+          },
+        },
+      ],
+    });
+    coldReplay = finishSessionReplay(coldReplay);
+    expect(
+      (coldReplay.turns[0]?.completedAtMs ?? 0) - (coldReplay.turns[0]?.startedAtMs ?? 0),
+    ).toBe(6_000);
+  });
+
+  it("preserveReplayTimings 与 restoreSessionSentImages 在重放缺失图片块时还原图片且不重复追加", () => {
+    let live = createSessionState();
+    live = startLocalTurn(live, {
+      id: "turn-img-1",
+      blocks: [
+        { type: "text", text: "看看这张截图里的问题" },
+        { type: "localImage", path: "/Users/hugo/pasted-images/shot-1.png" },
+      ],
+      startedAtMs: 20_000,
+    });
+    live = finishLocalTurn(live, "turn-img-1", {
+      ok: true,
+      response: { stopReason: "end_turn" },
+      completedAtMs: 22_000,
+    });
+
+    const savedImages = extractSessionSentImages(live);
+    expect(savedImages).toEqual([
+      {
+        turnIndex: 0,
+        signature: "看看这张截图里的问题",
+        paths: ["/Users/hugo/pasted-images/shot-1.png"],
+      },
+    ]);
+
+    // 1) 模拟重放只返回文本、未返回图片块：preserveReplayTimings 自动从本地状态合并图片
+    let replayed = resetSessionTimeline(live);
+    replayed = applySessionUpdate(replayed, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "看看这张截图里的问题" },
+    });
+    const mergedFromSnapshot = preserveReplayTimings(finishSessionReplay(replayed), live);
+    const mergedUser = mergedFromSnapshot.turns[0]?.items[0];
+    expect(mergedUser?.type).toBe("userMessage");
+    if (mergedUser?.type === "userMessage") {
+      expect(mergedUser.blocks).toContainEqual({
+        type: "localImage",
+        path: "/Users/hugo/pasted-images/shot-1.png",
+      });
+    }
+
+    // 2) 无本地全量快照时，通过独立持久化的 savedImages 还原图片
+    const restoredCold = restoreSessionSentImages(finishSessionReplay(replayed), savedImages);
+    const coldUser = restoredCold.turns[0]?.items[0];
+    expect(coldUser?.type).toBe("userMessage");
+    if (coldUser?.type === "userMessage") {
+      expect(coldUser.blocks).toContainEqual({
+        type: "localImage",
+        path: "/Users/hugo/pasted-images/shot-1.png",
+      });
+    }
+
+    // 3) 服务端重放已经包含 image 块（如 Pi）时，不重复追加
+    let replayWithServerImage = createSessionState();
+    replayWithServerImage = applySessionUpdate(replayWithServerImage, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "看看这张截图里的问题" },
+    });
+    replayWithServerImage = applySessionUpdate(replayWithServerImage, {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+    });
+    const deduped = restoreSessionSentImages(
+      finishSessionReplay(replayWithServerImage),
+      savedImages,
+    );
+    const dedupedUser = deduped.turns[0]?.items[0];
+    expect(dedupedUser?.type).toBe("userMessage");
+    if (dedupedUser?.type === "userMessage") {
+      const imageBlocks = dedupedUser.blocks.filter(
+        (b) => b.type === "image" || b.type === "localImage",
+      );
+      expect(imageBlocks).toHaveLength(1);
+    }
   });
 });

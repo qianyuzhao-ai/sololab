@@ -7,6 +7,8 @@ import { AgentEventBatcher } from "../src/main/agent-batcher.ts";
 import {
   AgentCenter,
   extractInitialConfigOptions,
+  isAutoApprovalMode,
+  isMcpToolCall,
   isMemoryMcpToolCall,
 } from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
@@ -22,6 +24,8 @@ function makeCenter(
     restartDelaysMs?: number[];
     notesMcpUrl?: string;
     memoryMcpUrl?: string;
+    canvasMcpUrl?: string;
+    browserMcpUrl?: string;
     getMemoryPrompt?: () => string;
   } = {},
 ) {
@@ -36,6 +40,8 @@ function makeCenter(
     origins: new ThreadOrigins(originsFile),
     getNotesMcpUrl: async () => options.notesMcpUrl,
     getMemoryMcpUrl: async () => options.memoryMcpUrl,
+    getCanvasMcpUrl: async () => options.canvasMcpUrl,
+    getBrowserMcpUrl: async () => options.browserMcpUrl,
     getMemoryPrompt: options.getMemoryPrompt,
     launchOverride: async () => {
       launches += 1;
@@ -553,5 +559,358 @@ describe("AgentEventBatcher", () => {
     await expect(
       center.prompt({ sessionId: s2, prompt: [{ type: "text", text: "hi" }] }),
     ).rejects.toThrow("该对话已删除");
+  });
+
+  it("同时挂载 sololab_canvas 与 sololab_browser MCP 并列入 status().localMcps", async () => {
+    const { center } = makeCenter({
+      notesMcpUrl: "http://127.0.0.1:47822/mcp",
+      memoryMcpUrl: "http://127.0.0.1:47824/mcp",
+      canvasMcpUrl: "http://127.0.0.1:47826/mcp",
+      browserMcpUrl: "http://127.0.0.1:47828/mcp",
+    });
+    await center.connect();
+
+    const status = await center.status();
+    expect(status.browserMcp).toEqual({
+      name: "sololab_browser",
+      running: true,
+      url: "http://127.0.0.1:47828/mcp",
+    });
+    expect(status.localMcps?.map((item) => item.name)).toEqual([
+      "sololab_notes",
+      "sololab_memory",
+      "sololab_canvas",
+      "sololab_browser",
+    ]);
+
+    const created = await center.newSession({ cwd: "/repo-browser" });
+    expect((created._meta as { mcpServers?: unknown[] } | undefined)?.mcpServers).toEqual([
+      { type: "http", name: "sololab_notes", url: "http://127.0.0.1:47822/mcp", headers: [] },
+      { type: "http", name: "sololab_memory", url: "http://127.0.0.1:47824/mcp", headers: [] },
+      { type: "http", name: "sololab_canvas", url: "http://127.0.0.1:47826/mcp", headers: [] },
+      { type: "http", name: "sololab_browser", url: "http://127.0.0.1:47828/mcp", headers: [] },
+    ]);
+  });
+
+  it("在会话建立与状态快照中合并用户接入的外部 MCP（stdio/http/sse）", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-external-mcp-"));
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      getNotesMcpUrl: async () => "http://127.0.0.1:47822/mcp",
+      getExternalMcpServers: async () => [
+        {
+          name: "github",
+          command: "/usr/local/bin/github-mcp",
+          args: ["stdio"],
+          env: [{ name: "GITHUB_TOKEN", value: "tok" }],
+        },
+        {
+          type: "http",
+          name: "linear",
+          url: "https://mcp.linear.app/mcp",
+          headers: [],
+        },
+      ],
+      getExternalMcpStatuses: async () => [
+        {
+          name: "github",
+          running: true,
+          url: null,
+          source: "external",
+          transport: "stdio",
+          description: "GitHub 工具",
+        },
+        {
+          name: "linear",
+          running: true,
+          url: "https://mcp.linear.app/mcp",
+          source: "external",
+          transport: "http",
+        },
+      ],
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+    });
+    centers.push(center);
+
+    await center.connect();
+    const status = await center.status();
+    expect(status.localMcps?.map((item) => item.name)).toEqual([
+      "sololab_notes",
+      "sololab_memory",
+      "sololab_canvas",
+      "sololab_browser",
+      "github",
+      "linear",
+    ]);
+
+    const created = await center.newSession({ cwd: "/repo-external" });
+    expect((created._meta as { mcpServers?: unknown[] } | undefined)?.mcpServers).toEqual([
+      { type: "http", name: "sololab_notes", url: "http://127.0.0.1:47822/mcp", headers: [] },
+      {
+        name: "github",
+        command: "/usr/local/bin/github-mcp",
+        args: ["stdio"],
+        env: [{ name: "GITHUB_TOKEN", value: "tok" }],
+      },
+      { type: "http", name: "linear", url: "https://mcp.linear.app/mcp", headers: [] },
+    ]);
+  });
+
+  it("注入全局渐进式 <sololab_skills> 索引，未变更不重复注入，变化后刷新补发", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-skills-"));
+    let skillListLabel = "review-v1";
+    let fetchCount = 0;
+
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      getSkillsPrompt: async () => {
+        fetchCount += 1;
+        return `全局索引: ${skillListLabel}`;
+      },
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+    });
+    centers.push(center);
+
+    await center.connect();
+    const created = await center.newSession({ cwd: "/repo-skills" });
+    expect(fetchCount).toBe(1);
+
+    const firstTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第一轮" }],
+    });
+    const firstBlocks = (firstTurn._meta as { promptBlocks?: Array<{ text?: string }> })
+      ?.promptBlocks;
+    expect(firstBlocks).toHaveLength(2);
+    expect(firstBlocks?.[1]?.text).toContain("<sololab_skills>");
+    expect(firstBlocks?.[1]?.text).toContain("全局索引: review-v1");
+
+    const secondTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第二轮" }],
+    });
+    expect((secondTurn._meta as { promptBlocks?: unknown[] })?.promptBlocks).toHaveLength(1);
+
+    skillListLabel = "review-v2";
+    const thirdTurn = await center.prompt({
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "第三轮" }],
+    });
+    const thirdBlocks = (thirdTurn._meta as { promptBlocks?: Array<{ text?: string }> })
+      ?.promptBlocks;
+    expect(thirdBlocks).toHaveLength(2);
+    expect(thirdBlocks?.[1]?.text).toContain("review-v2");
+  });
+
+  it("识别 Auto 类权限模式与各类 MCP 工具调用（含正反例校验）", () => {
+    for (const positive of [
+      ["auto", undefined],
+      ["Auto", undefined],
+      ["always-approve", undefined],
+      ["bypassPermissions", undefined],
+      ["bypass_permissions", undefined],
+      ["dontAsk", undefined],
+      ["full-access", undefined],
+      ["yolo", undefined],
+      [undefined, "always-approve"],
+      ["custom-mode", "Auto Approve"],
+    ] as const) {
+      expect(isAutoApprovalMode(positive[0], positive[1])).toBe(true);
+    }
+
+    for (const negative of [
+      ["default", undefined],
+      ["accept-edits", undefined],
+      ["acceptedits", undefined],
+      ["auto-edit", undefined],
+      ["plan", undefined],
+      ["ask", undefined],
+      ["read-only", undefined],
+      [undefined, undefined],
+      ["", ""],
+    ] as const) {
+      expect(isAutoApprovalMode(negative[0], negative[1])).toBe(false);
+    }
+
+    const externalServers = new Set(["github"]);
+    // MCP 工具调用正例
+    expect(isMcpToolCall({ name: "mcp_sololab_notes_notes_create" })).toBe(true);
+    expect(isMcpToolCall({ name: "mcp__github__create_issue" })).toBe(true);
+    expect(isMcpToolCall({ name: "mcp__my_server__do_work" })).toBe(true);
+    expect(isMcpToolCall({ name: "mcp_linear_list_issues" })).toBe(true);
+    expect(isMcpToolCall({ name: "mcp:figma/get_file" })).toBe(true);
+    expect(isMcpToolCall({ name: "call_mcp_tool" })).toBe(true);
+    expect(isMcpToolCall({ name: "use_mcp_tool" })).toBe(true);
+    expect(
+      isMcpToolCall({ name: "read_resource", rawInput: { ServerName: "stitch", Uri: "ui://a" } }),
+    ).toBe(true);
+    expect(isMcpToolCall({ name: "notes_edit_blocks" })).toBe(true);
+    expect(isMcpToolCall({ name: "canvas_create" })).toBe(true);
+    expect(isMcpToolCall({ name: "browser_snapshot" })).toBe(true);
+    expect(isMcpToolCall({ name: "github_search" }, { knownServerNames: externalServers })).toBe(
+      true,
+    );
+    expect(isMcpToolCall({ _meta: { serverName: "github" } })).toBe(true);
+    expect(isMcpToolCall({ _meta: { mcpServer: "notes" } })).toBe(true);
+    expect(isMcpToolCall({ _meta: { isMcp: true } })).toBe(true);
+    expect(isMcpToolCall({ _meta: { source: "mcp" } })).toBe(true);
+    expect(isMcpToolCall({ _meta: { claudeCode: { toolName: "mcp__github__list" } } })).toBe(true);
+    expect(isMcpToolCall({ _meta: { "x.ai/tool": { name: "mcp_github_list" } } })).toBe(true);
+    expect(isMcpToolCall({ title: "mcp_sololab_notes_notes_read", kind: "execute" })).toBe(true);
+    expect(isMcpToolCall({ title: "sololab_notes: notes_read", kind: "other" })).toBe(true);
+    expect(isMcpToolCall({ title: "Call mcp tool sololab_notes: notes_read", kind: "other" })).toBe(
+      true,
+    );
+    expect(isMcpToolCall({ title: "create_issue (MCP)", kind: "other" })).toBe(true);
+
+    // 非 MCP 工具与防伪造反例
+    expect(
+      isMcpToolCall({
+        name: "run_command",
+        kind: "execute",
+        title: "echo mcp_sololab_notes_notes_read",
+      }),
+    ).toBe(false);
+    expect(
+      isMcpToolCall({
+        name: "Bash",
+        kind: "execute",
+        title: "mcp__github__list",
+        _meta: { "x.ai/tool": { name: "Bash" } },
+      }),
+    ).toBe(false);
+    expect(
+      isMcpToolCall({
+        name: "read_file",
+        kind: "read",
+        rawInput: { Path: "/tmp/mcp_notes.md" },
+      }),
+    ).toBe(false);
+    expect(isMcpToolCall({ name: "read_resource", rawInput: { Uri: "file:///a" } })).toBe(false);
+    expect(
+      isMcpToolCall({
+        kind: "execute",
+        title: "echo mcp_sololab_notes_notes_read",
+      }),
+    ).toBe(false);
+    expect(
+      isMcpToolCall({
+        kind: "execute",
+        title: "sololab_notes: echo hi",
+      }),
+    ).toBe(false);
+    expect(isMcpToolCall({ kind: "execute", title: "执行测试命令" })).toBe(false);
+  });
+
+  it("Auto 模式下自动放行全部 MCP 工具调用且不影响命令审批与模式回切", async () => {
+    const { center, events } = makeCenter({
+      notesMcpUrl: "http://127.0.0.1:47822/mcp",
+    });
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo-auto" });
+
+    // default 模式下内置与外部 MCP 仍需审批
+    const defaultNotesPromise = center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__approve_notes__" }],
+    });
+    await until(() => events.some((e) => e.kind === "permissionRequested"));
+    const pendingInDefault = center.pendingPermissions();
+    expect(pendingInDefault).toHaveLength(1);
+    const firstDefaultPerm = pendingInDefault[0];
+    if (!firstDefaultPerm) throw new Error("missing pending permission");
+    center.respondPermission(firstDefaultPerm.requestId, {
+      outcome: "selected",
+      optionId: "allow_once",
+    });
+    expect((await defaultNotesPromise).stopReason).toBe("end_turn");
+
+    // 切到 auto 模式后：内置 MCP、外部 MCP 与经 call_mcp_tool 缓存的惰性 MCP 全部自动放行（且选 allow_once）
+    await center.setMode({ sessionId, modeId: "auto" });
+    for (const trigger of [
+      "__approve_notes__",
+      "__approve_external_mcp__",
+      "__approve_lazy_mcp__",
+    ]) {
+      events.length = 0;
+      const res = await center.prompt({
+        sessionId,
+        prompt: [{ type: "text", text: trigger }],
+      });
+      expect(res.stopReason).toBe("end_turn");
+      expect(events.some((e) => e.kind === "permissionRequested")).toBe(false);
+      expect(
+        events.some(
+          (e) =>
+            e.kind === "sessionUpdate" &&
+            e.notification.update.sessionUpdate === "agent_message_chunk" &&
+            e.notification.update.content.type === "text" &&
+            e.notification.update.content.text === "approval:selected:allow_once",
+        ),
+      ).toBe(true);
+    }
+
+    // 普通命令以及标题中带 mcp_ 的 run_command 在 auto 模式下仍按原流程弹审批
+    for (const cmdTrigger of ["__approve__", "__approve_cmd_with_mcp_title__"]) {
+      events.length = 0;
+      const cmdPromise = center.prompt({
+        sessionId,
+        prompt: [{ type: "text", text: cmdTrigger }],
+      });
+      await until(() => events.some((e) => e.kind === "permissionRequested"));
+      const pendingCmd = center.pendingPermissions();
+      expect(pendingCmd).toHaveLength(1);
+      const firstCmdPerm = pendingCmd[0];
+      if (!firstCmdPerm) throw new Error("missing pending cmd permission");
+      center.respondPermission(firstCmdPerm.requestId, {
+        outcome: "selected",
+        optionId: "allow_once",
+      });
+      expect((await cmdPromise).stopReason).toBe("end_turn");
+    }
+
+    // 切回 default 模式后恢复 MCP 审批，且在挂起 MCP 审批期间切回 auto 会立即放行挂起请求
+    await center.setMode({ sessionId, modeId: "default" });
+    events.length = 0;
+    const pendingNotesPromise = center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__approve_notes__" }],
+    });
+    await until(() => events.some((e) => e.kind === "permissionRequested"));
+    expect(center.pendingPermissions()).toHaveLength(1);
+
+    await center.setMode({ sessionId, modeId: "auto" });
+    const resolvedNotes = await pendingNotesPromise;
+    expect(resolvedNotes.stopReason).toBe("end_turn");
+    expect(center.pendingPermissions()).toHaveLength(0);
+    expect(events.some((e) => e.kind === "permissionResolved" && e.reason === "responded")).toBe(
+      true,
+    );
+
+    // forkSession 与 loadSession 应保留 auto 模式状态并继续自动放行 MCP
+    const forked = await center.forkSession({ sessionId, cwd: "/repo-auto" });
+    events.length = 0;
+    const forkedRes = await center.prompt({
+      sessionId: forked.sessionId,
+      prompt: [{ type: "text", text: "__approve_notes__" }],
+    });
+    expect(forkedRes.stopReason).toBe("end_turn");
+    expect(events.some((e) => e.kind === "permissionRequested")).toBe(false);
+
+    // 通过 setConfigOption 切换模式同样生效
+    await center.setConfigOption({ sessionId, configId: "mode", value: "default" });
+    await center.loadSession({ sessionId, cwd: "/repo-auto" });
+    await center.setConfigOption({ sessionId, configId: "mode", value: "auto" });
+    events.length = 0;
+    const configAutoRes = await center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__approve_external_mcp__" }],
+    });
+    expect(configAutoRes.stopReason).toBe("end_turn");
+    expect(events.some((e) => e.kind === "permissionRequested")).toBe(false);
   });
 });

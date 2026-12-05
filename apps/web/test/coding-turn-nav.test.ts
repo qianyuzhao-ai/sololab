@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatLocalAttachmentsPromptBlock } from "../src/lib/coding/local-attachments.ts";
 import type { AgentTurn } from "../src/lib/coding/session-reducer.ts";
 import { extractTurnNavItems } from "../src/pages/coding/coding-turn-nav.tsx";
 
@@ -60,6 +61,63 @@ describe("extractTurnNavItems", () => {
         id: "turn-2",
         prompt: "发送了图片",
         reply: "模型回复中…",
+        time: undefined,
+      },
+    ]);
+  });
+
+  it("剥离本地附件标签并在纯附件轮次显示『发送了附件』", () => {
+    const turns: AgentTurn[] = [
+      {
+        id: "turn-video-text",
+        status: "completed",
+        items: [
+          {
+            id: "u1",
+            type: "userMessage",
+            blocks: [
+              { type: "text", text: "帮我总结这个视频" },
+              {
+                type: "text",
+                text: formatLocalAttachmentsPromptBlock([
+                  { path: "/tmp/demo.mp4", name: "demo.mp4", kind: "file" },
+                ]),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "turn-video-only",
+        status: "completed",
+        items: [
+          {
+            id: "u2",
+            type: "userMessage",
+            blocks: [
+              {
+                type: "text",
+                text: formatLocalAttachmentsPromptBlock([
+                  { path: "/tmp/only.mp4", name: "only.mp4", kind: "file" },
+                ]),
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    expect(extractTurnNavItems(turns)).toEqual([
+      {
+        id: "turn-video-text",
+        prompt: "帮我总结这个视频",
+        reply: "",
+        time: undefined,
+      },
+      {
+        id: "turn-video-only",
+        prompt: "发送了附件",
+        reply: "",
         time: undefined,
       },
     ]);

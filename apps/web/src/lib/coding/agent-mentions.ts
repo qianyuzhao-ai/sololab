@@ -32,6 +32,11 @@ export type CodingMention =
       title: string;
       icon?: string | null;
       trail?: string;
+    }
+  | {
+      kind: "canvas";
+      id: string;
+      title: string;
     };
 
 export const MENTIONS_TAG_OPEN = "<sololab_mentions>";
@@ -51,21 +56,34 @@ export type ActiveMentionQuery = {
 };
 
 export function mentionKey(mention: CodingMention): string {
-  return mention.kind === "mcp" ? `mcp:${mention.server}` : `note:${mention.id}`;
+  if (mention.kind === "mcp") return `mcp:${mention.server}`;
+  if (mention.kind === "canvas") return `canvas:${mention.id}`;
+  return `note:${mention.id}`;
 }
 
 /**
  * 根据当前输入文本与光标位置识别正在输入的 `@query`。
  * 支持句首、空白后以及中文字符后直接敲 `@`（如「帮我整理到@笔记」），
- * 遇到换行、空白或 `/`（如 `@sololab/api`）自动退出匹配。
+ * 遇到换行、空白、`/`（如 `@sololab/api`）或已占用内联标签区间时自动退出匹配。
  */
 export function findActiveMentionQuery(
   draft: string,
   cursor: number = draft.length,
+  occupiedRanges: readonly { from: number; to: number }[] = [],
 ): ActiveMentionQuery | undefined {
   if (!draft) return undefined;
   const end = Math.max(0, Math.min(cursor, draft.length));
-  const minIndex = Math.max(0, end - MAX_MENTION_QUERY_LENGTH - 1);
+  if (occupiedRanges.some((range) => range.from < end && end < range.to)) {
+    return undefined;
+  }
+
+  let stopBoundary = 0;
+  for (const range of occupiedRanges) {
+    if (range.to <= end && range.to > stopBoundary) {
+      stopBoundary = range.to;
+    }
+  }
+  const minIndex = Math.max(stopBoundary, end - MAX_MENTION_QUERY_LENGTH - 1);
 
   for (let index = end - 1; index >= minIndex; index--) {
     const ch = draft[index];
@@ -73,7 +91,7 @@ export function findActiveMentionQuery(
       return undefined;
     }
     if (ch === "@") {
-      const prev = index > 0 ? (draft[index - 1] ?? "") : "";
+      const prev = index > stopBoundary ? (draft[index - 1] ?? "") : "";
       if (prev && PRECEDING_WORD_OR_CODE_CHAR.test(prev)) {
         return undefined;
       }
@@ -224,6 +242,9 @@ function buildInstructionLine(mention: CodingMention): string {
   if (mention.kind === "mcp") {
     return buildLocalMcpInstruction(mention.server, mention.label);
   }
+  if (mention.kind === "canvas") {
+    return `- SoloLab 画布「${mention.title}」（id: \`${mention.id}\`）：请主动调用 \`sololab_canvas\` 的 \`canvas_read\`（传入 \`id: "${mention.id}"\`）读取该画布内容；如需编辑，使用 \`canvas_add_elements\`、\`canvas_update_elements\`、\`canvas_delete_elements\` 或 \`canvas_set_elements\` 修改该画布。`;
+  }
   const location = mention.trail ? `路径：${mention.trail} / ${mention.title}，` : "";
   return `- SoloLab 笔记页面「${mention.title}」（${location}id: \`${mention.id}\`）：请主动调用 \`sololab_notes\` 的 \`notes_read\`（传入 \`id: "${mention.id}"\`）读取该页内容；如需修改，按 \`notes_read\` 返回的 \`<!-- block:ID -->\` 使用 \`notes_replace_block\`、\`notes_append\` 或 \`notes_delete_block\` 局部更新，不要整页重写。`;
 }
@@ -232,17 +253,21 @@ function buildInstructionLine(mention: CodingMention): string {
 export function formatMentionsPromptBlock(mentions: readonly CodingMention[]): string {
   if (mentions.length === 0) return "";
   const payload = JSON.stringify(
-    mentions.map((item) =>
-      item.kind === "mcp"
-        ? { kind: "mcp", server: item.server, label: item.label }
-        : {
-            kind: "note",
-            id: item.id,
-            title: item.title,
-            ...(item.icon ? { icon: item.icon } : {}),
-            ...(item.trail ? { trail: item.trail } : {}),
-          },
-    ),
+    mentions.map((item) => {
+      if (item.kind === "mcp") {
+        return { kind: "mcp", server: item.server, label: item.label };
+      }
+      if (item.kind === "canvas") {
+        return { kind: "canvas", id: item.id, title: item.title };
+      }
+      return {
+        kind: "note",
+        id: item.id,
+        title: item.title,
+        ...(item.icon ? { icon: item.icon } : {}),
+        ...(item.trail ? { trail: item.trail } : {}),
+      };
+    }),
   );
   const lines = [
     "用户在本条消息中通过 @ 主动指定调用以下 SoloLab 本地 MCP 能力，请务必调用对应的 MCP 工具处理，不要跳过工具或凭空猜测：",
@@ -285,6 +310,18 @@ function parseSingleMention(raw: unknown): CodingMention | null {
       ...(typeof record.trail === "string" && record.trail.trim()
         ? { trail: record.trail.trim() }
         : {}),
+    };
+  }
+  if (
+    record.kind === "canvas" &&
+    typeof record.id === "string" &&
+    record.id.trim() &&
+    typeof record.title === "string"
+  ) {
+    return {
+      kind: "canvas",
+      id: record.id.trim(),
+      title: record.title.trim() || "未命名画布",
     };
   }
   return null;

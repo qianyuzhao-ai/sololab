@@ -1,4 +1,4 @@
-import type { AvailableCommand } from "@sololab/desktop/api";
+import type { AvailableCommand, SkillEntry } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
   agentSlashText,
@@ -73,5 +73,47 @@ describe("ACP 斜杠命令", () => {
         canFork: true,
       }),
     ).toBe("发出第一条消息后可用");
+  });
+
+  it("支持匹配本地 .agents/skills/ 列表并与 Agent 原生同名 Skill 去重", () => {
+    const localSkills: SkillEntry[] = [
+      {
+        id: "global:vercel-cli",
+        dirName: "vercel-cli",
+        name: "vercel-cli",
+        description: "全局版 Vercel CLI",
+        dirPath: "~/.agents/skills/vercel-cli",
+        skillFilePath: "~/.agents/skills/vercel-cli/SKILL.md",
+        isSymlink: false,
+        enabled: true,
+        extraFileCount: 0,
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      },
+      {
+        id: "global:release-check",
+        dirName: "release-check",
+        name: "发布前检查",
+        description: "检查测试与构建",
+        dirPath: "~/.agents/skills/release-check",
+        skillFilePath: "~/.agents/skills/release-check/SKILL.md",
+        isSymlink: false,
+        enabled: true,
+        extraFileCount: 1,
+        updatedAt: "2026-12-05T00:00:00.000Z",
+      },
+    ];
+
+    const bare = filterAgentSlash("/", agentCommands, { localSkills });
+    expect(bare.localSkills.map((s) => s.dirName)).toEqual(["vercel-cli", "release-check"]);
+    // Agent 下发的 vercel-cli 应被本地同名 Skill 去重，仅统计剩余的 ai-sdk
+    expect(bare.hiddenSkillCount).toBe(1);
+
+    const byDirName = filterAgentSlash("/release-", agentCommands, { localSkills });
+    expect(byDirName.localSkills.map((s) => s.name)).toEqual(["发布前检查"]);
+    expect(byDirName.skills).toEqual([]);
+
+    const byCliOnly = filterAgentSlash("/ai", agentCommands, { localSkills });
+    expect(byCliOnly.localSkills).toEqual([]);
+    expect(byCliOnly.skills.map((s) => s.name)).toEqual(["ai-sdk"]);
   });
 });
