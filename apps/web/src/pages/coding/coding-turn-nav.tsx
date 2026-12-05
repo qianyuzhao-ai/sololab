@@ -1,4 +1,10 @@
+import { stripInjectedMemoryText, stripInjectedSkillsText } from "@sololab/desktop/api";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { stripInjectedMentionsText } from "../../lib/coding/agent-mentions.ts";
+import {
+  extractLocalAttachments,
+  stripLocalAttachmentsText,
+} from "../../lib/coding/local-attachments.ts";
 import type { AgentTurn } from "../../lib/coding/session-reducer.ts";
 
 export interface TurnNavItem {
@@ -46,13 +52,26 @@ export function extractTurnNavItems(turns: AgentTurn[]): TurnNavItem[] {
     let hasImage = false;
     let hasAttachment = false;
     for (const userItem of userItems) {
+      const rawTextParts: string[] = [];
       for (const block of userItem.blocks) {
-        if (block.type === "text" && block.text.trim()) {
-          textParts.push(block.text.trim());
+        if (block.type === "text") {
+          rawTextParts.push(block.text);
         } else if (block.type === "image") {
           hasImage = true;
         } else {
           hasAttachment = true;
+        }
+      }
+      if (rawTextParts.length > 0) {
+        const cleanedBase = stripInjectedMentionsText(
+          stripInjectedSkillsText(stripInjectedMemoryText(rawTextParts.join("\n"))),
+        );
+        if (extractLocalAttachments(cleanedBase).length > 0) {
+          hasAttachment = true;
+        }
+        const cleaned = stripLocalAttachmentsText(cleanedBase).trim();
+        if (cleaned) {
+          textParts.push(cleaned);
         }
       }
     }

@@ -7,6 +7,11 @@ import {
   remapComposerTokensForTextEdit,
   resolveComposerSubmit,
 } from "../../lib/coding/composer-tokens.ts";
+import {
+  extractLocalAttachments,
+  formatLocalAttachmentsPromptBlock,
+  stripLocalAttachmentsText,
+} from "../../lib/coding/local-attachments.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 
 /** 提取排队消息可供二次编辑的纯文本内容（优先还原草稿快照）。 */
@@ -16,7 +21,8 @@ export function extractQueuedPromptEditableText(entry: QueuedPrompt): string {
   }
   return entry.prompt
     .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
-    .map((block) => block.text)
+    .map((block) => stripLocalAttachmentsText(block.text))
+    .filter(Boolean)
     .join("\n\n");
 }
 
@@ -25,8 +31,14 @@ export function countQueuedPromptAttachments(entry: QueuedPrompt): number {
   if (entry.draft) {
     return entry.draft.attachments.length;
   }
-  return entry.prompt.filter((block) => block.type === "localImage" || block.type === "image")
-    .length;
+  const mediaCount = entry.prompt.filter(
+    (block) => block.type === "localImage" || block.type === "image",
+  ).length;
+  const rawText = entry.prompt
+    .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+  return mediaCount + extractLocalAttachments(rawText).length;
 }
 
 /** 根据编辑后的文本重算排队消息提交载荷；若编辑后内容为空则返回 null。 */
@@ -73,16 +85,26 @@ export function buildUpdatedQueuedPrompt(
 
   const trimmed = nextText.trim();
   const nonTextBlocks = entry.prompt.filter((block) => block.type !== "text");
-  if (!trimmed && nonTextBlocks.length === 0) {
+  const rawText = entry.prompt
+    .filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+  const localAttachments = extractLocalAttachments(rawText);
+  if (!trimmed && nonTextBlocks.length === 0 && localAttachments.length === 0) {
     return null;
   }
-  const prompt = trimmed
-    ? [{ type: "text" as const, text: trimmed }, ...nonTextBlocks]
-    : nonTextBlocks;
+  const prompt = [
+    ...(trimmed ? [{ type: "text" as const, text: trimmed }] : []),
+    ...(localAttachments.length > 0
+      ? [{ type: "text" as const, text: formatLocalAttachmentsPromptBlock(localAttachments) }]
+      : []),
+    ...nonTextBlocks,
+  ];
   const firstLocalImage = nonTextBlocks.find(
     (block): block is { type: "localImage"; path: string } => block.type === "localImage",
   );
-  const fallbackLabel = firstLocalImage?.path.split("/").pop() || "附件";
+  const fallbackLabel =
+    localAttachments[0]?.name || firstLocalImage?.path.split("/").pop() || "附件";
   return {
     label: trimmed || fallbackLabel,
     prompt,

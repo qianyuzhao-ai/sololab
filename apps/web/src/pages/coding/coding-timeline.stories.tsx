@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { formatLocalAttachmentsPromptBlock } from "../../lib/coding/local-attachments.ts";
 import {
   applySessionUpdate,
   createSessionState,
@@ -97,7 +98,14 @@ export const SentAttachments: StoryObj<typeof meta> = {
         type: "userMessage",
         id: "attachments",
         blocks: [
-          { type: "text", text: "看看这张截图里的问题。" },
+          { type: "text", text: "看看这张截图和演示视频里的问题。" },
+          {
+            type: "text",
+            text: formatLocalAttachmentsPromptBlock([
+              { path: "/Users/demo/Videos/演示录屏.mp4", name: "演示录屏.mp4", kind: "file" },
+              { path: "/Users/demo/Developer/sololab", name: "sololab", kind: "folder" },
+            ]),
+          },
           {
             type: "image",
             mimeType: "image/png",

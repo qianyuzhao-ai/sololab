@@ -67,6 +67,11 @@ import {
   mentionKey,
   stripInjectedMentionsText,
 } from "../../lib/coding/agent-mentions.ts";
+import {
+  extractLocalAttachments,
+  formatLocalAttachmentsPromptBlock,
+  stripLocalAttachmentsText,
+} from "../../lib/coding/local-attachments.ts";
 import { extractTurnPlan } from "../../lib/coding/plan.ts";
 import {
   type CodingQuestion,
@@ -80,6 +85,7 @@ import { readWorkspaceFile } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
+import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
 import { CodingPlanCard } from "./coding-plan-card.tsx";
 import { CodingQuestionnaire, CodingQuestionSummary } from "./coding-questionnaire.tsx";
@@ -414,9 +420,15 @@ function UserMessage({
     .map((part) => part.text)
     .join("\n");
   const mentions = extractInjectedMentions(rawText);
-  const text = stripInjectedMentionsText(stripInjectedSkillsText(stripInjectedMemoryText(rawText)));
+  const cleanedBase = stripInjectedMentionsText(
+    stripInjectedSkillsText(stripInjectedMemoryText(rawText)),
+  );
+  const localAttachments = extractLocalAttachments(cleanedBase);
+  const text = stripLocalAttachmentsText(cleanedBase);
   const nonText = blocks.filter((part) => part.type !== "text");
-  if (!text && nonText.length === 0 && mentions.length === 0) return null;
+  if (!text && nonText.length === 0 && mentions.length === 0 && localAttachments.length === 0) {
+    return null;
+  }
   const time = startedAtMs == null ? undefined : new Date(startedAtMs);
 
   async function resend() {
@@ -425,6 +437,9 @@ function UserMessage({
       { type: "text", text: edit.trim() },
       ...(mentions.length > 0
         ? [{ type: "text" as const, text: formatMentionsPromptBlock(mentions) }]
+        : []),
+      ...(localAttachments.length > 0
+        ? [{ type: "text" as const, text: formatLocalAttachmentsPromptBlock(localAttachments) }]
         : []),
       ...nonText,
     ];
@@ -439,8 +454,11 @@ function UserMessage({
             <Bubble align="end" variant="muted" className="max-w-full">
               <BubbleContent className="rounded-2xl! border-0 px-4 py-2.5 text-base [&_p]:whitespace-pre-line">
                 {text && <Markdown text={text} />}
-                {(mentions.length > 0 || nonText.length > 0) && (
-                  <ul aria-label="已发送的附件" className="mt-2 flex flex-wrap gap-2 first:mt-0">
+                {(mentions.length > 0 || localAttachments.length > 0 || nonText.length > 0) && (
+                  <ul
+                    aria-label="已发送的附件"
+                    className="mt-2 flex flex-wrap items-end gap-2 first:mt-0"
+                  >
                     {mentions.map((mention) => {
                       const meta = mentionDisplayMeta(mention);
                       return (
@@ -453,6 +471,15 @@ function UserMessage({
                         </li>
                       );
                     })}
+                    {localAttachments.map((attachment) => (
+                      <li key={`localAttachment:${attachment.path}`} className="min-w-0 max-w-full">
+                        <CodingAttachmentCard
+                          name={attachment.name}
+                          path={attachment.path}
+                          kind={attachment.kind}
+                        />
+                      </li>
+                    ))}
                     {nonText.map((part, index) => (
                       <li key={attachmentKey(part, index)} className="min-w-0 max-w-full">
                         <UserAttachment part={part} />

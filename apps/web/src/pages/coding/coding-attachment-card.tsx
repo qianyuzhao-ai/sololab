@@ -61,7 +61,7 @@ export function CodingAttachmentCard({
   kind: AttachmentKind;
   preview?: ReactNode;
   disabled?: boolean;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   const format = attachmentFormat(name, kind);
   const { icon: Icon, color } = styles[format.type];
@@ -81,16 +81,18 @@ export function CodingAttachmentCard({
           </AttachmentContent>
         </Attachment>
       )}
-      <Button
-        variant="secondary"
-        size="icon-xs"
-        className="absolute right-1 top-1 rounded-full shadow-sm"
-        aria-label={`移除 ${name}`}
-        disabled={disabled}
-        onClick={onRemove}
-      >
-        <X />
-      </Button>
+      {onRemove && (
+        <Button
+          variant="secondary"
+          size="icon-xs"
+          className="absolute right-1 top-1 rounded-full shadow-sm"
+          aria-label={`移除 ${name}`}
+          disabled={disabled}
+          onClick={onRemove}
+        >
+          <X />
+        </Button>
+      )}
     </div>
   );
 }

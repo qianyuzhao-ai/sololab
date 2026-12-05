@@ -1,16 +1,18 @@
-import type {
-  AgentApi,
-  AgentConnectResult,
-  AgentInstanceStatus,
-  AgentPresetId,
-  AgentPromptInput,
-  AgentSessionInfo,
-  AgentStatus,
-  AvailableCommand,
-  PendingPermission,
-  SessionConfigOption,
-  SessionModeState,
-  SkillEntry,
+import {
+  type AgentApi,
+  type AgentConnectResult,
+  type AgentInstanceStatus,
+  type AgentPresetId,
+  type AgentPromptInput,
+  type AgentSessionInfo,
+  type AgentStatus,
+  type AvailableCommand,
+  type PendingPermission,
+  type SessionConfigOption,
+  type SessionModeState,
+  type SkillEntry,
+  stripInjectedMemoryText,
+  stripInjectedSkillsText,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -87,6 +89,7 @@ import {
   saveSessionConfigChoices,
   syncSessionConfigChoices,
 } from "../../lib/coding/agent-config-options.ts";
+import { stripInjectedMentionsText } from "../../lib/coding/agent-mentions.ts";
 import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
 import {
@@ -97,6 +100,10 @@ import {
   shouldLoadSessionFromServer,
 } from "../../lib/coding/composer-drafts.ts";
 import { shellQuote } from "../../lib/coding/launch-config.ts";
+import {
+  extractLocalAttachments,
+  stripLocalAttachmentsText,
+} from "../../lib/coding/local-attachments.ts";
 import { extractLocalMcpStatuses } from "../../lib/coding/local-mcps.ts";
 import {
   buildPermissionNotification,
@@ -209,12 +216,19 @@ function sessionDisplayTitle(
   const fromInfo = session.title?.trim();
   if (fromInfo) return fromInfo;
   const firstUser = state?.turns[0]?.items.find((item) => item.type === "userMessage");
-  const text = firstUser?.blocks
+  const rawText = firstUser?.blocks
     .filter((block): block is Extract<AgentPromptInput, { type: "text" }> => block.type === "text")
     .map((block) => block.text)
-    .join(" ")
-    .trim();
-  if (text) return text.slice(0, 60);
+    .join("\n");
+  if (rawText) {
+    const cleanedBase = stripInjectedMentionsText(
+      stripInjectedSkillsText(stripInjectedMemoryText(rawText)),
+    );
+    const cleaned = stripLocalAttachmentsText(cleanedBase).replace(/\s+/g, " ").trim();
+    if (cleaned) return cleaned.slice(0, 60);
+    const firstAttachment = extractLocalAttachments(cleanedBase)[0];
+    if (firstAttachment) return firstAttachment.name.slice(0, 60);
+  }
   return "新会话";
 }
 

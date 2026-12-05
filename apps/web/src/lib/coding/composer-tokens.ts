@@ -16,6 +16,7 @@ import {
   type LocalSlashCommandId,
   parseLocalSlash,
 } from "./agent-slash.ts";
+import { formatLocalAttachmentsPromptBlock } from "./local-attachments.ts";
 
 export type CodingSlashToken =
   | {
@@ -447,7 +448,7 @@ export function resolveComposerSubmit(input: {
   if (fileRefs.length > 0) {
     blocks.push({
       type: "text",
-      text: `本地文件和文件夹：\n${fileRefs.map(({ path }) => JSON.stringify(path)).join("\n")}`,
+      text: formatLocalAttachmentsPromptBlock(fileRefs),
     });
   }
   if (input.supportsImage) {

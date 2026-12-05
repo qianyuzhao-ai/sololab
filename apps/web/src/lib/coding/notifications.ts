@@ -11,6 +11,7 @@ import {
   type ToolKind,
 } from "@sololab/desktop/api";
 import { stripInjectedMentionsText } from "./agent-mentions.ts";
+import { stripLocalAttachmentsText } from "./local-attachments.ts";
 import { extractQuestionsFromToolCall, findOpenQuestionId } from "./question.ts";
 import type { AgentTurn } from "./session-reducer.ts";
 
@@ -55,7 +56,9 @@ export function isCancelledPromptError(error: unknown): boolean {
 /** 把 Agent 回复的 Markdown 正文压成适合系统通知展示的单行摘要。 */
 export function summarizeMarkdownForNotification(text: string, maxLength = 100): string {
   if (!text) return "";
-  let cleaned = stripInjectedMentionsText(stripInjectedSkillsText(stripInjectedMemoryText(text)));
+  let cleaned = stripLocalAttachmentsText(
+    stripInjectedMentionsText(stripInjectedSkillsText(stripInjectedMemoryText(text))),
+  );
   cleaned = cleaned
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " [代码] ")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt: string) =>

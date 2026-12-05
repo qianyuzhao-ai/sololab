@@ -9,6 +9,7 @@ import {
   removeComposerToken,
   resolveComposerSubmit,
 } from "../src/lib/coding/composer-tokens.ts";
+import { formatLocalAttachmentsPromptBlock } from "../src/lib/coding/local-attachments.ts";
 
 const sampleSkill: SkillEntry = {
   id: "global:release-check",
@@ -362,7 +363,9 @@ describe("Coding 输入框 @ / 内联标签解析", () => {
     expect(mentionBlocks[0]?.text).toContain("p-1");
     expect(mixedRes.blocks).toContainEqual({
       type: "text",
-      text: '本地文件和文件夹：\n"/tmp/memory.md"',
+      text: formatLocalAttachmentsPromptBlock([
+        { path: "/tmp/memory.md", name: "memory.md", kind: "file" },
+      ]),
     });
     expect(mixedRes.blocks).toContainEqual({ type: "localImage", path: "/tmp/screen.png" });
   });
