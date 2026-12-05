@@ -127,6 +127,7 @@ import {
   applySessionMetadata,
   applySessionUpdate,
   createSessionState,
+  dismissToolCall,
   finishLocalTurn,
   finishSessionReplay,
   resetSessionTimeline,
@@ -160,7 +161,7 @@ import {
   type OpenFeatureOptions,
   type RightTabKind,
 } from "./coding-right-panel.tsx";
-import { CodingSessionPanel } from "./coding-session-panel.tsx";
+import { buildStopToolPrompt, CodingSessionPanel } from "./coding-session-panel.tsx";
 import { ProjectPicker, projectName } from "./project-picker.tsx";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
@@ -2227,6 +2228,33 @@ export function CodingWorkspace({
                 onCompact={
                   active
                     ? () => void handleSendPrompt([{ type: "text", text: "/compact" }])
+                    : undefined
+                }
+                onCancelTurn={
+                  active
+                    ? () =>
+                        api.cancel({
+                          sessionId: active.sessionId,
+                          presetId: active.presetId,
+                        })
+                    : undefined
+                }
+                onAskAgentStopTool={
+                  active
+                    ? async (item) => {
+                        await handleSendPrompt([{ type: "text", text: buildStopToolPrompt(item) }]);
+                      }
+                    : undefined
+                }
+                onDismissTool={
+                  active
+                    ? (toolCallId) =>
+                        setSessions((current) => {
+                          const prev = current[active.sessionId];
+                          if (!prev) return current;
+                          const next = dismissToolCall(prev, toolCallId);
+                          return next === prev ? current : { ...current, [active.sessionId]: next };
+                        })
                     : undefined
                 }
               />

@@ -1,5 +1,14 @@
 import type { AgentMcpStatus } from "@sololab/desktop/api";
-import { ChevronRight, Folder, Laptop, LoaderCircle, Minimize2, Puzzle } from "lucide-react";
+import {
+  ChevronRight,
+  Folder,
+  Laptop,
+  LoaderCircle,
+  Minimize2,
+  Puzzle,
+  Square,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -7,6 +16,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../components/ui/collapsible.tsx";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../../components/ui/tooltip.tsx";
 import {
   buildContextUsageDetails,
   type ContextSessionTotals,
@@ -38,14 +53,37 @@ function clampPercent(value: number) {
   return Math.round(Math.min(100, Math.max(0, value)));
 }
 
+export type ActiveToolEntry = {
+  turnId: string;
+  /** 属于当前仍在执行中的那一轮时为 true，可直接发 ACP session/cancel 中断。 */
+  inActiveTurn: boolean;
+  item: AgentToolCallItem;
+};
+
+/** 正在运行中或待审批的工具调用（附带它是否属于当前活跃轮次）。 */
+export function activeToolEntries(turns: AgentTurn[]): ActiveToolEntry[] {
+  return turns.flatMap((turn) =>
+    turn.items
+      .filter(
+        (item): item is AgentToolCallItem =>
+          item.type === "toolCall" && (item.status === "in_progress" || item.status === "pending"),
+      )
+      .map((item) => ({
+        turnId: turn.id,
+        inActiveTurn: turn.status === "inProgress",
+        item,
+      })),
+  );
+}
+
 /** 正在运行中或待审批的工具调用。 */
 export function activeToolCalls(turns: AgentTurn[]): AgentToolCallItem[] {
-  return turns.flatMap((turn) =>
-    turn.items.filter(
-      (item): item is AgentToolCallItem =>
-        item.type === "toolCall" && (item.status === "in_progress" || item.status === "pending"),
-    ),
-  );
+  return activeToolEntries(turns).map((entry) => entry.item);
+}
+
+/** 通知 Agent 停止某个仍在后台运行的任务时使用的提示词。 */
+export function buildStopToolPrompt(item: Pick<AgentToolCallItem, "title" | "toolCallId">): string {
+  return `请停止仍在后台运行的任务：「${item.title}」（toolCallId: ${item.toolCallId}）；如果已经结束请忽略。`;
 }
 
 /** 从工具调用的 content / rawOutput 提取最后几行预览。 */
@@ -78,6 +116,9 @@ export function CodingSessionPanel({
   agentName,
   onCompact,
   onOpenPlugins,
+  onCancelTurn,
+  onAskAgentStopTool,
+  onDismissTool,
   className,
 }: {
   project?: string;
@@ -87,10 +128,19 @@ export function CodingSessionPanel({
   agentName?: string;
   onCompact?: () => void;
   onOpenPlugins?: () => void;
+  /** 停止当前活跃轮次中正在执行的工具（发送 ACP session/cancel）。 */
+  onCancelTurn?: () => Promise<void> | void;
+  /** 通知 Agent 停止历史轮遗留的后台常驻任务。 */
+  onAskAgentStopTool?: (item: AgentToolCallItem) => Promise<void> | void;
+  /** 仅在前端把卡住的工具标为已结束并移出列表，不终止后台进程。 */
+  onDismissTool?: (toolCallId: string) => void;
   className?: string;
 }) {
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchError, setBranchError] = useState<string>();
+  const [cancelling, setCancelling] = useState(false);
+  const [stoppingId, setStoppingId] = useState<string>();
+  const [toolError, setToolError] = useState<string>();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时收起分支弹层并清掉错误提示。
   useEffect(() => {
@@ -98,8 +148,15 @@ export function CodingSessionPanel({
     setBranchError(undefined);
   }, [project]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时清掉工具停止状态和错误提示。
+  useEffect(() => {
+    setCancelling(false);
+    setStoppingId(undefined);
+    setToolError(undefined);
+  }, [sessionId]);
+
   const turns = sessionState?.turns ?? [];
-  const tasks = useMemo(() => activeToolCalls(turns), [turns]);
+  const tasks = useMemo(() => activeToolEntries(turns), [turns]);
   const usage = sessionState?.usage;
   const usageHistory = sessionState?.usageHistory ?? [];
   const details = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
@@ -258,39 +315,183 @@ export function CodingSessionPanel({
             </span>
           )}
         </h3>
+        {toolError && (
+          <p role="alert" className="mb-1.5 break-words text-xs text-destructive">
+            {toolError}
+          </p>
+        )}
         {tasks.length ? (
-          <ul>
-            {tasks.map((task) => {
-              const preview = toolCallPreview(task);
-              return (
-                <li key={task.id}>
-                  <Collapsible>
-                    <CollapsibleTrigger
-                      title={task.title}
-                      className="group/task flex h-8 w-full min-w-0 items-center gap-3 text-left text-sm outline-none focus-visible:underline"
-                    >
-                      <LoaderCircle
-                        aria-hidden="true"
-                        className="size-4 shrink-0 animate-spin text-muted-foreground"
-                      />
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                        {task.title}
-                      </span>
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/task:rotate-90"
-                      />
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <pre className="mb-2 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-                        {preview || "正在执行…"}
-                      </pre>
-                    </CollapsibleContent>
-                  </Collapsible>
-                </li>
-              );
-            })}
-          </ul>
+          <TooltipProvider>
+            <ul>
+              {tasks.map(({ item: task, inActiveTurn }) => {
+                const preview = toolCallPreview(task);
+                const stopping = stoppingId === task.toolCallId;
+                const handleCancel = async () => {
+                  if (!onCancelTurn || cancelling) return;
+                  setCancelling(true);
+                  setToolError(undefined);
+                  try {
+                    await onCancelTurn();
+                  } catch {
+                    setToolError("无法停止当前执行，请重试。");
+                  } finally {
+                    setCancelling(false);
+                  }
+                };
+                const handleAskStop = async () => {
+                  if (!onAskAgentStopTool || busy || stopping) return;
+                  setStoppingId(task.toolCallId);
+                  setToolError(undefined);
+                  try {
+                    await onAskAgentStopTool(task);
+                  } catch {
+                    setToolError("通知 Agent 停止任务失败，请重试。");
+                  } finally {
+                    setStoppingId(undefined);
+                  }
+                };
+                return (
+                  <li key={task.id}>
+                    <Collapsible>
+                      <div className="flex h-8 min-w-0 items-center gap-1">
+                        <CollapsibleTrigger
+                          title={task.title}
+                          className="group/task flex h-8 min-w-0 flex-1 items-center gap-2.5 text-left text-sm outline-none focus-visible:underline"
+                        >
+                          <LoaderCircle
+                            aria-hidden="true"
+                            className="size-4 shrink-0 animate-spin text-muted-foreground"
+                          />
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                            {task.title}
+                          </span>
+                          <ChevronRight
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/task:rotate-90"
+                          />
+                        </CollapsibleTrigger>
+                        {inActiveTurn && onCancelTurn && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={cancelling}
+                                aria-label={`停止 ${task.title}`}
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleCancel()}
+                              >
+                                <Square aria-hidden="true" className="size-3 fill-current" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              停止当前执行
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {!inActiveTurn && onAskAgentStopTool && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={busy || stopping}
+                                aria-label={`让 Agent 停止 ${task.title}`}
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleAskStop()}
+                              >
+                                <Square aria-hidden="true" className="size-3 fill-current" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              {busy ? "当前回复进行中，请稍后再通知 Agent 停止" : "让 Agent 停止"}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {!inActiveTurn && onDismissTool && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`标为已结束 ${task.title}`}
+                                className="shrink-0 text-muted-foreground hover:text-foreground"
+                                onClick={() => onDismissTool(task.toolCallId)}
+                              >
+                                <X aria-hidden="true" className="size-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              标为已结束（仅移除显示，不终止后台进程）
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </div>
+                      <CollapsibleContent>
+                        <div className="mb-2 flex flex-col gap-1.5">
+                          <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+                            {preview || "正在执行…"}
+                          </pre>
+                          {inActiveTurn && onCancelTurn && (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                disabled={cancelling}
+                                className="gap-1 text-xs"
+                                onClick={() => void handleCancel()}
+                              >
+                                <Square aria-hidden="true" className="size-2.5 fill-current" />
+                                {cancelling ? "正在停止…" : "停止当前执行"}
+                              </Button>
+                            </div>
+                          )}
+                          {!inActiveTurn && (onAskAgentStopTool || onDismissTool) && (
+                            <div className="flex items-center justify-end gap-1.5">
+                              {onAskAgentStopTool && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  disabled={busy || stopping}
+                                  title={
+                                    busy
+                                      ? "当前回复进行中，请稍后再通知 Agent 停止"
+                                      : "向 Agent 发送指令终止该后台任务"
+                                  }
+                                  className="gap-1 text-xs"
+                                  onClick={() => void handleAskStop()}
+                                >
+                                  <Square aria-hidden="true" className="size-2.5 fill-current" />
+                                  {stopping ? "正在通知…" : "让 Agent 停止"}
+                                </Button>
+                              )}
+                              {onDismissTool && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  title="仅从列表移除，不会终止后台进程"
+                                  className="text-xs text-muted-foreground"
+                                  onClick={() => onDismissTool(task.toolCallId)}
+                                >
+                                  标为结束
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </li>
+                );
+              })}
+            </ul>
+          </TooltipProvider>
         ) : (
           <p className="text-sm text-muted-foreground">
             {sessionId ? "没有正在执行的工具调用。" : "打开会话后显示。"}

@@ -816,6 +816,28 @@ export function applySessionUpdate(
   }
 }
 
+/** 手动把卡住或不再关注的工具调用标为已结束（仅更新前端展示状态，不影响远端进程）。 */
+export function dismissToolCall(state: AgentSessionState, toolCallId: string): AgentSessionState {
+  let changed = false;
+  const turns = state.turns.map((turn) => {
+    let turnChanged = false;
+    const items = turn.items.map((item) => {
+      if (
+        item.type === "toolCall" &&
+        item.toolCallId === toolCallId &&
+        (item.status === "in_progress" || item.status === "pending")
+      ) {
+        turnChanged = true;
+        changed = true;
+        return { ...item, status: "completed" as const };
+      }
+      return item;
+    });
+    return turnChanged ? { ...turn, items } : turn;
+  });
+  return changed ? { ...state, turns } : state;
+}
+
 /** 判断两轮上下文用量是否出现明显回落（压缩过）。 */
 export function looksCompactedUsage(previous: number | undefined, current: number): boolean {
   return previous !== undefined && previous > 0 && current < previous * 0.8;

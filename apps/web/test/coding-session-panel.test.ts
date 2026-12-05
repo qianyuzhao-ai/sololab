@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { AgentTimelineItem, AgentTurn } from "../src/lib/coding/session-reducer.ts";
-import { activeToolCalls } from "../src/pages/coding/coding-session-panel.tsx";
+import {
+  type AgentTimelineItem,
+  type AgentTurn,
+  createSessionState,
+  dismissToolCall,
+} from "../src/lib/coding/session-reducer.ts";
+import {
+  activeToolCalls,
+  activeToolEntries,
+  buildStopToolPrompt,
+} from "../src/pages/coding/coding-session-panel.tsx";
 
 function tool(
   id: string,
@@ -33,5 +42,46 @@ describe("进行中的工具调用", () => {
       },
     ];
     expect(activeToolCalls(turns).map((item) => item.toolCallId)).toEqual(["dev", "approval"]);
+  });
+
+  it("区分当前活跃轮次和历史轮残留的后台工具", () => {
+    const turns: AgentTurn[] = [
+      { id: "t1", status: "completed", items: [tool("storybook", "in_progress")] },
+      { id: "t2", status: "inProgress", items: [tool("vitest", "in_progress")] },
+    ];
+    expect(
+      activeToolEntries(turns).map((entry) => ({
+        id: entry.item.toolCallId,
+        inActiveTurn: entry.inActiveTurn,
+      })),
+    ).toEqual([
+      { id: "storybook", inActiveTurn: false },
+      { id: "vitest", inActiveTurn: true },
+    ]);
+  });
+
+  it("dismissToolCall 只将目标进行中工具标为 completed，不影响其他工具", () => {
+    const base = {
+      ...createSessionState({ hydrated: true }),
+      turns: [
+        {
+          id: "t1",
+          status: "completed" as const,
+          items: [tool("storybook", "in_progress"), tool("other", "pending")],
+        },
+      ],
+    };
+    const next = dismissToolCall(base, "storybook");
+    expect(activeToolCalls(next.turns).map((item) => item.toolCallId)).toEqual(["other"]);
+    expect(dismissToolCall(next, "storybook")).toBe(next);
+  });
+
+  it("buildStopToolPrompt 包含任务标题和 toolCallId", () => {
+    const prompt = buildStopToolPrompt({
+      title: "pnpm storybook",
+      toolCallId: "call-123",
+    });
+    expect(prompt).toContain("pnpm storybook");
+    expect(prompt).toContain("call-123");
   });
 });

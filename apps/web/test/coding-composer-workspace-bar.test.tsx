@@ -333,4 +333,115 @@ describe("Coding 目录与分支展示位置", () => {
     expect(disabledBranchButton?.disabled).toBe(true);
     expect(disabledBranchButton?.title).toBe("模型回复中，暂不可切换分支");
   });
+
+  it("进行中的工具区分当前轮停止与后台任务的让 Agent 停止和标为已结束", async () => {
+    const onCancelTurn = vi.fn();
+    const onAskAgentStopTool = vi.fn();
+    const onDismissTool = vi.fn();
+    const state = {
+      ...createSessionState({ hydrated: true }),
+      turns: [
+        {
+          id: "turn-bg",
+          status: "completed" as const,
+          items: [
+            {
+              id: "tool-bg",
+              type: "toolCall" as const,
+              toolCallId: "bg-1",
+              title: "pnpm storybook",
+              kind: "execute" as const,
+              status: "in_progress" as const,
+              content: [],
+              locations: [],
+            },
+          ],
+        },
+        {
+          id: "turn-now",
+          status: "inProgress" as const,
+          items: [
+            {
+              id: "tool-now",
+              type: "toolCall" as const,
+              toolCallId: "now-1",
+              title: "pnpm test",
+              kind: "execute" as const,
+              status: "in_progress" as const,
+              content: [],
+              locations: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <CodingSessionPanel
+            project={PROJECT_PATH}
+            sessionId="sess-1"
+            agentName="Antigravity CLI"
+            sessionState={state}
+            onCancelTurn={onCancelTurn}
+            onAskAgentStopTool={onAskAgentStopTool}
+            onDismissTool={onDismissTool}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await flushUi();
+
+    const stopCurrent = host.querySelector<HTMLButtonElement>('[aria-label="停止 pnpm test"]');
+    expect(stopCurrent).not.toBeNull();
+    act(() => {
+      stopCurrent?.click();
+    });
+    expect(onCancelTurn).toHaveBeenCalledTimes(1);
+
+    // 当前有活跃轮次时，后台任务的「让 Agent 停止」暂时禁用，但「标为已结束」仍可用。
+    const askStopWhileBusy = host.querySelector<HTMLButtonElement>(
+      '[aria-label="让 Agent 停止 pnpm storybook"]',
+    );
+    expect(askStopWhileBusy?.disabled).toBe(true);
+
+    const dismissBg = host.querySelector<HTMLButtonElement>(
+      '[aria-label="标为已结束 pnpm storybook"]',
+    );
+    expect(dismissBg).not.toBeNull();
+    act(() => {
+      dismissBg?.click();
+    });
+    expect(onDismissTool).toHaveBeenCalledWith("bg-1");
+
+    // 活跃轮次结束后，后台任务的「让 Agent 停止」可用并触发回调。
+    act(() => {
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <CodingSessionPanel
+            project={PROJECT_PATH}
+            sessionId="sess-1"
+            agentName="Antigravity CLI"
+            sessionState={{ ...state, turns: state.turns.slice(0, 1) }}
+            onCancelTurn={onCancelTurn}
+            onAskAgentStopTool={onAskAgentStopTool}
+            onDismissTool={onDismissTool}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await flushUi();
+
+    const askStopIdle = host.querySelector<HTMLButtonElement>(
+      '[aria-label="让 Agent 停止 pnpm storybook"]',
+    );
+    expect(askStopIdle?.disabled).toBe(false);
+    act(() => {
+      askStopIdle?.click();
+    });
+    expect(onAskAgentStopTool).toHaveBeenCalledTimes(1);
+    expect(onAskAgentStopTool.mock.calls[0]?.[0]).toMatchObject({ toolCallId: "bg-1" });
+  });
 });
