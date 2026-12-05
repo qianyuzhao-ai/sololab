@@ -117,4 +117,19 @@ describe("AgentBridge", () => {
     expect(JSON.parse(lines[0] ?? "")).toEqual({ text: "第一段\u2028第二段\u2029结束" });
     await bridge.stop();
   });
+
+  it("shutdown 遇到忽略 SIGTERM 的子进程时快速 SIGKILL 收尾，不拖慢应用退出", async () => {
+    const { bridge, lines, until } = recorder();
+    await bridge.start(
+      shell(`trap '' TERM
+      printf 'ready\\n'
+      sleep 60`),
+    );
+    await until(() => lines.includes("ready"));
+    const startedAt = Date.now();
+    await bridge.shutdown();
+    const elapsedMs = Date.now() - startedAt;
+    expect(bridge.running).toBe(false);
+    expect(elapsedMs).toBeLessThan(2500);
+  });
 });

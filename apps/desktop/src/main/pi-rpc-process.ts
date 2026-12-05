@@ -249,7 +249,7 @@ export class PiRpcProcess {
     await this.#writeLine(line);
   }
 
-  async stop(reason = "Pi RPC 进程已停止"): Promise<void> {
+  async stop(reason = "Pi RPC 进程已停止", graceMs = STOP_GRACE_MS): Promise<void> {
     if (this.#closedReason !== undefined) {
       await this.#closed;
       return;
@@ -273,7 +273,7 @@ export class PiRpcProcess {
           timer = setTimeout(() => {
             killGroup(this.#child, "SIGKILL");
             resolve();
-          }, STOP_GRACE_MS);
+          }, graceMs);
         }),
       ]);
     } finally {

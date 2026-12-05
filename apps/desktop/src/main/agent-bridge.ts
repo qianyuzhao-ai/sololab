@@ -15,6 +15,7 @@ import { withLoopbackNoProxy } from "@sololab/agent-protocol";
 export const MAX_AGENT_MESSAGE_BYTES = 8 * 1024 * 1024;
 export const AGENT_STDERR_LINES = 500;
 const IO_TIMEOUT_MS = 5000;
+const SHUTDOWN_GRACE_MS = 800;
 
 export type AgentLaunch = {
   bin: string;
@@ -206,23 +207,28 @@ export class AgentBridge implements AgentProcessBridge {
     }
   }
 
-  /** 先 SIGTERM，5 秒未退出则 SIGKILL 清理进程组。 */
-  async stop(reason = "ACP Agent 已停止"): Promise<void> {
+  /** 先关 stdin 并发 SIGTERM，超时未退出则 SIGKILL 清理进程组。 */
+  async stop(reason = "ACP Agent 已停止", graceMs = IO_TIMEOUT_MS): Promise<void> {
     await this.#starting?.catch(() => {});
     const proc = this.#running;
     if (!proc) return;
     proc.stopReason ??= reason;
+    try {
+      proc.child.stdin?.end();
+    } catch {
+      // 忽略关闭失败。
+    }
     killGroup(proc.child, "SIGTERM");
-    await withTimeout(proc.closed, "停止超时").catch(() => {
+    await withTimeout(proc.closed, "停止超时", graceMs).catch(() => {
       killGroup(proc.child, "SIGKILL");
       return proc.closed;
     });
   }
 
-  /** App 退出时调用：停止子进程，之后拒绝再次启动。 */
+  /** App 退出时调用：缩短优雅等待上限（800ms），避免卡住应用退出，之后拒绝再次启动。 */
   async shutdown(): Promise<void> {
     this.#shuttingDown = true;
-    await this.stop();
+    await this.stop("ACP Agent 已停止", SHUTDOWN_GRACE_MS);
   }
 }
 
@@ -235,12 +241,16 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  message: string,
+  timeoutMs = IO_TIMEOUT_MS,
+): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
     promise,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), IO_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
     }),
   ]).finally(() => clearTimeout(timer));
 }

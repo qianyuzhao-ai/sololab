@@ -1478,25 +1478,47 @@ const appUpdater = new AppUpdater({
   },
 });
 
+const QUIT_CLEANUP_TIMEOUT_MS = 1_500;
+
 function prepareForQuit(): Promise<void> {
   quitting = true;
   if (!cleanupPromise) {
     cleanupPromise = (async () => {
+      // 先同步收起窗口和菜单栏托盘图标，让 Cmd+Q / 菜单退出立刻响应，不再出现托盘先消失、窗口僵住几秒的割裂感。
+      browsers.closeAll();
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed()) continue;
+        if (win.isFullScreen()) win.destroy();
+        else win.hide();
+      }
+      usageTray.destroy();
+
       appUpdater.stop();
+      notesAIJobs.cancelAll();
+      voiceStreams.cancelAll();
       screenshotTranslateJobs.cancelAll();
       screenshotManager.destroy();
       globalShortcut.unregisterAll();
       desktopNotifications.closeAll();
       terminals.stopAll();
-      browsers.closeAll();
       fileWatchers.closeAll();
       usageQuota.stopPolling();
-      usageTray.destroy();
       usageStore.close();
       pages.close();
       memories.close();
       canvases.close();
-      await Promise.allSettled([mcpManager.stopAllBuiltins(), agentCenter.shutdown()]);
+
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          Promise.allSettled([mcpManager.stopAllBuiltins(), agentCenter.shutdown()]),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, QUIT_CLEANUP_TIMEOUT_MS);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
       cleanedUp = true;
     })();
   }

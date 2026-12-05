@@ -542,7 +542,7 @@ export class PiAcpBridge implements AgentProcessBridge {
     }
   }
 
-  async stop(reason = "ACP Agent 已停止"): Promise<void> {
+  async stop(reason = "ACP Agent 已停止", graceMs?: number): Promise<void> {
     await this.#starting?.catch(() => {});
     if (!this.#running && this.#sessions.size === 0 && !this.#probeProcess) {
       return;
@@ -556,13 +556,13 @@ export class PiAcpBridge implements AgentProcessBridge {
 
     const stops: Promise<void>[] = [];
     if (this.#probeProcess) {
-      stops.push(this.#probeProcess.stop(reason));
+      stops.push(this.#probeProcess.stop(reason, graceMs));
       this.#probeProcess = undefined;
     }
     for (const session of this.#sessions.values()) {
       session.activeTurn?.onBroken?.(new Error(reason));
       session.activeTurn = null;
-      stops.push(session.proc.stop(reason));
+      stops.push(session.proc.stop(reason, graceMs));
     }
     this.#sessions.clear();
     await Promise.allSettled(stops);
@@ -575,7 +575,7 @@ export class PiAcpBridge implements AgentProcessBridge {
 
   async shutdown(): Promise<void> {
     this.#shuttingDown = true;
-    await this.stop();
+    await this.stop("ACP Agent 已停止", 800);
   }
 
   #pushStderr(line: string): void {
