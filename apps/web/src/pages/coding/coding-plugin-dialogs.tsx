@@ -286,6 +286,9 @@ function KeyValueEditor({
   helper,
   namePlaceholder,
   valuePlaceholder,
+  nameColumnLabel = "名称",
+  valueColumnLabel = "值",
+  pasteSeparator,
   items,
   onChange,
   secretValues = true,
@@ -294,6 +297,9 @@ function KeyValueEditor({
   helper: string;
   namePlaceholder: string;
   valuePlaceholder: string;
+  nameColumnLabel?: string;
+  valueColumnLabel?: string;
+  pasteSeparator?: "=" | ":";
   items: KeyValueDraftItem[];
   onChange: (next: KeyValueDraftItem[]) => void;
   secretValues?: boolean;
@@ -314,10 +320,18 @@ function KeyValueEditor({
       </div>
       {items.length > 0 && (
         <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2 text-xs text-muted-foreground">
+            <span>{nameColumnLabel}</span>
+            <span>{valueColumnLabel}</span>
+            <span aria-hidden="true" className="w-6" />
+          </div>
           {items.map((pair, index) => {
             const visible = !secretValues || Boolean(revealed[pair.key]);
             return (
-              <div key={pair.key} className="flex items-center gap-2">
+              <div
+                key={pair.key}
+                className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2"
+              >
                 <Input
                   aria-label={`${label}名称 ${index + 1}`}
                   placeholder={namePlaceholder}
@@ -325,13 +339,27 @@ function KeyValueEditor({
                   spellCheck={false}
                   autoComplete="off"
                   className="font-mono text-xs"
+                  onPaste={(event) => {
+                    if (!pasteSeparator || pair.value.length > 0) return;
+                    const pasted = event.clipboardData.getData("text");
+                    if (!pasted || /[\r\n]/.test(pasted)) return;
+                    const sepIndex = pasted.indexOf(pasteSeparator);
+                    if (sepIndex <= 0) return;
+                    const parsedName = pasted.slice(0, sepIndex).trim();
+                    if (!parsedName) return;
+                    event.preventDefault();
+                    const parsedValue = pasted.slice(sepIndex + 1).trim();
+                    const next = [...items];
+                    next[index] = { ...pair, name: parsedName, value: parsedValue };
+                    onChange(next);
+                  }}
                   onChange={(event) => {
                     const next = [...items];
                     next[index] = { ...pair, name: event.target.value };
                     onChange(next);
                   }}
                 />
-                <div className="relative flex min-w-0 flex-1 items-center">
+                <div className="relative flex min-w-0 items-center">
                   <Input
                     aria-label={`${label}值 ${index + 1}`}
                     type={visible ? "text" : "password"}
@@ -565,6 +593,9 @@ export function ExternalMcpFormDialog({
           <KeyValueEditor
             label="环境变量（可选）"
             helper="启动本机 MCP 子进程时注入的环境变量。"
+            nameColumnLabel="变量名"
+            valueColumnLabel="变量值"
+            pasteSeparator="="
             namePlaceholder="GITHUB_PERSONAL_ACCESS_TOKEN"
             valuePlaceholder="ghp_..."
             items={envRows}
@@ -595,6 +626,9 @@ export function ExternalMcpFormDialog({
           <KeyValueEditor
             label="HTTP 请求头（可选）"
             helper="例如 Authorization: Bearer <token>。"
+            nameColumnLabel="请求头名称"
+            valueColumnLabel="请求头值"
+            pasteSeparator=":"
             namePlaceholder="Authorization"
             valuePlaceholder="Bearer ..."
             items={headerRows}
