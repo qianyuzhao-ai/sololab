@@ -26,6 +26,13 @@ import { Button } from "../../components/ui/button.tsx";
 import { Checkbox } from "../../components/ui/checkbox.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "../../components/ui/field.tsx";
 import { Input } from "../../components/ui/input.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
@@ -95,6 +102,7 @@ export function ExposeMcpDialog({
   const [selectedIds, setSelectedIds] = useState<BuiltinMcpId[]>([]);
   const [target, setTarget] = useState<ExternalAppTargetId>("generic");
   const { copiedKey, copy } = useCopyState();
+  const targetSelectId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -198,31 +206,69 @@ export function ExposeMcpDialog({
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-muted-foreground">目标应用</span>
-          <Tabs value={target} onValueChange={(value) => setTarget(value as ExternalAppTargetId)}>
-            <TabsList className="grid w-full grid-cols-3 gap-1 group-data-horizontal/tabs:h-auto">
-              {EXTERNAL_APP_TARGETS.map((entry) => (
-                <TabsTrigger key={entry.id} value={entry.id} className="h-7 flex-none px-2 text-xs">
-                  {entry.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <label htmlFor={targetSelectId} className="text-xs font-medium text-muted-foreground">
+            接入配置
+          </label>
+          <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-muted/40">
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/60 px-2.5 py-1.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Select
+                  value={target}
+                  onValueChange={(value) => setTarget(value as ExternalAppTargetId)}
+                >
+                  <SelectTrigger
+                    id={targetSelectId}
+                    size="sm"
+                    aria-label="目标应用"
+                    className="h-7 bg-background text-xs font-medium shadow-none dark:bg-background/60 dark:hover:bg-background/80"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="start">
+                    {EXTERNAL_APP_TARGETS.map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id} className="text-xs">
+                        {entry.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {targetInfo && (
+                  <span className="font-mono text-[11px] text-muted-foreground uppercase">
+                    {targetInfo.language}
+                  </span>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={!generatedConfig}
+                aria-label={copiedKey === "config" ? "已复制配置" : "复制配置"}
+                title={copiedKey === "config" ? "已复制配置" : "复制配置"}
+                onClick={() => copy("config", generatedConfig)}
+              >
+                {copiedKey === "config" ? (
+                  <Check aria-hidden="true" />
+                ) : (
+                  <Copy aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+            {generatedConfig ? (
+              <pre
+                data-selectable
+                className="m-0 max-h-64 overflow-auto p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+              >
+                {generatedConfig}
+              </pre>
+            ) : (
+              <p className="m-0 px-3 py-5 text-center text-xs text-muted-foreground">
+                请先启用并勾选至少一个正在运行的内置 MCP 服务。
+              </p>
+            )}
+          </div>
           {targetInfo && <p className="m-0 text-xs text-muted-foreground">{targetInfo.hint}</p>}
         </div>
-
-        {generatedConfig ? (
-          <pre
-            data-selectable
-            className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
-          >
-            {generatedConfig}
-          </pre>
-        ) : (
-          <p className="rounded-lg border border-border bg-muted/40 px-3 py-4 text-center text-xs text-muted-foreground">
-            请先启用并勾选至少一个正在运行的内置 MCP 服务。
-          </p>
-        )}
 
         <p className="m-0 text-xs text-muted-foreground">
           提示：SoloLab
