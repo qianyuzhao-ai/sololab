@@ -62,6 +62,15 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
     versionArgs: ["--version"],
   },
   {
+    id: "pi",
+    name: "Pi Coding Agent",
+    description: "本机官方 Pi CLI（内置 RPC 桥接，支持多服务商与原生 MCP）",
+    command: "pi",
+    args: [],
+    loginCommand: "pi auth login",
+    versionArgs: ["--version"],
+  },
+  {
     id: "custom",
     name: "自定义 ACP Agent",
     description: "任意支持标准 ACP stdio 协议的本机命令",
@@ -72,7 +81,7 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   },
 ] as const;
 
-const presetIdSchema = z.enum(["agy", "grok", "codex", "claude", "custom"]);
+const presetIdSchema = z.enum(["agy", "grok", "codex", "claude", "pi", "custom"]);
 
 const overrideSchema = z.object({
   command: z.string().trim().max(512).optional(),
@@ -95,6 +104,7 @@ const configSchema = z.object({
       grok: overrideSchema.optional(),
       codex: overrideSchema.optional(),
       claude: overrideSchema.optional(),
+      pi: overrideSchema.optional(),
     })
     .optional(),
   custom: customSchema.default({ command: "", args: [] }),
@@ -131,6 +141,7 @@ const PROBE_TIMEOUT_MS = 4000;
 export function defaultExtraBinDirs(home = homedir()): string[] {
   return [
     join(home, ".local", "bin"),
+    join(home, ".pi", "agent", "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     join(home, ".npm-global", "bin"),

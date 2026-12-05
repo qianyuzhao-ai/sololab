@@ -3,6 +3,7 @@ import {
   buildContextUsageDetails,
   formatTokenDelta,
   normalizeTurnUsage,
+  summarizeTurnUsages,
 } from "../src/lib/coding/context-usage.ts";
 import {
   applySessionUpdate,
@@ -113,5 +114,62 @@ describe("context-usage", () => {
     expect(details?.deltaFromPrevious).toBe(-140_000);
     expect(details?.cost).toEqual({ amount: 0.0317, currency: "USD" });
     expect(formatTokenDelta(-140_000, formatTokens)).toBe("-140.0K");
+  });
+
+  it("在缺少窗口 usage_update 时仍能汇总各轮归一化拆解与 cachedWriteTokens 累计值", () => {
+    let state = createSessionState({ hydrated: true });
+    state = startLocalTurn(state, { id: "s1", blocks: [{ type: "text", text: "one" }] });
+    state = finishLocalTurn(state, "s1", {
+      ok: true,
+      response: {
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 1_200,
+          outputTokens: 300,
+          cachedReadTokens: 800,
+          cachedWriteTokens: 400,
+          thoughtTokens: 100,
+          totalTokens: 2_300,
+        },
+      },
+    });
+    state = startLocalTurn(state, { id: "s2", blocks: [{ type: "text", text: "two" }] });
+    state = finishLocalTurn(state, "s2", {
+      ok: true,
+      response: {
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 500,
+          outputTokens: 200,
+          cachedReadTokens: 1_500,
+          cachedWriteTokens: 600,
+          thoughtTokens: 50,
+          totalTokens: 2_200,
+        },
+      },
+    });
+
+    expect(buildContextUsageDetails(state)).toBeNull();
+
+    const summary = summarizeTurnUsages(state.turns);
+    expect(summary.latestTurn).toEqual({
+      inputTokens: 500,
+      cachedReadTokens: 1_500,
+      cachedWriteTokens: 600,
+      outputTokens: 200,
+      thoughtTokens: 50,
+      totalTokens: 2_200,
+      cacheHitRate: 0.75,
+    });
+    expect(summary.sessionTotals).toEqual({
+      turns: 2,
+      totalTokens: 4_500,
+      inputTokens: 1_700,
+      outputTokens: 500,
+      cachedReadTokens: 2_300,
+      cachedWriteTokens: 1_000,
+      thoughtTokens: 150,
+      cacheHitRate: 2_300 / 4_000,
+    });
   });
 });

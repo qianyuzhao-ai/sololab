@@ -1,12 +1,16 @@
 import type { PageTreeNode } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
+  buildLibraryRows,
   canMovePage,
+  collectParentIds,
+  countPages,
   dropPlacement,
   findTrail,
   flattenPages,
   pageTitle,
   parentIdOf,
+  splitHighlightParts,
 } from "../src/pages/notes/page-tree.ts";
 
 const page = (id: string, children: PageTreeNode[] = []): PageTreeNode => ({
@@ -88,5 +92,131 @@ describe("废纸篓还剩几天", () => {
     expect(daysLeft("2026-11-05T12:00:00Z", now)).toBe(20);
     expect(daysLeft("2026-10-16T18:00:00Z", now)).toBe(1);
     expect(daysLeft("2026-10-01T00:00:00Z", now)).toBe(0);
+  });
+});
+
+describe("页面库辅助函数", () => {
+  it("统计全部页面数与带子页面的父节点 id", () => {
+    expect(countPages(tree)).toBe(5);
+    expect(countPages([])).toBe(0);
+    expect(collectParentIds(tree)).toEqual(["甲", "甲1"]);
+  });
+
+  it("默认展开全部分支并正确计算层级引导线", () => {
+    const rows = buildLibraryRows(tree);
+    expect(
+      rows.map((row) => ({
+        id: row.id,
+        depth: row.depth,
+        trail: row.trail,
+        hasChildren: row.hasChildren,
+        descendantCount: row.descendantCount,
+        showingChildren: row.showingChildren,
+        isLast: row.isLast,
+        ancestorGuides: row.ancestorGuides,
+        matched: row.matched,
+      })),
+    ).toEqual([
+      {
+        id: "甲",
+        depth: 0,
+        trail: "",
+        hasChildren: true,
+        descendantCount: 3,
+        showingChildren: true,
+        isLast: false,
+        ancestorGuides: [],
+        matched: true,
+      },
+      {
+        id: "甲1",
+        depth: 1,
+        trail: "甲",
+        hasChildren: true,
+        descendantCount: 1,
+        showingChildren: true,
+        isLast: false,
+        ancestorGuides: [],
+        matched: true,
+      },
+      {
+        id: "甲1a",
+        depth: 2,
+        trail: "甲 / 甲1",
+        hasChildren: false,
+        descendantCount: 0,
+        showingChildren: false,
+        isLast: true,
+        ancestorGuides: [true],
+        matched: true,
+      },
+      {
+        id: "甲2",
+        depth: 1,
+        trail: "甲",
+        hasChildren: false,
+        descendantCount: 0,
+        showingChildren: false,
+        isLast: true,
+        ancestorGuides: [],
+        matched: true,
+      },
+      {
+        id: "乙",
+        depth: 0,
+        trail: "",
+        hasChildren: false,
+        descendantCount: 0,
+        showingChildren: false,
+        isLast: true,
+        ancestorGuides: [],
+        matched: true,
+      },
+    ]);
+  });
+
+  it("支持收起单个父页面，同时保留原树子页面计数", () => {
+    const rows = buildLibraryRows(tree, { collapsed: new Set(["甲1"]) });
+    expect(rows.map((row) => `${row.id}:${row.showingChildren}:${row.descendantCount}`)).toEqual([
+      "甲:true:3",
+      "甲1:false:1",
+      "甲2:false:0",
+      "乙:false:0",
+    ]);
+  });
+
+  it("筛选时自动展开命中分支：搜子页面保留祖先路径，搜父页面保留所有后代", () => {
+    const byChild = buildLibraryRows(tree, {
+      collapsed: new Set(["甲", "甲1"]),
+      query: "甲1a",
+    });
+    expect(
+      byChild.map((row) => ({
+        id: row.id,
+        matched: row.matched,
+        isLast: row.isLast,
+        showingChildren: row.showingChildren,
+        ancestorGuides: row.ancestorGuides,
+      })),
+    ).toEqual([
+      { id: "甲", matched: false, isLast: true, showingChildren: true, ancestorGuides: [] },
+      { id: "甲1", matched: false, isLast: true, showingChildren: true, ancestorGuides: [] },
+      { id: "甲1a", matched: true, isLast: true, showingChildren: false, ancestorGuides: [false] },
+    ]);
+
+    const byParent = buildLibraryRows(tree, { query: "甲" });
+    expect(byParent.map((row) => `${row.id}:${row.matched}`)).toEqual([
+      "甲:true",
+      "甲1:true",
+      "甲1a:true",
+      "甲2:true",
+    ]);
+  });
+
+  it("高亮分段在开头命中时也能准确标记", () => {
+    expect(splitHighlightParts("Design 功能", ["design"])).toEqual([
+      { key: 0, text: "Design", matched: true },
+      { key: 6, text: " 功能", matched: false },
+    ]);
   });
 });

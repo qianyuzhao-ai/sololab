@@ -59,6 +59,41 @@ describe("coding-composer-drafts & session switching", () => {
     });
   });
 
+  it("草稿中的内联标签 tokens 在切换会话时保留并随清空一起删除", () => {
+    const key = composerDraftKey({ sessionId: "sess-tokens" });
+    writeComposerDraft(key, {
+      text: "/plan 看 @笔记",
+      attachments: [],
+      tokens: [
+        { id: "t1", from: 0, to: 5, kind: "slash", slash: { kind: "agent", name: "plan" } },
+        {
+          id: "t2",
+          from: 8,
+          to: 11,
+          kind: "mention",
+          mention: { kind: "mcp", server: "sololab_notes", label: "笔记" },
+        },
+      ],
+    });
+    expect(readComposerDraft(key)).toEqual({
+      text: "/plan 看 @笔记",
+      attachments: [],
+      tokens: [
+        { id: "t1", from: 0, to: 5, kind: "slash", slash: { kind: "agent", name: "plan" } },
+        {
+          id: "t2",
+          from: 8,
+          to: 11,
+          kind: "mention",
+          mention: { kind: "mcp", server: "sololab_notes", label: "笔记" },
+        },
+      ],
+    });
+
+    clearComposerDraft(key);
+    expect(readComposerDraft(key)).toEqual({ text: "", attachments: [] });
+  });
+
   it("已加载或正在运行的会话切回来不再向服务端重发 session/load", () => {
     expect(shouldLoadSessionFromServer(undefined, { canLoadSession: true })).toBe(true);
     expect(shouldLoadSessionFromServer(undefined, { canLoadSession: false })).toBe(false);

@@ -1,4 +1,4 @@
-import type { AvailableCommand } from "@sololab/desktop/api";
+import type { AvailableCommand, SkillEntry } from "@sololab/desktop/api";
 import { useEffect, useRef } from "react";
 import {
   Command,
@@ -19,6 +19,7 @@ const itemClass = "data-selected:bg-accent data-selected:text-accent-foreground"
 
 export type SlashEntry =
   | { kind: "local"; key: string; command: LocalSlashCommand; unavailable?: string }
+  | { kind: "localSkill"; key: string; skill: SkillEntry; nativeCommand?: AvailableCommand }
   | { kind: "agent"; tier: "core" | "skill"; key: string; command: AvailableCommand };
 
 /** 把 Agent 核心命令、工作台命令、Skills 排成一列，键统一用小写防止 cmdk 大小写比较错位。 */
@@ -27,6 +28,7 @@ export function slashEntries(
   local: LocalSlashCommand[],
   skills: AvailableCommand[],
   unavailable: (command: LocalSlashCommand) => string | undefined,
+  localSkills: readonly { skill: SkillEntry; nativeCommand?: AvailableCommand }[] = [],
 ): SlashEntry[] {
   return [
     ...core.map(
@@ -43,6 +45,14 @@ export function slashEntries(
         key: `local-${command.id}`,
         command,
         unavailable: unavailable(command),
+      }),
+    ),
+    ...localSkills.map(
+      (item, index): SlashEntry => ({
+        kind: "localSkill",
+        key: `local-skill-${index}-${item.skill.dirName.toLowerCase()}`,
+        skill: item.skill,
+        nativeCommand: item.nativeCommand,
       }),
     ),
     ...skills.map(
@@ -111,10 +121,14 @@ export function CodingSlashMenu({
   const local = entries.filter(
     (entry): entry is Extract<SlashEntry, { kind: "local" }> => entry.kind === "local",
   );
+  const localSkills = entries.filter(
+    (entry): entry is Extract<SlashEntry, { kind: "localSkill" }> => entry.kind === "localSkill",
+  );
   const skills = entries.filter(
     (entry): entry is Extract<SlashEntry, { kind: "agent" }> =>
       entry.kind === "agent" && entry.tier === "skill",
   );
+  const hasAnySkills = localSkills.length > 0 || skills.length > 0;
   const hasAboveSkills = core.length > 0 || local.length > 0;
 
   return (
@@ -157,17 +171,32 @@ export function CodingSlashMenu({
             ))}
           </CommandGroup>
         )}
-        {hasAboveSkills && (skills.length > 0 || hiddenSkillCount > 0) && <CommandSeparator />}
-        {skills.length > 0 ? (
+        {hasAboveSkills && (hasAnySkills || hiddenSkillCount > 0) && <CommandSeparator />}
+        {hasAnySkills && (
           <CommandGroup heading="Skills">
+            {localSkills.map((entry) => (
+              <CommandItem
+                key={entry.key}
+                value={entry.key}
+                onSelect={() => onPick(entry)}
+                title={entry.skill.description || entry.skill.skillFilePath}
+                className={itemClass}
+              >
+                <span className="shrink-0">/{entry.skill.name}</span>
+                <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
+                  {entry.skill.description || entry.skill.dirName}
+                </span>
+              </CommandItem>
+            ))}
             {skills.map((entry) => renderAgentItem(entry, onPick))}
           </CommandGroup>
-        ) : (
-          hiddenSkillCount > 0 && (
-            <p className="px-3 py-1.5 text-xs text-muted-foreground">
-              继续输入关键词搜索 {hiddenSkillCount} 个 Skill
-            </p>
-          )
+        )}
+        {hiddenSkillCount > 0 && (
+          <p className="px-3 py-1.5 text-xs text-muted-foreground">
+            {hasAnySkills
+              ? `继续输入关键词搜索其余 ${hiddenSkillCount} 个 Skill`
+              : `继续输入关键词搜索 ${hiddenSkillCount} 个 Skill`}
+          </p>
         )}
       </CommandList>
     </Command>

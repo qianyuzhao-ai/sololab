@@ -168,8 +168,10 @@ jobs:
           ZIP_PATH="apps/desktop/release/${ZIP_NAME}"
 
           test -d "$APP_PATH"
+          test -f "$APP_PATH/Contents/Resources/app-update.yml"
           test -f "$DMG_PATH"
           test -f "$ZIP_PATH"
+          test -f "apps/desktop/release/latest-mac.yml"
 
           echo "▶ 检查主进程运行时依赖"
           ELECTRON_RUN_AS_NODE=1 "$APP_PATH/Contents/MacOS/SoloLab" \
@@ -213,7 +215,8 @@ jobs:
               "",
               "### 安装包与校验",
               `- \`SoloLab-${version}-arm64.dmg\`：桌面安装镜像`,
-              `- \`SoloLab-${version}-arm64.zip\`：压缩包分发版本`,
+              `- \`SoloLab-${version}-arm64.zip\`：压缩包分发版本（同时供自动更新下载）`,
+              "- `latest-mac.yml`：应用内自动更新清单",
               "- `SHA256SUMS.txt`：安装文件 SHA-256 校验和",
               "",
               "```bash",
@@ -230,4 +233,5 @@ jobs:
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             "apps/desktop/release/SoloLab-${RELEASE_VERSION}-arm64.dmg" \
             "apps/desktop/release/SoloLab-${RELEASE_VERSION}-arm64.zip" \
+            "apps/desktop/release/latest-mac.yml" \
             "apps/desktop/release/SHA256SUMS.txt"

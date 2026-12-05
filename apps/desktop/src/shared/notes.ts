@@ -59,6 +59,8 @@ export type PageTreeNode = {
   id: string;
   title: string;
   icon?: string | null;
+  /** 最后更新时间（ISO 字符串）。从主进程读取的树会带上，手写的测试或示例数据可不传。 */
+  updatedAt?: string;
   children: PageTreeNode[];
 };
 

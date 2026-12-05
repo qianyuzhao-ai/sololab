@@ -1,12 +1,35 @@
 import type { AgentMcpStatus } from "@sololab/desktop/api";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Folder, GitBranch, Laptop, LoaderCircle } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import {
+  ChevronRight,
+  Folder,
+  Laptop,
+  LoaderCircle,
+  Minimize2,
+  Puzzle,
+  Square,
+  X,
+} from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Button } from "../../components/ui/button.tsx";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../components/ui/collapsible.tsx";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../../components/ui/tooltip.tsx";
+import {
+  buildContextUsageDetails,
+  type ContextSessionTotals,
+  type ContextUsageDetails,
+  formatTokenDelta,
+  type NormalizedTurnTokens,
+  summarizeTurnUsages,
+} from "../../lib/coding/context-usage.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
   type AgentSessionState,
@@ -15,9 +38,10 @@ import {
   type AgentUsagePoint,
   looksCompactedUsage,
 } from "../../lib/coding/session-reducer.ts";
-import { gitExec } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
+import { formatTokens as formatCompactTokens } from "../../lib/usage-format.ts";
 import { cn } from "../../lib/utils.ts";
+import { CodingBranchPicker } from "./coding-branch-picker.tsx";
 import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
 /** 把 /Users/名字/xxx 写成 ~/xxx，路径短一点。 */
@@ -29,14 +53,37 @@ function clampPercent(value: number) {
   return Math.round(Math.min(100, Math.max(0, value)));
 }
 
+export type ActiveToolEntry = {
+  turnId: string;
+  /** 属于当前仍在执行中的那一轮时为 true，可直接发 ACP session/cancel 中断。 */
+  inActiveTurn: boolean;
+  item: AgentToolCallItem;
+};
+
+/** 正在运行中或待审批的工具调用（附带它是否属于当前活跃轮次）。 */
+export function activeToolEntries(turns: AgentTurn[]): ActiveToolEntry[] {
+  return turns.flatMap((turn) =>
+    turn.items
+      .filter(
+        (item): item is AgentToolCallItem =>
+          item.type === "toolCall" && (item.status === "in_progress" || item.status === "pending"),
+      )
+      .map((item) => ({
+        turnId: turn.id,
+        inActiveTurn: turn.status === "inProgress",
+        item,
+      })),
+  );
+}
+
 /** 正在运行中或待审批的工具调用。 */
 export function activeToolCalls(turns: AgentTurn[]): AgentToolCallItem[] {
-  return turns.flatMap((turn) =>
-    turn.items.filter(
-      (item): item is AgentToolCallItem =>
-        item.type === "toolCall" && (item.status === "in_progress" || item.status === "pending"),
-    ),
-  );
+  return activeToolEntries(turns).map((entry) => entry.item);
+}
+
+/** 通知 Agent 停止某个仍在后台运行的任务时使用的提示词。 */
+export function buildStopToolPrompt(item: Pick<AgentToolCallItem, "title" | "toolCallId">): string {
+  return `请停止仍在后台运行的任务：「${item.title}」（toolCallId: ${item.toolCallId}）；如果已经结束请忽略。`;
 }
 
 /** 从工具调用的 content / rawOutput 提取最后几行预览。 */
@@ -57,41 +104,6 @@ function toolCallPreview(item: AgentToolCallItem, lines = 12): string {
   return text.split("\n").slice(-lines).join("\n");
 }
 
-/** 汇总本会话每轮返回的总 token 用量。 */
-function aggregateTurnUsage(turns: AgentTurn[]) {
-  let hasData = false;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cachedReadTokens = 0;
-  let cachedWriteTokens = 0;
-  let thoughtTokens = 0;
-  let totalTokens = 0;
-  let last: AgentTurn["usage"] | undefined;
-  for (const turn of turns) {
-    if (!turn.usage) continue;
-    hasData = true;
-    last = turn.usage;
-    inputTokens += turn.usage.inputTokens;
-    outputTokens += turn.usage.outputTokens;
-    cachedReadTokens += turn.usage.cachedReadTokens ?? 0;
-    cachedWriteTokens += turn.usage.cachedWriteTokens ?? 0;
-    thoughtTokens += turn.usage.thoughtTokens ?? 0;
-    totalTokens += turn.usage.totalTokens;
-  }
-  if (!hasData || !last) return undefined;
-  return {
-    last,
-    total: {
-      inputTokens,
-      outputTokens,
-      cachedReadTokens,
-      cachedWriteTokens,
-      thoughtTokens,
-      totalTokens,
-    },
-  };
-}
-
 /**
  * 会话栏：在对话区和右侧面板之间单独的一栏，可以跟右侧面板同时开。
  * 环境（Agent、项目、分支）、上下文用量、连接器（统一本地 MCP 列表）、正在执行的工具调用。
@@ -102,6 +114,11 @@ export function CodingSessionPanel({
   sessionState,
   localMcps,
   agentName,
+  onCompact,
+  onOpenPlugins,
+  onCancelTurn,
+  onAskAgentStopTool,
+  onDismissTool,
   className,
 }: {
   project?: string;
@@ -109,31 +126,54 @@ export function CodingSessionPanel({
   sessionState?: AgentSessionState;
   localMcps?: readonly AgentMcpStatus[];
   agentName?: string;
+  onCompact?: () => void;
+  onOpenPlugins?: () => void;
+  /** 停止当前活跃轮次中正在执行的工具（发送 ACP session/cancel）。 */
+  onCancelTurn?: () => Promise<void> | void;
+  /** 通知 Agent 停止历史轮遗留的后台常驻任务。 */
+  onAskAgentStopTool?: (item: AgentToolCallItem) => Promise<void> | void;
+  /** 仅在前端把卡住的工具标为已结束并移出列表，不终止后台进程。 */
+  onDismissTool?: (toolCallId: string) => void;
   className?: string;
 }) {
-  const branch = useQuery({
-    queryKey: ["workspace", "session-branch-name", project],
-    enabled: isDesktop && Boolean(project),
-    retry: false,
-    refetchInterval: 10_000,
-    queryFn: async () => {
-      if (!project) return null;
-      const git = async (args: string[]) => {
-        const result = await gitExec(project, args);
-        return result.exitCode === 0 ? result.stdout.trim() : undefined;
-      };
-      const name = await git(["rev-parse", "--abbrev-ref", "HEAD"]);
-      return (name === "HEAD" ? await git(["rev-parse", "--short", "HEAD"]) : name) ?? null;
-    },
-  });
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [branchError, setBranchError] = useState<string>();
+  const [cancelling, setCancelling] = useState(false);
+  const [stoppingId, setStoppingId] = useState<string>();
+  const [toolError, setToolError] = useState<string>();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时收起分支弹层并清掉错误提示。
+  useEffect(() => {
+    setBranchOpen(false);
+    setBranchError(undefined);
+  }, [project]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时清掉工具停止状态和错误提示。
+  useEffect(() => {
+    setCancelling(false);
+    setStoppingId(undefined);
+    setToolError(undefined);
+  }, [sessionId]);
 
   const turns = sessionState?.turns ?? [];
-  const tasks = useMemo(() => activeToolCalls(turns), [turns]);
+  const tasks = useMemo(() => activeToolEntries(turns), [turns]);
   const usage = sessionState?.usage;
   const usageHistory = sessionState?.usageHistory ?? [];
-  const aggregated = useMemo(() => aggregateTurnUsage(turns), [turns]);
+  const details = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
+  const turnSummary = useMemo(
+    () =>
+      details
+        ? { latestTurn: details.latestTurn, sessionTotals: details.sessionTotals }
+        : summarizeTurnUsages(turns),
+    [details, turns],
+  );
+  const supportsCompact = Boolean(
+    sessionState?.availableCommands.some((command) => command.name.toLowerCase() === "compact"),
+  );
+  const busy = turns.some((turn) => turn.status === "inProgress");
   const contextPercent =
-    usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
+    details?.percent ??
+    (usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined);
 
   const projectName = project?.split("/").filter(Boolean).at(-1);
   const projectParent = project
@@ -141,6 +181,10 @@ export function CodingSessionPanel({
     : "";
   const mcps = useMemo(() => resolveLocalMcps(localMcps), [localMcps]);
   const connectedMcpCount = mcps.filter((item) => item.running).length;
+
+  const hasContextInfo = Boolean(
+    details || turnSummary.latestTurn || turnSummary.sessionTotals || usageHistory.length > 0,
+  );
 
   return (
     <aside
@@ -162,7 +206,22 @@ export function CodingSessionPanel({
             <span className="text-muted-foreground">没有项目</span>
           )}
         </Row>
-        {branch.data && <Row icon={<GitBranch />}>{branch.data}</Row>}
+        {isDesktop && project && (
+          <CodingBranchPicker
+            project={project}
+            variant="panel"
+            open={branchOpen}
+            onOpenChange={setBranchOpen}
+            disabled={busy}
+            activeTurnRunning={busy}
+            onError={setBranchError}
+          />
+        )}
+        {branchError && (
+          <p role="alert" className="mt-1 break-words text-xs text-destructive">
+            {branchError}
+          </p>
+        )}
       </section>
 
       <Expandable
@@ -175,13 +234,17 @@ export function CodingSessionPanel({
           )
         }
       >
-        {usage || aggregated ? (
+        {hasContextInfo ? (
           <ContextDetail
-            used={usage?.used}
-            size={usage?.size}
-            cost={usage?.cost}
-            aggregated={aggregated}
+            details={details}
+            latestTurn={turnSummary.latestTurn}
+            sessionTotals={turnSummary.sessionTotals}
             history={usageHistory}
+            compactAction={
+              supportsCompact && sessionId && onCompact
+                ? { disabled: busy, onClick: onCompact }
+                : undefined
+            }
           />
         ) : (
           <Detail>
@@ -203,23 +266,43 @@ export function CodingSessionPanel({
         }
       >
         {mcps.length === 0 ? (
-          <Detail>SoloLab 会话会自动挂载本机笔记、个人记忆与画布 MCP 服务。</Detail>
+          <Detail>SoloLab 会话会自动挂载本机笔记、个人记忆、画布与内置浏览器 MCP 服务。</Detail>
         ) : (
-          <ul className="pb-2">
-            {mcps.map((mcp) => (
-              <li
-                key={mcp.server}
-                className="flex h-8 min-w-0 items-center gap-3 text-sm"
-                title={mcp.url ? `${mcp.server} · ${mcp.url}` : mcp.server}
+          <div className="pb-2">
+            <ul>
+              {mcps.map((mcp) => (
+                <li
+                  key={mcp.server}
+                  className="flex h-8 min-w-0 items-center gap-3 text-sm"
+                  title={mcp.url ? `${mcp.server} · ${mcp.url}` : mcp.server}
+                >
+                  <McpMentionIcon server={mcp.server} icon={mcp.icon} />
+                  <span className="min-w-0 flex-1 truncate">{mcp.label}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {mcp.source === "external"
+                      ? mcp.running
+                        ? "已挂载"
+                        : "未启用"
+                      : mcp.running
+                        ? "已连接"
+                        : "未启动"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {onOpenPlugins && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 h-7 w-full gap-1.5 text-xs"
+                onClick={onOpenPlugins}
               >
-                <McpMentionIcon server={mcp.server} icon={mcp.icon} />
-                <span className="min-w-0 flex-1 truncate">{mcp.label}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {mcp.running ? "已连接" : "未启动"}
-                </span>
-              </li>
-            ))}
-          </ul>
+                <Puzzle aria-hidden="true" className="size-3.5" />
+                管理插件与 MCP
+              </Button>
+            )}
+          </div>
         )}
       </Expandable>
 
@@ -232,39 +315,183 @@ export function CodingSessionPanel({
             </span>
           )}
         </h3>
+        {toolError && (
+          <p role="alert" className="mb-1.5 break-words text-xs text-destructive">
+            {toolError}
+          </p>
+        )}
         {tasks.length ? (
-          <ul>
-            {tasks.map((task) => {
-              const preview = toolCallPreview(task);
-              return (
-                <li key={task.id}>
-                  <Collapsible>
-                    <CollapsibleTrigger
-                      title={task.title}
-                      className="group/task flex h-8 w-full min-w-0 items-center gap-3 text-left text-sm outline-none focus-visible:underline"
-                    >
-                      <LoaderCircle
-                        aria-hidden="true"
-                        className="size-4 shrink-0 animate-spin text-muted-foreground"
-                      />
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                        {task.title}
-                      </span>
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/task:rotate-90"
-                      />
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <pre className="mb-2 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-                        {preview || "正在执行…"}
-                      </pre>
-                    </CollapsibleContent>
-                  </Collapsible>
-                </li>
-              );
-            })}
-          </ul>
+          <TooltipProvider>
+            <ul>
+              {tasks.map(({ item: task, inActiveTurn }) => {
+                const preview = toolCallPreview(task);
+                const stopping = stoppingId === task.toolCallId;
+                const handleCancel = async () => {
+                  if (!onCancelTurn || cancelling) return;
+                  setCancelling(true);
+                  setToolError(undefined);
+                  try {
+                    await onCancelTurn();
+                  } catch {
+                    setToolError("无法停止当前执行，请重试。");
+                  } finally {
+                    setCancelling(false);
+                  }
+                };
+                const handleAskStop = async () => {
+                  if (!onAskAgentStopTool || busy || stopping) return;
+                  setStoppingId(task.toolCallId);
+                  setToolError(undefined);
+                  try {
+                    await onAskAgentStopTool(task);
+                  } catch {
+                    setToolError("通知 Agent 停止任务失败，请重试。");
+                  } finally {
+                    setStoppingId(undefined);
+                  }
+                };
+                return (
+                  <li key={task.id}>
+                    <Collapsible>
+                      <div className="flex h-8 min-w-0 items-center gap-1">
+                        <CollapsibleTrigger
+                          title={task.title}
+                          className="group/task flex h-8 min-w-0 flex-1 items-center gap-2.5 text-left text-sm outline-none focus-visible:underline"
+                        >
+                          <LoaderCircle
+                            aria-hidden="true"
+                            className="size-4 shrink-0 animate-spin text-muted-foreground"
+                          />
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                            {task.title}
+                          </span>
+                          <ChevronRight
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/task:rotate-90"
+                          />
+                        </CollapsibleTrigger>
+                        {inActiveTurn && onCancelTurn && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={cancelling}
+                                aria-label={`停止 ${task.title}`}
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleCancel()}
+                              >
+                                <Square aria-hidden="true" className="size-3 fill-current" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              停止当前执行
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {!inActiveTurn && onAskAgentStopTool && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={busy || stopping}
+                                aria-label={`让 Agent 停止 ${task.title}`}
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleAskStop()}
+                              >
+                                <Square aria-hidden="true" className="size-3 fill-current" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              {busy ? "当前回复进行中，请稍后再通知 Agent 停止" : "让 Agent 停止"}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {!inActiveTurn && onDismissTool && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`标为已结束 ${task.title}`}
+                                className="shrink-0 text-muted-foreground hover:text-foreground"
+                                onClick={() => onDismissTool(task.toolCallId)}
+                              >
+                                <X aria-hidden="true" className="size-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              标为已结束（仅移除显示，不终止后台进程）
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </div>
+                      <CollapsibleContent>
+                        <div className="mb-2 flex flex-col gap-1.5">
+                          <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+                            {preview || "正在执行…"}
+                          </pre>
+                          {inActiveTurn && onCancelTurn && (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                disabled={cancelling}
+                                className="gap-1 text-xs"
+                                onClick={() => void handleCancel()}
+                              >
+                                <Square aria-hidden="true" className="size-2.5 fill-current" />
+                                {cancelling ? "正在停止…" : "停止当前执行"}
+                              </Button>
+                            </div>
+                          )}
+                          {!inActiveTurn && (onAskAgentStopTool || onDismissTool) && (
+                            <div className="flex items-center justify-end gap-1.5">
+                              {onAskAgentStopTool && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="xs"
+                                  disabled={busy || stopping}
+                                  title={
+                                    busy
+                                      ? "当前回复进行中，请稍后再通知 Agent 停止"
+                                      : "向 Agent 发送指令终止该后台任务"
+                                  }
+                                  className="gap-1 text-xs"
+                                  onClick={() => void handleAskStop()}
+                                >
+                                  <Square aria-hidden="true" className="size-2.5 fill-current" />
+                                  {stopping ? "正在通知…" : "让 Agent 停止"}
+                                </Button>
+                              )}
+                              {onDismissTool && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  title="仅从列表移除，不会终止后台进程"
+                                  className="text-xs text-muted-foreground"
+                                  onClick={() => onDismissTool(task.toolCallId)}
+                                >
+                                  标为结束
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </li>
+                );
+              })}
+            </ul>
+          </TooltipProvider>
         ) : (
           <p className="text-sm text-muted-foreground">
             {sessionId ? "没有正在执行的工具调用。" : "打开会话后显示。"}
@@ -338,58 +565,80 @@ function Detail({ children }: { children: ReactNode }) {
 
 const formatTokens = (value: number) => value.toLocaleString();
 
-function shortTokens(value: number) {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`;
-  if (value >= 10_000) return `${Math.round(value / 1000).toLocaleString()}k`;
-  if (value >= 1000) return `${(value / 1000).toFixed(1).replace(/\.0$/, "")}k`;
-  return String(value);
+function usageBarTone(percent: number): string {
+  if (percent >= 90) return "bg-destructive";
+  if (percent >= 80) return "bg-amber-500";
+  return "bg-primary";
+}
+
+function formatCacheRate(rate: number | null): string {
+  return rate !== null ? `${Math.round(rate * 100)}%` : "—";
 }
 
 function ContextDetail({
-  used,
-  size,
-  cost,
-  aggregated,
+  details,
+  latestTurn,
+  sessionTotals,
   history,
+  compactAction,
 }: {
-  used?: number;
-  size?: number;
-  cost?: { amount: number; currency: string } | null;
-  aggregated?: ReturnType<typeof aggregateTurnUsage>;
+  details: ContextUsageDetails | null;
+  latestTurn: NormalizedTurnTokens | null;
+  sessionTotals: ContextSessionTotals | null;
   history: AgentUsagePoint[];
+  compactAction?: { disabled: boolean; onClick: () => void };
 }) {
-  const usedPercent =
-    used !== undefined && size && size > 0 ? Math.min((used / size) * 100, 100) : undefined;
   return (
     <div className="flex flex-col gap-4 pb-3">
-      {used !== undefined && (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-baseline gap-1 text-xs">
-            <span className="text-sm font-medium tabular-nums">{formatTokens(used)}</span>
-            {size ? (
-              <span className="text-muted-foreground tabular-nums">/ {formatTokens(size)}</span>
-            ) : null}
-            <span className="text-muted-foreground">tokens</span>
+      {details && (
+        <div className="flex flex-col gap-1.5">
+          <div aria-hidden="true" className="relative h-1.5 rounded-full bg-muted">
+            <div
+              className={cn(
+                "absolute inset-y-0 left-0 rounded-full transition-[width] duration-300",
+                usageBarTone(details.percent),
+              )}
+              style={{ width: `${details.percent}%` }}
+            />
           </div>
-          {usedPercent !== undefined && (
-            <div aria-hidden="true" className="relative h-1.5 rounded-full bg-muted">
-              <div
-                className="absolute inset-y-0 left-0 rounded-full bg-primary"
-                style={{ width: `${usedPercent}%` }}
-              />
+          <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
+            <span
+              className="text-foreground"
+              title={`${formatTokens(details.used)} / ${formatTokens(details.size)} tokens`}
+            >
+              {formatCompactTokens(details.used)} / {formatCompactTokens(details.size)}
+            </span>
+            <span
+              className="text-muted-foreground"
+              title={`剩余 ${formatTokens(details.remaining)} tokens`}
+            >
+              剩余 {formatCompactTokens(details.remaining)}（{details.remainingPercent}%）
+            </span>
+          </div>
+          {details.deltaFromPrevious !== null && (
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{details.compacted ? "上下文已压缩" : "较上轮变化"}</span>
+              <span
+                className={cn(
+                  "font-mono tabular-nums",
+                  details.compacted && "text-green-600 dark:text-green-400",
+                )}
+              >
+                {formatTokenDelta(details.deltaFromPrevious, formatCompactTokens)}
+              </span>
             </div>
           )}
-          {cost && (
+          {details.cost && (
             <p className="text-xs text-muted-foreground tabular-nums">
-              会话费用：{cost.amount.toFixed(4)} {cost.currency}
+              会话费用：{details.cost.amount.toFixed(4)} {details.cost.currency}
             </p>
           )}
         </div>
       )}
 
-      {aggregated && (
+      {latestTurn && sessionTotals && (
         <table className="w-full text-xs tabular-nums">
-          <caption className="sr-only">token 用量：最近一次请求和整个会话累计</caption>
+          <caption className="sr-only">token 用量：最近一轮和整个会话累计</caption>
           <thead>
             <tr className="text-muted-foreground">
               <th scope="col" className="pb-1 text-left font-normal">
@@ -399,59 +648,82 @@ function ContextDetail({
                 最近一轮
               </th>
               <th scope="col" className="pb-1 text-right font-normal">
-                会话累计
+                会话累计（{sessionTotals.turns} 轮）
               </th>
             </tr>
           </thead>
           <tbody>
             <UsageRow
-              label="输入"
-              last={aggregated.last.inputTokens}
-              total={aggregated.total.inputTokens}
+              label="新增输入"
+              last={latestTurn.inputTokens}
+              total={sessionTotals.inputTokens}
             />
-            {(aggregated.last.cachedReadTokens ?? 0) > 0 ||
-            aggregated.total.cachedReadTokens > 0 ? (
+            {latestTurn.cachedReadTokens > 0 || sessionTotals.cachedReadTokens > 0 ? (
               <UsageRow
-                sub
-                label="缓存命中"
-                last={aggregated.last.cachedReadTokens ?? 0}
-                total={aggregated.total.cachedReadTokens}
+                label="缓存读取"
+                last={latestTurn.cachedReadTokens}
+                total={sessionTotals.cachedReadTokens}
               />
             ) : null}
-            {(aggregated.last.cachedWriteTokens ?? 0) > 0 ||
-            aggregated.total.cachedWriteTokens > 0 ? (
+            {latestTurn.cachedWriteTokens > 0 || sessionTotals.cachedWriteTokens > 0 ? (
               <UsageRow
-                sub
                 label="写入缓存"
-                last={aggregated.last.cachedWriteTokens ?? 0}
-                total={aggregated.total.cachedWriteTokens}
+                last={latestTurn.cachedWriteTokens}
+                total={sessionTotals.cachedWriteTokens}
               />
             ) : null}
             <UsageRow
               label="输出"
-              last={aggregated.last.outputTokens}
-              total={aggregated.total.outputTokens}
+              last={latestTurn.outputTokens}
+              total={sessionTotals.outputTokens}
             />
-            {(aggregated.last.thoughtTokens ?? 0) > 0 || aggregated.total.thoughtTokens > 0 ? (
+            {latestTurn.thoughtTokens > 0 || sessionTotals.thoughtTokens > 0 ? (
               <UsageRow
                 sub
                 label="思考"
-                last={aggregated.last.thoughtTokens ?? 0}
-                total={aggregated.total.thoughtTokens}
+                last={latestTurn.thoughtTokens}
+                total={sessionTotals.thoughtTokens}
               />
             ) : null}
+            {(latestTurn.cacheHitRate !== null || sessionTotals.cacheHitRate !== null) && (
+              <tr className="text-muted-foreground">
+                <th scope="row" className="py-0.5 text-left font-normal">
+                  缓存命中率
+                </th>
+                <td className="py-0.5 text-right">{formatCacheRate(latestTurn.cacheHitRate)}</td>
+                <td className="py-0.5 text-right">{formatCacheRate(sessionTotals.cacheHitRate)}</td>
+              </tr>
+            )}
             <tr className="border-t border-border font-medium">
               <th scope="row" className="pt-1.5 text-left font-medium">
                 合计
               </th>
-              <td className="pt-1.5 text-right">{shortTokens(aggregated.last.totalTokens)}</td>
-              <td className="pt-1.5 text-right">{shortTokens(aggregated.total.totalTokens)}</td>
+              <td className="pt-1.5 text-right" title={formatTokens(latestTurn.totalTokens)}>
+                {formatCompactTokens(latestTurn.totalTokens)}
+              </td>
+              <td className="pt-1.5 text-right" title={formatTokens(sessionTotals.totalTokens)}>
+                {formatCompactTokens(sessionTotals.totalTokens)}
+              </td>
             </tr>
           </tbody>
         </table>
       )}
 
       {history.length > 0 && <TurnUsageBars history={history} />}
+
+      {compactAction && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={compactAction.disabled}
+          className="h-7 w-full gap-1.5 text-xs"
+          onClick={compactAction.onClick}
+        >
+          <Minimize2 aria-hidden="true" className="size-3.5" />
+          压缩上下文（/compact）
+        </Button>
+      )}
     </div>
   );
 }
@@ -473,10 +745,10 @@ function UsageRow({
         {sub ? `其中${label}` : label}
       </th>
       <td className="py-0.5 text-right" title={formatTokens(last)}>
-        {shortTokens(last)}
+        {formatCompactTokens(last)}
       </td>
       <td className="py-0.5 text-right" title={formatTokens(total)}>
-        {shortTokens(total)}
+        {formatCompactTokens(total)}
       </td>
     </tr>
   );

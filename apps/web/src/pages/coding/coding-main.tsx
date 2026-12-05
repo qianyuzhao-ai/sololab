@@ -11,8 +11,10 @@ import type {
   RequestPermissionOutcome,
   SessionConfigOption,
   SessionModeState,
+  SkillEntry,
   UsageDailyPoint,
 } from "@sololab/desktop/api";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Folder,
@@ -20,7 +22,6 @@ import {
   Loader2,
   MessageSquare,
   Mic,
-  Minimize2,
   Paperclip,
   Plus,
   Settings,
@@ -28,8 +29,9 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "../../components/composer.tsx";
+import type { ComposerKeyEvent } from "../../components/composer-token-input.tsx";
 import { AgentIcon, ModelIcon } from "../../components/provider-icon.tsx";
 import { SoloLabMascot } from "../../components/sololab-mascot.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -78,23 +80,18 @@ import {
   sortThoughtLevelOptions,
 } from "../../lib/coding/agent-config-options.ts";
 import {
-  type CodingMention,
   filterMentionEntries,
   findActiveMentionQuery,
-  formatMentionsPromptBlock,
   type MentionMenuEntry,
   mentionEntryToModel,
-  mentionKey,
-  removeMentionQueryFromDraft,
 } from "../../lib/coding/agent-mentions.ts";
-import type { QueuedPrompt } from "../../lib/coding/agent-queue.ts";
+import type { QueuedPrompt, QueuedPromptPatch } from "../../lib/coding/agent-queue.ts";
 import {
   AGENT_INIT_PROMPT,
-  agentSlashText,
-  filterAgentSlash,
+  filterAgentSlashQuery,
+  findActiveSlashQuery,
   type LocalSlashCommand,
   localSlashUnavailable,
-  parseLocalSlash,
 } from "../../lib/coding/agent-slash.ts";
 import {
   clearComposerDraft,
@@ -102,7 +99,16 @@ import {
   writeComposerDraft,
 } from "../../lib/coding/composer-drafts.ts";
 import { composerPlaceholder } from "../../lib/coding/composer-placeholder.ts";
-import { buildContextUsageDetails, formatTokenDelta } from "../../lib/coding/context-usage.ts";
+import {
+  type CodingSlashToken,
+  type ComposerInlineToken,
+  insertComposerToken,
+  remapComposerTokensForTextEdit,
+  resolveComposerSubmit,
+  sanitizeComposerTokens,
+} from "../../lib/coding/composer-tokens.ts";
+import { buildContextUsageDetails } from "../../lib/coding/context-usage.ts";
+import { branchDisplayLabel } from "../../lib/coding/git-branch.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
   attachmentRequests,
@@ -112,7 +118,13 @@ import {
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
-import { droppedAttachments, pickAttachments as pickAttachmentPaths } from "../../lib/desktop.ts";
+import {
+  droppedAttachments,
+  gitListBranches,
+  pasteClipboardImages,
+  pastedAttachments,
+  pickAttachments as pickAttachmentPaths,
+} from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { usePreferences } from "../../lib/preferences.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
@@ -120,8 +132,9 @@ import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
-import { CodingMentionCard, mentionDisplayMeta } from "./coding-mention-card.tsx";
+import { CodingBranchPicker } from "./coding-branch-picker.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
+import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
@@ -225,6 +238,7 @@ type CodingMainProps = {
   onManageAgents?: () => void;
   capabilities?: AgentCapabilities | null;
   localMcps?: readonly AgentMcpStatus[];
+  localSkills?: readonly SkillEntry[];
   project?: string;
   projectMenuDisabled: boolean;
   projects?: string[];
@@ -250,6 +264,10 @@ type CodingMainProps = {
   queuedPrompts: QueuedPrompt[];
   onQueuePrompt: (entry: Omit<QueuedPrompt, "status" | "priority">) => void;
   onSteerPrompt: (entry: Omit<QueuedPrompt, "status" | "priority">) => Promise<void>;
+  onStartEditQueuedPrompt: (id: string) => boolean;
+  onUpdateQueuedPrompt: (id: string, patch: QueuedPromptPatch) => boolean;
+  onCancelEditQueuedPrompt: (id: string) => void;
+  onSteerQueuedPrompt: (id: string, patch?: QueuedPromptPatch) => Promise<void>;
   onRemoveQueuedPrompt: (id: string) => void;
   onRetryQueuedPrompt: (id: string) => void;
   onSendPrompt: (blocks: AgentPromptInput[]) => Promise<boolean>;
@@ -277,6 +295,7 @@ function CodingMainContent({
   onManageAgents,
   capabilities,
   localMcps,
+  localSkills = [],
   project,
   projectMenuDisabled,
   projects = [],
@@ -302,6 +321,10 @@ function CodingMainContent({
   queuedPrompts,
   onQueuePrompt,
   onSteerPrompt,
+  onStartEditQueuedPrompt,
+  onUpdateQueuedPrompt,
+  onCancelEditQueuedPrompt,
+  onSteerQueuedPrompt,
   onRemoveQueuedPrompt,
   onRetryQueuedPrompt,
   onSendPrompt,
@@ -338,13 +361,14 @@ function CodingMainContent({
   const [attachments, setAttachments] = useState<
     { path: string; name: string; kind: AttachmentKind }[]
   >(() => readComposerDraft(draftKey).attachments);
-  const [mentions, setMentions] = useState<CodingMention[]>(
-    () => readComposerDraft(draftKey).mentions ?? [],
-  );
+  const [tokens, setTokens] = useState<ComposerInlineToken[]>(() => {
+    const entry = readComposerDraft(draftKey);
+    return entry.tokens ? sanitizeComposerTokens(entry.text, entry.tokens) : [];
+  });
 
   useEffect(() => {
-    writeComposerDraft(draftKey, { text: draft, attachments, mentions });
-  }, [draftKey, draft, attachments, mentions]);
+    writeComposerDraft(draftKey, { text: draft, attachments, tokens });
+  }, [draftKey, draft, attachments, tokens]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [updatingConfig, setUpdatingConfig] = useState(false);
@@ -357,13 +381,24 @@ function CodingMainContent({
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const tokensRef = useRef(tokens);
+  tokensRef.current = tokens;
   const cursorPosRef = useRef(cursorPos);
   cursorPosRef.current = cursorPos;
 
   const voice = useVoiceInput({
     getDraftSnapshot: () => ({ text: draftRef.current, cursor: cursorPosRef.current }),
     applyDraft: (nextText, nextCursor) => {
+      const nextTokens = remapComposerTokensForTextEdit(
+        draftRef.current,
+        tokensRef.current,
+        nextText,
+      );
+      draftRef.current = nextText;
+      tokensRef.current = nextTokens;
+      cursorPosRef.current = nextCursor;
       setDraft(nextText);
+      setTokens(nextTokens);
       setCursorPos(nextCursor);
       setComposerCursorOffset(nextCursor);
       setComposerFocus((count) => count + 1);
@@ -384,10 +419,18 @@ function CodingMainContent({
   const [mentionSelected, setMentionSelected] = useState<string>();
   const [noteTargets, setNoteTargets] = useState<NoteLinkTarget[]>([]);
   const [noteSearchHits, setNoteSearchHits] = useState<PageSearchHit[]>([]);
-  const [openMenu, setOpenMenu] = useState<"project" | "agent" | "model" | "mode" | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    "project" | "branch" | "agent" | "model" | "mode" | null
+  >(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
   const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
   const isNewChat = !sessionId && canCreateDraft;
+
+  useEffect(() => {
+    if (!isNewChat && (openMenu === "project" || openMenu === "branch")) {
+      setOpenMenu(null);
+    }
+  }, [isNewChat, openMenu]);
 
   useEffect(() => {
     if (!isDesktop || !isNewChat) return;
@@ -410,11 +453,20 @@ function CodingMainContent({
     };
   }, [isNewChat]);
   const handleMenuOpenChange =
-    (menu: "project" | "agent" | "model" | "mode") => (open: boolean) => {
+    (menu: "project" | "branch" | "agent" | "model" | "mode") => (open: boolean) => {
       setOpenMenu((current) => (open ? menu : current === menu ? null : current));
     };
   const [usageOpen, setUsageOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const statusBranchQuery = useQuery({
+    queryKey: ["workspace", "git-branches", project],
+    enabled: isDesktop && Boolean(project) && statusOpen,
+    retry: false,
+    queryFn: () => gitListBranches(project as string),
+  });
+  const currentBranch = statusBranchQuery.data?.isGitRepo
+    ? branchDisplayLabel(statusBranchQuery.data)
+    : null;
   const sendLock = useRef(false);
   const stopLock = useRef(false);
   const { scrollToEnd } = useMessageScroller();
@@ -441,13 +493,6 @@ function CodingMainContent({
 
   const usage = sessionState?.usage;
   const contextDetails = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
-  const supportsCompact = useMemo(
-    () =>
-      Boolean(
-        sessionState?.availableCommands.some((command) => command.name.toLowerCase() === "compact"),
-      ),
-    [sessionState?.availableCommands],
-  );
   const contextPercent =
     usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
   const contextLabel =
@@ -542,28 +587,53 @@ function CodingMainContent({
   }
 
   // ---- / 命令面板与 @ 本地 MCP 面板 ----
-  const slashOpen = agentSlashText(draft) !== undefined && !slashDismissed && hasComposer;
+  const slashMatch = useMemo(
+    () => (hasComposer ? findActiveSlashQuery(draft, cursorPos, tokens) : undefined),
+    [hasComposer, draft, cursorPos, tokens],
+  );
+  const slashOpen = slashMatch !== undefined && !slashDismissed;
   const effectiveAvailableCommands = sessionState?.availableCommands?.length
     ? sessionState.availableCommands
     : (draftAvailableCommands ?? []);
-  const slashFiltered = filterAgentSlash(draft, effectiveAvailableCommands, { canFork });
+  const slashFiltered = slashMatch
+    ? filterAgentSlashQuery(slashMatch.query, effectiveAvailableCommands, {
+        canFork,
+        includeLocal: slashMatch.atStart,
+        localSkills,
+      })
+    : { core: [], local: [], localSkills: [], skills: [], hiddenSkillCount: 0 };
+  const nativeCommandByName = new Map(
+    effectiveAvailableCommands.map((cmd) => [cmd.name.trim().toLowerCase(), cmd]),
+  );
+  const localSkillPairs = slashFiltered.localSkills.map((skill) => ({
+    skill,
+    nativeCommand:
+      nativeCommandByName.get(skill.name.trim().toLowerCase()) ??
+      nativeCommandByName.get(skill.dirName.trim().toLowerCase()),
+  }));
   const slashList = slashOpen
-    ? slashEntries(slashFiltered.core, slashFiltered.local, slashFiltered.skills, (command) =>
-        localSlashUnavailable(command, {
-          running: Boolean(activeTurn),
-          hasProject: Boolean(project),
-          hasSession: Boolean(sessionId),
-          canFork,
-        }),
+    ? slashEntries(
+        slashFiltered.core,
+        slashFiltered.local,
+        slashFiltered.skills,
+        (command) =>
+          localSlashUnavailable(command, {
+            running: Boolean(activeTurn),
+            hasProject: Boolean(project),
+            hasSession: Boolean(sessionId),
+            canFork,
+          }),
+        localSkillPairs,
       )
     : [];
-  const slashUsable = slashList.filter((entry) => entry.kind === "agent" || !entry.unavailable);
+  const slashUsable = slashList.filter((entry) => entry.kind !== "local" || !entry.unavailable);
   const slashCurrent =
     slashList.find((entry) => entry.key === slashSelected) ?? slashUsable[0] ?? slashList[0];
 
   const mentionMatch = useMemo(
-    () => (!slashOpen && hasComposer ? findActiveMentionQuery(draft, cursorPos) : undefined),
-    [slashOpen, hasComposer, draft, cursorPos],
+    () =>
+      !slashOpen && hasComposer ? findActiveMentionQuery(draft, cursorPos, tokens) : undefined,
+    [slashOpen, hasComposer, draft, cursorPos, tokens],
   );
   const mentionOpen = mentionMatch !== undefined && !mentionDismissed;
   const mentionQuery = mentionMatch?.query ?? "";
@@ -634,13 +704,21 @@ function CodingMainContent({
     mentionUsable[0] ??
     mentionList[0];
 
-  function changeDraft(value: string, selectionStart?: number | null) {
+  function changeDraftWithTokens(
+    nextValue: string,
+    nextTokens: ComposerInlineToken[],
+    nextCursor: number,
+  ) {
     voice.notifyManualEdit();
     voice.clearError();
     if (!slashOpen) setSlashSelected(undefined);
     if (!mentionOpen) setMentionSelected(undefined);
-    setDraft(value);
-    setCursorPos(selectionStart ?? value.length);
+    draftRef.current = nextValue;
+    tokensRef.current = nextTokens;
+    cursorPosRef.current = nextCursor;
+    setDraft(nextValue);
+    setTokens(nextTokens);
+    setCursorPos(nextCursor);
     setSlashDismissed(false);
     setMentionDismissed(false);
     setNotice(undefined);
@@ -648,17 +726,14 @@ function CodingMainContent({
 
   function handleCursorChange(selectionStart: number | null) {
     if (selectionStart === null) return;
+    cursorPosRef.current = selectionStart;
     setCursorPos((prev) => {
-      if (prev !== selectionStart) setMentionDismissed(false);
+      if (prev !== selectionStart) {
+        setSlashDismissed(false);
+        setMentionDismissed(false);
+      }
       return selectionStart;
     });
-  }
-
-  function addMention(item: CodingMention) {
-    const key = mentionKey(item);
-    setMentions((current) =>
-      current.some((existing) => mentionKey(existing) === key) ? current : [...current, item],
-    );
   }
 
   function moveMention(step: number) {
@@ -675,22 +750,30 @@ function CodingMainContent({
       setMentionDismissed(true);
       return;
     }
-    addMention(mentionEntryToModel(entry));
-    if (mentionMatch) {
-      const next = removeMentionQueryFromDraft(draft, mentionMatch);
-      setDraft(next.text);
-      setCursorPos(next.cursor);
-      setComposerCursorOffset(next.cursor);
-    } else {
-      setComposerCursorOffset(undefined);
-    }
+    const replaceFrom = mentionMatch?.start ?? cursorPosRef.current;
+    const replaceTo = mentionMatch?.end ?? cursorPosRef.current;
+    const result = insertComposerToken({
+      text: draftRef.current,
+      tokens: tokensRef.current,
+      replaceFrom,
+      replaceTo,
+      token: { kind: "mention", mention: mentionEntryToModel(entry) },
+      appendSpace: true,
+    });
+    draftRef.current = result.text;
+    tokensRef.current = result.tokens;
+    cursorPosRef.current = result.cursor;
+    setDraft(result.text);
+    setTokens(result.tokens);
+    setCursorPos(result.cursor);
+    setComposerCursorOffset(result.cursor);
     setMentionSelected(undefined);
     setMentionDismissed(false);
     setNotice(undefined);
     setComposerFocus((value) => value + 1);
   }
 
-  function mentionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function mentionKeyDown(event: ComposerKeyEvent) {
     if (!mentionOpen) return false;
     if (event.key === "ArrowDown") moveMention(1);
     else if (event.key === "ArrowUp") moveMention(-1);
@@ -704,7 +787,7 @@ function CodingMainContent({
     return true;
   }
 
-  function inputKeyDownBefore(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function inputKeyDownBefore(event: ComposerKeyEvent) {
     if (slashKeyDown(event)) return true;
     return mentionKeyDown(event);
   }
@@ -716,55 +799,72 @@ function CodingMainContent({
     if (next) setSlashSelected(next.key);
   }
 
-  function slashKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function slashKeyDown(event: ComposerKeyEvent) {
     if (!slashOpen) return false;
     if (event.key === "ArrowDown") moveSlash(1);
     else if (event.key === "ArrowUp") moveSlash(-1);
     else if (event.key === "Escape") setSlashDismissed(true);
-    else if (event.key === "Tab" && slashCurrent) {
-      if (slashCurrent.kind === "agent") {
-        changeDraft(`/${slashCurrent.command.name}${slashCurrent.command.input ? " " : ""}`);
-      } else {
-        const { command } = slashCurrent;
-        changeDraft(`/${command.name}${command.argument ? " " : ""}`);
-      }
-    } else if (event.key === "Enter" && !event.shiftKey && slashCurrent) {
+    else if ((event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) && slashCurrent) {
       pickSlash(slashCurrent);
     } else return false;
     return true;
   }
 
   function pickSlash(entry: SlashEntry) {
-    if (entry.kind === "agent") {
-      const text = agentSlashText(draft)?.trim() ?? "";
-      const hasArg = text.toLowerCase().startsWith(`${entry.command.name.toLowerCase()} `);
-      if (entry.command.input && !hasArg) {
-        changeDraft(`/${entry.command.name} `);
-        return;
-      }
-      const promptText = hasArg ? `/${text}` : `/${entry.command.name}`;
-      changeDraft("");
-      void send([{ type: "text", text: promptText }]);
+    if (entry.kind === "local" && entry.unavailable) {
+      setNotice(`/${entry.command.name}：${entry.unavailable}`);
+      setSlashDismissed(true);
       return;
     }
-    const { command } = entry;
-    if (entry.unavailable) {
-      setNotice(`/${command.name}：${entry.unavailable}`);
-      return;
+    let slash: CodingSlashToken;
+    if (entry.kind === "local") {
+      slash = {
+        kind: "local",
+        commandId: entry.command.id,
+        name: entry.command.name,
+        description: entry.command.description,
+      };
+    } else if (entry.kind === "localSkill") {
+      slash = {
+        kind: "localSkill",
+        skill: entry.skill,
+        ...(entry.nativeCommand ? { nativeCommandName: entry.nativeCommand.name } : {}),
+      };
+    } else {
+      slash = {
+        kind: "agent",
+        name: entry.command.name,
+        description: entry.command.description,
+      };
     }
-    const parsed = parseLocalSlash(draft);
-    const argument = parsed?.command.id === command.id ? parsed.argument : "";
-    if (command.argument?.required && !argument) {
-      changeDraft(`/${command.name} `);
-      return;
-    }
-    void runLocalSlash(command);
+
+    const replaceFrom = slashMatch?.start ?? cursorPosRef.current;
+    const replaceTo = slashMatch?.end ?? cursorPosRef.current;
+    const appendSpace = entry.kind !== "local" || Boolean(entry.command.argument);
+    const result = insertComposerToken({
+      text: draftRef.current,
+      tokens: tokensRef.current,
+      replaceFrom,
+      replaceTo,
+      token: { kind: "slash", slash },
+      appendSpace,
+    });
+    draftRef.current = result.text;
+    tokensRef.current = result.tokens;
+    cursorPosRef.current = result.cursor;
+    setDraft(result.text);
+    setTokens(result.tokens);
+    setCursorPos(result.cursor);
+    setComposerCursorOffset(result.cursor);
+    setSlashSelected(undefined);
+    setSlashDismissed(false);
+    setNotice(undefined);
+    setComposerFocus((value) => value + 1);
   }
 
   async function runLocalSlash(command: LocalSlashCommand) {
     setActionError(undefined);
     setNotice(undefined);
-    changeDraft("");
     try {
       switch (command.id) {
         case "new":
@@ -793,26 +893,45 @@ function CodingMainContent({
     return composerRequests.subscribe((request) => {
       if (!request.text) return false;
       if (request.project !== undefined && request.project !== project) return false;
-      setDraft((current) => {
-        const next = current.trim() ? `${current.trimEnd()}\n\n${request.text}` : request.text;
-        setCursorPos(next.length);
-        return next;
-      });
+      const prevText = draftRef.current;
+      const nextText = prevText.trim() ? `${prevText.trimEnd()}\n\n${request.text}` : request.text;
+      const nextTokens = remapComposerTokensForTextEdit(prevText, tokensRef.current, nextText);
+      draftRef.current = nextText;
+      tokensRef.current = nextTokens;
+      cursorPosRef.current = nextText.length;
+      setDraft(nextText);
+      setTokens(nextTokens);
+      setCursorPos(nextText.length);
       setComposerCursorOffset(undefined);
       setComposerFocus((value) => value + 1);
       return true;
     });
   }, [hasComposer, project]);
 
-  // 右侧笔记「引用到对话」：把页面作为 @ 标签挂到输入框上方。
+  // 右侧笔记/画布「引用到对话」：把条目作为 @ 内联标签插入输入框光标处。
   useEffect(() => {
     if (!hasComposer) return;
     return mentionRequests.subscribe((mention) => {
-      const key = mentionKey(mention);
-      setMentions((current) =>
-        current.some((existing) => mentionKey(existing) === key) ? current : [...current, mention],
-      );
-      setComposerCursorOffset(undefined);
+      let pos = Math.max(0, Math.min(cursorPosRef.current, draftRef.current.length));
+      const covering = tokensRef.current.find((token) => token.from < pos && pos < token.to);
+      if (covering) pos = covering.to;
+      const result = insertComposerToken({
+        text: draftRef.current,
+        tokens: tokensRef.current,
+        replaceFrom: pos,
+        replaceTo: pos,
+        token: { kind: "mention", mention },
+        prependSpaceIfNeeded: true,
+        appendSpace: true,
+      });
+      draftRef.current = result.text;
+      tokensRef.current = result.tokens;
+      cursorPosRef.current = result.cursor;
+      setDraft(result.text);
+      setTokens(result.tokens);
+      setCursorPos(result.cursor);
+      setComposerCursorOffset(result.cursor);
+      setMentionDismissed(false);
       setComposerFocus((value) => value + 1);
       return true;
     });
@@ -866,6 +985,30 @@ function CodingMainContent({
     }
   }
 
+  async function pasteAttachments(files: File[]) {
+    if (files.length === 0) return;
+    try {
+      const resolved = await pastedAttachments(files);
+      if (resolved.length > 0) {
+        addAttachments(resolved);
+      }
+    } catch (err) {
+      setActionError(`无法添加粘贴的图片：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function pasteFromSystemClipboard() {
+    if (!isDesktop) return;
+    try {
+      const resolved = await pasteClipboardImages();
+      if (resolved.length > 0) {
+        addAttachments(resolved);
+      }
+    } catch (err) {
+      setActionError(`无法添加粘贴的图片：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   const { draggingFiles, dropHandlers } = useFileDrop(
     (files) => void dropAttachments(files),
     hasComposer && !loading && !loadError && !sending,
@@ -884,54 +1027,80 @@ function CodingMainContent({
     editedInput?: AgentPromptInput[],
     followUpMode?: "queue" | "steer",
   ): Promise<boolean> {
-    const text = draft.trim();
-    if (
-      (!editedInput && !text && !attachments.length && !mentions.length) ||
-      !hasComposer ||
-      loading ||
-      loadError ||
-      sendLock.current ||
-      (editedInput && activeTurn)
-    ) {
+    if (!hasComposer || loading || loadError || sendLock.current || (editedInput && activeTurn)) {
       return false;
     }
 
-    const blocks: AgentPromptInput[] = editedInput ? [...editedInput] : [];
-    if (!editedInput) {
-      if (text) blocks.push({ type: "text", text });
-      if (mentions.length > 0) {
-        blocks.push({ type: "text", text: formatMentionsPromptBlock(mentions) });
-      }
-      const fileRefs = attachments.filter(({ kind }) => kind !== "image" || !supportsImage);
-      if (fileRefs.length) {
-        blocks.push({
-          type: "text",
-          text: `本地文件和文件夹：\n${fileRefs.map(({ path }) => JSON.stringify(path)).join("\n")}`,
-        });
-      }
-      if (supportsImage) {
-        for (const { path, kind } of attachments) {
-          if (kind === "image") blocks.push({ type: "localImage", path });
-        }
-      }
-    }
+    const draftSnapshot = draft;
+    const tokensSnapshot = tokens;
+    const attachmentsSnapshot = [...attachments];
+    let blocks: AgentPromptInput[];
+    let queueLabel = "附件";
 
-    const firstMentionTitle = mentions[0] ? mentionDisplayMeta(mentions[0]).title : undefined;
+    if (editedInput) {
+      blocks = [...editedInput];
+    } else {
+      const resolution = resolveComposerSubmit({
+        text: draftSnapshot,
+        tokens: tokensSnapshot,
+        attachments,
+        supportsImage,
+      });
+      if (resolution.kind === "empty") return false;
+      if (resolution.kind === "localSlash") {
+        const unavailable = localSlashUnavailable(resolution.command, {
+          running: Boolean(activeTurn),
+          hasProject: Boolean(project),
+          hasSession: Boolean(sessionId),
+          canFork,
+        });
+        if (unavailable) {
+          setNotice(`/${resolution.command.name}：${unavailable}`);
+          return false;
+        }
+        clearComposerDraft(draftKey);
+        draftRef.current = "";
+        tokensRef.current = [];
+        cursorPosRef.current = 0;
+        setDraft((value) => (value === draftSnapshot ? "" : value));
+        setTokens((current) => (current === tokensSnapshot ? [] : current));
+        setCursorPos(0);
+        setComposerCursorOffset(undefined);
+        await runLocalSlash(resolution.command);
+        return true;
+      }
+      blocks = resolution.blocks;
+      queueLabel = resolution.label;
+    }
 
     // 模型正在回复时，按排队（等待当前轮结束）或插话（取消当前轮并插队发送）处理。
     if (activeTurn && sessionId) {
-      const entry = {
+      const entry: Omit<QueuedPrompt, "status" | "priority"> = {
         id: crypto.randomUUID(),
         sessionId,
-        label: text || firstMentionTitle || attachments[0]?.name || "附件",
+        label: queueLabel,
         prompt: blocks,
+        ...(!editedInput
+          ? {
+              draft: {
+                text: draftSnapshot,
+                attachments: attachmentsSnapshot,
+                ...(tokensSnapshot.length > 0 ? { tokens: tokensSnapshot } : {}),
+              },
+            }
+          : {}),
       };
       const mode = followUpMode ?? preferences.codingFollowUp;
       if (!editedInput) {
         clearComposerDraft(draftKey);
-        setDraft((value) => (value === draft ? "" : value));
+        draftRef.current = "";
+        tokensRef.current = [];
+        cursorPosRef.current = 0;
+        setDraft((value) => (value === draftSnapshot ? "" : value));
+        setTokens((current) => (current === tokensSnapshot ? [] : current));
+        setCursorPos(0);
+        setComposerCursorOffset(undefined);
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
-        setMentions((current) => current.filter((item) => !mentions.includes(item)));
       }
       if (mode === "steer") {
         void onSteerPrompt(entry);
@@ -951,9 +1120,14 @@ function CodingMainContent({
       if (!ok) return false;
       if (!editedInput) {
         clearComposerDraft(draftKey);
-        setDraft((value) => (value === draft ? "" : value));
+        if (draftRef.current === draftSnapshot) draftRef.current = "";
+        if (tokensRef.current === tokensSnapshot) tokensRef.current = [];
+        cursorPosRef.current = draftRef.current.length;
+        setDraft((value) => (value === draftSnapshot ? "" : value));
+        setTokens((current) => (current === tokensSnapshot ? [] : current));
+        setCursorPos(draftRef.current.length);
+        setComposerCursorOffset(undefined);
         setAttachments((current) => current.filter((item) => !attachments.includes(item)));
-        setMentions((current) => current.filter((item) => !mentions.includes(item)));
       }
       stickToBottom.current = true;
       scrollToEnd({ behavior: "auto" });
@@ -984,25 +1158,11 @@ function CodingMainContent({
     }
   }
 
-  const attachmentContent = (mentions.length > 0 || attachments.length > 0) && (
+  const attachmentContent = attachments.length > 0 && (
     <ul
       aria-label="附件"
       className="flex w-full flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden py-1"
     >
-      {mentions.map((mention) => {
-        const key = mentionKey(mention);
-        return (
-          <li key={key} className="max-w-full shrink-0">
-            <CodingMentionCard
-              mention={mention}
-              disabled={sending}
-              onRemove={() =>
-                setMentions((current) => current.filter((item) => mentionKey(item) !== key))
-              }
-            />
-          </li>
-        );
-      })}
       {attachments.map((attachment) => (
         <li key={attachment.path} className="max-w-full shrink-0">
           <CodingAttachmentCard
@@ -1086,7 +1246,7 @@ function CodingMainContent({
           onKeyDown={releaseStick}
           onScroll={updateStick}
         >
-          <MessageScrollerContent className="mx-auto max-w-190 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
+          <MessageScrollerContent className="mx-auto max-w-190 gap-8 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
             {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}
@@ -1134,7 +1294,7 @@ function CodingMainContent({
                     {turn === activeTurn && (
                       <p
                         role="status"
-                        className="mt-3 flex w-fit items-center gap-2 text-sm text-muted-foreground"
+                        className="mt-4 flex w-fit items-center gap-2 text-sm text-muted-foreground"
                       >
                         {approvals.length ? (
                           "等待审批"
@@ -1242,7 +1402,7 @@ function CodingMainContent({
                       />
                     )}
                     {voice.status === "recording"
-                      ? `正在录音 ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · 再次点击麦克风结束，Esc 取消`
+                      ? `实时转写中 ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · 再次点击麦克风结束，Esc 取消`
                       : voice.status === "transcribing"
                         ? "正在识别语音…"
                         : "正在整理口述、去掉口水词…"}
@@ -1250,6 +1410,33 @@ function CodingMainContent({
                   <Button type="button" size="xs" variant="ghost" onClick={() => voice.cancel()}>
                     取消
                   </Button>
+                </div>
+              )}
+              {voice.status === "idle" && voice.canRestoreRaw && draft === voice.restorableText && (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
+                >
+                  <span>已自动去掉口水词</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => voice.restoreRaw()}
+                    >
+                      还原识别原文
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="关闭语音整理提示"
+                      onClick={() => voice.dismissRestore()}
+                    >
+                      <X />
+                    </Button>
+                  </div>
                 </div>
               )}
               {voice.error && (
@@ -1267,7 +1454,7 @@ function CodingMainContent({
                         onClick={() => {
                           voice.clearError();
                           void navigate({
-                            to: "/settings/voice",
+                            to: "/settings/ai",
                             state: { settingsReturnTo: "/" },
                           });
                         }}
@@ -1288,47 +1475,83 @@ function CodingMainContent({
                 </div>
               )}
               {queuedPrompts.length > 0 && (
-                <ul aria-label="排队消息" className="max-h-32 overflow-y-auto">
-                  {queuedPrompts.map((entry) => (
-                    <li
-                      key={entry.id}
-                      className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
-                    >
-                      <span className="shrink-0">
-                        {entry.status === "failed"
-                          ? "发送失败"
-                          : entry.status === "sending"
-                            ? "发送中"
-                            : entry.priority === "steer"
-                              ? "插话中"
-                              : "排队中"}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate" title={entry.label}>
-                        {entry.label}
-                      </span>
-                      {entry.status === "failed" && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          onClick={() => onRetryQueuedPrompt(entry.id)}
-                        >
-                          重试
-                        </Button>
-                      )}
+                <CodingQueuedPrompts
+                  key={sessionId ?? "draft"}
+                  entries={queuedPrompts}
+                  supportsImage={supportsImage}
+                  onStartEdit={onStartEditQueuedPrompt}
+                  onSaveEdit={onUpdateQueuedPrompt}
+                  onCancelEdit={onCancelEditQueuedPrompt}
+                  onSteer={(id, patch) => {
+                    void onSteerQueuedPrompt(id, patch);
+                    stickToBottom.current = true;
+                    scrollToEnd({ behavior: "auto" });
+                  }}
+                  onRemove={onRemoveQueuedPrompt}
+                  onRetry={onRetryQueuedPrompt}
+                />
+              )}
+              {isNewChat && (
+                <section
+                  aria-label="新聊天工作区"
+                  className="flex min-w-0 flex-wrap items-center gap-1 px-1"
+                >
+                  <DropdownMenu
+                    modal={false}
+                    open={openMenu === "project"}
+                    onOpenChange={handleMenuOpenChange("project")}
+                  >
+                    <DropdownMenuTrigger asChild>
                       <Button
-                        type="button"
-                        size="icon-xs"
                         variant="ghost"
-                        aria-label="移出队列"
-                        disabled={entry.status === "sending"}
-                        onClick={() => onRemoveQueuedPrompt(entry.id)}
+                        size="sm"
+                        className="min-w-0 max-w-56"
+                        disabled={projectMenuDisabled || sending}
+                        title={project}
+                        aria-label={`聊天项目，${project ? projectName(project) : "无项目"}`}
                       >
-                        <X />
+                        <Folder aria-hidden="true" />
+                        <span className="truncate">
+                          {project ? projectName(project) : "无项目"}
+                        </span>
                       </Button>
-                    </li>
-                  ))}
-                </ul>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent side="top" align="start" className="w-max">
+                      <DropdownMenuItem disabled={!project} onSelect={() => onSelectProject(null)}>
+                        <MessageSquare aria-hidden="true" />
+                        不在项目中聊天
+                      </DropdownMenuItem>
+                      {projects.length > 0 && <DropdownMenuSeparator />}
+                      {projects.slice(0, 8).map((path) => (
+                        <DropdownMenuItem
+                          key={path}
+                          disabled={path === project}
+                          title={path}
+                          onSelect={() => onSelectProject(path)}
+                        >
+                          <Folder aria-hidden="true" />
+                          {projectName(path)}
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={onChooseProject}>
+                        <FolderOpen aria-hidden="true" />
+                        选择新项目
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  {isDesktop && project && (
+                    <CodingBranchPicker
+                      project={project}
+                      open={openMenu === "branch"}
+                      onOpenChange={handleMenuOpenChange("branch")}
+                      disabled={projectMenuDisabled || sending || Boolean(activeTurn)}
+                      activeTurnRunning={Boolean(activeTurn)}
+                      onError={setActionError}
+                    />
+                  )}
+                </section>
               )}
               <Popover open={attachmentMenuOpen} onOpenChange={setAttachmentMenuOpen}>
                 <PopoverAnchor className="relative w-full">
@@ -1358,11 +1581,25 @@ function CodingMainContent({
                   <Composer
                     attachments={attachmentContent}
                     onKeyDownBefore={inputKeyDownBefore}
+                    onImagesPaste={(files) => void pasteAttachments(files)}
+                    onEmptyPaste={() => void pasteFromSystemClipboard()}
                     value={draft}
+                    tokens={tokens}
                     pendingRange={voice.pendingRange}
                     focusKey={composerFocus}
                     cursorOffset={composerCursorOffset}
-                    onChange={changeDraft}
+                    onChange={(nextValue, selectionStart) =>
+                      changeDraftWithTokens(
+                        nextValue,
+                        remapComposerTokensForTextEdit(
+                          draftRef.current,
+                          tokensRef.current,
+                          nextValue,
+                        ),
+                        selectionStart ?? nextValue.length,
+                      )
+                    }
+                    onTokensChange={changeDraftWithTokens}
                     onCursorChange={handleCursorChange}
                     onSend={() => void send(undefined, preferences.codingFollowUp)}
                     onAlternateSend={() =>
@@ -1384,7 +1621,7 @@ function CodingMainContent({
                     sendPending={sending}
                     disabled={Boolean(loading) || Boolean(loadError)}
                     variant="coding"
-                    hasAttachments={attachments.length > 0 || mentions.length > 0}
+                    hasAttachments={attachments.length > 0}
                     leadingAction={
                       <PopoverTrigger asChild>
                         <InputGroupButton
@@ -1407,16 +1644,16 @@ function CodingMainContent({
                         className={voice.status === "recording" ? "rounded-full" : undefined}
                         aria-label={
                           voice.status === "recording"
-                            ? "停止录音并转文字"
+                            ? "结束语音输入"
                             : voice.status === "idle"
                               ? "语音输入"
                               : "取消语音处理"
                         }
                         title={
                           voice.status === "recording"
-                            ? "停止录音并转文字"
+                            ? "结束语音输入"
                             : voice.status === "idle"
-                              ? "语音输入（中英混合，自动去口水词）"
+                              ? "语音输入（中英混合，停顿自动转写并去口水词）"
                               : "正在处理语音，点击取消"
                         }
                         aria-pressed={voice.status !== "idle"}
@@ -1462,50 +1699,7 @@ function CodingMainContent({
                 </PopoverContent>
               </Popover>
 
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 px-1">
-                <DropdownMenu
-                  modal={false}
-                  open={openMenu === "project"}
-                  onOpenChange={handleMenuOpenChange("project")}
-                >
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="mr-auto min-w-0 max-w-full"
-                      disabled={projectMenuDisabled || sending}
-                      title={project}
-                      aria-label={`聊天项目，${project ? projectName(project) : "无项目"}`}
-                    >
-                      <Folder aria-hidden="true" />
-                      <span className="truncate">{project ? projectName(project) : "无项目"}</span>
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent side="top" align="start" className="w-max">
-                    <DropdownMenuItem disabled={!project} onSelect={() => onSelectProject(null)}>
-                      <MessageSquare aria-hidden="true" />
-                      不在项目中聊天
-                    </DropdownMenuItem>
-                    {projects.length > 0 && <DropdownMenuSeparator />}
-                    {projects.slice(0, 8).map((path) => (
-                      <DropdownMenuItem
-                        key={path}
-                        disabled={path === project}
-                        title={path}
-                        onSelect={() => onSelectProject(path)}
-                      >
-                        <Folder aria-hidden="true" />
-                        {projectName(path)}
-                      </DropdownMenuItem>
-                    ))}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={onChooseProject}>
-                      <FolderOpen aria-hidden="true" />
-                      选择新项目
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
+              <div className="flex min-w-0 flex-wrap items-center gap-1 px-1">
                 {agentOptions && agentOptions.length > 0 && (
                   <DropdownMenu
                     modal={false}
@@ -1597,8 +1791,8 @@ function CodingMainContent({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                       side="top"
-                      align="end"
-                      className="max-h-96 min-w-48 overflow-y-auto"
+                      align="start"
+                      className="max-h-96 w-max min-w-48 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
                     >
                       {model && (
                         <DropdownMenuRadioGroup
@@ -1627,7 +1821,7 @@ function CodingMainContent({
                                         modelName={entry.name}
                                         presetId={selectedAgentId}
                                       />
-                                      <span>{entry.name}</span>
+                                      <span className="whitespace-nowrap">{entry.name}</span>
                                     </DropdownMenuRadioItem>
                                   );
                                 }
@@ -1642,14 +1836,14 @@ function CodingMainContent({
                                         modelName={item.label}
                                         presetId={selectedAgentId}
                                       />
-                                      <span>{item.label}</span>
+                                      <span className="whitespace-nowrap">{item.label}</span>
                                       {activeChild && (
                                         <span className="ml-auto max-w-24 truncate pl-2 text-xs text-muted-foreground">
                                           {activeChild.variantLabel}
                                         </span>
                                       )}
                                     </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="min-w-44">
+                                    <DropdownMenuSubContent className="w-max min-w-44">
                                       <DropdownMenuRadioGroup
                                         value={model.currentValue}
                                         onValueChange={(value) =>
@@ -1668,7 +1862,9 @@ function CodingMainContent({
                                               modelName={variantLabel}
                                               presetId={selectedAgentId}
                                             />
-                                            <span>{variantLabel}</span>
+                                            <span className="whitespace-nowrap">
+                                              {variantLabel}
+                                            </span>
                                           </DropdownMenuRadioItem>
                                         ))}
                                       </DropdownMenuRadioGroup>
@@ -1808,7 +2004,7 @@ function CodingMainContent({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                       side="top"
-                      align="end"
+                      align="start"
                       className="w-72 min-w-0 max-w-(--radix-dropdown-menu-content-available-width) p-1.5"
                     >
                       <DropdownMenuLabel className="px-2 text-muted-foreground">
@@ -1852,6 +2048,7 @@ function CodingMainContent({
                     <Button
                       variant="ghost"
                       size="icon-xs"
+                      className="ml-auto"
                       aria-label={contextLabel}
                       title={contextLabel}
                     >
@@ -1895,166 +2092,28 @@ function CodingMainContent({
                       </div>
 
                       {contextDetails ? (
-                        <>
-                          {/* 窗口占用条与剩余量 */}
-                          <div className="flex flex-col gap-1.5">
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/12">
-                              <div
-                                className={`h-full rounded-full transition-[width] duration-300 ${usageBarTone(contextDetails.percent)}`}
-                                style={{ width: `${contextDetails.percent}%` }}
-                              />
-                            </div>
-                            <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
-                              <span className="text-foreground">
-                                {formatTokens(contextDetails.used)} /{" "}
-                                {formatTokens(contextDetails.size)}
-                              </span>
-                              <span className="text-muted-foreground">
-                                剩余 {formatTokens(contextDetails.remaining)}（
-                                {contextDetails.remainingPercent}%）
-                              </span>
-                            </div>
-                            {contextDetails.deltaFromPrevious !== null && (
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                                <span>
-                                  {contextDetails.compacted ? "上下文已压缩" : "较上轮变化"}
-                                </span>
-                                <span
-                                  className={`font-mono tabular-nums ${
-                                    contextDetails.compacted
-                                      ? "text-green-600 dark:text-green-400"
-                                      : ""
-                                  }`}
-                                >
-                                  {formatTokenDelta(contextDetails.deltaFromPrevious, formatTokens)}
-                                </span>
-                              </div>
-                            )}
+                        /* 窗口占用条与剩余量 */
+                        <div className="flex flex-col gap-1.5">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/12">
+                            <div
+                              className={`h-full rounded-full transition-[width] duration-300 ${usageBarTone(contextDetails.percent)}`}
+                              style={{ width: `${contextDetails.percent}%` }}
+                            />
                           </div>
-
-                          {/* 上下文增长迷你趋势条 */}
-                          {contextDetails.trendPoints.length >= 2 && (
-                            <div className="flex flex-col gap-1">
-                              <span className="text-[11px] text-muted-foreground">
-                                近期占用趋势
-                              </span>
-                              <div
-                                aria-hidden="true"
-                                className="flex h-6 items-end gap-1 rounded-md bg-muted/50 px-2 py-1"
-                              >
-                                {contextDetails.trendPoints.map((point, index) => (
-                                  <div
-                                    key={point.key}
-                                    title={`第 ${index + 1} 轮：${point.percent}%`}
-                                    className={`min-w-1 flex-1 rounded-xs transition-[height] ${
-                                      index === contextDetails.trendPoints.length - 1
-                                        ? usageBarTone(point.percent)
-                                        : "bg-foreground/25"
-                                    }`}
-                                    style={{ height: `${Math.max(12, point.percent)}%` }}
-                                  />
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* 最近一轮 Token 拆解 */}
-                          {contextDetails.latestTurn && (
-                            <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                                <span>最近一轮拆解</span>
-                                {contextDetails.latestTurn.cacheHitRate !== null && (
-                                  <span className="font-mono tabular-nums">
-                                    缓存命中{" "}
-                                    {Math.round(contextDetails.latestTurn.cacheHitRate * 100)}%
-                                  </span>
-                                )}
-                              </div>
-                              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-md bg-muted/40 px-2.5 py-2 text-xs">
-                                <div className="flex items-baseline justify-between gap-1">
-                                  <span className="text-muted-foreground">新增输入</span>
-                                  <span className="font-mono tabular-nums">
-                                    {formatTokens(contextDetails.latestTurn.inputTokens)}
-                                  </span>
-                                </div>
-                                <div className="flex items-baseline justify-between gap-1">
-                                  <span className="text-muted-foreground">缓存读取</span>
-                                  <span className="font-mono tabular-nums">
-                                    {formatTokens(contextDetails.latestTurn.cachedReadTokens)}
-                                  </span>
-                                </div>
-                                <div className="flex items-baseline justify-between gap-1">
-                                  <span className="text-muted-foreground">输出</span>
-                                  <span className="font-mono tabular-nums">
-                                    {formatTokens(contextDetails.latestTurn.outputTokens)}
-                                  </span>
-                                </div>
-                                <div className="flex items-baseline justify-between gap-1">
-                                  <span className="text-muted-foreground">思考</span>
-                                  <span className="font-mono tabular-nums">
-                                    {formatTokens(contextDetails.latestTurn.thoughtTokens)}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* 本会话累计统计 */}
-                          {(contextDetails.sessionTotals || contextDetails.cost) && (
-                            <div className="flex flex-col gap-1 border-t border-border pt-2.5 text-xs">
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                                <span>本会话累计</span>
-                                {contextDetails.sessionTotals && (
-                                  <span className="font-mono tabular-nums">
-                                    {contextDetails.sessionTotals.turns} 轮
-                                  </span>
-                                )}
-                              </div>
-                              {contextDetails.sessionTotals && (
-                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs tabular-nums">
-                                  <span>
-                                    总计 {formatTokens(contextDetails.sessionTotals.totalTokens)}
-                                  </span>
-                                  <span className="text-muted-foreground">
-                                    缓存{" "}
-                                    {contextDetails.sessionTotals.cacheHitRate !== null
-                                      ? `${Math.round(contextDetails.sessionTotals.cacheHitRate * 100)}%`
-                                      : "—"}
-                                  </span>
-                                </div>
-                              )}
-                              {contextDetails.cost && (
-                                <p className="m-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                                  参考费用：{contextDetails.cost.amount.toFixed(4)}{" "}
-                                  {contextDetails.cost.currency}
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          {/* 快捷压缩上下文 */}
-                          {supportsCompact && sessionId && (
-                            <div className="border-t border-border pt-2">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={sending}
-                                className="h-7 w-full gap-1.5 text-xs"
-                                onClick={() => {
-                                  setUsageOpen(false);
-                                  void send([{ type: "text", text: "/compact" }]);
-                                }}
-                              >
-                                <Minimize2 aria-hidden="true" className="size-3.5" />
-                                压缩上下文（/compact）
-                              </Button>
-                            </div>
-                          )}
-                        </>
+                          <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
+                            <span className="text-foreground">
+                              {formatTokens(contextDetails.used)} /{" "}
+                              {formatTokens(contextDetails.size)}
+                            </span>
+                            <span className="text-muted-foreground">
+                              剩余 {formatTokens(contextDetails.remaining)}（
+                              {contextDetails.remainingPercent}%）
+                            </span>
+                          </div>
+                        </div>
                       ) : (
                         <p className="m-0 text-xs text-muted-foreground">
-                          发送消息后显示当前会话的上下文占用与 Token 拆解。
+                          发送消息后显示当前会话的上下文占用。
                         </p>
                       )}
                     </div>
@@ -2068,6 +2127,7 @@ function CodingMainContent({
                 rows={[
                   ["Agent", agentName],
                   ["项目", project ?? "无项目"],
+                  ...(currentBranch ? ([["分支", currentBranch]] as [string, string][]) : []),
                   ["模型", currentModelOption?.name ?? "—"],
                   [
                     "思考强度",

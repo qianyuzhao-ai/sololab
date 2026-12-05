@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { PenTool, X } from "lucide-react";
 import {
   Attachment,
   AttachmentContent,
@@ -23,6 +23,13 @@ export function mentionDisplayMeta(mention: CodingMention): {
       tooltip: `主动调用 ${mention.server}（${mention.label}）`,
     };
   }
+  if (mention.kind === "canvas") {
+    return {
+      title: mention.title,
+      description: "SoloLab 画布",
+      tooltip: `SoloLab 画布：${mention.title}`,
+    };
+  }
   const description = mention.trail ? `笔记 · ${mention.trail}` : "SoloLab 笔记";
   return {
     title: mention.title,
@@ -37,11 +44,14 @@ export function MentionVisualIcon({ mention }: { mention: CodingMention }) {
   if (mention.kind === "mcp") {
     return <McpMentionIcon server={mention.server} className="" />;
   }
+  if (mention.kind === "canvas") {
+    return <PenTool aria-hidden="true" />;
+  }
   return <PageIcon icon={mention.icon} />;
 }
 
 /**
- * 挂在 Coding 输入框上方（跟文件附件同一排）的 `@` 小标签卡片。
+ * Coding 引用条目的展示元信息与小标签卡片组件（时间线历史与 Storybook 复用）。
  * 沿用现有的 `Attachment` `size="sm"` 组件，不另造新样式。
  */
 export function CodingMentionCard({

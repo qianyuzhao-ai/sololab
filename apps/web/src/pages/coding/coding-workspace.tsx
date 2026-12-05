@@ -1,20 +1,23 @@
-import type {
-  AgentApi,
-  AgentConnectResult,
-  AgentInstanceStatus,
-  AgentPresetId,
-  AgentPromptInput,
-  AgentSessionInfo,
-  AgentStatus,
-  AvailableCommand,
-  SessionConfigOption,
-  SessionModeState,
+import {
+  type AgentApi,
+  type AgentConnectResult,
+  type AgentInstanceStatus,
+  type AgentPresetId,
+  type AgentPromptInput,
+  type AgentSessionInfo,
+  type AgentStatus,
+  type AvailableCommand,
+  type PendingPermission,
+  type SessionConfigOption,
+  type SessionModeState,
+  type SkillEntry,
+  stripInjectedMemoryText,
+  stripInjectedSkillsText,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
-  Clock,
   Copy,
   Ellipsis,
   EyeOff,
@@ -74,15 +77,19 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
   applyConfigChoicesToTemplate,
+  extractConfigChoicesFromState,
   mergeDefaultPermissionChoices,
   partitionConfigOptions,
-  pendingConfigOverrides,
-  pendingLegacyModeOverride,
   readProjectAgentPreset,
   readProjectConfigChoices,
+  removeSessionConfigChoices,
+  resolveSessionRestoreChoices,
   saveProjectAgentPreset,
   saveProjectConfigChoice,
+  saveSessionConfigChoices,
+  syncSessionConfigChoices,
 } from "../../lib/coding/agent-config-options.ts";
+import { stripInjectedMentionsText } from "../../lib/coding/agent-mentions.ts";
 import { useAgentPromptQueue } from "../../lib/coding/agent-queue.ts";
 import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
 import {
@@ -93,12 +100,23 @@ import {
   shouldLoadSessionFromServer,
 } from "../../lib/coding/composer-drafts.ts";
 import { shellQuote } from "../../lib/coding/launch-config.ts";
+import {
+  extractLocalAttachments,
+  stripLocalAttachmentsText,
+} from "../../lib/coding/local-attachments.ts";
 import { extractLocalMcpStatuses } from "../../lib/coding/local-mcps.ts";
+import {
+  buildPermissionNotification,
+  buildTurnNotification,
+  isCancelledPromptError,
+  isSessionVisibleInUi,
+} from "../../lib/coding/notifications.ts";
 import {
   attachmentRequests,
   composerRequests,
   fileRequests,
   mentionRequests,
+  sessionFocusRequests,
 } from "../../lib/coding/panel-requests.ts";
 import { parseFileLink } from "../../lib/coding/project-files.ts";
 import {
@@ -108,10 +126,14 @@ import {
 } from "../../lib/coding/project-grouping.ts";
 import {
   type AgentConfigTemplate,
+  copySessionSentImages,
   readAgentConfigTemplate,
+  readSessionSentImages,
   readSessionSnapshot,
+  removeSessionSentImages,
   removeSessionSnapshot,
   writeAgentConfigTemplate,
+  writeSessionSentImages,
   writeSessionSnapshot,
 } from "../../lib/coding/session-cache.ts";
 import {
@@ -119,9 +141,12 @@ import {
   applySessionMetadata,
   applySessionUpdate,
   createSessionState,
+  dismissToolCall,
   finishLocalTurn,
   finishSessionReplay,
+  preserveReplayTimings,
   resetSessionTimeline,
+  restoreSessionSentImages,
   startLocalTurn,
 } from "../../lib/coding/session-reducer.ts";
 import {
@@ -133,19 +158,27 @@ import {
   writeUnreadSessionIds,
 } from "../../lib/coding/session-unread.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
-import { fileReveal, pickProject as pickProjectFolder } from "../../lib/desktop.ts";
-import { isDesktop } from "../../lib/platform.ts";
+import {
+  dismissDesktopNotification,
+  fileReveal,
+  onBrowserControl,
+  pickProject as pickProjectFolder,
+  showDesktopNotification,
+} from "../../lib/desktop.ts";
+import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
+import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingPluginsPage } from "./coding-plugins-page.tsx";
 import {
   CodingRightPanel,
   type CodingRightPanelHandle,
   type OpenFeatureOptions,
   type RightTabKind,
 } from "./coding-right-panel.tsx";
-import { CodingSessionPanel } from "./coding-session-panel.tsx";
+import { buildStopToolPrompt, CodingSessionPanel } from "./coding-session-panel.tsx";
 import { ProjectPicker, projectName } from "./project-picker.tsx";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
@@ -189,12 +222,19 @@ function sessionDisplayTitle(
   const fromInfo = session.title?.trim();
   if (fromInfo) return fromInfo;
   const firstUser = state?.turns[0]?.items.find((item) => item.type === "userMessage");
-  const text = firstUser?.blocks
+  const rawText = firstUser?.blocks
     .filter((block): block is Extract<AgentPromptInput, { type: "text" }> => block.type === "text")
     .map((block) => block.text)
-    .join(" ")
-    .trim();
-  if (text) return text.slice(0, 60);
+    .join("\n");
+  if (rawText) {
+    const cleanedBase = stripInjectedMentionsText(
+      stripInjectedSkillsText(stripInjectedMemoryText(rawText)),
+    );
+    const cleaned = stripLocalAttachmentsText(cleanedBase).replace(/\s+/g, " ").trim();
+    if (cleaned) return cleaned.slice(0, 60);
+    const firstAttachment = extractLocalAttachments(cleanedBase)[0];
+    if (firstAttachment) return firstAttachment.name.slice(0, 60);
+  }
   return "新会话";
 }
 
@@ -206,6 +246,7 @@ export function CodingWorkspace({
   defaultDraftProject,
   onSessionChange,
   onAuthRequired,
+  onInitialLoadReady,
 }: {
   api: AgentApi;
   connectResult: AgentConnectResult;
@@ -214,6 +255,8 @@ export function CodingWorkspace({
   defaultDraftProject?: string;
   onSessionChange: (selection?: CodingSessionSelection) => void;
   onAuthRequired: (message: string) => void;
+  /** 首次挂载时本机项目、会话列表与上次对话恢复全部就绪后的回调，用来通知冷启动动画淡出。 */
+  onInitialLoadReady?: () => void;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -408,10 +451,25 @@ export function CodingWorkspace({
   const [loadingSessionId, setLoadingSessionId] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
   const [restoring, setRestoring] = useState(Boolean(restoreTarget && !initialRestoreSnapshot));
+  const initialLoadReportedRef = useRef(false);
+  const initialLoadReady = isCodingWorkspaceInitialLoadReady({
+    projectsPending: savedProjectsQuery.isPending,
+    canListSessions,
+    sessionsPending: allSessionsQuery.isPending,
+    restoring,
+  });
+
+  useEffect(() => {
+    if (!initialLoadReady || initialLoadReportedRef.current) return;
+    initialLoadReportedRef.current = true;
+    onInitialLoadReady?.();
+  }, [initialLoadReady, onInitialLoadReady]);
   const [busy, setBusy] = useState(false);
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
+  // 对话区的位置显示独立「插件」页；切过去后聊天状态、草稿与右边栏标签都完整保留。
+  const [pluginsView, setPluginsView] = useState(false);
 
   // 右侧面板状态。
   const [sessionOpen, setSessionOpen] = useState(false);
@@ -430,6 +488,28 @@ export function CodingWorkspace({
   activeRef.current = active;
   const loadErrorRef = useRef(loadError);
   loadErrorRef.current = loadError;
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const uiViewRef = useRef({
+    pathname,
+    activeSessionId: active?.sessionId,
+    rightExpanded,
+  });
+  uiViewRef.current = {
+    pathname,
+    activeSessionId: active?.sessionId,
+    rightExpanded,
+  };
+  const allSessionsRef = useRef<AgentSessionInfo[]>([]);
+  const sessionPresetByIdRef = useRef(new Map<string, AgentPresetId>());
+  const projectPathByKeyRef = useRef(new Map<string, string>());
+  const pendingCompletionNotifyRef = useRef(
+    new Map<
+      string,
+      { turnId: string; outcome: "completed" | "failed"; error?: string; isAuthRequired?: boolean }
+    >(),
+  );
+  const discardedSessionsRef = useRef(new Set<string>());
+  const pendingJumpSessionIdRef = useRef<string | undefined>(undefined);
 
   const rememberConfigTemplate = useCallback(
     (
@@ -513,11 +593,44 @@ export function CodingWorkspace({
     [allApprovals],
   );
   const promptQueue = useAgentPromptQueue();
+  const { hasWaiting: hasWaitingPrompt, isSteering: isSteeringPrompt } = promptQueue;
 
-  // 订阅 ACP session/update 批量事件流。
+  const resolveSessionTitle = useCallback((sessionId: string) => {
+    const info = allSessionsRef.current.find((item) => item.sessionId === sessionId);
+    return sessionDisplayTitle(info ?? { sessionId, title: null }, sessionsRef.current[sessionId]);
+  }, []);
+
+  const notifyPermission = useCallback(
+    (permission: PendingPermission) => {
+      if (!isDesktop) return;
+      const prefs = getPreferences();
+      if (!prefs.codingDesktopNotifications) return;
+      const payload = buildPermissionNotification({
+        permission,
+        sessionTitle: resolveSessionTitle(permission.sessionId),
+        isSessionActiveInUi: isSessionVisibleInUi(permission.sessionId, uiViewRef.current),
+        silent: !prefs.codingDesktopNotificationSound,
+      });
+      void showDesktopNotification(payload).catch(() => {});
+    },
+    [resolveSessionTitle],
+  );
+
+  useEffect(() => {
+    for (const permission of connectResult.pendingPermissions) {
+      notifyPermission(permission);
+    }
+  }, [connectResult.pendingPermissions, notifyPermission]);
+
+  // 订阅 ACP session/update 批量事件流，同时捕捉权限审批请求发出桌面通知。
   useEffect(
     () =>
       api.onEvents((events) => {
+        for (const event of events) {
+          if (event.kind === "permissionRequested") {
+            notifyPermission(event.permission);
+          }
+        }
         const updates = events.filter((event) => event.kind === "sessionUpdate");
         if (!updates.length) return;
         const now = Date.now();
@@ -536,7 +649,12 @@ export function CodingWorkspace({
               );
             }
             const prev = next[sid] ?? createSessionState();
-            const updated = applySessionUpdate(prev, event.notification.update, now);
+            const updated = applySessionUpdate(
+              prev,
+              event.notification.update,
+              now,
+              event.notification._meta,
+            );
             if (updated !== prev) {
               if (next === current) next = { ...current };
               next[sid] = updated;
@@ -545,7 +663,7 @@ export function CodingWorkspace({
           return next;
         });
       }),
-    [api, defaultPresetId, rememberConfigTemplate],
+    [api, defaultPresetId, notifyPermission, rememberConfigTemplate],
   );
 
   // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及「最近」无项目会话。
@@ -566,6 +684,7 @@ export function CodingWorkspace({
       }),
     [savedProjects, hiddenProjects, listedSessions, createdSessions, scratchCwd, sessions],
   );
+  allSessionsRef.current = allSessions;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 首次拿到项目列表时自动展开第一个项目。
   useEffect(() => {
@@ -579,6 +698,7 @@ export function CodingWorkspace({
     () => new Map(projects.map((path) => [canonicalProjectPath(path), path])),
     [projects],
   );
+  projectPathByKeyRef.current = projectPathByKey;
 
   // 合并标题栏宽度 CSS 变量。
   useLayoutEffect(() => {
@@ -635,6 +755,7 @@ export function CodingWorkspace({
         activeRef.current?.sessionId === target.sessionId &&
         !loadErrorRef.current
       ) {
+        setPluginsView(false);
         if (target.project) {
           setProject(target.project);
           setExpandedProjects((current) => new Set([...current, target.project as string]));
@@ -643,6 +764,7 @@ export function CodingWorkspace({
       }
 
       const nonce = ++selectionNonce.current;
+      setPluginsView(false);
       setError(undefined);
       setLoadError(undefined);
       setDraft(undefined);
@@ -680,9 +802,16 @@ export function CodingWorkspace({
       }
 
       // 若本地已有快照（且非手动强制重试），先用快照秒开展示，后台静默同步服务端历史。
-      const cached = forceReload
-        ? undefined
-        : readSessionSnapshot(targetPresetId, target.sessionId);
+      const rawCachedSnapshot = readSessionSnapshot(targetPresetId, target.sessionId);
+      const cached = forceReload ? undefined : rawCachedSnapshot;
+      const existingInMemory = sessionsRef.current[target.sessionId];
+      const timingSource = existingInMemory?.turns.length ? existingInMemory : rawCachedSnapshot;
+      // 读取该会话窗口上次选中的模型 / 思考等级 / 权限模式（兼容升级前仅在快照中的配置）。
+      const restoreChoices = resolveSessionRestoreChoices(
+        targetPresetId,
+        target.sessionId,
+        rawCachedSnapshot ?? existingInMemory,
+      );
       setPreviewSnapshots((current) => {
         if (cached) return { ...current, [target.sessionId]: cached };
         if (!(target.sessionId in current)) return current;
@@ -694,6 +823,8 @@ export function CodingWorkspace({
         rememberConfigTemplate(targetPresetId, cached.configOptions, cached.modes);
       }
 
+      const savedImages = readSessionSentImages(targetPresetId, target.sessionId);
+      sessionPresetByIdRef.current.set(target.sessionId, targetPresetId);
       setLoadingSessionId(target.sessionId);
       setSessions((current) => ({
         ...current,
@@ -713,18 +844,56 @@ export function CodingWorkspace({
             cwd: target.cwd,
             presetId: targetPresetId,
           });
-          rememberConfigTemplate(targetPresetId, loaded.configOptions ?? undefined, loaded.modes);
+          let syncedConfigOptions = loaded.configOptions ?? undefined;
+          let syncedModes = loaded.modes;
+          if (Object.keys(restoreChoices).length > 0) {
+            const synced = await syncSessionConfigChoices({
+              configOptions: syncedConfigOptions ?? [],
+              modes: syncedModes,
+              desired: restoreChoices,
+              setConfigOption: (configId, value) =>
+                api.setConfigOption({
+                  sessionId: target.sessionId,
+                  configId,
+                  value,
+                  presetId: targetPresetId,
+                }),
+              setMode: (modeId) =>
+                api.setMode({
+                  sessionId: target.sessionId,
+                  modeId,
+                  presetId: targetPresetId,
+                }),
+            });
+            syncedConfigOptions =
+              loaded.configOptions != null || synced.configOptions.length > 0
+                ? synced.configOptions
+                : undefined;
+            syncedModes = synced.modes;
+          }
+          const finalChoices = extractConfigChoicesFromState({
+            configOptions: syncedConfigOptions,
+            modes: syncedModes,
+          });
+          if (Object.keys(finalChoices).length > 0) {
+            saveSessionConfigChoices(targetPresetId, target.sessionId, finalChoices);
+          }
+          rememberConfigTemplate(targetPresetId, syncedConfigOptions, syncedModes);
           setSessions((current) => {
             const base = current[target.sessionId] ?? createSessionState();
-            const nextState = finishSessionReplay(
-              applySessionMetadata(base, {
-                title: info?.title ?? undefined,
-                updatedAt: info?.updatedAt ?? undefined,
-                configOptions: loaded.configOptions,
-                modes: loaded.modes,
-                _meta: loaded._meta,
-              }),
+            const withTimings = preserveReplayTimings(
+              finishSessionReplay(
+                applySessionMetadata(base, {
+                  title: info?.title ?? undefined,
+                  updatedAt: info?.updatedAt ?? undefined,
+                  configOptions: syncedConfigOptions ?? loaded.configOptions,
+                  modes: syncedModes,
+                  _meta: loaded._meta,
+                }),
+              ),
+              timingSource,
             );
+            const nextState = restoreSessionSentImages(withTimings, savedImages);
             writeSessionSnapshot(targetPresetId, target.sessionId, nextState);
             return {
               ...current,
@@ -772,6 +941,76 @@ export function CodingWorkspace({
       rememberConfigTemplate,
     ],
   );
+
+  const jumpToSession = useCallback(
+    (targetSessionId: string): boolean => {
+      setPluginsView(false);
+      setRightExpanded(false);
+      setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
+      if (activeRef.current?.sessionId === targetSessionId) {
+        pendingJumpSessionIdRef.current = undefined;
+        return true;
+      }
+      const info = allSessionsRef.current.find((item) => item.sessionId === targetSessionId);
+      if (!info) return false;
+      pendingJumpSessionIdRef.current = undefined;
+      const targetProject = projectPathByKeyRef.current.get(canonicalProjectPath(info.cwd));
+      void loadExistingSession(
+        {
+          sessionId: info.sessionId,
+          cwd: info.cwd,
+          project: targetProject,
+          presetId: info.presetId,
+        },
+        info,
+      );
+      return true;
+    },
+    [loadExistingSession],
+  );
+
+  useEffect(() => {
+    return sessionFocusRequests.subscribe(({ sessionId }) => {
+      if (!jumpToSession(sessionId)) {
+        pendingJumpSessionIdRef.current = sessionId;
+      }
+      return true;
+    });
+  }, [jumpToSession]);
+
+  useEffect(() => {
+    const targetSessionId = pendingJumpSessionIdRef.current;
+    if (!targetSessionId) return;
+    if (!allSessions.some((item) => item.sessionId === targetSessionId)) return;
+    jumpToSession(targetSessionId);
+  }, [allSessions, jumpToSession]);
+
+  const activeVisibleInUi = Boolean(
+    active?.sessionId &&
+      isSessionVisibleInUi(active.sessionId, {
+        pathname,
+        activeSessionId: active.sessionId,
+        rightExpanded,
+      }),
+  );
+
+  useEffect(() => {
+    if (!isDesktop || !active?.sessionId || !activeVisibleInUi) return;
+    void dismissDesktopNotification({ sessionId: active.sessionId }).catch(() => {});
+  }, [active?.sessionId, activeVisibleInUi]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onFocus = () => {
+      const currentActive = activeRef.current;
+      if (!currentActive) return;
+      if (isSessionVisibleInUi(currentActive.sessionId, uiViewRef.current)) {
+        void dismissDesktopNotification({ sessionId: currentActive.sessionId }).catch(() => {});
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
   // 首次挂载尝试恢复上次打开的会话。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在挂载时恢复一次。
@@ -857,6 +1096,7 @@ export function CodingWorkspace({
   }
 
   function openDraft(path: string | null) {
+    setPluginsView(false);
     selectionNonce.current += 1;
     setLoadingSessionId(undefined);
     setLoadError(undefined);
@@ -904,7 +1144,7 @@ export function CodingWorkspace({
       meta: result._meta,
       hydrated: true,
     });
-    // 按项目 + Agent 记住的偏好及全局默认权限，自动同步模型 / 思考等级 / 权限模式。
+    // 按项目 + Agent 记住的偏好及全局默认权限，按依赖顺序同步模型 / 思考等级 / 权限模式。
     const savedChoices = readProjectConfigChoices(projectPath ?? undefined, sessionPresetId);
     const effectiveChoices = mergeDefaultPermissionChoices(
       {
@@ -915,43 +1155,37 @@ export function CodingWorkspace({
       getPreferences().codingDefaultPermission,
       draftModeOverride,
     );
-    const overrides = pendingConfigOverrides(initialState.configOptions, effectiveChoices);
-    for (const override of overrides) {
-      try {
-        const updated = await api.setConfigOption({
+    await syncSessionConfigChoices({
+      configOptions: initialState.configOptions,
+      modes: initialState.modes ?? undefined,
+      desired: effectiveChoices,
+      setConfigOption: (configId, value) =>
+        api.setConfigOption({
           sessionId: result.sessionId,
-          configId: override.configId,
-          value: override.value,
+          configId,
+          value,
           presetId: sessionPresetId,
-        });
+        }),
+      setMode: (modeId) =>
+        api.setMode({
+          sessionId: result.sessionId,
+          modeId,
+          presetId: sessionPresetId,
+        }),
+      onUpdated: ({ configOptions: nextConfigOptions, modes: nextModes }) => {
         initialState = applySessionMetadata(initialState, {
-          configOptions: updated.configOptions,
+          configOptions: nextConfigOptions,
+          modes: nextModes,
         });
-        rememberConfigTemplate(sessionPresetId, updated.configOptions, initialState.modes);
-      } catch {
-        // 单个偏好应用失败不阻断发送。
-      }
-    }
-    const legacyMode = pendingLegacyModeOverride(
-      initialState.modes ?? undefined,
-      initialState.configOptions,
-      effectiveChoices,
-    );
-    if (legacyMode) {
-      try {
-        await api.setMode({
-          sessionId: result.sessionId,
-          modeId: legacyMode,
-          presetId: sessionPresetId,
-        });
-        initialState = applySessionUpdate(initialState, {
-          sessionUpdate: "current_mode_update",
-          currentModeId: legacyMode,
-        });
-        rememberConfigTemplate(sessionPresetId, initialState.configOptions, initialState.modes);
-      } catch {
-        // 单个偏好应用失败不阻断发送。
-      }
+        rememberConfigTemplate(sessionPresetId, nextConfigOptions, nextModes);
+      },
+    });
+    const initialSessionChoices = extractConfigChoicesFromState({
+      configOptions: initialState.configOptions,
+      modes: initialState.modes ?? undefined,
+    });
+    if (Object.keys(initialSessionChoices).length > 0) {
+      saveSessionConfigChoices(sessionPresetId, result.sessionId, initialSessionChoices);
     }
     const created: AgentSessionInfo = {
       sessionId: result.sessionId,
@@ -960,6 +1194,7 @@ export function CodingWorkspace({
       updatedAt: new Date().toISOString(),
       presetId: sessionPresetId,
     };
+    sessionPresetByIdRef.current.set(result.sessionId, sessionPresetId);
     setSessions((current) => ({ ...current, [result.sessionId]: initialState }));
     setCreatedSessions((items) => [
       created,
@@ -985,10 +1220,19 @@ export function CodingWorkspace({
   const executePrompt = useCallback(
     async (sessionId: string, blocks: AgentPromptInput[]): Promise<boolean> => {
       const turnId = crypto.randomUUID();
+      discardedSessionsRef.current.delete(sessionId);
+      pendingCompletionNotifyRef.current.delete(sessionId);
       setUnreadSessionIds((current) => markSessionRead(current, sessionId));
+      const sessionPresetId =
+        sessionPresetByIdRef.current.get(sessionId) ??
+        allSessionsRef.current.find((item) => item.sessionId === sessionId)?.presetId ??
+        (activeRef.current?.sessionId === sessionId ? activeRef.current.presetId : undefined) ??
+        defaultPresetId;
       setSessions((current) => {
         const base = current[sessionId] ?? createSessionState();
-        return { ...current, [sessionId]: startLocalTurn(base, { id: turnId, blocks }) };
+        const next = startLocalTurn(base, { id: turnId, blocks });
+        writeSessionSentImages(sessionPresetId, sessionId, next);
+        return { ...current, [sessionId]: next };
       });
 
       try {
@@ -1002,6 +1246,12 @@ export function CodingWorkspace({
           setUnreadSessionIds((current) =>
             markSessionUnread(current, sessionId, activeSessionIdRef.current),
           );
+          if (!hasWaitingPrompt(sessionId) && !discardedSessionsRef.current.has(sessionId)) {
+            pendingCompletionNotifyRef.current.set(sessionId, {
+              turnId,
+              outcome: "completed",
+            });
+          }
         }
         void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
         return true;
@@ -1018,14 +1268,52 @@ export function CodingWorkspace({
         setUnreadSessionIds((current) =>
           markSessionUnread(current, sessionId, activeSessionIdRef.current),
         );
+        if (
+          !isSteeringPrompt(sessionId) &&
+          !isCancelledPromptError(err) &&
+          !discardedSessionsRef.current.has(sessionId)
+        ) {
+          pendingCompletionNotifyRef.current.set(sessionId, {
+            turnId,
+            outcome: "failed",
+            error: message,
+            isAuthRequired: isAgentAuthRequiredError(err),
+          });
+        }
         if (isAgentAuthRequiredError(err)) {
           onAuthRequired(message);
         }
         throw err;
       }
     },
-    [api, onAuthRequired, queryClient],
+    [api, defaultPresetId, hasWaitingPrompt, isSteeringPrompt, onAuthRequired, queryClient],
   );
+
+  useEffect(() => {
+    if (pendingCompletionNotifyRef.current.size === 0) return;
+    for (const [sessionId, pending] of [...pendingCompletionNotifyRef.current.entries()]) {
+      const sessionState = sessions[sessionId];
+      const turn = sessionState?.turns.find((item) => item.id === pending.turnId);
+      if (!turn || turn.status === "inProgress") continue;
+      pendingCompletionNotifyRef.current.delete(sessionId);
+      if (!isDesktop) continue;
+      const prefs = getPreferences();
+      if (!prefs.codingDesktopNotifications) continue;
+      const payload = buildTurnNotification({
+        sessionId,
+        sessionTitle: resolveSessionTitle(sessionId),
+        turn,
+        outcome: pending.outcome,
+        error: pending.error,
+        isAuthRequired: pending.isAuthRequired,
+        isSessionActiveInUi: isSessionVisibleInUi(sessionId, uiViewRef.current),
+        silent: !prefs.codingDesktopNotificationSound,
+      });
+      if (payload) {
+        void showDesktopNotification(payload).catch(() => {});
+      }
+    }
+  }, [resolveSessionTitle, sessions]);
 
   async function handleSendPrompt(blocks: AgentPromptInput[]): Promise<boolean> {
     let target = active;
@@ -1051,6 +1339,7 @@ export function CodingWorkspace({
 
   async function forkSession(source?: AgentSessionInfo | ActiveSession) {
     if (!canForkSession) return;
+    setPluginsView(false);
     const target = source ?? active;
     if (!target) return;
     const targetPresetId = target.presetId ?? defaultPresetId;
@@ -1062,6 +1351,17 @@ export function CodingWorkspace({
       cwd,
       presetId: targetPresetId,
     });
+    const sourceChoices = resolveSessionRestoreChoices(
+      targetPresetId,
+      target.sessionId,
+      sessionsRef.current[target.sessionId] ??
+        readSessionSnapshot(targetPresetId, target.sessionId),
+    );
+    if (Object.keys(sourceChoices).length > 0) {
+      saveSessionConfigChoices(targetPresetId, result.sessionId, sourceChoices);
+    }
+    copySessionSentImages(targetPresetId, target.sessionId, result.sessionId);
+    sessionPresetByIdRef.current.set(result.sessionId, targetPresetId);
     const created: AgentSessionInfo = {
       sessionId: result.sessionId,
       cwd,
@@ -1079,6 +1379,11 @@ export function CodingWorkspace({
 
   function cleanupLocalSession(target: AgentSessionInfo, options: { clearDraft: boolean }) {
     const targetPresetId = target.presetId ?? defaultPresetId;
+    discardedSessionsRef.current.add(target.sessionId);
+    pendingCompletionNotifyRef.current.delete(target.sessionId);
+    if (isDesktop) {
+      void dismissDesktopNotification({ sessionId: target.sessionId }).catch(() => {});
+    }
     for (const entry of promptQueue.queue) {
       if (entry.sessionId === target.sessionId) {
         promptQueue.remove(entry.id);
@@ -1088,6 +1393,9 @@ export function CodingWorkspace({
       clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
     }
     removeSessionSnapshot(targetPresetId, target.sessionId);
+    removeSessionSentImages(targetPresetId, target.sessionId);
+    removeSessionConfigChoices(targetPresetId, target.sessionId);
+    sessionPresetByIdRef.current.delete(target.sessionId);
     setCreatedSessions((items) => items.filter((item) => item.sessionId !== target.sessionId));
     setPreviewSnapshots((current) => {
       if (!(target.sessionId in current)) return current;
@@ -1143,6 +1451,27 @@ export function CodingWorkspace({
   // 右侧面板状态派生（与之前完全一致）。
   const currentProject = active ? active.project : draft ? (draft.project ?? undefined) : project;
 
+  const [skills, setSkills] = useState<SkillEntry[]>([]);
+  useEffect(() => {
+    if (!isDesktop) return;
+    let activeLoad = true;
+    const reloadSkills = () => {
+      void desktop()
+        .skills.snapshot()
+        .then((snap) => {
+          if (activeLoad) setSkills(snap.skills);
+        })
+        .catch(() => {});
+    };
+    reloadSkills();
+    const off = desktop().skills.onEvent(() => reloadSkills());
+    return () => {
+      activeLoad = false;
+      off();
+    };
+  }, []);
+  const activeLocalSkills = useMemo(() => skills.filter((item) => item.enabled), [skills]);
+
   // 右侧面板（浏览器报错「发给 AI」、笔记「引用到对话」、文件树「作为上下文附加」）触发时：
   // 如果右侧面板正处于全屏则先退回分栏，如果当前还没有活跃会话或草稿则自动打开新聊天草稿，
   // 返回 false 不截留消息，交由挂载好的 CodingMain 消费并填入输入框。
@@ -1151,6 +1480,7 @@ export function CodingWorkspace({
   useEffect(() => {
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text) return false;
+      setPluginsView(false);
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1159,6 +1489,7 @@ export function CodingWorkspace({
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
+      setPluginsView(false);
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1167,6 +1498,7 @@ export function CodingWorkspace({
       return false;
     });
     const offMention = mentionRequests.subscribe(() => {
+      setPluginsView(false);
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1181,7 +1513,7 @@ export function CodingWorkspace({
     };
   }, []);
 
-  const rightPanelVisible = rightPanelOpen;
+  const rightPanelVisible = rightPanelOpen && !pluginsView;
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
   const sidebarApplied = useRef(initialSidebarOpen);
@@ -1222,7 +1554,11 @@ export function CodingWorkspace({
     setRightExpanded(false);
   }
 
+  const pluginsViewRef = useRef(pluginsView);
+  pluginsViewRef.current = pluginsView;
+
   const toggleRightPanel = useCallback(() => {
+    if (pluginsViewRef.current) return;
     setRightPanelOpen((open) => {
       if (open) {
         setRightExpanded(false);
@@ -1238,30 +1574,66 @@ export function CodingWorkspace({
   }, [registerRightSidebarToggle, toggleRightPanel]);
 
   function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
+    setPluginsView(false);
     setRightPanelOpen(true);
     setRightExpanded(false);
     rightPanelContent.current?.openFeature(kind, options);
   }
 
+  useEffect(() => {
+    if (!isDesktop) return;
+    return onBrowserControl((event) => {
+      if (event.type === "openTab") {
+        if (event.activate) {
+          setRightPanelOpen(true);
+          setRightExpanded(false);
+        }
+        rightPanelContent.current?.openFeature("browser", {
+          id: event.tabId,
+          url: event.url,
+          activate: event.activate,
+        });
+      } else if (event.type === "focusTab") {
+        setRightPanelOpen(true);
+        setRightExpanded(false);
+        const focused = rightPanelContent.current?.focusTab(event.tabId);
+        if (!focused) {
+          rightPanelContent.current?.openFeature("browser", {
+            id: event.tabId,
+            url: event.url,
+            activate: true,
+          });
+        }
+      } else {
+        rightPanelContent.current?.closeTab(event.tabId);
+      }
+    });
+  }, []);
+
   function openLinksInBrowser(event: MouseEvent) {
-    if (!isDesktop || !currentProject || event.defaultPrevented) return;
+    if (!isDesktop || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
       return;
     const link = (event.target as Element).closest?.("a[href]");
     if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
-    const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
-    if (file !== undefined) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!file) return;
-      fileRequests.send({ project: currentProject, ...file });
-      openRightFeature("files", { project: currentProject });
-      return;
+    if (currentProject) {
+      const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
+      if (file !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!file) return;
+        fileRequests.send({ project: currentProject, ...file });
+        openRightFeature("files", { project: currentProject });
+        return;
+      }
     }
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
     event.stopPropagation();
-    openRightFeature("browser", { project: currentProject, url: link.href });
+    openRightFeature("browser", {
+      ...(currentProject ? { project: currentProject } : {}),
+      url: link.href,
+    });
   }
 
   const liveSessionState = active ? sessions[active.sessionId] : undefined;
@@ -1483,7 +1855,7 @@ export function CodingWorkspace({
             }
             data-drag-region
           >
-            {!sidebarOpen && (
+            {!sidebarOpen && !pluginsView && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -1499,66 +1871,85 @@ export function CodingWorkspace({
                 <TooltipContent>新聊天</TooltipContent>
               </Tooltip>
             )}
-            {activeTitle && (
+            {pluginsView ? (
               <>
-                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-                {currentProject && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        className="flex size-7 shrink-0 items-center justify-center"
-                        role="img"
-                        aria-label={projectName(currentProject)}
-                      >
-                        <Folder aria-hidden="true" className="size-4" />
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{projectName(currentProject)}</TooltipContent>
-                  </Tooltip>
+                {!sidebarOpen && (
+                  <Button variant="ghost" size="sm" onClick={() => setPluginsView(false)}>
+                    返回对话
+                  </Button>
                 )}
-                <span className="truncate text-sm font-medium" data-drag-region>
-                  {activeTitle}
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                <span className="flex items-center gap-1.5 text-sm font-medium" data-drag-region>
+                  <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
+                  插件
                 </span>
               </>
+            ) : (
+              activeTitle && (
+                <>
+                  <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                  {currentProject && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className="flex size-7 shrink-0 items-center justify-center"
+                          role="img"
+                          aria-label={projectName(currentProject)}
+                        >
+                          <Folder aria-hidden="true" className="size-4" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{projectName(currentProject)}</TooltipContent>
+                    </Tooltip>
+                  )}
+                  <span className="truncate text-sm font-medium" data-drag-region>
+                    {activeTitle}
+                  </span>
+                </>
+              )
             )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
-                  aria-expanded={sessionOpen}
-                  aria-controls={sessionOpen ? "coding-session" : undefined}
-                  onClick={() => setSessionOpen((open) => !open)}
-                >
-                  <LayoutList />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{sessionOpen ? "收起会话面板" : "展开会话面板"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
-                  aria-expanded={rightPanelOpen}
-                  aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-                  onClick={toggleRightPanel}
-                >
-                  <PanelRight />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {rightPanelOpen ? "收起右边栏" : "展开右边栏"}
-                <KbdGroup>
-                  <Kbd>⌘</Kbd>
-                  <Kbd>]</Kbd>
-                </KbdGroup>
-              </TooltipContent>
-            </Tooltip>
+            {!pluginsView && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
+                      aria-expanded={sessionOpen}
+                      aria-controls={sessionOpen ? "coding-session" : undefined}
+                      onClick={() => setSessionOpen((open) => !open)}
+                    >
+                      <LayoutList />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{sessionOpen ? "收起会话面板" : "展开会话面板"}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                      aria-expanded={rightPanelOpen}
+                      aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
+                      onClick={toggleRightPanel}
+                    >
+                      <PanelRight />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                    <KbdGroup>
+                      <Kbd>⌘</Kbd>
+                      <Kbd>]</Kbd>
+                    </KbdGroup>
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
           </div>,
           codingTitlebar,
         )}
@@ -1601,19 +1992,11 @@ export function CodingWorkspace({
                 </Button>
                 <Button
                   variant="ghost"
-                  className="w-full justify-start gap-2 text-muted-foreground hover:bg-foreground/20!"
-                  disabled
-                  title="插件管理即将上线"
+                  className={`w-full justify-start gap-2 ${pluginsView ? "bg-accent hover:bg-foreground/25!" : "hover:bg-foreground/20!"}`}
+                  aria-current={pluginsView ? "page" : undefined}
+                  onClick={() => setPluginsView(true)}
                 >
                   <Puzzle /> 插件
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start gap-2 text-muted-foreground hover:bg-foreground/20!"
-                  disabled
-                  title="定时任务即将上线"
-                >
-                  <Clock /> 定时任务
                 </Button>
               </header>
 
@@ -1689,7 +2072,7 @@ export function CodingWorkspace({
                       sessions={sessions}
                       pendingApprovalSessionIds={pendingApprovalSessionIds}
                       unreadSessionIds={unreadSessionIds}
-                      activeId={active?.sessionId}
+                      activeId={pluginsView ? undefined : active?.sessionId}
                       busy={busy}
                       onOpen={(info) =>
                         void loadExistingSession(
@@ -1721,7 +2104,7 @@ export function CodingWorkspace({
                       <SessionRow
                         key={info.sessionId}
                         title={sessionDisplayTitle(info, sessions[info.sessionId])}
-                        active={active?.sessionId === info.sessionId}
+                        active={!pluginsView && active?.sessionId === info.sessionId}
                         indicator={resolveSessionIndicator({
                           hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
                           isRunning: isSessionRunning(sessions[info.sessionId]),
@@ -1762,150 +2145,201 @@ export function CodingWorkspace({
           className="flex min-w-0 bg-background"
         >
           <div className="flex min-w-0 flex-1">
-            <CodingMain
-              key={
-                active && boundDraft?.sessionId === active.sessionId
-                  ? boundDraft.key
-                  : (active?.sessionId ?? draft?.key ?? project)
-              }
-              api={api}
-              agentName={agentDisplayName}
-              agentOptions={agentOptions}
-              selectedAgentId={activeSessionPresetId}
-              onSelectAgent={(nextPresetId) => {
-                if (!draft || active) return;
-                setDraft((current) =>
-                  current
-                    ? { ...current, presetId: nextPresetId, modeOverride: undefined }
-                    : current,
-                );
-                saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
-                setDraftConfigRevision((n) => n + 1);
-              }}
-              onManageAgents={() =>
-                void navigate({
-                  to: "/settings/coding/editor",
-                  state: { settingsReturnTo: "/" },
-                })
-              }
-              capabilities={capabilitiesForPreset(activeSessionPresetId)}
-              localMcps={extractLocalMcpStatuses(agentStatus)}
-              project={currentProject}
-              projectMenuDisabled={busy}
-              projects={projects}
-              onSelectProject={selectComposerProject}
-              onChooseProject={() =>
-                void runAction(async () => {
-                  const path = await pickProject();
-                  if (path) selectComposerProject(path);
-                }, "无法选择项目目录。")
-              }
-              sessionId={active?.sessionId}
-              sessionPresetId={active?.presetId}
-              sessionState={activeSessionState}
-              draftConfigOptions={draftConfig?.configOptions}
-              draftModes={draftConfig?.modes}
-              draftAvailableCommands={
-                effectiveTemplatesByPreset[activeSessionPresetId]?.availableCommands
-              }
-              onDraftConfigChange={(configId, value) => {
-                if (!draft) return;
-                const activeDraftPresetId = enabledAgentById.has(draft.presetId)
-                  ? draft.presetId
-                  : defaultPresetId;
-                const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
-                const modeOption = activeTemplate?.configOptions.find(
-                  (option) =>
-                    option.type === "select" &&
-                    (option.category === "mode" || option.id === "mode"),
-                );
-                const isModeConfig =
-                  configId === "mode" || Boolean(modeOption && configId === modeOption.id);
-                if (isModeConfig && typeof value === "string") {
-                  setDraft((current) => (current ? { ...current, modeOverride: value } : current));
+            <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
+              <CodingMain
+                key={
+                  active && boundDraft?.sessionId === active.sessionId
+                    ? boundDraft.key
+                    : (active?.sessionId ?? draft?.key ?? project)
                 }
-                saveProjectConfigChoice(
-                  draft.project ?? undefined,
-                  configId,
-                  value,
-                  draft.presetId,
-                );
-                setDraftConfigRevision((n) => n + 1);
-              }}
-              draftKey={composerDraftKey({
-                sessionId: active?.sessionId,
-                draftProject: !active && draft ? draft.project : undefined,
-              })}
-              loading={Boolean(active && loadingSessionId === active.sessionId && !previewSnapshot)}
-              syncing={isBackgroundSyncing}
-              restoring={restoring}
-              loadError={loadError}
-              onRetryLoad={
-                active
-                  ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
-                  : undefined
-              }
-              onDeleteSession={active && activeInfo ? () => setDeleteTarget(activeInfo) : undefined}
-              error={error}
-              approvals={approvals}
-              onRespondPermission={respondPermission}
-              queuedPrompts={promptQueue.queue.filter(
-                (entry) => entry.sessionId === active?.sessionId,
-              )}
-              onQueuePrompt={promptQueue.enqueue}
-              onSteerPrompt={(entry) =>
-                promptQueue.steer(
-                  entry,
-                  () => api.cancel({ sessionId: entry.sessionId, presetId: active?.presetId }),
-                  executePrompt,
-                )
-              }
-              onRemoveQueuedPrompt={promptQueue.remove}
-              onRetryQueuedPrompt={(id) => {
-                promptQueue.retry(id);
-                if (active) void promptQueue.drain(active.sessionId, executePrompt);
-              }}
-              onSendPrompt={handleSendPrompt}
-              onConfigOptionsUpdated={(sid, configOptions) => {
-                const ownerPreset = active?.presetId ?? defaultPresetId;
-                rememberConfigTemplate(ownerPreset, configOptions);
-                setSessions((current) => ({
-                  ...current,
-                  [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
-                    configOptions,
-                  }),
-                }));
-              }}
-              onModeUpdated={(sid, modeId) =>
-                setSessions((current) => {
-                  const prev = current[sid];
-                  if (!prev) return current;
-                  const next = applySessionUpdate(prev, {
-                    sessionUpdate: "current_mode_update",
-                    currentModeId: modeId,
-                  });
-                  rememberConfigTemplate(
-                    active?.presetId ?? defaultPresetId,
-                    next.configOptions,
-                    next.modes,
+                api={api}
+                agentName={agentDisplayName}
+                agentOptions={agentOptions}
+                selectedAgentId={activeSessionPresetId}
+                onSelectAgent={(nextPresetId) => {
+                  if (!draft || active) return;
+                  setDraft((current) =>
+                    current
+                      ? { ...current, presetId: nextPresetId, modeOverride: undefined }
+                      : current,
                   );
-                  return {
-                    ...current,
-                    [sid]: next,
-                  };
-                })
-              }
-              onAuthRequired={onAuthRequired}
-              canCreateDraft={Boolean(!active && draft)}
-              onSlashAction={async (action) => {
-                if (action === "new") openDraft(currentProject ?? null);
-                else if (action === "fork") await forkSession();
-                else if (action === "diff") {
-                  openRightFeature("diff");
+                  saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
+                  setDraftConfigRevision((n) => n + 1);
+                }}
+                onManageAgents={() =>
+                  void navigate({
+                    to: "/settings/coding/editor",
+                    state: { settingsReturnTo: "/" },
+                  })
                 }
-              }}
-            />
-            {sessionOpen && (
+                capabilities={capabilitiesForPreset(activeSessionPresetId)}
+                localMcps={extractLocalMcpStatuses(agentStatus)}
+                localSkills={activeLocalSkills}
+                project={currentProject}
+                projectMenuDisabled={busy}
+                projects={projects}
+                onSelectProject={selectComposerProject}
+                onChooseProject={() =>
+                  void runAction(async () => {
+                    const path = await pickProject();
+                    if (path) selectComposerProject(path);
+                  }, "无法选择项目目录。")
+                }
+                sessionId={active?.sessionId}
+                sessionPresetId={active?.presetId}
+                sessionState={activeSessionState}
+                draftConfigOptions={draftConfig?.configOptions}
+                draftModes={draftConfig?.modes}
+                draftAvailableCommands={
+                  effectiveTemplatesByPreset[activeSessionPresetId]?.availableCommands
+                }
+                onDraftConfigChange={(configId, value) => {
+                  if (!draft) return;
+                  const activeDraftPresetId = enabledAgentById.has(draft.presetId)
+                    ? draft.presetId
+                    : defaultPresetId;
+                  const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+                  const modeOption = activeTemplate?.configOptions.find(
+                    (option) =>
+                      option.type === "select" &&
+                      (option.category === "mode" || option.id === "mode"),
+                  );
+                  const isModeConfig =
+                    configId === "mode" || Boolean(modeOption && configId === modeOption.id);
+                  if (isModeConfig && typeof value === "string") {
+                    setDraft((current) =>
+                      current ? { ...current, modeOverride: value } : current,
+                    );
+                  }
+                  saveProjectConfigChoice(
+                    draft.project ?? undefined,
+                    configId,
+                    value,
+                    activeDraftPresetId,
+                  );
+                  setDraftConfigRevision((n) => n + 1);
+                }}
+                draftKey={composerDraftKey({
+                  sessionId: active?.sessionId,
+                  draftProject: !active && draft ? draft.project : undefined,
+                })}
+                loading={Boolean(
+                  active && loadingSessionId === active.sessionId && !previewSnapshot,
+                )}
+                syncing={isBackgroundSyncing}
+                restoring={restoring}
+                loadError={loadError}
+                onRetryLoad={
+                  active
+                    ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
+                    : undefined
+                }
+                onDeleteSession={
+                  active && activeInfo ? () => setDeleteTarget(activeInfo) : undefined
+                }
+                error={error}
+                approvals={approvals}
+                onRespondPermission={respondPermission}
+                queuedPrompts={promptQueue.queue.filter(
+                  (entry) => entry.sessionId === active?.sessionId,
+                )}
+                onQueuePrompt={promptQueue.enqueue}
+                onSteerPrompt={(entry) =>
+                  promptQueue.steer(
+                    entry,
+                    () => api.cancel({ sessionId: entry.sessionId, presetId: active?.presetId }),
+                    executePrompt,
+                  )
+                }
+                onStartEditQueuedPrompt={promptQueue.startEdit}
+                onUpdateQueuedPrompt={(id, patch) => {
+                  const sid = promptQueue.update(id, patch);
+                  if (sid) void promptQueue.drain(sid, executePrompt);
+                  return Boolean(sid);
+                }}
+                onCancelEditQueuedPrompt={(id) => {
+                  const sid = promptQueue.cancelEdit(id);
+                  if (sid) void promptQueue.drain(sid, executePrompt);
+                }}
+                onSteerQueuedPrompt={(id, patch) =>
+                  promptQueue.steerQueued(
+                    id,
+                    (sid) =>
+                      api.cancel({
+                        sessionId: sid,
+                        presetId:
+                          allSessionsRef.current.find((item) => item.sessionId === sid)?.presetId ??
+                          active?.presetId,
+                      }),
+                    executePrompt,
+                    patch,
+                  )
+                }
+                onRemoveQueuedPrompt={(id) => {
+                  const sid = promptQueue.remove(id);
+                  if (sid) void promptQueue.drain(sid, executePrompt);
+                }}
+                onRetryQueuedPrompt={(id) => {
+                  promptQueue.retry(id);
+                  if (active) void promptQueue.drain(active.sessionId, executePrompt);
+                }}
+                onSendPrompt={handleSendPrompt}
+                onConfigOptionsUpdated={(sid, configOptions) => {
+                  const ownerPreset = active?.presetId ?? defaultPresetId;
+                  rememberConfigTemplate(ownerPreset, configOptions);
+                  setSessions((current) => {
+                    const nextState = applySessionMetadata(current[sid] ?? createSessionState(), {
+                      configOptions,
+                    });
+                    const choices = extractConfigChoicesFromState({
+                      configOptions: nextState.configOptions,
+                      modes: nextState.modes ?? undefined,
+                    });
+                    if (Object.keys(choices).length > 0) {
+                      saveSessionConfigChoices(ownerPreset, sid, choices);
+                    }
+                    return {
+                      ...current,
+                      [sid]: nextState,
+                    };
+                  });
+                }}
+                onModeUpdated={(sid, modeId) =>
+                  setSessions((current) => {
+                    const prev = current[sid];
+                    if (!prev) return current;
+                    const ownerPreset = active?.presetId ?? defaultPresetId;
+                    const next = applySessionUpdate(prev, {
+                      sessionUpdate: "current_mode_update",
+                      currentModeId: modeId,
+                    });
+                    rememberConfigTemplate(ownerPreset, next.configOptions, next.modes);
+                    const choices = extractConfigChoicesFromState({
+                      configOptions: next.configOptions,
+                      modes: next.modes ?? undefined,
+                    });
+                    if (Object.keys(choices).length > 0) {
+                      saveSessionConfigChoices(ownerPreset, sid, choices);
+                    }
+                    return {
+                      ...current,
+                      [sid]: next,
+                    };
+                  })
+                }
+                onAuthRequired={onAuthRequired}
+                canCreateDraft={Boolean(!active && draft)}
+                onSlashAction={async (action) => {
+                  if (action === "new") openDraft(currentProject ?? null);
+                  else if (action === "fork") await forkSession();
+                  else if (action === "diff") {
+                    openRightFeature("diff");
+                  }
+                }}
+              />
+            </div>
+            {pluginsView && <CodingPluginsPage />}
+            {sessionOpen && !pluginsView && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"
                 project={currentProject}
@@ -1913,6 +2347,39 @@ export function CodingWorkspace({
                 sessionState={activeSessionState}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
+                onOpenPlugins={() => setPluginsView(true)}
+                onCompact={
+                  active
+                    ? () => void handleSendPrompt([{ type: "text", text: "/compact" }])
+                    : undefined
+                }
+                onCancelTurn={
+                  active
+                    ? () =>
+                        api.cancel({
+                          sessionId: active.sessionId,
+                          presetId: active.presetId,
+                        })
+                    : undefined
+                }
+                onAskAgentStopTool={
+                  active
+                    ? async (item) => {
+                        await handleSendPrompt([{ type: "text", text: buildStopToolPrompt(item) }]);
+                      }
+                    : undefined
+                }
+                onDismissTool={
+                  active
+                    ? (toolCallId) =>
+                        setSessions((current) => {
+                          const prev = current[active.sessionId];
+                          if (!prev) return current;
+                          const next = dismissToolCall(prev, toolCallId);
+                          return next === prev ? current : { ...current, [active.sessionId]: next };
+                        })
+                    : undefined
+                }
               />
             )}
           </div>
@@ -1949,7 +2416,7 @@ export function CodingWorkspace({
         >
           <CodingRightPanel
             panelRef={rightPanelContent}
-            open={rightPanelOpen}
+            open={rightPanelVisible}
             expanded={rightExpanded}
             currentProject={currentProject}
             titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}

@@ -50,12 +50,16 @@ export default function ExcalidrawBoard({
   initialAppState,
   initialFiles,
   externalSync,
+  visible = true,
+  refreshKey,
   onSceneChange,
 }: {
   initialElements: CanvasElement[];
   initialAppState: CanvasAppState;
   initialFiles: CanvasFiles;
   externalSync?: CanvasExternalSync;
+  visible?: boolean;
+  refreshKey?: string | number | boolean;
   onSceneChange: (payload: {
     elements: CanvasElement[];
     appState: CanvasAppState;
@@ -64,6 +68,9 @@ export default function ExcalidrawBoard({
 }) {
   const [dark, setDark] = useState(readDarkTheme);
   const apiRef = useRef<ExcalidrawApi | null>(null);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const pendingFitElementsRef = useRef<CanvasElement[] | null>(null);
   const onSceneChangeRef = useRef(onSceneChange);
   onSceneChangeRef.current = onSceneChange;
 
@@ -110,12 +117,39 @@ export default function ExcalidrawBoard({
     });
 
     if (externalSync.elements.length > 0) {
-      api.scrollToContent(
-        externalSync.elements as unknown as Parameters<ExcalidrawApi["scrollToContent"]>[0],
-        { fitToContent: true },
-      );
+      if (visibleRef.current) {
+        pendingFitElementsRef.current = null;
+        api.scrollToContent(
+          externalSync.elements as unknown as Parameters<ExcalidrawApi["scrollToContent"]>[0],
+          { fitToContent: true },
+        );
+      } else {
+        // 面板隐藏时容器宽高为 0，先把居中对齐延后到切回可见后再算坐标。
+        pendingFitElementsRef.current = externalSync.elements;
+      }
+    } else {
+      pendingFitElementsRef.current = null;
     }
   }, [externalSync]);
+
+  // 从隐藏切回可见或外层侧栏/全屏布局变化时，刷新画布尺寸并补齐之前延后的居中视图。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey 仅用于触发画布重算尺寸。
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => {
+      const api = apiRef.current;
+      if (!api) return;
+      api.refresh();
+      const pending = pendingFitElementsRef.current;
+      if (pending?.length) {
+        pendingFitElementsRef.current = null;
+        api.scrollToContent(pending as unknown as Parameters<ExcalidrawApi["scrollToContent"]>[0], {
+          fitToContent: true,
+        });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible, refreshKey]);
 
   const initialData = useMemo<ExcalidrawInitialData>(
     () => ({

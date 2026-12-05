@@ -94,6 +94,7 @@ export function saveProjectAgentPreset(project: string | undefined, presetId: Ag
 }
 
 const THOUGHT_LABELS: Record<string, string> = {
+  off: "关闭",
   none: "无",
   minimal: "极低",
   low: "低",
@@ -105,6 +106,7 @@ const THOUGHT_LABELS: Record<string, string> = {
 };
 
 const THOUGHT_ORDER: Record<string, number> = {
+  off: 0,
   none: 0,
   minimal: 1,
   low: 2,
@@ -517,4 +519,249 @@ export function pendingConfigOverrides(
     if (valid) updates.push({ configId: option.id, value: desired });
   }
   return updates;
+}
+
+export const SESSION_CONFIG_STORAGE_KEY = "sololab.coding.sessionConfig.v1";
+export const MAX_SESSION_CONFIG_ENTRIES = 200;
+
+interface StoredSessionConfigEntry {
+  choices: SavedProjectConfigChoices;
+  updatedAt: number;
+}
+
+type StoredSessionConfigMap = Record<string, StoredSessionConfigEntry>;
+
+function getSessionConfigStorage(): Storage | undefined {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sessionConfigEntryKey(presetId: string, sessionId: string): string {
+  return `${presetId}:${sessionId}`;
+}
+
+function sanitizeSessionChoices(raw: unknown): SavedProjectConfigChoices {
+  if (!raw || typeof raw !== "object") return {};
+  const result: SavedProjectConfigChoices = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "string" || typeof value === "boolean") {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+function readStoredSessionConfigMap(): StoredSessionConfigMap {
+  const storage = getSessionConfigStorage();
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(SESSION_CONFIG_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const result: StoredSessionConfigMap = {};
+    for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!entry || typeof entry !== "object") continue;
+      const record = entry as Record<string, unknown>;
+      const choices = sanitizeSessionChoices(record.choices);
+      if (Object.keys(choices).length === 0) continue;
+      result[key] = {
+        choices,
+        updatedAt:
+          typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt)
+            ? record.updatedAt
+            : 0,
+      };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredSessionConfigMap(map: StoredSessionConfigMap): void {
+  const storage = getSessionConfigStorage();
+  if (!storage) return;
+  try {
+    if (Object.keys(map).length === 0) {
+      storage.removeItem(SESSION_CONFIG_STORAGE_KEY);
+      return;
+    }
+    storage.setItem(SESSION_CONFIG_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // 忽略浏览器存储配额或隐私模式异常。
+  }
+}
+
+/** 从会话或快照的 configOptions / modes 中提取可恢复的模型、思考等级与权限模式选择。 */
+export function extractConfigChoicesFromState(
+  state:
+    | {
+        configOptions?: SessionConfigOption[] | null;
+        modes?: SessionModeState | null;
+      }
+    | null
+    | undefined,
+): SavedProjectConfigChoices {
+  if (!state) return {};
+  const choices: SavedProjectConfigChoices = {};
+  const configOptions = state.configOptions ?? [];
+  for (const option of configOptions) {
+    if (option.type === "boolean") {
+      if (typeof option.currentValue === "boolean") {
+        choices[option.id] = option.currentValue;
+      }
+      continue;
+    }
+    if (option.type === "select" && typeof option.currentValue === "string") {
+      choices[option.id] = option.currentValue;
+    }
+  }
+  const hasModeConfig = configOptions.some(
+    (option) => option.type === "select" && (option.category === "mode" || option.id === "mode"),
+  );
+  if (!hasModeConfig && state.modes?.currentModeId) {
+    choices.mode = state.modes.currentModeId;
+  }
+  return choices;
+}
+
+/** 读取指定会话已保存的模型、思考等级与权限模式选择。 */
+export function readSessionConfigChoices(
+  presetId: string,
+  sessionId: string,
+): SavedProjectConfigChoices {
+  if (!presetId || !sessionId) return {};
+  const map = readStoredSessionConfigMap();
+  return map[sessionConfigEntryKey(presetId, sessionId)]?.choices ?? {};
+}
+
+/** 按会话保存模型、思考等级与权限模式选择（最多保留 MAX_SESSION_CONFIG_ENTRIES 条，超出按最近更新淘汰）。 */
+export function saveSessionConfigChoices(
+  presetId: string,
+  sessionId: string,
+  choices: SavedProjectConfigChoices,
+): void {
+  if (!presetId || !sessionId) return;
+  const sanitized = sanitizeSessionChoices(choices);
+  if (Object.keys(sanitized).length === 0) return;
+  const map = readStoredSessionConfigMap();
+  const key = sessionConfigEntryKey(presetId, sessionId);
+  // 删除再写入以保持同毫秒更新时的插入顺序，便于稳定淘汰最旧条目。
+  delete map[key];
+  map[key] = { choices: sanitized, updatedAt: Date.now() };
+  const entries = Object.entries(map);
+  if (entries.length > MAX_SESSION_CONFIG_ENTRIES) {
+    entries.sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+    const excess = entries.length - MAX_SESSION_CONFIG_ENTRIES;
+    for (let i = 0; i < excess; i += 1) {
+      const oldestKey = entries[i]?.[0];
+      if (oldestKey) delete map[oldestKey];
+    }
+  }
+  writeStoredSessionConfigMap(map);
+}
+
+/** 删除指定会话的本地配置记录。 */
+export function removeSessionConfigChoices(presetId: string, sessionId: string): void {
+  if (!presetId || !sessionId) return;
+  const map = readStoredSessionConfigMap();
+  const key = sessionConfigEntryKey(presetId, sessionId);
+  if (!(key in map)) return;
+  delete map[key];
+  writeStoredSessionConfigMap(map);
+}
+
+/** 合并本地会话配置记录与旧版会话快照（已保存的会话配置优先级更高）。 */
+export function resolveSessionRestoreChoices(
+  presetId: string,
+  sessionId: string,
+  fallbackState?: {
+    configOptions?: SessionConfigOption[] | null;
+    modes?: SessionModeState | null;
+  } | null,
+): SavedProjectConfigChoices {
+  const fromSnapshot = extractConfigChoicesFromState(fallbackState);
+  const fromStorage = readSessionConfigChoices(presetId, sessionId);
+  return { ...fromSnapshot, ...fromStorage };
+}
+
+export interface SyncSessionConfigChoicesParams {
+  configOptions: SessionConfigOption[];
+  modes?: SessionModeState | null;
+  desired: SavedProjectConfigChoices;
+  setConfigOption: (
+    configId: string,
+    value: string | boolean,
+  ) => Promise<{ configOptions: SessionConfigOption[] }>;
+  setMode?: (modeId: string) => Promise<unknown>;
+  onUpdated?: (next: {
+    configOptions: SessionConfigOption[];
+    modes: SessionModeState | null | undefined;
+  }) => void;
+}
+
+/**
+ * 按依赖顺序把期望配置同步给服务端会话：
+ * 先切模型（切换模型后服务端可能返回新的思考等级/选项列表），再按最新列表依次同步其余选项与 legacy mode。
+ */
+export async function syncSessionConfigChoices(
+  params: SyncSessionConfigChoicesParams,
+): Promise<{ configOptions: SessionConfigOption[]; modes: SessionModeState | null | undefined }> {
+  let currentConfigOptions = params.configOptions;
+  let currentModes = params.modes;
+  const attempted = new Set<string>();
+
+  const isModelOption = (option: SessionConfigOption) =>
+    option.type === "select" && (option.category === "model" || option.id === "model");
+
+  const modelOverrides = pendingConfigOverrides(
+    currentConfigOptions.filter(isModelOption),
+    params.desired,
+  );
+  for (const override of modelOverrides) {
+    attempted.add(override.configId);
+    try {
+      const updated = await params.setConfigOption(override.configId, override.value);
+      currentConfigOptions = updated.configOptions;
+      params.onUpdated?.({ configOptions: currentConfigOptions, modes: currentModes });
+    } catch {
+      // 单项同步失败不阻断后续选项或发送流程。
+    }
+  }
+
+  while (attempted.size < 64) {
+    const nextOverride = pendingConfigOverrides(currentConfigOptions, params.desired).find(
+      (entry) => !attempted.has(entry.configId),
+    );
+    if (!nextOverride) break;
+    attempted.add(nextOverride.configId);
+    try {
+      const updated = await params.setConfigOption(nextOverride.configId, nextOverride.value);
+      currentConfigOptions = updated.configOptions;
+      params.onUpdated?.({ configOptions: currentConfigOptions, modes: currentModes });
+    } catch {
+      // 单项同步失败不阻断后续选项或发送流程。
+    }
+  }
+
+  const legacyMode = pendingLegacyModeOverride(
+    currentModes ?? undefined,
+    currentConfigOptions,
+    params.desired,
+  );
+  if (legacyMode && params.setMode) {
+    try {
+      await params.setMode(legacyMode);
+      currentModes = currentModes ? { ...currentModes, currentModeId: legacyMode } : currentModes;
+      params.onUpdated?.({ configOptions: currentConfigOptions, modes: currentModes });
+    } catch {
+      // 单项同步失败不阻断后续流程。
+    }
+  }
+
+  return { configOptions: currentConfigOptions, modes: currentModes };
 }

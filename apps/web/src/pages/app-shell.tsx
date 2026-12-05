@@ -1,5 +1,10 @@
+import {
+  DEFAULT_SCREENSHOT_SHORTCUT,
+  formatShortcutForDisplay,
+  type ScreenshotSettings,
+} from "@sololab/desktop/api";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { CodeXml, NotebookText, PanelLeft, PenTool, Settings } from "lucide-react";
+import { CodeXml, NotebookText, PanelLeft, PenTool, Scissors, Settings } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -17,8 +22,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../components/ui/tooltip.tsx";
-import { isDesktop } from "../lib/platform.ts";
+import { desktop, isDesktop } from "../lib/platform.ts";
 import { matchAppShortcut } from "../lib/shortcuts.ts";
+import { useAppUpdater } from "../lib/use-app-updater.ts";
 
 type Shell = {
   sidebarOpen: boolean;
@@ -201,9 +207,37 @@ function TitleBar({
   );
 }
 
-/** 左边一列：上面是功能入口，下面是设置。 */
+/** 左边一列：上面是功能入口，下面是截屏与设置。 */
 function Rail({ module }: { module: AppModule }) {
   const href = useLocation({ select: (location) => location.href });
+  const navigate = useNavigate();
+  const { state: updater } = useAppUpdater();
+  const [screenshotSettings, setScreenshotSettings] = useState<ScreenshotSettings>();
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let active = true;
+    void desktop()
+      .screenshot.settings()
+      .then((value) => {
+        if (active) setScreenshotSettings(value);
+      })
+      .catch(() => {});
+    const off = desktop().screenshot.onSettingsChanged((next) => setScreenshotSettings(next));
+    return () => {
+      active = false;
+      off();
+    };
+  }, []);
+
+  const hasReadyUpdate = updater.phase === "downloaded";
+  const settingsTooltip = hasReadyUpdate
+    ? `偏好设置（新版本 v${updater.availableVersion ?? ""} 可更新）`
+    : "偏好设置";
+  const shortcutGlyphs =
+    screenshotSettings?.enabled !== false
+      ? formatShortcutForDisplay(screenshotSettings?.shortcut ?? DEFAULT_SCREENSHOT_SHORTCUT)
+      : [];
 
   return (
     <nav
@@ -224,16 +258,63 @@ function Rail({ module }: { module: AppModule }) {
       </RailLink>
 
       <div className="mt-auto flex flex-col items-center gap-2.5">
+        {isDesktop && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="截屏"
+                className="hover:bg-foreground/20!"
+                onClick={async () => {
+                  const res = await desktop()
+                    .screenshot.start()
+                    .catch(() => null);
+                  if (res && !res.ok && res.reason === "permission-denied") {
+                    void navigate({
+                      to: "/settings/screenshot",
+                      state: { settingsReturnTo: href },
+                    });
+                  }
+                }}
+              >
+                <Scissors />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              截屏
+              {shortcutGlyphs.length > 0 && (
+                <KbdGroup>
+                  {shortcutGlyphs.map((key) => (
+                    <Kbd key={key}>{key}</Kbd>
+                  ))}
+                </KbdGroup>
+              )}
+            </TooltipContent>
+          </Tooltip>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="hover:bg-foreground/20!" asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative hover:bg-foreground/20!"
+              asChild
+            >
               <Link to="/settings/general" state={{ settingsReturnTo: href }} aria-label="偏好设置">
                 <Settings />
+                {hasReadyUpdate && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-green-600 dark:bg-green-400"
+                  />
+                )}
               </Link>
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right">
-            偏好设置
+            {settingsTooltip}
             <KbdGroup>
               <Kbd>⌘</Kbd>
               <Kbd>,</Kbd>

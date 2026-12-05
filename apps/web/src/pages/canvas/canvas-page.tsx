@@ -13,6 +13,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
+import { cn } from "../../lib/utils.ts";
 import { useShell } from "../app-shell.tsx";
 import type { CanvasExternalSync } from "./excalidraw-board.tsx";
 
@@ -20,6 +21,8 @@ const ExcalidrawBoard = lazy(() => import("./excalidraw-board.tsx"));
 
 const LAST_CANVAS_KEY = "sololab.canvas.lastId";
 const SAVE_DELAY = 500;
+
+export type SelectedCanvasInfo = { id: string; title: string };
 
 function readLastCanvasId(): string | undefined {
   try {
@@ -52,44 +55,114 @@ function BoardLoadingFallback() {
 export function CanvasPage() {
   const { sidebarOpen } = useShell();
 
+  return (
+    <main className="flex min-h-0 min-w-0 flex-1">
+      <CanvasWorkspace sidebarOpen={sidebarOpen} />
+    </main>
+  );
+}
+
+/**
+ * 可复用的「画布列表 + Excalidraw 画板」工作区。
+ * 独立画布页和 Coding 右边栏都用这一套，操作同一批本地 SQLite 画布数据。
+ */
+export function CanvasWorkspace({
+  sidebarOpen,
+  sidebarClassName = "w-60",
+  visible = true,
+  refreshKey,
+  onSelectedChange,
+}: {
+  sidebarOpen: boolean;
+  sidebarClassName?: string;
+  visible?: boolean;
+  refreshKey?: string | number | boolean;
+  onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
+}) {
   if (!isDesktop) {
-    return <BrowserPreviewCanvas sidebarOpen={sidebarOpen} />;
+    return (
+      <BrowserPreviewCanvas
+        sidebarOpen={sidebarOpen}
+        sidebarClassName={sidebarClassName}
+        visible={visible}
+        refreshKey={refreshKey}
+      />
+    );
   }
-  return <DesktopCanvasPage sidebarOpen={sidebarOpen} />;
+  return (
+    <DesktopCanvasWorkspace
+      sidebarOpen={sidebarOpen}
+      sidebarClassName={sidebarClassName}
+      visible={visible}
+      refreshKey={refreshKey}
+      onSelectedChange={onSelectedChange}
+    />
+  );
 }
 
 /** 浏览器本地预览模式：不连 Electron，仅在内存中保留当前画布。 */
-function BrowserPreviewCanvas({ sidebarOpen }: { sidebarOpen: boolean }) {
+function BrowserPreviewCanvas({
+  sidebarOpen,
+  sidebarClassName,
+  visible,
+  refreshKey,
+}: {
+  sidebarOpen: boolean;
+  sidebarClassName: string;
+  visible: boolean;
+  refreshKey?: string | number | boolean;
+}) {
   return (
-    <main className="flex min-h-0 min-w-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1">
       {sidebarOpen && (
         <aside
           data-surface="sidebar"
-          className="flex w-60 shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground"
+          aria-label="画布列表"
+          className={cn(
+            "flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
+            sidebarClassName,
+          )}
         >
-          <div className="flex h-11 items-center justify-between border-b border-border px-3">
-            <span className="text-sm font-medium">画布</span>
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
+              <span>画布</span>
+            </div>
           </div>
           <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
             浏览器预览模式（多画布保存与 MCP 同步在 Mac App 中可用）
           </div>
         </aside>
       )}
-      <section className="flex min-h-0 min-w-0 flex-1">
+      <section className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
         <Suspense fallback={<BoardLoadingFallback />}>
           <ExcalidrawBoard
             initialElements={[]}
             initialAppState={{}}
             initialFiles={{}}
+            visible={visible}
+            refreshKey={`${sidebarOpen}:${String(refreshKey ?? "")}`}
             onSceneChange={() => {}}
           />
         </Suspense>
       </section>
-    </main>
+    </div>
   );
 }
 
-function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
+function DesktopCanvasWorkspace({
+  sidebarOpen,
+  sidebarClassName,
+  visible,
+  refreshKey,
+  onSelectedChange,
+}: {
+  sidebarOpen: boolean;
+  sidebarClassName: string;
+  visible: boolean;
+  refreshKey?: string | number | boolean;
+  onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
+}) {
   const [list, setList] = useState<CanvasSummary[]>();
   const [selectedId, setSelectedId] = useState<string | undefined>(readLastCanvasId);
   const [activeDoc, setActiveDoc] = useState<CanvasDocument | null>(null);
@@ -99,9 +172,23 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
 
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  const onSelectedChangeRef = useRef(onSelectedChange);
+  onSelectedChangeRef.current = onSelectedChange;
 
   const pendingSaveRef = useRef<{ id: string; input: CanvasSaveInput } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const selectedTitle =
+    (selectedId ? list?.find((item) => item.id === selectedId)?.title : undefined) ??
+    activeDoc?.title;
+
+  useEffect(() => {
+    onSelectedChangeRef.current?.(
+      selectedId && selectedTitle !== undefined
+        ? { id: selectedId, title: selectedTitle }
+        : undefined,
+    );
+  }, [selectedId, selectedTitle]);
 
   const flushPendingSave = useCallback(async () => {
     if (saveTimerRef.current) {
@@ -216,7 +303,11 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
     };
   }, [refreshList]);
 
-  // 切出画布页面或卸载前把未保存改动落盘。
+  // 切出画布页面、收起或切换右边栏标签前把未保存改动落盘，避免丢字也方便 Agent 立即通过 MCP 读到。
+  useEffect(() => {
+    if (!visible) void flushPendingSave();
+  }, [visible, flushPendingSave]);
+
   useEffect(() => {
     return () => {
       void flushPendingSave();
@@ -294,12 +385,15 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
   };
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1">
       {sidebarOpen && (
         <aside
           data-surface="sidebar"
           aria-label="画布列表"
-          className="flex w-60 shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground"
+          className={cn(
+            "flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
+            sidebarClassName,
+          )}
         >
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
             <div className="flex items-center gap-2 text-sm font-medium">
@@ -369,7 +463,7 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
                               {item.elementCount}
                             </span>
                           </button>
-                          <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100">
+                          <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                             <Button
                               type="button"
                               variant="ghost"
@@ -402,7 +496,7 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
           </div>
         </aside>
       )}
-      <section className="flex min-h-0 min-w-0 flex-1 bg-background">
+      <section className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
         {activeDoc ? (
           <Suspense fallback={<BoardLoadingFallback />}>
             <ExcalidrawBoard
@@ -411,6 +505,8 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
               initialAppState={activeDoc.appState}
               initialFiles={activeDoc.files}
               externalSync={externalSync}
+              visible={visible}
+              refreshKey={`${sidebarOpen}:${String(refreshKey ?? "")}`}
               onSceneChange={handleSceneChange}
             />
           </Suspense>
@@ -418,6 +514,6 @@ function DesktopCanvasPage({ sidebarOpen }: { sidebarOpen: boolean }) {
           <BoardLoadingFallback />
         )}
       </section>
-    </main>
+    </div>
   );
 }

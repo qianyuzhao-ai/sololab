@@ -6,7 +6,7 @@
  */
 import type { AgentMcpStatus, AgentStatus } from "@sololab/desktop/api";
 
-export type LocalMcpIconName = "notes" | "memory" | "canvas" | "plug";
+export type LocalMcpIconName = "notes" | "memory" | "canvas" | "browser" | "plug";
 
 export type LocalMcpServerId = string;
 
@@ -25,6 +25,10 @@ export type LocalMcpDescriptor = {
   promptInstruction: string;
   /** 图标标识（由 UI 层统一映射为对应图标）。 */
   icon: LocalMcpIconName;
+  /** 来源区分：内置 MCP 或用户接入的外部 MCP。 */
+  source?: "builtin" | "external";
+  /** 传输协议类型（外部 MCP 常用）。 */
+  transport?: "http" | "sse" | "stdio";
 };
 
 export type ResolvedLocalMcp = LocalMcpDescriptor & {
@@ -41,7 +45,7 @@ export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
     keywords: ["笔记", "biji", "notes", "note", "sololab_notes", "mcp"],
     unavailableLabel: "笔记 MCP 未运行",
     promptInstruction:
-      "- 本地 MCP「sololab_notes」（SoloLab 笔记）：请主动调用 `sololab_notes` 的工具（`notes_list`、`notes_search`、`notes_read`、`notes_create`、`notes_append`、`notes_replace_block`、`notes_delete_block`、`notes_rename`、`notes_move`）来搜索、读取、新建或按块修改用户的 SoloLab 笔记；修改已有页面时按 `<!-- block:ID -->` 局部修改，不要整页重写。",
+      "- 本地 MCP「sololab_notes」（SoloLab 笔记）：请主动调用 `sololab_notes` 的工具（`notes_list`、`notes_search`、`notes_read`、`notes_create`、`notes_append`、`notes_replace_block`、`notes_delete_block`、`notes_edit_blocks`、`notes_rename`、`notes_move`）来搜索、读取、新建或按块修改用户的 SoloLab 笔记；修改已有页面时按 `<!-- block:ID -->` 局部修改，不要整页重写；同一页有多处修改时优先用 `notes_edit_blocks` 一次批量提交。",
     icon: "notes",
   },
   {
@@ -64,6 +68,26 @@ export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
       "- 本地 MCP「sololab_canvas」（SoloLab 画布 / Excalidraw）：请主动调用 `sololab_canvas` 的工具（`canvas_list`、`canvas_read`、`canvas_create`、`canvas_set_elements`、`canvas_add_elements`、`canvas_update_elements`、`canvas_delete_elements`、`canvas_rename`）来查看、新建或编辑用户的 Excalidraw 画布。",
     icon: "canvas",
   },
+  {
+    server: "sololab_browser",
+    label: "浏览器",
+    description: "调用右侧栏内置浏览器打开网页、查看页面内容、截图、点击或读取报错",
+    keywords: [
+      "浏览器",
+      "liulanqi",
+      "browser",
+      "网页",
+      "页面",
+      "预览",
+      "截图",
+      "sololab_browser",
+      "mcp",
+    ],
+    unavailableLabel: "浏览器 MCP 未运行",
+    promptInstruction:
+      "- 本地 MCP「sololab_browser」（SoloLab 内置浏览器）：请主动调用 `sololab_browser` 的工具（`browser_list_tabs`、`browser_open`、`browser_select_tab`、`browser_close_tab`、`browser_navigate`、`browser_snapshot`、`browser_screenshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`、`browser_console`、`browser_evaluate`）查看或操作用户右侧栏里的内置浏览器（保留当前登录态）；查看页面内容优先用 `browser_snapshot`，需要确认排版或视觉效果再调用 `browser_screenshot`。",
+    icon: "browser",
+  },
 ];
 
 const BY_SERVER = new Map<string, LocalMcpDescriptor>(
@@ -76,31 +100,47 @@ export function findLocalMcp(server: string): LocalMcpDescriptor | undefined {
 
 /** 从 `AgentStatus` 提取统一的本地 MCP 运行时状态列表。 */
 export function extractLocalMcpStatuses(
-  status?: Pick<AgentStatus, "localMcps" | "notesMcp" | "memoryMcp" | "canvasMcp"> | null,
+  status?: Pick<
+    AgentStatus,
+    "localMcps" | "notesMcp" | "memoryMcp" | "canvasMcp" | "browserMcp"
+  > | null,
 ): AgentMcpStatus[] {
   if (!status) return [];
   if (status.localMcps?.length) return [...status.localMcps];
-  return [status.notesMcp, status.memoryMcp, status.canvasMcp].filter(
+  return [status.notesMcp, status.memoryMcp, status.canvasMcp, status.browserMcp].filter(
     (item): item is AgentMcpStatus => Boolean(item),
   );
 }
 
 function fallbackDescriptor(status: AgentMcpStatus): LocalMcpDescriptor {
+  const isExternal = status.source === "external";
+  const transportKeywords = status.transport ? [status.transport] : [];
   return {
     server: status.name,
     label: status.name,
-    description: `调用本地 MCP 服务 ${status.name}`,
-    keywords: [status.name, "mcp"],
-    unavailableLabel: `${status.name} 未运行`,
-    promptInstruction: `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,
+    description:
+      status.description?.trim() ||
+      (isExternal ? "已连接的外部 MCP 服务" : `调用本地 MCP 服务 ${status.name}`),
+    keywords: [
+      status.name,
+      "mcp",
+      ...transportKeywords,
+      ...(isExternal ? ["external", "外部"] : []),
+    ],
+    unavailableLabel: isExternal ? `${status.name} 未启用` : `${status.name} 未运行`,
+    promptInstruction: isExternal
+      ? `- 外部 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`
+      : `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,
     icon: "plug",
+    source: status.source,
+    transport: status.transport,
   };
 }
 
 /**
  * 将注册表与后端运行时状态合并：
  * - 始终按 `LOCAL_MCP_REGISTRY` 的顺序返回已注册的本地 MCP；
- * - 若后端额外上报了尚未登记在注册表中的本地 MCP，也自动追加到末尾，不漏展示。
+ * - 若后端额外上报了尚未登记在注册表中的本地或外部 MCP，也自动追加到末尾，不漏展示。
  */
 export function resolveLocalMcps(statuses?: readonly AgentMcpStatus[]): ResolvedLocalMcp[] {
   const statusByName = new Map<string, AgentMcpStatus>(
@@ -111,6 +151,8 @@ export function resolveLocalMcps(statuses?: readonly AgentMcpStatus[]): Resolved
     statusByName.delete(descriptor.server);
     return {
       ...descriptor,
+      source: runtime?.source ?? "builtin",
+      transport: runtime?.transport ?? "http",
       running: runtime?.running,
       url: runtime?.url ?? null,
     };

@@ -1,6 +1,6 @@
 import { createCodeBlockSpec, plainContentToString } from "@blocknote/core";
 import { createReactBlockSpec, type ReactCustomBlockRenderProps } from "@blocknote/react";
-import { Check, Copy, WrapText } from "lucide-react";
+import { Check, ChevronsDownUp, ChevronsUpDown, Copy, WrapText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
@@ -21,15 +21,73 @@ import { noteCodeLanguages } from "./note-code-languages.ts";
 
 const officialCodeBlock = createCodeBlockSpec();
 
+/** 折叠状态按块 id 记在本地存储，不写进笔记正文结构，导出和 Markdown 转换不受影响。 */
+const COLLAPSED_STORAGE_PREFIX = "sololab.notes.codeCollapsed:";
+
+function readCodeCollapsed(id: string): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_STORAGE_PREFIX + id) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeCodeCollapsed(id: string, collapsed: boolean) {
+  try {
+    const key = COLLAPSED_STORAGE_PREFIX + id;
+    if (collapsed) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
+  } catch {
+    // 本地存储不可用时只在当前会话保持折叠状态。
+  }
+}
+
+/** 统计代码行数，末尾单个换行不额外算作一行。 */
+export function countCodeLines(text: string): number {
+  if (!text) return 0;
+  const normalized = text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (!normalized) return 1;
+  return normalized.split("\n").length;
+}
+
 function NoteCodeBlock({
   block,
   editor,
   contentRef,
 }: ReactCustomBlockRenderProps<typeof officialCodeBlock.config>) {
   const [wrap, setWrap] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => readCodeCollapsed(block.id));
   const [copied, setCopied] = useState(false);
   const resetCopied = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
+
   useEffect(() => () => clearTimeout(resetCopied.current), []);
+
+  const updateCollapsed = (next: boolean) => {
+    setCollapsed(next);
+    writeCodeCollapsed(block.id, next);
+  };
+
+  // 光标从外部通过方向键等移进折叠的代码块时自动展开，避免光标落入隐藏区域。
+  useEffect(() => {
+    const isInside = () => {
+      try {
+        return editor.getTextCursorPosition().block.id === block.id;
+      } catch {
+        return false;
+      }
+    };
+    let wasInside = isInside();
+    return editor.onSelectionChange(() => {
+      const inside = isInside();
+      if (inside && !wasInside && collapsedRef.current) {
+        setCollapsed(false);
+        writeCodeCollapsed(block.id, false);
+      }
+      wasInside = inside;
+    });
+  }, [editor, block.id]);
 
   const copyCode = async () => {
     try {
@@ -44,48 +102,94 @@ function NoteCodeBlock({
     }
   };
 
+  const lineCount = collapsed
+    ? countCodeLines(plainContentToString(editor.getBlock(block.id)?.content ?? block.content))
+    : 0;
+
   return (
-    <div className="note-code-block" data-wrap={wrap}>
-      <div className="flex items-center justify-between gap-2 px-2 py-1.5" contentEditable={false}>
-        <Select
-          value={block.props.language}
-          disabled={!editor.isEditable}
-          onValueChange={(language) => editor.updateBlock(block, { props: { language } })}
-        >
-          <SelectTrigger
-            size="sm"
-            className="max-w-48 border-0 bg-transparent shadow-none"
-            aria-label="代码语言"
+    <div className="note-code-block" data-wrap={wrap} data-collapsed={collapsed}>
+      <div
+        className={
+          collapsed
+            ? "flex items-center justify-between gap-2 px-3 py-1.5"
+            : "flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5"
+        }
+        contentEditable={false}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Select
+            value={block.props.language}
+            disabled={!editor.isEditable}
+            onValueChange={(language) => editor.updateBlock(block, { props: { language } })}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {!Object.hasOwn(noteCodeLanguages, block.props.language) && (
-              <SelectItem value={block.props.language}>{block.props.language}</SelectItem>
-            )}
-            {Object.entries(noteCodeLanguages).map(([language, label]) => (
-              <SelectItem key={language} value={language}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="sm"
+              className="h-7 max-w-48 border-0 bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:text-foreground"
+              aria-label="代码语言"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {!Object.hasOwn(noteCodeLanguages, block.props.language) && (
+                <SelectItem value={block.props.language}>{block.props.language}</SelectItem>
+              )}
+              {Object.entries(noteCodeLanguages).map(([language, label]) => (
+                <SelectItem key={language} value={language}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {collapsed && (
+            <button
+              type="button"
+              title="点击展开代码"
+              className="rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground/80 tabular-nums transition-colors hover:bg-accent hover:text-foreground"
+              onClick={() => updateCollapsed(false)}
+            >
+              {lineCount > 0 ? `${lineCount} 行` : "空代码"}
+            </button>
+          )}
+        </div>
         <TooltipProvider>
           <div className="flex shrink-0 items-center gap-1">
+            {!collapsed && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className={
+                      wrap
+                        ? "bg-accent text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }
+                    aria-label="自动换行"
+                    aria-pressed={wrap}
+                    onClick={() => setWrap(!wrap)}
+                  >
+                    <WrapText className="size-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="whitespace-nowrap">
+                  {wrap ? "关闭自动换行" : "开启自动换行"}
+                </TooltipContent>
+              </Tooltip>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="自动换行"
-                  aria-pressed={wrap}
-                  onClick={() => setWrap(!wrap)}
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={copied ? "已复制" : "复制代码"}
+                  onClick={() => void copyCode()}
                 >
-                  <WrapText className="size-4" />
+                  {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="whitespace-nowrap">
-                {wrap ? "关闭自动换行" : "开启自动换行"}
+                {copied ? "已复制" : "复制代码"}
               </TooltipContent>
             </Tooltip>
             <Tooltip>
@@ -93,14 +197,20 @@ function NoteCodeBlock({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={copied ? "已复制" : "复制代码"}
-                  onClick={() => void copyCode()}
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={collapsed ? "展开代码" : "收起代码"}
+                  aria-expanded={!collapsed}
+                  onClick={() => updateCollapsed(!collapsed)}
                 >
-                  {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                  {collapsed ? (
+                    <ChevronsUpDown className="size-3.5" />
+                  ) : (
+                    <ChevronsDownUp className="size-3.5" />
+                  )}
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="whitespace-nowrap">
-                {copied ? "已复制" : "复制代码"}
+                {collapsed ? "展开代码" : "收起代码"}
               </TooltipContent>
             </Tooltip>
           </div>

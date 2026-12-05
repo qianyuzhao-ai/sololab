@@ -53,7 +53,7 @@ function NoteLink({ id }: { id: string }) {
       role="link"
       tabIndex={-1}
       title={target.trail ? `${target.trail} / ${target.title}` : target.title}
-      className="inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:bg-accent"
+      className="inline-flex cursor-pointer items-center gap-1 rounded-sm px-0.5 font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors hover:bg-accent hover:decoration-foreground/70"
       onClick={() => links.open(target.id)}
       onKeyDown={(event) => {
         if (event.key === "Enter") links.open(target.id);

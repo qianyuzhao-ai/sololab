@@ -45,3 +45,12 @@ export const CommonFormats: Story = {
 };
 
 export const LongName: Story = { args: { name: "一个很长很长的文件名用于验证省略和完整提示.pdf" } };
+
+export const SentReadOnly: Story = {
+  render: () => (
+    <div className="flex flex-wrap items-end gap-3 rounded-2xl bg-muted p-4">
+      <CodingAttachmentCard name="面试讲故事.mp4" path="/example/面试讲故事.mp4" kind="file" />
+      <CodingAttachmentCard name="sololab" path="/example/sololab" kind="folder" />
+    </div>
+  ),
+};

@@ -61,7 +61,7 @@ export function CodingNotesPanel({
                   title="引用到对话"
                   disabled={!current}
                   onClick={() => {
-                    // 把当前笔记作为 @ 标签挂到输入框上方，发送时自动带上页面 id 让 Agent 走笔记 MCP 读写。
+                    // 把当前笔记作为 @ 内联标签插入到输入框正文，发送时自动带上页面 id 让 Agent 走笔记 MCP 读写。
                     if (current) {
                       mentionRequests.send({
                         kind: "note",
@@ -105,7 +105,11 @@ export function CodingNotesPanel({
               sidebarOpen={listOpen}
               sidebarClassName="w-52"
               onSelectedChange={(note) => {
-                setCurrent(note);
+                setCurrent((prev) =>
+                  prev?.id === note?.id && prev?.title === note?.title && prev?.icon === note?.icon
+                    ? prev
+                    : note,
+                );
                 onNoteChange?.(note);
               }}
             />

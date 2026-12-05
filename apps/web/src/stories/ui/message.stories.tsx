@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Avatar, AvatarFallback } from "../../components/ui/avatar.tsx";
 import { Bubble, BubbleContent } from "../../components/ui/bubble.tsx";
 import {
   Message,
@@ -12,15 +11,22 @@ import {
 const meta = { title: "shadcn/Message 消息", component: Message } satisfies Meta<typeof Message>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+function FallbackAvatar({ label }: { label: string }) {
+  return (
+    <span className="flex size-8 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
+      {label}
+    </span>
+  );
+}
+
 export const Alignments: Story = {
   render: () => (
     <div className="flex w-96 flex-col gap-8">
       {(["start", "end"] as const).map((align) => (
         <Message key={align} align={align}>
           <MessageAvatar>
-            <Avatar>
-              <AvatarFallback>{align === "start" ? "AI" : "HG"}</AvatarFallback>
-            </Avatar>
+            <FallbackAvatar label={align === "start" ? "AI" : "HG"} />
           </MessageAvatar>
           <MessageContent>
             <MessageHeader>{align === "start" ? "助手" : "你"}</MessageHeader>
@@ -39,9 +45,7 @@ export const WithoutFooter: Story = {
     <div className="w-96">
       <Message>
         <MessageAvatar>
-          <Avatar>
-            <AvatarFallback>AI</AvatarFallback>
-          </Avatar>
+          <FallbackAvatar label="AI" />
         </MessageAvatar>
         <MessageContent>
           <MessageHeader>助手</MessageHeader>

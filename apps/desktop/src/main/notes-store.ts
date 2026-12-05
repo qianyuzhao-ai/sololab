@@ -123,12 +123,24 @@ export class NotesStore {
   tree(): PageTreeNode[] {
     const rows = this.#db
       .prepare(
-        "SELECT id, parent_id, title, icon FROM pages WHERE deleted_at IS NULL ORDER BY position, created_at",
+        "SELECT id, parent_id, title, icon, updated_at FROM pages WHERE deleted_at IS NULL ORDER BY position, created_at",
       )
-      .all() as { id: string; parent_id: string | null; title: string; icon: string | null }[];
+      .all() as {
+      id: string;
+      parent_id: string | null;
+      title: string;
+      icon: string | null;
+      updated_at: string;
+    }[];
     const nodes = new Map<string, PageTreeNode>();
     for (const row of rows)
-      nodes.set(row.id, { id: row.id, title: row.title, icon: row.icon, children: [] });
+      nodes.set(row.id, {
+        id: row.id,
+        title: row.title,
+        icon: row.icon,
+        updatedAt: row.updated_at,
+        children: [],
+      });
     const roots: PageTreeNode[] = [];
     for (const row of rows) {
       const node = nodes.get(row.id);

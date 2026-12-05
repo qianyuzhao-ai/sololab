@@ -4,13 +4,21 @@
  */
 import type {
   AttachmentKind,
+  BrowserControlEvent,
   BrowserEvent,
   BrowserRect,
+  DesktopNotificationClickEvent,
+  DesktopNotificationInput,
+  DesktopNotificationResult,
   FileDirectoryEntry,
   FileReadResult,
   FileSearchHit,
   FileWatchEvent,
+  GitBranchActionResult,
+  GitBranchesInfo,
+  GitCreateBranchInput,
   GitExecResult,
+  GitSwitchBranchInput,
   TerminalEvent,
 } from "@sololab/desktop/api";
 import { desktop } from "./platform.ts";
@@ -35,6 +43,14 @@ export function droppedAttachments(files: File[]): Promise<[path: string, kind: 
   return desktop().agent.droppedAttachments(files);
 }
 
+export function pastedAttachments(files: File[]): Promise<[path: string, kind: AttachmentKind][]> {
+  return desktop().agent.pastedAttachments(files);
+}
+
+export function pasteClipboardImages(): Promise<[path: string, kind: AttachmentKind][]> {
+  return desktop().agent.pasteClipboardImages();
+}
+
 // ---- 窗口和系统 ----
 
 /** 用系统浏览器打开链接。 */
@@ -45,6 +61,28 @@ export function openExternal(url: string): Promise<void> {
 /** 让窗口外观（红绿灯、标题栏）跟界面的深浅色一致。 */
 export function syncWindowTheme(theme: Preferences["theme"]): Promise<void> {
   return desktop().app.setTheme(theme);
+}
+
+/** 请求主进程发起原生桌面通知。 */
+export function showDesktopNotification(
+  input: DesktopNotificationInput,
+): Promise<DesktopNotificationResult> {
+  return desktop().notifications.show(input);
+}
+
+/** 主动收起指定 tag 或关联会话的系统通知。 */
+export function dismissDesktopNotification(target: {
+  tag?: string;
+  sessionId?: string;
+}): Promise<void> {
+  return desktop().notifications.dismiss(target);
+}
+
+/** 监听用户点击系统通知事件。 */
+export function onDesktopNotificationClick(
+  listener: (event: DesktopNotificationClickEvent) => void,
+): () => void {
+  return desktop().notifications.onClick(listener);
 }
 
 // ---- 终端 ----
@@ -124,6 +162,10 @@ export function openInChrome(url: string): Promise<void> {
   return desktop().browser.openInChrome(url);
 }
 
+export function onBrowserControl(listener: (event: BrowserControlEvent) => void): () => void {
+  return desktop().browser.onControl(listener);
+}
+
 // ---- 文件 ----
 
 export function fileOpenWithApps(): Promise<string[]> {
@@ -176,4 +218,22 @@ export function searchWorkspaceFiles(root: string, query: string): Promise<FileS
 
 export function gitExec(cwd: string, args: string[]): Promise<GitExecResult> {
   return desktop().files.gitExec(cwd, args);
+}
+
+export function gitListBranches(cwd: string): Promise<GitBranchesInfo> {
+  return desktop().files.gitListBranches(cwd);
+}
+
+export function gitSwitchBranch(
+  cwd: string,
+  input: GitSwitchBranchInput,
+): Promise<GitBranchActionResult> {
+  return desktop().files.gitSwitchBranch(cwd, input);
+}
+
+export function gitCreateBranch(
+  cwd: string,
+  input: GitCreateBranchInput,
+): Promise<GitBranchActionResult> {
+  return desktop().files.gitCreateBranch(cwd, input);
 }

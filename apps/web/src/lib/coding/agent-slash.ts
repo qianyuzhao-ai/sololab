@@ -1,4 +1,4 @@
-import type { AvailableCommand } from "@sololab/desktop/api";
+import type { AvailableCommand, SkillEntry } from "@sololab/desktop/api";
 
 export type LocalSlashCommandId = "new" | "fork" | "diff" | "status" | "init";
 
@@ -69,10 +69,69 @@ export function formatAgentCommandDescription(command: AvailableCommand): string
   return AGENT_COMMAND_NOTES[command.name.toLowerCase()] ?? command.description;
 }
 
+export type ActiveSlashQuery = {
+  /** `/` 字符在文本中的下标。 */
+  start: number;
+  /** 当前光标位置（`/query` 结束下标）。 */
+  end: number;
+  /** `/` 后面的搜索词（不含 `/`）。 */
+  query: string;
+  /** 该 `/` 是否位于整条消息最前面（前面没有实际正文或已有标签）。 */
+  atStart: boolean;
+};
+
 /** 输入框开头敲 / 且只有一行时返回 / 后的文本，否则返回 undefined。 */
 export function agentSlashText(draft: string): string | undefined {
   if (!draft.startsWith("/") || draft.includes("\n")) return undefined;
   return draft.slice(1);
+}
+
+/**
+ * 识别句首或空白后面正在输入的 `/query`，排除 `读/写`、`https://`、`src/foo`、`@sololab/api` 以及已有标签区间。
+ */
+export function findActiveSlashQuery(
+  draft: string,
+  cursor: number = draft.length,
+  occupiedRanges: readonly { from: number; to: number }[] = [],
+): ActiveSlashQuery | undefined {
+  if (!draft) return undefined;
+  const end = Math.max(0, Math.min(cursor, draft.length));
+  if (occupiedRanges.some((range) => range.from < end && end < range.to)) {
+    return undefined;
+  }
+
+  let stopBoundary = 0;
+  for (const range of occupiedRanges) {
+    if (range.to <= end && range.to > stopBoundary) {
+      stopBoundary = range.to;
+    }
+  }
+  const minIndex = Math.max(stopBoundary, end - 49);
+
+  for (let index = end - 1; index >= minIndex; index--) {
+    const ch = draft[index];
+    if (!ch || /\s/.test(ch)) {
+      return undefined;
+    }
+    if (ch === "/") {
+      if (index > stopBoundary) {
+        const prev = draft[index - 1] ?? "";
+        if (!prev || !/\s/.test(prev)) {
+          return undefined;
+        }
+      }
+      const atStart =
+        draft.slice(0, index).trim().length === 0 &&
+        !occupiedRanges.some((range) => range.to <= index);
+      return {
+        start: index,
+        end,
+        query: draft.slice(index + 1, end),
+        atStart,
+      };
+    }
+  }
+  return undefined;
 }
 
 export function parseLocalSlash(
@@ -109,27 +168,61 @@ function matchAgentCommands(
   return [...prefix, ...contains];
 }
 
-export function filterAgentSlash(
-  draft: string,
+function matchLocalSkills(
+  skills: readonly SkillEntry[],
+  query: string,
+  typingArgument: boolean,
+): SkillEntry[] {
+  const token = query.split(" ")[0] ?? "";
+  if (typingArgument) {
+    return skills.filter(
+      (s) => s.name.toLowerCase() === token || s.dirName.toLowerCase() === token,
+    );
+  }
+  const prefix = skills.filter(
+    (s) => s.name.toLowerCase().startsWith(token) || s.dirName.toLowerCase().startsWith(token),
+  );
+  const contains = skills.filter(
+    (s) =>
+      !s.name.toLowerCase().startsWith(token) &&
+      !s.dirName.toLowerCase().startsWith(token) &&
+      (s.name.toLowerCase().includes(token) ||
+        s.dirName.toLowerCase().includes(token) ||
+        s.description.toLowerCase().includes(token)),
+  );
+  return [...prefix, ...contains];
+}
+
+export function filterAgentSlashQuery(
+  rawQuery: string,
   agentCommands: AvailableCommand[],
-  options: { localCommands?: LocalSlashCommand[]; canFork?: boolean } = {},
+  options: {
+    localCommands?: LocalSlashCommand[];
+    canFork?: boolean;
+    includeLocal?: boolean;
+    localSkills?: readonly SkillEntry[];
+  } = {},
 ): {
   core: AvailableCommand[];
   local: LocalSlashCommand[];
+  localSkills: SkillEntry[];
   skills: AvailableCommand[];
   hiddenSkillCount: number;
 } {
-  const text = agentSlashText(draft);
-  if (text === undefined) return { core: [], local: [], skills: [], hiddenSkillCount: 0 };
-
-  const baseLocal = (options.localCommands ?? LOCAL_SLASH_COMMANDS).filter(
-    (c) => !(c.needsFork && options.canFork === false),
-  );
-  const query = text.replace(/\s+/g, " ").trimStart().toLowerCase();
+  const baseLocal =
+    options.includeLocal === false
+      ? []
+      : (options.localCommands ?? LOCAL_SLASH_COMMANDS).filter(
+          (c) => !(c.needsFork && options.canFork === false),
+        );
+  const query = rawQuery.replace(/\s+/g, " ").trimStart().toLowerCase();
   const typingArgument = query.includes(" ");
 
   const localPrefix = baseLocal.filter((c) => c.name.toLowerCase().startsWith(query));
-  const localParsed = parseLocalSlash(draft, baseLocal)?.command;
+  const localParsed =
+    options.includeLocal === false
+      ? undefined
+      : parseLocalSlash(`/${rawQuery}`, baseLocal)?.command;
   const localContains = typingArgument
     ? []
     : baseLocal.filter(
@@ -144,21 +237,56 @@ export function filterAgentSlash(
   const coreAll = dedupedAgent.filter(isCoreAgentCommand);
   const skillsAll = dedupedAgent.filter((c) => !isCoreAgentCommand(c));
 
+  // 已在 .agents/skills/ 扫出的同名 Skill 由 localSkills 统一承载，避免重复出现。
+  const localSkillList = [...(options.localSkills ?? [])];
+  const localSkillNames = new Set(
+    localSkillList.flatMap((s) => [s.name.trim().toLowerCase(), s.dirName.trim().toLowerCase()]),
+  );
+  const dedupedSkillsAll = skillsAll.filter(
+    (c) => !localSkillNames.has(c.name.trim().toLowerCase()),
+  );
+
   if (!query) {
+    const visibleLocalSkills = localSkillList.slice(0, 6);
     return {
       core: coreAll,
       local,
+      localSkills: visibleLocalSkills,
       skills: [],
-      hiddenSkillCount: skillsAll.length,
+      hiddenSkillCount:
+        Math.max(0, localSkillList.length - visibleLocalSkills.length) + dedupedSkillsAll.length,
     };
   }
 
   return {
     core: matchAgentCommands(coreAll, query, typingArgument),
     local,
-    skills: matchAgentCommands(skillsAll, query, typingArgument),
+    localSkills: matchLocalSkills(localSkillList, query, typingArgument),
+    skills: matchAgentCommands(dedupedSkillsAll, query, typingArgument),
     hiddenSkillCount: 0,
   };
+}
+
+export function filterAgentSlash(
+  draft: string,
+  agentCommands: AvailableCommand[],
+  options: {
+    localCommands?: LocalSlashCommand[];
+    canFork?: boolean;
+    localSkills?: readonly SkillEntry[];
+  } = {},
+): {
+  core: AvailableCommand[];
+  local: LocalSlashCommand[];
+  localSkills: SkillEntry[];
+  skills: AvailableCommand[];
+  hiddenSkillCount: number;
+} {
+  const text = agentSlashText(draft);
+  if (text === undefined) {
+    return { core: [], local: [], localSkills: [], skills: [], hiddenSkillCount: 0 };
+  }
+  return filterAgentSlashQuery(text, agentCommands, options);
 }
 
 export function localSlashUnavailable(

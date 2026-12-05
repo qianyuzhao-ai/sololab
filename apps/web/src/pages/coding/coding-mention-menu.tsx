@@ -1,4 +1,4 @@
-import { Brain, NotebookText, PenTool, Plug } from "lucide-react";
+import { Brain, Globe, NotebookText, PenTool, Plug } from "lucide-react";
 import { useEffect, useRef } from "react";
 import {
   Command,
@@ -12,7 +12,10 @@ import type { LocalMcpServerId, MentionMenuEntry } from "../../lib/coding/agent-
 import { findLocalMcp, type LocalMcpIconName } from "../../lib/coding/local-mcps.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 
-const itemClass = "data-selected:bg-accent data-selected:text-accent-foreground";
+// shadcn 的 CommandItem 选中时用 bg-muted，深色模式下看不出选中态；
+// 末尾还会默认渲染一个带 ml-auto 的隐藏 CheckIcon，会抢占右侧空间并把路径标签挤偏，这里一并藏掉。
+const itemClass =
+  "data-selected:bg-accent data-selected:text-accent-foreground [&>svg:last-child]:hidden";
 
 export function McpMentionIcon({
   server,
@@ -27,6 +30,7 @@ export function McpMentionIcon({
   if (resolved === "notes") return <NotebookText aria-hidden="true" className={className} />;
   if (resolved === "memory") return <Brain aria-hidden="true" className={className} />;
   if (resolved === "canvas") return <PenTool aria-hidden="true" className={className} />;
+  if (resolved === "browser") return <Globe aria-hidden="true" className={className} />;
   return <Plug aria-hidden="true" className={className} />;
 }
 
@@ -87,7 +91,7 @@ export function CodingMentionMenu({
         {notes.length > 0 && (
           <CommandGroup heading="笔记页面">
             {notes.map((entry) => {
-              const hint = entry.unavailable ?? entry.note.trail ?? entry.note.snippet;
+              const hint = entry.unavailable || entry.note.trail || entry.note.snippet;
               return (
                 <CommandItem
                   key={entry.key}
@@ -101,9 +105,9 @@ export function CodingMentionMenu({
                   className={`${itemClass} ${entry.unavailable ? "opacity-50" : ""}`}
                 >
                   <PageIcon icon={entry.note.icon} />
-                  <span className="min-w-0 truncate">{entry.note.title}</span>
+                  <span className="min-w-0 flex-1 truncate">{entry.note.title}</span>
                   {hint && (
-                    <span className="ml-auto max-w-56 shrink-0 truncate text-right text-xs text-muted-foreground">
+                    <span className="max-w-56 shrink-0 truncate text-right text-xs text-muted-foreground">
                       {hint}
                     </span>
                   )}

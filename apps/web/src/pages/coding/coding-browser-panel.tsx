@@ -1,4 +1,4 @@
-import type { BrowserEvent, ConsoleError } from "@sololab/desktop/api";
+import type { BrowserEvent, BrowserRect, ConsoleError } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -94,13 +94,13 @@ export function CodingBrowserPanel({
   ...controls
 }: {
   tabId: string;
-  project: string;
+  project?: string;
   initialUrl?: string;
   visible: boolean;
   showHeader?: boolean;
   headerTabs?: ReactNode;
   /** 在终端面板里新开一个标签跑命令（启动服务用）。 */
-  onRunCommand: (title: string, command: string) => void;
+  onRunCommand?: (title: string, command: string) => void;
   /** 网页内请求新开标签时由外层面板创建新标签。 */
   onOpenUrl?: (url: string) => void;
   /** 同步当前标签的网址、标题、加载状态给外层标签栏。 */
@@ -125,6 +125,8 @@ export function CodingBrowserPanel({
   const [adding, setAdding] = useState(false);
   const placeholder = useRef<HTMLDivElement>(null);
   const created = useRef(false);
+  const opening = useRef(false);
+  const mountedRef = useRef(true);
   const sent = useRef<string>(undefined);
   const onOpenUrlRef = useRef(onOpenUrl);
   onOpenUrlRef.current = onOpenUrl;
@@ -156,58 +158,72 @@ export function CodingBrowserPanel({
     openUrlRef.current(initialUrl);
   }, [initialUrl]);
 
+  const onEventRef = useRef<(event: BrowserEvent) => void>(null);
+  onEventRef.current = (event: BrowserEvent) => {
+    if (event.type === "load") {
+      setUrl(event.url);
+      setLoading(event.loading);
+      setAddress(event.url);
+    } else if (event.type === "title") {
+      setTitle(event.title || "");
+    } else if (event.type === "consoleError") {
+      setErrors((previous) => appendConsoleError(previous, event.error));
+    } else if (event.type === "consoleCleared") {
+      setErrors([]);
+    } else if (onOpenUrlRef.current) {
+      onOpenUrlRef.current(event.url);
+    } else {
+      openUrlRef.current(event.url);
+    }
+  };
+
+  const openNativeRef = useRef<(target: BrowserRect) => void>(null);
+  openNativeRef.current = (target: BrowserRect) => {
+    if (!url || created.current || opening.current) return;
+    opening.current = true;
+    sent.current = JSON.stringify({ ...target, visible: true });
+    void browserOpen(tabId, url, target, (event) => onEventRef.current?.(event))
+      .then(() => {
+        opening.current = false;
+        if (!mountedRef.current) {
+          void browserClose(tabId).catch(() => {});
+          return;
+        }
+        created.current = true;
+      })
+      .catch(() => {
+        opening.current = false;
+        if (mountedRef.current) setError("无法打开这个网址。");
+      });
+  };
+
   // 卸载时关掉原生 WebView。
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (created.current) {
         void browserClose(tabId).catch(() => {});
         created.current = false;
       }
-    },
-    [tabId],
-  );
-
-  // 第一次需要显示网页时创建原生 WebView。
-  useEffect(() => {
-    if (!isDesktop || !visible || !url || created.current) return;
-    const rect = placeholder.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) return;
-    created.current = true;
-    const onEvent = (event: BrowserEvent) => {
-      if (event.type === "load") {
-        setUrl(event.url);
-        setLoading(event.loading);
-        setAddress(event.url);
-      } else if (event.type === "title") {
-        setTitle(event.title || "");
-      } else if (event.type === "consoleError") {
-        setErrors((previous) => appendConsoleError(previous, event.error));
-      } else if (event.type === "consoleCleared") {
-        setErrors([]);
-      } else if (onOpenUrlRef.current) {
-        onOpenUrlRef.current(event.url);
-      } else {
-        openUrlRef.current(event.url);
-      }
     };
-    const target = viewportRect(rect, prefs.viewport);
-    void browserOpen(tabId, url, target, onEvent).catch(() => {
-      created.current = false;
-      setError("无法打开这个网址。");
-    });
-    sent.current = JSON.stringify({ ...target, visible: true });
-  }, [tabId, visible, url, prefs.viewport]);
+  }, [tabId]);
 
-  // 每帧对一次：显示在占位区域上；不可见或有菜单、弹窗开着时藏起来。
+  // 每帧对一次：显示在占位区域上；不可见或有菜单、弹窗开着时藏起来；初次展开有宽度时创建原生视图。
   useEffect(() => {
     if (!isDesktop) return;
     let frame = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
-      if (!created.current) return;
       const rect = placeholder.current?.getBoundingClientRect();
       const blocked = Boolean(document.querySelector(OVERLAY));
       const show = visible && !blocked && rect && rect.width > 0;
+      if (!created.current) {
+        if (show && url && rect) {
+          openNativeRef.current?.(viewportRect(rect, prefs.viewport));
+        }
+        return;
+      }
       const target = show && rect ? viewportRect(rect, prefs.viewport) : undefined;
       const key = JSON.stringify(target ? { ...target, visible: true } : { visible: false });
       if (sent.current === key) return;
@@ -223,7 +239,7 @@ export function CodingBrowserPanel({
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [tabId, visible, prefs.viewport]);
+  }, [tabId, visible, url, prefs.viewport]);
 
   const navigate = (input: string) => {
     const nextUrl = normalizeAddress(input);
@@ -243,18 +259,19 @@ export function CodingBrowserPanel({
   };
 
   // 项目里配置的本机服务。
-  const configKey = ["workspace", "launch-config", project];
+  const configKey = ["workspace", "launch-config", project ?? ""];
   const [menuOpen, setMenuOpen] = useState(false);
   const showingNewTab = visible && !url;
   // 配置文件随时可能被人或 agent 改掉。
   // 只要新建标签页或服务器菜单在看着，就隔几秒重读一次；打开菜单时也立刻读一次。
   const servers = useQuery({
     queryKey: configKey,
-    enabled: isDesktop,
+    enabled: isDesktop && Boolean(project),
     retry: false,
     refetchOnMount: "always",
     refetchInterval: showingNewTab || menuOpen ? 3000 : false,
     queryFn: async () => {
+      if (!project) return [];
       try {
         const result = await readWorkspaceFile(joinPath(project, LAUNCH_CONFIG_PATH));
         const file = decodeFile(result.dataBase64);
@@ -265,8 +282,14 @@ export function CodingBrowserPanel({
     },
   });
   const running = useQuery({
-    queryKey: ["workspace", "launch-running", project, servers.data?.map((server) => server.port)],
-    enabled: (menuOpen || showingNewTab) && isDesktop && Boolean(servers.data?.length),
+    queryKey: [
+      "workspace",
+      "launch-running",
+      project ?? "",
+      servers.data?.map((server) => server.port),
+    ],
+    enabled:
+      Boolean(project) && (menuOpen || showingNewTab) && isDesktop && Boolean(servers.data?.length),
     refetchInterval: menuOpen || showingNewTab ? 2000 : false,
     queryFn: async () => {
       const ports = new Set<number>();
@@ -281,7 +304,7 @@ export function CodingBrowserPanel({
     const up = () => portOpen(server.port);
     if (await up()) return openUrl(targetUrl);
     setStarting(server.name);
-    onRunCommand(server.name, serverCommand(server));
+    onRunCommand?.(server.name, serverCommand(server));
     const deadline = Date.now() + SERVER_WAIT_MS;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, PORT_POLL_MS));
@@ -297,6 +320,7 @@ export function CodingBrowserPanel({
   };
 
   const saveServer = async (server: LaunchServer) => {
+    if (!project) throw new Error("请先选择项目");
     const path = joinPath(project, LAUNCH_CONFIG_PATH);
     // 先读原文件，在它上面改，别把别处写的东西冲掉。
     const current = await readWorkspaceFile(path)
@@ -373,10 +397,14 @@ export function CodingBrowserPanel({
                       );
                     })
                   ) : (
-                    <p className="px-2 py-1.5 text-sm text-muted-foreground">还没有配置服务。</p>
+                    <p className="px-2 py-1.5 text-sm text-muted-foreground">
+                      {project ? "还没有配置服务。" : "请先选择项目再配置本机服务。"}
+                    </p>
                   )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setAdding(true)}>添加服务器</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!project} onSelect={() => setAdding(true)}>
+                    添加服务器
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             }
@@ -513,7 +541,10 @@ export function CodingBrowserPanel({
             <ConsoleErrors
               errors={errors}
               onSend={(selected) =>
-                composerRequests.send({ project, text: formatConsoleErrors(selected) })
+                composerRequests.send({
+                  ...(project ? { project } : {}),
+                  text: formatConsoleErrors(selected),
+                })
               }
               onClear={() => setErrors([])}
             />
@@ -532,6 +563,7 @@ export function CodingBrowserPanel({
             <BrowserNote>内置浏览器只在 Mac App 里可用。</BrowserNote>
           ) : !url ? (
             <NewTabPage
+              hasProject={Boolean(project)}
               servers={servers.data ?? []}
               running={running.data}
               starting={starting}
@@ -630,12 +662,14 @@ function ConsoleErrors({
 
 /** 新建标签页：列出项目配置的本机服务，点右边的按钮启动（已经在跑就直接打开）。 */
 function NewTabPage({
+  hasProject,
   servers,
   running,
   starting,
   onStart,
   onAdd,
 }: {
+  hasProject: boolean;
   servers: LaunchServer[];
   running?: Set<number>;
   starting?: string;
@@ -645,7 +679,12 @@ function NewTabPage({
   return (
     <div className="flex h-full flex-col items-center px-6">
       <div className="flex w-full flex-1 items-center justify-center py-6">
-        {servers.length ? (
+        {!hasProject ? (
+          <div className="flex flex-col items-center gap-3 text-center">
+            <Globe aria-hidden="true" className="size-6 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">在上方地址栏输入 URL 即可访问网页。</p>
+          </div>
+        ) : servers.length ? (
           <ul
             aria-label="本机服务"
             className="w-full max-w-md overflow-hidden rounded-lg border border-border bg-background"
@@ -697,10 +736,12 @@ function NewTabPage({
           </div>
         )}
       </div>
-      <p className="shrink-0 pb-6 text-center text-sm text-muted-foreground">
-        运行服务器以预览你的应用，或输入 URL。
-        <br />在 <code className="font-mono">{LAUNCH_CONFIG_PATH}</code> 中编辑此列表。
-      </p>
+      {hasProject && (
+        <p className="shrink-0 pb-6 text-center text-sm text-muted-foreground">
+          运行服务器以预览你的应用，或输入 URL。
+          <br />在 <code className="font-mono">{LAUNCH_CONFIG_PATH}</code> 中编辑此列表。
+        </p>
+      )}
     </div>
   );
 }

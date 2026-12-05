@@ -1,6 +1,6 @@
 {
   "name": "@sololab/desktop",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -34,6 +34,7 @@
     "@blocknote/xl-ai": "0.57.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "ai": "6.0.320",
+    "electron-updater": "6.8.12",
     "node-pty": "1.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

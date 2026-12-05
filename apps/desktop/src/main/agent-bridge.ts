@@ -9,12 +9,13 @@
  * - 启动时自动注入 `NO_PROXY=127.0.0.1,localhost,::1`（保留已有值），保证本机 HTTP MCP 不走系统代理。
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 import { withLoopbackNoProxy } from "@sololab/agent-protocol";
 
 export const MAX_AGENT_MESSAGE_BYTES = 8 * 1024 * 1024;
 export const AGENT_STDERR_LINES = 500;
 const IO_TIMEOUT_MS = 5000;
+const SHUTDOWN_GRACE_MS = 800;
 
 export type AgentLaunch = {
   bin: string;
@@ -22,6 +23,61 @@ export type AgentLaunch = {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
 };
+
+/** 主进程各类 ACP 进程桥接器的统一接口（原生 stdio CLI 与内建协议翻译层共用）。 */
+export interface AgentProcessBridge {
+  readonly running: boolean;
+  stderr(): string[];
+  start(prepare: () => Promise<AgentLaunch>): Promise<void>;
+  send(message: string): Promise<void>;
+  stop(reason?: string): Promise<void>;
+  shutdown(): Promise<void>;
+}
+
+export type StrictLineSplitter = {
+  push: (chunk: Buffer | string) => void;
+  flush: () => void;
+};
+
+/**
+ * 严格仅按 LF（\n）切分 JSONL 文本流，剥除行尾可选 CR（\r）。
+ * Node 的 readline 会把 JSON 字符串里合法的 U+2028 / U+2029 当成换行拆碎，这里必须避开。
+ */
+export function createStrictLineSplitter(onLine: (line: string) => void): StrictLineSplitter {
+  const decoder = new StringDecoder("utf8");
+  let buffer = "";
+
+  const emitLines = () => {
+    let newlineIndex = buffer.indexOf("\n");
+    while (newlineIndex !== -1) {
+      let line = buffer.slice(0, newlineIndex);
+      if (line.endsWith("\r")) {
+        line = line.slice(0, -1);
+      }
+      buffer = buffer.slice(newlineIndex + 1);
+      onLine(line);
+      newlineIndex = buffer.indexOf("\n");
+    }
+  };
+
+  return {
+    push(chunk) {
+      buffer += typeof chunk === "string" ? chunk : decoder.write(chunk);
+      emitLines();
+    },
+    flush() {
+      buffer += decoder.end();
+      emitLines();
+      if (buffer.length > 0) {
+        const tail = buffer.endsWith("\r") ? buffer.slice(0, -1) : buffer;
+        buffer = "";
+        if (tail.length > 0) {
+          onLine(tail);
+        }
+      }
+    },
+  };
+}
 
 type RunningProcess = {
   child: ChildProcess;
@@ -34,7 +90,7 @@ export type AgentBridgeEvents = {
   onClose: (reason: string) => void;
 };
 
-export class AgentBridge {
+export class AgentBridge implements AgentProcessBridge {
   #running: RunningProcess | undefined;
   #starting: Promise<void> | undefined;
   #shuttingDown = false;
@@ -101,13 +157,17 @@ export class AgentBridge {
     };
 
     this.#stderr = [];
-    createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY }).on("line", (line) => {
+    const stdoutSplitter = createStrictLineSplitter((line) => {
       if (!reported && proc.stopReason === undefined) this.#events.onMessage(line);
     });
-    createInterface({ input: stderr, crlfDelay: Number.POSITIVE_INFINITY }).on("line", (line) => {
+    const stderrSplitter = createStrictLineSplitter((line) => {
       if (this.#stderr.length === AGENT_STDERR_LINES) this.#stderr.shift();
       this.#stderr.push(line);
     });
+    stdout.on("data", (chunk: Buffer | string) => stdoutSplitter.push(chunk));
+    stdout.on("end", () => stdoutSplitter.flush());
+    stderr.on("data", (chunk: Buffer | string) => stderrSplitter.push(chunk));
+    stderr.on("end", () => stderrSplitter.flush());
 
     // 进程已退出后写入会触发 EPIPE，交给 close 处理，不让它冒泡成未捕获异常。
     stdin.on("error", () => {});
@@ -147,23 +207,28 @@ export class AgentBridge {
     }
   }
 
-  /** 先 SIGTERM，5 秒未退出则 SIGKILL 清理进程组。 */
-  async stop(reason = "ACP Agent 已停止"): Promise<void> {
+  /** 先关 stdin 并发 SIGTERM，超时未退出则 SIGKILL 清理进程组。 */
+  async stop(reason = "ACP Agent 已停止", graceMs = IO_TIMEOUT_MS): Promise<void> {
     await this.#starting?.catch(() => {});
     const proc = this.#running;
     if (!proc) return;
     proc.stopReason ??= reason;
+    try {
+      proc.child.stdin?.end();
+    } catch {
+      // 忽略关闭失败。
+    }
     killGroup(proc.child, "SIGTERM");
-    await withTimeout(proc.closed, "停止超时").catch(() => {
+    await withTimeout(proc.closed, "停止超时", graceMs).catch(() => {
       killGroup(proc.child, "SIGKILL");
       return proc.closed;
     });
   }
 
-  /** App 退出时调用：停止子进程，之后拒绝再次启动。 */
+  /** App 退出时调用：缩短优雅等待上限（800ms），避免卡住应用退出，之后拒绝再次启动。 */
   async shutdown(): Promise<void> {
     this.#shuttingDown = true;
-    await this.stop();
+    await this.stop("ACP Agent 已停止", SHUTDOWN_GRACE_MS);
   }
 }
 
@@ -176,12 +241,16 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  message: string,
+  timeoutMs = IO_TIMEOUT_MS,
+): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
     promise,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), IO_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
     }),
   ]).finally(() => clearTimeout(timer));
 }

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { formatLocalAttachmentsPromptBlock } from "../../lib/coding/local-attachments.ts";
 import {
   applySessionUpdate,
   createSessionState,
@@ -97,7 +98,14 @@ export const SentAttachments: StoryObj<typeof meta> = {
         type: "userMessage",
         id: "attachments",
         blocks: [
-          { type: "text", text: "看看这张截图里的问题。" },
+          { type: "text", text: "看看这张截图和演示视频里的问题。" },
+          {
+            type: "text",
+            text: formatLocalAttachmentsPromptBlock([
+              { path: "/Users/demo/Videos/演示录屏.mp4", name: "演示录屏.mp4", kind: "file" },
+              { path: "/Users/demo/Developer/sololab", name: "sololab", kind: "folder" },
+            ]),
+          },
           {
             type: "image",
             mimeType: "image/png",
@@ -106,6 +114,62 @@ export const SentAttachments: StoryObj<typeof meta> = {
           { type: "localImage", path: "/Users/demo/Downloads/界面截图.png" },
           { type: "resource_link", name: "项目文档", uri: "file:///project/CLAUDE.md" },
         ],
+      },
+    ],
+  },
+};
+
+export const UpdateSteps: StoryObj<typeof meta> = {
+  args: {
+    items: [
+      {
+        type: "userMessage",
+        id: "steps-u1",
+        blocks: [{ type: "text", text: "帮我配置本地预检并完善 CI 与发布工作流" }],
+      },
+      {
+        type: "toolCall",
+        id: "tool-steps-1",
+        toolCallId: "steps-1",
+        name: "update_steps",
+        title: "Run update_steps",
+        kind: "other",
+        status: "completed",
+        content: [],
+        locations: [],
+        rawInput: {
+          steps: [
+            { title: "新增本地预检与钩子脚本", status: "in_progress" },
+            { title: "配置根与桌面端打包脚本", status: "pending" },
+            { title: "精简 PR CI 并新增发布工作流", status: "pending" },
+            { title: "补充单元测试并更新工程文档", status: "pending" },
+          ],
+        },
+      },
+      {
+        type: "toolCall",
+        id: "tool-steps-2",
+        toolCallId: "steps-2",
+        name: "update_steps",
+        title: "Run update_steps",
+        kind: "other",
+        status: "completed",
+        content: [],
+        locations: [],
+        rawInput: {
+          steps: [
+            { title: "新增本地预检与钩子脚本", status: "completed" },
+            { title: "配置根与桌面端打包脚本", status: "completed" },
+            { title: "精简 PR CI 并新增发布工作流", status: "completed" },
+            { title: "补充单元测试并更新工程文档", status: "completed" },
+          ],
+        },
+      },
+      {
+        type: "agentMessage",
+        id: "steps-m1",
+        text: "已完成所有预检脚本、CI 精简和发布工作流配置。",
+        blocks: [{ type: "text", text: "已完成所有预检脚本、CI 精简和发布工作流配置。" }],
       },
     ],
   },
@@ -191,6 +255,119 @@ export const AskQuestion: StoryObj<typeof meta> = {
             },
           ],
         },
+      },
+    ],
+  },
+};
+
+export const RunningProgressFolded: StoryObj<typeof meta> = {
+  args: {
+    isRunning: true,
+    items: [
+      {
+        type: "userMessage",
+        id: "r-u1",
+        blocks: [{ type: "text", text: "运行检查并修复问题" }],
+      },
+      {
+        type: "agentMessage",
+        id: "r-m1",
+        text: "已完成代码实现和单元测试，正在运行格式化、代码检查、类型检查、单元测试与构建，等待结果中。",
+        blocks: [
+          {
+            type: "text",
+            text: "已完成代码实现和单元测试，正在运行格式化、代码检查、类型检查、单元测试与构建，等待结果中。",
+          },
+        ],
+      },
+      {
+        type: "thought",
+        id: "r-th1",
+        text: "先运行 web 测试和全量构建看有没有报错。",
+      },
+      {
+        type: "toolCall",
+        id: "r-tc1",
+        toolCallId: "tc-web-test",
+        title: "pnpm --filter @sololab/web test && pnpm build",
+        kind: "execute",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        type: "toolCall",
+        id: "r-tc2",
+        toolCallId: "tc-desktop-test",
+        title: "pnpm --filter @sololab/desktop test",
+        kind: "execute",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        type: "agentMessage",
+        id: "r-m2",
+        text: "已修正收起状态下折叠内容测试断言，正在重新执行全量代码检查、类型检查、单元测试与构建，等待命令完成。",
+        blocks: [
+          {
+            type: "text",
+            text: "已修正收起状态下折叠内容测试断言，正在重新执行全量代码检查、类型检查、单元测试与构建，等待命令完成。",
+          },
+        ],
+      },
+      {
+        type: "thought",
+        id: "r-th2",
+        text: "等待后台检查命令完成。",
+      },
+      {
+        type: "toolCall",
+        id: "r-tc3",
+        toolCallId: "tc-final-check",
+        title: "pnpm format && pnpm lint && pnpm typecheck",
+        kind: "execute",
+        status: "in_progress",
+        content: [],
+        locations: [],
+      },
+    ],
+  },
+};
+
+export const PreReplyStepsFolded: StoryObj<typeof meta> = {
+  args: {
+    isRunning: true,
+    items: [
+      {
+        type: "userMessage",
+        id: "pre-u1",
+        blocks: [{ type: "text", text: "检查回复排版样式并定位相关文件" }],
+      },
+      {
+        type: "thought",
+        id: "pre-th1",
+        text: "先搜索 Markdown 组件被哪些页面引用，再逐个读取样式配置。",
+      },
+      {
+        type: "toolCall",
+        id: "pre-tc1",
+        toolCallId: "tc-grep-md",
+        title: 'grep -rn "Markdown" apps/web/src',
+        kind: "search",
+        status: "completed",
+        content: [],
+        locations: [],
+      },
+      {
+        type: "toolCall",
+        id: "pre-tc2",
+        toolCallId: "tc-read-style",
+        title: "读取 apps/web/src/styles.css",
+        kind: "read",
+        status: "in_progress",
+        content: [],
+        locations: [{ path: "/project/apps/web/src/styles.css" }],
       },
     ],
   },

@@ -26,6 +26,17 @@ type PriceRule = {
 
 /** 常见模型参考单价表（USD / 1M tokens）。 */
 const PRICE_RULES: readonly PriceRule[] = [
+  // DeepSeek 系列（需放在通用 pro / flash 规则之前，避免被 deepseek-v4-pro / deepseek-flash 误匹配）
+  {
+    label: "DeepSeek Flash",
+    match: /deepseek.*flash/i,
+    price: { inputPerM: 0.3, outputPerM: 1.2, cachedReadPerM: 0.006, cachedWritePerM: 0.3 },
+  },
+  {
+    label: "DeepSeek",
+    match: /deepseek/i,
+    price: { inputPerM: 1.32, outputPerM: 3.96, cachedReadPerM: 0.044, cachedWritePerM: 1.32 },
+  },
   // Gemini 4 / Antigravity 系列
   {
     label: "Gemini 4 Neon / Pro",

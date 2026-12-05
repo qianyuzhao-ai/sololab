@@ -5,23 +5,33 @@ import {
   type ErrorComponentProps,
   Outlet,
   redirect,
+  useLocation,
   useRouter,
 } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LaunchSplash } from "./components/launch-splash.tsx";
 import { Button } from "./components/ui/button.tsx";
+import {
+  computeRemainingSplashMs,
+  LAUNCH_SPLASH_TIMING,
+  type LaunchSplashPhase,
+  type LaunchSplashStage,
+  shouldShowInitialLaunchSplash,
+} from "./lib/launch-splash.ts";
+import { isDesktop } from "./lib/platform.ts";
 import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
 import { CanvasPage } from "./pages/canvas/canvas-page.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
+import { AISettingsPage } from "./pages/settings/ai-settings-page.tsx";
 import { CodingArchivedSettingsPage } from "./pages/settings/coding-archived-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { MemoryPage } from "./pages/settings/memory-page.tsx";
-import { NotesAIPage } from "./pages/settings/notes-ai-page.tsx";
+import { ScreenshotPage } from "./pages/settings/screenshot-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { UsageSettingsPage } from "./pages/settings/usage-settings-page.tsx";
-import { VoicePage } from "./pages/settings/voice-page.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -33,19 +43,103 @@ declare module "@tanstack/react-router" {
 /**
  * Coding 工作台一直挂着：切到笔记时只是藏起来，切回来对话、草稿、终端都还在。
  * 设置是盖在上面的弹窗，关掉以后回到原来的功能。
+ * 桌面端冷启动首次进首页时，在最上层盖一层轻量的启动动画，等本地项目与对话读完再平滑淡出。
  */
 function RootLayout() {
   const module = useActiveModule();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [splashPhase, setSplashPhase] = useState<LaunchSplashPhase>(() =>
+    shouldShowInitialLaunchSplash({ isDesktop, pathname }) ? "visible" : "done",
+  );
+  const [splashStage, setSplashStage] = useState<LaunchSplashStage>("connecting");
+  const [dismissMode, setDismissMode] = useState<"normal" | "immediate" | null>(null);
+  const [showSkipAction, setShowSkipAction] = useState(false);
+  const splashStartedAtRef = useRef(Date.now());
+
+  const requestSplashDismiss = useCallback((options?: { immediate?: boolean }) => {
+    const mode = options?.immediate ? "immediate" : "normal";
+    setDismissMode((current) => {
+      if (current === "immediate") return current;
+      if (current === "normal" && mode === "normal") return current;
+      return mode;
+    });
+  }, []);
+
+  // 启动期间如果通过快捷键或菜单跳去笔记、画布或设置，立刻撤掉启动动画让用户看到目标页面。
+  useEffect(() => {
+    if (splashPhase === "done") return;
+    if (!shouldShowInitialLaunchSplash({ isDesktop, pathname })) {
+      requestSplashDismiss({ immediate: true });
+    }
+  }, [pathname, requestSplashDismiss, splashPhase]);
+
+  // 慢启动时给用户逃生入口，到兜底上限自动进入工作台，避免被卡死在动画页。
+  useEffect(() => {
+    if (splashPhase !== "visible" || dismissMode !== null) return;
+    const skipTimer = setTimeout(
+      () => setShowSkipAction(true),
+      LAUNCH_SPLASH_TIMING.skipHintDelayMs,
+    );
+    const maxTimer = setTimeout(
+      () => requestSplashDismiss({ immediate: true }),
+      LAUNCH_SPLASH_TIMING.maxWaitMs,
+    );
+    return () => {
+      clearTimeout(skipTimer);
+      clearTimeout(maxTimer);
+    };
+  }, [dismissMode, requestSplashDismiss, splashPhase]);
+
+  // 收到就绪或立即退场信号后，按需补齐极短的最小展示时长，避免闪屏。
+  useEffect(() => {
+    if (splashPhase !== "visible" || dismissMode === null) return;
+    const waitMs = computeRemainingSplashMs({
+      startedAtMs: splashStartedAtRef.current,
+      nowMs: Date.now(),
+      immediate: dismissMode === "immediate",
+    });
+    if (waitMs === 0) {
+      setSplashPhase("exiting");
+      return;
+    }
+    const timer = setTimeout(() => setSplashPhase("exiting"), waitMs);
+    return () => clearTimeout(timer);
+  }, [dismissMode, splashPhase]);
+
+  // 淡出动画结束后彻底卸载启动层，不再占任何节点。
+  useEffect(() => {
+    if (splashPhase !== "exiting") return;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const exitMs = reducedMotion ? 0 : LAUNCH_SPLASH_TIMING.exitDurationMs;
+    const timer = setTimeout(() => setSplashPhase("done"), exitMs);
+    return () => clearTimeout(timer);
+  }, [splashPhase]);
+
   return (
     <>
-      <AppShell>
-        <div hidden={module !== "coding"} className="flex min-h-0 min-w-0 flex-1">
-          <CodingPage />
-        </div>
-        {module === "notes" && <NotesPage />}
-        {module === "canvas" && <CanvasPage />}
-      </AppShell>
+      <div aria-hidden={splashPhase === "visible" || undefined}>
+        <AppShell>
+          <div hidden={module !== "coding"} className="flex min-h-0 min-w-0 flex-1">
+            <CodingPage
+              onLaunchStageChange={setSplashStage}
+              onInitialLoadReady={requestSplashDismiss}
+            />
+          </div>
+          {module === "notes" && <NotesPage />}
+          {module === "canvas" && <CanvasPage />}
+        </AppShell>
+      </div>
       <Outlet />
+      {splashPhase !== "done" && (
+        <LaunchSplash
+          stage={splashStage}
+          exiting={splashPhase === "exiting"}
+          showSkipAction={showSkipAction}
+          onSkip={() => requestSplashDismiss({ immediate: true })}
+        />
+      )}
     </>
   );
 }
@@ -102,10 +196,24 @@ const generalRoute = createRoute({
   component: GeneralPage,
 });
 
+const aiSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/ai",
+  component: AISettingsPage,
+});
+
+const screenshotSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/screenshot",
+  component: ScreenshotPage,
+});
+
 const voiceRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/voice",
-  component: VoicePage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/ai" });
+  },
 });
 
 const memoryRoute = createRoute({
@@ -143,7 +251,9 @@ const codingArchivedSettingsRoute = createRoute({
 const notesAISettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/notes/ai",
-  component: NotesAIPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/ai" });
+  },
 });
 
 function RouteError({ error, reset }: ErrorComponentProps) {
@@ -197,6 +307,8 @@ export const router = createRouter({
     settingsRoute.addChildren([
       settingsIndexRoute,
       generalRoute,
+      screenshotSettingsRoute,
+      aiSettingsRoute,
       voiceRoute,
       memoryRoute,
       codingSettingsRoute,

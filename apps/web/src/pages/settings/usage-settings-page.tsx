@@ -2,7 +2,7 @@
  * 设置 → Coding → 用量 页面（`/settings/coding/usage`）。
  *
  * 采用 4 段式结构展示 SoloLab 本地 ACP 用量统计：
- * 1. 顶部筛选条（Agent 图标快捷切换 + 模型筛选 + 时间范围）；
+ * 1. 顶部筛选条（Agent 下拉筛选 + 模型筛选 + 时间范围）；
  * 2. 4 张核心 KPI 卡片 + 可折叠「更多指标」（Token 构成、平均 TTFT、输出速度）；
  * 3. 36 周 × 7 天用量热力图矩阵（展示每日 Token 消耗，悬停查看请求与成本明细）；
  * 4. 底部多 Tab 明细表（请求日志 / 按 Agent / 按模型 / 定价），菜单栏设置收进右上角弹出层。
@@ -55,7 +55,6 @@ const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
   { value: "all", label: "全部" },
 ];
 
-const DEFAULT_PRESET_TABS = ["agy", "grok"] as const;
 const LOG_PAGE_SIZE = 20;
 
 const PRESET_LABELS: Record<string, string> = {
@@ -63,6 +62,7 @@ const PRESET_LABELS: Record<string, string> = {
   grok: "Grok Build",
   codex: "Codex",
   claude: "Claude Code",
+  pi: "Pi",
   gemini: "Gemini CLI",
   custom: "自定义 Agent",
 };
@@ -101,6 +101,7 @@ export function UsageSettingsPage() {
   const [logsLoading, setLogsLoading] = useState(false);
   const [pricing, setPricing] = useState<UsagePriceItem[]>([]);
   const [settings, setSettings] = useState<UsageSettings | null>(null);
+  const [enabledPresets, setEnabledPresets] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
@@ -190,6 +191,12 @@ export function UsageSettingsPage() {
           if (active) setPricing(items);
         })
         .catch(() => {}),
+      desktop()
+        .agent.getConfig()
+        .then((snapshot) => {
+          if (active) setEnabledPresets(snapshot.config.enabledPresetIds);
+        })
+        .catch(() => {}),
     ]);
 
     const off = desktop().usage.onEvent((event) => {
@@ -205,13 +212,13 @@ export function UsageSettingsPage() {
     };
   }, [loadAll, range, presetFilter, modelFilter, logPage]);
 
-  const presetTabs = useMemo(() => {
-    const merged = new Set<string>(DEFAULT_PRESET_TABS);
+  const presetOptions = useMemo(() => {
+    const merged = new Set<string>(enabledPresets);
     for (const id of summary?.availablePresets ?? []) {
       if (id) merged.add(id);
     }
     return Array.from(merged);
-  }, [summary?.availablePresets]);
+  }, [enabledPresets, summary?.availablePresets]);
 
   const modelOptions = useMemo(() => summary?.availableModels ?? [], [summary?.availableModels]);
 
@@ -275,7 +282,7 @@ export function UsageSettingsPage() {
                     <div className="flex flex-col gap-0.5">
                       <span className="text-sm font-medium">macOS 菜单栏配额</span>
                       <span className="text-xs text-muted-foreground">
-                        常驻系统顶部菜单栏，查看 Antigravity 剩余限额与 Grok 今日用量。
+                        常驻系统顶部菜单栏，查看 Antigravity 订阅剩余配额与重置倒计时。
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-border pt-2.5">
@@ -327,42 +334,25 @@ export function UsageSettingsPage() {
             aria-label="筛选条件"
             className="flex flex-wrap items-center justify-between gap-3"
           >
-            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted p-1">
-              <Button
-                type="button"
-                size="sm"
-                variant={presetFilter === "all" ? "secondary" : "ghost"}
-                className="h-7 px-2.5 text-xs"
-                onClick={() => {
-                  setPresetFilter("all");
+            <div className="flex flex-wrap items-center gap-2">
+              <NativeSelect
+                aria-label="按 Agent 筛选"
+                className="h-8 text-xs"
+                value={presetFilter}
+                onChange={(event) => {
+                  setPresetFilter(event.target.value);
                   setModelFilter("all");
                   setLogPage(1);
                 }}
               >
-                全部
-              </Button>
-              {presetTabs.map((presetId) => (
-                <Button
-                  key={presetId}
-                  type="button"
-                  size="sm"
-                  title={formatPresetLabel(presetId)}
-                  aria-label={formatPresetLabel(presetId)}
-                  variant={presetFilter === presetId ? "secondary" : "ghost"}
-                  className="h-7 gap-1.5 px-2.5 text-xs"
-                  onClick={() => {
-                    setPresetFilter(presetId);
-                    setModelFilter("all");
-                    setLogPage(1);
-                  }}
-                >
-                  <AgentIcon presetId={presetId} className="size-3.5" />
-                  <span>{formatPresetLabel(presetId)}</span>
-                </Button>
-              ))}
-            </div>
+                <NativeSelectOption value="all">全部 Agent</NativeSelectOption>
+                {presetOptions.map((presetId) => (
+                  <NativeSelectOption key={presetId} value={presetId}>
+                    {formatPresetLabel(presetId)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
 
-            <div className="flex flex-wrap items-center gap-2">
               <NativeSelect
                 aria-label="按模型筛选"
                 className="h-8 text-xs"
@@ -379,23 +369,23 @@ export function UsageSettingsPage() {
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
-
-              <Tabs
-                value={range}
-                onValueChange={(value) => {
-                  setRange(value as UsageRange);
-                  setLogPage(1);
-                }}
-              >
-                <TabsList>
-                  {RANGE_OPTIONS.map((opt) => (
-                    <TabsTrigger key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
             </div>
+
+            <Tabs
+              value={range}
+              onValueChange={(value) => {
+                setRange(value as UsageRange);
+                setLogPage(1);
+              }}
+            >
+              <TabsList>
+                {RANGE_OPTIONS.map((opt) => (
+                  <TabsTrigger key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           </section>
 
           {/* 第 2 段：4 张核心 KPI 卡片 + 可折叠更多指标 */}

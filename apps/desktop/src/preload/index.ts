@@ -6,19 +6,26 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
   type AgentEvent,
+  type AgentPastedImageInput,
   type AgentRequestOutcome,
+  type BrowserControlEvent,
   type BrowserEvent,
   type CanvasEvent,
   channels,
   type DesktopApi,
+  type DesktopNotificationClickEvent,
   type FileWatchEvent,
+  type McpEvent,
   type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
+  type ScreenshotSettings,
+  type SkillEvent,
   type TerminalEvent,
+  type UpdateState,
   type UsageEvent,
   unwrapAgentOutcome,
-  type VoiceEvent,
+  type VoiceStreamEvent,
 } from "../shared/api.ts";
 
 /**
@@ -58,9 +65,35 @@ function onFor<T>(channel: string, id: string, listener: (event: T) => void): ()
 const terminals = new Map<string, () => void>();
 const browsers = new Map<string, () => void>();
 const noteAIListeners = new Map<string, () => void>();
-const voiceListeners = new Map<string, () => void>();
+const voiceStreamListeners = new Map<string, () => void>();
 
 const api: DesktopApi = {
+  ai: {
+    settings: () => invoke(channels.aiSettings),
+    saveSettings: (input) => invoke(channels.aiSaveSettings, input),
+    testConnection: (feature) => invoke(channels.aiTest, feature),
+  },
+  screenshot: {
+    settings: () => invoke(channels.screenshotSettings),
+    saveSettings: (input) => invoke(channels.screenshotSaveSettings, input),
+    permissionStatus: () => invoke(channels.screenshotPermissionStatus),
+    openPermissionSettings: () => invoke(channels.screenshotOpenPermissionSettings),
+    start: (options) => invoke(channels.screenshotStart, options),
+    getSession: (captureId, displayId) =>
+      invoke(channels.screenshotGetSession, captureId, displayId),
+    ready: (captureId, displayId) => invoke(channels.screenshotReady, captureId, displayId),
+    claimDisplay: (captureId, displayId) =>
+      invoke(channels.screenshotClaimDisplay, captureId, displayId),
+    copyAndClose: (captureId, pngBytes) =>
+      invoke(channels.screenshotCopyAndClose, captureId, pngBytes),
+    saveImage: (captureId, pngBytes) => invoke(channels.screenshotSaveImage, captureId, pngBytes),
+    cancel: (captureId) => invoke(channels.screenshotCancel, captureId),
+    translate: (captureId, request) => invoke(channels.screenshotTranslate, captureId, request),
+    cancelTranslate: (captureId) => invoke(channels.screenshotCancelTranslate, captureId),
+    openSettings: (captureId, path) => invoke(channels.screenshotOpenSettings, captureId, path),
+    onSettingsChanged: (listener) =>
+      on<ScreenshotSettings>(channels.screenshotSettingsChanged, listener),
+  },
   agent: {
     connect: (presetId) => invokeAgent(channels.agentConnect, presetId),
     status: () => invokeAgent(channels.agentStatus),
@@ -93,6 +126,26 @@ const api: DesktopApi = {
         channels.agentDroppedAttachments,
         files.map((file) => webUtils.getPathForFile(file)),
       ),
+    pastedAttachments: async (files) => {
+      if (files.length === 0) return [];
+      const items: AgentPastedImageInput[] = await Promise.all(
+        files.map(async (file): Promise<AgentPastedImageInput> => {
+          let filePath = "";
+          try {
+            filePath = webUtils.getPathForFile(file);
+          } catch {
+            filePath = "";
+          }
+          if (filePath) {
+            return { path: filePath, mimeType: file.type, name: file.name };
+          }
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          return { bytes, mimeType: file.type, name: file.name };
+        }),
+      );
+      return invoke(channels.agentPastedAttachments, items);
+    },
+    pasteClipboardImages: () => invoke(channels.agentPasteClipboardImages),
     getConfig: () => invokeAgent(channels.agentGetConfig),
     saveConfig: (input) => invokeAgent(channels.agentSaveConfig, input),
     probeAgent: (presetId) => invokeAgent(channels.agentProbe, presetId),
@@ -177,6 +230,7 @@ const api: DesktopApi = {
     clearData: () => invoke(channels.browserClearData),
     portOpen: (port) => invoke(channels.browserPortOpen, port),
     openInChrome: (url) => invoke(channels.browserOpenInChrome, url),
+    onControl: (listener) => on<BrowserControlEvent>(channels.browserControl, listener),
   },
   files: {
     openWithApps: () => invoke(channels.filesOpenWithApps),
@@ -192,6 +246,9 @@ const api: DesktopApi = {
     onChanged: (listener) => on<FileWatchEvent>(channels.filesChanged, listener),
     searchFiles: (root, query) => invoke(channels.filesSearch, root, query),
     gitExec: (cwd, args) => invoke(channels.filesGitExec, cwd, args),
+    gitListBranches: (cwd) => invoke(channels.filesGitListBranches, cwd),
+    gitSwitchBranch: (cwd, input) => invoke(channels.filesGitSwitchBranch, cwd, input),
+    gitCreateBranch: (cwd, input) => invoke(channels.filesGitCreateBranch, cwd, input),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),
@@ -251,28 +308,30 @@ const api: DesktopApi = {
     saveSettings: (input) => invoke(channels.voiceSaveSettings, input),
     testConnection: () => invoke(channels.voiceTest),
     requestMicrophonePermission: () => invoke(channels.voiceRequestMic),
-    async start(id, request, listener) {
-      voiceListeners.get(id)?.();
-      const off = onFor<VoiceEvent>(channels.voiceEvent, id, (event) => {
+    async startStream(id, listener) {
+      voiceStreamListeners.get(id)?.();
+      const off = onFor<VoiceStreamEvent>(channels.voiceStreamEvent, id, (event) => {
         listener(event);
-        if (event.type === "polished" || event.type === "error") {
+        if (event.type === "session-done" || event.type === "error") {
           off();
-          voiceListeners.delete(id);
+          voiceStreamListeners.delete(id);
         }
       });
-      voiceListeners.set(id, off);
+      voiceStreamListeners.set(id, off);
       try {
-        await invoke(channels.voiceStart, id, request);
+        await invoke(channels.voiceStreamStart, id);
       } catch (error) {
         off();
-        voiceListeners.delete(id);
+        voiceStreamListeners.delete(id);
         throw error;
       }
     },
-    async cancel(id) {
-      voiceListeners.get(id)?.();
-      voiceListeners.delete(id);
-      await invoke(channels.voiceCancel, id);
+    pushStreamAudio: (id, pcm16) => invoke(channels.voiceStreamAudio, id, pcm16),
+    finishStream: (id) => invoke(channels.voiceStreamFinish, id),
+    async cancelStream(id) {
+      voiceStreamListeners.get(id)?.();
+      voiceStreamListeners.delete(id);
+      await invoke(channels.voiceStreamCancel, id);
     },
   },
   app: {
@@ -280,6 +339,45 @@ const api: DesktopApi = {
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
     onNavigate: (listener) => on<string>(channels.appNavigate, listener),
+  },
+  notifications: {
+    show: (input) => invoke(channels.notificationsShow, input),
+    dismiss: (target) => invoke(channels.notificationsDismiss, target),
+    onClick: (listener) => on<DesktopNotificationClickEvent>(channels.notificationsClick, listener),
+  },
+  updater: {
+    state: () => invoke(channels.updaterState),
+    check: () => invoke(channels.updaterCheck),
+    quitAndInstall: () => invoke(channels.updaterQuitAndInstall),
+    onEvent: (listener) => on<UpdateState>(channels.updaterEvent, listener),
+  },
+  mcp: {
+    snapshot: () => invoke(channels.mcpSnapshot),
+    setBuiltinEnabled: (id, enabled) => invoke(channels.mcpSetBuiltinEnabled, id, enabled),
+    restartBuiltin: (id) => invoke(channels.mcpRestartBuiltin, id),
+    probeBuiltin: (id) => invoke(channels.mcpProbeBuiltin, id),
+    addExternal: (input) => invoke(channels.mcpAddExternal, input),
+    updateExternal: (id, input) => invoke(channels.mcpUpdateExternal, id, input),
+    setExternalEnabled: (id, enabled) => invoke(channels.mcpSetExternalEnabled, id, enabled),
+    removeExternal: (id) => invoke(channels.mcpRemoveExternal, id),
+    importExternals: (inputs) => invoke(channels.mcpImportExternals, inputs),
+    probeExternal: (id) => invoke(channels.mcpProbeExternal, id),
+    probeInput: (input) => invoke(channels.mcpProbeInput, input),
+    authorizeRemote: (input) => invoke(channels.mcpAuthorizeRemote, input),
+    cancelAuthorize: (url) => invoke(channels.mcpCancelAuthorize, url),
+    revokeRemoteAuth: (url) => invoke(channels.mcpRevokeRemoteAuth, url),
+    onEvent: (listener) => on<McpEvent>(channels.mcpEvent, listener),
+  },
+  skills: {
+    snapshot: () => invoke(channels.skillsSnapshot),
+    read: (id) => invoke(channels.skillsRead, id),
+    setEnabled: (id, enabled) => invoke(channels.skillsSetEnabled, id, enabled),
+    create: (input) => invoke(channels.skillsCreate, input),
+    pickImportSource: () => invoke(channels.skillsPickImportSource),
+    inspectImportSource: (sourcePath) => invoke(channels.skillsInspectImportSource, sourcePath),
+    importSkill: (input) => invoke(channels.skillsImport, input),
+    remove: (id) => invoke(channels.skillsRemove, id),
+    onEvent: (listener) => on<SkillEvent>(channels.skillsEvent, listener),
   },
 };
 

@@ -83,7 +83,7 @@ const mindmapBlock = createReactBlockSpec(
   },
   {
     render: ({ block, editor }) => (
-      <div className="flex w-full flex-col gap-2 rounded-lg border border-border bg-muted p-3">
+      <div className="my-1.5 flex w-full flex-col gap-2 rounded-lg border border-border bg-muted p-3">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Network aria-hidden="true" className="size-3.5" />
           思维导图（占位）
@@ -276,6 +276,8 @@ export function NoteEditor({
   );
   const editor = useCreateBlockNote({
     schema: noteSchema,
+    // 关掉浏览器自带的拼写检查，避免笔记里的英文词、命令、标识符被标红波浪线。
+    domAttributes: { editor: { spellcheck: "false" } },
     extensions: [
       noteSyntaxHighlighting,
       AIExtension({ transport, streamToolsProvider: noteAITools }),

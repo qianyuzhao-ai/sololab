@@ -55,6 +55,22 @@ describe("usage-pricing", () => {
     });
     expect(fast.costUsd).toBeCloseTo(4 + 6 + 1, 6);
   });
+
+  it("按 DeepSeek 与 DeepSeek Flash 单价估算费用", () => {
+    const flash = estimateTurnCost("deepseek/deepseek-flash", {
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cachedReadTokens: 1_000_000,
+    });
+    expect(flash.costUsd).toBeCloseTo(0.3 + 0.6 + 0.006, 6);
+
+    const pro = estimateTurnCost("deepseek/deepseek-v4-pro", {
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      cachedReadTokens: 1_000_000,
+    });
+    expect(pro.costUsd).toBeCloseTo(1.32 + 1.98 + 0.044, 6);
+  });
 });
 
 describe("UsageStore", () => {
@@ -282,6 +298,43 @@ describe("UsageTracker", () => {
     expect(summary.byModel[0]?.modelId).toBe("Grok 4.7");
     expect(summary.byPreset[0]?.presetId).toBe("grok");
     expect(summary.byPreset[0]?.requests).toBe(1);
+  });
+
+  it("标准 usage 同时提供 _meta.costUsd 与 _meta.modelId 时优先采用上报费用（Pi 等适配器）", () => {
+    let now = 1_700_000_000_000;
+    const { store } = makeStore(now);
+    const tracker = new UsageTracker(store, { now: () => now });
+
+    const finish = tracker.beginPrompt("pi-sess-1", "pi");
+    now += 500;
+    tracker.onSessionUpdate({
+      sessionId: "pi-sess-1",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "ok" },
+      },
+    });
+    now += 1000;
+    finish({
+      stopReason: "end_turn",
+      usage: {
+        inputTokens: 1200,
+        outputTokens: 150,
+        cachedReadTokens: 800,
+        thoughtTokens: 50,
+        totalTokens: 2200,
+      },
+      _meta: {
+        costUsd: 0.01234,
+        modelId: "deepseek/deepseek-v4-pro",
+      },
+    });
+
+    const summary = store.summary("all");
+    expect(summary.requests).toBe(1);
+    expect(summary.estimatedCostUsd).toBeCloseTo(0.01234, 6);
+    expect(summary.byModel[0]?.modelId).toBe("deepseek/deepseek-v4-pro");
+    expect(summary.byPreset[0]?.presetId).toBe("pi");
   });
 });
 
