@@ -370,9 +370,11 @@
     > .bn-block-content[data-content-type="callout"],
     > .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]
   ) {
+  --callout-pad-y: 1rem;
+  --callout-pad-x: 1.25rem;
   position: relative;
   border-radius: calc(var(--radius) + 2px);
-  padding: 1rem 1.25rem;
+  padding: var(--callout-pad-y) var(--callout-pad-x);
   margin-block: 0.5rem;
   transition: background-color 150ms ease;
 }
@@ -474,14 +476,24 @@
   border-radius: 0;
 }
 
-/* display: contents 让正文节点直接参与 .bn-block-content 的 flex 排版，保证空块占位文字紧贴左侧光标。 */
+/* 空块占位文字绝对定位到卡片正文起点，避免使用 display: contents 导致 Chromium 空行不画闪烁光标。 */
+.bn-root
+  .bn-block-content[data-content-type="callout"]:has(.ProseMirror-trailingBreak:only-child)::after {
+  position: absolute;
+  top: var(--callout-pad-y);
+  left: var(--callout-pad-x);
+  margin-inline: 0;
+  white-space: nowrap;
+}
+
 .bn-root .note-callout {
-  display: contents;
+  width: 100%;
 }
 
 .bn-root .note-callout-body {
+  width: 100%;
   min-height: 1.7em;
-  min-width: 0;
+  margin: 0;
 }
 
 .bn-root .note-callout-actions {

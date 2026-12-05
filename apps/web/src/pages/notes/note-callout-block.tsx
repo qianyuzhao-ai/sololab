@@ -49,7 +49,7 @@ function NoteCalloutBlock({
 
   return (
     <div className="note-callout" data-color-open={open ? "true" : undefined}>
-      <div className="note-callout-body" ref={contentRef} />
+      <p className="note-callout-body" ref={contentRef} />
       {editor.isEditable && (
         <div className="note-callout-actions" contentEditable={false}>
           <Popover open={open} onOpenChange={setOpen}>
