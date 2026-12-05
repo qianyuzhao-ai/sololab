@@ -1,0 +1,749 @@
+import type {
+  BuiltinMcpId,
+  BuiltinMcpInfo,
+  ExternalMcpServer,
+  ExternalMcpServerInput,
+  ExternalMcpTransport,
+  McpKeyValue,
+  McpProbeResult,
+} from "@sololab/desktop/api";
+import { Check, Copy, Eye, EyeOff, Plug, Plus, Trash2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Dialog } from "../../components/dialog.tsx";
+import { TextField } from "../../components/text-field.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../components/ui/alert-dialog.tsx";
+import { Badge } from "../../components/ui/badge.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Checkbox } from "../../components/ui/checkbox.tsx";
+import { Field, FieldDescription, FieldError, FieldLabel } from "../../components/ui/field.tsx";
+import { Input } from "../../components/ui/input.tsx";
+import { Spinner } from "../../components/ui/spinner.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
+import { Textarea } from "../../components/ui/textarea.tsx";
+import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
+import { findLocalMcp } from "../../lib/coding/local-mcps.ts";
+import {
+  buildExternalAppConfig,
+  draftToExternalMcpInput,
+  EXTERNAL_APP_TARGETS,
+  type ExternalAppTargetId,
+  type ExternalMcpFormDraft,
+  emptyExternalMcpDraft,
+  externalMcpToDraft,
+  parseMcpJsonImport,
+  validateExternalMcpDraft,
+} from "../../lib/coding/mcp-plugins.ts";
+import { desktop, isDesktop } from "../../lib/platform.ts";
+import { McpMentionIcon } from "./coding-mention-menu.tsx";
+
+const JSON_IMPORT_PLACEHOLDER = `{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_xxx"
+      }
+    },
+    "remote-docs": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer xxx"
+      }
+    }
+  }
+}`;
+
+function useCopyState() {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copy = (key: string, text: string) => {
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopiedKey(key);
+        setTimeout(() => {
+          setCopiedKey((current) => (current === key ? null : current));
+        }, 1500);
+      })
+      .catch(() => {});
+  };
+  return { copiedKey, copy };
+}
+
+/** 暴露 SoloLab 内置 MCP 给其他应用（Cursor / Claude Code / Codex / Antigravity / VS Code / Claude Desktop）。 */
+export function ExposeMcpDialog({
+  open,
+  onOpenChange,
+  builtins,
+  initialSelectedIds,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  builtins: readonly BuiltinMcpInfo[];
+  initialSelectedIds?: readonly BuiltinMcpId[];
+}) {
+  const [selectedIds, setSelectedIds] = useState<BuiltinMcpId[]>([]);
+  const [target, setTarget] = useState<ExternalAppTargetId>("generic");
+  const { copiedKey, copy } = useCopyState();
+
+  useEffect(() => {
+    if (!open) return;
+    if (initialSelectedIds && initialSelectedIds.length > 0) {
+      setSelectedIds([...initialSelectedIds]);
+      return;
+    }
+    const runningIds = builtins.filter((item) => item.running && item.url).map((item) => item.id);
+    setSelectedIds(runningIds.length > 0 ? runningIds : builtins.map((item) => item.id));
+  }, [builtins, initialSelectedIds, open]);
+
+  const selectedSpecs = useMemo(() => {
+    const byId = new Map(builtins.map((item) => [item.id, item]));
+    return selectedIds
+      .map((id) => {
+        const entry = byId.get(id);
+        return entry?.url ? { id, url: entry.url } : null;
+      })
+      .filter((item): item is { id: BuiltinMcpId; url: string } => item !== null);
+  }, [builtins, selectedIds]);
+
+  const targetInfo =
+    EXTERNAL_APP_TARGETS.find((item) => item.id === target) ?? EXTERNAL_APP_TARGETS[0];
+  const generatedConfig = useMemo(
+    () => buildExternalAppConfig(target, selectedSpecs),
+    [selectedSpecs, target],
+  );
+
+  const toggleId = (id: BuiltinMcpId, checked: boolean) => {
+    setSelectedIds((prev) => {
+      if (checked) return prev.includes(id) ? prev : [...prev, id];
+      return prev.filter((item) => item !== id);
+    });
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="m"
+      title="接入其他应用"
+      description="SoloLab 运行期间会在本机 127.0.0.1 提供标准 Streamable HTTP MCP，可直接粘贴到其他 AI 应用使用。"
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            关闭
+          </Button>
+          <Button
+            type="button"
+            disabled={!generatedConfig}
+            onClick={() => copy("config", generatedConfig)}
+          >
+            {copiedKey === "config" ? (
+              <>
+                <Check aria-hidden="true" /> 已复制配置
+              </>
+            ) : (
+              <>
+                <Copy aria-hidden="true" /> 复制配置
+              </>
+            )}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-medium text-muted-foreground">选择要暴露的内置服务</span>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {builtins.map((item) => {
+              const descriptor = findLocalMcp(item.id);
+              const checked = selectedIds.includes(item.id);
+              const disabled = !item.running || !item.url;
+              return (
+                <label
+                  key={item.id}
+                  htmlFor={`expose-${item.id}`}
+                  className={`flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-sm transition-colors ${
+                    disabled
+                      ? "cursor-not-allowed bg-muted/30 opacity-60"
+                      : "cursor-pointer bg-muted/50 hover:bg-muted"
+                  }`}
+                >
+                  <Checkbox
+                    id={`expose-${item.id}`}
+                    checked={checked && !disabled}
+                    disabled={disabled}
+                    onCheckedChange={(value) => toggleId(item.id, value === true)}
+                  />
+                  <McpMentionIcon server={item.id} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{descriptor?.label ?? item.id}</div>
+                    <div className="truncate font-mono text-[11px] text-muted-foreground">
+                      {item.url ?? "未启动"}
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-medium text-muted-foreground">目标应用</span>
+          <Tabs value={target} onValueChange={(value) => setTarget(value as ExternalAppTargetId)}>
+            <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
+              {EXTERNAL_APP_TARGETS.map((entry) => (
+                <TabsTrigger key={entry.id} value={entry.id} className="text-xs">
+                  {entry.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {targetInfo && <p className="m-0 text-xs text-muted-foreground">{targetInfo.hint}</p>}
+        </div>
+
+        {generatedConfig ? (
+          <pre
+            data-selectable
+            className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+          >
+            {generatedConfig}
+          </pre>
+        ) : (
+          <p className="rounded-lg border border-border bg-muted/40 px-3 py-4 text-center text-xs text-muted-foreground">
+            请先启用并勾选至少一个正在运行的内置 MCP 服务。
+          </p>
+        )}
+
+        <p className="m-0 text-xs text-muted-foreground">
+          提示：SoloLab
+          仅监听本机回环地址（127.0.0.1），拒绝浏览器网页跨域访问，端口在正式版与开发版间已自动隔离。
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
+type KeyValueDraftItem = McpKeyValue & { key: string };
+
+function KeyValueEditor({
+  label,
+  helper,
+  namePlaceholder,
+  valuePlaceholder,
+  items,
+  onChange,
+  secretValues = true,
+}: {
+  label: string;
+  helper: string;
+  namePlaceholder: string;
+  valuePlaceholder: string;
+  items: KeyValueDraftItem[];
+  onChange: (next: KeyValueDraftItem[]) => void;
+  secretValues?: boolean;
+}) {
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  return (
+    <Field>
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel>{label}</FieldLabel>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          onClick={() => onChange([...items, { key: crypto.randomUUID(), name: "", value: "" }])}
+        >
+          <Plus aria-hidden="true" className="size-3.5" /> 添加一项
+        </Button>
+      </div>
+      {items.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {items.map((pair, index) => {
+            const visible = !secretValues || Boolean(revealed[pair.key]);
+            return (
+              <div key={pair.key} className="flex items-center gap-2">
+                <Input
+                  aria-label={`${label}名称 ${index + 1}`}
+                  placeholder={namePlaceholder}
+                  value={pair.name}
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="font-mono text-xs"
+                  onChange={(event) => {
+                    const next = [...items];
+                    next[index] = { ...pair, name: event.target.value };
+                    onChange(next);
+                  }}
+                />
+                <div className="relative flex min-w-0 flex-1 items-center">
+                  <Input
+                    aria-label={`${label}值 ${index + 1}`}
+                    type={visible ? "text" : "password"}
+                    placeholder={valuePlaceholder}
+                    value={pair.value}
+                    spellCheck={false}
+                    autoComplete="off"
+                    className="pr-8 font-mono text-xs"
+                    onChange={(event) => {
+                      const next = [...items];
+                      next[index] = { ...pair, value: event.target.value };
+                      onChange(next);
+                    }}
+                  />
+                  {secretValues && (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="absolute right-1"
+                      aria-label={visible ? "隐藏值" : "显示值"}
+                      onClick={() =>
+                        setRevealed((prev) => ({ ...prev, [pair.key]: !prev[pair.key] }))
+                      }
+                    >
+                      {visible ? (
+                        <EyeOff aria-hidden="true" className="size-3.5" />
+                      ) : (
+                        <Eye aria-hidden="true" className="size-3.5" />
+                      )}
+                    </Button>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={`删除第 ${index + 1} 项`}
+                  onClick={() => onChange(items.filter((_, i) => i !== index))}
+                >
+                  <Trash2 aria-hidden="true" className="size-3.5" />
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <FieldDescription>{helper}</FieldDescription>
+    </Field>
+  );
+}
+
+function attachPairKeys(pairs: readonly McpKeyValue[]): KeyValueDraftItem[] {
+  return pairs.map((item) => ({ ...item, key: crypto.randomUUID() }));
+}
+
+function stripPairKeys(pairs: readonly KeyValueDraftItem[]): McpKeyValue[] {
+  return pairs.map(({ name, value }) => ({ name, value }));
+}
+
+/** 添加 / 编辑外部 MCP 服务，或从标准 JSON 批量导入。 */
+export function ExternalMcpFormDialog({
+  open,
+  onOpenChange,
+  editing,
+  initialMode = "form",
+  existingNames,
+  onSave,
+  onImport,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  editing?: ExternalMcpServer;
+  initialMode?: "form" | "import";
+  existingNames: readonly string[];
+  onSave: (input: ExternalMcpServerInput, editingId?: string) => Promise<void>;
+  onImport: (
+    inputs: ExternalMcpServerInput[],
+  ) => Promise<{ addedCount: number; skippedCount: number }>;
+}) {
+  const formId = useId();
+  const [mode, setMode] = useState<"form" | "import">(initialMode);
+  const [draft, setDraft] = useState<ExternalMcpFormDraft>(emptyExternalMcpDraft);
+  const [envRows, setEnvRows] = useState<KeyValueDraftItem[]>([]);
+  const [headerRows, setHeaderRows] = useState<KeyValueDraftItem[]>([]);
+  const [jsonText, setJsonText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [probeResult, setProbeResult] = useState<McpProbeResult | null>(null);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    if (!open) return;
+    setError(undefined);
+    setProbeResult(null);
+    setSaving(false);
+    setProbing(false);
+    if (editing) {
+      const nextDraft = externalMcpToDraft(editing);
+      setMode("form");
+      setDraft(nextDraft);
+      setEnvRows(attachPairKeys(nextDraft.env));
+      setHeaderRows(attachPairKeys(nextDraft.headers));
+    } else {
+      const empty = emptyExternalMcpDraft();
+      setMode(initialMode);
+      setDraft(empty);
+      setEnvRows([]);
+      setHeaderRows([]);
+      setJsonText("");
+    }
+  }, [editing, initialMode, open]);
+
+  const parsedImport = useMemo(
+    () => parseMcpJsonImport(jsonText, existingNames),
+    [existingNames, jsonText],
+  );
+
+  const handleTestConnection = async () => {
+    const problem = validateExternalMcpDraft(draft, existingNames, editing?.name);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (!isDesktop) {
+      setError("测试外部 MCP 连接仅在 Mac App 中可用");
+      return;
+    }
+    setError(undefined);
+    setProbing(true);
+    setProbeResult(null);
+    try {
+      const input = draftToExternalMcpInput(draft, editing?.enabled ?? true);
+      const result = await desktop().mcp.probeInput(input);
+      setProbeResult(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "测试连接失败");
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  const handleSubmitForm = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    const problem = validateExternalMcpDraft(draft, existingNames, editing?.name);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError(undefined);
+    setSaving(true);
+    try {
+      const input = draftToExternalMcpInput(draft, editing?.enabled ?? true);
+      await onSave(input, editing?.id);
+      onOpenChange(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "保存失败，请重试");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (saving || parsedImport.items.length === 0) return;
+    setError(undefined);
+    setSaving(true);
+    try {
+      await onImport(parsedImport.items);
+      onOpenChange(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "批量导入失败");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const formContent = (
+    <form id={formId} className="flex flex-col gap-4" onSubmit={(e) => void handleSubmitForm(e)}>
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium">连接方式</span>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          aria-label="MCP 连接方式"
+          value={draft.transport}
+          onValueChange={(value) => {
+            if (!value) return;
+            setProbeResult(null);
+            setError(undefined);
+            setDraft((prev) => ({ ...prev, transport: value as ExternalMcpTransport }));
+          }}
+        >
+          <ToggleGroupItem value="stdio">本机命令 (stdio)</ToggleGroupItem>
+          <ToggleGroupItem value="http">远程 HTTP</ToggleGroupItem>
+          <ToggleGroupItem value="sse">远程 SSE</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+
+      <TextField
+        label="名称"
+        helper="用于标识该服务和 @ 调用，仅支持字母、数字、点、下划线和连字符。"
+        placeholder="github"
+        value={draft.name}
+        autoFocus={mode === "form"}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(event) => setDraft((prev) => ({ ...prev, name: event.target.value }))}
+      />
+
+      <TextField
+        label="说明（可选）"
+        helper="简要描述用途，会显示在插件卡片与 @ 菜单中。"
+        placeholder="读写 GitHub Issues 与 Pull Requests"
+        value={draft.description}
+        onChange={(event) => setDraft((prev) => ({ ...prev, description: event.target.value }))}
+      />
+
+      {draft.transport === "stdio" ? (
+        <>
+          <TextField
+            label="启动命令"
+            helper="可执行文件及参数；含空格的参数请用引号包起来。"
+            placeholder="npx -y @modelcontextprotocol/server-github"
+            className="font-mono text-xs"
+            value={draft.commandLine}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => setDraft((prev) => ({ ...prev, commandLine: event.target.value }))}
+          />
+          <KeyValueEditor
+            label="环境变量（可选）"
+            helper="启动本机 MCP 子进程时注入的环境变量。"
+            namePlaceholder="GITHUB_PERSONAL_ACCESS_TOKEN"
+            valuePlaceholder="ghp_..."
+            items={envRows}
+            onChange={(nextRows) => {
+              setEnvRows(nextRows);
+              setDraft((prev) => ({ ...prev, env: stripPairKeys(nextRows) }));
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <TextField
+            label="服务地址"
+            helper={
+              draft.transport === "sse"
+                ? "传统 SSE MCP 端点（例如 https://example.com/sse）。"
+                : "Streamable HTTP MCP 端点（例如 https://example.com/mcp）。"
+            }
+            placeholder={
+              draft.transport === "sse" ? "https://example.com/sse" : "https://example.com/mcp"
+            }
+            className="font-mono text-xs"
+            value={draft.url}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => setDraft((prev) => ({ ...prev, url: event.target.value }))}
+          />
+          <KeyValueEditor
+            label="HTTP 请求头（可选）"
+            helper="例如 Authorization: Bearer <token>。"
+            namePlaceholder="Authorization"
+            valuePlaceholder="Bearer ..."
+            items={headerRows}
+            onChange={(nextRows) => {
+              setHeaderRows(nextRows);
+              setDraft((prev) => ({ ...prev, headers: stripPairKeys(nextRows) }));
+            }}
+          />
+        </>
+      )}
+
+      {probeResult && (
+        <div
+          className={`rounded-lg border px-3 py-2.5 text-xs ${
+            probeResult.ok
+              ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300"
+              : "border-destructive/40 bg-destructive/10 text-destructive"
+          }`}
+        >
+          {probeResult.ok ? (
+            <div className="flex flex-col gap-1">
+              <div className="font-medium">
+                连接成功 · 发现 {probeResult.tools.length} 个工具 · {probeResult.latencyMs}ms
+              </div>
+              {probeResult.tools.length > 0 && (
+                <div className="truncate font-mono text-[11px] opacity-85">
+                  {probeResult.tools.map((t) => t.name).join("、")}
+                </div>
+              )}
+            </div>
+          ) : (
+            <pre data-selectable className="m-0 font-mono text-xs whitespace-pre-wrap break-all">
+              {probeResult.error || "连接失败"}
+            </pre>
+          )}
+        </div>
+      )}
+
+      {error && <FieldError>{error}</FieldError>}
+    </form>
+  );
+
+  const importContent = (
+    <div className="flex flex-col gap-3">
+      <Field>
+        <FieldLabel>粘贴 MCP JSON 配置</FieldLabel>
+        <Textarea
+          rows={9}
+          value={jsonText}
+          placeholder={JSON_IMPORT_PLACEHOLDER}
+          spellCheck={false}
+          className="font-mono text-xs"
+          onChange={(event) => {
+            setError(undefined);
+            setJsonText(event.target.value);
+          }}
+        />
+        <FieldDescription>
+          支持 Cursor、Claude Desktop、Antigravity（mcpServers）和 VS Code（servers）格式的 JSON。
+        </FieldDescription>
+      </Field>
+
+      {parsedImport.error && <FieldError>{parsedImport.error}</FieldError>}
+
+      {parsedImport.items.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3">
+          <div className="text-xs font-medium">将导入 {parsedImport.items.length} 个外部 MCP：</div>
+          <ul className="flex flex-col gap-1.5">
+            {parsedImport.items.map((item) => (
+              <li key={item.name} className="flex items-center gap-2 text-xs">
+                <Plug aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="font-medium">{item.name}</span>
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] uppercase">
+                  {item.transport}
+                </Badge>
+                <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                  {item.transport === "stdio"
+                    ? [item.command, ...(item.args ?? [])].join(" ")
+                    : item.url}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {parsedImport.warnings.length > 0 && (
+        <div className="rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          {parsedImport.warnings.map((warning) => (
+            <p key={warning} className="m-0">
+              {warning}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {error && <FieldError>{error}</FieldError>}
+    </div>
+  );
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="m"
+      title={editing ? `编辑外部 MCP · ${editing.name}` : "添加外部 MCP"}
+      description="配置后可在启用的 ACP Agent 会话中自动挂载使用，并支持随时启停与测试连接。"
+      footer={
+        mode === "form" ? (
+          <div className="flex w-full items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={probing || saving}
+              onClick={() => void handleTestConnection()}
+            >
+              {probing ? (
+                <>
+                  <Spinner aria-hidden="true" /> 测试中…
+                </>
+              ) : (
+                "测试连接"
+              )}
+            </Button>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                取消
+              </Button>
+              <Button type="submit" form={formId} disabled={saving}>
+                {saving ? "保存中…" : editing ? "保存修改" : "添加"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={saving || parsedImport.items.length === 0}
+              onClick={() => void handleConfirmImport()}
+            >
+              {saving ? "导入中…" : `导入 ${parsedImport.items.length} 个`}
+            </Button>
+          </>
+        )
+      }
+    >
+      {editing ? (
+        formContent
+      ) : (
+        <Tabs value={mode} onValueChange={(value) => setMode(value as "form" | "import")}>
+          <TabsList className="mb-3 grid w-full grid-cols-2">
+            <TabsTrigger value="form">表单配置</TabsTrigger>
+            <TabsTrigger value="import">从 JSON 导入</TabsTrigger>
+          </TabsList>
+          <TabsContent value="form">{formContent}</TabsContent>
+          <TabsContent value="import">{importContent}</TabsContent>
+        </Tabs>
+      )}
+    </Dialog>
+  );
+}
+
+/** 删除外部 MCP 确认弹窗。 */
+export function RemoveExternalMcpDialog({
+  target,
+  onOpenChange,
+  onConfirm,
+}: {
+  target?: ExternalMcpServer;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (server: ExternalMcpServer) => void;
+}) {
+  return (
+    <AlertDialog open={Boolean(target)} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>删除外部 MCP 服务？</AlertDialogTitle>
+          <AlertDialogDescription>
+            「{target?.name}」会从 SoloLab 外部 MCP 列表中移除，新建或重新加载的 Coding
+            会话将不再挂载它。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-destructive text-white hover:bg-destructive/90"
+            onClick={() => target && onConfirm(target)}
+          >
+            删除
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

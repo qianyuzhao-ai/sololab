@@ -25,6 +25,10 @@ export type LocalMcpDescriptor = {
   promptInstruction: string;
   /** 图标标识（由 UI 层统一映射为对应图标）。 */
   icon: LocalMcpIconName;
+  /** 来源区分：内置 MCP 或用户接入的外部 MCP。 */
+  source?: "builtin" | "external";
+  /** 传输协议类型（外部 MCP 常用）。 */
+  transport?: "http" | "sse" | "stdio";
 };
 
 export type ResolvedLocalMcp = LocalMcpDescriptor & {
@@ -109,21 +113,34 @@ export function extractLocalMcpStatuses(
 }
 
 function fallbackDescriptor(status: AgentMcpStatus): LocalMcpDescriptor {
+  const isExternal = status.source === "external";
+  const transportKeywords = status.transport ? [status.transport] : [];
   return {
     server: status.name,
     label: status.name,
-    description: `调用本地 MCP 服务 ${status.name}`,
-    keywords: [status.name, "mcp"],
-    unavailableLabel: `${status.name} 未运行`,
-    promptInstruction: `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,
+    description:
+      status.description?.trim() ||
+      (isExternal ? "已连接的外部 MCP 服务" : `调用本地 MCP 服务 ${status.name}`),
+    keywords: [
+      status.name,
+      "mcp",
+      ...transportKeywords,
+      ...(isExternal ? ["external", "外部"] : []),
+    ],
+    unavailableLabel: isExternal ? `${status.name} 未启用` : `${status.name} 未运行`,
+    promptInstruction: isExternal
+      ? `- 外部 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`
+      : `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,
     icon: "plug",
+    source: status.source,
+    transport: status.transport,
   };
 }
 
 /**
  * 将注册表与后端运行时状态合并：
  * - 始终按 `LOCAL_MCP_REGISTRY` 的顺序返回已注册的本地 MCP；
- * - 若后端额外上报了尚未登记在注册表中的本地 MCP，也自动追加到末尾，不漏展示。
+ * - 若后端额外上报了尚未登记在注册表中的本地或外部 MCP，也自动追加到末尾，不漏展示。
  */
 export function resolveLocalMcps(statuses?: readonly AgentMcpStatus[]): ResolvedLocalMcp[] {
   const statusByName = new Map<string, AgentMcpStatus>(
@@ -134,6 +151,8 @@ export function resolveLocalMcps(statuses?: readonly AgentMcpStatus[]): Resolved
     statusByName.delete(descriptor.server);
     return {
       ...descriptor,
+      source: runtime?.source ?? "builtin",
+      transport: runtime?.transport ?? "http",
       running: runtime?.running,
       url: runtime?.url ?? null,
     };

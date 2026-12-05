@@ -589,4 +589,70 @@ describe("AgentEventBatcher", () => {
       { type: "http", name: "sololab_browser", url: "http://127.0.0.1:47828/mcp", headers: [] },
     ]);
   });
+
+  it("在会话建立与状态快照中合并用户接入的外部 MCP（stdio/http/sse）", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-external-mcp-"));
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      getNotesMcpUrl: async () => "http://127.0.0.1:47822/mcp",
+      getExternalMcpServers: async () => [
+        {
+          name: "github",
+          command: "/usr/local/bin/github-mcp",
+          args: ["stdio"],
+          env: [{ name: "GITHUB_TOKEN", value: "tok" }],
+        },
+        {
+          type: "http",
+          name: "linear",
+          url: "https://mcp.linear.app/mcp",
+          headers: [],
+        },
+      ],
+      getExternalMcpStatuses: async () => [
+        {
+          name: "github",
+          running: true,
+          url: null,
+          source: "external",
+          transport: "stdio",
+          description: "GitHub 工具",
+        },
+        {
+          name: "linear",
+          running: true,
+          url: "https://mcp.linear.app/mcp",
+          source: "external",
+          transport: "http",
+        },
+      ],
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+    });
+    centers.push(center);
+
+    await center.connect();
+    const status = await center.status();
+    expect(status.localMcps?.map((item) => item.name)).toEqual([
+      "sololab_notes",
+      "sololab_memory",
+      "sololab_canvas",
+      "sololab_browser",
+      "github",
+      "linear",
+    ]);
+
+    const created = await center.newSession({ cwd: "/repo-external" });
+    expect((created._meta as { mcpServers?: unknown[] } | undefined)?.mcpServers).toEqual([
+      { type: "http", name: "sololab_notes", url: "http://127.0.0.1:47822/mcp", headers: [] },
+      {
+        name: "github",
+        command: "/usr/local/bin/github-mcp",
+        args: ["stdio"],
+        env: [{ name: "GITHUB_TOKEN", value: "tok" }],
+      },
+      { type: "http", name: "linear", url: "https://mcp.linear.app/mcp", headers: [] },
+    ]);
+  });
 });

@@ -138,6 +138,10 @@ export type AgentCenterOptions = {
   getCanvasMcpUrl?: () => Promise<string | undefined>;
   /** 可选：读取当前本机 sololab_browser HTTP MCP 地址。 */
   getBrowserMcpUrl?: () => Promise<string | undefined>;
+  /** 可选：读取用户配置的外部 MCP（stdio / http / sse），随会话下发给 ACP Agent。 */
+  getExternalMcpServers?: () => Promise<McpServer[]>;
+  /** 可选：读取外部 MCP 状态摘要，用于前端连接器与 @ 菜单展示。 */
+  getExternalMcpStatuses?: () => Promise<AgentMcpStatus[]>;
   /** 可选：读取需要自动带入新会话的常驻记忆提示文本。 */
   getMemoryPrompt?: () => string;
   /** 可选：「无项目新聊天」省略 cwd 时的回退工作目录，默认 os.homedir()。 */
@@ -570,13 +574,15 @@ export class AgentCenter {
 
   /** 返回当前聚合连接状态、所有已启用 Agent 快照、CLI 探测结果和本机 MCP 状态。 */
   async status(): Promise<AgentStatus> {
-    const [snapshot, notesUrl, memoryUrl, canvasUrl, browserUrl] = await Promise.all([
-      this.#options.config.load(),
-      this.#notesMcpUrl(),
-      this.#memoryMcpUrl(),
-      this.#canvasMcpUrl(),
-      this.#browserMcpUrl(),
-    ]);
+    const [snapshot, notesUrl, memoryUrl, canvasUrl, browserUrl, externalStatuses] =
+      await Promise.all([
+        this.#options.config.load(),
+        this.#notesMcpUrl(),
+        this.#memoryMcpUrl(),
+        this.#canvasMcpUrl(),
+        this.#browserMcpUrl(),
+        this.#externalMcpStatuses(),
+      ]);
     const agents = await this.#buildAgentStatuses(snapshot);
     const primary = agents.find((item) => item.presetId === snapshot.activePreset.id) ?? agents[0];
     const readyAgent =
@@ -616,7 +622,7 @@ export class AgentCenter {
       memoryMcp,
       canvasMcp,
       browserMcp,
-      localMcps: [notesMcp, memoryMcp, canvasMcp, browserMcp],
+      localMcps: [notesMcp, memoryMcp, canvasMcp, browserMcp, ...externalStatuses],
       scratchCwd: this.#scratchCwd(),
     };
   }
@@ -1486,15 +1492,36 @@ export class AgentCenter {
     }
   }
 
+  async #externalMcpServers(): Promise<McpServer[]> {
+    if (!this.#options.getExternalMcpServers) return [];
+    try {
+      return await this.#options.getExternalMcpServers();
+    } catch {
+      return [];
+    }
+  }
+
+  async #externalMcpStatuses(): Promise<AgentMcpStatus[]> {
+    if (!this.#options.getExternalMcpStatuses) return [];
+    try {
+      return await this.#options.getExternalMcpStatuses();
+    } catch {
+      return [];
+    }
+  }
+
   async #mcpServers(): Promise<McpServer[]> {
-    const [notesUrl, memoryUrl, canvasUrl, browserUrl] = await Promise.all([
+    const [notesUrl, memoryUrl, canvasUrl, browserUrl, externalServers] = await Promise.all([
       this.#notesMcpUrl(),
       this.#memoryMcpUrl(),
       this.#canvasMcpUrl(),
       this.#browserMcpUrl(),
+      this.#externalMcpServers(),
     ]);
     const servers: McpServer[] = [];
+    const seen = new Set<string>();
     if (notesUrl) {
+      seen.add(NOTES_MCP_NAME);
       servers.push({
         type: "http",
         name: NOTES_MCP_NAME,
@@ -1503,6 +1530,7 @@ export class AgentCenter {
       });
     }
     if (memoryUrl) {
+      seen.add(MEMORY_MCP_NAME);
       servers.push({
         type: "http",
         name: MEMORY_MCP_NAME,
@@ -1511,6 +1539,7 @@ export class AgentCenter {
       });
     }
     if (canvasUrl) {
+      seen.add(CANVAS_MCP_NAME);
       servers.push({
         type: "http",
         name: CANVAS_MCP_NAME,
@@ -1519,12 +1548,18 @@ export class AgentCenter {
       });
     }
     if (browserUrl) {
+      seen.add(BROWSER_MCP_NAME);
       servers.push({
         type: "http",
         name: BROWSER_MCP_NAME,
         url: browserUrl,
         headers: [],
       });
+    }
+    for (const external of externalServers) {
+      if (seen.has(external.name)) continue;
+      seen.add(external.name);
+      servers.push(external);
     }
     return servers;
   }

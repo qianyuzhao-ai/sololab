@@ -161,11 +161,14 @@ export type AgentProbeResult = {
   error?: string;
 };
 
-/** 本机 sololab_notes HTTP MCP 的挂载状态。 */
+/** 本机或外部 MCP 的挂载状态。 */
 export type AgentMcpStatus = {
   name: string;
   running: boolean;
   url: string | null;
+  source?: "builtin" | "external";
+  transport?: "http" | "sse" | "stdio";
+  description?: string;
 };
 
 /** 单个已启用 ACP Agent 的连接状态、能力与初始模型配置。 */

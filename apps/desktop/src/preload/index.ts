@@ -14,6 +14,7 @@ import {
   type DesktopApi,
   type DesktopNotificationClickEvent,
   type FileWatchEvent,
+  type McpEvent,
   type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
@@ -325,6 +326,20 @@ const api: DesktopApi = {
     check: () => invoke(channels.updaterCheck),
     quitAndInstall: () => invoke(channels.updaterQuitAndInstall),
     onEvent: (listener) => on<UpdateState>(channels.updaterEvent, listener),
+  },
+  mcp: {
+    snapshot: () => invoke(channels.mcpSnapshot),
+    setBuiltinEnabled: (id, enabled) => invoke(channels.mcpSetBuiltinEnabled, id, enabled),
+    restartBuiltin: (id) => invoke(channels.mcpRestartBuiltin, id),
+    probeBuiltin: (id) => invoke(channels.mcpProbeBuiltin, id),
+    addExternal: (input) => invoke(channels.mcpAddExternal, input),
+    updateExternal: (id, input) => invoke(channels.mcpUpdateExternal, id, input),
+    setExternalEnabled: (id, enabled) => invoke(channels.mcpSetExternalEnabled, id, enabled),
+    removeExternal: (id) => invoke(channels.mcpRemoveExternal, id),
+    importExternals: (inputs) => invoke(channels.mcpImportExternals, inputs),
+    probeExternal: (id) => invoke(channels.mcpProbeExternal, id),
+    probeInput: (input) => invoke(channels.mcpProbeInput, input),
+    onEvent: (listener) => on<McpEvent>(channels.mcpEvent, listener),
   },
 };
 

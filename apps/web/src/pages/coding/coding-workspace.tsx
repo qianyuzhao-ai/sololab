@@ -153,6 +153,7 @@ import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingPluginsPage } from "./coding-plugins-page.tsx";
 import {
   CodingRightPanel,
   type CodingRightPanelHandle,
@@ -426,6 +427,8 @@ export function CodingWorkspace({
   const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
+  // 对话区的位置显示独立「插件」页；切过去后聊天状态、草稿与右边栏标签都完整保留。
+  const [pluginsView, setPluginsView] = useState(false);
 
   // 右侧面板状态。
   const [sessionOpen, setSessionOpen] = useState(false);
@@ -705,6 +708,7 @@ export function CodingWorkspace({
         activeRef.current?.sessionId === target.sessionId &&
         !loadErrorRef.current
       ) {
+        setPluginsView(false);
         if (target.project) {
           setProject(target.project);
           setExpandedProjects((current) => new Set([...current, target.project as string]));
@@ -713,6 +717,7 @@ export function CodingWorkspace({
       }
 
       const nonce = ++selectionNonce.current;
+      setPluginsView(false);
       setError(undefined);
       setLoadError(undefined);
       setDraft(undefined);
@@ -845,6 +850,7 @@ export function CodingWorkspace({
 
   const jumpToSession = useCallback(
     (targetSessionId: string): boolean => {
+      setPluginsView(false);
       setRightExpanded(false);
       setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
       if (activeRef.current?.sessionId === targetSessionId) {
@@ -996,6 +1002,7 @@ export function CodingWorkspace({
   }
 
   function openDraft(path: string | null) {
+    setPluginsView(false);
     selectionNonce.current += 1;
     setLoadingSessionId(undefined);
     setLoadError(undefined);
@@ -1236,6 +1243,7 @@ export function CodingWorkspace({
 
   async function forkSession(source?: AgentSessionInfo | ActiveSession) {
     if (!canForkSession) return;
+    setPluginsView(false);
     const target = source ?? active;
     if (!target) return;
     const targetPresetId = target.presetId ?? defaultPresetId;
@@ -1341,6 +1349,7 @@ export function CodingWorkspace({
   useEffect(() => {
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text) return false;
+      setPluginsView(false);
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1349,6 +1358,7 @@ export function CodingWorkspace({
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
+      setPluginsView(false);
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1357,6 +1367,7 @@ export function CodingWorkspace({
       return false;
     });
     const offMention = mentionRequests.subscribe(() => {
+      setPluginsView(false);
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1371,7 +1382,7 @@ export function CodingWorkspace({
     };
   }, []);
 
-  const rightPanelVisible = rightPanelOpen;
+  const rightPanelVisible = rightPanelOpen && !pluginsView;
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
   const sidebarApplied = useRef(initialSidebarOpen);
@@ -1412,7 +1423,11 @@ export function CodingWorkspace({
     setRightExpanded(false);
   }
 
+  const pluginsViewRef = useRef(pluginsView);
+  pluginsViewRef.current = pluginsView;
+
   const toggleRightPanel = useCallback(() => {
+    if (pluginsViewRef.current) return;
     setRightPanelOpen((open) => {
       if (open) {
         setRightExpanded(false);
@@ -1428,6 +1443,7 @@ export function CodingWorkspace({
   }, [registerRightSidebarToggle, toggleRightPanel]);
 
   function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
+    setPluginsView(false);
     setRightPanelOpen(true);
     setRightExpanded(false);
     rightPanelContent.current?.openFeature(kind, options);
@@ -1708,7 +1724,7 @@ export function CodingWorkspace({
             }
             data-drag-region
           >
-            {!sidebarOpen && (
+            {!sidebarOpen && !pluginsView && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -1724,66 +1740,85 @@ export function CodingWorkspace({
                 <TooltipContent>新聊天</TooltipContent>
               </Tooltip>
             )}
-            {activeTitle && (
+            {pluginsView ? (
               <>
-                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-                {currentProject && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        className="flex size-7 shrink-0 items-center justify-center"
-                        role="img"
-                        aria-label={projectName(currentProject)}
-                      >
-                        <Folder aria-hidden="true" className="size-4" />
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{projectName(currentProject)}</TooltipContent>
-                  </Tooltip>
+                {!sidebarOpen && (
+                  <Button variant="ghost" size="sm" onClick={() => setPluginsView(false)}>
+                    返回对话
+                  </Button>
                 )}
-                <span className="truncate text-sm font-medium" data-drag-region>
-                  {activeTitle}
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                <span className="flex items-center gap-1.5 text-sm font-medium" data-drag-region>
+                  <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
+                  插件与 MCP
                 </span>
               </>
+            ) : (
+              activeTitle && (
+                <>
+                  <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+                  {currentProject && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className="flex size-7 shrink-0 items-center justify-center"
+                          role="img"
+                          aria-label={projectName(currentProject)}
+                        >
+                          <Folder aria-hidden="true" className="size-4" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>{projectName(currentProject)}</TooltipContent>
+                    </Tooltip>
+                  )}
+                  <span className="truncate text-sm font-medium" data-drag-region>
+                    {activeTitle}
+                  </span>
+                </>
+              )
             )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
-                  aria-expanded={sessionOpen}
-                  aria-controls={sessionOpen ? "coding-session" : undefined}
-                  onClick={() => setSessionOpen((open) => !open)}
-                >
-                  <LayoutList />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{sessionOpen ? "收起会话面板" : "展开会话面板"}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                  aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
-                  aria-expanded={rightPanelOpen}
-                  aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-                  onClick={toggleRightPanel}
-                >
-                  <PanelRight />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {rightPanelOpen ? "收起右边栏" : "展开右边栏"}
-                <KbdGroup>
-                  <Kbd>⌘</Kbd>
-                  <Kbd>]</Kbd>
-                </KbdGroup>
-              </TooltipContent>
-            </Tooltip>
+            {!pluginsView && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
+                      aria-expanded={sessionOpen}
+                      aria-controls={sessionOpen ? "coding-session" : undefined}
+                      onClick={() => setSessionOpen((open) => !open)}
+                    >
+                      <LayoutList />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{sessionOpen ? "收起会话面板" : "展开会话面板"}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                      aria-expanded={rightPanelOpen}
+                      aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
+                      onClick={toggleRightPanel}
+                    >
+                      <PanelRight />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                    <KbdGroup>
+                      <Kbd>⌘</Kbd>
+                      <Kbd>]</Kbd>
+                    </KbdGroup>
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
           </div>,
           codingTitlebar,
         )}
@@ -1826,9 +1861,9 @@ export function CodingWorkspace({
                 </Button>
                 <Button
                   variant="ghost"
-                  className="w-full justify-start gap-2 text-muted-foreground hover:bg-foreground/20!"
-                  disabled
-                  title="插件管理即将上线"
+                  className={`w-full justify-start gap-2 ${pluginsView ? "bg-accent hover:bg-foreground/25!" : "hover:bg-foreground/20!"}`}
+                  aria-current={pluginsView ? "page" : undefined}
+                  onClick={() => setPluginsView(true)}
                 >
                   <Puzzle /> 插件
                 </Button>
@@ -1914,7 +1949,7 @@ export function CodingWorkspace({
                       sessions={sessions}
                       pendingApprovalSessionIds={pendingApprovalSessionIds}
                       unreadSessionIds={unreadSessionIds}
-                      activeId={active?.sessionId}
+                      activeId={pluginsView ? undefined : active?.sessionId}
                       busy={busy}
                       onOpen={(info) =>
                         void loadExistingSession(
@@ -1946,7 +1981,7 @@ export function CodingWorkspace({
                       <SessionRow
                         key={info.sessionId}
                         title={sessionDisplayTitle(info, sessions[info.sessionId])}
-                        active={active?.sessionId === info.sessionId}
+                        active={!pluginsView && active?.sessionId === info.sessionId}
                         indicator={resolveSessionIndicator({
                           hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
                           isRunning: isSessionRunning(sessions[info.sessionId]),
@@ -1987,150 +2022,159 @@ export function CodingWorkspace({
           className="flex min-w-0 bg-background"
         >
           <div className="flex min-w-0 flex-1">
-            <CodingMain
-              key={
-                active && boundDraft?.sessionId === active.sessionId
-                  ? boundDraft.key
-                  : (active?.sessionId ?? draft?.key ?? project)
-              }
-              api={api}
-              agentName={agentDisplayName}
-              agentOptions={agentOptions}
-              selectedAgentId={activeSessionPresetId}
-              onSelectAgent={(nextPresetId) => {
-                if (!draft || active) return;
-                setDraft((current) =>
-                  current
-                    ? { ...current, presetId: nextPresetId, modeOverride: undefined }
-                    : current,
-                );
-                saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
-                setDraftConfigRevision((n) => n + 1);
-              }}
-              onManageAgents={() =>
-                void navigate({
-                  to: "/settings/coding/editor",
-                  state: { settingsReturnTo: "/" },
-                })
-              }
-              capabilities={capabilitiesForPreset(activeSessionPresetId)}
-              localMcps={extractLocalMcpStatuses(agentStatus)}
-              project={currentProject}
-              projectMenuDisabled={busy}
-              projects={projects}
-              onSelectProject={selectComposerProject}
-              onChooseProject={() =>
-                void runAction(async () => {
-                  const path = await pickProject();
-                  if (path) selectComposerProject(path);
-                }, "无法选择项目目录。")
-              }
-              sessionId={active?.sessionId}
-              sessionPresetId={active?.presetId}
-              sessionState={activeSessionState}
-              draftConfigOptions={draftConfig?.configOptions}
-              draftModes={draftConfig?.modes}
-              draftAvailableCommands={
-                effectiveTemplatesByPreset[activeSessionPresetId]?.availableCommands
-              }
-              onDraftConfigChange={(configId, value) => {
-                if (!draft) return;
-                const activeDraftPresetId = enabledAgentById.has(draft.presetId)
-                  ? draft.presetId
-                  : defaultPresetId;
-                const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
-                const modeOption = activeTemplate?.configOptions.find(
-                  (option) =>
-                    option.type === "select" &&
-                    (option.category === "mode" || option.id === "mode"),
-                );
-                const isModeConfig =
-                  configId === "mode" || Boolean(modeOption && configId === modeOption.id);
-                if (isModeConfig && typeof value === "string") {
-                  setDraft((current) => (current ? { ...current, modeOverride: value } : current));
+            <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
+              <CodingMain
+                key={
+                  active && boundDraft?.sessionId === active.sessionId
+                    ? boundDraft.key
+                    : (active?.sessionId ?? draft?.key ?? project)
                 }
-                saveProjectConfigChoice(
-                  draft.project ?? undefined,
-                  configId,
-                  value,
-                  draft.presetId,
-                );
-                setDraftConfigRevision((n) => n + 1);
-              }}
-              draftKey={composerDraftKey({
-                sessionId: active?.sessionId,
-                draftProject: !active && draft ? draft.project : undefined,
-              })}
-              loading={Boolean(active && loadingSessionId === active.sessionId && !previewSnapshot)}
-              syncing={isBackgroundSyncing}
-              restoring={restoring}
-              loadError={loadError}
-              onRetryLoad={
-                active
-                  ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
-                  : undefined
-              }
-              onDeleteSession={active && activeInfo ? () => setDeleteTarget(activeInfo) : undefined}
-              error={error}
-              approvals={approvals}
-              onRespondPermission={respondPermission}
-              queuedPrompts={promptQueue.queue.filter(
-                (entry) => entry.sessionId === active?.sessionId,
-              )}
-              onQueuePrompt={promptQueue.enqueue}
-              onSteerPrompt={(entry) =>
-                promptQueue.steer(
-                  entry,
-                  () => api.cancel({ sessionId: entry.sessionId, presetId: active?.presetId }),
-                  executePrompt,
-                )
-              }
-              onRemoveQueuedPrompt={promptQueue.remove}
-              onRetryQueuedPrompt={(id) => {
-                promptQueue.retry(id);
-                if (active) void promptQueue.drain(active.sessionId, executePrompt);
-              }}
-              onSendPrompt={handleSendPrompt}
-              onConfigOptionsUpdated={(sid, configOptions) => {
-                const ownerPreset = active?.presetId ?? defaultPresetId;
-                rememberConfigTemplate(ownerPreset, configOptions);
-                setSessions((current) => ({
-                  ...current,
-                  [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
-                    configOptions,
-                  }),
-                }));
-              }}
-              onModeUpdated={(sid, modeId) =>
-                setSessions((current) => {
-                  const prev = current[sid];
-                  if (!prev) return current;
-                  const next = applySessionUpdate(prev, {
-                    sessionUpdate: "current_mode_update",
-                    currentModeId: modeId,
-                  });
-                  rememberConfigTemplate(
-                    active?.presetId ?? defaultPresetId,
-                    next.configOptions,
-                    next.modes,
+                api={api}
+                agentName={agentDisplayName}
+                agentOptions={agentOptions}
+                selectedAgentId={activeSessionPresetId}
+                onSelectAgent={(nextPresetId) => {
+                  if (!draft || active) return;
+                  setDraft((current) =>
+                    current
+                      ? { ...current, presetId: nextPresetId, modeOverride: undefined }
+                      : current,
                   );
-                  return {
-                    ...current,
-                    [sid]: next,
-                  };
-                })
-              }
-              onAuthRequired={onAuthRequired}
-              canCreateDraft={Boolean(!active && draft)}
-              onSlashAction={async (action) => {
-                if (action === "new") openDraft(currentProject ?? null);
-                else if (action === "fork") await forkSession();
-                else if (action === "diff") {
-                  openRightFeature("diff");
+                  saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
+                  setDraftConfigRevision((n) => n + 1);
+                }}
+                onManageAgents={() =>
+                  void navigate({
+                    to: "/settings/coding/editor",
+                    state: { settingsReturnTo: "/" },
+                  })
                 }
-              }}
-            />
-            {sessionOpen && (
+                capabilities={capabilitiesForPreset(activeSessionPresetId)}
+                localMcps={extractLocalMcpStatuses(agentStatus)}
+                project={currentProject}
+                projectMenuDisabled={busy}
+                projects={projects}
+                onSelectProject={selectComposerProject}
+                onChooseProject={() =>
+                  void runAction(async () => {
+                    const path = await pickProject();
+                    if (path) selectComposerProject(path);
+                  }, "无法选择项目目录。")
+                }
+                sessionId={active?.sessionId}
+                sessionPresetId={active?.presetId}
+                sessionState={activeSessionState}
+                draftConfigOptions={draftConfig?.configOptions}
+                draftModes={draftConfig?.modes}
+                draftAvailableCommands={
+                  effectiveTemplatesByPreset[activeSessionPresetId]?.availableCommands
+                }
+                onDraftConfigChange={(configId, value) => {
+                  if (!draft) return;
+                  const activeDraftPresetId = enabledAgentById.has(draft.presetId)
+                    ? draft.presetId
+                    : defaultPresetId;
+                  const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+                  const modeOption = activeTemplate?.configOptions.find(
+                    (option) =>
+                      option.type === "select" &&
+                      (option.category === "mode" || option.id === "mode"),
+                  );
+                  const isModeConfig =
+                    configId === "mode" || Boolean(modeOption && configId === modeOption.id);
+                  if (isModeConfig && typeof value === "string") {
+                    setDraft((current) =>
+                      current ? { ...current, modeOverride: value } : current,
+                    );
+                  }
+                  saveProjectConfigChoice(
+                    draft.project ?? undefined,
+                    configId,
+                    value,
+                    draft.presetId,
+                  );
+                  setDraftConfigRevision((n) => n + 1);
+                }}
+                draftKey={composerDraftKey({
+                  sessionId: active?.sessionId,
+                  draftProject: !active && draft ? draft.project : undefined,
+                })}
+                loading={Boolean(
+                  active && loadingSessionId === active.sessionId && !previewSnapshot,
+                )}
+                syncing={isBackgroundSyncing}
+                restoring={restoring}
+                loadError={loadError}
+                onRetryLoad={
+                  active
+                    ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
+                    : undefined
+                }
+                onDeleteSession={
+                  active && activeInfo ? () => setDeleteTarget(activeInfo) : undefined
+                }
+                error={error}
+                approvals={approvals}
+                onRespondPermission={respondPermission}
+                queuedPrompts={promptQueue.queue.filter(
+                  (entry) => entry.sessionId === active?.sessionId,
+                )}
+                onQueuePrompt={promptQueue.enqueue}
+                onSteerPrompt={(entry) =>
+                  promptQueue.steer(
+                    entry,
+                    () => api.cancel({ sessionId: entry.sessionId, presetId: active?.presetId }),
+                    executePrompt,
+                  )
+                }
+                onRemoveQueuedPrompt={promptQueue.remove}
+                onRetryQueuedPrompt={(id) => {
+                  promptQueue.retry(id);
+                  if (active) void promptQueue.drain(active.sessionId, executePrompt);
+                }}
+                onSendPrompt={handleSendPrompt}
+                onConfigOptionsUpdated={(sid, configOptions) => {
+                  const ownerPreset = active?.presetId ?? defaultPresetId;
+                  rememberConfigTemplate(ownerPreset, configOptions);
+                  setSessions((current) => ({
+                    ...current,
+                    [sid]: applySessionMetadata(current[sid] ?? createSessionState(), {
+                      configOptions,
+                    }),
+                  }));
+                }}
+                onModeUpdated={(sid, modeId) =>
+                  setSessions((current) => {
+                    const prev = current[sid];
+                    if (!prev) return current;
+                    const next = applySessionUpdate(prev, {
+                      sessionUpdate: "current_mode_update",
+                      currentModeId: modeId,
+                    });
+                    rememberConfigTemplate(
+                      active?.presetId ?? defaultPresetId,
+                      next.configOptions,
+                      next.modes,
+                    );
+                    return {
+                      ...current,
+                      [sid]: next,
+                    };
+                  })
+                }
+                onAuthRequired={onAuthRequired}
+                canCreateDraft={Boolean(!active && draft)}
+                onSlashAction={async (action) => {
+                  if (action === "new") openDraft(currentProject ?? null);
+                  else if (action === "fork") await forkSession();
+                  else if (action === "diff") {
+                    openRightFeature("diff");
+                  }
+                }}
+              />
+            </div>
+            {pluginsView && <CodingPluginsPage />}
+            {sessionOpen && !pluginsView && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"
                 project={currentProject}
@@ -2138,6 +2182,7 @@ export function CodingWorkspace({
                 sessionState={activeSessionState}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
+                onOpenPlugins={() => setPluginsView(true)}
                 onCompact={
                   active
                     ? () => void handleSendPrompt([{ type: "text", text: "/compact" }])
@@ -2179,7 +2224,7 @@ export function CodingWorkspace({
         >
           <CodingRightPanel
             panelRef={rightPanelContent}
-            open={rightPanelOpen}
+            open={rightPanelVisible}
             expanded={rightExpanded}
             currentProject={currentProject}
             titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}

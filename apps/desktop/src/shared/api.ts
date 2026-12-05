@@ -1,6 +1,15 @@
 import type { AgentApi } from "./agent.ts";
 import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
 import type {
+  BuiltinMcpId,
+  ExternalMcpImportResult,
+  ExternalMcpServer,
+  ExternalMcpServerInput,
+  McpEvent,
+  McpProbeResult,
+  McpSnapshot,
+} from "./mcp.ts";
+import type {
   MemoryCreateInput,
   MemoryEvent,
   MemoryItem,
@@ -129,6 +138,20 @@ export type {
   CanvasSaveInput,
   CanvasSummary,
 } from "./canvas.ts";
+export {
+  BUILTIN_MCP_IDS,
+  type BuiltinMcpId,
+  type BuiltinMcpInfo,
+  type ExternalMcpImportResult,
+  type ExternalMcpServer,
+  type ExternalMcpServerInput,
+  type ExternalMcpTransport,
+  type McpEvent,
+  type McpKeyValue,
+  type McpProbeResult,
+  type McpSnapshot,
+  type McpToolInfo,
+} from "./mcp.ts";
 export type {
   MemoryCreateInput,
   MemoryErrorCode,
@@ -527,6 +550,21 @@ export interface DesktopApi {
     quitAndInstall(): Promise<void>;
     onEvent(listener: (state: UpdateState) => void): () => void;
   };
+  /** 插件与 MCP 管理（暴露 4 个内置 MCP 给其他应用，以及连接外部 MCP 工具）。 */
+  mcp: {
+    snapshot(): Promise<McpSnapshot>;
+    setBuiltinEnabled(id: BuiltinMcpId, enabled: boolean): Promise<McpSnapshot>;
+    restartBuiltin(id: BuiltinMcpId): Promise<McpSnapshot>;
+    probeBuiltin(id: BuiltinMcpId): Promise<McpProbeResult>;
+    addExternal(input: ExternalMcpServerInput): Promise<ExternalMcpServer>;
+    updateExternal(id: string, input: ExternalMcpServerInput): Promise<ExternalMcpServer>;
+    setExternalEnabled(id: string, enabled: boolean): Promise<ExternalMcpServer>;
+    removeExternal(id: string): Promise<void>;
+    importExternals(inputs: ExternalMcpServerInput[]): Promise<ExternalMcpImportResult>;
+    probeExternal(id: string): Promise<McpProbeResult>;
+    probeInput(input: ExternalMcpServerInput): Promise<McpProbeResult>;
+    onEvent(listener: (event: McpEvent) => void): () => void;
+  };
 }
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
@@ -665,4 +703,16 @@ export const channels = {
   updaterCheck: "updater:check",
   updaterQuitAndInstall: "updater:quit-and-install",
   updaterEvent: "updater:event",
+  mcpSnapshot: "mcp:snapshot",
+  mcpSetBuiltinEnabled: "mcp:set-builtin-enabled",
+  mcpRestartBuiltin: "mcp:restart-builtin",
+  mcpProbeBuiltin: "mcp:probe-builtin",
+  mcpAddExternal: "mcp:add-external",
+  mcpUpdateExternal: "mcp:update-external",
+  mcpSetExternalEnabled: "mcp:set-external-enabled",
+  mcpRemoveExternal: "mcp:remove-external",
+  mcpImportExternals: "mcp:import-externals",
+  mcpProbeExternal: "mcp:probe-external",
+  mcpProbeInput: "mcp:probe-input",
+  mcpEvent: "mcp:event",
 } as const;

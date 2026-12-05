@@ -1,6 +1,14 @@
 import type { AgentMcpStatus } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Folder, GitBranch, Laptop, LoaderCircle, Minimize2 } from "lucide-react";
+import {
+  ChevronRight,
+  Folder,
+  GitBranch,
+  Laptop,
+  LoaderCircle,
+  Minimize2,
+  Puzzle,
+} from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -78,6 +86,7 @@ export function CodingSessionPanel({
   localMcps,
   agentName,
   onCompact,
+  onOpenPlugins,
   className,
 }: {
   project?: string;
@@ -86,6 +95,7 @@ export function CodingSessionPanel({
   localMcps?: readonly AgentMcpStatus[];
   agentName?: string;
   onCompact?: () => void;
+  onOpenPlugins?: () => void;
   className?: string;
 }) {
   const branch = useQuery({
@@ -202,21 +212,41 @@ export function CodingSessionPanel({
         {mcps.length === 0 ? (
           <Detail>SoloLab 会话会自动挂载本机笔记、个人记忆、画布与内置浏览器 MCP 服务。</Detail>
         ) : (
-          <ul className="pb-2">
-            {mcps.map((mcp) => (
-              <li
-                key={mcp.server}
-                className="flex h-8 min-w-0 items-center gap-3 text-sm"
-                title={mcp.url ? `${mcp.server} · ${mcp.url}` : mcp.server}
+          <div className="pb-2">
+            <ul>
+              {mcps.map((mcp) => (
+                <li
+                  key={mcp.server}
+                  className="flex h-8 min-w-0 items-center gap-3 text-sm"
+                  title={mcp.url ? `${mcp.server} · ${mcp.url}` : mcp.server}
+                >
+                  <McpMentionIcon server={mcp.server} icon={mcp.icon} />
+                  <span className="min-w-0 flex-1 truncate">{mcp.label}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {mcp.source === "external"
+                      ? mcp.running
+                        ? "已挂载"
+                        : "未启用"
+                      : mcp.running
+                        ? "已连接"
+                        : "未启动"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {onOpenPlugins && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 h-7 w-full gap-1.5 text-xs"
+                onClick={onOpenPlugins}
               >
-                <McpMentionIcon server={mcp.server} icon={mcp.icon} />
-                <span className="min-w-0 flex-1 truncate">{mcp.label}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {mcp.running ? "已连接" : "未启动"}
-                </span>
-              </li>
-            ))}
-          </ul>
+                <Puzzle aria-hidden="true" className="size-3.5" />
+                管理插件与 MCP
+              </Button>
+            )}
+          </div>
         )}
       </Expandable>
 

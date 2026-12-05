@@ -192,8 +192,11 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function reject(response: ServerResponse, status: number, text: string) {
-  response.writeHead(status, { "content-type": "application/json" });
+function reject(response: ServerResponse, status: number, text: string, allowPost = false) {
+  response.writeHead(status, {
+    "content-type": "application/json",
+    ...(allowPost ? { allow: "POST" } : {}),
+  });
   response.end(
     JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: text }, id: null }),
   );
@@ -202,10 +205,15 @@ function reject(response: ServerResponse, status: number, text: string) {
 export class NotesMcp {
   readonly #getStore: () => NotesStore;
   #http: Server | undefined;
+  #url: string | undefined;
 
   /** getStore：拿笔记中心。拿不到时让它抛错，agent 会看到原因。 */
   constructor(getStore: () => NotesStore) {
     this.#getStore = getStore;
+  }
+
+  get url(): string | undefined {
+    return this.#url;
   }
 
   /**
@@ -213,6 +221,7 @@ export class NotesMcp {
    * 优先用 preferredPort，这样别的 agent 配一次地址就一直能用；被占了就随便挑一个空的。
    */
   async start(preferredPort: number): Promise<string> {
+    if (this.#url) return this.#url;
     const http = createServer((request, response) => void this.#handle(request, response));
     const listen = (port: number) =>
       new Promise<void>((resolve, fail) => {
@@ -222,17 +231,24 @@ export class NotesMcp {
           resolve();
         });
       });
-    await listen(preferredPort).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EADDRINUSE") throw error;
-      return listen(0);
-    });
+    try {
+      await listen(preferredPort).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EADDRINUSE") throw error;
+        return listen(0);
+      });
+    } catch (error) {
+      http.close();
+      throw error;
+    }
     this.#http = http;
-    return `http://127.0.0.1:${(http.address() as AddressInfo).port}${MCP_PATH}`;
+    this.#url = `http://127.0.0.1:${(http.address() as AddressInfo).port}${MCP_PATH}`;
+    return this.#url;
   }
 
   async stop(): Promise<void> {
     const http = this.#http;
     this.#http = undefined;
+    this.#url = undefined;
     if (!http) return;
     http.closeAllConnections();
     await new Promise<void>((resolve) => http.close(() => resolve()));
@@ -245,9 +261,10 @@ export class NotesMcp {
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
       return reject(response, 403, "只接受本机的请求");
     }
-    if (request.url !== MCP_PATH) return reject(response, 404, "没有这个地址");
+    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (pathname !== MCP_PATH) return reject(response, 404, "没有这个地址");
     // 不记会话，所以没有「服务端主动推消息」的长连接，只收 POST。
-    if (request.method !== "POST") return reject(response, 405, "只支持 POST");
+    if (request.method !== "POST") return reject(response, 405, "只支持 POST", true);
 
     let body: unknown;
     try {

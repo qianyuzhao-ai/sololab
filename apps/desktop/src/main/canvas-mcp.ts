@@ -284,18 +284,23 @@ export class CanvasMcp {
     return this.#url;
   }
 
-  async start(port: number): Promise<string> {
+  async start(preferredPort: number): Promise<string> {
     if (this.#url) return this.#url;
     const server = createServer((request, response) => {
       void this.#handle(request, response);
     });
-    try {
-      await new Promise<void>((resolve, reject) => {
+    const listen = (port: number) =>
+      new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(port, "127.0.0.1", () => {
           server.removeListener("error", reject);
           resolve();
         });
+      });
+    try {
+      await listen(preferredPort).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EADDRINUSE") throw error;
+        return listen(0);
       });
     } catch (error) {
       server.close();

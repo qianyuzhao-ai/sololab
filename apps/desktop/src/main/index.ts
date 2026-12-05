@@ -25,6 +25,8 @@ import {
   type AgentPromptInput,
   type AgentRequestOutcome,
   type BrowserRect,
+  BUILTIN_MCP_IDS,
+  type BuiltinMcpId,
   channels,
   type DesktopNotificationInput,
   type DesktopNotificationKind,
@@ -50,6 +52,7 @@ import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
+import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
   MemoryStore,
@@ -128,20 +131,16 @@ const pages = new NotesStore(join(app.getPath("userData"), "notes"));
 /** 给 agent 用的笔记服务（MCP）。开发版和正式版可能同时开着，各用各的端口。 */
 const notesMcp = new NotesMcp(() => pages);
 const NOTES_MCP_PORT = app.isPackaged ? 47821 : 47822;
-/** 笔记服务的地址。app ready 以后才开始听；没起来就是 undefined，ACP Agent 照常能用，只是没有笔记工具。 */
-let notesMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 /** 全局个人记忆：存在 App 数据目录的数据库里，跨项目与跨 Agent 共享。 */
 const memories = new MemoryStore(join(app.getPath("userData"), "memories"));
 const memoryMcp = new MemoryMcp(() => memories);
 const MEMORY_MCP_PORT = app.isPackaged ? 47823 : 47824;
-let memoryMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 /** 内置 Excalidraw 画布：存在 App 数据目录的 SQLite 里，通过 MCP 暴露给 Coding Agent。 */
 const canvases = new CanvasStore(join(app.getPath("userData"), "canvases"));
 const canvasMcp = new CanvasMcp(() => canvases);
 const CANVAS_MCP_PORT = app.isPackaged ? 47825 : 47826;
-let canvasMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
 
 const browsers = new Browsers(
   () => mainWindow,
@@ -149,7 +148,18 @@ const browsers = new Browsers(
 );
 const browserMcp = new BrowserMcp(() => browsers);
 const BROWSER_MCP_PORT = app.isPackaged ? 47827 : 47828;
-let browserMcpUrl: Promise<string | undefined> = Promise.resolve(undefined);
+
+/** 统一管理 4 个内置 MCP 与用户接入的外部 MCP。 */
+const mcpManager = new McpManager({
+  file: join(app.getPath("userData"), "mcp-config.json"),
+  clientInfo: { name: "sololab", version: app.getVersion() },
+  builtins: [
+    { id: "sololab_notes", preferredPort: NOTES_MCP_PORT, server: notesMcp },
+    { id: "sololab_memory", preferredPort: MEMORY_MCP_PORT, server: memoryMcp },
+    { id: "sololab_canvas", preferredPort: CANVAS_MCP_PORT, server: canvasMcp },
+    { id: "sololab_browser", preferredPort: BROWSER_MCP_PORT, server: browserMcp },
+  ],
+});
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
@@ -176,10 +186,12 @@ const agentCenter = new AgentCenter({
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
   sessionStates: agentSessionStates,
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
-  getNotesMcpUrl: () => notesMcpUrl,
-  getMemoryMcpUrl: () => memoryMcpUrl,
-  getCanvasMcpUrl: () => canvasMcpUrl,
-  getBrowserMcpUrl: () => browserMcpUrl,
+  getNotesMcpUrl: () => mcpManager.getBuiltinUrl("sololab_notes"),
+  getMemoryMcpUrl: () => mcpManager.getBuiltinUrl("sololab_memory"),
+  getCanvasMcpUrl: () => mcpManager.getBuiltinUrl("sololab_canvas"),
+  getBrowserMcpUrl: () => mcpManager.getBuiltinUrl("sololab_browser"),
+  getExternalMcpServers: () => mcpManager.getEnabledExternalAcpServers(),
+  getExternalMcpStatuses: () => mcpManager.getEnabledExternalStatuses(),
   getMemoryPrompt: () => memories.promptContext(),
   usageTracker,
 });
@@ -912,6 +924,36 @@ function registerIpc() {
   handle(channels.updaterState, () => appUpdater.getState());
   handle(channels.updaterCheck, () => appUpdater.check());
   handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
+
+  // ---- 插件与 MCP ----
+  handle(channels.mcpSnapshot, () => mcpManager.snapshot());
+  handle(channels.mcpSetBuiltinEnabled, (_event, id: unknown, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+    return mcpManager.setBuiltinEnabled(builtinMcpId(id), enabled);
+  });
+  handle(channels.mcpRestartBuiltin, (_event, id: unknown) =>
+    mcpManager.restartBuiltin(builtinMcpId(id)),
+  );
+  handle(channels.mcpProbeBuiltin, (_event, id: unknown) =>
+    mcpManager.probeBuiltin(builtinMcpId(id)),
+  );
+  handle(channels.mcpAddExternal, (_event, input: unknown) => mcpManager.addExternal(input));
+  handle(channels.mcpUpdateExternal, (_event, id: unknown, input: unknown) =>
+    mcpManager.updateExternal(string(id), input),
+  );
+  handle(channels.mcpSetExternalEnabled, (_event, id: unknown, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
+    return mcpManager.setExternalEnabled(string(id), enabled);
+  });
+  handle(channels.mcpRemoveExternal, (_event, id: unknown) =>
+    mcpManager.removeExternal(string(id)),
+  );
+  handle(channels.mcpImportExternals, (_event, inputs: unknown) => {
+    if (!Array.isArray(inputs)) throw new Error("导入参数必须是数组");
+    return mcpManager.importExternals(inputs);
+  });
+  handle(channels.mcpProbeExternal, (_event, id: unknown) => mcpManager.probeExternal(string(id)));
+  handle(channels.mcpProbeInput, (_event, input: unknown) => mcpManager.probeInput(input));
 }
 
 // 界面传来的参数都要检查类型，别信它。
@@ -988,6 +1030,14 @@ function notificationInput(value: unknown): DesktopNotificationInput {
     ...(force !== undefined ? { force } : {}),
     ...(oncePerTag !== undefined ? { oncePerTag } : {}),
   };
+}
+
+function builtinMcpId(value: unknown): BuiltinMcpId {
+  const id = string(value);
+  if ((BUILTIN_MCP_IDS as readonly string[]).includes(id)) {
+    return id as BuiltinMcpId;
+  }
+  throw new Error(`未知内置 MCP：${id}`);
 }
 
 function optionalPresetId(value: unknown): AgentPresetId | undefined {
@@ -1081,22 +1131,8 @@ if (!app.requestSingleInstanceLock()) {
     }
     // 进废纸篓满 30 天的，启动时清掉。清不成不影响用。
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
-    notesMcpUrl = notesMcp.start(NOTES_MCP_PORT).catch((error) => {
-      console.error("笔记的 MCP 服务没起来：", error);
-      return undefined;
-    });
-    memoryMcpUrl = memoryMcp.start(MEMORY_MCP_PORT).catch((error) => {
-      console.error("记忆的 MCP 服务没起来：", error);
-      return undefined;
-    });
-    canvasMcpUrl = canvasMcp.start(CANVAS_MCP_PORT).catch((error) => {
-      console.error("画布的 MCP 服务没起来：", error);
-      return undefined;
-    });
-    browserMcpUrl = browserMcp.start(BROWSER_MCP_PORT).catch((error) => {
-      console.error("内置浏览器的 MCP 服务没起来：", error);
-      return undefined;
-    });
+    mcpManager.subscribe((event) => sendToUi(channels.mcpEvent, event));
+    void mcpManager.startEnabledBuiltins();
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
     void agentCenter.connect().catch(() => {});
     createWindow();
@@ -1144,13 +1180,7 @@ function prepareForQuit(): Promise<void> {
       pages.close();
       memories.close();
       canvases.close();
-      await Promise.allSettled([
-        notesMcp.stop(),
-        memoryMcp.stop(),
-        canvasMcp.stop(),
-        browserMcp.stop(),
-        agentCenter.shutdown(),
-      ]);
+      await Promise.allSettled([mcpManager.stopAllBuiltins(), agentCenter.shutdown()]);
       cleanedUp = true;
     })();
   }

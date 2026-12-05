@@ -164,8 +164,11 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function reject(response: ServerResponse, status: number, text: string) {
-  response.writeHead(status, { "content-type": "application/json" });
+function reject(response: ServerResponse, status: number, text: string, allowPost = false) {
+  response.writeHead(status, {
+    "content-type": "application/json",
+    ...(allowPost ? { allow: "POST" } : {}),
+  });
   response.end(
     JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: text }, id: null }),
   );
@@ -174,12 +177,18 @@ function reject(response: ServerResponse, status: number, text: string) {
 export class MemoryMcp {
   readonly #getStore: () => MemoryStore;
   #http: Server | undefined;
+  #url: string | undefined;
 
   constructor(getStore: () => MemoryStore) {
     this.#getStore = getStore;
   }
 
+  get url(): string | undefined {
+    return this.#url;
+  }
+
   async start(preferredPort: number): Promise<string> {
+    if (this.#url) return this.#url;
     const http = createServer((request, response) => void this.#handle(request, response));
     const listen = (port: number) =>
       new Promise<void>((resolve, fail) => {
@@ -189,17 +198,24 @@ export class MemoryMcp {
           resolve();
         });
       });
-    await listen(preferredPort).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EADDRINUSE") throw error;
-      return listen(0);
-    });
+    try {
+      await listen(preferredPort).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EADDRINUSE") throw error;
+        return listen(0);
+      });
+    } catch (error) {
+      http.close();
+      throw error;
+    }
     this.#http = http;
-    return `http://127.0.0.1:${(http.address() as AddressInfo).port}${MCP_PATH}`;
+    this.#url = `http://127.0.0.1:${(http.address() as AddressInfo).port}${MCP_PATH}`;
+    return this.#url;
   }
 
   async stop(): Promise<void> {
     const http = this.#http;
     this.#http = undefined;
+    this.#url = undefined;
     if (!http) return;
     http.closeAllConnections();
     await new Promise<void>((resolve) => http.close(() => resolve()));
@@ -212,8 +228,9 @@ export class MemoryMcp {
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
       return reject(response, 403, "只接受本机的请求");
     }
-    if (request.url !== MCP_PATH) return reject(response, 404, "没有这个地址");
-    if (request.method !== "POST") return reject(response, 405, "只支持 POST");
+    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (pathname !== MCP_PATH) return reject(response, 404, "没有这个地址");
+    if (request.method !== "POST") return reject(response, 405, "只支持 POST", true);
 
     let body: unknown;
     try {
