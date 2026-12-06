@@ -24,6 +24,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { z } from "zod";
 import {
   buildSkillMarkdown,
+  formatSkillIndexLine,
   formatSkillsPrompt,
   isValidSkillSlug,
   normalizeSkillSlug,
@@ -35,6 +36,7 @@ import {
   type SkillImportInspectResult,
   type SkillsSnapshot,
 } from "../shared/skills.ts";
+import { estimateTokens } from "../shared/token-estimate.ts";
 
 export type SkillManagerOptions = {
   configFile: string;
@@ -332,6 +334,14 @@ export class SkillManager {
       parsedId.dirPath,
     );
     const config = await this.#readConfig();
+    const indexTokens = estimateTokens(
+      formatSkillIndexLine({
+        name: parsedMd.name,
+        skillFilePath: found.path,
+        description: parsedMd.description,
+      }),
+    );
+    const fullTokens = estimateTokens(rawContent);
 
     return {
       id,
@@ -344,6 +354,8 @@ export class SkillManager {
       enabled: !config.disabledIds.includes(id),
       extraFileCount: extraFiles.length,
       updatedAt: new Date(found.stat.mtimeMs).toISOString(),
+      indexTokens,
+      fullTokens,
       rawContent,
       body: parsedMd.body,
       frontmatter: parsedMd.frontmatter,
@@ -663,6 +675,14 @@ export class SkillManager {
     const parsedMd = parseSkillMarkdown(rawContent, dirName);
     const { files: extraFiles } = await collectExtraFiles(dirPath);
     const id = buildSkillId(dirName);
+    const indexTokens = estimateTokens(
+      formatSkillIndexLine({
+        name: parsedMd.name,
+        skillFilePath: found.path,
+        description: parsedMd.description,
+      }),
+    );
+    const fullTokens = estimateTokens(rawContent);
 
     return {
       id,
@@ -675,6 +695,8 @@ export class SkillManager {
       enabled: !disabledSet.has(id),
       extraFileCount: extraFiles.length,
       updatedAt: new Date(found.stat.mtimeMs).toISOString(),
+      indexTokens,
+      fullTokens,
     };
   }
 

@@ -2281,7 +2281,7 @@ export function CodingWorkspace({
                 }}
               />
             </div>
-            {pluginsView && <CodingPluginsPage />}
+            {pluginsView && <CodingPluginsPage projectPath={currentProject} />}
             {sessionOpen && !pluginsView && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"

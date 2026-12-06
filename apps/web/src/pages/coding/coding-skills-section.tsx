@@ -319,6 +319,18 @@ export function CodingSkillsSection({
                 </button>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {skill.indexTokens !== undefined && (
+                    <span
+                      title={
+                        skill.fullTokens !== undefined
+                          ? `索引约 ${skill.indexTokens} tokens · 完整 SKILL.md 约 ${skill.fullTokens} tokens`
+                          : `索引约 ${skill.indexTokens} tokens`
+                      }
+                      className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
+                    >
+                      ~{skill.indexTokens}
+                    </span>
+                  )}
                   <Switch
                     aria-label={`启用 Skill ${skill.name}`}
                     checked={skill.enabled}

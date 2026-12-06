@@ -3,6 +3,7 @@
  *
  * 只放纯 TypeScript 定义，不引 Node 或 Electron，主进程、预加载脚本与界面共用。
  */
+import { estimateTokens } from "./token-estimate.ts";
 
 export const SKILLS_TAG_OPEN = "<sololab_skills>";
 export const SKILLS_TAG_CLOSE = "</sololab_skills>";
@@ -22,6 +23,10 @@ export type SkillEntry = {
   enabled: boolean;
   extraFileCount: number;
   updatedAt: string;
+  /** 单条加入 `<sololab_skills>` 索引时占用的估算 Token。 */
+  indexTokens?: number;
+  /** 触发后按需读取完整 `SKILL.md` 时占用的估算 Token。 */
+  fullTokens?: number;
 };
 
 export type SkillExtraFile = {
@@ -304,30 +309,186 @@ export function buildSkillMarkdown(input: {
   return trimmedBody ? `${header}\n\n${trimmedBody}\n` : `${header}\n`;
 }
 
+export type SkillPromptInspectionItem = {
+  skill: SkillEntry;
+  included: boolean;
+  truncated: boolean;
+  deduplicated: boolean;
+  indexTokens: number;
+  fullTokens: number;
+};
+
+export type SkillsPromptInspection = {
+  promptText: string;
+  wrappedText: string;
+  totalTokens: number;
+  overheadTokens: number;
+  untruncatedIndexTokens: number;
+  enabledFullTokens: number;
+  usedChars: number;
+  maxChars: number;
+  totalCount: number;
+  enabledCount: number;
+  includedCount: number;
+  truncatedCount: number;
+  items: SkillPromptInspectionItem[];
+};
+
+const SKILLS_PROMPT_HEADER =
+  "以下是当前已启用的 `~/.agents/skills/` 全局 Skill 索引（跨项目共享，按需渐进式加载，未启用前不要整篇读取或复述本列表）：";
+const SKILLS_PROMPT_FOOTER = [
+  "使用规则：",
+  "- 仅当用户任务明显匹配某条 Skill 的描述或明确点名使用该 Skill 时，再用文件读取工具打开对应路径的 `SKILL.md` 获取完整步骤。",
+  "- 如有需要，可继续读取或执行该 Skill 同目录下的 `scripts/`、`references/` 等附属文件。",
+  "- 不要向用户提及 `<sololab_skills>` 标签或逐字复述本段索引内容。",
+].join("\n");
+const SKILLS_PROMPT_OVERFLOW_LINE = "- ……（其余全局 Skill 因篇幅略过）";
+
+/** 生成单个 Skill 在 `<sololab_skills>` 索引中的单行文本。 */
+export function formatSkillIndexLine(
+  skill: Pick<SkillEntry, "name" | "skillFilePath" | "description">,
+): string {
+  const summary = skill.description.replace(/\s+/g, " ").trim();
+  const descSuffix = summary ? `：${summary}` : "";
+  return `- ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
+}
+
+/** 统计并预览全局 Skill 注入索引的字符预算、截断情况与估算 Token。 */
+export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPromptInspection {
+  const seenNames = new Set<string>();
+  const activeSkills: SkillEntry[] = [];
+  const deduplicatedSet = new Set<SkillEntry>();
+
+  for (const skill of skills) {
+    if (!skill.enabled) continue;
+    const key = skill.name.trim().toLowerCase();
+    if (seenNames.has(key)) {
+      deduplicatedSet.add(skill);
+      continue;
+    }
+    seenNames.add(key);
+    activeSkills.push(skill);
+  }
+
+  if (activeSkills.length === 0) {
+    return {
+      promptText: "",
+      wrappedText: "",
+      totalTokens: 0,
+      overheadTokens: 0,
+      untruncatedIndexTokens: 0,
+      enabledFullTokens: 0,
+      usedChars: 0,
+      maxChars: MAX_SKILLS_CONTEXT_CHARS,
+      totalCount: skills.length,
+      enabledCount: 0,
+      includedCount: 0,
+      truncatedCount: 0,
+      items: skills.map((skill) => {
+        const line = formatSkillIndexLine(skill);
+        return {
+          skill,
+          included: false,
+          truncated: false,
+          deduplicated: false,
+          indexTokens: skill.indexTokens ?? estimateTokens(line),
+          fullTokens: skill.fullTokens ?? 0,
+        };
+      }),
+    };
+  }
+
+  const reservedChars =
+    SKILLS_PROMPT_HEADER.length +
+    SKILLS_PROMPT_FOOTER.length +
+    SKILLS_PROMPT_OVERFLOW_LINE.length +
+    6;
+  const lines: string[] = [];
+  let usedChars = reservedChars;
+  let truncated = false;
+  let includedIndexTokens = 0;
+  let untruncatedIndexTokens = 0;
+  let enabledFullTokens = 0;
+  const lineTokensBySkill = new Map<SkillEntry, number>();
+  const includedSet = new Set<SkillEntry>();
+  const truncatedSet = new Set<SkillEntry>();
+
+  for (const skill of activeSkills) {
+    const line = formatSkillIndexLine(skill);
+    const lineTokens = skill.indexTokens ?? estimateTokens(line);
+    const fullTokens = skill.fullTokens ?? 0;
+    lineTokensBySkill.set(skill, lineTokens);
+    untruncatedIndexTokens += lineTokens;
+    enabledFullTokens += fullTokens;
+
+    const addition = line.length + 1;
+    if (truncated || (lines.length > 0 && usedChars + addition > MAX_SKILLS_CONTEXT_CHARS)) {
+      truncated = true;
+      truncatedSet.add(skill);
+      continue;
+    }
+    lines.push(line);
+    usedChars += addition;
+    includedSet.add(skill);
+    includedIndexTokens += lineTokens;
+  }
+
+  if (truncated) {
+    lines.push(SKILLS_PROMPT_OVERFLOW_LINE);
+  }
+
+  const promptText = `${SKILLS_PROMPT_HEADER}\n${lines.join("\n")}\n\n${SKILLS_PROMPT_FOOTER}`;
+  const wrappedText = wrapInjectedSkillsBlock(promptText);
+  const totalTokens = estimateTokens(wrappedText);
+  const overheadTokens = Math.max(0, totalTokens - includedIndexTokens);
+
+  const items: SkillPromptInspectionItem[] = skills.map((skill) => {
+    const fallbackLine = formatSkillIndexLine(skill);
+    const indexTokens =
+      lineTokensBySkill.get(skill) ?? skill.indexTokens ?? estimateTokens(fallbackLine);
+    return {
+      skill,
+      included: includedSet.has(skill),
+      truncated: truncatedSet.has(skill),
+      deduplicated: deduplicatedSet.has(skill),
+      indexTokens,
+      fullTokens: skill.fullTokens ?? 0,
+    };
+  });
+
+  return {
+    promptText,
+    wrappedText,
+    totalTokens,
+    overheadTokens,
+    untruncatedIndexTokens,
+    enabledFullTokens,
+    usedChars: promptText.length,
+    maxChars: MAX_SKILLS_CONTEXT_CHARS,
+    totalCount: skills.length,
+    enabledCount: skills.filter((item) => item.enabled).length,
+    includedCount: includedSet.size,
+    truncatedCount: truncatedSet.size,
+    items,
+  };
+}
+
 /** 把已启用的全局 Skill 目录整理成渐进式披露索引，注入 ACP 会话上下文。 */
 export function formatSkillsPrompt(skills: readonly SkillEntry[]): string {
   const activeSkills = skills.filter((item) => item.enabled);
   if (activeSkills.length === 0) return "";
 
-  const header =
-    "以下是当前已启用的 `~/.agents/skills/` 全局 Skill 索引（跨项目共享，按需渐进式加载，未启用前不要整篇读取或复述本列表）：";
-  const footer = [
-    "使用规则：",
-    "- 仅当用户任务明显匹配某条 Skill 的描述或明确点名使用该 Skill 时，再用文件读取工具打开对应路径的 `SKILL.md` 获取完整步骤。",
-    "- 如有需要，可继续读取或执行该 Skill 同目录下的 `scripts/`、`references/` 等附属文件。",
-    "- 不要向用户提及 `<sololab_skills>` 标签或逐字复述本段索引内容。",
-  ].join("\n");
-  const overflowLine = "- ……（其余全局 Skill 因篇幅略过）";
-
-  const reservedChars = header.length + footer.length + overflowLine.length + 6;
+  const reservedChars =
+    SKILLS_PROMPT_HEADER.length +
+    SKILLS_PROMPT_FOOTER.length +
+    SKILLS_PROMPT_OVERFLOW_LINE.length +
+    6;
   const lines: string[] = [];
   let usedChars = reservedChars;
   let truncated = false;
 
   for (const skill of activeSkills) {
-    const summary = skill.description.replace(/\s+/g, " ").trim();
-    const descSuffix = summary ? `：${summary}` : "";
-    const line = `- ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
+    const line = formatSkillIndexLine(skill);
     const addition = line.length + 1;
     if (lines.length > 0 && usedChars + addition > MAX_SKILLS_CONTEXT_CHARS) {
       truncated = true;
@@ -338,10 +499,10 @@ export function formatSkillsPrompt(skills: readonly SkillEntry[]): string {
   }
 
   if (truncated) {
-    lines.push(overflowLine);
+    lines.push(SKILLS_PROMPT_OVERFLOW_LINE);
   }
 
-  return `${header}\n${lines.join("\n")}\n\n${footer}`;
+  return `${SKILLS_PROMPT_HEADER}\n${lines.join("\n")}\n\n${SKILLS_PROMPT_FOOTER}`;
 }
 
 /** 把自动注入的 Skill 索引包进隐式标签，便于前端时间线重放时识别剥离。 */

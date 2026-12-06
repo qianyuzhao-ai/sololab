@@ -61,6 +61,7 @@ import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { BrowserMcp } from "./browser-mcp.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
+import { ContextBudgetService } from "./context-budget.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
 import { McpManager } from "./mcp-manager.ts";
@@ -186,6 +187,11 @@ const mcpManager = new McpManager({
 });
 const skillManager = new SkillManager({
   configFile: join(app.getPath("userData"), "skills-config.json"),
+});
+const contextBudget = new ContextBudgetService({
+  mcpManager,
+  skillManager,
+  memoryStore: memories,
 });
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
@@ -1247,6 +1253,11 @@ function registerIpc() {
   );
   handle(channels.skillsImport, (_event, input: unknown) => skillManager.importSkill(input));
   handle(channels.skillsRemove, (_event, id: unknown) => skillManager.remove(string(id)));
+
+  // ---- 上下文占用统计 ----
+  handle(channels.contextBudgetSnapshot, (_event, projectPath: unknown) =>
+    contextBudget.snapshot(optionalString(projectPath)),
+  );
 }
 
 // 界面传来的参数都要检查类型，别信它。

@@ -29,6 +29,7 @@ import {
   type McpSnapshot,
   type McpToolInfo,
 } from "../shared/mcp.ts";
+import { estimateMcpToolTokens, estimateTokens } from "../shared/token-estimate.ts";
 import { buildAugmentedPath, resolveBinaryPath } from "./agent-config.ts";
 import {
   hasExplicitAuthorizationHeader,
@@ -51,6 +52,8 @@ export type BuiltinMcpEntry = {
 export type McpManagerOptions = {
   file: string;
   oauthFile?: string;
+  /** 可选：持久化最近一次 MCP 工具探测结果（含估算 Token）的 JSON 文件路径。 */
+  probeCacheFile?: string;
   openExternal?: (url: string) => Promise<void>;
   oauthTimeoutMs?: number;
   builtins: readonly BuiltinMcpEntry[];
@@ -114,6 +117,74 @@ const storedConfigSchema = z.object({
     .optional(),
   externals: z.array(z.union([storedStdioSchema, storedRemoteSchema])).optional(),
 });
+
+const storedProbeToolSchema = z.object({
+  name: z.string(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  estimatedTokens: z.number().optional(),
+});
+
+const storedProbeEntrySchema = z.object({
+  ok: z.literal(true),
+  latencyMs: z.number(),
+  serverInfo: z
+    .object({
+      name: z.string().optional(),
+      title: z.string().optional(),
+      version: z.string().optional(),
+    })
+    .optional(),
+  tools: z.array(storedProbeToolSchema),
+  estimatedTokens: z.number().optional(),
+  instructionsTokens: z.number().optional(),
+  probedAt: z.string().optional(),
+});
+
+const storedProbeCacheSchema = z.object({
+  version: z.literal(1).optional(),
+  entries: z.record(z.string(), storedProbeEntrySchema).optional(),
+});
+
+type PersistedProbeCache = {
+  version: 1;
+  entries: Record<string, McpProbeResult>;
+};
+
+function sanitizeProbeForCache(probe: McpProbeResult): McpProbeResult {
+  // 缓存不落盘 instructions 正文，减小体积且避免把个人记忆正文复制进缓存文件。
+  return {
+    ok: true,
+    latencyMs: probe.latencyMs,
+    ...(probe.serverInfo ? { serverInfo: { ...probe.serverInfo } } : {}),
+    tools: probe.tools.map((tool) => ({
+      name: tool.name,
+      ...(tool.title ? { title: tool.title } : {}),
+      ...(tool.description ? { description: tool.description } : {}),
+      ...(tool.estimatedTokens !== undefined ? { estimatedTokens: tool.estimatedTokens } : {}),
+    })),
+    ...(probe.estimatedTokens !== undefined ? { estimatedTokens: probe.estimatedTokens } : {}),
+    ...(probe.instructionsTokens !== undefined
+      ? { instructionsTokens: probe.instructionsTokens }
+      : {}),
+    ...(probe.probedAt ? { probedAt: probe.probedAt } : {}),
+  };
+}
+
+function externalConnectionChanged(prev: ExternalMcpServer, next: ExternalMcpServer): boolean {
+  if (prev.transport !== next.transport) return true;
+  if (prev.transport === "stdio" && next.transport === "stdio") {
+    return (
+      prev.command !== next.command ||
+      JSON.stringify(prev.args) !== JSON.stringify(next.args) ||
+      JSON.stringify(prev.env) !== JSON.stringify(next.env)
+    );
+  }
+  if (prev.transport !== "stdio" && next.transport !== "stdio") {
+    return prev.url !== next.url || JSON.stringify(prev.headers) !== JSON.stringify(next.headers);
+  }
+  return true;
+}
 
 type PersistedMcpConfig = {
   builtins: Record<BuiltinMcpId, boolean>;
@@ -337,6 +408,7 @@ async function listAllTools(
         name: tool.name,
         ...(tool.title ? { title: tool.title } : {}),
         ...(tool.description ? { description: tool.description } : {}),
+        estimatedTokens: estimateMcpToolTokens(tool),
       });
     }
     if (!response.nextCursor) break;
@@ -355,6 +427,7 @@ function formatProbeError(error: unknown, stderrText: string): string {
 
 export class McpManager {
   readonly #file: string;
+  readonly #probeCacheFile: string;
   readonly #oauth: McpOAuthManager;
   readonly #builtins = new Map<BuiltinMcpId, BuiltinMcpEntry>();
   readonly #builtinOrder: BuiltinMcpId[] = [];
@@ -364,10 +437,13 @@ export class McpManager {
   readonly #builtinProbeTimeoutMs: number;
   readonly #externalProbeTimeoutMs: number;
   #writes: Promise<void> = Promise.resolve();
+  #cacheWrites: Promise<void> = Promise.resolve();
   #startupPromise: Promise<void> | undefined;
 
   constructor(options: McpManagerOptions) {
     this.#file = options.file;
+    this.#probeCacheFile =
+      options.probeCacheFile ?? join(dirname(options.file), "mcp-probe-cache.json");
     this.#oauth = new McpOAuthManager({
       file: options.oauthFile ?? join(dirname(options.file), "mcp-oauth.json"),
       openExternal:
@@ -430,8 +506,11 @@ export class McpManager {
     if (this.#startupPromise) {
       await this.#startupPromise.catch(() => {});
     }
-    const config = await this.#readConfig();
-    const oauthStatuses = await this.#oauth.getAllStatuses();
+    const [config, oauthStatuses, cachedProbes] = await Promise.all([
+      this.#readConfig(),
+      this.#oauth.getAllStatuses(),
+      this.getCachedProbes(),
+    ]);
     const builtins: BuiltinMcpInfo[] = this.#builtinOrder.map((id) => {
       const entry = this.#builtins.get(id);
       const url = entry?.server.url ?? null;
@@ -448,6 +527,7 @@ export class McpManager {
     return {
       builtins,
       externals: config.externals.map((item) => this.#cloneExternal(item, oauthStatuses)),
+      cachedProbes,
     };
   }
 
@@ -491,10 +571,14 @@ export class McpManager {
         error: this.#builtinErrors.get(parsedId) ?? "该内置 MCP 服务未启动",
       };
     }
-    return this.#probeWithTransport(
+    const result = await this.#probeWithTransport(
       () => new StreamableHTTPClientTransport(new URL(url)),
       this.#builtinProbeTimeoutMs,
     );
+    if (result.ok) {
+      await this.#setCachedProbe(parsedId, result).catch(() => {});
+    }
+    return result;
   }
 
   async addExternal(rawInput: unknown): Promise<ExternalMcpServer> {
@@ -514,6 +598,7 @@ export class McpManager {
     if (!targetId) throw new Error("外部 MCP id 不能为空");
     const input = validateExternalMcpInput(rawInput);
     let updated!: ExternalMcpServer;
+    let shouldDropCache = false;
     await this.#mutateConfig((config) => {
       const index = config.externals.findIndex((item) => item.id === targetId);
       if (index === -1) throw new Error("找不到要修改的外部 MCP 服务");
@@ -530,8 +615,12 @@ export class McpManager {
         },
         existing.createdAt,
       );
+      shouldDropCache = externalConnectionChanged(existing, updated);
       config.externals[index] = updated;
     });
+    if (shouldDropCache) {
+      await this.#deleteCachedProbe(`ext:${targetId}`).catch(() => {});
+    }
     this.#emitChanged();
     return this.#cloneExternal(updated);
   }
@@ -574,6 +663,7 @@ export class McpManager {
     if (orphanOAuthUrl) {
       await this.#oauth.revoke(orphanOAuthUrl).catch(() => {});
     }
+    await this.#deleteCachedProbe(`ext:${targetId}`).catch(() => {});
     this.#emitChanged();
   }
 
@@ -620,7 +710,11 @@ export class McpManager {
     const config = await this.#readConfig();
     const server = config.externals.find((item) => item.id === id.trim());
     if (!server) throw new Error("找不到指定的外部 MCP 服务");
-    return this.#probeServerSpec(server);
+    const result = await this.#probeServerSpec(server);
+    if (result.ok) {
+      await this.#setCachedProbe(`ext:${server.id}`, result).catch(() => {});
+    }
+    return result;
   }
 
   async probeInput(rawInput: unknown): Promise<McpProbeResult> {
@@ -632,13 +726,42 @@ export class McpManager {
   async authorizeRemote(rawInput: unknown): Promise<McpProbeResult> {
     const input = validateRemoteAuthInput(rawInput);
     await this.#oauth.authorize(input);
-    this.#emitChanged();
-    return this.#probeServerSpec({
+    const result = await this.#probeServerSpec({
       name: "oauth-probe",
       transport: input.transport,
       url: input.url,
       headers: input.headers ?? [],
     });
+    if (result.ok) {
+      const config = await this.#readConfig();
+      const targetKey = normalizeOAuthServerKey(input.url);
+      const matchingKeys = config.externals
+        .filter(
+          (item) => item.transport !== "stdio" && normalizeOAuthServerKey(item.url) === targetKey,
+        )
+        .map((item) => `ext:${item.id}`);
+      if (matchingKeys.length > 0) {
+        await this.#setCachedProbes(matchingKeys, result).catch(() => {});
+      }
+    }
+    this.#emitChanged();
+    return result;
+  }
+
+  /** 读取本地持久化的 MCP 探测缓存（仅返回当前仍存在的内置或外部服务条目）。 */
+  async getCachedProbes(): Promise<Record<string, McpProbeResult>> {
+    const [cache, config] = await Promise.all([this.#readProbeCache(), this.#readConfig()]);
+    const validKeys = new Set<string>(this.#builtinOrder);
+    for (const item of config.externals) {
+      validKeys.add(`ext:${item.id}`);
+    }
+    const result: Record<string, McpProbeResult> = {};
+    for (const [key, entry] of Object.entries(cache.entries)) {
+      if (validKeys.has(key)) {
+        result[key] = entry;
+      }
+    }
+    return result;
   }
 
   /** 取消正在等待中的浏览器 OAuth 授权回调。 */
@@ -837,6 +960,9 @@ export class McpManager {
       const tools = await listAllTools(client, controller.signal, timeoutMs);
       const serverVersion = client.getServerVersion();
       const instructions = client.getInstructions();
+      const estimatedTokens = tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+      const instructionsTokens = instructions ? estimateTokens(instructions) : 0;
+      const probedAt = new Date().toISOString();
       return {
         result: {
           ok: true,
@@ -852,6 +978,9 @@ export class McpManager {
             : {}),
           ...(instructions ? { instructions } : {}),
           tools,
+          estimatedTokens,
+          instructionsTokens,
+          probedAt,
         },
       };
     } catch (error) {
@@ -983,6 +1112,53 @@ export class McpManager {
     this.#writes = run.catch(() => {});
     await run;
     return result;
+  }
+
+  async #readProbeCache(): Promise<PersistedProbeCache> {
+    try {
+      const raw: unknown = JSON.parse(await readFile(this.#probeCacheFile, "utf8"));
+      const parsed = storedProbeCacheSchema.safeParse(raw);
+      if (!parsed.success) return { version: 1, entries: {} };
+      return {
+        version: 1,
+        entries: parsed.data.entries ?? {},
+      };
+    } catch {
+      return { version: 1, entries: {} };
+    }
+  }
+
+  async #mutateProbeCache(mutate: (cache: PersistedProbeCache) => void): Promise<void> {
+    const run = this.#cacheWrites.then(async () => {
+      const cache = await this.#readProbeCache();
+      mutate(cache);
+      await mkdir(dirname(this.#probeCacheFile), { recursive: true });
+      const temp = `${this.#probeCacheFile}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+      await writeFile(temp, JSON.stringify(cache, null, 2), { mode: 0o600 });
+      await rename(temp, this.#probeCacheFile);
+    });
+    this.#cacheWrites = run.catch(() => {});
+    await run;
+  }
+
+  #setCachedProbe(key: string, probe: McpProbeResult): Promise<void> {
+    return this.#setCachedProbes([key], probe);
+  }
+
+  #setCachedProbes(keys: readonly string[], probe: McpProbeResult): Promise<void> {
+    if (!probe.ok || keys.length === 0) return Promise.resolve();
+    const sanitized = sanitizeProbeForCache(probe);
+    return this.#mutateProbeCache((cache) => {
+      for (const key of keys) {
+        cache.entries[key] = sanitized;
+      }
+    });
+  }
+
+  #deleteCachedProbe(key: string): Promise<void> {
+    return this.#mutateProbeCache((cache) => {
+      delete cache.entries[key];
+    });
   }
 
   #emitChanged(): void {

@@ -114,6 +114,14 @@ export function SkillDetailDialog({
                 <Link2 aria-hidden="true" className="size-3" /> 软链
               </Badge>
             )}
+            {detail && (detail.indexTokens !== undefined || detail.fullTokens !== undefined) && (
+              <Badge
+                variant="secondary"
+                className="px-1.5 py-0 font-mono text-[10px] font-normal text-muted-foreground"
+              >
+                索引 ~{detail.indexTokens ?? 0} · 全文 ~{detail.fullTokens ?? 0} tokens
+              </Badge>
+            )}
           </DialogTitle>
           <DialogDescription className={detail?.description ? undefined : "sr-only"}>
             {detail?.description || "查看 Skill 的说明文档与附属文件（只读）"}

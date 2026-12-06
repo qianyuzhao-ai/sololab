@@ -1,6 +1,7 @@
 import type { AgentApi } from "./agent.ts";
 import type { AISettings, AISettingsInput, AITestFeature } from "./ai.ts";
 import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
+import type { ContextBudgetSnapshot } from "./context-budget.ts";
 import type {
   BuiltinMcpId,
   ExternalMcpImportResult,
@@ -175,6 +176,14 @@ export type {
   CanvasSummary,
 } from "./canvas.ts";
 export {
+  type ContextBudgetSnapshot,
+  type ContextMcpServerItem,
+  type ContextRuleItem,
+  type ContextSkillItem,
+  DEFAULT_CONTEXT_REFERENCE_BUDGET_TOKENS,
+  type RuleSourceKind,
+} from "./context-budget.ts";
+export {
   BUILTIN_MCP_IDS,
   type BuiltinMcpId,
   type BuiltinMcpInfo,
@@ -201,11 +210,13 @@ export type {
 } from "./memory.ts";
 export {
   formatPinnedMemoryPrompt,
+  inspectPinnedMemoryPrompt,
   MAX_MEMORY_CONTENT_LENGTH,
   MAX_PINNED_CONTEXT_CHARS,
   MAX_PINNED_MEMORIES,
   MEMORY_TAG_CLOSE,
   MEMORY_TAG_OPEN,
+  type PinnedMemoryPromptInspection,
   stripInjectedMemoryText,
   wrapInjectedMemoryBlock,
 } from "./memory.ts";
@@ -263,11 +274,15 @@ export type {
   SkillExtraFile,
   SkillImportInput,
   SkillImportInspectResult,
+  SkillPromptInspectionItem,
+  SkillsPromptInspection,
   SkillsSnapshot,
 } from "./skills.ts";
 export {
   buildSkillMarkdown,
+  formatSkillIndexLine,
   formatSkillsPrompt,
+  inspectSkillsPrompt,
   isValidSkillSlug,
   MAX_SKILLS_CONTEXT_CHARS,
   normalizeSkillSlug,
@@ -281,6 +296,11 @@ export {
   wrapInjectedSkillsBlock,
   wrapSkillInvokeBlock,
 } from "./skills.ts";
+export {
+  estimateMcpToolTokens,
+  estimateTokens,
+  type McpToolSchemaLike,
+} from "./token-estimate.ts";
 export type { UpdatePhase, UpdateState } from "./updater.ts";
 export type {
   ActiveUsageTask,
@@ -681,6 +701,10 @@ export interface DesktopApi {
     remove(id: string): Promise<void>;
     onEvent(listener: (event: SkillEvent) => void): () => void;
   };
+  /** 汇总当前规则、常驻记忆、Skills 索引与 MCP 工具的上下文 Token 估算快照。 */
+  contextBudget: {
+    snapshot(projectPath?: string): Promise<ContextBudgetSnapshot>;
+  };
 }
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
@@ -860,4 +884,5 @@ export const channels = {
   skillsImport: "skills:import",
   skillsRemove: "skills:remove",
   skillsEvent: "skills:event",
+  contextBudgetSnapshot: "context-budget:snapshot",
 } as const;

@@ -379,6 +379,9 @@ const api: DesktopApi = {
     remove: (id) => invoke(channels.skillsRemove, id),
     onEvent: (listener) => on<SkillEvent>(channels.skillsEvent, listener),
   },
+  contextBudget: {
+    snapshot: (projectPath) => invoke(channels.contextBudgetSnapshot, projectPath),
+  },
 };
 
 contextBridge.exposeInMainWorld("sololab", api);
