@@ -14,14 +14,31 @@ import {
 import {
   lazy,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   type Ref,
   Suspense,
   useCallback,
+  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { Button } from "../../components/ui/button.tsx";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "../../components/ui/context-menu.tsx";
+import {
+  closeOtherTabs,
+  closeTabsToRight,
+  computeTabDropIndex,
+  reorderTabById,
+  restoreTabOrder,
+} from "../../lib/coding/right-panel-tabs.ts";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 import { CodingCanvasPanel } from "./coding-canvas-panel.tsx";
@@ -76,6 +93,58 @@ type PanelState = {
   tabs: RightTab[];
   activeTabId: string;
 };
+
+type DragSession = {
+  tabId: string;
+  startClientX: number;
+  pointerOffsetInTab: number;
+  tabWidth: number;
+  initialOrder: string[];
+  active: boolean;
+  lastClientX: number;
+  visualContentLeft: number;
+  cleanup: () => void;
+};
+
+type DropSettling = {
+  tabId: string;
+  fromOffset: number;
+};
+
+const DRAG_THRESHOLD_PX = 4;
+const EDGE_SCROLL_ZONE_PX = 28;
+const EDGE_SCROLL_MAX_STEP_PX = 10;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function animateHorizontalSlide(
+  element: HTMLElement | null | undefined,
+  fromOffset: number,
+  duration: number,
+  easing: string,
+) {
+  if (
+    !element ||
+    Math.abs(fromOffset) < 0.5 ||
+    prefersReducedMotion() ||
+    typeof element.animate !== "function"
+  ) {
+    return;
+  }
+  for (const animation of element.getAnimations?.() ?? []) {
+    animation.cancel();
+  }
+  element.animate(
+    [{ transform: `translateX(${fromOffset}px)` }, { transform: "translateX(0px)" }],
+    { duration, easing },
+  );
+}
 
 function createBlankTab(): Extract<RightTab, { kind: "blank" }> {
   return { id: crypto.randomUUID(), kind: "blank" };
@@ -154,8 +223,106 @@ export function CodingRightPanel({
     const initial = createBlankTab();
     return { tabs: [initial], activeTabId: initial.id };
   });
+  const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const tabsRef = useRef(state.tabs);
   tabsRef.current = state.tabs;
+  const activeTabIdRef = useRef(state.activeTabId);
+  activeTabIdRef.current = state.activeTabId;
+
+  // 给每个标签分配稳定的创建序号：拖标签只换顶栏顺序，底下内容区按创建序号渲染，DOM 不跟着搬家。
+  const tabSeqRef = useRef(new Map<string, number>());
+  const nextTabSeqRef = useRef(1);
+  for (const tab of state.tabs) {
+    if (!tabSeqRef.current.has(tab.id)) {
+      tabSeqRef.current.set(tab.id, nextTabSeqRef.current++);
+    }
+  }
+  const aliveTabIds = new Set(state.tabs.map((tab) => tab.id));
+  for (const id of tabSeqRef.current.keys()) {
+    if (!aliveTabIds.has(id)) tabSeqRef.current.delete(id);
+  }
+  const stableTabs = [...state.tabs].sort(
+    (a, b) => (tabSeqRef.current.get(a.id) ?? 0) - (tabSeqRef.current.get(b.id) ?? 0),
+  );
+
+  const tablistRef = useRef<HTMLDivElement>(null);
+  const tabElementsRef = useRef(new Map<string, HTMLDivElement>());
+  const tabButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const prevOffsetsRef = useRef<Map<string, number> | null>(null);
+  const dropSettlingRef = useRef<DropSettling | null>(null);
+  const dragRef = useRef<DragSession | null>(null);
+  const autoScrollFrameRef = useRef<number | null>(null);
+  const autoScrollStepRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const suppressResetTimerRef = useRef<number | null>(null);
+
+  const snapshotTabOffsets = useCallback(() => {
+    const offsets = new Map<string, number>();
+    for (const [id, element] of tabElementsRef.current) {
+      offsets.set(id, element.offsetLeft);
+    }
+    prevOffsetsRef.current = offsets;
+  }, []);
+
+  // 切到某个标签时把它滚进视野（拖拽中不主动滚，免得打架）。
+  useEffect(() => {
+    if (dragRef.current?.active) return;
+    revealTab(tabButtonRefs.current.get(state.activeTabId) ?? null);
+  }, [state.activeTabId]);
+
+  // 组件卸载时彻底清理未结束的拖拽监听、定时器与全局光标状态。
+  useEffect(() => {
+    return () => {
+      dragRef.current?.cleanup();
+      if (autoScrollFrameRef.current !== null) {
+        cancelAnimationFrame(autoScrollFrameRef.current);
+        autoScrollFrameRef.current = null;
+      }
+      if (suppressResetTimerRef.current !== null) {
+        window.clearTimeout(suppressResetTimerRef.current);
+        suppressResetTimerRef.current = null;
+      }
+      delete document.documentElement.dataset.tabDragging;
+    };
+  }, []);
+
+  // 每次重排或换激活标签后：修正被拖标签的跟手偏移，并给兄弟标签或刚松手的标签补过渡动画。
+  useLayoutEffect(() => {
+    if (dragRef.current && !state.tabs.some((tab) => tab.id === dragRef.current?.tabId)) {
+      dragRef.current.cleanup();
+      dragRef.current = null;
+      setDraggingTabId(null);
+    }
+
+    const prevOffsets = prevOffsetsRef.current;
+    prevOffsetsRef.current = null;
+    if (prevOffsets) {
+      const currentDrag = dragRef.current;
+      for (const tab of state.tabs) {
+        const element = tabElementsRef.current.get(tab.id);
+        if (!element) continue;
+        if (currentDrag?.active && tab.id === currentDrag.tabId) {
+          element.style.transform = `translateX(${currentDrag.visualContentLeft - element.offsetLeft}px)`;
+          continue;
+        }
+        const prevLeft = prevOffsets.get(tab.id);
+        if (prevLeft === undefined) continue;
+        animateHorizontalSlide(
+          element,
+          prevLeft - element.offsetLeft,
+          150,
+          "cubic-bezier(0.2, 0, 0, 1)",
+        );
+      }
+    }
+
+    const settling = dropSettlingRef.current;
+    if (settling && settling.tabId === state.activeTabId) {
+      dropSettlingRef.current = null;
+      const settledEl = tabElementsRef.current.get(settling.tabId);
+      animateHorizontalSlide(settledEl, settling.fromOffset, 120, "ease-out");
+    }
+  }, [state.tabs, state.activeTabId]);
 
   const openFeature = useCallback(
     (kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) => {
@@ -369,6 +536,220 @@ export function CodingRightPanel({
     });
   };
 
+  const closeOthers = useCallback((keepId: string) => {
+    setState((prev) => closeOtherTabs(prev.tabs, keepId) ?? prev);
+  }, []);
+
+  const closeRight = useCallback((pivotId: string) => {
+    setState((prev) => closeTabsToRight(prev.tabs, pivotId, prev.activeTabId) ?? prev);
+  }, []);
+
+  const handleTabPointerDown = useCallback(
+    (tabId: string, event: ReactPointerEvent<HTMLElement>) => {
+      if (event.button !== 0 || tabsRef.current.length <= 1) return;
+      const listEl = tablistRef.current;
+      const tabEl = tabElementsRef.current.get(tabId);
+      if (!listEl || !tabEl) return;
+
+      dragRef.current?.cleanup();
+
+      const listRect = listEl.getBoundingClientRect();
+      const initialLeft = tabEl.offsetLeft;
+      const tabWidth = tabEl.offsetWidth;
+      const pointerOffsetInTab = event.clientX - (listRect.left + initialLeft - listEl.scrollLeft);
+
+      const stopAutoScroll = () => {
+        autoScrollStepRef.current = 0;
+        if (autoScrollFrameRef.current !== null) {
+          cancelAnimationFrame(autoScrollFrameRef.current);
+          autoScrollFrameRef.current = null;
+        }
+      };
+
+      const updatePosition = (clientX: number) => {
+        const currentList = tablistRef.current;
+        const currentTabEl = tabElementsRef.current.get(tabId);
+        const session = dragRef.current;
+        if (!currentList || !currentTabEl || !session) return;
+
+        const currentRect = currentList.getBoundingClientRect();
+        const maxLeft = Math.max(0, currentList.scrollWidth - session.tabWidth);
+        const rawLeft =
+          clientX - currentRect.left + currentList.scrollLeft - session.pointerOffsetInTab;
+        const clampedLeft = Math.min(Math.max(0, rawLeft), maxLeft);
+        session.visualContentLeft = clampedLeft;
+        currentTabEl.style.transform = `translateX(${clampedLeft - currentTabEl.offsetLeft}px)`;
+
+        const currentTabs = tabsRef.current;
+        const draggedIndex = currentTabs.findIndex((item) => item.id === tabId);
+        if (draggedIndex < 0) return;
+
+        const rects = currentTabs.map((item) => {
+          const element = tabElementsRef.current.get(item.id);
+          return { left: element?.offsetLeft ?? 0, width: element?.offsetWidth ?? 0 };
+        });
+        const targetIndex = computeTabDropIndex(rects, draggedIndex, clampedLeft, session.tabWidth);
+        if (targetIndex !== draggedIndex) {
+          snapshotTabOffsets();
+          setState((prev) => ({
+            ...prev,
+            tabs: reorderTabById(prev.tabs, tabId, targetIndex),
+          }));
+        }
+      };
+
+      const ensureAutoScroll = () => {
+        if (autoScrollFrameRef.current !== null) return;
+        const stepLoop = () => {
+          const currentList = tablistRef.current;
+          const session = dragRef.current;
+          if (!currentList || !session?.active || autoScrollStepRef.current === 0) {
+            autoScrollFrameRef.current = null;
+            return;
+          }
+          const maxScroll = Math.max(0, currentList.scrollWidth - currentList.clientWidth);
+          const nextScroll = Math.min(
+            Math.max(0, currentList.scrollLeft + autoScrollStepRef.current),
+            maxScroll,
+          );
+          if (nextScroll !== currentList.scrollLeft) {
+            currentList.scrollLeft = nextScroll;
+            updatePosition(session.lastClientX);
+          }
+          autoScrollFrameRef.current = requestAnimationFrame(stepLoop);
+        };
+        autoScrollFrameRef.current = requestAnimationFrame(stepLoop);
+      };
+
+      const finishDrag = (reason: "drop" | "cancel" | "escape") => {
+        const session = dragRef.current;
+        if (!session) return;
+        session.cleanup();
+        dragRef.current = null;
+        setDraggingTabId(null);
+
+        if (!session.active) return;
+
+        const currentTabEl = tabElementsRef.current.get(session.tabId);
+        const currentOffset =
+          session.visualContentLeft - (currentTabEl?.offsetLeft ?? session.visualContentLeft);
+
+        if (reason === "escape") {
+          snapshotTabOffsets();
+          // 把起始位置记成松手那刻的视觉坐标，useLayoutEffect 会顺滑把它和兄弟标签一起退回原位。
+          prevOffsetsRef.current?.set(session.tabId, session.visualContentLeft);
+          if (currentTabEl) currentTabEl.style.transform = "";
+          setState((prev) => ({
+            ...prev,
+            tabs: restoreTabOrder(prev.tabs, session.initialOrder),
+          }));
+        } else {
+          if (currentTabEl) currentTabEl.style.transform = "";
+          const switchingActive = reason === "drop" && session.tabId !== activeTabIdRef.current;
+          if (switchingActive) {
+            // 切激活标签会重新挂载 CodingPanelHeader，把归位动画交给新节点在布局阶段补播。
+            dropSettlingRef.current = { tabId: session.tabId, fromOffset: currentOffset };
+            setState((prev) =>
+              prev.tabs.some((item) => item.id === session.tabId)
+                ? { ...prev, activeTabId: session.tabId }
+                : prev,
+            );
+          } else {
+            animateHorizontalSlide(currentTabEl, currentOffset, 120, "ease-out");
+          }
+        }
+
+        if (suppressResetTimerRef.current !== null) {
+          window.clearTimeout(suppressResetTimerRef.current);
+        }
+        suppressResetTimerRef.current = window.setTimeout(() => {
+          suppressClickRef.current = false;
+          suppressResetTimerRef.current = null;
+        }, 0);
+      };
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const session = dragRef.current;
+        if (!session) return;
+        if (!session.active) {
+          if (Math.abs(moveEvent.clientX - session.startClientX) < DRAG_THRESHOLD_PX) return;
+          session.active = true;
+          suppressClickRef.current = true;
+          setDraggingTabId(session.tabId);
+          document.documentElement.dataset.tabDragging = "true";
+          window.getSelection()?.removeAllRanges();
+        }
+        session.lastClientX = moveEvent.clientX;
+        updatePosition(moveEvent.clientX);
+
+        const currentList = tablistRef.current;
+        if (currentList && currentList.scrollWidth > currentList.clientWidth) {
+          const rect = currentList.getBoundingClientRect();
+          if (moveEvent.clientX < rect.left + EDGE_SCROLL_ZONE_PX && currentList.scrollLeft > 0) {
+            const ratio = Math.min(
+              1,
+              (rect.left + EDGE_SCROLL_ZONE_PX - moveEvent.clientX) / EDGE_SCROLL_ZONE_PX,
+            );
+            autoScrollStepRef.current = -Math.ceil(ratio * EDGE_SCROLL_MAX_STEP_PX);
+            ensureAutoScroll();
+          } else if (
+            moveEvent.clientX > rect.right - EDGE_SCROLL_ZONE_PX &&
+            currentList.scrollLeft < currentList.scrollWidth - currentList.clientWidth
+          ) {
+            const ratio = Math.min(
+              1,
+              (moveEvent.clientX - (rect.right - EDGE_SCROLL_ZONE_PX)) / EDGE_SCROLL_ZONE_PX,
+            );
+            autoScrollStepRef.current = Math.ceil(ratio * EDGE_SCROLL_MAX_STEP_PX);
+            ensureAutoScroll();
+          } else {
+            stopAutoScroll();
+          }
+        } else {
+          stopAutoScroll();
+        }
+      };
+
+      const handlePointerUp = () => finishDrag("drop");
+      const handlePointerCancel = () => finishDrag("cancel");
+      const handleWindowBlur = () => finishDrag("cancel");
+      const handleKeyDown = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key !== "Escape") return;
+        keyEvent.preventDefault();
+        finishDrag("escape");
+      };
+
+      const cleanup = () => {
+        stopAutoScroll();
+        window.removeEventListener("pointermove", handlePointerMove);
+        window.removeEventListener("pointerup", handlePointerUp);
+        window.removeEventListener("pointercancel", handlePointerCancel);
+        window.removeEventListener("keydown", handleKeyDown);
+        window.removeEventListener("blur", handleWindowBlur);
+        delete document.documentElement.dataset.tabDragging;
+      };
+
+      dragRef.current = {
+        tabId,
+        startClientX: event.clientX,
+        pointerOffsetInTab,
+        tabWidth,
+        initialOrder: tabsRef.current.map((item) => item.id),
+        active: false,
+        lastClientX: event.clientX,
+        visualContentLeft: initialLeft,
+        cleanup,
+      };
+
+      window.addEventListener("pointermove", handlePointerMove);
+      window.addEventListener("pointerup", handlePointerUp);
+      window.addEventListener("pointercancel", handlePointerCancel);
+      window.addEventListener("keydown", handleKeyDown);
+      window.addEventListener("blur", handleWindowBlur);
+    },
+    [snapshotTabOffsets],
+  );
+
   const { tabs, activeTabId } = state;
   const terminalTabs = tabs.filter((tab) => tab.kind === "terminal");
   const terminalCount = terminalTabs.length;
@@ -442,51 +823,149 @@ export function CodingRightPanel({
   const headerTabs = (
     <>
       <div
+        ref={tablistRef}
         role="tablist"
         aria-label="右边栏标签"
-        className="flex min-w-0 items-center gap-1 overflow-x-auto"
+        onWheel={(event) => {
+          const list = event.currentTarget;
+          if (list.scrollWidth <= list.clientWidth) return;
+          if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+            list.scrollLeft += event.deltaY;
+          }
+        }}
+        className="no-scrollbar relative flex min-w-0 items-center gap-1 overflow-x-auto"
       >
-        {tabs.map((tab) => {
+        {tabs.map((tab, index) => {
           const isActive = tab.id === activeTabId;
+          const isDragging = tab.id === draggingTabId;
           const { label, title, icon } = tabMeta(tab);
           return (
-            <div
-              key={tab.id}
-              className={cn(
-                "flex max-w-44 shrink-0 items-center rounded-md",
-                canCloseAny && "pr-1",
-                isActive && "bg-accent",
-              )}
-            >
-              <button
-                ref={isActive ? revealTab : undefined}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                title={title}
-                onClick={() => setState((prev) => ({ ...prev, activeTabId: tab.id }))}
-                onKeyDown={(event) => {
-                  if (event.key !== "Delete" || !canCloseAny) return;
-                  event.preventDefault();
-                  closeTab(tab.id);
-                }}
-                className="flex h-6 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
-              >
-                {icon}
-                <span className="truncate">{label}</span>
-              </button>
-              {canCloseAny && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`关闭 ${label}`}
-                  onClick={() => closeTab(tab.id)}
+            <ContextMenu key={tab.id}>
+              <ContextMenuTrigger asChild>
+                <div
+                  ref={(node) => {
+                    if (node) tabElementsRef.current.set(tab.id, node);
+                    else tabElementsRef.current.delete(tab.id);
+                  }}
+                  className={cn(
+                    "flex max-w-44 shrink-0 touch-none items-center rounded-md select-none",
+                    canCloseAny && "pr-1",
+                    isDragging
+                      ? "relative z-10 bg-accent text-foreground shadow-xs"
+                      : isActive
+                        ? "bg-accent text-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                  )}
                 >
-                  <X aria-hidden="true" />
-                </Button>
-              )}
-            </div>
+                  <button
+                    ref={(node) => {
+                      if (node) tabButtonRefs.current.set(tab.id, node);
+                      else tabButtonRefs.current.delete(tab.id);
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    title={title}
+                    onPointerDown={(event) => handleTabPointerDown(tab.id, event)}
+                    onMouseDown={(event) => {
+                      if (event.button === 1) event.preventDefault();
+                    }}
+                    onAuxClick={(event) => {
+                      if (event.button === 1 && canCloseAny) {
+                        event.preventDefault();
+                        closeTab(tab.id);
+                      }
+                    }}
+                    onClick={() => {
+                      if (suppressClickRef.current) {
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      setState((prev) => ({ ...prev, activeTabId: tab.id }));
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Delete" && canCloseAny) {
+                        event.preventDefault();
+                        closeTab(tab.id);
+                        return;
+                      }
+                      if (
+                        event.altKey &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.shiftKey &&
+                        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+                      ) {
+                        if (tabs.length <= 1) return;
+                        const nextIndex =
+                          event.key === "ArrowLeft"
+                            ? Math.max(0, index - 1)
+                            : Math.min(tabs.length - 1, index + 1);
+                        if (nextIndex === index) return;
+                        event.preventDefault();
+                        snapshotTabOffsets();
+                        setState((prev) => ({
+                          ...prev,
+                          tabs: reorderTabById(prev.tabs, tab.id, nextIndex),
+                        }));
+                        requestAnimationFrame(() => {
+                          tabButtonRefs.current.get(tab.id)?.focus();
+                        });
+                        return;
+                      }
+                      if (
+                        !event.altKey &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.shiftKey &&
+                        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+                      ) {
+                        if (tabs.length <= 1) return;
+                        event.preventDefault();
+                        const delta = event.key === "ArrowLeft" ? -1 : 1;
+                        const nextTab = tabs[(index + delta + tabs.length) % tabs.length];
+                        if (!nextTab) return;
+                        setState((prev) => ({ ...prev, activeTabId: nextTab.id }));
+                        requestAnimationFrame(() => {
+                          tabButtonRefs.current.get(nextTab.id)?.focus();
+                        });
+                      }
+                    }}
+                    className="flex h-6 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
+                  >
+                    {icon}
+                    <span className="truncate">{label}</span>
+                  </button>
+                  {canCloseAny && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`关闭 ${label}`}
+                      onClick={() => closeTab(tab.id)}
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem disabled={!canCloseAny} onSelect={() => closeTab(tab.id)}>
+                  关闭标签页
+                </ContextMenuItem>
+                <ContextMenuItem disabled={tabs.length <= 1} onSelect={() => closeOthers(tab.id)}>
+                  关闭其他标签页
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={index >= tabs.length - 1}
+                  onSelect={() => closeRight(tab.id)}
+                >
+                  关闭右侧标签页
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={addBlankTab}>新建标签页</ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           );
         })}
       </div>
@@ -496,6 +975,7 @@ export function CodingRightPanel({
         size="icon-xs"
         aria-label="新建标签页"
         title="新建标签页"
+        className="shrink-0"
         onClick={addBlankTab}
       >
         <Plus aria-hidden="true" />
@@ -512,7 +992,7 @@ export function CodingRightPanel({
 
   return (
     <div id="coding-right-panel" className="h-full min-h-0 bg-background">
-      {tabs.map((tab) => {
+      {stableTabs.map((tab) => {
         const isActive = tab.id === activeTabId;
         const activeTitlebar = isActive ? titlebar : null;
         const tabControls: CodingPanelControls = {
