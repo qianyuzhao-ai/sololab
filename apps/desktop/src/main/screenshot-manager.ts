@@ -36,6 +36,59 @@ const MAX_EXPORT_BYTES = 50 * 1024 * 1024;
 const READY_SHOW_FALLBACK_MS = 1500;
 const TRAY_HIDE_DELAY_MS = 90;
 
+const JXA_GET_FRONTMOST_PID_SCRIPT = `
+ObjC.import("AppKit");
+const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+app ? String(app.processIdentifier) : "";
+`.trim();
+
+const JXA_RESTORE_APP_FOCUS_SCRIPT = `
+ObjC.import("AppKit");
+function run(argv) {
+  const pid = parseInt(argv[0] || "", 10);
+  if (!pid || pid <= 0) return;
+  const ws = $.NSWorkspace.sharedWorkspace;
+  const front = ws.frontmostApplication;
+  if (front && Number(front.processIdentifier) === pid) return;
+  const target = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+  if (!target) return;
+  // 只激活目标应用本身，不带 bit 1（allWindows），免得把目标 App 的其他最小化或后台窗口一起拉出来。
+  if (!target.activateWithOptions(2)) {
+    target.activateWithOptions(0);
+  }
+}
+`.trim();
+
+async function getFrontmostAppPidMacOS(): Promise<number | undefined> {
+  if (process.platform !== "darwin") return undefined;
+  try {
+    const { stdout } = await execFileAsync(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", JXA_GET_FRONTMOST_PID_SCRIPT],
+      { timeout: 2000 },
+    );
+    const pid = Number.parseInt(stdout.trim(), 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function restoreAppFocusMacOS(pid: number): Promise<void> {
+  if (process.platform !== "darwin" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) {
+    return;
+  }
+  try {
+    await execFileAsync(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", JXA_RESTORE_APP_FOCUS_SCRIPT, "--", String(pid)],
+      { timeout: 2000 },
+    );
+  } catch {
+    // 原应用可能已经退出，忽略恢复焦点失败。
+  }
+}
+
 type ActiveDisplayEntry = {
   displayId: string;
   display: Display;
@@ -51,6 +104,7 @@ type ActiveCaptureSession = {
   displays: Map<string, ActiveDisplayEntry>;
   defaultTargetLanguage: ScreenshotCapturePayload["defaultTargetLanguage"];
   hasTranslateAiKey: boolean;
+  previousAppPid?: number;
   closing: boolean;
 };
 
@@ -62,6 +116,10 @@ export type ScreenshotManagerOptions = {
   onSettingsChanged?: (settings: ScreenshotSettings) => void;
   onOpenSettings?: (path: string) => void;
   onAbortTranslations?: (captureId?: string) => void;
+  /** 测试用：读取截屏前系统里正在使用的应用 PID。 */
+  getFrontmostAppPid?: () => Promise<number | undefined>;
+  /** 测试用：截屏结束后把系统焦点还给原来的应用。 */
+  restoreAppFocus?: (pid: number) => Promise<void>;
 };
 
 function delay(ms: number): Promise<void> {
@@ -149,6 +207,8 @@ async function captureDisplayMap(displays: Display[]): Promise<Map<string, Uint8
  */
 export class ScreenshotManager {
   readonly #options: ScreenshotManagerOptions;
+  readonly #getFrontmostAppPid: () => Promise<number | undefined>;
+  readonly #restoreAppFocus: (pid: number) => Promise<void>;
   #registeredShortcut: string | undefined;
   #shortcutRegistered = false;
   #shortcutConflict: string | undefined;
@@ -157,6 +217,8 @@ export class ScreenshotManager {
 
   constructor(options: ScreenshotManagerOptions) {
     this.#options = options;
+    this.#getFrontmostAppPid = options.getFrontmostAppPid ?? getFrontmostAppPidMacOS;
+    this.#restoreAppFocus = options.restoreAppFocus ?? restoreAppFocusMacOS;
   }
 
   async init(): Promise<void> {
@@ -254,7 +316,17 @@ export class ScreenshotManager {
       const cursorPoint = screen.getCursorScreenPoint();
       const cursorDisplay = screen.getDisplayNearestPoint(cursorPoint);
 
-      const capturedMap = await captureDisplayMap(allDisplays);
+      const [capturedMap, frontmostPid] = await Promise.all([
+        captureDisplayMap(allDisplays),
+        options.trigger === "ui" ? Promise.resolve(undefined) : this.#getFrontmostAppPid(),
+      ]);
+      const previousAppPid =
+        frontmostPid &&
+        Number.isInteger(frontmostPid) &&
+        frontmostPid > 0 &&
+        frontmostPid !== process.pid
+          ? frontmostPid
+          : undefined;
       if (capturedMap.size === 0) {
         const afterPermission = this.permissionStatus();
         if (afterPermission === "denied" || afterPermission === "restricted") {
@@ -279,6 +351,7 @@ export class ScreenshotManager {
         displays: new Map(),
         defaultTargetLanguage,
         hasTranslateAiKey,
+        ...(previousAppPid ? { previousAppPid } : {}),
         closing: false,
       };
       this.#activeSession = session;
@@ -306,6 +379,8 @@ export class ScreenshotManager {
           maximizable: false,
           fullscreenable: false,
           skipTaskbar: true,
+          // macOS 用非激活 panel 窗口叠加在最上层，点选框选和敲键盘都不会把 SoloLab 主窗口激活到前台。
+          ...(process.platform === "darwin" ? { type: "panel", hiddenInMissionControl: true } : {}),
           webPreferences: {
             preload: join(import.meta.dirname, "../preload/index.cjs"),
             contextIsolation: true,
@@ -410,6 +485,7 @@ export class ScreenshotManager {
     }
     const claimed = session.displays.get(displayId);
     if (claimed && !claimed.window.isDestroyed()) {
+      claimed.window.showInactive();
       claimed.window.focus();
     }
   }
@@ -442,6 +518,9 @@ export class ScreenshotManager {
     }
 
     try {
+      if (process.platform === "darwin") {
+        app.focus({ steal: true });
+      }
       const stored = await this.#options.settingsStore.load().catch(() => null);
       const defaultDir = stored?.saveDir || app.getPath("desktop");
       const fileName = `SoloLab-截屏-${formatTimestampForFilename(new Date())}.png`;
@@ -456,7 +535,7 @@ export class ScreenshotManager {
           for (const entry of hiddenEntries) {
             if (!entry.window.isDestroyed()) {
               entry.window.setBounds(entry.display.bounds);
-              entry.window.show();
+              entry.window.showInactive();
               if (entry.isCursorDisplay || session.displays.size === 1) {
                 entry.window.focus();
               }
@@ -476,7 +555,10 @@ export class ScreenshotManager {
         for (const entry of hiddenEntries) {
           if (!entry.window.isDestroyed()) {
             entry.window.setBounds(entry.display.bounds);
-            entry.window.show();
+            entry.window.showInactive();
+            if (entry.isCursorDisplay || session.displays.size === 1) {
+              entry.window.focus();
+            }
           }
         }
       }
@@ -491,10 +573,9 @@ export class ScreenshotManager {
   }
 
   openSettings(captureId?: string, path = "/settings/ai"): void {
-    if (captureId) {
-      this.cancel(captureId);
-    } else {
-      this.cancel();
+    const targetId = captureId ?? this.#activeSession?.captureId;
+    if (targetId && this.#activeSession?.captureId === targetId) {
+      this.#closeSession(targetId, { restorePreviousApp: false });
     }
     this.#options.onOpenSettings?.(path);
   }
@@ -509,7 +590,9 @@ export class ScreenshotManager {
       this.#registeredShortcut = undefined;
     }
     this.#shortcutRegistered = false;
-    this.#activeSession && this.#closeSession(this.#activeSession.captureId);
+    if (this.#activeSession) {
+      this.#closeSession(this.#activeSession.captureId, { restorePreviousApp: false });
+    }
   }
 
   #syncGlobalShortcut(enabled: boolean, shortcut: string): void {
@@ -549,11 +632,9 @@ export class ScreenshotManager {
     if (entry.window.isDestroyed()) return;
     entry.shown = true;
     entry.window.setBounds(entry.display.bounds);
-    entry.window.show();
-    if (entry.isCursorDisplay) {
-      if (process.platform === "darwin") {
-        app.focus({ steal: true });
-      }
+    // 不调用 app.focus({ steal: true }) 与 show()，避免激活 SoloLab 主应用；panel 窗口通过 focus 接收键盘即可。
+    entry.window.showInactive();
+    if (entry.isCursorDisplay || session.displays.size === 1) {
       entry.window.focus();
     }
   }
@@ -565,14 +646,14 @@ export class ScreenshotManager {
         !entry.window.isDestroyed() &&
         (entry.isCursorDisplay || this.#activeSession.displays.size === 1)
       ) {
-        entry.window.show();
+        entry.window.showInactive();
         entry.window.focus();
         break;
       }
     }
   }
 
-  #closeSession(captureId: string): void {
+  #closeSession(captureId: string, options?: { restorePreviousApp?: boolean }): void {
     const session = this.#activeSession;
     if (!session || session.captureId !== captureId) return;
     session.closing = true;
@@ -585,10 +666,15 @@ export class ScreenshotManager {
         entry.readyTimer = undefined;
       }
       if (!entry.window.isDestroyed()) {
+        entry.window.hide();
         entry.window.destroy();
       }
     }
     session.displays.clear();
+
+    if (options?.restorePreviousApp !== false && session.previousAppPid) {
+      void this.#restoreAppFocus(session.previousAppPid);
+    }
   }
 
   #requireSession(captureId: string): ActiveCaptureSession {
@@ -613,6 +699,9 @@ export class ScreenshotManager {
   }
 
   async #promptPermissionDialog(message: string): Promise<void> {
+    if (process.platform === "darwin") {
+      app.focus({ steal: true });
+    }
     const res = await dialog.showMessageBox({
       type: "warning",
       title: "需要屏幕录制权限",
