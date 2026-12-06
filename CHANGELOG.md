@@ -4,6 +4,12 @@
 
 版本号遵循 [语义化版本（SemVer）](https://semver.org/lang/zh-CN/)。
 
+## [2.2.1] - 2026-12-06
+
+### 修复
+
+- 修复 macOS 自动更新在下载完成后点击「重启更新」直接退出但未安装新版本的问题（补充 `window-all-closed` 生命周期保护，并在下载完成后提前交由 Squirrel.Mac 校验就绪）。
+
 ## [2.2.0] - 2026-12-06
 
 ### 新增
@@ -76,6 +82,7 @@
 - 内置 Excalidraw 画布模块（`sololab_canvas` MCP）与跨项目个人记忆中心（`sololab_memory` MCP）。
 - 统一 Coding 右边栏多标签页功能面板、输入框 `@` 菜单引用、全局快捷键提示与四段式用量统计页。
 
+[2.2.1]: https://github.com/qianyuzhao-ai/sololab/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/qianyuzhao-ai/sololab/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/qianyuzhao-ai/sololab/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/qianyuzhao-ai/sololab/releases/tag/v2.0.0

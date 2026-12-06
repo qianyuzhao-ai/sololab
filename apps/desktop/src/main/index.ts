@@ -1554,6 +1554,15 @@ if (!app.requestSingleInstanceLock()) {
     else createWindow();
   });
 
+  // macOS 下不能让最后一个窗口关闭或销毁时自动退出：
+  // 自动更新安装阶段会先隐藏/销毁窗口再交给 Squirrel.Mac，如果没拦住 window-all-closed，
+  // Electron 会抢在 Squirrel.Mac 拉完本地更新包前直接 app.quit()，导致重启更新失效。
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") {
+      app.quit();
+    }
+  });
+
   // 退出前先把子进程停干净，再真正退出。
   app.on("before-quit", (event) => {
     if (cleanedUp) return;
@@ -1570,9 +1579,6 @@ const appUpdater = new AppUpdater({
     : "开发模式不检查自动更新",
   prepareForInstall: async () => {
     await prepareForQuit();
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.destroy();
-    }
   },
 });
 
