@@ -4,6 +4,59 @@ import { isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
 export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
+export type ContentWidth = "720" | "960" | "1200" | "full";
+export type ContentWidthOption = {
+  value: ContentWidth;
+  label: string;
+  sizeLabel: string;
+  description: string;
+};
+
+export const CONTENT_WIDTH_OPTIONS = [
+  { value: "720", label: "标准", sizeLabel: "720px", description: "紧凑阅读" },
+  { value: "960", label: "宽屏", sizeLabel: "960px", description: "兼顾代码与表格" },
+  { value: "1200", label: "超宽", sizeLabel: "1200px", description: "大屏宽内容" },
+  { value: "full", label: "全宽", sizeLabel: "Full", description: "随窗口自适应" },
+] as const satisfies readonly ContentWidthOption[];
+
+const CONTENT_WIDTH_OPTION_MAP: Record<ContentWidth, ContentWidthOption> = {
+  "720": CONTENT_WIDTH_OPTIONS[0],
+  "960": CONTENT_WIDTH_OPTIONS[1],
+  "1200": CONTENT_WIDTH_OPTIONS[2],
+  full: CONTENT_WIDTH_OPTIONS[3],
+};
+
+export function getContentWidthOption(width: ContentWidth): ContentWidthOption {
+  return CONTENT_WIDTH_OPTION_MAP[width];
+}
+
+// Coding 主区左右各有 36px（px-9）安全内边距，给左侧消息轮次圆点留出空位。
+// 这里把 max-w 加 72px，保证正文和输入框净宽正好落在 720 / 960 / 1200；
+// 全宽用 max-w-full 而不是 max-w-none，这样浏览器能顺滑过渡宽度变化。
+const CODING_CONTENT_WIDTH_CLASSES: Record<ContentWidth, string> = {
+  "720": "max-w-[792px]",
+  "960": "max-w-[1032px]",
+  "1200": "max-w-[1272px]",
+  full: "max-w-full",
+};
+
+export function codingContentWidthClass(width: ContentWidth): string {
+  return CODING_CONTENT_WIDTH_CLASSES[width];
+}
+
+// 笔记正文容器内 BlockNote 两侧各有 62px（编辑器 54px + 块内边距 8px，共 124px）留白用于手柄。
+// max-w 加上 124px 后，文字排版区域正好对应 720 / 960 / 1200。
+const NOTES_CONTENT_WIDTH_CLASSES: Record<ContentWidth, string> = {
+  "720": "max-w-[844px]",
+  "960": "max-w-[1084px]",
+  "1200": "max-w-[1324px]",
+  full: "max-w-full",
+};
+
+export function notesContentWidthClass(width: ContentWidth): string {
+  return NOTES_CONTENT_WIDTH_CLASSES[width];
+}
+
 export type Preferences = {
   theme: "system" | "light" | "dark";
   codingFollowUp: "steer" | "queue";
@@ -11,6 +64,8 @@ export type Preferences = {
   codingDefaultPermission: CodingDefaultPermission;
   codingDesktopNotifications: boolean;
   codingDesktopNotificationSound: boolean;
+  codingContentWidth: ContentWidth;
+  notesContentWidth: ContentWidth;
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
@@ -19,6 +74,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   codingDefaultPermission: "agent",
   codingDesktopNotifications: true,
   codingDesktopNotificationSound: true,
+  codingContentWidth: "720",
+  notesContentWidth: "720",
 };
 
 const VALID_CODING_DEFAULT_PERMISSIONS = new Set<CodingDefaultPermission>([
@@ -28,6 +85,14 @@ const VALID_CODING_DEFAULT_PERMISSIONS = new Set<CodingDefaultPermission>([
   "auto",
   "plan",
 ]);
+
+const VALID_CONTENT_WIDTHS = new Set<ContentWidth>(["720", "960", "1200", "full"]);
+
+function parseContentWidth(value: unknown): ContentWidth {
+  return typeof value === "string" && VALID_CONTENT_WIDTHS.has(value as ContentWidth)
+    ? (value as ContentWidth)
+    : "720";
+}
 
 export function parsePreferences(raw: string | null): Preferences {
   try {
@@ -53,6 +118,8 @@ export function parsePreferences(raw: string | null): Preferences {
         typeof value?.codingDesktopNotificationSound === "boolean"
           ? value.codingDesktopNotificationSound
           : true,
+      codingContentWidth: parseContentWidth(value?.codingContentWidth),
+      notesContentWidth: parseContentWidth(value?.notesContentWidth),
     };
   } catch {
     return DEFAULT_PREFERENCES;

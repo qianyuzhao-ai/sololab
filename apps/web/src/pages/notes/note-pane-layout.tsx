@@ -1,6 +1,8 @@
 import type { NoteExportFormat, PageBacklink } from "@sololab/desktop/api";
 import { type ReactNode, useId, useState } from "react";
+import { ContentWidthButton } from "../../components/content-width-button.tsx";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
+import type { ContentWidth } from "../../lib/preferences.ts";
 import { NoteBacklinksButton } from "./note-backlinks.tsx";
 import { NoteBreadcrumbs } from "./note-breadcrumbs.tsx";
 import { NoteExportButton } from "./note-export-button.tsx";
@@ -15,6 +17,8 @@ export function NotePaneLayout({
   loadBacklinks,
   onExport,
   wordCount = 0,
+  contentWidth,
+  onContentWidthChange,
   children,
 }: {
   /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
@@ -27,6 +31,8 @@ export function NotePaneLayout({
   loadBacklinks?: () => Promise<PageBacklink[]>;
   onExport?: (format: NoteExportFormat) => Promise<void>;
   wordCount?: number;
+  contentWidth?: ContentWidth;
+  onContentWidthChange?: (width: ContentWidth) => void;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -36,6 +42,14 @@ export function NotePaneLayout({
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4">
         <NoteBreadcrumbs trail={trail} onSelect={onSelect} />
         <div className="flex shrink-0 items-center gap-1">
+          {contentWidth && onContentWidthChange && (
+            <ContentWidthButton
+              value={contentWidth}
+              onChange={onContentWidthChange}
+              menuLabel="笔记正文宽度"
+              size="icon-sm"
+            />
+          )}
           <NoteOutlineButton
             headings={headings}
             onNavigate={onNavigate}

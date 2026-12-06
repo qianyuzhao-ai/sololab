@@ -46,6 +46,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
+import { toast } from "sonner";
+import { ContentWidthButton } from "../../components/content-width-button.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -166,7 +168,7 @@ import {
 } from "../../lib/desktop.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { getPreferences, usePreferences } from "../../lib/preferences.ts";
+import { getPreferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -417,7 +419,7 @@ export function CodingWorkspace({
     if (!sid) return;
     setUnreadSessionIds((current) => markSessionRead(current, sid));
   }, [active?.sessionId]);
-  const { codingDefaultPermission } = usePreferences();
+  const { codingDefaultPermission, codingContentWidth } = usePreferences();
   const [draft, setDraft] = useState<
     | { key: string; project: string | null; presetId: AgentPresetId; modeOverride?: string }
     | undefined
@@ -1894,12 +1896,26 @@ export function CodingWorkspace({
             )}
             {!pluginsView && (
               <>
+                <ContentWidthButton
+                  value={codingContentWidth}
+                  onChange={(width) => {
+                    try {
+                      setPreferences({ codingContentWidth: width });
+                    } catch {
+                      toast.error("偏好设置没有保存成功，请检查本地存储权限。");
+                    }
+                  }}
+                  menuLabel="Coding 内容宽度"
+                  size="icon"
+                  tooltip
+                  className="ml-auto shrink-0 hover:bg-foreground/20! data-[state=open]:bg-accent!"
+                />
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
                       aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
                       aria-expanded={sessionOpen}
                       aria-controls={sessionOpen ? "coding-session" : undefined}

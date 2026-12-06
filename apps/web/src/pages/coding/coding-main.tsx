@@ -126,7 +126,7 @@ import {
   pickAttachments as pickAttachmentPaths,
 } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { usePreferences } from "../../lib/preferences.ts";
+import { codingContentWidthClass, usePreferences } from "../../lib/preferences.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
 import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
@@ -336,6 +336,7 @@ function CodingMainContent({
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
+  const contentWidthClass = codingContentWidthClass(preferences.codingContentWidth);
   const hasComposer = Boolean(sessionId || canCreateDraft);
   const footerRef = useRef<HTMLElement>(null);
 
@@ -1218,7 +1219,7 @@ function CodingMainContent({
     <section
       ref={sectionRef}
       aria-label="当前会话"
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       {...dropHandlers}
     >
       {draggingFiles && (
@@ -1241,7 +1242,9 @@ function CodingMainContent({
           onKeyDown={releaseStick}
           onScroll={updateStick}
         >
-          <MessageScrollerContent className="mx-auto max-w-190 gap-8 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
+          <MessageScrollerContent
+            className={`mx-auto w-full ${contentWidthClass} gap-8 px-9 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)] transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5`}
+          >
             {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}
@@ -1363,12 +1366,14 @@ function CodingMainContent({
           ref={footerRef}
           className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
         >
-          <div className="pointer-events-auto w-full max-w-190 bg-background px-5 pt-3 pb-4">
+          <div
+            className={`pointer-events-auto relative w-full ${contentWidthClass} bg-background px-9 pt-3 pb-4 transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5`}
+          >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 -top-8 mx-auto h-8 max-w-190 bg-linear-to-t from-background to-transparent"
+              className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-t from-background to-transparent"
             />
-            <div className="mx-auto flex max-w-180 flex-col gap-2">
+            <div className="flex w-full flex-col gap-2">
               {actionError && (
                 <p role="alert" className="text-sm text-destructive">
                   {actionError}
