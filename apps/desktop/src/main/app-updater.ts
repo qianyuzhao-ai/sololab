@@ -3,8 +3,8 @@
  *
  * 规矩：
  * - 启动延迟 10 秒查一次，之后每 4 小时查一次；
- * - 发现新版本后在后台自动下载，不自动强行重启（ACP Agent 可能正在运行）；
- * - 用户点击「重启更新」时，先执行 prepareForInstall() 停掉子进程与数据库并销毁窗口，再调 quitAndInstall。
+ * - 发现新版本后在后台自动下载，并让 Squirrel.Mac 提前完成本地代理拉取与验签，不自动强行重启（ACP Agent 可能正在运行）；
+ * - 用户点击「重启更新」时，先执行 prepareForInstall() 停掉子进程与数据库并隐藏窗口，再调 quitAndInstall。
  */
 import type { UpdatePhase, UpdateState } from "../shared/updater.ts";
 
@@ -211,7 +211,9 @@ export class AppUpdater {
       this.#updaterPromise = this.#loadUpdater().then(
         (updater) => {
           updater.autoDownload = true;
-          updater.autoInstallOnAppQuit = false;
+          // 设为 true 让 MacUpdater 在下载完 zip 后立刻交给 Squirrel.Mac 校验就绪，
+          // 点「重启更新」时可直接触发安装并重拉起 App，避免临时等本机代理传输。
+          updater.autoInstallOnAppQuit = true;
           updater.allowPrerelease = false;
           this.#bindEvents(updater);
           return updater;
