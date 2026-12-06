@@ -69,7 +69,7 @@ describe("AppUpdater 自动更新状态机", () => {
 
     const finalState = await updater.check();
     expect(fake.autoDownload).toBe(true);
-    expect(fake.autoInstallOnAppQuit).toBe(false);
+    expect(fake.autoInstallOnAppQuit).toBe(true);
     expect(fake.allowPrerelease).toBe(false);
     expect(events).toEqual([
       "checking",
