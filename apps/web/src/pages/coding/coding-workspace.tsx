@@ -34,11 +34,9 @@ import {
   PinOff,
   Puzzle,
   Rows2,
-  Square,
   SquarePen,
   Terminal,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   type DragEvent,
@@ -55,7 +53,6 @@ import {
 import { createPortal } from "react-dom";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
-import { ContentWidthButton } from "../../components/content-width-button.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,13 +64,6 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu.tsx";
 import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
 import {
   ResizableHandle,
@@ -124,7 +114,7 @@ import {
   mentionRequests,
   sessionFocusRequests,
 } from "../../lib/coding/panel-requests.ts";
-import { parseFileLink } from "../../lib/coding/project-files.ts";
+import { resolveFileLinkTarget } from "../../lib/coding/project-files.ts";
 import {
   canonicalProjectPath,
   fetchAllAgentSessions,
@@ -178,7 +168,6 @@ import {
   type ChatPaneDraftContent,
   type ChatPaneSessionContent,
   closePane,
-  collapseToSinglePane,
   collectPaneIds,
   countPanes,
   createInitialWorkspace,
@@ -209,8 +198,7 @@ import {
 } from "../../lib/desktop.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { getPreferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
-import { cn } from "../../lib/utils.ts";
+import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -548,7 +536,6 @@ export function CodingWorkspace({
 
   const paneOrder = useMemo(() => collectPaneIds(workspace.root), [workspace.root]);
   const paneCount = paneOrder.length;
-  const isSplit = paneCount > 1;
   const canSplitMore = paneCount < MAX_SPLIT_PANES;
   const focusedPane =
     workspace.panes[workspace.focusedPaneId] ?? workspace.panes[paneOrder[0] ?? ""];
@@ -624,7 +611,7 @@ export function CodingWorkspace({
     );
   }, [active, onSessionChange, selectionSignature]);
 
-  const { codingDefaultPermission, codingContentWidth } = usePreferences();
+  const { codingDefaultPermission } = usePreferences();
   const [project, setProject] = useState<string | undefined>(() => initialBoot.initialProject);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => {
     return initialBoot.initialProject
@@ -2201,16 +2188,14 @@ export function CodingWorkspace({
       .closest?.("[data-pane-project]")
       ?.getAttribute("data-pane-project");
     const linkProject = paneProjectAttr || currentProject;
-    if (linkProject) {
-      const file = parseFileLink(link.getAttribute("href") ?? "", linkProject);
-      if (file !== undefined) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!file) return;
-        fileRequests.send({ project: linkProject, ...file });
-        openRightFeature("files", { project: linkProject });
-        return;
-      }
+    const target = resolveFileLinkTarget(link.getAttribute("href") ?? "", linkProject, projects);
+    if (target !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!target) return;
+      fileRequests.send(target);
+      openRightFeature("files", { project: target.project });
+      return;
     }
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
@@ -3075,97 +3060,12 @@ export function CodingWorkspace({
             )}
             {!pluginsView && (
               <>
-                <ContentWidthButton
-                  value={codingContentWidth}
-                  onChange={(width) => {
-                    try {
-                      setPreferences({ codingContentWidth: width });
-                    } catch {
-                      toast.error("偏好设置没有保存成功，请检查本地存储权限。");
-                    }
-                  }}
-                  menuLabel="Coding 内容宽度"
-                  size="icon"
-                  tooltip
-                  className="ml-auto shrink-0 hover:bg-foreground/20! data-[state=open]:bg-accent!"
-                />
-                <Tooltip>
-                  <DropdownMenu modal={false}>
-                    <TooltipTrigger asChild>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className={cn(
-                            "shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!",
-                            isSplit && "bg-accent!",
-                          )}
-                          aria-label="分屏布局"
-                        >
-                          <Columns2 />
-                        </Button>
-                      </DropdownMenuTrigger>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {isSplit ? `分屏布局（${paneCount}/${MAX_SPLIT_PANES}）` : "分屏布局"}
-                    </TooltipContent>
-                    <DropdownMenuContent align="end" className="w-max whitespace-nowrap">
-                      <DropdownMenuItem
-                        disabled={!canSplitMore}
-                        onSelect={() =>
-                          splitWithNewDraft(
-                            workspace.focusedPaneId,
-                            "right",
-                            currentProject ?? null,
-                          )
-                        }
-                      >
-                        <Columns2 aria-hidden="true" />
-                        向右分屏新建聊天
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={!canSplitMore}
-                        onSelect={() =>
-                          splitWithNewDraft(
-                            workspace.focusedPaneId,
-                            "bottom",
-                            currentProject ?? null,
-                          )
-                        }
-                      >
-                        <Rows2 aria-hidden="true" />
-                        向下分屏新建聊天
-                      </DropdownMenuItem>
-                      {isSplit && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onSelect={() =>
-                              setWorkspace((current) => closePane(current, current.focusedPaneId))
-                            }
-                          >
-                            <X aria-hidden="true" />
-                            关闭当前窗格
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() =>
-                              setWorkspace((current) => collapseToSinglePane(current))
-                            }
-                          >
-                            <Square aria-hidden="true" />
-                            合并为单屏
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
                       aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
                       aria-expanded={sessionOpen}
                       aria-controls={sessionOpen ? "coding-session" : undefined}

@@ -177,3 +177,86 @@ export function computeToolbarPosition(
   );
   return { x: insideX, y: insideY, placement: "inside" };
 }
+
+/** 把 RGB 数值转成大写的十六进制色值（比如 #1E1E1E）。 */
+export function formatRgbHex(r: number, g: number, b: number): string {
+  const toHex = (value: number) =>
+    clamp(Math.round(Number.isFinite(value) ? value : 0), 0, 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/** 计算放大镜在屏幕中的定位：优先右下，贴边时自动翻到左/上方并夹紧在视口内。 */
+export function computeLoupePosition(
+  cursor: Point,
+  loupeSize: Size,
+  viewport: Size,
+  gap = 18,
+  edge = 8,
+): Point {
+  const rightX = cursor.x + gap;
+  const leftX = cursor.x - gap - loupeSize.width;
+  const rawX = rightX + loupeSize.width + edge <= viewport.width ? rightX : leftX;
+
+  const bottomY = cursor.y + gap;
+  const topY = cursor.y - gap - loupeSize.height;
+  const rawY = bottomY + loupeSize.height + edge <= viewport.height ? bottomY : topY;
+
+  return {
+    x: clamp(rawX, edge, Math.max(edge, viewport.width - loupeSize.width - edge)),
+    y: clamp(rawY, edge, Math.max(edge, viewport.height - loupeSize.height - edge)),
+  };
+}
+
+export type LoupeDrawSpec = {
+  centerPx: Point;
+  src: Rect;
+  dst: Rect;
+};
+
+/**
+ * 计算放大镜的源图裁剪区域和画布落点。
+ * 靠近屏幕边缘时按缺口偏移画布落点，保证中心准星格子里的像素永远和当前取色像素 1:1 对齐。
+ */
+export function computeLoupeDrawSpec(
+  pixelX: number,
+  pixelY: number,
+  imageSize: Size,
+  sampleCells: number,
+  canvasSize: number,
+): LoupeDrawSpec {
+  const maxW = Math.max(1, Math.round(imageSize.width));
+  const maxH = Math.max(1, Math.round(imageSize.height));
+  const cx = clamp(Math.round(pixelX), 0, maxW - 1);
+  const cy = clamp(Math.round(pixelY), 0, maxH - 1);
+  const half = Math.floor(sampleCells / 2);
+  const cellPx = canvasSize / sampleCells;
+
+  const idealLeft = cx - half;
+  const idealTop = cy - half;
+  const idealRight = idealLeft + sampleCells;
+  const idealBottom = idealTop + sampleCells;
+
+  const srcLeft = clamp(idealLeft, 0, maxW);
+  const srcTop = clamp(idealTop, 0, maxH);
+  const srcRight = clamp(idealRight, srcLeft, maxW);
+  const srcBottom = clamp(idealBottom, srcTop, maxH);
+
+  return {
+    centerPx: { x: cx, y: cy },
+    src: {
+      x: srcLeft,
+      y: srcTop,
+      width: srcRight - srcLeft,
+      height: srcBottom - srcTop,
+    },
+    dst: {
+      x: (srcLeft - idealLeft) * cellPx,
+      y: (srcTop - idealTop) * cellPx,
+      width: (srcRight - srcLeft) * cellPx,
+      height: (srcBottom - srcTop) * cellPx,
+    },
+  };
+}
