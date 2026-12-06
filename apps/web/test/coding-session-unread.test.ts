@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearAllUnread,
   markSessionRead,
   markSessionUnread,
+  markSessionUnreadManual,
   readUnreadSessionIds,
   resolveSessionIndicator,
   writeUnreadSessionIds,
@@ -77,5 +79,15 @@ describe("session-unread", () => {
     writeUnreadSessionIds(new Set(), storage);
     expect(storage.length).toBe(0);
     expect(readUnreadSessionIds(storage).size).toBe(0);
+  });
+
+  it("支持手动标为未读与一键全部标为已读", () => {
+    const initial = new Set<string>(["s1"]);
+    const manual = markSessionUnreadManual(initial, "s2");
+    expect(Array.from(manual)).toEqual(["s1", "s2"]);
+    expect(markSessionUnreadManual(manual, "s2")).toBe(manual);
+
+    const cleared = clearAllUnread();
+    expect(cleared.size).toBe(0);
   });
 });

@@ -47,6 +47,24 @@ export function markSessionRead(current: ReadonlySet<string>, sessionId: string)
   return next;
 }
 
+/** 用户手动从菜单标为未读（哪怕当前会话正在打开也允许标记）。 */
+export function markSessionUnreadManual(
+  current: ReadonlySet<string>,
+  sessionId: string,
+): Set<string> {
+  if (!sessionId || current.has(sessionId)) {
+    return current as Set<string>;
+  }
+  const next = new Set(current);
+  next.add(sessionId);
+  return next;
+}
+
+/** 一键把所有未读对话标为已读。 */
+export function clearAllUnread(): Set<string> {
+  return new Set();
+}
+
 export function readUnreadSessionIds(storage?: Storage): Set<string> {
   try {
     const store = storage ?? globalThis.localStorage;

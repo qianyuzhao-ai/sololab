@@ -5,6 +5,7 @@ import {
   type AgentPresetId,
   type AgentPromptInput,
   type AgentSessionInfo,
+  type AgentSessionMeta,
   type AgentStatus,
   type AvailableCommand,
   type PendingPermission,
@@ -18,18 +19,21 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
+  ArchiveRestore,
   Columns2,
   Copy,
-  Ellipsis,
-  EyeOff,
   Folder,
   FolderOpen,
   Gauge,
+  GitBranch,
   LayoutList,
+  Mail,
+  MailOpen,
   PanelRight,
-  Plus,
+  Pencil,
+  Pin,
+  PinOff,
   Puzzle,
-  RefreshCw,
   Rows2,
   Square,
   SquarePen,
@@ -64,11 +68,6 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "../../components/ui/collapsible.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -157,13 +156,23 @@ import {
   startLocalTurn,
 } from "../../lib/coding/session-reducer.ts";
 import {
+  clearAllUnread,
   markSessionRead,
   markSessionUnread,
+  markSessionUnreadManual,
   readUnreadSessionIds,
   resolveSessionIndicator,
-  type SessionIndicator,
   writeUnreadSessionIds,
 } from "../../lib/coding/session-unread.ts";
+import {
+  buildSidebarViewModel,
+  countProjectSessions,
+  readSidebarViewPrefs,
+  reorderList,
+  type SidebarSessionItem,
+  type SidebarViewPrefs,
+  writeSidebarViewPrefs,
+} from "../../lib/coding/sidebar-view.ts";
 import {
   bindDraftToSession,
   type ChatPane,
@@ -215,13 +224,19 @@ import {
 } from "./coding-right-panel.tsx";
 import { buildStopToolPrompt, CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
+  DeleteProjectDialog,
+  type DeleteProjectTarget,
+  RenameSessionDialog,
+} from "./coding-sidebar-dialogs.tsx";
+import { CodingSidebarList } from "./coding-sidebar-list.tsx";
+import {
   CHAT_DRAG_MIME,
   type ChatDragPayload,
   CodingSplitView,
   PluginsDropOverlay,
 } from "./coding-split-view.tsx";
-import { ProjectPicker, projectName } from "./project-picker.tsx";
-import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
+import { projectName } from "./project-picker.tsx";
+import type { RowAction } from "./row-actions.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
@@ -257,7 +272,10 @@ type ActiveSession = {
 function sessionDisplayTitle(
   session: Pick<AgentSessionInfo, "sessionId" | "title">,
   state?: AgentSessionState,
+  meta?: AgentSessionMeta,
 ): string {
+  const fromMeta = meta?.customTitle?.trim();
+  if (fromMeta) return fromMeta;
   const fromState = state?.title?.trim();
   if (fromState) return fromState;
   const fromInfo = session.title?.trim();
@@ -313,12 +331,38 @@ export function CodingWorkspace({
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
 
-  // 项目列表与隐藏列表统一由主进程 agent-projects.json 作为唯一数据源。
+  // 项目列表、置顶与手动排序由主进程 agent-projects.json 作为唯一数据源。
   const savedProjectsQuery = useQuery({
     queryKey: ["agent", "projects"],
     queryFn: () => api.listProjects(),
     retry: false,
   });
+
+  const archivedSessionsQuery = useQuery({
+    queryKey: ["agent", "archived-sessions"],
+    queryFn: () => api.listArchivedSessions(),
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  const sessionMetaQuery = useQuery({
+    queryKey: ["agent", "session-meta"],
+    queryFn: () => api.listSessionMeta(),
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  const [sidebarViewPrefs, setSidebarViewPrefs] = useState<SidebarViewPrefs>(readSidebarViewPrefs);
+  const updateSidebarViewPrefs = useCallback(
+    (updater: (prev: SidebarViewPrefs) => SidebarViewPrefs) => {
+      setSidebarViewPrefs((prev) => {
+        const next = updater(prev);
+        writeSidebarViewPrefs(next);
+        return next;
+      });
+    },
+    [],
+  );
 
   const enabledAgents: AgentInstanceStatus[] = useMemo(() => {
     if (agentStatus.agents.length > 0) return agentStatus.agents;
@@ -529,11 +573,19 @@ export function CodingWorkspace({
     writeUnreadSessionIds(unreadSessionIds);
   }, [unreadSessionIds]);
 
+  const prevVisibleSessionIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (visibleSessionIds.size === 0) return;
+    const newlyVisible: string[] = [];
+    for (const sid of visibleSessionIds) {
+      if (!prevVisibleSessionIdsRef.current.has(sid)) {
+        newlyVisible.push(sid);
+      }
+    }
+    prevVisibleSessionIdsRef.current = new Set(visibleSessionIds);
+    if (newlyVisible.length === 0) return;
     setUnreadSessionIds((current) => {
       let next = current;
-      for (const sid of visibleSessionIds) {
+      for (const sid of newlyVisible) {
         next = markSessionRead(next, sid);
       }
       return next;
@@ -575,11 +627,11 @@ export function CodingWorkspace({
 
   const { codingDefaultPermission, codingContentWidth } = usePreferences();
   const [project, setProject] = useState<string | undefined>(() => initialBoot.initialProject);
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
-    return initialBoot.initialProject ? new Set([initialBoot.initialProject]) : new Set();
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => {
+    return initialBoot.initialProject
+      ? new Set([`project:${canonicalProjectPath(initialBoot.initialProject)}`])
+      : new Set();
   });
-  const [projectsOpen, setProjectsOpen] = useState(true);
-  const [recentOpen, setRecentOpen] = useState(true);
 
   const [loadingSessionIds, setLoadingSessionIds] = useState<Set<string>>(() => new Set());
   const [loadErrorsBySession, setLoadErrorsBySession] = useState<Record<string, string>>({});
@@ -600,9 +652,10 @@ export function CodingWorkspace({
     onInitialLoadReady?.();
   }, [initialLoadReady, onInitialLoadReady]);
   const [busy, setBusy] = useState(false);
-  const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
+  const [deleteProjectTarget, setDeleteProjectTarget] = useState<DeleteProjectTarget>();
+  const [renameTarget, setRenameTarget] = useState<AgentSessionInfo>();
   const [draggingPayload, setDraggingPayload] = useState<ChatDragPayload | null>(null);
   const clearDrag = useCallback(() => setDraggingPayload(null), []);
   useEffect(() => {
@@ -765,7 +818,15 @@ export function CodingWorkspace({
 
   const resolveSessionTitle = useCallback((sessionId: string) => {
     const info = allSessionsRef.current.find((item) => item.sessionId === sessionId);
-    return sessionDisplayTitle(info ?? { sessionId, title: null }, sessionsRef.current[sessionId]);
+    const metaMap = sessionMetaRef.current;
+    const meta = info?.presetId
+      ? metaMap[`${info.presetId}:${sessionId}`]
+      : Object.values(metaMap).find((item) => item.sessionId === sessionId);
+    return sessionDisplayTitle(
+      info ?? { sessionId, title: null },
+      sessionsRef.current[sessionId],
+      meta,
+    );
   }, []);
 
   const notifyPermission = useCallback(
@@ -834,45 +895,115 @@ export function CodingWorkspace({
     [api, defaultPresetId, notifyPermission, rememberConfigTemplate],
   );
 
-  // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及「最近」无项目会话。
+  // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及侧栏投影视图。
   const savedProjects = savedProjectsQuery.data?.projects ?? [];
   const savedProjectsRef = useRef(savedProjects);
   savedProjectsRef.current = savedProjects;
-  const hiddenProjects = savedProjectsQuery.data?.hidden ?? [];
-  const hiddenProjectsRef = useRef(hiddenProjects);
-  hiddenProjectsRef.current = hiddenProjects;
-  const hiddenAt = savedProjectsQuery.data?.hiddenAt;
+  const pinnedProjects = savedProjectsQuery.data?.pinnedProjects ?? [];
+  const manualProjectOrder = savedProjectsQuery.data?.manualOrder ?? [];
   const listedSessions = allSessionsQuery.data ?? [];
+  const archivedSessions = archivedSessionsQuery.data ?? [];
+  const sessionMetaMap = sessionMetaQuery.data ?? {};
+  const sessionMetaRef = useRef(sessionMetaMap);
+  sessionMetaRef.current = sessionMetaMap;
   const scratchCwd = connectResult.scratchCwd ?? agentStatus.scratchCwd;
 
-  const { projects, sessionsByProject, recentSessions, allSessions } = useMemo(
+  const { projects, allSessions } = useMemo(
     () =>
       groupProjectsAndSessions({
         savedProjects,
-        hiddenProjects,
-        hiddenAt,
         listedSessions,
         createdSessions,
         scratchCwd,
         sessionStates: sessions,
       }),
-    [
-      savedProjects,
-      hiddenProjects,
-      hiddenAt,
-      listedSessions,
-      createdSessions,
-      scratchCwd,
-      sessions,
-    ],
+    [savedProjects, listedSessions, createdSessions, scratchCwd, sessions],
   );
   allSessionsRef.current = allSessions;
+
+  const projectPathsKey = useMemo(() => projects.join("\n"), [projects]);
+  const needGitMeta = sidebarViewPrefs.groupBy === "repo" || sidebarViewPrefs.subtitle.worktree;
+  const projectGitMetaQuery = useQuery({
+    queryKey: ["agent", "project-git-meta", projectPathsKey],
+    enabled: isDesktop && needGitMeta && projects.length > 0,
+    queryFn: () => api.projectGitMeta(projects),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const projectGitMeta = projectGitMetaQuery.data ?? {};
+
+  const agentLabels = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const agent of enabledAgents) {
+      map[agent.presetId] = agent.preset.name || agent.agentInfo?.name || agent.presetId;
+    }
+    return map;
+  }, [enabledAgents]);
+
+  const availableAgentsForMenu = useMemo(
+    () =>
+      enabledAgents.map((agent) => ({
+        id: agent.presetId,
+        label: agent.preset.name || agent.agentInfo?.name || agent.presetId,
+      })),
+    [enabledAgents],
+  );
+
+  const sessionStatesForSidebar = useMemo(() => {
+    const map: Record<string, { title?: string; updatedAt?: string; isRunning?: boolean }> = {};
+    for (const [sid, state] of Object.entries(sessions)) {
+      map[sid] = {
+        title: state.title,
+        updatedAt: state.updatedAt,
+        isRunning: isSessionRunning(state),
+      };
+    }
+    return map;
+  }, [sessions]);
+
+  const sidebarViewModel = useMemo(
+    () =>
+      buildSidebarViewModel({
+        prefs: sidebarViewPrefs,
+        savedProjects,
+        pinnedProjects,
+        manualProjectOrder,
+        activeSessions: allSessions,
+        archivedSessions,
+        sessionMeta: sessionMetaMap,
+        sessionStates: sessionStatesForSidebar,
+        pendingApprovalSessionIds,
+        unreadSessionIds,
+        projectGitMeta,
+        agentLabels,
+        scratchCwd,
+      }),
+    [
+      sidebarViewPrefs,
+      savedProjects,
+      pinnedProjects,
+      manualProjectOrder,
+      allSessions,
+      archivedSessions,
+      sessionMetaMap,
+      sessionStatesForSidebar,
+      pendingApprovalSessionIds,
+      unreadSessionIds,
+      projectGitMeta,
+      agentLabels,
+      scratchCwd,
+    ],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 首次拿到项目列表时自动展开第一个项目。
   useEffect(() => {
     if (!project && projects[0]) {
       setProject(projects[0]);
-      setExpandedProjects((current) => (current.size ? current : new Set([projects[0] as string])));
+      setExpandedGroups((current) =>
+        current.size
+          ? current
+          : new Set([`project:${canonicalProjectPath(projects[0] as string)}`]),
+      );
     }
   }, [projects]);
 
@@ -895,17 +1026,24 @@ export function CodingWorkspace({
 
   const expandProject = useCallback((path: string) => {
     setProject(path);
-    setExpandedProjects((paths) => new Set([...paths, path]));
+    const key = canonicalProjectPath(path);
+    setExpandedGroups((groups) => {
+      const next = new Set(groups);
+      next.add(`project:${key}`);
+      next.add(`repo:${key}`);
+      return next;
+    });
   }, []);
 
-  function toggleProject(path: string) {
-    if (!expandedProjects.has(path)) {
-      expandProject(path);
-      return;
-    }
-    setExpandedProjects((paths) => {
-      const next = new Set(paths);
-      next.delete(path);
+  function toggleGroup(groupId: string, projectPath?: string) {
+    setExpandedGroups((groups) => {
+      const next = new Set(groups);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+        if (projectPath) setProject(projectPath);
+      }
       return next;
     });
   }
@@ -1138,12 +1276,11 @@ export function CodingWorkspace({
           }).state,
       );
       if (target.project) {
-        setProject(target.project);
-        setExpandedProjects((current) => new Set([...current, target.project as string]));
+        expandProject(target.project);
       }
       await ensureSessionLoaded({ ...target, presetId: targetPresetId }, info, options);
     },
-    [closePluginsView, defaultPresetId, ensureSessionLoaded],
+    [closePluginsView, defaultPresetId, ensureSessionLoaded, expandProject],
   );
 
   const splitWithSession = useCallback(
@@ -1171,12 +1308,11 @@ export function CodingWorkspace({
         splitPane(current, targetPaneId, position, newPane, `split-${crypto.randomUUID()}`),
       );
       if (target.project) {
-        setProject(target.project);
-        setExpandedProjects((current) => new Set([...current, target.project as string]));
+        expandProject(target.project);
       }
       await ensureSessionLoaded({ ...target, presetId: targetPresetId }, info);
     },
-    [closePluginsView, defaultPresetId, ensureSessionLoaded],
+    [closePluginsView, defaultPresetId, ensureSessionLoaded, expandProject],
   );
 
   const loadExistingSession = useCallback(
@@ -1295,40 +1431,229 @@ export function CodingWorkspace({
   }
 
   async function pickProject() {
-    setPickingProject(true);
-    try {
-      const path = await pickProjectFolder();
-      if (path) {
-        const snapshot = await api.addProject(path);
-        queryClient.setQueryData(["agent", "projects"], snapshot);
-        const key = canonicalProjectPath(path);
-        const normalized =
-          snapshot.projects.find((item) => canonicalProjectPath(item.path) === key)?.path ?? key;
-        expandProject(normalized);
-        return normalized;
-      }
-      return path;
-    } finally {
-      setPickingProject(false);
+    const path = await pickProjectFolder();
+    if (path) {
+      const snapshot = await api.addProject(path);
+      queryClient.setQueryData(["agent", "projects"], snapshot);
+      const key = canonicalProjectPath(path);
+      const normalized =
+        snapshot.projects.find((item) => canonicalProjectPath(item.path) === key)?.path ?? key;
+      expandProject(normalized);
+      return normalized;
     }
+    return path;
   }
 
-  async function removeProject(path: string) {
-    const snapshot = await api.removeProject(path).catch(() => undefined);
-    if (snapshot) {
-      queryClient.setQueryData(["agent", "projects"], snapshot);
-    } else {
-      await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+  function requestDeleteProject(path: string) {
+    const { activeCount, archivedCount } = countProjectSessions(
+      path,
+      allSessions,
+      archivedSessions,
+    );
+    setDeleteProjectTarget({ path, activeCount, archivedCount });
+  }
+
+  async function confirmDeleteProject(path: string) {
+    const { activeList } = countProjectSessions(path, allSessions, archivedSessions);
+    for (const s of activeList) {
+      const targetPresetId = s.presetId ?? defaultPresetId;
+      if (isSessionRunning(sessions[s.sessionId])) {
+        await api.cancel({ sessionId: s.sessionId, presetId: targetPresetId }).catch(() => {});
+      }
     }
-    setExpandedProjects((paths) => {
-      const next = new Set(paths);
-      next.delete(path);
+    const result = await api.deleteProject({
+      path,
+      sessions: activeList.map((s) => ({
+        sessionId: s.sessionId,
+        presetId: s.presetId ?? defaultPresetId,
+      })),
+    });
+    for (const s of activeList) {
+      cleanupLocalSession(s, { clearDraft: true });
+    }
+    const deletedKey = canonicalProjectPath(path);
+    setWorkspace((current) => {
+      let next = current;
+      for (const paneId of Object.keys(current.panes)) {
+        const pane = current.panes[paneId];
+        if (
+          pane?.content.kind === "draft" &&
+          pane.content.project &&
+          canonicalProjectPath(pane.content.project) === deletedKey
+        ) {
+          next = updatePaneDraft(next, paneId, (prev) => ({ ...prev, project: null }));
+        }
+      }
       return next;
     });
-    if (project === path) {
-      const remaining = projects.filter((item) => item !== path);
+    queryClient.setQueryData(["agent", "projects"], result.snapshot);
+    setExpandedGroups((groups) => {
+      const next = new Set(groups);
+      next.delete(`project:${deletedKey}`);
+      next.delete(`repo:${deletedKey}`);
+      return next;
+    });
+    if (project && canonicalProjectPath(project) === deletedKey) {
+      const remaining = projects.filter((item) => canonicalProjectPath(item) !== deletedKey);
       setProject(remaining[0]);
     }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "session-meta"] }),
+    ]);
+    setDeleteProjectTarget(undefined);
+  }
+
+  async function togglePinProject(path: string) {
+    const key = canonicalProjectPath(path);
+    const currentlyPinned = pinnedProjects.some((item) => canonicalProjectPath(item) === key);
+    const snapshot = await api.pinProject(path, !currentlyPinned);
+    queryClient.setQueryData(["agent", "projects"], snapshot);
+  }
+
+  function handleReorderProject(fromPath: string, toPath: string, position: "before" | "after") {
+    const baseOrder =
+      manualProjectOrder.length > 0
+        ? [...manualProjectOrder]
+        : sidebarViewModel.groups
+            .filter((g) => g.kind === "project" && g.projectPath)
+            .map((g) => g.projectPath as string);
+    for (const g of sidebarViewModel.groups) {
+      if (g.kind === "project" && g.projectPath && !baseOrder.includes(g.projectPath)) {
+        baseOrder.push(g.projectPath);
+      }
+    }
+    const nextOrder = reorderList(baseOrder, fromPath, toPath, position);
+    if (sidebarViewPrefs.sortBy !== "manual") {
+      updateSidebarViewPrefs((prev) => ({ ...prev, sortBy: "manual" }));
+    }
+    void api
+      .reorderProjects(nextOrder)
+      .then((snapshot) => queryClient.setQueryData(["agent", "projects"], snapshot))
+      .catch(() => {});
+  }
+
+  function handleReorderSession(fromId: string, toId: string, position: "before" | "after") {
+    updateSidebarViewPrefs((prev) => {
+      const seed =
+        prev.manualSessionOrder.length > 0
+          ? prev.manualSessionOrder
+          : sidebarViewModel.groups.flatMap((g) => g.sessions.map((s) => s.info.sessionId));
+      const fullSeed = [...seed];
+      for (const g of sidebarViewModel.groups) {
+        for (const s of g.sessions) {
+          if (!fullSeed.includes(s.info.sessionId)) fullSeed.push(s.info.sessionId);
+        }
+      }
+      return {
+        ...prev,
+        manualSessionOrder: reorderList(fullSeed, fromId, toId, position),
+      };
+    });
+  }
+
+  async function togglePinSession(info: AgentSessionInfo) {
+    const targetPresetId = info.presetId ?? defaultPresetId;
+    const key = `${targetPresetId}:${info.sessionId}`;
+    const existing =
+      sessionMetaMap[key] ??
+      Object.values(sessionMetaMap).find((item) => item.sessionId === info.sessionId);
+    const updated = await api.updateSessionMeta({
+      sessionId: info.sessionId,
+      presetId: targetPresetId,
+      pinned: !existing?.pinned,
+    });
+    queryClient.setQueryData<Record<string, AgentSessionMeta>>(
+      ["agent", "session-meta"],
+      (prev) => {
+        const next = { ...(prev ?? {}) };
+        if (updated.customTitle || updated.pinned || updated.lastPromptAt) {
+          next[key] = updated;
+        } else {
+          delete next[key];
+        }
+        return next;
+      },
+    );
+  }
+
+  async function renameSession(info: AgentSessionInfo, title: string) {
+    const targetPresetId = info.presetId ?? defaultPresetId;
+    const key = `${targetPresetId}:${info.sessionId}`;
+    const updated = await api.updateSessionMeta({
+      sessionId: info.sessionId,
+      presetId: targetPresetId,
+      customTitle: title.trim() || null,
+    });
+    queryClient.setQueryData<Record<string, AgentSessionMeta>>(
+      ["agent", "session-meta"],
+      (prev) => {
+        const next = { ...(prev ?? {}) };
+        if (updated.customTitle || updated.pinned || updated.lastPromptAt) {
+          next[key] = updated;
+        } else {
+          delete next[key];
+        }
+        return next;
+      },
+    );
+  }
+
+  async function unarchiveSession(target: AgentSessionInfo) {
+    const targetPresetId = target.presetId ?? defaultPresetId;
+    await api.unarchiveSession({ sessionId: target.sessionId, presetId: targetPresetId });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+    ]);
+    toast.success("已恢复对话");
+  }
+
+  async function forkExistingSession(
+    info: AgentSessionInfo,
+    projectPath: string | undefined,
+    mode: "current" | "split-right",
+  ) {
+    const targetPresetId = info.presetId ?? defaultPresetId;
+    const forked = await api.forkSession({
+      sessionId: info.sessionId,
+      cwd: info.cwd,
+      presetId: targetPresetId,
+    });
+    const created: AgentSessionInfo = {
+      sessionId: forked.sessionId,
+      cwd: info.cwd,
+      title: null,
+      updatedAt: new Date().toISOString(),
+      presetId: targetPresetId,
+    };
+    sessionPresetByIdRef.current.set(forked.sessionId, targetPresetId);
+    setCreatedSessions((items) => [
+      created,
+      ...items.filter((item) => item.sessionId !== forked.sessionId),
+    ]);
+    setSessions((current) => ({
+      ...current,
+      [forked.sessionId]: createSessionState({
+        configOptions: forked.configOptions,
+        modes: forked.modes,
+        meta: forked._meta,
+        hydrated: true,
+      }),
+    }));
+    const selection: CodingSessionSelection = {
+      sessionId: forked.sessionId,
+      cwd: info.cwd,
+      ...(projectPath ? { project: projectPath } : {}),
+      presetId: targetPresetId,
+    };
+    if (mode === "split-right") {
+      await splitWithSession(workspaceRef.current.focusedPaneId, "right", selection, created);
+    } else {
+      await openSessionInTargetPane(workspaceRef.current.focusedPaneId, selection, created);
+    }
+    void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
   }
 
   const ensureSavedProject = useCallback(
@@ -1337,10 +1662,7 @@ export function CodingWorkspace({
       const alreadySaved = savedProjectsRef.current.some(
         (entry) => canonicalProjectPath(entry.path) === key,
       );
-      const stillHidden = hiddenProjectsRef.current.some(
-        (entry) => canonicalProjectPath(entry) === key,
-      );
-      if (alreadySaved && !stillHidden) return;
+      if (alreadySaved) return;
       void api
         .addProject(path)
         .then((snapshot) => queryClient.setQueryData(["agent", "projects"], snapshot))
@@ -1529,6 +1851,26 @@ export function CodingWorkspace({
 
       try {
         const response = await api.prompt({ sessionId, prompt: blocks });
+        const promptNow = new Date().toISOString();
+        queryClient.setQueryData<Record<string, AgentSessionMeta>>(
+          ["agent", "session-meta"],
+          (prev) => {
+            const key = `${sessionPresetId}:${sessionId}`;
+            const cur = prev?.[key];
+            return {
+              ...(prev ?? {}),
+              [key]: {
+                presetId: cur?.presetId ?? sessionPresetId,
+                sessionId,
+                ...(cur?.customTitle ? { customTitle: cur.customTitle } : {}),
+                ...(cur?.pinned
+                  ? { pinned: true, ...(cur.pinnedAt ? { pinnedAt: cur.pinnedAt } : {}) }
+                  : {}),
+                lastPromptAt: promptNow,
+              },
+            };
+          },
+        );
         setSessions((current) => {
           const base = current[sessionId];
           if (!base) return current;
@@ -1951,11 +2293,8 @@ export function CodingWorkspace({
   useEffect(() => {
     const targetProject = active?.project ?? draft?.project ?? undefined;
     if (!targetProject) return;
-    setProject(targetProject);
-    setExpandedProjects((current) =>
-      current.has(targetProject) ? current : new Set([...current, targetProject]),
-    );
-  }, [active?.project, draft?.project]);
+    expandProject(targetProject);
+  }, [active?.project, draft?.project, expandProject]);
 
   // 为每个已启用的 Agent 合成可用配置模板（优先缓存/握手初始模型，其次从当前已知会话提取）。
   const effectiveTemplatesByPreset = useMemo(() => {
@@ -2049,152 +2388,290 @@ export function CodingWorkspace({
     [agentStatus.activePreset.name, connectResult.agentInfo?.name, enabledAgentById],
   );
 
+  const findSessionMeta = useCallback(
+    (info: Pick<AgentSessionInfo, "sessionId" | "presetId">): AgentSessionMeta | undefined => {
+      if (info.presetId) {
+        const exact = sessionMetaMap[`${info.presetId}:${info.sessionId}`];
+        if (exact) return exact;
+      }
+      return Object.values(sessionMetaMap).find((item) => item.sessionId === info.sessionId);
+    },
+    [sessionMetaMap],
+  );
+
   const agentDisplayName = agentDisplayNameForPreset(activeSessionPresetId);
   const activeInfo = active ? allSessions.find((s) => s.sessionId === active.sessionId) : undefined;
   const activeTitle = active
     ? sessionDisplayTitle(
         activeInfo ?? { sessionId: active.sessionId, title: null },
         activeSessionState,
+        findSessionMeta({ sessionId: active.sessionId, presetId: active.presetId }),
       )
     : undefined;
 
   function projectActions(path: string): RowAction[] {
-    const current = path === currentProject;
-    const usedInAnyPane = paneOrder.some((paneId) => {
-      const content = workspace.panes[paneId]?.content;
-      return content?.kind === "session" && content.project === path;
-    });
+    const key = canonicalProjectPath(path);
+    const isPinned = pinnedProjects.some((item) => canonicalProjectPath(item) === key);
     const actions: RowAction[] = [
       {
-        key: "new",
-        label: "新建聊天",
-        icon: SquarePen,
-        onSelect: () => openDraft(path),
+        key: "pin",
+        label: isPinned ? "取消置顶" : "置顶项目",
+        icon: isPinned ? PinOff : Pin,
+        onSelect: () => void runAction(() => togglePinProject(path), "无法更新项目置顶状态。"),
       },
       {
-        key: "context-budget",
-        label: "查看上下文占用",
-        icon: Gauge,
-        onSelect: () => openProjectContextBudget(path),
+        key: "copy",
+        label: "复制",
+        icon: Copy,
+        children: [
+          {
+            key: "copy-name",
+            label: "复制项目名称",
+            onSelect: () =>
+              void navigator.clipboard
+                .writeText(projectName(path))
+                .catch(() => setError("无法复制项目名称。")),
+          },
+          {
+            key: "copy-path",
+            label: "复制完整路径",
+            onSelect: () =>
+              void navigator.clipboard.writeText(path).catch(() => setError("无法复制项目路径。")),
+          },
+        ],
       },
-    ];
-    if (current) {
-      actions.push(
-        {
-          key: "files",
-          label: "浏览文件",
-          icon: FolderOpen,
-          onSelect: () => openRightFeature("files", { project: currentProject }),
-        },
-        {
-          key: "terminal",
-          label: "在终端中打开",
-          icon: Terminal,
-          disabled: !isDesktop,
-          onSelect: () => openRightFeature("terminal", { project: currentProject }),
-        },
-      );
-    }
-    actions.push(
+      {
+        key: "settings",
+        label: "项目设置与上下文",
+        icon: Gauge,
+        children: [
+          {
+            key: "context-budget",
+            label: "查看上下文占用",
+            icon: Gauge,
+            onSelect: () => openProjectContextBudget(path),
+          },
+          {
+            key: "files",
+            label: "浏览文件",
+            icon: FolderOpen,
+            onSelect: () => openRightFeature("files", { project: path }),
+          },
+          {
+            key: "terminal",
+            label: "在终端中打开",
+            icon: Terminal,
+            disabled: !isDesktop,
+            onSelect: () => openRightFeature("terminal", { project: path }),
+          },
+        ],
+      },
       {
         key: "reveal",
         label: "在 Finder 中显示",
         icon: Folder,
         disabled: !isDesktop,
-        separatorBefore: true,
         onSelect: () => void fileReveal(path).catch(() => setError("无法在 Finder 中显示。")),
       },
       {
-        key: "copy",
-        label: "复制路径",
-        icon: Copy,
-        onSelect: () =>
-          void navigator.clipboard.writeText(path).catch(() => setError("无法复制项目路径。")),
-      },
-      {
-        key: "refresh",
-        label: "刷新会话",
-        icon: RefreshCw,
-        onSelect: () =>
-          void queryClient.invalidateQueries({ queryKey: ["agent", "sessions", "all"] }),
-      },
-      {
-        key: "forget",
-        label: "从列表中移除",
-        icon: EyeOff,
+        key: "delete",
+        label: "删除项目",
+        icon: Trash2,
+        destructive: true,
         separatorBefore: true,
-        disabled: usedInAnyPane,
-        onSelect: () => void removeProject(path),
+        onSelect: () => requestDeleteProject(path),
       },
-    );
+    ];
     return actions;
   }
 
-  function sessionActions(info: AgentSessionInfo, projectPath?: string): RowAction[] {
+  function sessionActions(item: SidebarSessionItem): RowAction[] {
+    const { info, archived, projectPath, pinned } = item;
+    const targetPresetId = info.presetId ?? defaultPresetId;
+    const title = sessionDisplayTitle(info, sessions[info.sessionId], findSessionMeta(info));
     const alreadyOpen = Boolean(findPaneBySessionId(workspace, info.sessionId));
-    const splitDisabled = !alreadyOpen && !canSplitMore;
+    const splitDisabled = archived || (!alreadyOpen && !canSplitMore);
+    const canFork =
+      !archived && Boolean(capabilitiesForPreset(targetPresetId)?.sessionCapabilities?.fork);
+    const isUnread = unreadSessionIds.has(info.sessionId);
+    const projectPinned =
+      Boolean(projectPath) &&
+      pinnedProjects.some(
+        (p) => canonicalProjectPath(p) === canonicalProjectPath(projectPath ?? ""),
+      );
+
     const actions: RowAction[] = [
       {
-        key: "split-right",
-        label: "在右侧分屏打开",
-        icon: Columns2,
-        disabled: splitDisabled,
+        key: "rename",
+        label: "重命名",
+        icon: Pencil,
+        onSelect: () => setRenameTarget(info),
+      },
+      {
+        key: "pin-session",
+        label: pinned ? "取消置顶" : "置顶此对话",
+        icon: pinned ? PinOff : Pin,
+        onSelect: () => void runAction(() => togglePinSession(info), "无法更新对话置顶状态。"),
+      },
+    ];
+
+    if (projectPath) {
+      actions.push({
+        key: "pin-project",
+        label: projectPinned ? "取消置顶整个项目" : "置顶整个项目",
+        icon: projectPinned ? PinOff : Pin,
         onSelect: () =>
-          void splitWithSession(
-            workspaceRef.current.focusedPaneId,
-            "right",
+          void runAction(() => togglePinProject(projectPath), "无法更新项目置顶状态。"),
+      });
+    }
+
+    if (!archived) {
+      actions.push({
+        key: "unread",
+        label: isUnread ? "标为已读" : "标为未读",
+        icon: isUnread ? MailOpen : Mail,
+        onSelect: () =>
+          setUnreadSessionIds((current) =>
+            isUnread
+              ? markSessionRead(current, info.sessionId)
+              : markSessionUnreadManual(current, info.sessionId),
+          ),
+      });
+    }
+
+    actions.push({
+      key: "copy",
+      label: "复制",
+      icon: Copy,
+      separatorBefore: true,
+      children: [
+        {
+          key: "copy-title",
+          label: "复制标题",
+          onSelect: () =>
+            void navigator.clipboard.writeText(title).catch(() => setError("无法复制对话标题。")),
+        },
+        {
+          key: "copy-id",
+          label: "复制会话 ID",
+          onSelect: () =>
+            void navigator.clipboard
+              .writeText(info.sessionId)
+              .catch(() => setError("无法复制会话 ID。")),
+        },
+        ...(info.cwd
+          ? [
+              {
+                key: "copy-cwd",
+                label: "复制工作目录",
+                onSelect: () =>
+                  void navigator.clipboard
+                    .writeText(info.cwd)
+                    .catch(() => setError("无法复制工作目录。")),
+              },
+            ]
+          : []),
+      ],
+    });
+
+    if (!archived) {
+      actions.push(
+        {
+          key: "fork",
+          label: "分叉",
+          icon: GitBranch,
+          disabled: !canFork,
+          children: [
             {
-              sessionId: info.sessionId,
-              cwd: info.cwd,
-              project: projectPath,
-              presetId: info.presetId,
+              key: "fork-current",
+              label: "在当前窗口分叉",
+              disabled: !canFork,
+              onSelect: () =>
+                void runAction(
+                  () => forkExistingSession(info, projectPath, "current"),
+                  "无法分叉对话。",
+                ),
             },
-            info,
+            {
+              key: "fork-split",
+              label: "在右侧分屏分叉",
+              disabled: !canFork || !canSplitMore,
+              onSelect: () =>
+                void runAction(
+                  () => forkExistingSession(info, projectPath, "split-right"),
+                  "无法分叉对话。",
+                ),
+            },
+          ],
+        },
+        {
+          key: "split",
+          label: "分屏",
+          icon: Columns2,
+          disabled: splitDisabled,
+          children: [
+            {
+              key: "split-right",
+              label: "在右侧分屏打开",
+              icon: Columns2,
+              disabled: splitDisabled,
+              onSelect: () =>
+                void splitWithSession(
+                  workspaceRef.current.focusedPaneId,
+                  "right",
+                  {
+                    sessionId: info.sessionId,
+                    cwd: info.cwd,
+                    project: projectPath,
+                    presetId: info.presetId,
+                  },
+                  info,
+                ),
+            },
+            {
+              key: "split-bottom",
+              label: "在下方分屏打开",
+              icon: Rows2,
+              disabled: splitDisabled,
+              onSelect: () =>
+                void splitWithSession(
+                  workspaceRef.current.focusedPaneId,
+                  "bottom",
+                  {
+                    sessionId: info.sessionId,
+                    cwd: info.cwd,
+                    project: projectPath,
+                    presetId: info.presetId,
+                  },
+                  info,
+                ),
+            },
+          ],
+        },
+      );
+    }
+
+    actions.push(
+      {
+        key: archived ? "unarchive" : "archive",
+        label: archived ? "恢复对话" : "归档",
+        icon: archived ? ArchiveRestore : Archive,
+        separatorBefore: true,
+        onSelect: () =>
+          void runAction(
+            () => (archived ? unarchiveSession(info) : archiveSession(info)),
+            archived ? "无法恢复对话。" : "无法归档对话。",
           ),
       },
       {
-        key: "split-bottom",
-        label: "在下方分屏打开",
-        icon: Rows2,
-        disabled: splitDisabled,
-        onSelect: () =>
-          void splitWithSession(
-            workspaceRef.current.focusedPaneId,
-            "bottom",
-            {
-              sessionId: info.sessionId,
-              cwd: info.cwd,
-              project: projectPath,
-              presetId: info.presetId,
-            },
-            info,
-          ),
+        key: "delete",
+        label: "删除",
+        icon: Trash2,
+        destructive: true,
+        onSelect: () => setDeleteTarget(info),
       },
-    ];
-    actions.push({
-      key: "copy-id",
-      label: "复制会话 ID",
-      icon: Copy,
-      separatorBefore: true,
-      onSelect: () =>
-        void navigator.clipboard
-          .writeText(info.sessionId)
-          .catch(() => setError("无法复制会话 ID。")),
-    });
-    actions.push({
-      key: "archive",
-      label: "归档",
-      icon: Archive,
-      separatorBefore: true,
-      onSelect: () => void runAction(() => archiveSession(info), "无法归档对话。"),
-    });
-    actions.push({
-      key: "delete",
-      label: "删除对话",
-      icon: Trash2,
-      destructive: true,
-      onSelect: () => setDeleteTarget(info),
-    });
+    );
+
     return actions;
   }
 
@@ -2204,7 +2681,12 @@ export function CodingWorkspace({
         event.preventDefault();
         return;
       }
-      const title = sessionDisplayTitle(info, sessionsRef.current[info.sessionId]);
+      const title = sessionDisplayTitle(
+        info,
+        sessionsRef.current[info.sessionId],
+        sessionMetaRef.current[`${info.presetId ?? defaultPresetId}:${info.sessionId}`] ??
+          Object.values(sessionMetaRef.current).find((item) => item.sessionId === info.sessionId),
+      );
       event.dataTransfer.effectAllowed = "copyMove";
       event.dataTransfer.setData(CHAT_DRAG_MIME, info.sessionId);
       setDraggingPayload({
@@ -2219,7 +2701,7 @@ export function CodingWorkspace({
         title,
       });
     },
-    [busy],
+    [busy, defaultPresetId],
   );
 
   const startSidebarNewChatDrag = useCallback(
@@ -2245,7 +2727,11 @@ export function CodingWorkspace({
         const sid = pane.content.sessionId;
         const info = allSessionsRef.current.find((item) => item.sessionId === sid);
         return {
-          title: sessionDisplayTitle(info ?? { sessionId: sid, title: null }, sessions[sid]),
+          title: sessionDisplayTitle(
+            info ?? { sessionId: sid, title: null },
+            sessions[sid],
+            findSessionMeta({ sessionId: sid, presetId: pane.content.presetId }),
+          ),
           projectLabel: pane.content.project ? projectName(pane.content.project) : undefined,
           projectPath: pane.content.project,
           indicator: resolveSessionIndicator({
@@ -2264,7 +2750,7 @@ export function CodingWorkspace({
       }
       return { title: "未打开会话" };
     },
-    [pendingApprovalSessionIds, sessions, unreadSessionIds],
+    [findSessionMeta, pendingApprovalSessionIds, sessions, unreadSessionIds],
   );
 
   const handleStartPaneDrag = useCallback(
@@ -2837,158 +3323,111 @@ export function CodingWorkspace({
                 >
                   <SquarePen /> 新聊天
                 </Button>
-                <Button
-                  variant="ghost"
-                  className={`w-full justify-start gap-2 ${
-                    pluginsView && !pluginsContextProject
-                      ? "bg-accent hover:bg-foreground/25!"
-                      : "hover:bg-foreground/20!"
-                  }`}
-                  aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
-                  onClick={openGlobalPlugins}
-                >
-                  <Puzzle /> 插件
-                </Button>
+                {sidebarViewPrefs.filters.showPlugins && (
+                  <Button
+                    variant="ghost"
+                    className={`w-full justify-start gap-2 ${
+                      pluginsView && !pluginsContextProject
+                        ? "bg-accent hover:bg-foreground/25!"
+                        : "hover:bg-foreground/20!"
+                    }`}
+                    aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
+                    onClick={openGlobalPlugins}
+                  >
+                    <Puzzle /> 插件
+                  </Button>
+                )}
               </header>
 
-              <SidebarSection
-                label="项目"
-                open={projectsOpen}
-                onOpenChange={setProjectsOpen}
-                actions={
-                  <>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          className="hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
-                          aria-label="项目会话选项"
-                          disabled={busy}
-                        >
-                          <Ellipsis />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-max! whitespace-nowrap">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            void queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
-                            void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
-                          }}
-                        >
-                          <RefreshCw /> 刷新本机项目与会话
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="hover:bg-foreground/20! data-[state=open]:bg-foreground/20! data-[state=open]:opacity-100!"
-                      data-state={pickingProject ? "open" : undefined}
-                      disabled={busy}
-                      aria-label="选择目录"
-                      title="添加项目目录"
-                      onClick={() =>
-                        void runAction(async () => {
-                          await pickProject();
-                        }, "无法选择项目目录。")
-                      }
-                    >
-                      <Plus />
-                    </Button>
-                  </>
+              <CodingSidebarList
+                viewModel={sidebarViewModel}
+                prefs={sidebarViewPrefs}
+                onChangePrefs={updateSidebarViewPrefs}
+                availableAgents={availableAgentsForMenu}
+                agentLabels={agentLabels}
+                unreadCount={unreadSessionIds.size}
+                expandedGroups={expandedGroups}
+                onToggleGroup={toggleGroup}
+                loadingProjects={savedProjectsQuery.isPending}
+                loadingSessions={
+                  sidebarViewPrefs.archivedOnly
+                    ? archivedSessionsQuery.isPending
+                    : canListSessions && allSessionsQuery.isPending
                 }
-              >
-                {savedProjectsQuery.isPending && !projects.length && (
-                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                    正在读取本机项目…
-                  </p>
-                )}
-                {!savedProjectsQuery.isPending && !projects.length && (
-                  <p className="px-2.5 py-1 text-sm text-muted-foreground">还没有项目</p>
-                )}
-                <ProjectPicker
-                  projects={projects}
-                  expandedProjects={expandedProjects}
-                  disabled={busy}
-                  onToggle={toggleProject}
-                  onNewThread={(path) => openDraft(path)}
-                  onNewThreadDragStart={startSidebarNewChatDrag}
-                  onNewThreadDragEnd={clearDrag}
-                  actions={projectActions}
-                  renderThreads={(path) => (
-                    <ProjectSessions
-                      items={sessionsByProject[path] ?? []}
-                      loading={canListSessions && allSessionsQuery.isPending}
-                      error={canListSessions && allSessionsQuery.isError}
-                      onRetry={() => void allSessionsQuery.refetch()}
-                      sessions={sessions}
-                      pendingApprovalSessionIds={pendingApprovalSessionIds}
-                      unreadSessionIds={unreadSessionIds}
-                      activeId={pluginsView ? undefined : active?.sessionId}
-                      openInSplitIds={pluginsView ? undefined : openInSplitSessionIds}
-                      busy={busy}
-                      onOpen={(info) =>
-                        void loadExistingSession(
-                          {
-                            sessionId: info.sessionId,
-                            cwd: info.cwd,
-                            project: path,
-                            presetId: info.presetId,
-                          },
-                          info,
-                        )
-                      }
-                      onDragSessionStart={(info, event) =>
-                        startSidebarSessionDrag(info, path, event)
-                      }
-                      onDragSessionEnd={clearDrag}
-                      actions={(info) => sessionActions(info, path)}
-                    />
-                  )}
-                />
-              </SidebarSection>
-
-              <SidebarSection label="最近" open={recentOpen} onOpenChange={setRecentOpen}>
-                {allSessionsQuery.isPending && !recentSessions.length ? (
-                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                    正在读取会话…
-                  </p>
-                ) : !recentSessions.length ? (
-                  <p className="px-2.5 py-1 text-sm text-muted-foreground">暂无未归属项目的对话</p>
-                ) : (
-                  <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
-                    {recentSessions.map((info) => (
-                      <SessionRow
-                        key={info.sessionId}
-                        title={sessionDisplayTitle(info, sessions[info.sessionId])}
-                        active={!pluginsView && active?.sessionId === info.sessionId}
-                        openInSplit={!pluginsView && openInSplitSessionIds.has(info.sessionId)}
-                        indicator={resolveSessionIndicator({
-                          hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
-                          isRunning: isSessionRunning(sessions[info.sessionId]),
-                          isUnread: unreadSessionIds.has(info.sessionId),
-                        })}
-                        disabled={busy}
-                        actions={sessionActions(info)}
-                        onDragStart={(event) => startSidebarSessionDrag(info, undefined, event)}
-                        onDragEnd={clearDrag}
-                        onOpen={() =>
-                          void loadExistingSession(
-                            {
-                              sessionId: info.sessionId,
-                              cwd: info.cwd,
-                              project: undefined,
-                              presetId: info.presetId,
-                            },
-                            info,
-                          )
-                        }
-                      />
-                    ))}
-                  </ul>
-                )}
-              </SidebarSection>
+                sessionsError={
+                  sidebarViewPrefs.archivedOnly
+                    ? archivedSessionsQuery.isError
+                    : canListSessions && allSessionsQuery.isError
+                }
+                onRetrySessions={() => {
+                  if (sidebarViewPrefs.archivedOnly) {
+                    void archivedSessionsQuery.refetch();
+                  } else {
+                    void allSessionsQuery.refetch();
+                  }
+                }}
+                disabled={busy}
+                activeSessionId={pluginsView ? undefined : active?.sessionId}
+                openInSplitIds={pluginsView ? undefined : openInSplitSessionIds}
+                resolveSessionTitle={(item) =>
+                  sessionDisplayTitle(
+                    item.info,
+                    sessions[item.info.sessionId],
+                    findSessionMeta(item.info),
+                  )
+                }
+                onPickProject={() =>
+                  void runAction(async () => {
+                    await pickProject();
+                  }, "无法选择项目目录。")
+                }
+                onOpenSession={(item) => {
+                  if (item.archived) {
+                    toast.info("该对话已归档，点击恢复后可继续对话");
+                    return;
+                  }
+                  void loadExistingSession(
+                    {
+                      sessionId: item.info.sessionId,
+                      cwd: item.info.cwd,
+                      project: item.projectPath,
+                      presetId: item.info.presetId,
+                    },
+                    item.info,
+                  );
+                }}
+                onNewChatInProject={(targetPath) => openDraft(targetPath)}
+                onNewChatDragStart={startSidebarNewChatDrag}
+                onNewChatDragEnd={clearDrag}
+                onDragSessionStart={(item, event) => {
+                  if (item.archived) {
+                    event.preventDefault();
+                    return;
+                  }
+                  startSidebarSessionDrag(item.info, item.projectPath, event);
+                }}
+                onDragSessionEnd={clearDrag}
+                onQuickArchive={(info) =>
+                  void runAction(() => archiveSession(info), "无法归档对话。")
+                }
+                onQuickUnarchive={(info) =>
+                  void runAction(() => unarchiveSession(info), "无法恢复对话。")
+                }
+                onReorderProject={handleReorderProject}
+                onReorderSession={handleReorderSession}
+                projectActions={projectActions}
+                sessionActions={sessionActions}
+                onMarkAllRead={() => setUnreadSessionIds(clearAllUnread())}
+                onRefresh={() => {
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] });
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "session-meta"] });
+                  if (needGitMeta) {
+                    void queryClient.invalidateQueries({ queryKey: ["agent", "project-git-meta"] });
+                  }
+                }}
+              />
             </div>
           </aside>
         </CodingSidebarPanel>
@@ -3166,7 +3605,11 @@ export function CodingWorkspace({
             <AlertDialogDescription>
               「
               {deleteTarget
-                ? sessionDisplayTitle(deleteTarget, sessions[deleteTarget.sessionId])
+                ? sessionDisplayTitle(
+                    deleteTarget,
+                    sessions[deleteTarget.sessionId],
+                    findSessionMeta(deleteTarget),
+                  )
                 : ""}
               」将从 SoloLab 中永久移除，此操作无法撤销。
             </AlertDialogDescription>
@@ -3186,6 +3629,37 @@ export function CodingWorkspace({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <DeleteProjectDialog
+        target={deleteProjectTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteProjectTarget(undefined);
+        }}
+        onConfirm={(path) => {
+          void runAction(() => confirmDeleteProject(path), "无法删除项目。");
+        }}
+      />
+
+      <RenameSessionDialog
+        open={Boolean(renameTarget)}
+        initialTitle={
+          renameTarget
+            ? sessionDisplayTitle(
+                renameTarget,
+                sessions[renameTarget.sessionId],
+                findSessionMeta(renameTarget),
+              )
+            : ""
+        }
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(undefined);
+        }}
+        onSave={(title) => {
+          if (renameTarget) {
+            void runAction(() => renameSession(renameTarget, title), "无法重命名对话。");
+          }
+        }}
+      />
     </div>
   );
 }
@@ -3224,214 +3698,5 @@ function CodingSidebarPanel({
     >
       {children}
     </ResizablePanel>
-  );
-}
-
-function SidebarSection({
-  label,
-  open,
-  onOpenChange,
-  actions,
-  children,
-}: {
-  label: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="flex min-w-0 flex-col gap-1">
-      <div className="group/section flex items-center gap-2">
-        <h2 className="min-w-0 flex-1">
-          <CollapsibleTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start px-2.5! text-xs text-muted-foreground hover:bg-transparent! hover:text-muted-foreground! aria-expanded:bg-transparent! aria-expanded:text-muted-foreground!"
-            >
-              {label}
-            </Button>
-          </CollapsibleTrigger>
-        </h2>
-        {actions && (
-          <div className="pointer-events-none flex items-center opacity-0 group-hover/section:pointer-events-auto group-hover/section:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100">
-            {actions}
-          </div>
-        )}
-      </div>
-      <CollapsibleContent className="flex min-w-0 flex-col gap-1">{children}</CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function ProjectSessions({
-  items,
-  loading,
-  error,
-  onRetry,
-  sessions,
-  pendingApprovalSessionIds,
-  unreadSessionIds,
-  activeId,
-  openInSplitIds,
-  busy,
-  onOpen,
-  onDragSessionStart,
-  onDragSessionEnd,
-  actions,
-}: {
-  items: AgentSessionInfo[];
-  loading: boolean;
-  error: boolean;
-  onRetry: () => void;
-  sessions: Record<string, AgentSessionState>;
-  pendingApprovalSessionIds: ReadonlySet<string>;
-  unreadSessionIds: ReadonlySet<string>;
-  activeId?: string;
-  openInSplitIds?: ReadonlySet<string>;
-  busy: boolean;
-  onOpen: (info: AgentSessionInfo) => void;
-  onDragSessionStart?: (info: AgentSessionInfo, event: DragEvent<HTMLElement>) => void;
-  onDragSessionEnd?: () => void;
-  actions: (info: AgentSessionInfo) => RowAction[];
-}) {
-  return (
-    <>
-      {loading && !items.length && (
-        <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-          正在读取会话…
-        </p>
-      )}
-      {error && !items.length && (
-        <div className="flex flex-col items-start gap-1 px-2.5 py-1">
-          <p role="alert" className="text-sm text-destructive">
-            无法读取会话。
-          </p>
-          <Button size="sm" variant="outline" onClick={onRetry}>
-            重试
-          </Button>
-        </div>
-      )}
-      {!loading && !error && !items.length && (
-        <p className="px-2.5 py-1 text-sm text-muted-foreground">此项目还没有会话</p>
-      )}
-      <ul aria-label="项目会话" className="flex flex-col gap-1">
-        {items.map((info) => (
-          <SessionRow
-            key={info.sessionId}
-            title={sessionDisplayTitle(info, sessions[info.sessionId])}
-            active={activeId === info.sessionId}
-            openInSplit={Boolean(openInSplitIds?.has(info.sessionId))}
-            indicator={resolveSessionIndicator({
-              hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
-              isRunning: isSessionRunning(sessions[info.sessionId]),
-              isUnread: unreadSessionIds.has(info.sessionId),
-            })}
-            indent
-            disabled={busy}
-            actions={actions(info)}
-            onDragStart={
-              onDragSessionStart ? (event) => onDragSessionStart(info, event) : undefined
-            }
-            onDragEnd={onDragSessionEnd}
-            onOpen={() => onOpen(info)}
-          />
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function SessionRow({
-  title,
-  active,
-  openInSplit = false,
-  indicator,
-  indent,
-  disabled,
-  actions,
-  onDragStart,
-  onDragEnd,
-  onOpen,
-}: {
-  title: string;
-  active: boolean;
-  openInSplit?: boolean;
-  indicator?: SessionIndicator;
-  indent?: boolean;
-  disabled: boolean;
-  actions: RowAction[];
-  onDragStart?: (event: DragEvent<HTMLElement>) => void;
-  onDragEnd?: () => void;
-  onOpen: () => void;
-}) {
-  return (
-    <li className={indent ? "min-w-0 pl-4" : "min-w-0"}>
-      <RowContextMenu actions={actions} disabled={disabled}>
-        <div
-          className={`group/thread flex min-w-0 items-center rounded-lg ${
-            active
-              ? "bg-accent text-accent-foreground hover:bg-foreground/25 has-[[data-state=open]]:bg-foreground/25"
-              : openInSplit
-                ? "bg-accent/45 text-foreground hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20"
-                : "hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20"
-          }`}
-        >
-          <Button
-            variant="ghost"
-            className="min-w-0 flex-1 justify-start gap-2 hover:bg-transparent!"
-            disabled={disabled}
-            draggable={!disabled && Boolean(onDragStart)}
-            onDragStart={onDragStart}
-            onDragEnd={onDragEnd}
-            aria-current={active ? "page" : undefined}
-            title={title}
-            onClick={onOpen}
-          >
-            {indicator === "approval" ? (
-              <span
-                role="img"
-                aria-label="等待权限审批"
-                title="等待权限审批"
-                className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
-              />
-            ) : indicator === "running" ? (
-              <span
-                role="img"
-                aria-label="正在回复"
-                title="正在回复"
-                className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
-              />
-            ) : indicator === "unread" ? (
-              <span
-                role="img"
-                aria-label="回复完成，未读"
-                title="回复完成（未读）"
-                className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
-              />
-            ) : null}
-            <span
-              className={
-                indicator === "unread" ? "truncate font-medium text-foreground" : "truncate"
-              }
-            >
-              {title}
-            </span>
-            {openInSplit && !active && (
-              <Columns2
-                aria-label="已在分屏中打开"
-                className="ml-auto size-3 shrink-0 text-muted-foreground/75"
-              />
-            )}
-          </Button>
-          {actions.length > 0 && (
-            <div className="flex shrink-0 items-center pr-1 opacity-0 group-hover/thread:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
-              <RowMenuButton actions={actions} label={`${title}的操作`} disabled={disabled} />
-            </div>
-          )}
-        </div>
-      </RowContextMenu>
-    </li>
   );
 }

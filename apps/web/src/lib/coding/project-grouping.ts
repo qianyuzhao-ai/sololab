@@ -5,8 +5,8 @@
  * 1. 部分 ACP 服务端（实测 agy acp 1.5.23）的 session/list 会忽略 cwd 参数返回全量会话，
  *    因此统一只拉一次全量分页会话，在前端按归一化后的 cwd 严格分组；
  * 2. 用主进程提供的专属 scratchCwd 精准识别「无项目新聊天」，不再让 /Users/<name> 冒充成项目；
- * 3. 被用户显式移除（hidden）的项目以及系统临时目录、worktrees 不会倒灌进「最近」分区，
- *    也不会污染项目列表（但用户手动添加的目录不受自动发现过滤限制）；
+ * 3. 系统临时目录、worktrees 不会倒灌进「最近」分区，也不会污染项目列表
+ *    （但用户手动添加的目录不受自动发现过滤限制）；不再维护 hidden 黑名单，删除项目会一并删除其会话。
  * 4. 所有分组内会话严格按 updatedAt 倒序排列，并兼容 URL 编码路径（如 %E6%A1%88%E4%BE%8B）。
  */
 import type { AgentApi, AgentProject, AgentSessionInfo } from "@sololab/desktop/api";
@@ -79,15 +79,14 @@ export function isDiscoverableProjectCwd(raw: string, scratchCwd?: string): bool
 /**
  * 判断一个会话是否属于「最近（无项目对话）」：
  * - 优先匹配主进程专属的 scratchCwd；
- * - 兼容旧版未设 scratchCwd 时落在裸家目录（/Users/<name>）的无项目聊天（前提是家目录未被当成显式项目或已隐藏）。
- * 绝不把被隐藏的普通项目或临时测试目录的会话归进「最近」。
+ * - 兼容旧版未设 scratchCwd 时落在裸家目录（/Users/<name>）的无项目聊天（前提是家目录未被当成显式项目）。
+ * 绝不把临时测试目录的会话归进「最近」。
  */
 export function isProjectlessSession(
   cwd: string,
   options: {
     scratchCwd?: string;
     projectKeys: ReadonlySet<string>;
-    hiddenKeys: ReadonlySet<string>;
   },
 ): boolean {
   const key = canonicalProjectPath(cwd);
@@ -95,7 +94,7 @@ export function isProjectlessSession(
   if (options.scratchCwd && key === canonicalProjectPath(options.scratchCwd)) {
     return true;
   }
-  if (HOME_DIR_RE.test(key) && !options.projectKeys.has(key) && !options.hiddenKeys.has(key)) {
+  if (HOME_DIR_RE.test(key) && !options.projectKeys.has(key)) {
     return true;
   }
   return false;
@@ -144,9 +143,6 @@ export async function fetchAllAgentSessions(
 
 export type ProjectGroupingInput = {
   savedProjects: readonly AgentProject[];
-  hiddenProjects: readonly string[];
-  /** 每个被隐藏目录对应的移除时间（ISO 字符串）；若该项目之后产生了更新的会话则自动恢复显示。 */
-  hiddenAt?: Readonly<Record<string, string>>;
   listedSessions: readonly AgentSessionInfo[];
   createdSessions: readonly AgentSessionInfo[];
   scratchCwd?: string;
@@ -158,31 +154,21 @@ export type ProjectGroupingResult = {
   projects: string[];
   /** 每个项目路径对应的会话列表（严格按归一化 cwd 匹配，按 updatedAt 倒序）。 */
   sessionsByProject: Record<string, AgentSessionInfo[]>;
-  /** 左栏「最近」分区的无项目对话列表（按 updatedAt 倒序，不含隐藏项目的会话）。 */
+  /** 左栏无项目对话列表（按 updatedAt 倒序）。 */
   recentSessions: AgentSessionInfo[];
   /** 合并去重后的全部已知会话（方便按 sessionId 查元数据）。 */
   allSessions: AgentSessionInfo[];
 };
 
 export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGroupingResult {
-  const {
-    savedProjects,
-    hiddenProjects,
-    hiddenAt,
-    listedSessions,
-    createdSessions,
-    scratchCwd,
-    sessionStates,
-  } = input;
+  const { savedProjects, listedSessions, createdSessions, scratchCwd, sessionStates } = input;
 
   // 1. 合并远端列表与本轮刚新建的会话：若服务端已返回同 sessionId，以服务端为主（保留更新的 updatedAt/title）。
   const sessionMap = new Map<string, AgentSessionInfo>();
   for (const entry of listedSessions) {
     sessionMap.set(entry.sessionId, entry);
   }
-  const createdSessionIds = new Set<string>();
   for (const entry of createdSessions) {
-    createdSessionIds.add(entry.sessionId);
     const existing = sessionMap.get(entry.sessionId);
     if (!existing) {
       sessionMap.set(entry.sessionId, entry);
@@ -196,50 +182,26 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
     }
   }
   const allSessions = [...sessionMap.values()];
-
-  const hiddenAtByKey = new Map<string, number>();
-  if (hiddenAt) {
-    for (const [rawPath, iso] of Object.entries(hiddenAt)) {
-      const key = canonicalProjectPath(rawPath);
-      const ms = parseTimestamp(iso);
-      if (key && ms > 0) {
-        hiddenAtByKey.set(key, ms);
-      }
-    }
-  }
-
-  const hiddenKeys = new Set(hiddenProjects.map(canonicalProjectPath).filter(Boolean));
-  // 若被移除的项目之后又新建了会话（本轮新建，或会话活跃时间晚于移除时间），自动恢复显示该目录。
-  for (const session of allSessions) {
-    if (!isDiscoverableProjectCwd(session.cwd, scratchCwd)) continue;
-    const key = canonicalProjectPath(session.cwd);
-    if (!key || !hiddenKeys.has(key)) continue;
-    const hiddenMs = hiddenAtByKey.get(key) ?? 0;
-    const sessionMs = effectiveSessionTime(session, sessionStates);
-    if (createdSessionIds.has(session.sessionId) || (hiddenMs > 0 && sessionMs > hiddenMs)) {
-      hiddenKeys.delete(key);
-    }
-  }
   const scratchKey = scratchCwd ? canonicalProjectPath(scratchCwd) : undefined;
 
-  // 2. 先放入用户显式保存的项目（未隐藏的），保留用户添加顺序，不受噪声路径过滤限制。
+  // 2. 先放入用户显式保存的项目，保留用户添加顺序，不受噪声路径过滤限制。
   const projectKeyToPath = new Map<string, string>();
   const savedOrderedKeys: string[] = [];
   for (const saved of savedProjects) {
     const key = canonicalProjectPath(saved.path);
-    if (!key || hiddenKeys.has(key) || (scratchKey && key === scratchKey)) continue;
+    if (!key || (scratchKey && key === scratchKey)) continue;
     if (!projectKeyToPath.has(key)) {
       projectKeyToPath.set(key, normalizeProjectPath(saved.path));
       savedOrderedKeys.push(key);
     }
   }
 
-  // 3. 按会话统计每个可发现项目的最新活跃时间，把未隐藏的新项目按最近活跃倒序追加。
+  // 3. 按会话统计每个可发现项目的最新活跃时间，把新发现项目按最近活跃倒序追加。
   const discoveredLatest = new Map<string, { path: string; latestMs: number }>();
   for (const session of allSessions) {
     if (!isDiscoverableProjectCwd(session.cwd, scratchCwd)) continue;
     const key = canonicalProjectPath(session.cwd);
-    if (!key || hiddenKeys.has(key) || projectKeyToPath.has(key)) continue;
+    if (!key || projectKeyToPath.has(key)) continue;
     const ms = effectiveSessionTime(session, sessionStates);
     const prev = discoveredLatest.get(key);
     if (!prev || ms > prev.latestMs) {
@@ -272,7 +234,7 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
       sessionsByProject[projectPath].push(session);
       continue;
     }
-    if (isProjectlessSession(session.cwd, { scratchCwd, projectKeys, hiddenKeys })) {
+    if (isProjectlessSession(session.cwd, { scratchCwd, projectKeys })) {
       recentSessions.push(session);
     }
   }

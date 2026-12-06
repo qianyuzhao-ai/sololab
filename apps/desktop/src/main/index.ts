@@ -65,7 +65,12 @@ import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { ContextBudgetService } from "./context-budget.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
-import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
+import {
+  getProjectsGitMeta,
+  gitCreateBranch,
+  gitListBranches,
+  gitSwitchBranch,
+} from "./git-branches.ts";
 import {
   gitCommitDetail,
   gitFileDiff,
@@ -638,21 +643,16 @@ function registerIpc() {
   });
   handle(channels.agentNewSession, (_event, params: unknown) => {
     const obj = optionalRecord(params);
-    const cwd = optionalString(obj.cwd);
-    return runAgentOutcome(async () => {
-      const result = await agentCenter.newSession(
+    return runAgentOutcome(() =>
+      agentCenter.newSession(
         {
-          cwd,
+          cwd: optionalString(obj.cwd),
           additionalDirectories: optionalStringArray(obj.additionalDirectories),
           presetId: optionalPresetId(obj.presetId),
         },
         "user",
-      );
-      if (cwd) {
-        await agentProjects.unhide(cwd).catch(() => {});
-      }
-      return result;
-    });
+      ),
+    );
   });
   handle(channels.agentLoadSession, (_event, params: unknown) => {
     const obj = record(params, "加载会话参数不对");
@@ -780,6 +780,92 @@ function registerIpc() {
   handle(channels.agentRemoveProject, (_event, path: unknown) =>
     agentProjects.remove(string(path)),
   );
+  handle(channels.agentDeleteProject, (_event, params: unknown) => {
+    const obj = record(params, "删除项目参数不对");
+    const targetPath = string(obj.path);
+    const sessionsList = Array.isArray(obj.sessions)
+      ? obj.sessions
+          .filter(
+            (item): item is { sessionId: string; presetId?: unknown } =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof (item as { sessionId?: unknown }).sessionId === "string",
+          )
+          .map((item) => ({
+            sessionId: item.sessionId,
+            presetId: optionalPresetId(item.presetId),
+          }))
+      : [];
+    const canonicalizePath = (raw: string): string => {
+      let decoded = raw.trim();
+      try {
+        decoded = decodeURIComponent(decoded);
+      } catch {
+        // 原样兜底
+      }
+      if (!decoded) return "";
+      return resolve(decoded);
+    };
+    const canonicalKey = canonicalizePath(targetPath);
+    return runAgentOutcome(async () => {
+      const counts = await agentCenter.deleteProjectSessions({
+        canonicalProjectPath: canonicalKey,
+        canonicalize: canonicalizePath,
+        sessions: sessionsList,
+      });
+      const snapshot = await agentProjects.remove(targetPath);
+      return {
+        snapshot,
+        deletedActiveCount: counts.deletedActiveCount,
+        deletedArchivedCount: counts.deletedArchivedCount,
+      };
+    });
+  });
+  handle(channels.agentPinProject, (_event, path: unknown, pinned: unknown) => {
+    if (typeof pinned !== "boolean") throw new Error("置顶状态必须是布尔值");
+    return agentProjects.setPinned(string(path), pinned);
+  });
+  handle(channels.agentReorderProjects, (_event, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.some((item) => typeof item !== "string")) {
+      throw new Error("项目排序列表必须是路径数组");
+    }
+    return agentProjects.setManualOrder(paths as string[]);
+  });
+  handle(channels.agentListSessionMeta, () => runAgentOutcome(() => agentCenter.listSessionMeta()));
+  handle(channels.agentUpdateSessionMeta, (_event, params: unknown) => {
+    const obj = record(params, "更新会话元数据参数不对");
+    let customTitle: string | null | undefined;
+    if ("customTitle" in obj) {
+      if (
+        obj.customTitle !== null &&
+        obj.customTitle !== undefined &&
+        typeof obj.customTitle !== "string"
+      ) {
+        throw new Error("会话标题必须是字符串或 null");
+      }
+      customTitle = obj.customTitle as string | null | undefined;
+    }
+    let pinned: boolean | undefined;
+    if (obj.pinned !== undefined) {
+      if (typeof obj.pinned !== "boolean") throw new Error("置顶状态必须是布尔值");
+      pinned = obj.pinned;
+    }
+    return runAgentOutcome(() =>
+      agentCenter.updateSessionMeta({
+        sessionId: string(obj.sessionId),
+        presetId: optionalPresetId(obj.presetId),
+        customTitle,
+        pinned,
+        lastPromptAt: optionalString(obj.lastPromptAt),
+      }),
+    );
+  });
+  handle(channels.agentProjectGitMeta, (_event, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.some((item) => typeof item !== "string")) {
+      throw new Error("项目路径列表必须是字符串数组");
+    }
+    return getProjectsGitMeta(paths as string[]);
+  });
   handle(channels.agentPickProject, () => pickProjectDialog());
   handle(channels.agentPickFolder, (_event, title: unknown) => pickFolderDialog(title));
   handle(channels.agentPickAttachments, () => pickAttachmentsDialog());

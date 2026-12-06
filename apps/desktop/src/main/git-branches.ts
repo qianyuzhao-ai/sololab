@@ -6,7 +6,8 @@
  */
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
+import type { AgentProjectGitMeta } from "../shared/agent.ts";
 import type {
   GitBranchActionResult,
   GitBranchEntry,
@@ -446,4 +447,101 @@ export async function gitCreateBranch(
     throw new Error(formatGitBranchError(res.stderr, { action: "create", branch: name }));
   }
   return { branch: name };
+}
+
+function emptyGitMeta(path: string): AgentProjectGitMeta {
+  return {
+    path,
+    repoRoot: null,
+    repoName: null,
+    branch: null,
+    isWorktree: false,
+  };
+}
+
+async function resolveProjectGitMeta(rawPath: string): Promise<AgentProjectGitMeta> {
+  const trimmed = rawPath.trim();
+  if (!trimmed || !isAbsolute(trimmed)) return emptyGitMeta(rawPath);
+  const dir = resolve(trimmed);
+  if (!(await isExistingDirectory(dir))) {
+    return emptyGitMeta(dir);
+  }
+  try {
+    let topLevel = "";
+    let commonDirRaw = "";
+    let branch: string | null = null;
+    const combined = await runGit(
+      dir,
+      ["rev-parse", "--show-toplevel", "--git-common-dir", "--abbrev-ref", "HEAD"],
+      3_000,
+    );
+    if (combined.exitCode === 0) {
+      const lines = combined.stdout.trim().split(/\r?\n/);
+      topLevel = lines[0]?.trim() ?? "";
+      commonDirRaw = lines[1]?.trim() ?? "";
+      branch = lines[2]?.trim() || null;
+    } else {
+      // 刚 git init 尚无任何提交时，HEAD 解析会失败；拆分查询以保留仓库根目录和初始分支名。
+      const repoRes = await runGit(
+        dir,
+        ["rev-parse", "--show-toplevel", "--git-common-dir"],
+        3_000,
+      );
+      if (repoRes.exitCode !== 0) {
+        return emptyGitMeta(dir);
+      }
+      const lines = repoRes.stdout.trim().split(/\r?\n/);
+      topLevel = lines[0]?.trim() ?? "";
+      commonDirRaw = lines[1]?.trim() ?? "";
+      const symRes = await runGit(dir, ["symbolic-ref", "--short", "HEAD"], 3_000);
+      if (symRes.exitCode === 0) {
+        branch = symRes.stdout.trim() || null;
+      }
+    }
+    if (!topLevel) return emptyGitMeta(dir);
+    const resolvedTop = resolve(dir, topLevel);
+    const resolvedCommon = commonDirRaw ? resolve(dir, commonDirRaw) : "";
+    const repoRoot =
+      resolvedCommon && basename(resolvedCommon) === ".git" ? dirname(resolvedCommon) : resolvedTop;
+    const isWorktree = resolve(resolvedTop) !== resolve(repoRoot);
+    if (branch === "HEAD") {
+      const shaRes = await runGit(dir, ["rev-parse", "--short", "HEAD"], 3_000);
+      if (shaRes.exitCode === 0 && shaRes.stdout.trim()) {
+        branch = shaRes.stdout.trim();
+      }
+    }
+    return {
+      path: dir,
+      repoRoot,
+      repoName: basename(repoRoot) || repoRoot,
+      branch,
+      isWorktree,
+    };
+  } catch {
+    return emptyGitMeta(dir);
+  }
+}
+
+/** 轻量批量查询多个项目目录的 Git 仓库根、分支名与 worktree 状态（永不抛错）。 */
+export async function getProjectsGitMeta(
+  paths: readonly string[],
+): Promise<Record<string, AgentProjectGitMeta>> {
+  const uniquePaths = Array.from(
+    new Set(paths.map((item) => item.trim()).filter((item) => item.length > 0 && isAbsolute(item))),
+  ).map((item) => resolve(item));
+  const result: Record<string, AgentProjectGitMeta> = {};
+  const concurrency = 6;
+  let index = 0;
+
+  async function worker() {
+    while (index < uniquePaths.length) {
+      const current = uniquePaths[index];
+      index += 1;
+      if (!current) continue;
+      result[current] = await resolveProjectGitMeta(current);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, uniquePaths.length) }, worker));
+  return result;
 }

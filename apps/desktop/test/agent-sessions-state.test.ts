@@ -66,4 +66,67 @@ describe("AgentSessionsStateStore", () => {
     expect(await store.listArchived()).toEqual([]);
     expect(await store.getHiddenKeys()).toEqual(new Set());
   });
+
+  it("supports session meta (rename/pin/lastPromptAt) and batch deleteArchivedByCwd", async () => {
+    const file = await makeTempFile();
+    const store = new AgentSessionsStateStore(file);
+
+    const renamed = await store.updateMeta({
+      presetId: "agy",
+      sessionId: "s1",
+      customTitle: "自定义会话标题",
+      pinned: true,
+    });
+    expect(renamed.customTitle).toBe("自定义会话标题");
+    expect(renamed.pinned).toBe(true);
+    expect(renamed.pinnedAt).toBeTruthy();
+
+    await store.recordPrompt("agy", "s1", "2026-12-06T10:00:00.000Z");
+
+    const reloaded = new AgentSessionsStateStore(file);
+    const metaMap = await reloaded.listMeta();
+    const entry = metaMap[sessionStateKey("agy", "s1")];
+    expect(entry?.customTitle).toBe("自定义会话标题");
+    expect(entry?.pinned).toBe(true);
+    expect(entry?.lastPromptAt).toBe("2026-12-06T10:00:00.000Z");
+
+    // 取消置顶与清空自定义标题
+    await reloaded.updateMeta({ presetId: "agy", sessionId: "s1", pinned: false, customTitle: "" });
+    const afterClear = await reloaded.listMeta();
+    expect(afterClear[sessionStateKey("agy", "s1")]?.customTitle).toBeUndefined();
+    expect(afterClear[sessionStateKey("agy", "s1")]?.pinned).toBeUndefined();
+    expect(afterClear[sessionStateKey("agy", "s1")]?.lastPromptAt).toBe("2026-12-06T10:00:00.000Z");
+
+    // deleteArchivedByCwd 只删除匹配项目的已归档会话并清理其 meta
+    await reloaded.archive({
+      presetId: "agy",
+      sessionId: "p1-arch-1",
+      cwd: "/Users/demo/Developer/sololab/",
+    });
+    await reloaded.archive({
+      presetId: "codex",
+      sessionId: "p1-arch-2",
+      cwd: "/Users/demo/Developer/sololab",
+    });
+    await reloaded.archive({
+      presetId: "agy",
+      sessionId: "p2-arch-1",
+      cwd: "/Users/demo/Developer/other-repo",
+    });
+    await reloaded.updateMeta({
+      presetId: "agy",
+      sessionId: "p1-arch-1",
+      customTitle: "将被项目删除清理",
+    });
+
+    const deletedCount = await reloaded.deleteArchivedByCwd(
+      "/Users/demo/Developer/sololab",
+      (raw) => raw.replace(/\/+$/, ""),
+    );
+    expect(deletedCount).toBe(2);
+    expect((await reloaded.listArchived()).map((item) => item.sessionId)).toEqual(["p2-arch-1"]);
+    expect(await reloaded.isDeleted("agy", "p1-arch-1")).toBe(true);
+    expect(await reloaded.isDeleted("codex", "p1-arch-2")).toBe(true);
+    expect((await reloaded.listMeta())[sessionStateKey("agy", "p1-arch-1")]).toBeUndefined();
+  });
 });
