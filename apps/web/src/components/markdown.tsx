@@ -1,5 +1,23 @@
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+const ROOT_FILE_LINE_RE = /^[^/:?#\s]+\.[^/:?#\s]+:\d+(?::\d+)?(?:[?#].*)?$/;
+
+/**
+ * 过滤 Markdown 里的链接地址。
+ * react-markdown 默认只放行 http/mailto 等常见协议，会把 file:// 和根目录文件:行号 清空；
+ * 这里只对链接（href）补充放行这两类文件写法，图片 src 与危险协议（如 javascript:）继续拦截。
+ */
+export function transformMarkdownUrl(url: string, key = "href"): string {
+  const safe = defaultUrlTransform(url);
+  if (safe) return safe;
+  if (key !== "href") return "";
+  const trimmed = url.trim();
+  if (/^file:\/\//i.test(trimmed) || ROOT_FILE_LINE_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return "";
+}
 
 import { useHighlightedCode } from "../hooks/use-highlighted-code.ts";
 import { cn } from "../lib/utils.ts";
@@ -98,7 +116,7 @@ const components: Components = {
       />
     ) : null,
   a: ({ children, href }) => (
-    <a data-slot="markdown-link" href={href} target="_blank" rel="noreferrer noopener">
+    <a data-slot="markdown-link" href={href || undefined} target="_blank" rel="noreferrer noopener">
       {children}
     </a>
   ),
@@ -150,7 +168,11 @@ export function Markdown({ text, className }: { text: string; className?: string
       data-selectable
       className={cn("break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0", className)}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={transformMarkdownUrl}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>

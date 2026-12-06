@@ -753,6 +753,7 @@ export function CodingRightPanel({
   const { tabs, activeTabId } = state;
   const terminalTabs = tabs.filter((tab) => tab.kind === "terminal");
   const terminalCount = terminalTabs.length;
+  const filesCount = tabs.filter((tab) => tab.kind === "files").length;
   const canCloseAny = !(tabs.length === 1 && tabs[0]?.kind === "blank");
 
   const tabMeta = (tab: RightTab): { label: string; title: string; icon: ReactNode } => {
@@ -791,12 +792,15 @@ export function CodingRightPanel({
             ),
         };
       }
-      case "files":
+      case "files": {
+        const dirName = tab.project.split("/").filter(Boolean).at(-1);
+        const label = filesCount > 1 && dirName ? dirName : "文件";
         return {
-          label: "文件",
-          title: "文件",
+          label,
+          title: tab.project || "文件",
           icon: <FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />,
         };
+      }
       case "notes": {
         const label = tab.title || "笔记";
         return {

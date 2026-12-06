@@ -124,7 +124,7 @@ import {
   mentionRequests,
   sessionFocusRequests,
 } from "../../lib/coding/panel-requests.ts";
-import { parseFileLink } from "../../lib/coding/project-files.ts";
+import { resolveFileLinkTarget } from "../../lib/coding/project-files.ts";
 import {
   canonicalProjectPath,
   fetchAllAgentSessions,
@@ -2201,16 +2201,14 @@ export function CodingWorkspace({
       .closest?.("[data-pane-project]")
       ?.getAttribute("data-pane-project");
     const linkProject = paneProjectAttr || currentProject;
-    if (linkProject) {
-      const file = parseFileLink(link.getAttribute("href") ?? "", linkProject);
-      if (file !== undefined) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!file) return;
-        fileRequests.send({ project: linkProject, ...file });
-        openRightFeature("files", { project: linkProject });
-        return;
-      }
+    const target = resolveFileLinkTarget(link.getAttribute("href") ?? "", linkProject, projects);
+    if (target !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!target) return;
+      fileRequests.send(target);
+      openRightFeature("files", { project: target.project });
+      return;
     }
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
