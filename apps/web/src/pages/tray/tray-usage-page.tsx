@@ -85,18 +85,41 @@ export function TrayUsagePage() {
         .catch(() => null),
     ]);
     if (q) {
-      setQuota((prev) => (prev && prev.fetchedAt > q.fetchedAt ? prev : q));
+      setQuota((prev) => (!prev || q.fetchedAt > prev.fetchedAt ? q : prev));
     }
     if (s) setSettings(s);
   }, []);
 
+  const handleRefresh = useCallback(() => {
+    if (!isDesktop) return;
+    void desktop()
+      .usage.refreshQuota()
+      .then((next) => {
+        setQuota(next);
+        setNowMs(Date.now());
+      })
+      .catch((error: unknown) => {
+        const message =
+          error instanceof Error && error.message ? error.message : "刷新配额失败，请稍后重试";
+        setQuota((prev) =>
+          prev
+            ? { ...prev, syncing: false, error: message }
+            : { groups: [], fetchedAt: 0, syncing: false, error: message },
+        );
+      });
+  }, []);
+
   useEffect(() => {
-    void loadInitial();
     if (!isDesktop) return;
     const off = desktop().usage.onEvent((event) => {
-      if (event.kind === "quotaUpdated") setQuota(event.quota);
-      else if (event.kind === "settingsChanged") setSettings(event.settings);
+      if (event.kind === "quotaUpdated") {
+        setQuota(event.quota);
+        if (!event.quota.syncing) setNowMs(Date.now());
+      } else if (event.kind === "settingsChanged") {
+        setSettings(event.settings);
+      }
     });
+    void loadInitial();
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
     const clearButtonFocus = () => {
       if (
@@ -188,6 +211,14 @@ export function TrayUsagePage() {
           </p>
         ) : (
           <div className="flex flex-col gap-3">
+            {quota.error && (
+              <p
+                role="status"
+                className="m-0 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-600 dark:text-amber-400"
+              >
+                刷新失败，当前显示上次缓存：{quota.error}
+              </p>
+            )}
             {quota.groups.map((group) => (
               <section key={group.name} className="flex flex-col gap-2">
                 <h2 className="m-0 text-[11px] font-medium text-muted-foreground">
@@ -234,7 +265,7 @@ export function TrayUsagePage() {
           size="sm"
           disabled={syncing || !isDesktop}
           className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => void desktop().usage.refreshQuota()}
+          onClick={handleRefresh}
         >
           <RefreshCw aria-hidden="true" className={`size-3.5 ${syncing ? "animate-spin" : ""}`} />
           立即刷新

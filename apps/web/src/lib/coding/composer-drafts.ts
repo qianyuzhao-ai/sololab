@@ -28,9 +28,13 @@ const drafts = new Map<string, ComposerDraftEntry>();
 export function composerDraftKey(input: {
   sessionId?: string;
   draftProject?: string | null;
+  draftId?: string;
 }): string | undefined {
   if (input.sessionId) return `session:${input.sessionId}`;
-  if (input.draftProject !== undefined) return `draft:${input.draftProject ?? "__projectless__"}`;
+  if (input.draftProject !== undefined) {
+    const base = `draft:${input.draftProject ?? "__projectless__"}`;
+    return input.draftId ? `${base}:${input.draftId}` : base;
+  }
   return undefined;
 }
 

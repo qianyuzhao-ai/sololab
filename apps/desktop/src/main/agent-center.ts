@@ -62,10 +62,12 @@ import type {
   AgentPromptInput,
   AgentPromptParams,
   AgentSessionInfo,
+  AgentSessionMeta,
   AgentSetConfigOptionParams,
   AgentSetModeParams,
   AgentStatus,
   AgentUnarchiveSessionParams,
+  AgentUpdateSessionMetaParams,
   ArchivedAgentSession,
 } from "../shared/agent.ts";
 import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
@@ -1162,6 +1164,55 @@ export class AgentCenter {
     this.#cleanupSessionMemory(params.sessionId);
   }
 
+  async listSessionMeta(): Promise<Record<string, AgentSessionMeta>> {
+    if (!this.#options.sessionStates) return {};
+    return this.#options.sessionStates.listMeta();
+  }
+
+  async updateSessionMeta(params: AgentUpdateSessionMetaParams): Promise<AgentSessionMeta> {
+    const presetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
+    if (!this.#options.sessionStates) {
+      return {
+        presetId,
+        sessionId: params.sessionId,
+        ...(params.customTitle?.trim() ? { customTitle: params.customTitle.trim() } : {}),
+        ...(params.pinned ? { pinned: true, pinnedAt: new Date().toISOString() } : {}),
+        ...(params.lastPromptAt ? { lastPromptAt: params.lastPromptAt } : {}),
+      };
+    }
+    return this.#options.sessionStates.updateMeta({
+      presetId,
+      sessionId: params.sessionId,
+      customTitle: params.customTitle,
+      pinned: params.pinned,
+      lastPromptAt: params.lastPromptAt,
+    });
+  }
+
+  /** 批量删除指定项目下的全部活跃和已归档会话（仅清理工作台记录，不删除磁盘文件）。 */
+  async deleteProjectSessions(params: {
+    canonicalProjectPath: string;
+    canonicalize: (raw: string) => string;
+    sessions?: Array<{ sessionId: string; presetId?: AgentPresetId }>;
+  }): Promise<{ deletedActiveCount: number; deletedArchivedCount: number }> {
+    let deletedActiveCount = 0;
+    const seen = new Set<string>();
+    for (const item of params.sessions ?? []) {
+      const sid = item.sessionId.trim();
+      if (!sid || seen.has(sid)) continue;
+      seen.add(sid);
+      await this.deleteSession({ sessionId: sid, presetId: item.presetId });
+      deletedActiveCount += 1;
+    }
+    const deletedArchivedCount = this.#options.sessionStates
+      ? await this.#options.sessionStates.deleteArchivedByCwd(
+          params.canonicalProjectPath,
+          params.canonicalize,
+        )
+      : 0;
+    return { deletedActiveCount, deletedArchivedCount };
+  }
+
   #cleanupSessionMemory(sessionId: string): void {
     this.#sessionOwners.delete(sessionId);
     this.#sessionModelIds.delete(sessionId);
@@ -1185,6 +1236,7 @@ export class AgentCenter {
       }
     }
     const { client, presetId } = await this.#ensureClient(targetPresetId);
+    void this.#options.sessionStates?.recordPrompt(presetId, params.sessionId).catch(() => {});
     const blocks = await resolvePromptBlocks(params.prompt);
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
     const needsMemoryBlock =

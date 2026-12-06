@@ -24,9 +24,13 @@ export function resolveSessionIndicator(input: {
 export function markSessionUnread(
   current: ReadonlySet<string>,
   sessionId: string,
-  activeSessionId?: string,
+  activeOrVisible?: string | ReadonlySet<string>,
 ): Set<string> {
-  if (!sessionId || sessionId === activeSessionId || current.has(sessionId)) {
+  const isVisible =
+    typeof activeOrVisible === "string"
+      ? sessionId === activeOrVisible
+      : Boolean(activeOrVisible?.has(sessionId));
+  if (!sessionId || isVisible || current.has(sessionId)) {
     return current as Set<string>;
   }
   const next = new Set(current);
@@ -41,6 +45,24 @@ export function markSessionRead(current: ReadonlySet<string>, sessionId: string)
   const next = new Set(current);
   next.delete(sessionId);
   return next;
+}
+
+/** 用户手动从菜单标为未读（哪怕当前会话正在打开也允许标记）。 */
+export function markSessionUnreadManual(
+  current: ReadonlySet<string>,
+  sessionId: string,
+): Set<string> {
+  if (!sessionId || current.has(sessionId)) {
+    return current as Set<string>;
+  }
+  const next = new Set(current);
+  next.add(sessionId);
+  return next;
+}
+
+/** 一键把所有未读对话标为已读。 */
+export function clearAllUnread(): Set<string> {
+  return new Set();
 }
 
 export function readUnreadSessionIds(storage?: Storage): Set<string> {

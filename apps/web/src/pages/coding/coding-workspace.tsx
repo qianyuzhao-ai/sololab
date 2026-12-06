@@ -5,6 +5,7 @@ import {
   type AgentPresetId,
   type AgentPromptInput,
   type AgentSessionInfo,
+  type AgentSessionMeta,
   type AgentStatus,
   type AvailableCommand,
   type PendingPermission,
@@ -18,22 +19,29 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
+  ArchiveRestore,
+  Columns2,
   Copy,
-  Ellipsis,
-  EyeOff,
   Folder,
   FolderOpen,
   Gauge,
   LayoutList,
+  Mail,
+  MailOpen,
   PanelRight,
-  Plus,
+  Pencil,
+  Pin,
+  PinOff,
   Puzzle,
-  RefreshCw,
+  Rows2,
+  Square,
   SquarePen,
   Terminal,
   Trash2,
+  X,
 } from "lucide-react";
 import {
+  type DragEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -46,6 +54,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
+import { toast } from "sonner";
+import { ContentWidthButton } from "../../components/content-width-button.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,14 +68,10 @@ import {
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "../../components/ui/collapsible.tsx";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
@@ -149,13 +155,50 @@ import {
   startLocalTurn,
 } from "../../lib/coding/session-reducer.ts";
 import {
+  clearAllUnread,
   markSessionRead,
   markSessionUnread,
+  markSessionUnreadManual,
   readUnreadSessionIds,
   resolveSessionIndicator,
-  type SessionIndicator,
   writeUnreadSessionIds,
 } from "../../lib/coding/session-unread.ts";
+import {
+  buildSidebarViewModel,
+  countProjectSessions,
+  readSidebarViewPrefs,
+  reorderList,
+  type SidebarSessionItem,
+  type SidebarViewPrefs,
+  writeSidebarViewPrefs,
+} from "../../lib/coding/sidebar-view.ts";
+import {
+  bindDraftToSession,
+  type ChatPane,
+  type ChatPaneDraftContent,
+  type ChatPaneSessionContent,
+  closePane,
+  collapseToSinglePane,
+  collectPaneIds,
+  countPanes,
+  createInitialWorkspace,
+  type DropZone,
+  deserializeSplitLayout,
+  findPaneBySessionId,
+  getFocusedPane,
+  getVisibleSessionIds,
+  MAX_SPLIT_PANES,
+  movePane,
+  openDraftInPane,
+  openSessionInPane,
+  type SplitPosition,
+  type SplitWorkspaceState,
+  setEmptyInPane,
+  setFocusedPane,
+  splitPane,
+  updateBranchSizes,
+  updatePaneDraft,
+} from "../../lib/coding/split-layout.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import {
   dismissDesktopNotification,
@@ -166,7 +209,8 @@ import {
 } from "../../lib/desktop.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { getPreferences, usePreferences } from "../../lib/preferences.ts";
+import { getPreferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
+import { cn } from "../../lib/utils.ts";
 import { useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -178,8 +222,20 @@ import {
   type RightTabKind,
 } from "./coding-right-panel.tsx";
 import { buildStopToolPrompt, CodingSessionPanel } from "./coding-session-panel.tsx";
-import { ProjectPicker, projectName } from "./project-picker.tsx";
-import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
+import {
+  DeleteProjectDialog,
+  type DeleteProjectTarget,
+  RenameSessionDialog,
+} from "./coding-sidebar-dialogs.tsx";
+import { CodingSidebarList } from "./coding-sidebar-list.tsx";
+import {
+  CHAT_DRAG_MIME,
+  type ChatDragPayload,
+  CodingSplitView,
+  PluginsDropOverlay,
+} from "./coding-split-view.tsx";
+import { projectName } from "./project-picker.tsx";
+import type { RowAction } from "./row-actions.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
@@ -215,7 +271,10 @@ type ActiveSession = {
 function sessionDisplayTitle(
   session: Pick<AgentSessionInfo, "sessionId" | "title">,
   state?: AgentSessionState,
+  meta?: AgentSessionMeta,
 ): string {
+  const fromMeta = meta?.customTitle?.trim();
+  if (fromMeta) return fromMeta;
   const fromState = state?.title?.trim();
   if (fromState) return fromState;
   const fromInfo = session.title?.trim();
@@ -242,8 +301,10 @@ export function CodingWorkspace({
   connectResult,
   agentStatus,
   restoreSession,
+  restoreLayout,
   defaultDraftProject,
   onSessionChange,
+  onLayoutChange,
   onAuthRequired,
   onInitialLoadReady,
 }: {
@@ -251,8 +312,10 @@ export function CodingWorkspace({
   connectResult: AgentConnectResult;
   agentStatus: AgentStatus;
   restoreSession?: CodingSessionSelection;
+  restoreLayout?: unknown;
   defaultDraftProject?: string;
   onSessionChange: (selection?: CodingSessionSelection) => void;
+  onLayoutChange?: (layout: SplitWorkspaceState) => void;
   onAuthRequired: (message: string) => void;
   /** 首次挂载时本机项目、会话列表与上次对话恢复全部就绪后的回调，用来通知冷启动动画淡出。 */
   onInitialLoadReady?: () => void;
@@ -267,12 +330,38 @@ export function CodingWorkspace({
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
 
-  // 项目列表与隐藏列表统一由主进程 agent-projects.json 作为唯一数据源。
+  // 项目列表、置顶与手动排序由主进程 agent-projects.json 作为唯一数据源。
   const savedProjectsQuery = useQuery({
     queryKey: ["agent", "projects"],
     queryFn: () => api.listProjects(),
     retry: false,
   });
+
+  const archivedSessionsQuery = useQuery({
+    queryKey: ["agent", "archived-sessions"],
+    queryFn: () => api.listArchivedSessions(),
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  const sessionMetaQuery = useQuery({
+    queryKey: ["agent", "session-meta"],
+    queryFn: () => api.listSessionMeta(),
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  const [sidebarViewPrefs, setSidebarViewPrefs] = useState<SidebarViewPrefs>(readSidebarViewPrefs);
+  const updateSidebarViewPrefs = useCallback(
+    (updater: (prev: SidebarViewPrefs) => SidebarViewPrefs) => {
+      setSidebarViewPrefs((prev) => {
+        const next = updater(prev);
+        writeSidebarViewPrefs(next);
+        return next;
+      });
+    },
+    [],
+  );
 
   const enabledAgents: AgentInstanceStatus[] = useMemo(() => {
     if (agentStatus.agents.length > 0) return agentStatus.agents;
@@ -337,20 +426,79 @@ export function CodingWorkspace({
     retry: false,
   });
 
-  const [restoreTarget] = useState(restoreSession);
-  const [initialRestoreSnapshot] = useState(() =>
-    restoreSession
-      ? readSessionSnapshot(
-          (restoreSession.presetId as AgentPresetId | undefined) ?? defaultPresetId,
-          restoreSession.sessionId,
-        )
-      : undefined,
-  );
+  const [initialBoot] = useState(() => {
+    const validPresetIds = new Set(enabledAgents.map((agent) => agent.presetId));
+    const restored =
+      restoreLayout !== undefined
+        ? deserializeSplitLayout(restoreLayout, {
+            validPresetIds,
+            defaultPresetId,
+            resolveDraftPresetId,
+            createDraftKey: () => `draft-${crypto.randomUUID()}`,
+            createSplitId: () => `split-${crypto.randomUUID()}`,
+          })
+        : null;
+
+    let initialWorkspace: SplitWorkspaceState;
+    if (restored) {
+      initialWorkspace = restored;
+    } else if (restoreSession) {
+      const presetId = (restoreSession.presetId as AgentPresetId | undefined) ?? defaultPresetId;
+      initialWorkspace = createInitialWorkspace({
+        id: `pane-${crypto.randomUUID()}`,
+        content: {
+          kind: "session",
+          sessionId: restoreSession.sessionId,
+          cwd: restoreSession.cwd,
+          ...(restoreSession.project ? { project: restoreSession.project } : {}),
+          presetId,
+        },
+      });
+    } else {
+      initialWorkspace = createInitialWorkspace({
+        id: `pane-${crypto.randomUUID()}`,
+        content: {
+          kind: "draft",
+          key: `draft-${crypto.randomUUID()}`,
+          project: defaultDraftProject ?? null,
+          presetId: resolveDraftPresetId(defaultDraftProject ?? null),
+        },
+      });
+    }
+
+    const snapshots: Record<string, AgentSessionState> = {};
+    let hasUnseededSession = false;
+    for (const paneId of collectPaneIds(initialWorkspace.root)) {
+      const content = initialWorkspace.panes[paneId]?.content;
+      if (content?.kind !== "session") continue;
+      const presetId = content.presetId ?? defaultPresetId;
+      const snapshot = readSessionSnapshot(presetId, content.sessionId);
+      if (snapshot) {
+        snapshots[content.sessionId] = snapshot;
+      } else {
+        hasUnseededSession = true;
+      }
+    }
+
+    const focused = getFocusedPane(initialWorkspace);
+    const initialProject =
+      focused?.content.kind === "session"
+        ? focused.content.project
+        : focused?.content.kind === "draft"
+          ? (focused.content.project ?? undefined)
+          : defaultDraftProject;
+
+    return {
+      workspace: initialWorkspace,
+      snapshots,
+      restoring: hasUnseededSession,
+      initialProject,
+    };
+  });
+
   const [sessions, setSessions] = useState<Record<string, AgentSessionState>>({});
-  const [previewSnapshots, setPreviewSnapshots] = useState<Record<string, AgentSessionState>>(() =>
-    restoreSession && initialRestoreSnapshot
-      ? { [restoreSession.sessionId]: initialRestoreSnapshot }
-      : {},
+  const [previewSnapshots, setPreviewSnapshots] = useState<Record<string, AgentSessionState>>(
+    () => initialBoot.snapshots,
   );
   const [configTemplates, setConfigTemplates] = useState<
     Partial<Record<AgentPresetId, AgentConfigTemplate>>
@@ -394,56 +542,101 @@ export function CodingWorkspace({
   });
   const [draftConfigRevision, setDraftConfigRevision] = useState(0);
   const [createdSessions, setCreatedSessions] = useState<AgentSessionInfo[]>([]);
-  const [active, setActive] = useState<ActiveSession | undefined>(() =>
-    restoreSession && initialRestoreSnapshot
-      ? {
-          ...restoreSession,
-          presetId: (restoreSession.presetId as AgentPresetId | undefined) ?? defaultPresetId,
-        }
-      : undefined,
-  );
+  const [workspace, setWorkspace] = useState<SplitWorkspaceState>(() => initialBoot.workspace);
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+
+  const paneOrder = useMemo(() => collectPaneIds(workspace.root), [workspace.root]);
+  const paneCount = paneOrder.length;
+  const isSplit = paneCount > 1;
+  const canSplitMore = paneCount < MAX_SPLIT_PANES;
+  const focusedPane =
+    workspace.panes[workspace.focusedPaneId] ?? workspace.panes[paneOrder[0] ?? ""];
+  const active: ActiveSession | undefined =
+    focusedPane?.content.kind === "session" ? focusedPane.content : undefined;
+  const draft = focusedPane?.content.kind === "draft" ? focusedPane.content : undefined;
+  const visibleSessionIds = useMemo(() => getVisibleSessionIds(workspace), [workspace]);
+  const visibleSessionIdsRef = useRef(visibleSessionIds);
+  visibleSessionIdsRef.current = visibleSessionIds;
+  const openInSplitSessionIds = useMemo(() => {
+    const next = new Set(visibleSessionIds);
+    if (active?.sessionId) next.delete(active.sessionId);
+    return next;
+  }, [active?.sessionId, visibleSessionIds]);
+
   const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() =>
     readUnreadSessionIds(),
   );
-  const activeSessionIdRef = useRef<string | undefined>(active?.sessionId);
-  activeSessionIdRef.current = active?.sessionId;
 
   useEffect(() => {
     writeUnreadSessionIds(unreadSessionIds);
   }, [unreadSessionIds]);
 
+  const prevVisibleSessionIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const sid = active?.sessionId;
-    if (!sid) return;
-    setUnreadSessionIds((current) => markSessionRead(current, sid));
-  }, [active?.sessionId]);
-  const { codingDefaultPermission } = usePreferences();
-  const [draft, setDraft] = useState<
-    | { key: string; project: string | null; presetId: AgentPresetId; modeOverride?: string }
-    | undefined
-  >(() =>
-    restoreSession
-      ? undefined
-      : {
-          key: `draft-${crypto.randomUUID()}`,
-          project: defaultDraftProject ?? null,
-          presetId: resolveDraftPresetId(defaultDraftProject ?? null),
-        },
-  );
-  const [boundDraft, setBoundDraft] = useState<{ key: string; sessionId: string }>();
-  const [project, setProject] = useState<string | undefined>(
-    () => restoreSession?.project ?? defaultDraftProject,
-  );
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
-    const initialProject = restoreSession?.project ?? defaultDraftProject;
-    return initialProject ? new Set([initialProject]) : new Set();
-  });
-  const [projectsOpen, setProjectsOpen] = useState(true);
-  const [recentOpen, setRecentOpen] = useState(true);
+    const newlyVisible: string[] = [];
+    for (const sid of visibleSessionIds) {
+      if (!prevVisibleSessionIdsRef.current.has(sid)) {
+        newlyVisible.push(sid);
+      }
+    }
+    prevVisibleSessionIdsRef.current = new Set(visibleSessionIds);
+    if (newlyVisible.length === 0) return;
+    setUnreadSessionIds((current) => {
+      let next = current;
+      for (const sid of newlyVisible) {
+        next = markSessionRead(next, sid);
+      }
+      return next;
+    });
+  }, [visibleSessionIds]);
 
-  const [loadingSessionId, setLoadingSessionId] = useState<string>();
-  const [loadError, setLoadError] = useState<string>();
-  const [restoring, setRestoring] = useState(Boolean(restoreTarget && !initialRestoreSnapshot));
+  const layoutSyncMountedRef = useRef(false);
+  useEffect(() => {
+    if (!layoutSyncMountedRef.current) {
+      layoutSyncMountedRef.current = true;
+      return;
+    }
+    onLayoutChange?.(workspace);
+  }, [onLayoutChange, workspace]);
+
+  const selectionSignature = active
+    ? JSON.stringify([
+        active.sessionId,
+        active.cwd,
+        active.project ?? null,
+        active.presetId ?? null,
+      ])
+    : "";
+  const lastReportedSelectionRef = useRef(selectionSignature);
+  useEffect(() => {
+    if (lastReportedSelectionRef.current === selectionSignature) return;
+    lastReportedSelectionRef.current = selectionSignature;
+    onSessionChange(
+      active
+        ? {
+            sessionId: active.sessionId,
+            cwd: active.cwd,
+            ...(active.project ? { project: active.project } : {}),
+            ...(active.presetId ? { presetId: active.presetId } : {}),
+          }
+        : undefined,
+    );
+  }, [active, onSessionChange, selectionSignature]);
+
+  const { codingDefaultPermission, codingContentWidth } = usePreferences();
+  const [project, setProject] = useState<string | undefined>(() => initialBoot.initialProject);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => {
+    return initialBoot.initialProject
+      ? new Set([`project:${canonicalProjectPath(initialBoot.initialProject)}`])
+      : new Set();
+  });
+
+  const [loadingSessionIds, setLoadingSessionIds] = useState<Set<string>>(() => new Set());
+  const [loadErrorsBySession, setLoadErrorsBySession] = useState<Record<string, string>>({});
+  const loadErrorsRef = useRef(loadErrorsBySession);
+  loadErrorsRef.current = loadErrorsBySession;
+  const [restoring, setRestoring] = useState(initialBoot.restoring);
   const initialLoadReportedRef = useRef(false);
   const initialLoadReady = isCodingWorkspaceInitialLoadReady({
     projectsPending: savedProjectsQuery.isPending,
@@ -458,9 +651,21 @@ export function CodingWorkspace({
     onInitialLoadReady?.();
   }, [initialLoadReady, onInitialLoadReady]);
   const [busy, setBusy] = useState(false);
-  const [pickingProject, setPickingProject] = useState(false);
   const [error, setError] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
+  const [deleteProjectTarget, setDeleteProjectTarget] = useState<DeleteProjectTarget>();
+  const [renameTarget, setRenameTarget] = useState<AgentSessionInfo>();
+  const [draggingPayload, setDraggingPayload] = useState<ChatDragPayload | null>(null);
+  const clearDrag = useCallback(() => setDraggingPayload(null), []);
+  useEffect(() => {
+    if (!draggingPayload) return;
+    window.addEventListener("dragend", clearDrag);
+    window.addEventListener("drop", clearDrag);
+    return () => {
+      window.removeEventListener("dragend", clearDrag);
+      window.removeEventListener("drop", clearDrag);
+    };
+  }, [clearDrag, draggingPayload]);
   // 对话区的位置显示独立「插件」页；切过去后聊天状态、草稿与右边栏标签都完整保留。
   const [pluginsView, setPluginsView] = useState(false);
   // 区分「全局插件页（undefined）」与「从左侧项目菜单打开的单项目上下文占用视图」。
@@ -495,24 +700,23 @@ export function CodingWorkspace({
   const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
 
-  const selectionNonce = useRef(0);
   const inFlight = useRef(false);
   const loadingPromisesRef = useRef(new Map<string, Promise<void>>());
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const activeRef = useRef(active);
   activeRef.current = active;
-  const loadErrorRef = useRef(loadError);
-  loadErrorRef.current = loadError;
   const pathname = useLocation({ select: (location) => location.pathname });
   const uiViewRef = useRef({
     pathname,
     activeSessionId: active?.sessionId,
+    visibleSessionIds,
     rightExpanded,
   });
   uiViewRef.current = {
     pathname,
     activeSessionId: active?.sessionId,
+    visibleSessionIds,
     rightExpanded,
   };
   const allSessionsRef = useRef<AgentSessionInfo[]>([]);
@@ -599,11 +803,11 @@ export function CodingWorkspace({
     }
   }, [enabledAgents, rememberConfigTemplate]);
 
-  const {
-    approvals,
-    allApprovals,
-    respond: respondPermission,
-  } = useAgentApprovals(api, connectResult.pendingPermissions, active?.sessionId);
+  const { allApprovals, respond: respondPermission } = useAgentApprovals(
+    api,
+    connectResult.pendingPermissions,
+    active?.sessionId,
+  );
   const pendingApprovalSessionIds = useMemo(
     () => new Set(allApprovals.map((entry) => entry.sessionId)),
     [allApprovals],
@@ -613,7 +817,15 @@ export function CodingWorkspace({
 
   const resolveSessionTitle = useCallback((sessionId: string) => {
     const info = allSessionsRef.current.find((item) => item.sessionId === sessionId);
-    return sessionDisplayTitle(info ?? { sessionId, title: null }, sessionsRef.current[sessionId]);
+    const metaMap = sessionMetaRef.current;
+    const meta = info?.presetId
+      ? metaMap[`${info.presetId}:${sessionId}`]
+      : Object.values(metaMap).find((item) => item.sessionId === sessionId);
+    return sessionDisplayTitle(
+      info ?? { sessionId, title: null },
+      sessionsRef.current[sessionId],
+      meta,
+    );
   }, []);
 
   const notifyPermission = useCallback(
@@ -682,31 +894,115 @@ export function CodingWorkspace({
     [api, defaultPresetId, notifyPermission, rememberConfigTemplate],
   );
 
-  // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及「最近」无项目会话。
+  // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及侧栏投影视图。
   const savedProjects = savedProjectsQuery.data?.projects ?? [];
-  const hiddenProjects = savedProjectsQuery.data?.hidden ?? [];
+  const savedProjectsRef = useRef(savedProjects);
+  savedProjectsRef.current = savedProjects;
+  const pinnedProjects = savedProjectsQuery.data?.pinnedProjects ?? [];
+  const manualProjectOrder = savedProjectsQuery.data?.manualOrder ?? [];
   const listedSessions = allSessionsQuery.data ?? [];
+  const archivedSessions = archivedSessionsQuery.data ?? [];
+  const sessionMetaMap = sessionMetaQuery.data ?? {};
+  const sessionMetaRef = useRef(sessionMetaMap);
+  sessionMetaRef.current = sessionMetaMap;
   const scratchCwd = connectResult.scratchCwd ?? agentStatus.scratchCwd;
 
-  const { projects, sessionsByProject, recentSessions, allSessions } = useMemo(
+  const { projects, allSessions } = useMemo(
     () =>
       groupProjectsAndSessions({
         savedProjects,
-        hiddenProjects,
         listedSessions,
         createdSessions,
         scratchCwd,
         sessionStates: sessions,
       }),
-    [savedProjects, hiddenProjects, listedSessions, createdSessions, scratchCwd, sessions],
+    [savedProjects, listedSessions, createdSessions, scratchCwd, sessions],
   );
   allSessionsRef.current = allSessions;
+
+  const projectPathsKey = useMemo(() => projects.join("\n"), [projects]);
+  const needGitMeta = sidebarViewPrefs.groupBy === "repo" || sidebarViewPrefs.subtitle.worktree;
+  const projectGitMetaQuery = useQuery({
+    queryKey: ["agent", "project-git-meta", projectPathsKey],
+    enabled: isDesktop && needGitMeta && projects.length > 0,
+    queryFn: () => api.projectGitMeta(projects),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const projectGitMeta = projectGitMetaQuery.data ?? {};
+
+  const agentLabels = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const agent of enabledAgents) {
+      map[agent.presetId] = agent.preset.name || agent.agentInfo?.name || agent.presetId;
+    }
+    return map;
+  }, [enabledAgents]);
+
+  const availableAgentsForMenu = useMemo(
+    () =>
+      enabledAgents.map((agent) => ({
+        id: agent.presetId,
+        label: agent.preset.name || agent.agentInfo?.name || agent.presetId,
+      })),
+    [enabledAgents],
+  );
+
+  const sessionStatesForSidebar = useMemo(() => {
+    const map: Record<string, { title?: string; updatedAt?: string; isRunning?: boolean }> = {};
+    for (const [sid, state] of Object.entries(sessions)) {
+      map[sid] = {
+        title: state.title,
+        updatedAt: state.updatedAt,
+        isRunning: isSessionRunning(state),
+      };
+    }
+    return map;
+  }, [sessions]);
+
+  const sidebarViewModel = useMemo(
+    () =>
+      buildSidebarViewModel({
+        prefs: sidebarViewPrefs,
+        savedProjects,
+        pinnedProjects,
+        manualProjectOrder,
+        activeSessions: allSessions,
+        archivedSessions,
+        sessionMeta: sessionMetaMap,
+        sessionStates: sessionStatesForSidebar,
+        pendingApprovalSessionIds,
+        unreadSessionIds,
+        projectGitMeta,
+        agentLabels,
+        scratchCwd,
+      }),
+    [
+      sidebarViewPrefs,
+      savedProjects,
+      pinnedProjects,
+      manualProjectOrder,
+      allSessions,
+      archivedSessions,
+      sessionMetaMap,
+      sessionStatesForSidebar,
+      pendingApprovalSessionIds,
+      unreadSessionIds,
+      projectGitMeta,
+      agentLabels,
+      scratchCwd,
+    ],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 首次拿到项目列表时自动展开第一个项目。
   useEffect(() => {
     if (!project && projects[0]) {
       setProject(projects[0]);
-      setExpandedProjects((current) => (current.size ? current : new Set([projects[0] as string])));
+      setExpandedGroups((current) =>
+        current.size
+          ? current
+          : new Set([`project:${canonicalProjectPath(projects[0] as string)}`]),
+      );
     }
   }, [projects]);
 
@@ -727,24 +1023,31 @@ export function CodingWorkspace({
     codingTitlebar?.style.setProperty("--coding-sidebar-width", `${width}px`);
   }
 
-  function expandProject(path: string) {
+  const expandProject = useCallback((path: string) => {
     setProject(path);
-    setExpandedProjects((paths) => new Set([...paths, path]));
-  }
+    const key = canonicalProjectPath(path);
+    setExpandedGroups((groups) => {
+      const next = new Set(groups);
+      next.add(`project:${key}`);
+      next.add(`repo:${key}`);
+      return next;
+    });
+  }, []);
 
-  function toggleProject(path: string) {
-    if (!expandedProjects.has(path)) {
-      expandProject(path);
-      return;
-    }
-    setExpandedProjects((paths) => {
-      const next = new Set(paths);
-      next.delete(path);
+  function toggleGroup(groupId: string, projectPath?: string) {
+    setExpandedGroups((groups) => {
+      const next = new Set(groups);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+        if (projectPath) setProject(projectPath);
+      }
       return next;
     });
   }
 
-  const loadExistingSession = useCallback(
+  const ensureSessionLoaded = useCallback(
     async (
       target: CodingSessionSelection,
       info?: AgentSessionInfo,
@@ -753,10 +1056,6 @@ export function CodingWorkspace({
       const forceReload = options?.forceReload ?? false;
       const targetPresetId: AgentPresetId =
         info?.presetId ?? (target.presetId as AgentPresetId | undefined) ?? defaultPresetId;
-      const selectionWithPreset: CodingSessionSelection = {
-        ...target,
-        presetId: targetPresetId,
-      };
       const targetCanLoad = Boolean(capabilitiesForPreset(targetPresetId)?.loadSession);
       const existing = sessionsRef.current[target.sessionId];
       const needsServerLoad = shouldLoadSessionFromServer(existing, {
@@ -764,35 +1063,13 @@ export function CodingWorkspace({
         forceReload,
       });
 
-      // 点击当前已打开且无需重新拉取的同一个会话时直接短路，不清空时间线也不重复发 session/load。
-      if (
-        !forceReload &&
-        !needsServerLoad &&
-        activeRef.current?.sessionId === target.sessionId &&
-        !loadErrorRef.current
-      ) {
-        closePluginsView();
-        if (target.project) {
-          setProject(target.project);
-          setExpandedProjects((current) => new Set([...current, target.project as string]));
-        }
-        return;
-      }
-
-      const nonce = ++selectionNonce.current;
-      closePluginsView();
-      setError(undefined);
-      setLoadError(undefined);
-      setDraft(undefined);
-      setActive({ ...target, presetId: targetPresetId });
-      if (target.project) {
-        setProject(target.project);
-        setExpandedProjects((current) => new Set([...current, target.project as string]));
-      }
-      onSessionChange(selectionWithPreset);
-
       if (!needsServerLoad) {
-        setLoadingSessionId(undefined);
+        setLoadErrorsBySession((current) => {
+          if (!(target.sessionId in current)) return current;
+          const next = { ...current };
+          delete next[target.sessionId];
+          return next;
+        });
         setPreviewSnapshots((current) => {
           if (!(target.sessionId in current)) return current;
           const next = { ...current };
@@ -816,6 +1093,21 @@ export function CodingWorkspace({
         }));
         return;
       }
+
+      const existingLoad = !forceReload
+        ? loadingPromisesRef.current.get(target.sessionId)
+        : undefined;
+      if (existingLoad) {
+        await existingLoad;
+        return;
+      }
+
+      setLoadErrorsBySession((current) => {
+        if (!(target.sessionId in current)) return current;
+        const next = { ...current };
+        delete next[target.sessionId];
+        return next;
+      });
 
       // 若本地已有快照（且非手动强制重试），先用快照秒开展示，后台静默同步服务端历史。
       const rawCachedSnapshot = readSessionSnapshot(targetPresetId, target.sessionId);
@@ -841,7 +1133,11 @@ export function CodingWorkspace({
 
       const savedImages = readSessionSentImages(targetPresetId, target.sessionId);
       sessionPresetByIdRef.current.set(target.sessionId, targetPresetId);
-      setLoadingSessionId(target.sessionId);
+      setLoadingSessionIds((current) => {
+        const next = new Set(current);
+        next.add(target.sessionId);
+        return next;
+      });
       setSessions((current) => ({
         ...current,
         [target.sessionId]: resetSessionTimeline(
@@ -929,14 +1225,21 @@ export function CodingWorkspace({
             delete next[target.sessionId];
             return next;
           });
-          if (selectionNonce.current !== nonce) return;
           if (isAgentAuthRequiredError(err)) {
             onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
             return;
           }
-          setLoadError(formatSessionLoadError(err));
+          setLoadErrorsBySession((current) => ({
+            ...current,
+            [target.sessionId]: formatSessionLoadError(err),
+          }));
         } finally {
-          if (selectionNonce.current === nonce) setLoadingSessionId(undefined);
+          setLoadingSessionIds((current) => {
+            if (!current.has(target.sessionId)) return current;
+            const next = new Set(current);
+            next.delete(target.sessionId);
+            return next;
+          });
         }
       })();
       loadingPromisesRef.current.set(target.sessionId, runLoad);
@@ -948,15 +1251,76 @@ export function CodingWorkspace({
         }
       }
     },
-    [
-      api,
-      capabilitiesForPreset,
-      closePluginsView,
-      defaultPresetId,
-      onAuthRequired,
-      onSessionChange,
-      rememberConfigTemplate,
-    ],
+    [api, capabilitiesForPreset, defaultPresetId, onAuthRequired, rememberConfigTemplate],
+  );
+
+  const openSessionInTargetPane = useCallback(
+    async (
+      paneId: string,
+      target: CodingSessionSelection,
+      info?: AgentSessionInfo,
+      options?: { forceReload?: boolean },
+    ) => {
+      const targetPresetId: AgentPresetId =
+        info?.presetId ?? (target.presetId as AgentPresetId | undefined) ?? defaultPresetId;
+      closePluginsView();
+      setError(undefined);
+      setWorkspace(
+        (current) =>
+          openSessionInPane(current, paneId, {
+            sessionId: target.sessionId,
+            cwd: target.cwd,
+            ...(target.project ? { project: target.project } : {}),
+            presetId: targetPresetId,
+          }).state,
+      );
+      if (target.project) {
+        expandProject(target.project);
+      }
+      await ensureSessionLoaded({ ...target, presetId: targetPresetId }, info, options);
+    },
+    [closePluginsView, defaultPresetId, ensureSessionLoaded, expandProject],
+  );
+
+  const splitWithSession = useCallback(
+    async (
+      targetPaneId: string,
+      position: SplitPosition,
+      target: CodingSessionSelection,
+      info?: AgentSessionInfo,
+    ) => {
+      const targetPresetId: AgentPresetId =
+        info?.presetId ?? (target.presetId as AgentPresetId | undefined) ?? defaultPresetId;
+      closePluginsView();
+      setError(undefined);
+      const newPane: ChatPane = {
+        id: `pane-${crypto.randomUUID()}`,
+        content: {
+          kind: "session",
+          sessionId: target.sessionId,
+          cwd: target.cwd,
+          ...(target.project ? { project: target.project } : {}),
+          presetId: targetPresetId,
+        },
+      };
+      setWorkspace((current) =>
+        splitPane(current, targetPaneId, position, newPane, `split-${crypto.randomUUID()}`),
+      );
+      if (target.project) {
+        expandProject(target.project);
+      }
+      await ensureSessionLoaded({ ...target, presetId: targetPresetId }, info);
+    },
+    [closePluginsView, defaultPresetId, ensureSessionLoaded, expandProject],
+  );
+
+  const loadExistingSession = useCallback(
+    (
+      target: CodingSessionSelection,
+      info?: AgentSessionInfo,
+      options?: { forceReload?: boolean },
+    ) => openSessionInTargetPane(workspaceRef.current.focusedPaneId, target, info, options),
+    [openSessionInTargetPane],
   );
 
   const jumpToSession = useCallback(
@@ -964,15 +1328,18 @@ export function CodingWorkspace({
       closePluginsView();
       setRightExpanded(false);
       setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
-      if (activeRef.current?.sessionId === targetSessionId) {
+      const existingPane = findPaneBySessionId(workspaceRef.current, targetSessionId);
+      if (existingPane) {
         pendingJumpSessionIdRef.current = undefined;
+        setWorkspace((current) => setFocusedPane(current, existingPane.id));
         return true;
       }
       const info = allSessionsRef.current.find((item) => item.sessionId === targetSessionId);
       if (!info) return false;
       pendingJumpSessionIdRef.current = undefined;
       const targetProject = projectPathByKeyRef.current.get(canonicalProjectPath(info.cwd));
-      void loadExistingSession(
+      void openSessionInTargetPane(
+        workspaceRef.current.focusedPaneId,
         {
           sessionId: info.sessionId,
           cwd: info.cwd,
@@ -983,7 +1350,7 @@ export function CodingWorkspace({
       );
       return true;
     },
-    [closePluginsView, loadExistingSession],
+    [closePluginsView, openSessionInTargetPane],
   );
 
   useEffect(() => {
@@ -1002,48 +1369,42 @@ export function CodingWorkspace({
     jumpToSession(targetSessionId);
   }, [allSessions, jumpToSession]);
 
-  const activeVisibleInUi = Boolean(
-    active?.sessionId &&
-      isSessionVisibleInUi(active.sessionId, {
-        pathname,
-        activeSessionId: active.sessionId,
-        rightExpanded,
-      }),
-  );
-
   useEffect(() => {
-    if (!isDesktop || !active?.sessionId || !activeVisibleInUi) return;
-    void dismissDesktopNotification({ sessionId: active.sessionId }).catch(() => {});
-  }, [active?.sessionId, activeVisibleInUi]);
+    if (!isDesktop || pathname !== "/" || rightExpanded || visibleSessionIds.size === 0) return;
+    for (const sid of visibleSessionIds) {
+      void dismissDesktopNotification({ sessionId: sid }).catch(() => {});
+    }
+  }, [pathname, rightExpanded, visibleSessionIds]);
 
   useEffect(() => {
     if (!isDesktop) return;
     const onFocus = () => {
-      const currentActive = activeRef.current;
-      if (!currentActive) return;
-      if (isSessionVisibleInUi(currentActive.sessionId, uiViewRef.current)) {
-        void dismissDesktopNotification({ sessionId: currentActive.sessionId }).catch(() => {});
+      for (const sid of visibleSessionIdsRef.current) {
+        if (isSessionVisibleInUi(sid, uiViewRef.current)) {
+          void dismissDesktopNotification({ sessionId: sid }).catch(() => {});
+        }
       }
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  // 首次挂载尝试恢复上次打开的会话。
+  // 首次挂载尝试恢复上次打开的所有分屏会话。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 仅在挂载时恢复一次。
   useEffect(() => {
-    if (!restoreTarget) return;
+    const initialSessions = collectPaneIds(workspaceRef.current.root)
+      .map((id) => workspaceRef.current.panes[id]?.content)
+      .filter((content): content is ChatPaneSessionContent => content?.kind === "session");
+    if (initialSessions.length === 0) {
+      setRestoring(false);
+      return;
+    }
     let cancelled = false;
-    void loadExistingSession(restoreTarget)
-      .catch(() => {
-        if (!cancelled) {
-          onSessionChange();
-          setError("无法恢复上次打开的会话，请从左侧重新打开。");
-        }
-      })
-      .finally(() => {
+    void Promise.allSettled(initialSessions.map((session) => ensureSessionLoaded(session))).finally(
+      () => {
         if (!cancelled) setRestoring(false);
-      });
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -1069,86 +1430,274 @@ export function CodingWorkspace({
   }
 
   async function pickProject() {
-    setPickingProject(true);
-    try {
-      const path = await pickProjectFolder();
-      if (path) {
-        const snapshot = await api.addProject(path);
-        queryClient.setQueryData(["agent", "projects"], snapshot);
-        const normalized = snapshot.projects[0]?.path ?? canonicalProjectPath(path);
-        expandProject(normalized);
-        return normalized;
-      }
-      return path;
-    } finally {
-      setPickingProject(false);
+    const path = await pickProjectFolder();
+    if (path) {
+      const snapshot = await api.addProject(path);
+      queryClient.setQueryData(["agent", "projects"], snapshot);
+      const key = canonicalProjectPath(path);
+      const normalized =
+        snapshot.projects.find((item) => canonicalProjectPath(item.path) === key)?.path ?? key;
+      expandProject(normalized);
+      return normalized;
     }
+    return path;
   }
 
-  async function removeProject(path: string) {
-    const snapshot = await api.removeProject(path).catch(() => undefined);
-    if (snapshot) {
-      queryClient.setQueryData(["agent", "projects"], snapshot);
-    } else {
-      await queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+  function requestDeleteProject(path: string) {
+    const { activeCount, archivedCount } = countProjectSessions(
+      path,
+      allSessions,
+      archivedSessions,
+    );
+    setDeleteProjectTarget({ path, activeCount, archivedCount });
+  }
+
+  async function confirmDeleteProject(path: string) {
+    const { activeList } = countProjectSessions(path, allSessions, archivedSessions);
+    for (const s of activeList) {
+      const targetPresetId = s.presetId ?? defaultPresetId;
+      if (isSessionRunning(sessions[s.sessionId])) {
+        await api.cancel({ sessionId: s.sessionId, presetId: targetPresetId }).catch(() => {});
+      }
     }
-    setExpandedProjects((paths) => {
-      const next = new Set(paths);
-      next.delete(path);
+    const result = await api.deleteProject({
+      path,
+      sessions: activeList.map((s) => ({
+        sessionId: s.sessionId,
+        presetId: s.presetId ?? defaultPresetId,
+      })),
+    });
+    for (const s of activeList) {
+      cleanupLocalSession(s, { clearDraft: true });
+    }
+    const deletedKey = canonicalProjectPath(path);
+    setWorkspace((current) => {
+      let next = current;
+      for (const paneId of Object.keys(current.panes)) {
+        const pane = current.panes[paneId];
+        if (
+          pane?.content.kind === "draft" &&
+          pane.content.project &&
+          canonicalProjectPath(pane.content.project) === deletedKey
+        ) {
+          next = updatePaneDraft(next, paneId, (prev) => ({ ...prev, project: null }));
+        }
+      }
       return next;
     });
-    if (project === path) {
-      const remaining = projects.filter((item) => item !== path);
+    queryClient.setQueryData(["agent", "projects"], result.snapshot);
+    setExpandedGroups((groups) => {
+      const next = new Set(groups);
+      next.delete(`project:${deletedKey}`);
+      next.delete(`repo:${deletedKey}`);
+      return next;
+    });
+    if (project && canonicalProjectPath(project) === deletedKey) {
+      const remaining = projects.filter((item) => canonicalProjectPath(item) !== deletedKey);
       setProject(remaining[0]);
     }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "session-meta"] }),
+    ]);
+    setDeleteProjectTarget(undefined);
   }
 
-  function ensureSavedProject(path: string) {
+  async function togglePinProject(path: string) {
     const key = canonicalProjectPath(path);
-    if (savedProjects.some((entry) => canonicalProjectPath(entry.path) === key)) return;
+    const currentlyPinned = pinnedProjects.some((item) => canonicalProjectPath(item) === key);
+    const snapshot = await api.pinProject(path, !currentlyPinned);
+    queryClient.setQueryData(["agent", "projects"], snapshot);
+  }
+
+  function handleReorderProject(fromPath: string, toPath: string, position: "before" | "after") {
+    const baseOrder =
+      manualProjectOrder.length > 0
+        ? [...manualProjectOrder]
+        : sidebarViewModel.groups
+            .filter((g) => g.kind === "project" && g.projectPath)
+            .map((g) => g.projectPath as string);
+    for (const g of sidebarViewModel.groups) {
+      if (g.kind === "project" && g.projectPath && !baseOrder.includes(g.projectPath)) {
+        baseOrder.push(g.projectPath);
+      }
+    }
+    const nextOrder = reorderList(baseOrder, fromPath, toPath, position);
+    if (sidebarViewPrefs.sortBy !== "manual") {
+      updateSidebarViewPrefs((prev) => ({ ...prev, sortBy: "manual" }));
+    }
     void api
-      .addProject(path)
+      .reorderProjects(nextOrder)
       .then((snapshot) => queryClient.setQueryData(["agent", "projects"], snapshot))
       .catch(() => {});
   }
 
-  function openDraft(path: string | null) {
-    closePluginsView();
-    selectionNonce.current += 1;
-    setLoadingSessionId(undefined);
-    setLoadError(undefined);
-    setActive(undefined);
-    onSessionChange();
-    setError(undefined);
-    setDraft({
-      key: `draft-${crypto.randomUUID()}`,
-      project: path,
-      presetId: resolveDraftPresetId(path),
+  function handleReorderSession(fromId: string, toId: string, position: "before" | "after") {
+    updateSidebarViewPrefs((prev) => {
+      const seed =
+        prev.manualSessionOrder.length > 0
+          ? prev.manualSessionOrder
+          : sidebarViewModel.groups.flatMap((g) => g.sessions.map((s) => s.info.sessionId));
+      const fullSeed = [...seed];
+      for (const g of sidebarViewModel.groups) {
+        for (const s of g.sessions) {
+          if (!fullSeed.includes(s.info.sessionId)) fullSeed.push(s.info.sessionId);
+        }
+      }
+      return {
+        ...prev,
+        manualSessionOrder: reorderList(fullSeed, fromId, toId, position),
+      };
     });
-    if (path) {
-      ensureSavedProject(path);
-      expandProject(path);
-    }
   }
 
-  function selectComposerProject(path: string | null) {
-    if (!active && draft) {
-      setDraft({ ...draft, project: path });
+  async function togglePinSession(info: AgentSessionInfo) {
+    const targetPresetId = info.presetId ?? defaultPresetId;
+    const key = `${targetPresetId}:${info.sessionId}`;
+    const existing =
+      sessionMetaMap[key] ??
+      Object.values(sessionMetaMap).find((item) => item.sessionId === info.sessionId);
+    const updated = await api.updateSessionMeta({
+      sessionId: info.sessionId,
+      presetId: targetPresetId,
+      pinned: !existing?.pinned,
+    });
+    queryClient.setQueryData<Record<string, AgentSessionMeta>>(
+      ["agent", "session-meta"],
+      (prev) => {
+        const next = { ...(prev ?? {}) };
+        if (updated.customTitle || updated.pinned || updated.lastPromptAt) {
+          next[key] = updated;
+        } else {
+          delete next[key];
+        }
+        return next;
+      },
+    );
+  }
+
+  async function renameSession(info: AgentSessionInfo, title: string) {
+    const targetPresetId = info.presetId ?? defaultPresetId;
+    const key = `${targetPresetId}:${info.sessionId}`;
+    const updated = await api.updateSessionMeta({
+      sessionId: info.sessionId,
+      presetId: targetPresetId,
+      customTitle: title.trim() || null,
+    });
+    queryClient.setQueryData<Record<string, AgentSessionMeta>>(
+      ["agent", "session-meta"],
+      (prev) => {
+        const next = { ...(prev ?? {}) };
+        if (updated.customTitle || updated.pinned || updated.lastPromptAt) {
+          next[key] = updated;
+        } else {
+          delete next[key];
+        }
+        return next;
+      },
+    );
+  }
+
+  async function unarchiveSession(target: AgentSessionInfo) {
+    const targetPresetId = target.presetId ?? defaultPresetId;
+    await api.unarchiveSession({ sessionId: target.sessionId, presetId: targetPresetId });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+    ]);
+    toast.success("已恢复对话");
+  }
+
+  const ensureSavedProject = useCallback(
+    (path: string) => {
+      const key = canonicalProjectPath(path);
+      const alreadySaved = savedProjectsRef.current.some(
+        (entry) => canonicalProjectPath(entry.path) === key,
+      );
+      if (alreadySaved) return;
+      void api
+        .addProject(path)
+        .then((snapshot) => queryClient.setQueryData(["agent", "projects"], snapshot))
+        .catch(() => {});
+    },
+    [api, queryClient],
+  );
+
+  const openDraftInTargetPane = useCallback(
+    (paneId: string, path: string | null) => {
+      closePluginsView();
+      setError(undefined);
+      setWorkspace((current) =>
+        openDraftInPane(current, paneId, {
+          key: `draft-${crypto.randomUUID()}`,
+          project: path,
+          presetId: resolveDraftPresetId(path),
+        }),
+      );
+      if (path) {
+        ensureSavedProject(path);
+        expandProject(path);
+      }
+    },
+    [closePluginsView, ensureSavedProject, expandProject, resolveDraftPresetId],
+  );
+
+  const openDraft = useCallback(
+    (path: string | null) => {
+      openDraftInTargetPane(workspaceRef.current.focusedPaneId, path);
+    },
+    [openDraftInTargetPane],
+  );
+
+  const splitWithNewDraft = useCallback(
+    (targetPaneId: string, position: SplitPosition, path: string | null) => {
+      closePluginsView();
+      setError(undefined);
+      const newPane: ChatPane = {
+        id: `pane-${crypto.randomUUID()}`,
+        content: {
+          kind: "draft",
+          key: `draft-${crypto.randomUUID()}`,
+          project: path,
+          presetId: resolveDraftPresetId(path),
+        },
+      };
+      setWorkspace((current) =>
+        splitPane(current, targetPaneId, position, newPane, `split-${crypto.randomUUID()}`),
+      );
+      if (path) {
+        ensureSavedProject(path);
+        expandProject(path);
+      }
+    },
+    [closePluginsView, ensureSavedProject, expandProject, resolveDraftPresetId],
+  );
+
+  function selectProjectInPane(paneId: string, path: string | null) {
+    const pane = workspaceRef.current.panes[paneId];
+    if (pane?.content.kind === "draft") {
+      setWorkspace((current) =>
+        updatePaneDraft(current, paneId, (prev) => ({
+          ...prev,
+          project: path,
+        })),
+      );
       if (path) {
         ensureSavedProject(path);
         expandProject(path);
       }
       return;
     }
-    openDraft(path);
+    openDraftInTargetPane(paneId, path);
   }
 
   async function createSessionForDraft(
-    projectPath: string | null,
-    draftKey?: string,
-    targetPresetId: AgentPresetId = defaultPresetId,
-    draftModeOverride?: string,
+    paneId: string,
+    draftContent: ChatPaneDraftContent,
   ): Promise<ActiveSession> {
+    const targetPresetId = draftContent.presetId ?? defaultPresetId;
+    const projectPath = draftContent.project;
     const result = await api.newSession({
       ...(projectPath ? { cwd: projectPath } : {}),
       presetId: targetPresetId,
@@ -1170,7 +1719,7 @@ export function CodingWorkspace({
       },
       savedChoices,
       getPreferences().codingDefaultPermission,
-      draftModeOverride,
+      draftContent.modeOverride,
     );
     await syncSessionConfigChoices({
       configOptions: initialState.configOptions,
@@ -1217,8 +1766,6 @@ export function CodingWorkspace({
       created,
       ...items.filter((i) => i.sessionId !== result.sessionId),
     ]);
-    if (draftKey) setBoundDraft({ key: draftKey, sessionId: result.sessionId });
-    setDraft(undefined);
     const nextActive: ActiveSession = {
       sessionId: result.sessionId,
       cwd: result.cwd,
@@ -1226,10 +1773,10 @@ export function CodingWorkspace({
       presetId: sessionPresetId,
     };
     if (projectPath) {
+      ensureSavedProject(projectPath);
       expandProject(projectPath);
     }
-    setActive(nextActive);
-    onSessionChange({ ...nextActive, presetId: sessionPresetId });
+    setWorkspace((current) => bindDraftToSession(current, paneId, nextActive, draftContent.key));
     void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
     return nextActive;
   }
@@ -1240,10 +1787,13 @@ export function CodingWorkspace({
       discardedSessionsRef.current.delete(sessionId);
       pendingCompletionNotifyRef.current.delete(sessionId);
       setUnreadSessionIds((current) => markSessionRead(current, sessionId));
+      const openPane = findPaneBySessionId(workspaceRef.current, sessionId);
+      const openPanePresetId =
+        openPane?.content.kind === "session" ? openPane.content.presetId : undefined;
       const sessionPresetId =
         sessionPresetByIdRef.current.get(sessionId) ??
         allSessionsRef.current.find((item) => item.sessionId === sessionId)?.presetId ??
-        (activeRef.current?.sessionId === sessionId ? activeRef.current.presetId : undefined) ??
+        openPanePresetId ??
         defaultPresetId;
       setSessions((current) => {
         const base = current[sessionId] ?? createSessionState();
@@ -1254,6 +1804,26 @@ export function CodingWorkspace({
 
       try {
         const response = await api.prompt({ sessionId, prompt: blocks });
+        const promptNow = new Date().toISOString();
+        queryClient.setQueryData<Record<string, AgentSessionMeta>>(
+          ["agent", "session-meta"],
+          (prev) => {
+            const key = `${sessionPresetId}:${sessionId}`;
+            const cur = prev?.[key];
+            return {
+              ...(prev ?? {}),
+              [key]: {
+                presetId: cur?.presetId ?? sessionPresetId,
+                sessionId,
+                ...(cur?.customTitle ? { customTitle: cur.customTitle } : {}),
+                ...(cur?.pinned
+                  ? { pinned: true, ...(cur.pinnedAt ? { pinnedAt: cur.pinnedAt } : {}) }
+                  : {}),
+                lastPromptAt: promptNow,
+              },
+            };
+          },
+        );
         setSessions((current) => {
           const base = current[sessionId];
           if (!base) return current;
@@ -1261,7 +1831,7 @@ export function CodingWorkspace({
         });
         if (response.stopReason !== "cancelled") {
           setUnreadSessionIds((current) =>
-            markSessionUnread(current, sessionId, activeSessionIdRef.current),
+            markSessionUnread(current, sessionId, visibleSessionIdsRef.current),
           );
           if (!hasWaitingPrompt(sessionId) && !discardedSessionsRef.current.has(sessionId)) {
             pendingCompletionNotifyRef.current.set(sessionId, {
@@ -1283,7 +1853,7 @@ export function CodingWorkspace({
           };
         });
         setUnreadSessionIds((current) =>
-          markSessionUnread(current, sessionId, activeSessionIdRef.current),
+          markSessionUnread(current, sessionId, visibleSessionIdsRef.current),
         );
         if (
           !isSteeringPrompt(sessionId) &&
@@ -1332,21 +1902,23 @@ export function CodingWorkspace({
     }
   }, [resolveSessionTitle, sessions]);
 
-  async function handleSendPrompt(blocks: AgentPromptInput[]): Promise<boolean> {
-    let target = active;
-    if (!target) {
-      if (!draft) return false;
-      target = await createSessionForDraft(
-        draft.project,
-        draft.key,
-        draft.presetId,
-        draft.modeOverride,
-      );
-    } else {
+  async function handleSendPromptForPane(
+    paneId: string,
+    blocks: AgentPromptInput[],
+  ): Promise<boolean> {
+    const pane = workspaceRef.current.panes[paneId];
+    if (!pane) return false;
+    let target: ActiveSession;
+    if (pane.content.kind === "draft") {
+      target = await createSessionForDraft(paneId, pane.content);
+    } else if (pane.content.kind === "session") {
+      target = pane.content;
       // 若该会话正通过本地快照秒开并在后台同步 session/load，先等同步结束再发消息，避免撞车。
       const pendingLoad = loadingPromisesRef.current.get(target.sessionId);
       if (pendingLoad) await pendingLoad;
-      if (loadErrorRef.current) return false;
+      if (loadErrorsRef.current[target.sessionId]) return false;
+    } else {
+      return false;
     }
     // 拿到 sessionId 后立刻在后台启动 prompt（executePrompt 会先同步写入乐观用户消息与 inProgress 态），
     // 不阻塞输入框清空和回复期间的排队发送。
@@ -1380,15 +1952,25 @@ export function CodingWorkspace({
       delete next[target.sessionId];
       return next;
     });
+    setLoadErrorsBySession((current) => {
+      if (!(target.sessionId in current)) return current;
+      const next = { ...current };
+      delete next[target.sessionId];
+      return next;
+    });
     setSessions((current) => {
       const next = { ...current };
       delete next[target.sessionId];
       return next;
     });
-    if (active?.sessionId === target.sessionId) {
-      setActive(undefined);
-      onSessionChange();
-    }
+    setWorkspace((current) => {
+      const openedPane = findPaneBySessionId(current, target.sessionId);
+      if (!openedPane) return current;
+      if (countPanes(current.root) > 1) {
+        return closePane(current, openedPane.id);
+      }
+      return setEmptyInPane(current, openedPane.id);
+    });
   }
 
   async function archiveSession(target: AgentSessionInfo) {
@@ -1450,37 +2032,59 @@ export function CodingWorkspace({
   const activeLocalSkills = useMemo(() => skills.filter((item) => item.enabled), [skills]);
 
   // 右侧面板（浏览器报错「发给 AI」、笔记「引用到对话」、文件树「作为上下文附加」）触发时：
-  // 如果右侧面板正处于全屏则先退回分栏，如果当前还没有活跃会话或草稿则自动打开新聊天草稿，
-  // 返回 false 不截留消息，交由挂载好的 CodingMain 消费并填入输入框。
-  const autoDraftContext = useRef({ active, draft, currentProject, openDraft });
-  autoDraftContext.current = { active, draft, currentProject, openDraft };
+  // 如果右侧面板正处于全屏则先退回分栏；优先匹配焦点窗格，若指定了 project 且焦点窗格不匹配则聚焦对应的已开窗格；
+  // 焦点窗格处于 empty 时自动打开新聊天草稿，最后交由聚焦中的 CodingMain 消费填入输入框。
+  const autoDraftContext = useRef({ currentProject, openDraftInTargetPane });
+  autoDraftContext.current = { currentProject, openDraftInTargetPane };
   useEffect(() => {
+    const alignTargetPane = (targetProject?: string | null) => {
+      const ws = workspaceRef.current;
+      const focused = getFocusedPane(ws);
+      if (!focused) return;
+      if (focused.content.kind === "empty") {
+        autoDraftContext.current.openDraftInTargetPane(
+          focused.id,
+          targetProject ?? autoDraftContext.current.currentProject ?? null,
+        );
+        return;
+      }
+      if (targetProject === undefined || targetProject === null) return;
+      const focusedProject =
+        focused.content.kind === "session" ? focused.content.project : focused.content.project;
+      if (focusedProject === targetProject) return;
+      for (const paneId of collectPaneIds(ws.root)) {
+        const candidate = ws.panes[paneId];
+        if (!candidate) continue;
+        const candidateProject =
+          candidate.content.kind === "session"
+            ? candidate.content.project
+            : candidate.content.kind === "draft"
+              ? candidate.content.project
+              : undefined;
+        if (candidateProject === targetProject) {
+          setWorkspace((current) => setFocusedPane(current, paneId));
+          return;
+        }
+      }
+    };
+
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text) return false;
       closePluginsView();
       setRightExpanded(false);
-      const ctx = autoDraftContext.current;
-      if (!ctx.active && !ctx.draft) {
-        ctx.openDraft(request.project ?? ctx.currentProject ?? null);
-      }
+      alignTargetPane(request.project);
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
       closePluginsView();
       setRightExpanded(false);
-      const ctx = autoDraftContext.current;
-      if (!ctx.active && !ctx.draft) {
-        ctx.openDraft(request.project);
-      }
+      alignTargetPane(request.project);
       return false;
     });
     const offMention = mentionRequests.subscribe(() => {
       closePluginsView();
       setRightExpanded(false);
-      const ctx = autoDraftContext.current;
-      if (!ctx.active && !ctx.draft) {
-        ctx.openDraft(ctx.currentProject ?? null);
-      }
+      alignTargetPane(null);
       return false;
     });
     return () => {
@@ -1593,14 +2197,18 @@ export function CodingWorkspace({
       return;
     const link = (event.target as Element).closest?.("a[href]");
     if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
-    if (currentProject) {
-      const file = parseFileLink(link.getAttribute("href") ?? "", currentProject);
+    const paneProjectAttr = (event.target as Element)
+      .closest?.("[data-pane-project]")
+      ?.getAttribute("data-pane-project");
+    const linkProject = paneProjectAttr || currentProject;
+    if (linkProject) {
+      const file = parseFileLink(link.getAttribute("href") ?? "", linkProject);
       if (file !== undefined) {
         event.preventDefault();
         event.stopPropagation();
         if (!file) return;
-        fileRequests.send({ project: currentProject, ...file });
-        openRightFeature("files", { project: currentProject });
+        fileRequests.send({ project: linkProject, ...file });
+        openRightFeature("files", { project: linkProject });
         return;
       }
     }
@@ -1608,7 +2216,7 @@ export function CodingWorkspace({
     event.preventDefault();
     event.stopPropagation();
     openRightFeature("browser", {
-      ...(currentProject ? { project: currentProject } : {}),
+      ...(linkProject ? { project: linkProject } : {}),
       url: link.href,
     });
   }
@@ -1616,18 +2224,30 @@ export function CodingWorkspace({
   const liveSessionState = active ? sessions[active.sessionId] : undefined;
   const previewSnapshot = active ? previewSnapshots[active.sessionId] : undefined;
   const isBackgroundSyncing = Boolean(
-    active && loadingSessionId === active.sessionId && previewSnapshot,
+    active && loadingSessionIds.has(active.sessionId) && previewSnapshot,
   );
   const activeSessionState = isBackgroundSyncing ? previewSnapshot : liveSessionState;
 
   const activeSessionPresetId: AgentPresetId =
     active?.presetId ?? draft?.presetId ?? defaultPresetId;
 
-  // 当前会话完成同步且不在生成中时，更新本地快照供下次秒开。
+  // 所有已打开分屏会话完成同步且不在生成中时，更新本地快照供下次秒开。
   useEffect(() => {
-    if (!active || !liveSessionState?.hydrated || isSessionRunning(liveSessionState)) return;
-    writeSessionSnapshot(active.presetId ?? defaultPresetId, active.sessionId, liveSessionState);
-  }, [active, defaultPresetId, liveSessionState]);
+    for (const paneId of paneOrder) {
+      const content = workspace.panes[paneId]?.content;
+      if (content?.kind !== "session") continue;
+      const liveState = sessions[content.sessionId];
+      if (!liveState?.hydrated || isSessionRunning(liveState)) continue;
+      writeSessionSnapshot(content.presetId ?? defaultPresetId, content.sessionId, liveState);
+    }
+  }, [defaultPresetId, paneOrder, sessions, workspace.panes]);
+
+  // 切换焦点窗格时同步左侧项目高亮与展开态。
+  useEffect(() => {
+    const targetProject = active?.project ?? draft?.project ?? undefined;
+    if (!targetProject) return;
+    expandProject(targetProject);
+  }, [active?.project, draft?.project, expandProject]);
 
   // 为每个已启用的 Agent 合成可用配置模板（优先缓存/握手初始模型，其次从当前已知会话提取）。
   const effectiveTemplatesByPreset = useMemo(() => {
@@ -1663,146 +2283,707 @@ export function CodingWorkspace({
   }, [allSessions, configTemplates, defaultPresetId, enabledAgents, sessions]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: draftConfigRevision 用于在草稿修改偏好后重新读取。
-  const draftConfig = useMemo(() => {
-    if (active || !draft) return undefined;
-    const activeDraftPresetId = enabledAgentById.has(draft.presetId)
-      ? draft.presetId
-      : defaultPresetId;
-    const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
-    if (!activeTemplate) return undefined;
-    const activeChoices = readProjectConfigChoices(draft.project ?? undefined, activeDraftPresetId);
-    const mergedChoices = mergeDefaultPermissionChoices(
-      activeTemplate,
-      activeChoices,
+  const resolveDraftConfig = useCallback(
+    (draftContent: ChatPaneDraftContent) => {
+      const activeDraftPresetId = enabledAgentById.has(draftContent.presetId)
+        ? draftContent.presetId
+        : defaultPresetId;
+      const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+      if (!activeTemplate) return undefined;
+      const activeChoices = readProjectConfigChoices(
+        draftContent.project ?? undefined,
+        activeDraftPresetId,
+      );
+      const mergedChoices = mergeDefaultPermissionChoices(
+        activeTemplate,
+        activeChoices,
+        codingDefaultPermission,
+        draftContent.modeOverride,
+      );
+      return applyConfigChoicesToTemplate(activeTemplate, mergedChoices);
+    },
+    [
       codingDefaultPermission,
-      draft.modeOverride,
-    );
-    return applyConfigChoicesToTemplate(activeTemplate, mergedChoices);
-  }, [
-    active,
-    codingDefaultPermission,
-    defaultPresetId,
-    draft,
-    draftConfigRevision,
-    effectiveTemplatesByPreset,
-    enabledAgentById,
-  ]);
+      defaultPresetId,
+      draftConfigRevision,
+      effectiveTemplatesByPreset,
+      enabledAgentById,
+    ],
+  );
+
+  const firstDraftPaneIdByProject = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const paneId of paneOrder) {
+      const content = workspace.panes[paneId]?.content;
+      if (content?.kind !== "draft") continue;
+      const key = content.project ?? "__projectless__";
+      if (!map.has(key)) map.set(key, paneId);
+    }
+    return map;
+  }, [paneOrder, workspace.panes]);
 
   const agentOptions = useMemo(
     () => enabledAgents.map((agent) => ({ id: agent.presetId, name: agent.preset.name })),
     [enabledAgents],
   );
 
-  const activeAgentInstance = enabledAgentById.get(activeSessionPresetId);
-  const agentDisplayName =
-    activeAgentInstance?.preset.name ||
-    activeAgentInstance?.agentInfo?.name ||
-    connectResult.agentInfo?.name ||
-    agentStatus.activePreset.name ||
-    "ACP Agent";
+  const agentDisplayNameForPreset = useCallback(
+    (presetId: AgentPresetId) => {
+      const instance = enabledAgentById.get(presetId);
+      return (
+        instance?.preset.name ||
+        instance?.agentInfo?.name ||
+        connectResult.agentInfo?.name ||
+        agentStatus.activePreset.name ||
+        "ACP Agent"
+      );
+    },
+    [agentStatus.activePreset.name, connectResult.agentInfo?.name, enabledAgentById],
+  );
+
+  const findSessionMeta = useCallback(
+    (info: Pick<AgentSessionInfo, "sessionId" | "presetId">): AgentSessionMeta | undefined => {
+      if (info.presetId) {
+        const exact = sessionMetaMap[`${info.presetId}:${info.sessionId}`];
+        if (exact) return exact;
+      }
+      return Object.values(sessionMetaMap).find((item) => item.sessionId === info.sessionId);
+    },
+    [sessionMetaMap],
+  );
+
+  const agentDisplayName = agentDisplayNameForPreset(activeSessionPresetId);
   const activeInfo = active ? allSessions.find((s) => s.sessionId === active.sessionId) : undefined;
   const activeTitle = active
     ? sessionDisplayTitle(
         activeInfo ?? { sessionId: active.sessionId, title: null },
         activeSessionState,
+        findSessionMeta({ sessionId: active.sessionId, presetId: active.presetId }),
       )
     : undefined;
 
   function projectActions(path: string): RowAction[] {
-    const current = path === currentProject;
+    const key = canonicalProjectPath(path);
+    const isPinned = pinnedProjects.some((item) => canonicalProjectPath(item) === key);
     const actions: RowAction[] = [
       {
-        key: "new",
-        label: "新建聊天",
-        icon: SquarePen,
-        onSelect: () => openDraft(path),
+        key: "pin",
+        label: isPinned ? "取消置顶" : "置顶项目",
+        icon: isPinned ? PinOff : Pin,
+        onSelect: () => void runAction(() => togglePinProject(path), "无法更新项目置顶状态。"),
       },
       {
-        key: "context-budget",
-        label: "查看上下文占用",
-        icon: Gauge,
-        onSelect: () => openProjectContextBudget(path),
+        key: "copy",
+        label: "复制",
+        icon: Copy,
+        children: [
+          {
+            key: "copy-name",
+            label: "复制项目名称",
+            onSelect: () =>
+              void navigator.clipboard
+                .writeText(projectName(path))
+                .catch(() => setError("无法复制项目名称。")),
+          },
+          {
+            key: "copy-path",
+            label: "复制完整路径",
+            onSelect: () =>
+              void navigator.clipboard.writeText(path).catch(() => setError("无法复制项目路径。")),
+          },
+        ],
       },
-    ];
-    if (current) {
-      actions.push(
-        {
-          key: "files",
-          label: "浏览文件",
-          icon: FolderOpen,
-          onSelect: () => openRightFeature("files", { project: currentProject }),
-        },
-        {
-          key: "terminal",
-          label: "在终端中打开",
-          icon: Terminal,
-          disabled: !isDesktop,
-          onSelect: () => openRightFeature("terminal", { project: currentProject }),
-        },
-      );
-    }
-    actions.push(
+      {
+        key: "settings",
+        label: "项目设置与上下文",
+        icon: Gauge,
+        children: [
+          {
+            key: "context-budget",
+            label: "查看上下文占用",
+            icon: Gauge,
+            onSelect: () => openProjectContextBudget(path),
+          },
+          {
+            key: "files",
+            label: "浏览文件",
+            icon: FolderOpen,
+            onSelect: () => openRightFeature("files", { project: path }),
+          },
+          {
+            key: "terminal",
+            label: "在终端中打开",
+            icon: Terminal,
+            disabled: !isDesktop,
+            onSelect: () => openRightFeature("terminal", { project: path }),
+          },
+        ],
+      },
       {
         key: "reveal",
         label: "在 Finder 中显示",
         icon: Folder,
         disabled: !isDesktop,
-        separatorBefore: true,
         onSelect: () => void fileReveal(path).catch(() => setError("无法在 Finder 中显示。")),
       },
       {
-        key: "copy",
-        label: "复制路径",
-        icon: Copy,
-        onSelect: () =>
-          void navigator.clipboard.writeText(path).catch(() => setError("无法复制项目路径。")),
-      },
-      {
-        key: "refresh",
-        label: "刷新会话",
-        icon: RefreshCw,
-        onSelect: () =>
-          void queryClient.invalidateQueries({ queryKey: ["agent", "sessions", "all"] }),
-      },
-      {
-        key: "forget",
-        label: "从列表中移除",
-        icon: EyeOff,
+        key: "delete",
+        label: "删除项目",
+        icon: Trash2,
+        destructive: true,
         separatorBefore: true,
-        disabled: current && Boolean(active),
-        onSelect: () => void removeProject(path),
+        onSelect: () => requestDeleteProject(path),
       },
-    );
+    ];
     return actions;
   }
 
-  function sessionActions(info: AgentSessionInfo): RowAction[] {
-    const actions: RowAction[] = [];
+  function sessionActions(item: SidebarSessionItem): RowAction[] {
+    const { info, archived, projectPath, pinned } = item;
+    const title = sessionDisplayTitle(info, sessions[info.sessionId], findSessionMeta(info));
+    const alreadyOpen = Boolean(findPaneBySessionId(workspace, info.sessionId));
+    const splitDisabled = archived || (!alreadyOpen && !canSplitMore);
+    const isUnread = unreadSessionIds.has(info.sessionId);
+    const projectPinned =
+      Boolean(projectPath) &&
+      pinnedProjects.some(
+        (p) => canonicalProjectPath(p) === canonicalProjectPath(projectPath ?? ""),
+      );
+
+    const actions: RowAction[] = [
+      {
+        key: "rename",
+        label: "重命名",
+        icon: Pencil,
+        onSelect: () => setRenameTarget(info),
+      },
+      {
+        key: "pin-session",
+        label: pinned ? "取消置顶" : "置顶此对话",
+        icon: pinned ? PinOff : Pin,
+        onSelect: () => void runAction(() => togglePinSession(info), "无法更新对话置顶状态。"),
+      },
+    ];
+
+    if (projectPath) {
+      actions.push({
+        key: "pin-project",
+        label: projectPinned ? "取消置顶整个项目" : "置顶整个项目",
+        icon: projectPinned ? PinOff : Pin,
+        onSelect: () =>
+          void runAction(() => togglePinProject(projectPath), "无法更新项目置顶状态。"),
+      });
+    }
+
+    if (!archived) {
+      actions.push({
+        key: "unread",
+        label: isUnread ? "标为已读" : "标为未读",
+        icon: isUnread ? MailOpen : Mail,
+        onSelect: () =>
+          setUnreadSessionIds((current) =>
+            isUnread
+              ? markSessionRead(current, info.sessionId)
+              : markSessionUnreadManual(current, info.sessionId),
+          ),
+      });
+    }
+
     actions.push({
-      key: "copy-id",
-      label: "复制会话 ID",
+      key: "copy",
+      label: "复制",
       icon: Copy,
-      onSelect: () =>
-        void navigator.clipboard
-          .writeText(info.sessionId)
-          .catch(() => setError("无法复制会话 ID。")),
-    });
-    actions.push({
-      key: "archive",
-      label: "归档",
-      icon: Archive,
       separatorBefore: true,
-      onSelect: () => void runAction(() => archiveSession(info), "无法归档对话。"),
+      children: [
+        {
+          key: "copy-title",
+          label: "复制标题",
+          onSelect: () =>
+            void navigator.clipboard.writeText(title).catch(() => setError("无法复制对话标题。")),
+        },
+        {
+          key: "copy-id",
+          label: "复制会话 ID",
+          onSelect: () =>
+            void navigator.clipboard
+              .writeText(info.sessionId)
+              .catch(() => setError("无法复制会话 ID。")),
+        },
+        ...(info.cwd
+          ? [
+              {
+                key: "copy-cwd",
+                label: "复制工作目录",
+                onSelect: () =>
+                  void navigator.clipboard
+                    .writeText(info.cwd)
+                    .catch(() => setError("无法复制工作目录。")),
+              },
+            ]
+          : []),
+      ],
     });
-    actions.push({
-      key: "delete",
-      label: "删除对话",
-      icon: Trash2,
-      destructive: true,
-      onSelect: () => setDeleteTarget(info),
-    });
+
+    if (!archived) {
+      actions.push({
+        key: "split",
+        label: "分屏",
+        icon: Columns2,
+        disabled: splitDisabled,
+        children: [
+          {
+            key: "split-right",
+            label: "在右侧分屏打开",
+            icon: Columns2,
+            disabled: splitDisabled,
+            onSelect: () =>
+              void splitWithSession(
+                workspaceRef.current.focusedPaneId,
+                "right",
+                {
+                  sessionId: info.sessionId,
+                  cwd: info.cwd,
+                  project: projectPath,
+                  presetId: info.presetId,
+                },
+                info,
+              ),
+          },
+          {
+            key: "split-bottom",
+            label: "在下方分屏打开",
+            icon: Rows2,
+            disabled: splitDisabled,
+            onSelect: () =>
+              void splitWithSession(
+                workspaceRef.current.focusedPaneId,
+                "bottom",
+                {
+                  sessionId: info.sessionId,
+                  cwd: info.cwd,
+                  project: projectPath,
+                  presetId: info.presetId,
+                },
+                info,
+              ),
+          },
+        ],
+      });
+    }
+
+    actions.push(
+      {
+        key: archived ? "unarchive" : "archive",
+        label: archived ? "恢复对话" : "归档",
+        icon: archived ? ArchiveRestore : Archive,
+        separatorBefore: true,
+        onSelect: () =>
+          void runAction(
+            () => (archived ? unarchiveSession(info) : archiveSession(info)),
+            archived ? "无法恢复对话。" : "无法归档对话。",
+          ),
+      },
+      {
+        key: "delete",
+        label: "删除",
+        icon: Trash2,
+        destructive: true,
+        onSelect: () => setDeleteTarget(info),
+      },
+    );
+
     return actions;
   }
+
+  const startSidebarSessionDrag = useCallback(
+    (info: AgentSessionInfo, projectPath: string | undefined, event: DragEvent<HTMLElement>) => {
+      if (busy) {
+        event.preventDefault();
+        return;
+      }
+      const title = sessionDisplayTitle(
+        info,
+        sessionsRef.current[info.sessionId],
+        sessionMetaRef.current[`${info.presetId ?? defaultPresetId}:${info.sessionId}`] ??
+          Object.values(sessionMetaRef.current).find((item) => item.sessionId === info.sessionId),
+      );
+      event.dataTransfer.effectAllowed = "copyMove";
+      event.dataTransfer.setData(CHAT_DRAG_MIME, info.sessionId);
+      setDraggingPayload({
+        kind: "sidebar-session",
+        session: {
+          sessionId: info.sessionId,
+          cwd: info.cwd,
+          project: projectPath,
+          presetId: info.presetId,
+        },
+        info,
+        title,
+      });
+    },
+    [busy, defaultPresetId],
+  );
+
+  const startSidebarNewChatDrag = useCallback(
+    (projectPath: string | null, event: DragEvent<HTMLElement>) => {
+      if (busy) {
+        event.preventDefault();
+        return;
+      }
+      event.dataTransfer.effectAllowed = "copyMove";
+      event.dataTransfer.setData(CHAT_DRAG_MIME, projectPath ?? "new-chat");
+      setDraggingPayload({
+        kind: "sidebar-new-chat",
+        project: projectPath,
+        title: "新聊天",
+      });
+    },
+    [busy],
+  );
+
+  const getPaneMeta = useCallback(
+    (pane: ChatPane) => {
+      if (pane.content.kind === "session") {
+        const sid = pane.content.sessionId;
+        const info = allSessionsRef.current.find((item) => item.sessionId === sid);
+        return {
+          title: sessionDisplayTitle(
+            info ?? { sessionId: sid, title: null },
+            sessions[sid],
+            findSessionMeta({ sessionId: sid, presetId: pane.content.presetId }),
+          ),
+          projectLabel: pane.content.project ? projectName(pane.content.project) : undefined,
+          projectPath: pane.content.project,
+          indicator: resolveSessionIndicator({
+            hasPendingApproval: pendingApprovalSessionIds.has(sid),
+            isRunning: isSessionRunning(sessions[sid]),
+            isUnread: unreadSessionIds.has(sid),
+          }),
+        };
+      }
+      if (pane.content.kind === "draft") {
+        return {
+          title: "新聊天",
+          projectLabel: pane.content.project ? projectName(pane.content.project) : undefined,
+          projectPath: pane.content.project ?? undefined,
+        };
+      }
+      return { title: "未打开会话" };
+    },
+    [findSessionMeta, pendingApprovalSessionIds, sessions, unreadSessionIds],
+  );
+
+  const handleStartPaneDrag = useCallback(
+    (pane: ChatPane, event: DragEvent<HTMLElement>) => {
+      const meta = getPaneMeta(pane);
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(CHAT_DRAG_MIME, pane.id);
+      setDraggingPayload({
+        kind: "pane",
+        paneId: pane.id,
+        title: meta.title,
+      });
+    },
+    [getPaneMeta],
+  );
+
+  const handleDropOnPane = useCallback(
+    (targetPaneId: string, zone: DropZone) => {
+      const payload = draggingPayload;
+      if (!payload) return;
+      closePluginsView();
+
+      if (payload.kind === "pane") {
+        setWorkspace((current) =>
+          movePane(current, payload.paneId, targetPaneId, zone, `split-${crypto.randomUUID()}`),
+        );
+        return;
+      }
+
+      if (payload.kind === "sidebar-session") {
+        if (zone === "center") {
+          void openSessionInTargetPane(targetPaneId, payload.session, payload.info);
+        } else {
+          void splitWithSession(targetPaneId, zone, payload.session, payload.info);
+        }
+        return;
+      }
+
+      if (zone === "center") {
+        openDraftInTargetPane(targetPaneId, payload.project);
+      } else {
+        splitWithNewDraft(targetPaneId, zone, payload.project);
+      }
+    },
+    [
+      closePluginsView,
+      draggingPayload,
+      openDraftInTargetPane,
+      openSessionInTargetPane,
+      splitWithNewDraft,
+      splitWithSession,
+    ],
+  );
+
+  const canSplitDrag = useMemo(() => {
+    if (!draggingPayload) return false;
+    if (draggingPayload.kind === "pane") return true;
+    if (
+      draggingPayload.kind === "sidebar-session" &&
+      findPaneBySessionId(workspace, draggingPayload.session.sessionId)
+    ) {
+      return true;
+    }
+    return canSplitMore;
+  }, [canSplitMore, draggingPayload, workspace]);
+
+  const presetIdForSession = useCallback(
+    (sid: string): AgentPresetId => {
+      const openPane = findPaneBySessionId(workspaceRef.current, sid);
+      const openPreset =
+        openPane?.content.kind === "session" ? openPane.content.presetId : undefined;
+      return (
+        openPreset ??
+        sessionPresetByIdRef.current.get(sid) ??
+        allSessionsRef.current.find((item) => item.sessionId === sid)?.presetId ??
+        defaultPresetId
+      );
+    },
+    [defaultPresetId],
+  );
+
+  const renderChatPane = (pane: ChatPane, { isFocused }: { isFocused: boolean }) => {
+    const paneSession = pane.content.kind === "session" ? pane.content : undefined;
+    const paneDraft = pane.content.kind === "draft" ? pane.content : undefined;
+    const panePresetId: AgentPresetId =
+      paneSession?.presetId ?? paneDraft?.presetId ?? defaultPresetId;
+    const paneProject = paneSession
+      ? paneSession.project
+      : paneDraft
+        ? (paneDraft.project ?? undefined)
+        : project;
+    const paneLiveState = paneSession ? sessions[paneSession.sessionId] : undefined;
+    const panePreviewSnapshot = paneSession ? previewSnapshots[paneSession.sessionId] : undefined;
+    const paneSyncing = Boolean(
+      paneSession && loadingSessionIds.has(paneSession.sessionId) && panePreviewSnapshot,
+    );
+    const paneSessionState = paneSyncing ? panePreviewSnapshot : paneLiveState;
+    const paneDraftConfig = paneDraft ? resolveDraftConfig(paneDraft) : undefined;
+    const paneInfo = paneSession
+      ? allSessions.find((s) => s.sessionId === paneSession.sessionId)
+      : undefined;
+    const paneKey = paneSession
+      ? pane.boundDraft?.sessionId === paneSession.sessionId
+        ? pane.boundDraft.key
+        : paneSession.sessionId
+      : (paneDraft?.key ?? pane.id);
+    const firstMatchingDraftId = paneDraft
+      ? firstDraftPaneIdByProject.get(paneDraft.project ?? "__projectless__")
+      : undefined;
+    const paneDraftKey = composerDraftKey({
+      sessionId: paneSession?.sessionId,
+      draftProject: paneDraft ? paneDraft.project : undefined,
+      ...(paneDraft && firstMatchingDraftId && firstMatchingDraftId !== pane.id
+        ? { draftId: paneDraft.key }
+        : {}),
+    });
+
+    return (
+      <CodingMain
+        key={paneKey}
+        api={api}
+        agentName={agentDisplayNameForPreset(panePresetId)}
+        agentOptions={agentOptions}
+        selectedAgentId={panePresetId}
+        onSelectAgent={(nextPresetId) => {
+          if (!paneDraft) return;
+          setWorkspace((current) =>
+            updatePaneDraft(current, pane.id, (prev) => ({
+              ...prev,
+              presetId: nextPresetId,
+              modeOverride: undefined,
+            })),
+          );
+          saveProjectAgentPreset(paneDraft.project ?? undefined, nextPresetId);
+          setDraftConfigRevision((n) => n + 1);
+        }}
+        onManageAgents={() =>
+          void navigate({
+            to: "/settings/coding/editor",
+            state: { settingsReturnTo: "/" },
+          })
+        }
+        capabilities={capabilitiesForPreset(panePresetId)}
+        localMcps={extractLocalMcpStatuses(agentStatus)}
+        localSkills={activeLocalSkills}
+        project={paneProject}
+        projectMenuDisabled={busy}
+        projects={projects}
+        onSelectProject={(path) => selectProjectInPane(pane.id, path)}
+        onChooseProject={() =>
+          void runAction(async () => {
+            const path = await pickProject();
+            if (path) selectProjectInPane(pane.id, path);
+          }, "无法选择项目目录。")
+        }
+        sessionId={paneSession?.sessionId}
+        sessionPresetId={paneSession?.presetId}
+        sessionState={paneSessionState}
+        draftConfigOptions={paneDraftConfig?.configOptions}
+        draftModes={paneDraftConfig?.modes}
+        draftAvailableCommands={effectiveTemplatesByPreset[panePresetId]?.availableCommands}
+        onDraftConfigChange={(configId, value) => {
+          if (!paneDraft) return;
+          const activeDraftPresetId = enabledAgentById.has(paneDraft.presetId)
+            ? paneDraft.presetId
+            : defaultPresetId;
+          const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
+          const modeOption = activeTemplate?.configOptions.find(
+            (option) =>
+              option.type === "select" && (option.category === "mode" || option.id === "mode"),
+          );
+          const isModeConfig =
+            configId === "mode" || Boolean(modeOption && configId === modeOption.id);
+          if (isModeConfig && typeof value === "string") {
+            setWorkspace((current) =>
+              updatePaneDraft(current, pane.id, (prev) => ({
+                ...prev,
+                modeOverride: value,
+              })),
+            );
+          }
+          saveProjectConfigChoice(
+            paneDraft.project ?? undefined,
+            configId,
+            value,
+            activeDraftPresetId,
+          );
+          setDraftConfigRevision((n) => n + 1);
+        }}
+        draftKey={paneDraftKey}
+        loading={Boolean(
+          paneSession && loadingSessionIds.has(paneSession.sessionId) && !panePreviewSnapshot,
+        )}
+        syncing={paneSyncing}
+        restoring={restoring}
+        loadError={paneSession ? loadErrorsBySession[paneSession.sessionId] : undefined}
+        onRetryLoad={
+          paneSession
+            ? () =>
+                void openSessionInTargetPane(pane.id, paneSession, paneInfo, { forceReload: true })
+            : undefined
+        }
+        onDeleteSession={paneSession && paneInfo ? () => setDeleteTarget(paneInfo) : undefined}
+        error={isFocused ? error : undefined}
+        approvals={
+          paneSession
+            ? allApprovals.filter((entry) => entry.sessionId === paneSession.sessionId)
+            : []
+        }
+        onRespondPermission={respondPermission}
+        queuedPrompts={
+          paneSession
+            ? promptQueue.queue.filter((entry) => entry.sessionId === paneSession.sessionId)
+            : []
+        }
+        onQueuePrompt={promptQueue.enqueue}
+        onSteerPrompt={(entry) =>
+          promptQueue.steer(
+            entry,
+            () =>
+              api.cancel({
+                sessionId: entry.sessionId,
+                presetId: presetIdForSession(entry.sessionId),
+              }),
+            executePrompt,
+          )
+        }
+        onStartEditQueuedPrompt={promptQueue.startEdit}
+        onUpdateQueuedPrompt={(id, patch) => {
+          const sid = promptQueue.update(id, patch);
+          if (sid) void promptQueue.drain(sid, executePrompt);
+          return Boolean(sid);
+        }}
+        onCancelEditQueuedPrompt={(id) => {
+          const sid = promptQueue.cancelEdit(id);
+          if (sid) void promptQueue.drain(sid, executePrompt);
+        }}
+        onSteerQueuedPrompt={(id, patch) =>
+          promptQueue.steerQueued(
+            id,
+            (sid) =>
+              api.cancel({
+                sessionId: sid,
+                presetId: presetIdForSession(sid),
+              }),
+            executePrompt,
+            patch,
+          )
+        }
+        onRemoveQueuedPrompt={(id) => {
+          const sid = promptQueue.remove(id);
+          if (sid) void promptQueue.drain(sid, executePrompt);
+        }}
+        onRetryQueuedPrompt={(id) => {
+          promptQueue.retry(id);
+          if (paneSession) void promptQueue.drain(paneSession.sessionId, executePrompt);
+        }}
+        onSendPrompt={(blocks) => handleSendPromptForPane(pane.id, blocks)}
+        onConfigOptionsUpdated={(sid, configOptions) => {
+          const ownerPreset = presetIdForSession(sid);
+          rememberConfigTemplate(ownerPreset, configOptions);
+          setSessions((current) => {
+            const nextState = applySessionMetadata(current[sid] ?? createSessionState(), {
+              configOptions,
+            });
+            const choices = extractConfigChoicesFromState({
+              configOptions: nextState.configOptions,
+              modes: nextState.modes ?? undefined,
+            });
+            if (Object.keys(choices).length > 0) {
+              saveSessionConfigChoices(ownerPreset, sid, choices);
+            }
+            return {
+              ...current,
+              [sid]: nextState,
+            };
+          });
+        }}
+        onModeUpdated={(sid, modeId) =>
+          setSessions((current) => {
+            const prev = current[sid];
+            if (!prev) return current;
+            const ownerPreset = presetIdForSession(sid);
+            const next = applySessionUpdate(prev, {
+              sessionUpdate: "current_mode_update",
+              currentModeId: modeId,
+            });
+            rememberConfigTemplate(ownerPreset, next.configOptions, next.modes);
+            const choices = extractConfigChoicesFromState({
+              configOptions: next.configOptions,
+              modes: next.modes ?? undefined,
+            });
+            if (Object.keys(choices).length > 0) {
+              saveSessionConfigChoices(ownerPreset, sid, choices);
+            }
+            return {
+              ...current,
+              [sid]: next,
+            };
+          })
+        }
+        onAuthRequired={onAuthRequired}
+        canCreateDraft={Boolean(paneDraft)}
+        isFocused={isFocused}
+        onSlashAction={async (action) => {
+          if (action === "new") openDraftInTargetPane(pane.id, paneProject ?? null);
+          else if (action === "diff") {
+            openRightFeature("git", { initialView: "uncommitted" });
+          }
+        }}
+      />
+    );
+  };
 
   return (
     <div
@@ -1894,12 +3075,97 @@ export function CodingWorkspace({
             )}
             {!pluginsView && (
               <>
+                <ContentWidthButton
+                  value={codingContentWidth}
+                  onChange={(width) => {
+                    try {
+                      setPreferences({ codingContentWidth: width });
+                    } catch {
+                      toast.error("偏好设置没有保存成功，请检查本地存储权限。");
+                    }
+                  }}
+                  menuLabel="Coding 内容宽度"
+                  size="icon"
+                  tooltip
+                  className="ml-auto shrink-0 hover:bg-foreground/20! data-[state=open]:bg-accent!"
+                />
+                <Tooltip>
+                  <DropdownMenu modal={false}>
+                    <TooltipTrigger asChild>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={cn(
+                            "shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!",
+                            isSplit && "bg-accent!",
+                          )}
+                          aria-label="分屏布局"
+                        >
+                          <Columns2 />
+                        </Button>
+                      </DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isSplit ? `分屏布局（${paneCount}/${MAX_SPLIT_PANES}）` : "分屏布局"}
+                    </TooltipContent>
+                    <DropdownMenuContent align="end" className="w-max whitespace-nowrap">
+                      <DropdownMenuItem
+                        disabled={!canSplitMore}
+                        onSelect={() =>
+                          splitWithNewDraft(
+                            workspace.focusedPaneId,
+                            "right",
+                            currentProject ?? null,
+                          )
+                        }
+                      >
+                        <Columns2 aria-hidden="true" />
+                        向右分屏新建聊天
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={!canSplitMore}
+                        onSelect={() =>
+                          splitWithNewDraft(
+                            workspace.focusedPaneId,
+                            "bottom",
+                            currentProject ?? null,
+                          )
+                        }
+                      >
+                        <Rows2 aria-hidden="true" />
+                        向下分屏新建聊天
+                      </DropdownMenuItem>
+                      {isSplit && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setWorkspace((current) => closePane(current, current.focusedPaneId))
+                            }
+                          >
+                            <X aria-hidden="true" />
+                            关闭当前窗格
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setWorkspace((current) => collapseToSinglePane(current))
+                            }
+                          >
+                            <Square aria-hidden="true" />
+                            合并为单屏
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
+                      className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
                       aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
                       aria-expanded={sessionOpen}
                       aria-controls={sessionOpen ? "coding-session" : undefined}
@@ -1970,152 +3236,118 @@ export function CodingWorkspace({
                   variant="ghost"
                   className="w-full justify-start gap-2 hover:bg-foreground/20!"
                   disabled={busy}
+                  draggable={!busy}
+                  onDragStart={(event) => startSidebarNewChatDrag(null, event)}
+                  onDragEnd={clearDrag}
                   onClick={() => openDraft(null)}
                 >
                   <SquarePen /> 新聊天
                 </Button>
-                <Button
-                  variant="ghost"
-                  className={`w-full justify-start gap-2 ${
-                    pluginsView && !pluginsContextProject
-                      ? "bg-accent hover:bg-foreground/25!"
-                      : "hover:bg-foreground/20!"
-                  }`}
-                  aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
-                  onClick={openGlobalPlugins}
-                >
-                  <Puzzle /> 插件
-                </Button>
+                {sidebarViewPrefs.filters.showPlugins && (
+                  <Button
+                    variant="ghost"
+                    className={`w-full justify-start gap-2 ${
+                      pluginsView && !pluginsContextProject
+                        ? "bg-accent hover:bg-foreground/25!"
+                        : "hover:bg-foreground/20!"
+                    }`}
+                    aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
+                    onClick={openGlobalPlugins}
+                  >
+                    <Puzzle /> 插件
+                  </Button>
+                )}
               </header>
 
-              <SidebarSection
-                label="项目"
-                open={projectsOpen}
-                onOpenChange={setProjectsOpen}
-                actions={
-                  <>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          className="hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
-                          aria-label="项目会话选项"
-                          disabled={busy}
-                        >
-                          <Ellipsis />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-max! whitespace-nowrap">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            void queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
-                            void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
-                          }}
-                        >
-                          <RefreshCw /> 刷新本机项目与会话
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="hover:bg-foreground/20! data-[state=open]:bg-foreground/20! data-[state=open]:opacity-100!"
-                      data-state={pickingProject ? "open" : undefined}
-                      disabled={busy}
-                      aria-label="选择目录"
-                      title="添加项目目录"
-                      onClick={() =>
-                        void runAction(async () => {
-                          await pickProject();
-                        }, "无法选择项目目录。")
-                      }
-                    >
-                      <Plus />
-                    </Button>
-                  </>
+              <CodingSidebarList
+                viewModel={sidebarViewModel}
+                prefs={sidebarViewPrefs}
+                onChangePrefs={updateSidebarViewPrefs}
+                availableAgents={availableAgentsForMenu}
+                agentLabels={agentLabels}
+                unreadCount={unreadSessionIds.size}
+                expandedGroups={expandedGroups}
+                onToggleGroup={toggleGroup}
+                loadingProjects={savedProjectsQuery.isPending}
+                loadingSessions={
+                  sidebarViewPrefs.archivedOnly
+                    ? archivedSessionsQuery.isPending
+                    : canListSessions && allSessionsQuery.isPending
                 }
-              >
-                {savedProjectsQuery.isPending && !projects.length && (
-                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                    正在读取本机项目…
-                  </p>
-                )}
-                {!savedProjectsQuery.isPending && !projects.length && (
-                  <p className="px-2.5 py-1 text-sm text-muted-foreground">还没有项目</p>
-                )}
-                <ProjectPicker
-                  projects={projects}
-                  expandedProjects={expandedProjects}
-                  disabled={busy}
-                  onToggle={toggleProject}
-                  onNewThread={(path) => openDraft(path)}
-                  actions={projectActions}
-                  renderThreads={(path) => (
-                    <ProjectSessions
-                      items={sessionsByProject[path] ?? []}
-                      loading={canListSessions && allSessionsQuery.isPending}
-                      error={canListSessions && allSessionsQuery.isError}
-                      onRetry={() => void allSessionsQuery.refetch()}
-                      sessions={sessions}
-                      pendingApprovalSessionIds={pendingApprovalSessionIds}
-                      unreadSessionIds={unreadSessionIds}
-                      activeId={pluginsView ? undefined : active?.sessionId}
-                      busy={busy}
-                      onOpen={(info) =>
-                        void loadExistingSession(
-                          {
-                            sessionId: info.sessionId,
-                            cwd: info.cwd,
-                            project: path,
-                            presetId: info.presetId,
-                          },
-                          info,
-                        )
-                      }
-                      actions={sessionActions}
-                    />
-                  )}
-                />
-              </SidebarSection>
-
-              <SidebarSection label="最近" open={recentOpen} onOpenChange={setRecentOpen}>
-                {allSessionsQuery.isPending && !recentSessions.length ? (
-                  <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-                    正在读取会话…
-                  </p>
-                ) : !recentSessions.length ? (
-                  <p className="px-2.5 py-1 text-sm text-muted-foreground">暂无未归属项目的对话</p>
-                ) : (
-                  <ul aria-label="最近会话" className="flex min-w-0 flex-col gap-1">
-                    {recentSessions.map((info) => (
-                      <SessionRow
-                        key={info.sessionId}
-                        title={sessionDisplayTitle(info, sessions[info.sessionId])}
-                        active={!pluginsView && active?.sessionId === info.sessionId}
-                        indicator={resolveSessionIndicator({
-                          hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
-                          isRunning: isSessionRunning(sessions[info.sessionId]),
-                          isUnread: unreadSessionIds.has(info.sessionId),
-                        })}
-                        disabled={busy}
-                        actions={sessionActions(info)}
-                        onOpen={() =>
-                          void loadExistingSession(
-                            {
-                              sessionId: info.sessionId,
-                              cwd: info.cwd,
-                              project: undefined,
-                              presetId: info.presetId,
-                            },
-                            info,
-                          )
-                        }
-                      />
-                    ))}
-                  </ul>
-                )}
-              </SidebarSection>
+                sessionsError={
+                  sidebarViewPrefs.archivedOnly
+                    ? archivedSessionsQuery.isError
+                    : canListSessions && allSessionsQuery.isError
+                }
+                onRetrySessions={() => {
+                  if (sidebarViewPrefs.archivedOnly) {
+                    void archivedSessionsQuery.refetch();
+                  } else {
+                    void allSessionsQuery.refetch();
+                  }
+                }}
+                disabled={busy}
+                activeSessionId={pluginsView ? undefined : active?.sessionId}
+                openInSplitIds={pluginsView ? undefined : openInSplitSessionIds}
+                resolveSessionTitle={(item) =>
+                  sessionDisplayTitle(
+                    item.info,
+                    sessions[item.info.sessionId],
+                    findSessionMeta(item.info),
+                  )
+                }
+                onPickProject={() =>
+                  void runAction(async () => {
+                    await pickProject();
+                  }, "无法选择项目目录。")
+                }
+                onOpenSession={(item) => {
+                  if (item.archived) {
+                    toast.info("该对话已归档，点击恢复后可继续对话");
+                    return;
+                  }
+                  void loadExistingSession(
+                    {
+                      sessionId: item.info.sessionId,
+                      cwd: item.info.cwd,
+                      project: item.projectPath,
+                      presetId: item.info.presetId,
+                    },
+                    item.info,
+                  );
+                }}
+                onNewChatInProject={(targetPath) => openDraft(targetPath)}
+                onNewChatDragStart={startSidebarNewChatDrag}
+                onNewChatDragEnd={clearDrag}
+                onDragSessionStart={(item, event) => {
+                  if (item.archived) {
+                    event.preventDefault();
+                    return;
+                  }
+                  startSidebarSessionDrag(item.info, item.projectPath, event);
+                }}
+                onDragSessionEnd={clearDrag}
+                onQuickArchive={(info) =>
+                  void runAction(() => archiveSession(info), "无法归档对话。")
+                }
+                onQuickUnarchive={(info) =>
+                  void runAction(() => unarchiveSession(info), "无法恢复对话。")
+                }
+                onReorderProject={handleReorderProject}
+                onReorderSession={handleReorderSession}
+                projectActions={projectActions}
+                sessionActions={sessionActions}
+                onMarkAllRead={() => setUnreadSessionIds(clearAllUnread())}
+                onRefresh={() => {
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "projects"] });
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] });
+                  void queryClient.invalidateQueries({ queryKey: ["agent", "session-meta"] });
+                  if (needGitMeta) {
+                    void queryClient.invalidateQueries({ queryKey: ["agent", "project-git-meta"] });
+                  }
+                }}
+              />
             </div>
           </aside>
         </CodingSidebarPanel>
@@ -2132,205 +3364,55 @@ export function CodingWorkspace({
           minSize={MAIN_MIN_WIDTH}
           className="flex min-w-0 bg-background"
         >
-          <div className="flex min-w-0 flex-1">
+          <div className="relative flex min-w-0 flex-1">
             <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
-              <CodingMain
-                key={
-                  active && boundDraft?.sessionId === active.sessionId
-                    ? boundDraft.key
-                    : (active?.sessionId ?? draft?.key ?? project)
-                }
-                api={api}
-                agentName={agentDisplayName}
-                agentOptions={agentOptions}
-                selectedAgentId={activeSessionPresetId}
-                onSelectAgent={(nextPresetId) => {
-                  if (!draft || active) return;
-                  setDraft((current) =>
-                    current
-                      ? { ...current, presetId: nextPresetId, modeOverride: undefined }
-                      : current,
-                  );
-                  saveProjectAgentPreset(draft.project ?? undefined, nextPresetId);
-                  setDraftConfigRevision((n) => n + 1);
+              <CodingSplitView
+                workspace={workspace}
+                draggingPayload={draggingPayload}
+                canSplitDrag={canSplitDrag}
+                getPaneMeta={getPaneMeta}
+                renderPane={renderChatPane}
+                onFocusPane={(paneId) => setWorkspace((current) => setFocusedPane(current, paneId))}
+                onClosePane={(paneId) => setWorkspace((current) => closePane(current, paneId))}
+                onSplitNewDraft={(paneId, position) => {
+                  const target = workspaceRef.current.panes[paneId];
+                  const targetProject =
+                    target?.content.kind === "session"
+                      ? (target.content.project ?? null)
+                      : target?.content.kind === "draft"
+                        ? target.content.project
+                        : (currentProject ?? null);
+                  splitWithNewDraft(paneId, position, targetProject);
                 }}
-                onManageAgents={() =>
-                  void navigate({
-                    to: "/settings/coding/editor",
-                    state: { settingsReturnTo: "/" },
-                  })
+                onBranchResize={(splitId, sizes) =>
+                  setWorkspace((current) => updateBranchSizes(current, splitId, sizes))
                 }
-                capabilities={capabilitiesForPreset(activeSessionPresetId)}
-                localMcps={extractLocalMcpStatuses(agentStatus)}
-                localSkills={activeLocalSkills}
-                project={currentProject}
-                projectMenuDisabled={busy}
-                projects={projects}
-                onSelectProject={selectComposerProject}
-                onChooseProject={() =>
-                  void runAction(async () => {
-                    const path = await pickProject();
-                    if (path) selectComposerProject(path);
-                  }, "无法选择项目目录。")
-                }
-                sessionId={active?.sessionId}
-                sessionPresetId={active?.presetId}
-                sessionState={activeSessionState}
-                draftConfigOptions={draftConfig?.configOptions}
-                draftModes={draftConfig?.modes}
-                draftAvailableCommands={
-                  effectiveTemplatesByPreset[activeSessionPresetId]?.availableCommands
-                }
-                onDraftConfigChange={(configId, value) => {
-                  if (!draft) return;
-                  const activeDraftPresetId = enabledAgentById.has(draft.presetId)
-                    ? draft.presetId
-                    : defaultPresetId;
-                  const activeTemplate = effectiveTemplatesByPreset[activeDraftPresetId];
-                  const modeOption = activeTemplate?.configOptions.find(
-                    (option) =>
-                      option.type === "select" &&
-                      (option.category === "mode" || option.id === "mode"),
-                  );
-                  const isModeConfig =
-                    configId === "mode" || Boolean(modeOption && configId === modeOption.id);
-                  if (isModeConfig && typeof value === "string") {
-                    setDraft((current) =>
-                      current ? { ...current, modeOverride: value } : current,
-                    );
-                  }
-                  saveProjectConfigChoice(
-                    draft.project ?? undefined,
-                    configId,
-                    value,
-                    activeDraftPresetId,
-                  );
-                  setDraftConfigRevision((n) => n + 1);
-                }}
-                draftKey={composerDraftKey({
-                  sessionId: active?.sessionId,
-                  draftProject: !active && draft ? draft.project : undefined,
-                })}
-                loading={Boolean(
-                  active && loadingSessionId === active.sessionId && !previewSnapshot,
-                )}
-                syncing={isBackgroundSyncing}
-                restoring={restoring}
-                loadError={loadError}
-                onRetryLoad={
-                  active
-                    ? () => void loadExistingSession(active, activeInfo, { forceReload: true })
-                    : undefined
-                }
-                onDeleteSession={
-                  active && activeInfo ? () => setDeleteTarget(activeInfo) : undefined
-                }
-                error={error}
-                approvals={approvals}
-                onRespondPermission={respondPermission}
-                queuedPrompts={promptQueue.queue.filter(
-                  (entry) => entry.sessionId === active?.sessionId,
-                )}
-                onQueuePrompt={promptQueue.enqueue}
-                onSteerPrompt={(entry) =>
-                  promptQueue.steer(
-                    entry,
-                    () => api.cancel({ sessionId: entry.sessionId, presetId: active?.presetId }),
-                    executePrompt,
-                  )
-                }
-                onStartEditQueuedPrompt={promptQueue.startEdit}
-                onUpdateQueuedPrompt={(id, patch) => {
-                  const sid = promptQueue.update(id, patch);
-                  if (sid) void promptQueue.drain(sid, executePrompt);
-                  return Boolean(sid);
-                }}
-                onCancelEditQueuedPrompt={(id) => {
-                  const sid = promptQueue.cancelEdit(id);
-                  if (sid) void promptQueue.drain(sid, executePrompt);
-                }}
-                onSteerQueuedPrompt={(id, patch) =>
-                  promptQueue.steerQueued(
-                    id,
-                    (sid) =>
-                      api.cancel({
-                        sessionId: sid,
-                        presetId:
-                          allSessionsRef.current.find((item) => item.sessionId === sid)?.presetId ??
-                          active?.presetId,
-                      }),
-                    executePrompt,
-                    patch,
-                  )
-                }
-                onRemoveQueuedPrompt={(id) => {
-                  const sid = promptQueue.remove(id);
-                  if (sid) void promptQueue.drain(sid, executePrompt);
-                }}
-                onRetryQueuedPrompt={(id) => {
-                  promptQueue.retry(id);
-                  if (active) void promptQueue.drain(active.sessionId, executePrompt);
-                }}
-                onSendPrompt={handleSendPrompt}
-                onConfigOptionsUpdated={(sid, configOptions) => {
-                  const ownerPreset = active?.presetId ?? defaultPresetId;
-                  rememberConfigTemplate(ownerPreset, configOptions);
-                  setSessions((current) => {
-                    const nextState = applySessionMetadata(current[sid] ?? createSessionState(), {
-                      configOptions,
-                    });
-                    const choices = extractConfigChoicesFromState({
-                      configOptions: nextState.configOptions,
-                      modes: nextState.modes ?? undefined,
-                    });
-                    if (Object.keys(choices).length > 0) {
-                      saveSessionConfigChoices(ownerPreset, sid, choices);
-                    }
-                    return {
-                      ...current,
-                      [sid]: nextState,
-                    };
-                  });
-                }}
-                onModeUpdated={(sid, modeId) =>
-                  setSessions((current) => {
-                    const prev = current[sid];
-                    if (!prev) return current;
-                    const ownerPreset = active?.presetId ?? defaultPresetId;
-                    const next = applySessionUpdate(prev, {
-                      sessionUpdate: "current_mode_update",
-                      currentModeId: modeId,
-                    });
-                    rememberConfigTemplate(ownerPreset, next.configOptions, next.modes);
-                    const choices = extractConfigChoicesFromState({
-                      configOptions: next.configOptions,
-                      modes: next.modes ?? undefined,
-                    });
-                    if (Object.keys(choices).length > 0) {
-                      saveSessionConfigChoices(ownerPreset, sid, choices);
-                    }
-                    return {
-                      ...current,
-                      [sid]: next,
-                    };
-                  })
-                }
-                onAuthRequired={onAuthRequired}
-                canCreateDraft={Boolean(!active && draft)}
-                onSlashAction={async (action) => {
-                  if (action === "new") openDraft(currentProject ?? null);
-                  else if (action === "diff") {
-                    openRightFeature("git", { initialView: "uncommitted" });
-                  }
-                }}
+                onStartPaneDrag={handleStartPaneDrag}
+                onEndDrag={clearDrag}
+                onDropOnPane={handleDropOnPane}
               />
             </div>
             {pluginsView && (
-              <CodingPluginsPage
-                projectPath={pluginsContextProject}
-                tabRequest={pluginsTabRequest}
-                onClearProject={() => setPluginsContextProject(undefined)}
-              />
+              <>
+                <CodingPluginsPage
+                  projectPath={pluginsContextProject}
+                  tabRequest={pluginsTabRequest}
+                  onClearProject={() => setPluginsContextProject(undefined)}
+                />
+                <PluginsDropOverlay
+                  draggingPayload={draggingPayload}
+                  canSplitDrag={canSplitDrag}
+                  onDrop={(zone) =>
+                    handleDropOnPane(
+                      workspaceRef.current.focusedPaneId ||
+                        collectPaneIds(workspaceRef.current.root)[0] ||
+                        "",
+                      zone,
+                    )
+                  }
+                  onEndDrag={clearDrag}
+                />
+              </>
             )}
             {sessionOpen && !pluginsView && (
               <CodingSessionPanel
@@ -2343,7 +3425,10 @@ export function CodingWorkspace({
                 onOpenPlugins={openGlobalPlugins}
                 onCompact={
                   active
-                    ? () => void handleSendPrompt([{ type: "text", text: "/compact" }])
+                    ? () =>
+                        void handleSendPromptForPane(workspace.focusedPaneId, [
+                          { type: "text", text: "/compact" },
+                        ])
                     : undefined
                 }
                 onCancelTurn={
@@ -2358,7 +3443,9 @@ export function CodingWorkspace({
                 onAskAgentStopTool={
                   active
                     ? async (item) => {
-                        await handleSendPrompt([{ type: "text", text: buildStopToolPrompt(item) }]);
+                        await handleSendPromptForPane(workspace.focusedPaneId, [
+                          { type: "text", text: buildStopToolPrompt(item) },
+                        ]);
                       }
                     : undefined
                 }
@@ -2438,7 +3525,11 @@ export function CodingWorkspace({
             <AlertDialogDescription>
               「
               {deleteTarget
-                ? sessionDisplayTitle(deleteTarget, sessions[deleteTarget.sessionId])
+                ? sessionDisplayTitle(
+                    deleteTarget,
+                    sessions[deleteTarget.sessionId],
+                    findSessionMeta(deleteTarget),
+                  )
                 : ""}
               」将从 SoloLab 中永久移除，此操作无法撤销。
             </AlertDialogDescription>
@@ -2458,6 +3549,37 @@ export function CodingWorkspace({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <DeleteProjectDialog
+        target={deleteProjectTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteProjectTarget(undefined);
+        }}
+        onConfirm={(path) => {
+          void runAction(() => confirmDeleteProject(path), "无法删除项目。");
+        }}
+      />
+
+      <RenameSessionDialog
+        open={Boolean(renameTarget)}
+        initialTitle={
+          renameTarget
+            ? sessionDisplayTitle(
+                renameTarget,
+                sessions[renameTarget.sessionId],
+                findSessionMeta(renameTarget),
+              )
+            : ""
+        }
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(undefined);
+        }}
+        onSave={(title) => {
+          if (renameTarget) {
+            void runAction(() => renameSession(renameTarget, title), "无法重命名对话。");
+          }
+        }}
+      />
     </div>
   );
 }
@@ -2496,186 +3618,5 @@ function CodingSidebarPanel({
     >
       {children}
     </ResizablePanel>
-  );
-}
-
-function SidebarSection({
-  label,
-  open,
-  onOpenChange,
-  actions,
-  children,
-}: {
-  label: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="flex min-w-0 flex-col gap-1">
-      <div className="group/section flex items-center gap-2">
-        <h2 className="min-w-0 flex-1">
-          <CollapsibleTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start px-2.5! text-xs text-muted-foreground hover:bg-transparent! hover:text-muted-foreground! aria-expanded:bg-transparent! aria-expanded:text-muted-foreground!"
-            >
-              {label}
-            </Button>
-          </CollapsibleTrigger>
-        </h2>
-        {actions && (
-          <div className="pointer-events-none flex items-center opacity-0 group-hover/section:pointer-events-auto group-hover/section:opacity-100 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100">
-            {actions}
-          </div>
-        )}
-      </div>
-      <CollapsibleContent className="flex min-w-0 flex-col gap-1">{children}</CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function ProjectSessions({
-  items,
-  loading,
-  error,
-  onRetry,
-  sessions,
-  pendingApprovalSessionIds,
-  unreadSessionIds,
-  activeId,
-  busy,
-  onOpen,
-  actions,
-}: {
-  items: AgentSessionInfo[];
-  loading: boolean;
-  error: boolean;
-  onRetry: () => void;
-  sessions: Record<string, AgentSessionState>;
-  pendingApprovalSessionIds: ReadonlySet<string>;
-  unreadSessionIds: ReadonlySet<string>;
-  activeId?: string;
-  busy: boolean;
-  onOpen: (info: AgentSessionInfo) => void;
-  actions: (info: AgentSessionInfo) => RowAction[];
-}) {
-  return (
-    <>
-      {loading && !items.length && (
-        <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-          正在读取会话…
-        </p>
-      )}
-      {error && !items.length && (
-        <div className="flex flex-col items-start gap-1 px-2.5 py-1">
-          <p role="alert" className="text-sm text-destructive">
-            无法读取会话。
-          </p>
-          <Button size="sm" variant="outline" onClick={onRetry}>
-            重试
-          </Button>
-        </div>
-      )}
-      {!loading && !error && !items.length && (
-        <p className="px-2.5 py-1 text-sm text-muted-foreground">此项目还没有会话</p>
-      )}
-      <ul aria-label="项目会话" className="flex flex-col gap-1">
-        {items.map((info) => (
-          <SessionRow
-            key={info.sessionId}
-            title={sessionDisplayTitle(info, sessions[info.sessionId])}
-            active={activeId === info.sessionId}
-            indicator={resolveSessionIndicator({
-              hasPendingApproval: pendingApprovalSessionIds.has(info.sessionId),
-              isRunning: isSessionRunning(sessions[info.sessionId]),
-              isUnread: unreadSessionIds.has(info.sessionId),
-            })}
-            indent
-            disabled={busy}
-            actions={actions(info)}
-            onOpen={() => onOpen(info)}
-          />
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function SessionRow({
-  title,
-  active,
-  indicator,
-  indent,
-  disabled,
-  actions,
-  onOpen,
-}: {
-  title: string;
-  active: boolean;
-  indicator?: SessionIndicator;
-  indent?: boolean;
-  disabled: boolean;
-  actions: RowAction[];
-  onOpen: () => void;
-}) {
-  return (
-    <li className={indent ? "min-w-0 pl-4" : "min-w-0"}>
-      <RowContextMenu actions={actions} disabled={disabled}>
-        <div
-          className={`group/thread flex min-w-0 items-center rounded-lg ${
-            active
-              ? "bg-accent text-accent-foreground hover:bg-foreground/25 has-[[data-state=open]]:bg-foreground/25"
-              : "hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20"
-          }`}
-        >
-          <Button
-            variant="ghost"
-            className="min-w-0 flex-1 justify-start gap-2 hover:bg-transparent!"
-            disabled={disabled}
-            aria-current={active ? "page" : undefined}
-            title={title}
-            onClick={onOpen}
-          >
-            {indicator === "approval" ? (
-              <span
-                role="img"
-                aria-label="等待权限审批"
-                title="等待权限审批"
-                className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
-              />
-            ) : indicator === "running" ? (
-              <span
-                role="img"
-                aria-label="正在回复"
-                title="正在回复"
-                className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
-              />
-            ) : indicator === "unread" ? (
-              <span
-                role="img"
-                aria-label="回复完成，未读"
-                title="回复完成（未读）"
-                className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
-              />
-            ) : null}
-            <span
-              className={
-                indicator === "unread" ? "truncate font-medium text-foreground" : "truncate"
-              }
-            >
-              {title}
-            </span>
-          </Button>
-          {actions.length > 0 && (
-            <div className="flex shrink-0 items-center pr-1 opacity-0 group-hover/thread:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
-              <RowMenuButton actions={actions} label={`${title}的操作`} disabled={disabled} />
-            </div>
-          )}
-        </div>
-      </RowContextMenu>
-    </li>
   );
 }

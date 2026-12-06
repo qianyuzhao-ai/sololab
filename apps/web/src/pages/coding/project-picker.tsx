@@ -1,5 +1,5 @@
 import { Folder, FolderOpen, SquarePen } from "lucide-react";
-import type { ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { projectDisplayName } from "../../lib/coding/project-grouping.ts";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
@@ -12,6 +12,8 @@ export function ProjectPicker({
   disabled,
   onToggle,
   onNewThread,
+  onNewThreadDragStart,
+  onNewThreadDragEnd,
   actions,
   renderThreads,
 }: {
@@ -20,6 +22,8 @@ export function ProjectPicker({
   disabled: boolean;
   onToggle: (path: string) => void;
   onNewThread: (path: string) => void;
+  onNewThreadDragStart?: (path: string, event: DragEvent<HTMLElement>) => void;
+  onNewThreadDragEnd?: () => void;
   /** 项目的操作，「…」菜单和右键菜单共用。 */
   actions: (path: string) => RowAction[];
   renderThreads: (path: string) => ReactNode;
@@ -54,8 +58,13 @@ export function ProjectPicker({
                   size="icon-xs"
                   className="hover:bg-foreground/20!"
                   aria-label={`在 ${projectDisplayName(path)} 新建聊天`}
-                  title="从项目新建聊天"
+                  title="从项目新建聊天（可拖入右侧分屏）"
                   disabled={disabled}
+                  draggable={!disabled && Boolean(onNewThreadDragStart)}
+                  onDragStart={
+                    onNewThreadDragStart ? (event) => onNewThreadDragStart(path, event) : undefined
+                  }
+                  onDragEnd={onNewThreadDragEnd}
                   onClick={() => onNewThread(path)}
                 >
                   <SquarePen />

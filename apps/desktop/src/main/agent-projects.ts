@@ -1,9 +1,10 @@
 /**
  * Coding 工作台本地项目目录列表（持久化在 userData/agent-projects.json）。
  *
- * 作为项目分组的唯一数据源：同时保存「用户添加的项目列表」和「用户显式从侧栏移除（隐藏）的目录」，
- * 避免自动发现历史会话 cwd 时把用户已经移除的项目重新拉回来。
- * 写文件用临时文件原子改名避免写坏，向后兼容旧版数组 JSON 格式。
+ * 保存「用户添加的项目列表」「已置顶的项目列表」以及「手动排序的项目顺序」。
+ * 不再维护任何 hidden 黑名单：移除/删除项目时直接清理该项目与会话，
+ * 之后若用户重新添加或新建会话，项目自然会作为干净分组重新出现。
+ * 写文件用临时文件原子改名避免写坏，向后兼容旧版数组 JSON 与带遗留 hidden 字段的对象格式。
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
@@ -11,8 +12,21 @@ import type { AgentProject, AgentProjectsSnapshot } from "../shared/agent.ts";
 
 type StoredProjects = {
   projects: AgentProject[];
-  hidden: string[];
+  pinnedProjects: string[];
+  manualOrder: string[];
 };
+
+function safeDecode(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function normalizePath(raw: string): string {
+  return resolve(safeDecode(raw.trim()));
+}
 
 function parseProjectList(raw: unknown): AgentProject[] {
   if (!Array.isArray(raw)) return [];
@@ -28,7 +42,7 @@ function parseProjectList(raw: unknown): AgentProject[] {
     }
     const rawPath = (item as { path: string }).path.trim();
     if (!rawPath || !isAbsolute(rawPath)) continue;
-    const normalized = resolve(rawPath);
+    const normalized = normalizePath(rawPath);
     if (seen.has(normalized)) continue;
     seen.add(normalized);
     const name =
@@ -45,7 +59,7 @@ function parseProjectList(raw: unknown): AgentProject[] {
   return list;
 }
 
-function parseHiddenList(raw: unknown): string[] {
+function parsePathList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const list: string[] = [];
@@ -53,12 +67,20 @@ function parseHiddenList(raw: unknown): string[] {
     if (typeof item !== "string") continue;
     const trimmed = item.trim();
     if (!trimmed || !isAbsolute(trimmed)) continue;
-    const normalized = resolve(trimmed);
+    const normalized = normalizePath(trimmed);
     if (seen.has(normalized)) continue;
     seen.add(normalized);
     list.push(normalized);
   }
   return list;
+}
+
+function snapshotOf(state: StoredProjects): AgentProjectsSnapshot {
+  return {
+    projects: [...state.projects],
+    pinnedProjects: [...state.pinnedProjects],
+    manualOrder: [...state.manualOrder],
+  };
 }
 
 export class AgentProjectsStore {
@@ -72,20 +94,17 @@ export class AgentProjectsStore {
 
   async list(): Promise<AgentProjectsSnapshot> {
     const state = await this.#load();
-    return {
-      projects: [...state.projects],
-      hidden: [...state.hidden],
-    };
+    return snapshotOf(state);
   }
 
-  /** 添加一个项目目录（按绝对路径规范化并去重，并从隐藏列表中移除），返回最新快照。 */
+  /** 添加一个项目目录（按绝对路径规范化并去重），返回最新快照。 */
   async add(projectPath: string): Promise<AgentProjectsSnapshot> {
     const trimmed = projectPath.trim();
     if (!trimmed || !isAbsolute(trimmed)) {
       throw new Error("项目路径必须是绝对路径");
     }
-    const normalized = resolve(trimmed);
-    let result: AgentProjectsSnapshot = { projects: [], hidden: [] };
+    const normalized = normalizePath(trimmed);
+    let result: AgentProjectsSnapshot = { projects: [], pinnedProjects: [], manualOrder: [] };
     const run = this.#writes.then(async () => {
       const state = await this.#load();
       let changed = false;
@@ -97,32 +116,24 @@ export class AgentProjectsStore {
         });
         changed = true;
       }
-      const nextHidden = state.hidden.filter((item) => item !== normalized);
-      if (nextHidden.length !== state.hidden.length) {
-        state.hidden.splice(0, state.hidden.length, ...nextHidden);
-        changed = true;
-      }
       if (changed) {
         await this.#persist(state);
       }
-      result = {
-        projects: [...state.projects],
-        hidden: [...state.hidden],
-      };
+      result = snapshotOf(state);
     });
     this.#writes = run.catch(() => {});
     await run;
     return result;
   }
 
-  /** 从侧栏移除一个项目目录（同时记入隐藏列表，避免被自动发现重新拉回），返回最新快照。 */
+  /** 从侧栏项目列表中移除一个目录（同步清理其置顶与手动排序记录），不留黑名单。 */
   async remove(projectPath: string): Promise<AgentProjectsSnapshot> {
     const trimmed = projectPath.trim();
     if (!trimmed || !isAbsolute(trimmed)) {
       throw new Error("项目路径必须是绝对路径");
     }
-    const normalized = resolve(trimmed);
-    let result: AgentProjectsSnapshot = { projects: [], hidden: [] };
+    const normalized = normalizePath(trimmed);
+    let result: AgentProjectsSnapshot = { projects: [], pinnedProjects: [], manualOrder: [] };
     const run = this.#writes.then(async () => {
       const state = await this.#load();
       let changed = false;
@@ -131,17 +142,70 @@ export class AgentProjectsStore {
         state.projects.splice(0, state.projects.length, ...nextProjects);
         changed = true;
       }
-      if (!state.hidden.includes(normalized)) {
-        state.hidden.push(normalized);
+      const nextPinned = state.pinnedProjects.filter((item) => item !== normalized);
+      if (nextPinned.length !== state.pinnedProjects.length) {
+        state.pinnedProjects.splice(0, state.pinnedProjects.length, ...nextPinned);
+        changed = true;
+      }
+      const nextOrder = state.manualOrder.filter((item) => item !== normalized);
+      if (nextOrder.length !== state.manualOrder.length) {
+        state.manualOrder.splice(0, state.manualOrder.length, ...nextOrder);
         changed = true;
       }
       if (changed) {
         await this.#persist(state);
       }
-      result = {
-        projects: [...state.projects],
-        hidden: [...state.hidden],
-      };
+      result = snapshotOf(state);
+    });
+    this.#writes = run.catch(() => {});
+    await run;
+    return result;
+  }
+
+  /** 置顶或取消置顶一个项目目录（同时兼容自动发现的项目）。 */
+  async setPinned(projectPath: string, pinned: boolean): Promise<AgentProjectsSnapshot> {
+    const trimmed = projectPath.trim();
+    if (!trimmed || !isAbsolute(trimmed)) {
+      throw new Error("项目路径必须是绝对路径");
+    }
+    const normalized = normalizePath(trimmed);
+    let result: AgentProjectsSnapshot = { projects: [], pinnedProjects: [], manualOrder: [] };
+    const run = this.#writes.then(async () => {
+      const state = await this.#load();
+      let changed = false;
+      const exists = state.pinnedProjects.includes(normalized);
+      if (pinned && !exists) {
+        state.pinnedProjects.push(normalized);
+        changed = true;
+      } else if (!pinned && exists) {
+        const nextPinned = state.pinnedProjects.filter((item) => item !== normalized);
+        state.pinnedProjects.splice(0, state.pinnedProjects.length, ...nextPinned);
+        changed = true;
+      }
+      if (changed) {
+        await this.#persist(state);
+      }
+      result = snapshotOf(state);
+    });
+    this.#writes = run.catch(() => {});
+    await run;
+    return result;
+  }
+
+  /** 保存用户手动拖拽后的项目排序顺序。 */
+  async setManualOrder(paths: readonly string[]): Promise<AgentProjectsSnapshot> {
+    const normalizedOrder = parsePathList(paths);
+    let result: AgentProjectsSnapshot = { projects: [], pinnedProjects: [], manualOrder: [] };
+    const run = this.#writes.then(async () => {
+      const state = await this.#load();
+      const sameLength = normalizedOrder.length === state.manualOrder.length;
+      const sameItems =
+        sameLength && normalizedOrder.every((item, index) => item === state.manualOrder[index]);
+      if (!sameItems) {
+        state.manualOrder.splice(0, state.manualOrder.length, ...normalizedOrder);
+        await this.#persist(state);
+      }
+      result = snapshotOf(state);
     });
     this.#writes = run.catch(() => {});
     await run;
@@ -160,18 +224,27 @@ export class AgentProjectsStore {
       (raw) => {
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          return { projects: parseProjectList(parsed), hidden: [] };
+          return {
+            projects: parseProjectList(parsed),
+            pinnedProjects: [],
+            manualOrder: [],
+          };
         }
         if (typeof parsed === "object" && parsed !== null) {
-          const obj = parsed as { projects?: unknown; hidden?: unknown };
-          const projects = parseProjectList(obj.projects);
-          const projectPaths = new Set(projects.map((item) => item.path));
-          const hidden = parseHiddenList(obj.hidden).filter((path) => !projectPaths.has(path));
-          return { projects, hidden };
+          const obj = parsed as {
+            projects?: unknown;
+            pinnedProjects?: unknown;
+            manualOrder?: unknown;
+          };
+          return {
+            projects: parseProjectList(obj.projects),
+            pinnedProjects: parsePathList(obj.pinnedProjects),
+            manualOrder: parsePathList(obj.manualOrder),
+          };
         }
-        return { projects: [], hidden: [] };
+        return { projects: [], pinnedProjects: [], manualOrder: [] };
       },
-      () => ({ projects: [], hidden: [] }),
+      () => ({ projects: [], pinnedProjects: [], manualOrder: [] }),
     );
     return this.#state;
   }

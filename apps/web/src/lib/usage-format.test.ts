@@ -19,6 +19,8 @@ describe("usage-format", () => {
   it("格式化重置倒计时与剩余时间比例", () => {
     const now = Date.parse("2026-12-04T08:00:00Z");
     expect(formatResetCountdown(null, now)).toBe("本周期未使用");
+    expect(formatResetCountdown("2026-12-04T07:58:00Z", now)).toBe("周期已重置，待刷新");
+    expect(formatResetCountdown("2026-12-04T07:59:15Z", now)).toBe("即将重置");
     expect(formatResetCountdown("2026-12-04T08:00:30Z", now)).toBe("即将重置");
     expect(formatResetCountdown("2026-12-04T10:13:00Z", now)).toBe("重置倒计时 2小时 13分");
     expect(formatResetCountdown("2026-12-07T10:00:00Z", now)).toBe("重置倒计时 3天 2小时");

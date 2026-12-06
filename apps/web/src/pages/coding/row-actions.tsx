@@ -1,4 +1,4 @@
-import { Ellipsis, type LucideIcon } from "lucide-react";
+import { Check, Ellipsis, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -6,6 +6,9 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "../../components/ui/context-menu.tsx";
 import {
@@ -13,6 +16,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { cn } from "../../lib/utils.ts";
@@ -22,12 +28,98 @@ export type RowAction = {
   key: string;
   label: string;
   icon?: LucideIcon;
-  onSelect: () => void;
+  onSelect?: () => void;
   disabled?: boolean;
   destructive?: boolean;
   /** 在这一项上面画一条分隔线。 */
   separatorBefore?: boolean;
+  /** 可选勾选态（主要用于排序、分组等选项子菜单）。 */
+  checked?: boolean;
+  /** 可选二级子菜单（例如 Copy > / Fork > / Split >）。 */
+  children?: RowAction[];
 };
+
+function renderContextAction(action: RowAction): ReactNode {
+  const {
+    key,
+    label,
+    icon: Icon,
+    onSelect,
+    disabled,
+    destructive,
+    separatorBefore,
+    checked,
+    children,
+  } = action;
+  const content =
+    children && children.length > 0 ? (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger disabled={disabled}>
+          {Icon && <Icon />} {label}
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent className="w-max min-w-40 whitespace-nowrap">
+          {children.map(renderContextAction)}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    ) : (
+      <ContextMenuItem
+        variant={destructive ? "destructive" : "default"}
+        disabled={disabled}
+        onSelect={onSelect}
+      >
+        {Icon && <Icon />}
+        <span className="flex-1">{label}</span>
+        {checked && <Check className="ml-2 size-3.5" />}
+      </ContextMenuItem>
+    );
+
+  return (
+    <RowItem key={key} separator={separatorBefore} kind="context">
+      {content}
+    </RowItem>
+  );
+}
+
+function renderDropdownAction(action: RowAction): ReactNode {
+  const {
+    key,
+    label,
+    icon: Icon,
+    onSelect,
+    disabled,
+    destructive,
+    separatorBefore,
+    checked,
+    children,
+  } = action;
+  const content =
+    children && children.length > 0 ? (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger disabled={disabled}>
+          {Icon && <Icon />} {label}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent className="w-max min-w-40 whitespace-nowrap">
+          {children.map(renderDropdownAction)}
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+    ) : (
+      <DropdownMenuItem
+        variant={destructive ? "destructive" : "default"}
+        disabled={disabled}
+        onSelect={onSelect}
+      >
+        {Icon && <Icon />}
+        <span className="flex-1">{label}</span>
+        {checked && <Check className="ml-2 size-3.5" />}
+      </DropdownMenuItem>
+    );
+
+  return (
+    <RowItem key={key} separator={separatorBefore} kind="dropdown">
+      {content}
+    </RowItem>
+  );
+}
 
 /** 右键这一行时弹出同样的操作。children 必须是能接 ref 的单个元素。 */
 export function RowContextMenu({
@@ -45,35 +137,25 @@ export function RowContextMenu({
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-max min-w-44 whitespace-nowrap">
-        {actions.map(
-          ({ key, label, icon: Icon, onSelect, disabled, destructive, separatorBefore }) => (
-            <RowItem key={key} separator={separatorBefore} kind="context">
-              <ContextMenuItem
-                variant={destructive ? "destructive" : "default"}
-                disabled={disabled}
-                onSelect={onSelect}
-              >
-                {Icon && <Icon />} {label}
-              </ContextMenuItem>
-            </RowItem>
-          ),
-        )}
+        {actions.map(renderContextAction)}
       </ContextMenuContent>
     </ContextMenu>
   );
 }
 
-/** 行尾悬停时出现的「…」按钮。 */
+/** 行尾悬停时出现的「…」/「⋮」按钮。 */
 export function RowMenuButton({
   actions,
   label,
   disabled = false,
   className,
+  icon: TriggerIcon = Ellipsis,
 }: {
   actions: RowAction[];
   label: string;
   disabled?: boolean;
   className?: string;
+  icon?: LucideIcon;
 }) {
   return (
     <DropdownMenu>
@@ -85,24 +167,13 @@ export function RowMenuButton({
           aria-label={label}
           title="更多"
           disabled={disabled || !actions.length}
+          onClick={(event) => event.stopPropagation()}
         >
-          <Ellipsis />
+          <TriggerIcon />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-max min-w-44 whitespace-nowrap">
-        {actions.map(
-          ({ key, label, icon: Icon, onSelect, disabled, destructive, separatorBefore }) => (
-            <RowItem key={key} separator={separatorBefore} kind="dropdown">
-              <DropdownMenuItem
-                variant={destructive ? "destructive" : "default"}
-                disabled={disabled}
-                onSelect={onSelect}
-              >
-                {Icon && <Icon />} {label}
-              </DropdownMenuItem>
-            </RowItem>
-          ),
-        )}
+        {actions.map(renderDropdownAction)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

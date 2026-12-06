@@ -3,7 +3,13 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
-import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
+import {
+  CONTENT_WIDTH_OPTIONS,
+  type ContentWidth,
+  type Preferences,
+  setPreferences,
+  usePreferences,
+} from "../../lib/preferences.ts";
 import { useAppUpdater } from "../../lib/use-app-updater.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
@@ -26,6 +32,38 @@ function updateDescription(state: ReturnType<typeof useAppUpdater>["state"]): st
     default:
       return "启动后与每 4 小时自动检查 GitHub Releases 更新。";
   }
+}
+
+function ContentWidthToggle({
+  ariaLabel,
+  value,
+  onChange,
+}: {
+  ariaLabel: string;
+  value: ContentWidth;
+  onChange: (width: ContentWidth) => void;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      aria-label={ariaLabel}
+      value={value}
+      onValueChange={(width) => width && onChange(width as ContentWidth)}
+    >
+      {CONTENT_WIDTH_OPTIONS.map((option) => (
+        <ToggleGroupItem
+          key={option.value}
+          value={option.value}
+          aria-label={`${option.label}（${option.sizeLabel}）`}
+          title={`${option.label} · ${option.description}`}
+          className="px-2.5 text-xs tabular-nums"
+        >
+          {option.sizeLabel}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
 }
 
 export function GeneralPage() {
@@ -93,6 +131,28 @@ export function GeneralPage() {
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+        </SettingRow>
+
+        <SettingRow
+          title="Coding 内容宽度"
+          description="调整 Coding 对话消息与输入框的最大宽度，也可在 Coding 顶栏随时切换。"
+        >
+          <ContentWidthToggle
+            ariaLabel="Coding 内容宽度"
+            value={preferences.codingContentWidth}
+            onChange={(codingContentWidth) => change({ codingContentWidth })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          title="笔记正文宽度"
+          description="调整笔记编辑区正文的最大宽度，也可在笔记顶栏随时切换。"
+        >
+          <ContentWidthToggle
+            ariaLabel="笔记正文宽度"
+            value={preferences.notesContentWidth}
+            onChange={(notesContentWidth) => change({ notesContentWidth })}
+          />
         </SettingRow>
 
         <SettingRow title="语言" description="应用界面的显示语言（暂仅支持简体中文）。">

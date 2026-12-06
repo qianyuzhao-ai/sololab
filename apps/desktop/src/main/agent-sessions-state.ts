@@ -10,7 +10,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { AgentPresetId, ArchivedAgentSession } from "../shared/agent.ts";
+import type { AgentPresetId, AgentSessionMeta, ArchivedAgentSession } from "../shared/agent.ts";
 
 const VALID_PRESET_IDS = new Set<AgentPresetId>(["agy", "grok", "codex", "claude", "pi", "custom"]);
 
@@ -23,6 +23,7 @@ type DeletedSessionEntry = {
 type StoredSessionStates = {
   archived: Record<string, ArchivedAgentSession>;
   deleted: Record<string, DeletedSessionEntry>;
+  meta: Record<string, AgentSessionMeta>;
 };
 
 export function sessionStateKey(presetId: AgentPresetId, sessionId: string): string {
@@ -79,6 +80,40 @@ function parseDeleted(raw: unknown): Record<string, DeletedSessionEntry> {
         ? obj.deletedAt
         : new Date(0).toISOString();
     result[key] = { presetId: obj.presetId, sessionId, deletedAt };
+  }
+  return result;
+}
+
+function parseMeta(raw: unknown): Record<string, AgentSessionMeta> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const result: Record<string, AgentSessionMeta> = {};
+  for (const item of Object.values(raw as Record<string, unknown>)) {
+    if (typeof item !== "object" || item === null) continue;
+    const obj = item as Record<string, unknown>;
+    if (!isPresetId(obj.presetId) || typeof obj.sessionId !== "string" || !obj.sessionId.trim()) {
+      continue;
+    }
+    const sessionId = obj.sessionId.trim();
+    const key = sessionStateKey(obj.presetId, sessionId);
+    const entry: AgentSessionMeta = {
+      presetId: obj.presetId,
+      sessionId,
+    };
+    if (typeof obj.customTitle === "string" && obj.customTitle.trim()) {
+      entry.customTitle = obj.customTitle.trim();
+    }
+    if (obj.pinned === true) {
+      entry.pinned = true;
+      if (typeof obj.pinnedAt === "string" && obj.pinnedAt.trim()) {
+        entry.pinnedAt = obj.pinnedAt;
+      }
+    }
+    if (typeof obj.lastPromptAt === "string" && Number.isFinite(Date.parse(obj.lastPromptAt))) {
+      entry.lastPromptAt = obj.lastPromptAt;
+    }
+    if (entry.customTitle || entry.pinned || entry.lastPromptAt) {
+      result[key] = entry;
+    }
   }
   return result;
 }
@@ -179,7 +214,7 @@ export class AgentSessionsStateStore {
     return removed;
   }
 
-  /** 永久标记为已删除（同时移出 archived）。 */
+  /** 永久标记为已删除（同时移出 archived 与 meta）。 */
   async markDeleted(presetId: AgentPresetId, sessionId: string): Promise<void> {
     const trimmed = sessionId.trim();
     if (!trimmed) throw new Error("会话 ID 不能为空");
@@ -187,6 +222,7 @@ export class AgentSessionsStateStore {
     const run = this.#writes.then(async () => {
       const state = await this.#load();
       delete state.archived[key];
+      delete state.meta[key];
       state.deleted[key] = {
         presetId,
         sessionId: trimmed,
@@ -196,6 +232,111 @@ export class AgentSessionsStateStore {
     });
     this.#writes = run.catch(() => {});
     await run;
+  }
+
+  /** 返回所有会话的本地元数据（重命名、置顶、最后提问时间）。 */
+  async listMeta(): Promise<Record<string, AgentSessionMeta>> {
+    const state = await this.#load();
+    const copy: Record<string, AgentSessionMeta> = {};
+    for (const [key, item] of Object.entries(state.meta)) {
+      copy[key] = { ...item };
+    }
+    return copy;
+  }
+
+  /** 更新单条会话的本地元数据；若无任何有效字段则清理键。 */
+  async updateMeta(params: {
+    presetId: AgentPresetId;
+    sessionId: string;
+    customTitle?: string | null;
+    pinned?: boolean;
+    lastPromptAt?: string;
+  }): Promise<AgentSessionMeta> {
+    const trimmed = params.sessionId.trim();
+    if (!trimmed) throw new Error("会话 ID 不能为空");
+    const key = sessionStateKey(params.presetId, trimmed);
+    let saved: AgentSessionMeta = { presetId: params.presetId, sessionId: trimmed };
+    const run = this.#writes.then(async () => {
+      const state = await this.#load();
+      const prev = state.meta[key];
+      const next: AgentSessionMeta = {
+        presetId: params.presetId,
+        sessionId: trimmed,
+        ...(prev?.customTitle ? { customTitle: prev.customTitle } : {}),
+        ...(prev?.pinned
+          ? { pinned: true, ...(prev.pinnedAt ? { pinnedAt: prev.pinnedAt } : {}) }
+          : {}),
+        ...(prev?.lastPromptAt ? { lastPromptAt: prev.lastPromptAt } : {}),
+      };
+      if (params.customTitle !== undefined) {
+        const cleaned = params.customTitle?.trim() ?? "";
+        if (cleaned) next.customTitle = cleaned;
+        else delete next.customTitle;
+      }
+      if (params.pinned !== undefined) {
+        if (params.pinned) {
+          next.pinned = true;
+          next.pinnedAt = prev?.pinnedAt ?? new Date().toISOString();
+        } else {
+          delete next.pinned;
+          delete next.pinnedAt;
+        }
+      }
+      if (
+        typeof params.lastPromptAt === "string" &&
+        Number.isFinite(Date.parse(params.lastPromptAt))
+      ) {
+        next.lastPromptAt = params.lastPromptAt;
+      }
+      if (next.customTitle || next.pinned || next.lastPromptAt) {
+        state.meta[key] = next;
+      } else {
+        delete state.meta[key];
+      }
+      await this.#persist(state);
+      saved = { ...next };
+    });
+    this.#writes = run.catch(() => {});
+    await run;
+    return saved;
+  }
+
+  /** 记录用户在该会话最近一次发送 prompt 的时间（供 Last Prompt 排序使用）。 */
+  async recordPrompt(
+    presetId: AgentPresetId,
+    sessionId: string,
+    at = new Date().toISOString(),
+  ): Promise<void> {
+    await this.updateMeta({ presetId, sessionId, lastPromptAt: at });
+  }
+
+  /** 批量永久删除属于指定规范化目录的已归档会话，返回删除数量。 */
+  async deleteArchivedByCwd(
+    canonicalTargetKey: string,
+    canonicalize: (raw: string) => string,
+  ): Promise<number> {
+    let deletedCount = 0;
+    const run = this.#writes.then(async () => {
+      const state = await this.#load();
+      const now = new Date().toISOString();
+      for (const [key, entry] of Object.entries(state.archived)) {
+        if (!entry.cwd || canonicalize(entry.cwd) !== canonicalTargetKey) continue;
+        delete state.archived[key];
+        delete state.meta[key];
+        state.deleted[key] = {
+          presetId: entry.presetId,
+          sessionId: entry.sessionId,
+          deletedAt: now,
+        };
+        deletedCount += 1;
+      }
+      if (deletedCount > 0) {
+        await this.#persist(state);
+      }
+    });
+    this.#writes = run.catch(() => {});
+    await run;
+    return deletedCount;
   }
 
   async #persist(state: StoredSessionStates): Promise<void> {
@@ -210,18 +351,20 @@ export class AgentSessionsStateStore {
       .then((raw) => {
         const parsed: unknown = JSON.parse(raw);
         if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-          return { archived: {}, deleted: {} };
+          return { archived: {}, deleted: {}, meta: {} };
         }
-        const obj = parsed as { archived?: unknown; deleted?: unknown };
+        const obj = parsed as { archived?: unknown; deleted?: unknown; meta?: unknown };
         const deleted = parseDeleted(obj.deleted);
         const archived = parseArchived(obj.archived);
+        const meta = parseMeta(obj.meta);
         // 若同一会话同时在 archived 与 deleted 中，以 deleted 为准。
         for (const key of Object.keys(deleted)) {
           delete archived[key];
+          delete meta[key];
         }
-        return { archived, deleted };
+        return { archived, deleted, meta };
       })
-      .catch(() => ({ archived: {}, deleted: {} }));
+      .catch(() => ({ archived: {}, deleted: {}, meta: {} }));
     return this.#state;
   }
 }

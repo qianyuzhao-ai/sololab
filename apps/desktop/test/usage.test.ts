@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
-import { parseAgyUsageJson, UsageQuotaService } from "../src/main/usage-quota.ts";
+import {
+  formatQuotaExecError,
+  parseAgyUsageJson,
+  UsageQuotaService,
+} from "../src/main/usage-quota.ts";
 import { UsageStore } from "../src/main/usage-store.ts";
 import { UsageTracker } from "../src/main/usage-tracker.ts";
 
@@ -444,5 +448,75 @@ describe("UsageQuotaService", () => {
     resolveSecond?.(sampleJson);
     await pending;
     expect(service.snapshot().syncing).toBe(false);
+  });
+
+  it("formatQuotaExecError 区分进程超时与 stdout/stderr 错误信息", () => {
+    expect(formatQuotaExecError({ killed: true, message: "Command failed" }, "", "")).toBe(
+      "获取 Antigravity 配额超时，请稍后重试",
+    );
+
+    expect(
+      formatQuotaExecError(
+        { killed: false, message: "Command failed" },
+        '{"status":"ERROR","error":"Token expired\\nPlease login again"}',
+        "",
+      ),
+    ).toBe("获取 Antigravity 配额失败：Token expired");
+
+    expect(
+      formatQuotaExecError(
+        { killed: false, message: "Command failed" },
+        "first stdout line\nsecond line",
+        "",
+      ),
+    ).toBe("获取 Antigravity 配额失败：first stdout line");
+  });
+
+  it("上次刷新失败后，即便在缓存期内调用 refreshIfStale 也会立即重试", async () => {
+    let now = 1_000_000;
+    let calls = 0;
+    const service = new UsageQuotaService({
+      now: () => now,
+      staleMs: 60_000,
+      execQuota: async () => {
+        calls += 1;
+        if (calls === 2) throw new Error("network EOF");
+        return sampleJson;
+      },
+    });
+
+    await service.refresh();
+    expect(calls).toBe(1);
+
+    now += 10_000;
+    const failed = await service.refresh();
+    expect(calls).toBe(2);
+    expect(failed.error).toBe("network EOF");
+
+    now += 10_000;
+    const retried = await service.refreshIfStale();
+    expect(calls).toBe(3);
+    expect(retried.error).toBeUndefined();
+  });
+
+  it("缓存周期已跨过 resetTime 时，即便未到 staleMs 也会立即刷新", async () => {
+    let now = Date.parse("2026-12-04T08:06:00Z");
+    let calls = 0;
+    const service = new UsageQuotaService({
+      now: () => now,
+      staleMs: 60_000,
+      execQuota: async () => {
+        calls += 1;
+        return sampleJson;
+      },
+    });
+
+    await service.refresh();
+    expect(calls).toBe(1);
+
+    // sampleJson 的 gemini-5h reset_time 为 2026-12-04T08:06:28Z。
+    now = Date.parse("2026-12-04T08:06:30Z");
+    await service.refreshIfStale();
+    expect(calls).toBe(2);
   });
 });
