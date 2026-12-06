@@ -3,13 +3,15 @@
  *
  * 只放纯 TypeScript 定义，不引 Node 或 Electron，主进程、预加载脚本与界面共用。
  */
-import { estimateTokens } from "./token-estimate.ts";
+import { estimateTokenScore, estimateTokens } from "./token-estimate.ts";
 
 export const SKILLS_TAG_OPEN = "<sololab_skills>";
 export const SKILLS_TAG_CLOSE = "</sololab_skills>";
 export const SKILL_INVOKE_TAG_OPEN = "<sololab_skill_invoke>";
 export const SKILL_INVOKE_TAG_CLOSE = "</sololab_skill_invoke>";
 export const MAX_SKILLS_CONTEXT_CHARS = 6_000;
+/** Skills 索引与 MCP 工具定义共用的上下文总预算上限（估算 Token）。 */
+export const MAX_SKILLS_AND_MCP_BUDGET_TOKENS = 20_000;
 export const SKILL_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export type SkillEntry = {
@@ -322,6 +324,7 @@ export type SkillsPromptInspection = {
   promptText: string;
   wrappedText: string;
   totalTokens: number;
+  budgetTokens: number;
   overheadTokens: number;
   untruncatedIndexTokens: number;
   enabledFullTokens: number;
@@ -353,8 +356,15 @@ export function formatSkillIndexLine(
   return `- ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
 }
 
-/** 统计并预览全局 Skill 注入索引的字符预算、截断情况与估算 Token。 */
-export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPromptInspection {
+/** 统计并预览全局 Skill 注入索引的 Token 预算、截断情况与估算 Token。 */
+export function inspectSkillsPrompt(
+  skills: readonly SkillEntry[],
+  options?: { maxTokens?: number },
+): SkillsPromptInspection {
+  const budgetTokens = Math.max(
+    0,
+    Math.floor(options?.maxTokens ?? MAX_SKILLS_AND_MCP_BUDGET_TOKENS),
+  );
   const seenNames = new Set<string>();
   const activeSkills: SkillEntry[] = [];
   const deduplicatedSet = new Set<SkillEntry>();
@@ -375,6 +385,7 @@ export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPrompt
       promptText: "",
       wrappedText: "",
       totalTokens: 0,
+      budgetTokens,
       overheadTokens: 0,
       untruncatedIndexTokens: 0,
       enabledFullTokens: 0,
@@ -398,13 +409,14 @@ export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPrompt
     };
   }
 
-  const reservedChars =
-    SKILLS_PROMPT_HEADER.length +
-    SKILLS_PROMPT_FOOTER.length +
-    SKILLS_PROMPT_OVERFLOW_LINE.length +
-    6;
+  const baseFrameScore = estimateTokenScore(
+    `${SKILLS_TAG_OPEN}\n${SKILLS_PROMPT_HEADER}\n\n\n${SKILLS_PROMPT_FOOTER}\n${SKILLS_TAG_CLOSE}`,
+  );
+  const newlineScore = estimateTokenScore("\n");
+  const overflowLineScore = estimateTokenScore(SKILLS_PROMPT_OVERFLOW_LINE);
+
   const lines: string[] = [];
-  let usedChars = reservedChars;
+  let usedScore = baseFrameScore;
   let truncated = false;
   let includedIndexTokens = 0;
   let untruncatedIndexTokens = 0;
@@ -413,34 +425,49 @@ export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPrompt
   const includedSet = new Set<SkillEntry>();
   const truncatedSet = new Set<SkillEntry>();
 
-  for (const skill of activeSkills) {
+  for (let idx = 0; idx < activeSkills.length; idx += 1) {
+    const skill = activeSkills[idx] as SkillEntry;
     const line = formatSkillIndexLine(skill);
-    const lineTokens = skill.indexTokens ?? estimateTokens(line);
+    const lineScore = estimateTokenScore(line);
+    const lineTokens = skill.indexTokens ?? Math.max(1, Math.ceil(lineScore));
     const fullTokens = skill.fullTokens ?? 0;
     lineTokensBySkill.set(skill, lineTokens);
     untruncatedIndexTokens += lineTokens;
     enabledFullTokens += fullTokens;
 
-    const addition = line.length + 1;
-    if (truncated || (lines.length > 0 && usedChars + addition > MAX_SKILLS_CONTEXT_CHARS)) {
+    const additionScore = (lines.length === 0 ? 0 : newlineScore) + lineScore;
+    const isLast = idx === activeSkills.length - 1;
+    const reserveOverflow = isLast ? 0 : newlineScore + overflowLineScore;
+
+    if (
+      truncated ||
+      budgetTokens <= 0 ||
+      Math.ceil(usedScore + additionScore + reserveOverflow) > budgetTokens
+    ) {
       truncated = true;
       truncatedSet.add(skill);
       continue;
     }
     lines.push(line);
-    usedChars += addition;
+    usedScore += additionScore;
     includedSet.add(skill);
     includedIndexTokens += lineTokens;
   }
 
-  if (truncated) {
-    lines.push(SKILLS_PROMPT_OVERFLOW_LINE);
-  }
+  let promptText = "";
+  let wrappedText = "";
+  let totalTokens = 0;
+  let overheadTokens = 0;
 
-  const promptText = `${SKILLS_PROMPT_HEADER}\n${lines.join("\n")}\n\n${SKILLS_PROMPT_FOOTER}`;
-  const wrappedText = wrapInjectedSkillsBlock(promptText);
-  const totalTokens = estimateTokens(wrappedText);
-  const overheadTokens = Math.max(0, totalTokens - includedIndexTokens);
+  if (lines.length > 0) {
+    if (truncated) {
+      lines.push(SKILLS_PROMPT_OVERFLOW_LINE);
+    }
+    promptText = `${SKILLS_PROMPT_HEADER}\n${lines.join("\n")}\n\n${SKILLS_PROMPT_FOOTER}`;
+    wrappedText = wrapInjectedSkillsBlock(promptText);
+    totalTokens = estimateTokens(wrappedText);
+    overheadTokens = Math.max(0, totalTokens - includedIndexTokens);
+  }
 
   const items: SkillPromptInspectionItem[] = skills.map((skill) => {
     const fallbackLine = formatSkillIndexLine(skill);
@@ -460,6 +487,7 @@ export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPrompt
     promptText,
     wrappedText,
     totalTokens,
+    budgetTokens,
     overheadTokens,
     untruncatedIndexTokens,
     enabledFullTokens,
@@ -474,35 +502,11 @@ export function inspectSkillsPrompt(skills: readonly SkillEntry[]): SkillsPrompt
 }
 
 /** 把已启用的全局 Skill 目录整理成渐进式披露索引，注入 ACP 会话上下文。 */
-export function formatSkillsPrompt(skills: readonly SkillEntry[]): string {
-  const activeSkills = skills.filter((item) => item.enabled);
-  if (activeSkills.length === 0) return "";
-
-  const reservedChars =
-    SKILLS_PROMPT_HEADER.length +
-    SKILLS_PROMPT_FOOTER.length +
-    SKILLS_PROMPT_OVERFLOW_LINE.length +
-    6;
-  const lines: string[] = [];
-  let usedChars = reservedChars;
-  let truncated = false;
-
-  for (const skill of activeSkills) {
-    const line = formatSkillIndexLine(skill);
-    const addition = line.length + 1;
-    if (lines.length > 0 && usedChars + addition > MAX_SKILLS_CONTEXT_CHARS) {
-      truncated = true;
-      break;
-    }
-    lines.push(line);
-    usedChars += addition;
-  }
-
-  if (truncated) {
-    lines.push(SKILLS_PROMPT_OVERFLOW_LINE);
-  }
-
-  return `${SKILLS_PROMPT_HEADER}\n${lines.join("\n")}\n\n${SKILLS_PROMPT_FOOTER}`;
+export function formatSkillsPrompt(
+  skills: readonly SkillEntry[],
+  options?: { maxTokens?: number },
+): string {
+  return inspectSkillsPrompt(skills, options).promptText;
 }
 
 /** 把自动注入的 Skill 索引包进隐式标签，便于前端时间线重放时识别剥离。 */

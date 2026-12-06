@@ -17,8 +17,8 @@ export type McpToolSchemaLike = {
   outputSchema?: unknown;
 };
 
-/** 估算任意文本占用的近似 Token 数（空串返回 0，非空至少返回 1）。 */
-export function estimateTokens(text: string): number {
+/** 计算文本的字符加权浮点总分，供预算累加判断使用（空串返回 0）。 */
+export function estimateTokenScore(text: string): number {
   if (!text) return 0;
   let score = 0;
   for (const ch of text) {
@@ -35,7 +35,13 @@ export function estimateTokens(text: string): number {
       score += 0.6;
     }
   }
-  return Math.max(1, Math.ceil(score));
+  return score;
+}
+
+/** 估算任意文本占用的近似 Token 数（空串返回 0，非空至少返回 1）。 */
+export function estimateTokens(text: string): number {
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(estimateTokenScore(text)));
 }
 
 /** 将单个 MCP 工具的名称、说明与 JSON Schema 序列化后估算占用 Token。 */

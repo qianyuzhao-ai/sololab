@@ -6,8 +6,15 @@
 
 import type { BuiltinMcpId, ExternalMcpTransport, McpToolInfo } from "./mcp.ts";
 
-/** 上下文占用进度条的默认参考上限（与主流编程 Agent 的 20,000 tokens 参考线一致）。 */
-export const DEFAULT_CONTEXT_REFERENCE_BUDGET_TOKENS = 20_000;
+/** 规则与常驻记忆的上下文预算参考上限（10,000 tokens）。 */
+export const RULES_CONTEXT_BUDGET_TOKENS = 10_000;
+/** Skills 渐进式索引与 MCP 工具定义共用的上下文预算参考上限（20,000 tokens）。 */
+export const EXTENSIONS_CONTEXT_BUDGET_TOKENS = 20_000;
+/** 上下文定制项合计总预算参考上限（规则记忆 10K + Skills/MCP 20K = 30,000 tokens）。 */
+export const TOTAL_CONTEXT_BUDGET_TOKENS =
+  RULES_CONTEXT_BUDGET_TOKENS + EXTENSIONS_CONTEXT_BUDGET_TOKENS;
+/** 兼容旧引用的默认扩展参考上限。 */
+export const DEFAULT_CONTEXT_REFERENCE_BUDGET_TOKENS = EXTENSIONS_CONTEXT_BUDGET_TOKENS;
 
 export type RuleSourceKind = "sololab-memory" | "project-rule" | "global-rule";
 
@@ -23,6 +30,7 @@ export type ContextRuleItem = {
   summary: string;
   chars: number;
   maxChars?: number;
+  maxTokens?: number;
   truncated?: boolean;
   itemCount?: number;
   tokens: number;
@@ -37,7 +45,7 @@ export type ContextSkillItem = {
   enabled: boolean;
   /** 是否进入本次会话实际下发的 `<sololab_skills>` 索引。 */
   included: boolean;
-  /** 是否因超出 `MAX_SKILLS_CONTEXT_CHARS`（6,000 字符）上限而被略过。 */
+  /** 是否因超出 Skills 与 MCP 共享的 20,000 tokens 预算上限而被略过。 */
   truncated: boolean;
   /** 是否因与前面启用的 Skill 同名而被去重略过。 */
   deduplicated: boolean;
@@ -72,14 +80,20 @@ export type ContextBudgetSnapshot = {
   generatedAt: string;
   projectPath: string | null;
   referenceBudgetTokens: number;
+  rulesBudgetTokens: number;
+  extensionsBudgetTokens: number;
+  totalBudgetTokens: number;
   totalEstimatedTokens: number;
   rules: {
     totalTokens: number;
+    projectTokens: number;
+    globalTokens: number;
     enabledCount: number;
     items: ContextRuleItem[];
   };
   skills: {
     totalTokens: number;
+    budgetTokens: number;
     overheadTokens: number;
     untruncatedIndexTokens: number;
     enabledFullTokens: number;

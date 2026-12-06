@@ -142,9 +142,14 @@ const BROWSER_PREVIEW_CONTEXT_BUDGET: ContextBudgetSnapshot = {
   generatedAt: "2026-12-06T00:00:00.000Z",
   projectPath: null,
   referenceBudgetTokens: 20_000,
+  rulesBudgetTokens: 10_000,
+  extensionsBudgetTokens: 20_000,
+  totalBudgetTokens: 30_000,
   totalEstimatedTokens: 2_380,
   rules: {
     totalTokens: 540,
+    projectTokens: 0,
+    globalTokens: 540,
     enabledCount: 2,
     items: [
       {
@@ -156,6 +161,7 @@ const BROWSER_PREVIEW_CONTEXT_BUDGET: ContextBudgetSnapshot = {
         summary: "已启用 3/3 条常驻记忆，自动注入会话上下文",
         chars: 420,
         maxChars: 4_000,
+        maxTokens: 10_000,
         truncated: false,
         itemCount: 3,
         tokens: 240,
@@ -175,6 +181,7 @@ const BROWSER_PREVIEW_CONTEXT_BUDGET: ContextBudgetSnapshot = {
   },
   skills: {
     totalTokens: 180,
+    budgetTokens: 18_340,
     overheadTokens: 138,
     untruncatedIndexTokens: 42,
     enabledFullTokens: 680,
@@ -263,6 +270,7 @@ function formatExternalCommandSummary(server: ExternalMcpServer): string {
 
 export type CodingPluginsViewProps = {
   initialTab?: PluginsTab;
+  tabRequest?: { tab: PluginsTab; nonce: number };
   snapshot?: McpSnapshot;
   loading?: boolean;
   error?: string;
@@ -306,6 +314,7 @@ export type CodingPluginsViewProps = {
   onRefreshContextBudget?: () => void;
   onProbeAllEnabledMcps?: () => void;
   onOpenMemorySettings?: () => void;
+  onClearProject?: () => void;
 };
 
 /**
@@ -314,7 +323,15 @@ export type CodingPluginsViewProps = {
  * 2. Skills 标签页：管理 `~/.agents/skills/` 全局技能，跨所有项目与 ACP Agent 共用；
  * 3. 上下文占用标签页：直观统计规则、常驻记忆、Skills 索引与 MCP 工具占用的估算 Token。
  */
-export function CodingPluginsPage({ projectPath }: { projectPath?: string } = {}) {
+export function CodingPluginsPage({
+  projectPath,
+  tabRequest,
+  onClearProject,
+}: {
+  projectPath?: string;
+  tabRequest?: { tab: PluginsTab; nonce: number };
+  onClearProject?: () => void;
+} = {}) {
   const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState<McpSnapshot | undefined>(() =>
     isDesktop ? undefined : BROWSER_PREVIEW_SNAPSHOT,
@@ -822,11 +839,13 @@ export function CodingPluginsPage({ projectPath }: { projectPath?: string } = {}
       contextBudgetLoading={contextBudgetLoading}
       contextBudgetError={contextBudgetError}
       probingAllMcps={probingAllMcps}
+      tabRequest={tabRequest}
       onRefreshContextBudget={() => void reloadContextBudget()}
       onProbeAllEnabledMcps={() => void handleProbeAllEnabledMcps()}
       onOpenMemorySettings={() => {
         void navigate({ to: "/settings/memory", state: { settingsReturnTo: "/" } });
       }}
+      onClearProject={onClearProject}
     />
   );
 }
@@ -834,6 +853,7 @@ export function CodingPluginsPage({ projectPath }: { projectPath?: string } = {}
 /** 纯展示与交互视图（便于 Storybook 复用与测试各种状态）。 */
 export function CodingPluginsView({
   initialTab = "mcp",
+  tabRequest,
   snapshot,
   loading = false,
   error = "",
@@ -875,8 +895,15 @@ export function CodingPluginsView({
   onRefreshContextBudget,
   onProbeAllEnabledMcps,
   onOpenMemorySettings,
+  onClearProject,
 }: CodingPluginsViewProps) {
-  const [tab, setTab] = useState<PluginsTab>(initialTab);
+  const [tab, setTab] = useState<PluginsTab>(tabRequest?.tab ?? initialTab);
+
+  useEffect(() => {
+    if (tabRequest) {
+      setTab(tabRequest.tab);
+    }
+  }, [tabRequest]);
   const [section, setSection] = useState<SectionFilter>("builtins");
   const [keyword, setKeyword] = useState("");
   const [skillStatusFilter, setSkillStatusFilter] = useState<SkillStatusFilter>("all");
@@ -1038,11 +1065,42 @@ export function CodingPluginsView({
                     {enabledSkillCount}/{skillsList.length} 已启用
                   </Badge>
                 )}
-                {tab === "context" && !contextBudgetLoading && contextBudgetSnapshot && (
-                  <Badge variant="secondary" className="font-mono font-normal">
-                    ~{formatTokens(contextBudgetSnapshot.totalEstimatedTokens)} tokens
-                  </Badge>
-                )}
+                {tab === "context" &&
+                  !contextBudgetLoading &&
+                  contextBudgetSnapshot &&
+                  (() => {
+                    const rulesBudget = contextBudgetSnapshot.rulesBudgetTokens || 10_000;
+                    const extBudget = contextBudgetSnapshot.extensionsBudgetTokens || 20_000;
+                    const totalBudget = contextBudgetSnapshot.totalBudgetTokens || 30_000;
+                    const rulesRatio = contextBudgetSnapshot.rules.totalTokens / rulesBudget;
+                    const extRatio =
+                      (contextBudgetSnapshot.skills.totalTokens +
+                        contextBudgetSnapshot.mcp.totalTokens) /
+                      extBudget;
+                    const totalRatio = contextBudgetSnapshot.totalEstimatedTokens / totalBudget;
+                    const isOver = totalRatio >= 1 || rulesRatio >= 1 || extRatio >= 1;
+                    const isHigh =
+                      !isOver &&
+                      (totalRatio >= 0.8 ||
+                        rulesRatio >= 0.85 ||
+                        extRatio >= 0.85 ||
+                        contextBudgetSnapshot.skills.truncatedCount > 0);
+                    return (
+                      <Badge
+                        variant={isOver || isHigh ? "outline" : "secondary"}
+                        className={`font-mono font-normal ${
+                          isOver
+                            ? "border-destructive/50 bg-destructive/10 text-destructive"
+                            : isHigh
+                              ? "border-amber-600/50 bg-amber-500/10 text-amber-700 dark:border-amber-400/50 dark:text-amber-300"
+                              : ""
+                        }`}
+                      >
+                        ~{formatTokens(contextBudgetSnapshot.totalEstimatedTokens)} /{" "}
+                        {formatTokens(totalBudget)} tokens
+                      </Badge>
+                    );
+                  })()}
               </div>
               <p className="m-0 text-sm text-muted-foreground">
                 {tab === "mcp"
@@ -1228,6 +1286,7 @@ export function CodingPluginsView({
               }
               onRevealPath={onRevealSkillPath}
               onOpenMemorySettings={onOpenMemorySettings}
+              onClearProject={onClearProject}
             />
           ) : tab === "skills" ? (
             <CodingSkillsSection

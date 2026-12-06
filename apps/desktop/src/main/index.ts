@@ -187,6 +187,7 @@ const mcpManager = new McpManager({
 });
 const skillManager = new SkillManager({
   configFile: join(app.getPath("userData"), "skills-config.json"),
+  getReservedMcpTokens: () => mcpManager.getEnabledEstimatedTokens(),
 });
 const contextBudget = new ContextBudgetService({
   mcpManager,

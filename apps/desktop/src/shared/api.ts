@@ -181,7 +181,10 @@ export {
   type ContextRuleItem,
   type ContextSkillItem,
   DEFAULT_CONTEXT_REFERENCE_BUDGET_TOKENS,
+  EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+  RULES_CONTEXT_BUDGET_TOKENS,
   type RuleSourceKind,
+  TOTAL_CONTEXT_BUDGET_TOKENS,
 } from "./context-budget.ts";
 export {
   BUILTIN_MCP_IDS,
@@ -213,6 +216,7 @@ export {
   inspectPinnedMemoryPrompt,
   MAX_MEMORY_CONTENT_LENGTH,
   MAX_PINNED_CONTEXT_CHARS,
+  MAX_PINNED_CONTEXT_TOKENS,
   MAX_PINNED_MEMORIES,
   MEMORY_TAG_CLOSE,
   MEMORY_TAG_OPEN,
@@ -284,6 +288,7 @@ export {
   formatSkillsPrompt,
   inspectSkillsPrompt,
   isValidSkillSlug,
+  MAX_SKILLS_AND_MCP_BUDGET_TOKENS,
   MAX_SKILLS_CONTEXT_CHARS,
   normalizeSkillSlug,
   parseSkillMarkdown,
@@ -298,6 +303,7 @@ export {
 } from "./skills.ts";
 export {
   estimateMcpToolTokens,
+  estimateTokenScore,
   estimateTokens,
   type McpToolSchemaLike,
 } from "./token-estimate.ts";

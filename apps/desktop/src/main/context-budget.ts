@@ -13,8 +13,10 @@ import {
   type ContextMcpServerItem,
   type ContextRuleItem,
   type ContextSkillItem,
-  DEFAULT_CONTEXT_REFERENCE_BUDGET_TOKENS,
+  EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+  RULES_CONTEXT_BUDGET_TOKENS,
   type RuleSourceKind,
+  TOTAL_CONTEXT_BUDGET_TOKENS,
 } from "../shared/context-budget.ts";
 import type { BuiltinMcpId } from "../shared/mcp.ts";
 import { inspectPinnedMemoryPrompt } from "../shared/memory.ts";
@@ -189,29 +191,6 @@ export class ContextBudgetService {
       this.#mcpManager.snapshot(),
     ]);
 
-    const skillsInspection = inspectSkillsPrompt(skillsSnapshot.skills);
-    const skillItems: ContextSkillItem[] = skillsInspection.items.map((item) => ({
-      id: item.skill.id,
-      name: item.skill.name,
-      dirName: item.skill.dirName,
-      description: item.skill.description,
-      skillFilePath: item.skill.skillFilePath,
-      enabled: item.skill.enabled,
-      included: item.included,
-      truncated: item.truncated,
-      deduplicated: item.deduplicated,
-      isSymlink: item.skill.isSymlink,
-      extraFileCount: item.skill.extraFileCount,
-      indexTokens: item.indexTokens,
-      fullTokens: item.fullTokens,
-    }));
-    skillItems.sort((a, b) => {
-      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
-      if (a.included !== b.included) return a.included ? -1 : 1;
-      if (b.indexTokens !== a.indexTokens) return b.indexTokens - a.indexTokens;
-      return b.fullTokens - a.fullTokens;
-    });
-
     const cachedProbes = mcpSnapshot.cachedProbes ?? {};
     const mcpServers: ContextMcpServerItem[] = [
       ...mcpSnapshot.builtins.map((builtin): ContextMcpServerItem => {
@@ -279,17 +258,51 @@ export class ContextBudgetService {
     const mcpTotalTokens = probedEnabledServers.reduce((sum, item) => sum + item.tokens, 0);
     const mcpTotalTools = probedEnabledServers.reduce((sum, item) => sum + item.toolCount, 0);
 
+    // Skills 与 MCP 工具共享 20K tokens 上限；MCP 占满后超出的 Skill 自动略过。
+    const availableSkillBudgetTokens = Math.max(
+      0,
+      EXTENSIONS_CONTEXT_BUDGET_TOKENS - mcpTotalTokens,
+    );
+    const skillsInspection = inspectSkillsPrompt(skillsSnapshot.skills, {
+      maxTokens: availableSkillBudgetTokens,
+    });
+    const skillItems: ContextSkillItem[] = skillsInspection.items.map((item) => ({
+      id: item.skill.id,
+      name: item.skill.name,
+      dirName: item.skill.dirName,
+      description: item.skill.description,
+      skillFilePath: item.skill.skillFilePath,
+      enabled: item.skill.enabled,
+      included: item.included,
+      truncated: item.truncated,
+      deduplicated: item.deduplicated,
+      isSymlink: item.skill.isSymlink,
+      extraFileCount: item.skill.extraFileCount,
+      indexTokens: item.indexTokens,
+      fullTokens: item.fullTokens,
+    }));
+    skillItems.sort((a, b) => {
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      if (a.included !== b.included) return a.included ? -1 : 1;
+      if (b.indexTokens !== a.indexTokens) return b.indexTokens - a.indexTokens;
+      return b.fullTokens - a.fullTokens;
+    });
+
     const totalEstimatedTokens =
       rulesSection.totalTokens + skillsInspection.totalTokens + mcpTotalTokens;
 
     return {
       generatedAt: new Date().toISOString(),
       projectPath: normalizedProject,
-      referenceBudgetTokens: DEFAULT_CONTEXT_REFERENCE_BUDGET_TOKENS,
+      referenceBudgetTokens: EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+      rulesBudgetTokens: RULES_CONTEXT_BUDGET_TOKENS,
+      extensionsBudgetTokens: EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+      totalBudgetTokens: TOTAL_CONTEXT_BUDGET_TOKENS,
       totalEstimatedTokens,
       rules: rulesSection,
       skills: {
         totalTokens: skillsInspection.totalTokens,
+        budgetTokens: skillsInspection.budgetTokens,
         overheadTokens: skillsInspection.overheadTokens,
         untruncatedIndexTokens: skillsInspection.untruncatedIndexTokens,
         enabledFullTokens: skillsInspection.enabledFullTokens,
@@ -338,6 +351,7 @@ export class ContextBudgetService {
           : `已在偏好设置中暂停（共有 ${memoryInspection.pinnedCount} 条常驻记忆）`,
         chars: memoryInspection.chars,
         maxChars: memoryInspection.maxChars,
+        maxTokens: memoryInspection.maxTokens,
         truncated: memoryInspection.truncated,
         itemCount: memoryInspection.pinnedCount,
         tokens: memoryInspection.tokens,
@@ -440,15 +454,26 @@ export class ContextBudgetService {
 
     items.sort((a, b) => {
       if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      if (projectPath) {
+        const aIsProj = a.kind === "project-rule";
+        const bIsProj = b.kind === "project-rule";
+        if (aIsProj !== bIsProj) return aIsProj ? -1 : 1;
+      }
       if (b.tokens !== a.tokens) return b.tokens - a.tokens;
       return a.name.localeCompare(b.name, "zh-CN");
     });
 
     const enabledItems = items.filter((item) => item.enabled);
     const totalTokens = enabledItems.reduce((sum, item) => sum + item.tokens, 0);
+    const projectTokens = enabledItems
+      .filter((item) => item.kind === "project-rule")
+      .reduce((sum, item) => sum + item.tokens, 0);
+    const globalTokens = Math.max(0, totalTokens - projectTokens);
 
     return {
       totalTokens,
+      projectTokens,
+      globalTokens,
       enabledCount: enabledItems.length,
       items,
     };

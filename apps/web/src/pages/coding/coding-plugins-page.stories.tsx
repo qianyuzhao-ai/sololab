@@ -342,9 +342,14 @@ const sampleContextBudget: ContextBudgetSnapshot = {
   generatedAt: "2026-12-06T00:00:00.000Z",
   projectPath: "/Users/hugo/Developer/sololab",
   referenceBudgetTokens: 20_000,
+  rulesBudgetTokens: 10_000,
+  extensionsBudgetTokens: 20_000,
+  totalBudgetTokens: 30_000,
   totalEstimatedTokens: 5_240,
   rules: {
     totalTokens: 1_120,
+    projectTokens: 580,
+    globalTokens: 540,
     enabledCount: 3,
     items: [
       {
@@ -356,6 +361,7 @@ const sampleContextBudget: ContextBudgetSnapshot = {
         summary: "已启用 4/4 条常驻记忆，自动注入会话上下文",
         chars: 680,
         maxChars: 4_000,
+        maxTokens: 10_000,
         truncated: false,
         itemCount: 4,
         tokens: 340,
@@ -386,6 +392,7 @@ const sampleContextBudget: ContextBudgetSnapshot = {
   },
   skills: {
     totalTokens: 1_420,
+    budgetTokens: 17_300,
     overheadTokens: 140,
     untruncatedIndexTokens: 1_280,
     enabledFullTokens: 4_780,
@@ -513,6 +520,32 @@ const sampleContextBudget: ContextBudgetSnapshot = {
   },
 };
 
+export const ContextBudgetGlobalTab: Story = {
+  render: () => (
+    <div className="flex h-dvh">
+      <CodingPluginsView
+        initialTab="context"
+        snapshot={fullSnapshot}
+        skillsSnapshot={sampleSkillsSnapshot}
+        contextBudgetSnapshot={{
+          ...sampleContextBudget,
+          projectPath: null,
+          totalEstimatedTokens: 4_660,
+          rules: {
+            totalTokens: 540,
+            projectTokens: 0,
+            globalTokens: 540,
+            enabledCount: 2,
+            items: sampleContextBudget.rules.items.filter((item) => item.kind !== "project-rule"),
+          },
+        }}
+        onRefreshContextBudget={() => {}}
+        onProbeAllEnabledMcps={() => {}}
+      />
+    </div>
+  ),
+};
+
 export const ContextBudgetTab: Story = {
   render: () => (
     <div className="flex h-dvh">
@@ -531,6 +564,7 @@ export const ContextBudgetTab: Story = {
         onReadSkillDetail={async () => sampleSkillDetail}
         onRevealSkillPath={() => {}}
         onOpenMemorySettings={() => {}}
+        onClearProject={() => {}}
       />
     </div>
   ),
@@ -545,15 +579,18 @@ export const ContextBudgetWithWarnings: Story = {
         skillsSnapshot={sampleSkillsSnapshot}
         contextBudgetSnapshot={{
           ...sampleContextBudget,
-          totalEstimatedTokens: 21_450,
+          totalEstimatedTokens: 29_450,
           rules: {
             ...sampleContextBudget.rules,
-            totalTokens: 17_600,
+            totalTokens: 9_600,
+            projectTokens: 9_060,
+            globalTokens: 540,
           },
           skills: {
             ...sampleContextBudget.skills,
-            totalTokens: 3_150,
-            usedChars: 5_980,
+            totalTokens: 1_850,
+            budgetTokens: 2_000,
+            usedChars: 4_200,
             includedCount: 4,
             truncatedCount: 1,
             items: sampleContextBudget.skills.items.map((item, idx) =>
@@ -562,11 +599,12 @@ export const ContextBudgetWithWarnings: Story = {
           },
           mcp: {
             ...sampleContextBudget.mcp,
-            totalTokens: 700,
+            totalTokens: 18_000,
           },
         }}
         onRefreshContextBudget={() => {}}
         onProbeAllEnabledMcps={() => {}}
+        onClearProject={() => {}}
       />
     </div>
   ),

@@ -3,11 +3,13 @@
  *
  * 只放纯 TypeScript 定义，不引 Node 或 Electron，主进程、预加载脚本与界面共用。
  */
-import { estimateTokens } from "./token-estimate.ts";
+import { estimateTokenScore, estimateTokens } from "./token-estimate.ts";
 
 export const MAX_MEMORY_CONTENT_LENGTH = 500;
 export const MAX_PINNED_MEMORIES = 50;
 export const MAX_PINNED_CONTEXT_CHARS = 4_000;
+/** 常驻个人记忆与规则共用的上下文预算上限（估算 Token）。 */
+export const MAX_PINNED_CONTEXT_TOKENS = 10_000;
 export const MEMORY_TAG_OPEN = "<sololab_memory>";
 export const MEMORY_TAG_CLOSE = "</sololab_memory>";
 
@@ -75,6 +77,7 @@ export type PinnedMemoryPromptInspection = {
   promptText: string;
   wrappedText: string;
   tokens: number;
+  maxTokens: number;
   chars: number;
   maxChars: number;
   pinnedCount: number;
@@ -82,17 +85,20 @@ export type PinnedMemoryPromptInspection = {
   truncated: boolean;
 };
 
-/** 统计常驻记忆注入 Agent 上下文时的字符占用、截断状态与估算 Token。 */
+/** 统计常驻记忆注入 Agent 上下文时的 Token 占用、截断状态与字符长度。 */
 export function inspectPinnedMemoryPrompt(
   items: readonly MemoryItem[],
   enabled = true,
+  options?: { maxTokens?: number },
 ): PinnedMemoryPromptInspection {
+  const maxTokens = Math.max(0, Math.floor(options?.maxTokens ?? MAX_PINNED_CONTEXT_TOKENS));
   const pinnedItems = items.filter((item) => item.pinned);
   if (pinnedItems.length === 0) {
     return {
       promptText: "",
       wrappedText: "",
       tokens: 0,
+      maxTokens,
       chars: 0,
       maxChars: MAX_PINNED_CONTEXT_CHARS,
       pinnedCount: 0,
@@ -101,38 +107,55 @@ export function inspectPinnedMemoryPrompt(
     };
   }
 
-  const reservedChars =
-    MEMORY_PROMPT_HEADER.length +
-    MEMORY_PROMPT_FOOTER.length +
-    MEMORY_PROMPT_OVERFLOW_LINE.length +
-    6;
+  const baseFrameScore = estimateTokenScore(
+    `${MEMORY_TAG_OPEN}\n${MEMORY_PROMPT_HEADER}\n\n\n${MEMORY_PROMPT_FOOTER}\n${MEMORY_TAG_CLOSE}`,
+  );
+  const newlineScore = estimateTokenScore("\n");
+  const overflowLineScore = estimateTokenScore(MEMORY_PROMPT_OVERFLOW_LINE);
+
   const lines: string[] = [];
-  let usedChars = reservedChars;
+  let usedScore = baseFrameScore;
   let truncated = false;
   let includedCount = 0;
 
-  for (const item of pinnedItems) {
+  for (let idx = 0; idx < pinnedItems.length; idx += 1) {
+    const item = pinnedItems[idx] as MemoryItem;
     const line = `- [id: ${item.id}] ${item.content}`;
-    const addition = line.length + 1;
-    if (lines.length > 0 && usedChars + addition > MAX_PINNED_CONTEXT_CHARS) {
+    const lineScore = estimateTokenScore(line);
+    const additionScore = (lines.length === 0 ? 0 : newlineScore) + lineScore;
+    const isLast = idx === pinnedItems.length - 1;
+    const reserveOverflow = isLast ? 0 : newlineScore + overflowLineScore;
+
+    if (
+      truncated ||
+      maxTokens <= 0 ||
+      Math.ceil(usedScore + additionScore + reserveOverflow) > maxTokens
+    ) {
       truncated = true;
       break;
     }
     lines.push(line);
-    usedChars += addition;
+    usedScore += additionScore;
     includedCount += 1;
   }
 
-  if (truncated) {
-    lines.push(MEMORY_PROMPT_OVERFLOW_LINE);
+  let promptText = "";
+  let wrappedText = "";
+  let tokens = 0;
+  if (lines.length > 0) {
+    if (truncated) {
+      lines.push(MEMORY_PROMPT_OVERFLOW_LINE);
+    }
+    promptText = `${MEMORY_PROMPT_HEADER}\n${lines.join("\n")}\n\n${MEMORY_PROMPT_FOOTER}`;
+    wrappedText = wrapInjectedMemoryBlock(promptText);
+    tokens = enabled ? estimateTokens(wrappedText) : 0;
   }
 
-  const promptText = `${MEMORY_PROMPT_HEADER}\n${lines.join("\n")}\n\n${MEMORY_PROMPT_FOOTER}`;
-  const wrappedText = wrapInjectedMemoryBlock(promptText);
   return {
     promptText,
     wrappedText,
-    tokens: enabled ? estimateTokens(wrappedText) : 0,
+    tokens,
+    maxTokens,
     chars: promptText.length,
     maxChars: MAX_PINNED_CONTEXT_CHARS,
     pinnedCount: pinnedItems.length,
@@ -142,33 +165,9 @@ export function inspectPinnedMemoryPrompt(
 }
 
 /** 把常驻记忆拼成注入 Agent 上下文的提示文本，总长度控制在预算内。 */
-export function formatPinnedMemoryPrompt(items: readonly MemoryItem[]): string {
-  const pinnedItems = items.filter((item) => item.pinned);
-  if (pinnedItems.length === 0) return "";
-
-  const reservedChars =
-    MEMORY_PROMPT_HEADER.length +
-    MEMORY_PROMPT_FOOTER.length +
-    MEMORY_PROMPT_OVERFLOW_LINE.length +
-    6;
-  const lines: string[] = [];
-  let usedChars = reservedChars;
-  let truncated = false;
-
-  for (const item of pinnedItems) {
-    const line = `- [id: ${item.id}] ${item.content}`;
-    const addition = line.length + 1;
-    if (lines.length > 0 && usedChars + addition > MAX_PINNED_CONTEXT_CHARS) {
-      truncated = true;
-      break;
-    }
-    lines.push(line);
-    usedChars += addition;
-  }
-
-  if (truncated) {
-    lines.push(MEMORY_PROMPT_OVERFLOW_LINE);
-  }
-
-  return `${MEMORY_PROMPT_HEADER}\n${lines.join("\n")}\n\n${MEMORY_PROMPT_FOOTER}`;
+export function formatPinnedMemoryPrompt(
+  items: readonly MemoryItem[],
+  options?: { maxTokens?: number },
+): string {
+  return inspectPinnedMemoryPrompt(items, true, options).promptText;
 }

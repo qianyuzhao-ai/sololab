@@ -764,6 +764,29 @@ export class McpManager {
     return result;
   }
 
+  /** 汇总当前已启用且已缓存探测结果的 MCP 工具总估算 Token（纯本地读取，不拉起进程）。 */
+  async getEnabledEstimatedTokens(): Promise<number> {
+    const [config, cached] = await Promise.all([this.#readConfig(), this.getCachedProbes()]);
+    let total = 0;
+    for (const builtinId of this.#builtinOrder) {
+      if (!config.builtins[builtinId]) continue;
+      const probe = cached[builtinId];
+      if (!probe?.ok) continue;
+      total +=
+        probe.estimatedTokens ??
+        probe.tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+    }
+    for (const external of config.externals) {
+      if (!external.enabled) continue;
+      const probe = cached[`ext:${external.id}`];
+      if (!probe?.ok) continue;
+      total +=
+        probe.estimatedTokens ??
+        probe.tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+    }
+    return total;
+  }
+
   /** 取消正在等待中的浏览器 OAuth 授权回调。 */
   cancelAuthorize(url?: string): void {
     this.#oauth.cancel(url);

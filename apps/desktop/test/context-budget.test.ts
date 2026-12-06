@@ -12,14 +12,19 @@ import { McpManager } from "../src/main/mcp-manager.ts";
 import { MemoryStore } from "../src/main/memory-store.ts";
 import { SkillManager } from "../src/main/skill-manager.ts";
 import {
+  EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+  RULES_CONTEXT_BUDGET_TOKENS,
+  TOTAL_CONTEXT_BUDGET_TOKENS,
+} from "../src/shared/context-budget.ts";
+import {
   inspectPinnedMemoryPrompt,
-  MAX_PINNED_CONTEXT_CHARS,
+  MAX_PINNED_CONTEXT_TOKENS,
   type MemoryItem,
 } from "../src/shared/memory.ts";
 import {
   formatSkillsPrompt,
   inspectSkillsPrompt,
-  MAX_SKILLS_CONTEXT_CHARS,
+  MAX_SKILLS_AND_MCP_BUDGET_TOKENS,
   type SkillEntry,
 } from "../src/shared/skills.ts";
 import { estimateMcpToolTokens, estimateTokens } from "../src/shared/token-estimate.ts";
@@ -111,20 +116,21 @@ describe("token-estimate 与 prompt inspection 纯函数", () => {
       makeSkill({ id: "global:a", dirName: "a", name: "alpha", description: "首个技能" }),
       makeSkill({ id: "global:a-dup", dirName: "a-dup", name: "ALPHA", description: "同名应去重" }),
       makeSkill({ id: "global:off", dirName: "off", name: "disabled-skill", enabled: false }),
-      ...Array.from({ length: 65 }, (_, idx) =>
+      ...Array.from({ length: 420 }, (_, idx) =>
         makeSkill({
           id: `global:k-${idx}`,
           dirName: `k-${idx}`,
           name: `skill-${idx}`,
           dirPath: `/tmp/skills/skill-${idx}`,
           skillFilePath: `/tmp/skills/skill-${idx}/SKILL.md`,
-          description: "重复填充较长的描述文本用于触发 6000 字符上限截断检查，".repeat(3),
+          description: "重复填充较长的描述文本用于触发 20K tokens 上限截断检查，".repeat(3),
         }),
       ),
     ];
 
     const inspected = inspectSkillsPrompt(skills);
-    expect(inspected.usedChars).toBeLessThanOrEqual(MAX_SKILLS_CONTEXT_CHARS);
+    expect(inspected.budgetTokens).toBe(MAX_SKILLS_AND_MCP_BUDGET_TOKENS);
+    expect(inspected.totalTokens).toBeLessThanOrEqual(MAX_SKILLS_AND_MCP_BUDGET_TOKENS);
     expect(inspected.truncatedCount).toBeGreaterThan(0);
     expect(inspected.includedCount).toBeGreaterThan(0);
     expect(inspected.totalTokens).toBeGreaterThan(0);
@@ -140,12 +146,18 @@ describe("token-estimate 与 prompt inspection 纯函数", () => {
     // 与 formatSkillsPrompt 在去重后的有效 Skill 列表上产出完全一致
     const effective = skills.filter((item) => item.enabled && item.id !== "global:a-dup");
     expect(inspected.promptText).toBe(formatSkillsPrompt(effective));
+
+    // 传入较紧的剩余预算（如 MCP 占用后仅剩 600 tokens）时同步缩减
+    const tight = inspectSkillsPrompt(skills.slice(0, 20), { maxTokens: 600 });
+    expect(tight.budgetTokens).toBe(600);
+    expect(tight.totalTokens).toBeLessThanOrEqual(600);
+    expect(tight.truncatedCount).toBeGreaterThan(0);
   });
 
-  it("inspectPinnedMemoryPrompt 支持暂停状态归零与 4000 字符截断标记", () => {
-    const items: MemoryItem[] = Array.from({ length: 35 }, (_, idx) => ({
+  it("inspectPinnedMemoryPrompt 支持暂停状态归零与 10000 tokens 截断标记", () => {
+    const items: MemoryItem[] = Array.from({ length: 75 }, (_, idx) => ({
       id: `mem-${idx}`,
-      content: `全局用户习惯记录第 ${idx} 条：${"尽量保持代码简洁并附带中文注释说明。".repeat(8)}`,
+      content: `全局用户习惯记录第 ${idx} 条：${"尽量保持代码简洁并附带中文注释说明。".repeat(12)}`,
       pinned: true,
       source: "user",
       createdAt: "2026-12-06T00:00:00.000Z",
@@ -153,12 +165,13 @@ describe("token-estimate 与 prompt inspection 纯函数", () => {
     }));
 
     const enabled = inspectPinnedMemoryPrompt(items, true);
-    expect(enabled.chars).toBeLessThanOrEqual(MAX_PINNED_CONTEXT_CHARS);
+    expect(enabled.maxTokens).toBe(MAX_PINNED_CONTEXT_TOKENS);
+    expect(enabled.tokens).toBeLessThanOrEqual(MAX_PINNED_CONTEXT_TOKENS);
     expect(enabled.truncated).toBe(true);
     expect(enabled.tokens).toBeGreaterThan(0);
 
     const paused = inspectPinnedMemoryPrompt(items, false);
-    expect(paused.pinnedCount).toBe(35);
+    expect(paused.pinnedCount).toBe(75);
     expect(paused.tokens).toBe(0);
   });
 });
@@ -315,11 +328,24 @@ describe("ContextBudgetService", () => {
       homeDir,
     });
 
+    // 不传 projectPath 时仅统计全局规则，不包含任何项目规则文件
+    const globalOnlySnap = await service.snapshot();
+    expect(globalOnlySnap.projectPath).toBeNull();
+    expect(globalOnlySnap.rules.projectTokens).toBe(0);
+    expect(globalOnlySnap.rules.globalTokens).toBe(globalOnlySnap.rules.totalTokens);
+    expect(globalOnlySnap.rules.items.some((item) => item.kind === "project-rule")).toBe(false);
+
     const snap = await service.snapshot(projectDir);
 
     expect(snap.projectPath).toBe(projectDir);
+    expect(snap.rulesBudgetTokens).toBe(RULES_CONTEXT_BUDGET_TOKENS);
+    expect(snap.extensionsBudgetTokens).toBe(EXTENSIONS_CONTEXT_BUDGET_TOKENS);
+    expect(snap.totalBudgetTokens).toBe(TOTAL_CONTEXT_BUDGET_TOKENS);
     // 规则（1 条记忆 + AGENTS.md（去重项目 CLAUDE.md 软链）+ testing.md + ~/.claude/CLAUDE.md + 插件规则 = 5）
     expect(snap.rules.enabledCount).toBe(5);
+    expect(snap.rules.projectTokens).toBeGreaterThan(0);
+    expect(snap.rules.globalTokens).toBe(globalOnlySnap.rules.totalTokens);
+    expect(snap.rules.projectTokens + snap.rules.globalTokens).toBe(snap.rules.totalTokens);
     const projectRules = snap.rules.items.filter((item) => item.kind === "project-rule");
     expect(projectRules.map((item) => item.name).sort()).toEqual(["AGENTS.md", "testing.md"]);
     const pluginRule = snap.rules.items.find(
@@ -328,11 +354,14 @@ describe("ContextBudgetService", () => {
     expect(pluginRule?.name).toBe("remote-env-auth.md");
     expect(pluginRule?.tokens).toBeGreaterThan(0);
 
-    // Skills：仅启用 review，unused 不计入总注入
+    // Skills：仅启用 review，unused 不计入总注入；budgetTokens 等于 20K 减去已探测启用 MCP 占用
     expect(snap.skills.totalCount).toBe(2);
     expect(snap.skills.enabledCount).toBe(1);
     expect(snap.skills.includedCount).toBe(1);
     expect(snap.skills.totalTokens).toBeGreaterThan(0);
+    expect(snap.skills.budgetTokens).toBe(
+      Math.max(0, EXTENSIONS_CONTEXT_BUDGET_TOKENS - snap.mcp.totalTokens),
+    );
     const reviewSkill = snap.skills.items.find((item) => item.name === "review");
     expect(reviewSkill?.included).toBe(true);
     expect(reviewSkill?.indexTokens).toBeGreaterThan(0);
@@ -355,5 +384,96 @@ describe("ContextBudgetService", () => {
     expect(snap.totalEstimatedTokens).toBe(
       snap.rules.totalTokens + snap.skills.totalTokens + snap.mcp.totalTokens,
     );
+  });
+
+  it("MCP 占用接近 20K 上限时动态压减 Skill 可用预算并标记超限 Skill", async () => {
+    const root = makeTempDir("sololab-ctx-tight-");
+    const homeDir = join(root, "home");
+    const dataDir = join(root, "data");
+    const skillsDir = join(homeDir, ".agents", "skills");
+
+    for (let idx = 0; idx < 12; idx += 1) {
+      const dir = join(skillsDir, `s-${String(idx).padStart(2, "0")}`);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "SKILL.md"),
+        `---\nname: s-${String(idx).padStart(2, "0")}\ndescription: ${"说明".repeat(20)}\n---\n正文\n`,
+        "utf8",
+      );
+    }
+
+    const bigDescription = "X".repeat(800);
+    const httpServer: Server = createServer(async (req, res) => {
+      if (req.method !== "POST") {
+        res.writeHead(405).end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const server = new McpServer({ name: "heavy-mcp", version: "1.0.0" });
+      for (let i = 0; i < 80; i += 1) {
+        server.registerTool(
+          `heavy_tool_${i}`,
+          {
+            description: `${bigDescription}_${i}`,
+            inputSchema: { payload: z.string().describe(bigDescription) },
+          },
+          async () => ({ content: [{ type: "text", text: "ok" }] }),
+        );
+      }
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      res.on("close", () => {
+        void transport.close();
+        void server.close();
+      });
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const port = (httpServer.address() as AddressInfo).port;
+    cleanups.push(async () => {
+      httpServer.closeAllConnections();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    });
+
+    const mcpManager = new McpManager({
+      file: join(dataDir, "mcp-config.json"),
+      builtins: [
+        { id: "sololab_notes", preferredPort: 47822, server: createFakeBuiltin() },
+        { id: "sololab_memory", preferredPort: 47824, server: createFakeBuiltin() },
+        { id: "sololab_canvas", preferredPort: 47826, server: createFakeBuiltin() },
+        { id: "sololab_browser", preferredPort: 47828, server: createFakeBuiltin() },
+      ],
+    });
+    const ext = await mcpManager.addExternal({
+      name: "heavy",
+      transport: "http",
+      url: `http://127.0.0.1:${port}/mcp`,
+      headers: [],
+    });
+    await mcpManager.probeExternal(ext.id);
+
+    const skillManager = new SkillManager({
+      configFile: join(dataDir, "skills-config.json"),
+      globalDir: skillsDir,
+      getReservedMcpTokens: () => mcpManager.getEnabledEstimatedTokens(),
+    });
+    const memoryStore = new MemoryStore(join(dataDir, "memories"));
+    cleanups.push(async () => memoryStore.close());
+
+    const service = new ContextBudgetService({
+      mcpManager,
+      skillManager,
+      memoryStore,
+      homeDir,
+    });
+
+    const snap = await service.snapshot();
+    expect(snap.mcp.totalTokens).toBeGreaterThan(19_500);
+    expect(snap.skills.budgetTokens).toBe(
+      Math.max(0, EXTENSIONS_CONTEXT_BUDGET_TOKENS - snap.mcp.totalTokens),
+    );
+    expect(snap.skills.truncatedCount).toBeGreaterThan(0);
   });
 });

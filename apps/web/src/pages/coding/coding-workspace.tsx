@@ -23,6 +23,7 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  Gauge,
   LayoutList,
   PanelRight,
   Plus,
@@ -462,6 +463,29 @@ export function CodingWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
   // 对话区的位置显示独立「插件」页；切过去后聊天状态、草稿与右边栏标签都完整保留。
   const [pluginsView, setPluginsView] = useState(false);
+  // 区分「全局插件页（undefined）」与「从左侧项目菜单打开的单项目上下文占用视图」。
+  const [pluginsContextProject, setPluginsContextProject] = useState<string | undefined>();
+  const [pluginsTabRequest, setPluginsTabRequest] = useState<
+    { tab: "mcp" | "skills" | "context"; nonce: number } | undefined
+  >();
+  const pluginsTabNonceRef = useRef(0);
+
+  const closePluginsView = useCallback(() => {
+    setPluginsView(false);
+    setPluginsContextProject(undefined);
+  }, []);
+
+  const openGlobalPlugins = useCallback(() => {
+    setPluginsContextProject(undefined);
+    setPluginsView(true);
+  }, []);
+
+  const openProjectContextBudget = useCallback((path: string) => {
+    pluginsTabNonceRef.current += 1;
+    setPluginsContextProject(path);
+    setPluginsTabRequest({ tab: "context", nonce: pluginsTabNonceRef.current });
+    setPluginsView(true);
+  }, []);
 
   // 右侧面板状态。
   const [sessionOpen, setSessionOpen] = useState(false);
@@ -747,7 +771,7 @@ export function CodingWorkspace({
         activeRef.current?.sessionId === target.sessionId &&
         !loadErrorRef.current
       ) {
-        setPluginsView(false);
+        closePluginsView();
         if (target.project) {
           setProject(target.project);
           setExpandedProjects((current) => new Set([...current, target.project as string]));
@@ -756,7 +780,7 @@ export function CodingWorkspace({
       }
 
       const nonce = ++selectionNonce.current;
-      setPluginsView(false);
+      closePluginsView();
       setError(undefined);
       setLoadError(undefined);
       setDraft(undefined);
@@ -927,6 +951,7 @@ export function CodingWorkspace({
     [
       api,
       capabilitiesForPreset,
+      closePluginsView,
       defaultPresetId,
       onAuthRequired,
       onSessionChange,
@@ -936,7 +961,7 @@ export function CodingWorkspace({
 
   const jumpToSession = useCallback(
     (targetSessionId: string): boolean => {
-      setPluginsView(false);
+      closePluginsView();
       setRightExpanded(false);
       setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
       if (activeRef.current?.sessionId === targetSessionId) {
@@ -958,7 +983,7 @@ export function CodingWorkspace({
       );
       return true;
     },
-    [loadExistingSession],
+    [closePluginsView, loadExistingSession],
   );
 
   useEffect(() => {
@@ -1088,7 +1113,7 @@ export function CodingWorkspace({
   }
 
   function openDraft(path: string | null) {
-    setPluginsView(false);
+    closePluginsView();
     selectionNonce.current += 1;
     setLoadingSessionId(undefined);
     setLoadError(undefined);
@@ -1432,7 +1457,7 @@ export function CodingWorkspace({
   useEffect(() => {
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text) return false;
-      setPluginsView(false);
+      closePluginsView();
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1441,7 +1466,7 @@ export function CodingWorkspace({
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
-      setPluginsView(false);
+      closePluginsView();
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1450,7 +1475,7 @@ export function CodingWorkspace({
       return false;
     });
     const offMention = mentionRequests.subscribe(() => {
-      setPluginsView(false);
+      closePluginsView();
       setRightExpanded(false);
       const ctx = autoDraftContext.current;
       if (!ctx.active && !ctx.draft) {
@@ -1463,7 +1488,7 @@ export function CodingWorkspace({
       offAttachment();
       offMention();
     };
-  }, []);
+  }, [closePluginsView]);
 
   const rightPanelVisible = rightPanelOpen && !pluginsView;
   const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
@@ -1526,7 +1551,7 @@ export function CodingWorkspace({
   }, [registerRightSidebarToggle, toggleRightPanel]);
 
   function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
-    setPluginsView(false);
+    closePluginsView();
     setRightPanelOpen(true);
     setRightExpanded(false);
     rightPanelContent.current?.openFeature(kind, options);
@@ -1692,6 +1717,12 @@ export function CodingWorkspace({
         icon: SquarePen,
         onSelect: () => openDraft(path),
       },
+      {
+        key: "context-budget",
+        label: "查看上下文占用",
+        icon: Gauge,
+        onSelect: () => openProjectContextBudget(path),
+      },
     ];
     if (current) {
       actions.push(
@@ -1818,14 +1849,23 @@ export function CodingWorkspace({
             {pluginsView ? (
               <>
                 {!sidebarOpen && (
-                  <Button variant="ghost" size="sm" onClick={() => setPluginsView(false)}>
+                  <Button variant="ghost" size="sm" onClick={closePluginsView}>
                     返回对话
                   </Button>
                 )}
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
                 <span className="flex items-center gap-1.5 text-sm font-medium" data-drag-region>
-                  <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-                  插件
+                  {pluginsContextProject ? (
+                    <>
+                      <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
+                      上下文占用 · {projectName(pluginsContextProject)}
+                    </>
+                  ) : (
+                    <>
+                      <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
+                      插件
+                    </>
+                  )}
                 </span>
               </>
             ) : (
@@ -1936,9 +1976,13 @@ export function CodingWorkspace({
                 </Button>
                 <Button
                   variant="ghost"
-                  className={`w-full justify-start gap-2 ${pluginsView ? "bg-accent hover:bg-foreground/25!" : "hover:bg-foreground/20!"}`}
-                  aria-current={pluginsView ? "page" : undefined}
-                  onClick={() => setPluginsView(true)}
+                  className={`w-full justify-start gap-2 ${
+                    pluginsView && !pluginsContextProject
+                      ? "bg-accent hover:bg-foreground/25!"
+                      : "hover:bg-foreground/20!"
+                  }`}
+                  aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
+                  onClick={openGlobalPlugins}
                 >
                   <Puzzle /> 插件
                 </Button>
@@ -2281,7 +2325,13 @@ export function CodingWorkspace({
                 }}
               />
             </div>
-            {pluginsView && <CodingPluginsPage projectPath={currentProject} />}
+            {pluginsView && (
+              <CodingPluginsPage
+                projectPath={pluginsContextProject}
+                tabRequest={pluginsTabRequest}
+                onClearProject={() => setPluginsContextProject(undefined)}
+              />
+            )}
             {sessionOpen && !pluginsView && (
               <CodingSessionPanel
                 className="w-80 shrink-0 border-l border-border"
@@ -2290,7 +2340,7 @@ export function CodingWorkspace({
                 sessionState={activeSessionState}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
-                onOpenPlugins={() => setPluginsView(true)}
+                onOpenPlugins={openGlobalPlugins}
                 onCompact={
                   active
                     ? () => void handleSendPrompt([{ type: "text", text: "/compact" }])

@@ -27,6 +27,7 @@ import {
   formatSkillIndexLine,
   formatSkillsPrompt,
   isValidSkillSlug,
+  MAX_SKILLS_AND_MCP_BUDGET_TOKENS,
   normalizeSkillSlug,
   parseSkillMarkdown,
   type SkillDetail,
@@ -42,6 +43,8 @@ export type SkillManagerOptions = {
   configFile: string;
   /** 可选：覆盖全局 Skill 目录（默认 `~/.agents/skills`，主要便于测试）。 */
   globalDir?: string;
+  /** 可选：读取当前已启用 MCP 占用的估算 Token，与 Skill 索引共用 20K 预算。 */
+  getReservedMcpTokens?: () => Promise<number> | number;
 };
 
 const MAX_SKILL_FILE_BYTES = 512 * 1024;
@@ -251,6 +254,7 @@ async function copyDirectorySafely(
 export class SkillManager {
   readonly #configFile: string;
   readonly #globalDir: string;
+  readonly #getReservedMcpTokens?: () => Promise<number> | number;
   readonly #listeners = new Set<(event: SkillEvent) => void>();
   #writes: Promise<void> = Promise.resolve();
 
@@ -259,6 +263,7 @@ export class SkillManager {
     this.#globalDir = options.globalDir
       ? resolve(options.globalDir)
       : join(homedir(), ".agents", "skills");
+    this.#getReservedMcpTokens = options.getReservedMcpTokens;
   }
 
   get globalDir(): string {
@@ -302,9 +307,17 @@ export class SkillManager {
     return result;
   }
 
-  /** 生成注入 ACP 会话的渐进式 Skill 索引文本。 */
-  async promptContext(): Promise<string> {
+  /** 生成注入 ACP 会话的渐进式 Skill 索引文本（从 20K 预算中扣除已启用 MCP 占用）。 */
+  async promptContext(options?: { maxTokens?: number }): Promise<string> {
     const effective = await this.getEffectiveSkills();
+    if (options?.maxTokens !== undefined) {
+      return formatSkillsPrompt(effective, { maxTokens: options.maxTokens });
+    }
+    if (this.#getReservedMcpTokens) {
+      const reserved = Math.max(0, Number(await this.#getReservedMcpTokens()) || 0);
+      const maxTokens = Math.max(0, MAX_SKILLS_AND_MCP_BUDGET_TOKENS - reserved);
+      return formatSkillsPrompt(effective, { maxTokens });
+    }
     return formatSkillsPrompt(effective);
   }
 

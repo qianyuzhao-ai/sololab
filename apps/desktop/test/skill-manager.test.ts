@@ -17,7 +17,7 @@ import {
   buildSkillMarkdown,
   formatSkillsPrompt,
   isValidSkillSlug,
-  MAX_SKILLS_CONTEXT_CHARS,
+  MAX_SKILLS_AND_MCP_BUDGET_TOKENS,
   normalizeSkillSlug,
   parseSkillMarkdown,
   type SkillEntry,
@@ -25,6 +25,7 @@ import {
   wrapInjectedSkillsBlock,
   wrapSkillInvokeBlock,
 } from "../src/shared/skills.ts";
+import { estimateTokens } from "../src/shared/token-estimate.ts";
 
 const tempDirs: string[] = [];
 
@@ -114,18 +115,25 @@ notes: "Line 1\\n\\"Quoted\\""
     expect(text).toContain("skill-a");
     expect(text).not.toContain("skill-b");
 
-    const many = Array.from({ length: 80 }, (_, idx) =>
+    const many = Array.from({ length: 420 }, (_, idx) =>
       makeSkill({
         id: `global:k-${idx}`,
         dirName: `k-${idx}`,
         name: `skill-${idx}`,
-        description: "这是一段较长的说明文本，用于测试渐进式上下文预算裁剪".repeat(3),
+        description: "这是一段较长的说明文本，用于测试渐进式上下文 20K tokens 预算裁剪".repeat(3),
         skillFilePath: `/Users/hugo/.agents/skills/skill-${idx}/SKILL.md`,
       }),
     );
     const budgeted = formatSkillsPrompt(many);
-    expect(budgeted.length).toBeLessThanOrEqual(MAX_SKILLS_CONTEXT_CHARS + 50);
+    expect(estimateTokens(wrapInjectedSkillsBlock(budgeted))).toBeLessThanOrEqual(
+      MAX_SKILLS_AND_MCP_BUDGET_TOKENS,
+    );
     expect(budgeted).toContain("其余全局 Skill 因篇幅略过");
+
+    // 模拟 MCP 占用剩余仅 500 tokens 时自动裁剪
+    const tightBudget = formatSkillsPrompt(many.slice(0, 20), { maxTokens: 500 });
+    expect(estimateTokens(wrapInjectedSkillsBlock(tightBudget))).toBeLessThanOrEqual(500);
+    expect(tightBudget).toContain("其余全局 Skill 因篇幅略过");
   });
 
   it("stripInjectedSkillsText 清理完整的与半截的注入标签块", () => {
@@ -306,5 +314,29 @@ describe("SkillManager", () => {
 
     await manager.remove(overwritten.id);
     expect(existsSync(overwritten.dirPath)).toBe(false);
+  });
+
+  it("promptContext 从 20K 预算扣除已启用 MCP 占用后自动略过超额 Skill", async () => {
+    const root = makeTempDir();
+    const globalDir = join(root, "home-agents-skills");
+    const configFile = join(root, "skills-config.json");
+    for (let idx = 0; idx < 15; idx += 1) {
+      const dir = join(globalDir, `skill-${String(idx).padStart(2, "0")}`);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "SKILL.md"),
+        `---\nname: skill-${String(idx).padStart(2, "0")}\ndescription: ${"用于联动扣减 MCP 预算的详细描述".repeat(4)}\n---\n正文\n`,
+      );
+    }
+
+    const manager = new SkillManager({
+      configFile,
+      globalDir,
+      getReservedMcpTokens: () => MAX_SKILLS_AND_MCP_BUDGET_TOKENS - 600,
+    });
+    const prompt = await manager.promptContext();
+    expect(estimateTokens(wrapInjectedSkillsBlock(prompt))).toBeLessThanOrEqual(600);
+    expect(prompt).toContain("skill-00");
+    expect(prompt).toContain("其余全局 Skill 因篇幅略过");
   });
 });

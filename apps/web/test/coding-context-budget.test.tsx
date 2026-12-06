@@ -101,9 +101,14 @@ const MOCK_CONTEXT_BUDGET: ContextBudgetSnapshot = {
   generatedAt: "2026-12-06T00:00:00.000Z",
   projectPath: "/Users/hugo/Developer/sololab",
   referenceBudgetTokens: 20_000,
+  rulesBudgetTokens: 10_000,
+  extensionsBudgetTokens: 20_000,
+  totalBudgetTokens: 30_000,
   totalEstimatedTokens: 2_620,
   rules: {
     totalTokens: 1_200,
+    projectTokens: 1_000,
+    globalTokens: 200,
     enabledCount: 2,
     items: [
       {
@@ -115,6 +120,7 @@ const MOCK_CONTEXT_BUDGET: ContextBudgetSnapshot = {
         summary: "已启用 2/2 条常驻记忆",
         chars: 300,
         maxChars: 4_000,
+        maxTokens: 10_000,
         truncated: false,
         itemCount: 2,
         tokens: 200,
@@ -134,6 +140,7 @@ const MOCK_CONTEXT_BUDGET: ContextBudgetSnapshot = {
   },
   skills: {
     totalTokens: 800,
+    budgetTokens: 19_380,
     overheadTokens: 140,
     untruncatedIndexTokens: 140,
     enabledFullTokens: 1_940,
@@ -261,12 +268,13 @@ describe("CodingPluginsView 上下文占用与单条 Token 标注", () => {
     container.remove();
   });
 
-  it("在「上下文占用」Tab 展示进度条、待检测提醒、三类明细展开、嵌套工具排行与操作回调", async () => {
+  it("在「上下文占用」Tab 展示 10K/20K 进度条、待检测提醒、三类明细展开、嵌套工具排行与操作回调", async () => {
     const onProbeAll = vi.fn();
     const onToggleBuiltin = vi.fn();
     const onToggleSkill = vi.fn();
     const onOpenMemorySettings = vi.fn();
     const onRevealPath = vi.fn();
+    const onClearProject = vi.fn();
 
     root = createRoot(container);
     await act(async () => {
@@ -282,16 +290,31 @@ describe("CodingPluginsView 上下文占用与单条 Token 标注", () => {
           onToggleSkill={onToggleSkill}
           onOpenMemorySettings={onOpenMemorySettings}
           onRevealSkillPath={onRevealPath}
+          onClearProject={onClearProject}
         />,
       );
     });
 
-    // 进度条与总估算显示
+    // 进度条与总估算显示（10K / 20K / 30K）
     const progressBars = container.querySelectorAll('[role="progressbar"]');
     expect(progressBars).toHaveLength(2);
-    expect(container.textContent).toContain("~1,200 / 20,000 tokens (6.0%)");
+    expect(container.textContent).toContain("~2,620 / 30,000 tokens");
+    expect(container.textContent).toContain("~1,200 / 10,000 tokens (12.0%)");
     expect(container.textContent).toContain("~1,420 / 20,000 tokens (7.1%)");
     expect(container.textContent).toContain("项目：sololab");
+    expect(container.textContent).toContain("本项目规则 ~1,000 tokens");
+    expect(container.textContent).toContain("全局规则与记忆 ~200 tokens");
+
+    // 因 MOCK_CONTEXT_BUDGET.skills.truncatedCount === 1，展示自动略过提示
+    expect(container.textContent).toContain("上下文定制项占用偏高");
+    expect(container.textContent).toContain("已自动略过靠后的 1 个 Skill");
+
+    const clearProjectBtn = findButtonByText(container, "切回全局");
+    expect(clearProjectBtn).toBeDefined();
+    await act(async () => {
+      clearProjectBtn?.click();
+    });
+    expect(onClearProject).toHaveBeenCalledTimes(1);
 
     // 待检测 MCP 提示与批量检测回调
     expect(container.textContent).toContain("还有 1 个已启用的 MCP 尚未检测工具定义");
@@ -395,5 +418,78 @@ describe("CodingPluginsView 上下文占用与单条 Token 标注", () => {
     });
     expect(container.textContent).toContain("~48");
     expect(container.textContent).toContain("~92");
+  });
+
+  it("支持全局不带项目模式、满载超限提醒及 tabRequest 自动切换 Tab", async () => {
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <CodingPluginsView
+          initialTab="mcp"
+          snapshot={MOCK_MCP_SNAPSHOT}
+          initialProbes={MOCK_PROBES}
+          skillsSnapshot={MOCK_SKILLS_SNAPSHOT}
+          contextBudgetSnapshot={{
+            ...MOCK_CONTEXT_BUDGET,
+            projectPath: null,
+            totalEstimatedTokens: 31_200,
+            rules: {
+              ...MOCK_CONTEXT_BUDGET.rules,
+              totalTokens: 10_600,
+              projectTokens: 0,
+              globalTokens: 10_600,
+            },
+            mcp: {
+              ...MOCK_CONTEXT_BUDGET.mcp,
+              totalTokens: 20_600,
+            },
+            skills: {
+              ...MOCK_CONTEXT_BUDGET.skills,
+              totalTokens: 0,
+              budgetTokens: 0,
+              truncatedCount: 2,
+            },
+          }}
+        />,
+      );
+    });
+    expect(container.textContent).toContain("SoloLab 内置 MCP");
+
+    await act(async () => {
+      root?.render(
+        <CodingPluginsView
+          initialTab="mcp"
+          tabRequest={{ tab: "context", nonce: 1 }}
+          snapshot={MOCK_MCP_SNAPSHOT}
+          initialProbes={MOCK_PROBES}
+          skillsSnapshot={MOCK_SKILLS_SNAPSHOT}
+          contextBudgetSnapshot={{
+            ...MOCK_CONTEXT_BUDGET,
+            projectPath: null,
+            totalEstimatedTokens: 31_200,
+            rules: {
+              ...MOCK_CONTEXT_BUDGET.rules,
+              totalTokens: 10_600,
+              projectTokens: 0,
+              globalTokens: 10_600,
+            },
+            mcp: {
+              ...MOCK_CONTEXT_BUDGET.mcp,
+              totalTokens: 20_600,
+            },
+            skills: {
+              ...MOCK_CONTEXT_BUDGET.skills,
+              totalTokens: 0,
+              budgetTokens: 0,
+              truncatedCount: 2,
+            },
+          }}
+        />,
+      );
+    });
+    expect(container.textContent).toContain("全局配置（不含项目规则）");
+    expect(container.textContent).toContain("上下文定制项占用已超限");
+    expect(container.textContent).toContain("已超 10K 上限");
+    expect(container.textContent).toContain("已超 20K 上限");
   });
 });

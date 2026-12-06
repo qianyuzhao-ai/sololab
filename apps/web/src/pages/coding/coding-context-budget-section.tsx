@@ -76,6 +76,7 @@ export type CodingContextBudgetSectionProps = {
   onOpenSkillDetail?: (id: string) => void;
   onRevealPath?: (targetPath: string) => void;
   onOpenMemorySettings?: () => void;
+  onClearProject?: () => void;
 };
 
 /** 插件页「上下文占用」Tab：可视化展示规则与记忆、Skills 渐进式索引与 MCP 工具的估算 Token 构成。 */
@@ -98,6 +99,7 @@ export function CodingContextBudgetSection({
   onOpenSkillDetail,
   onRevealPath,
   onOpenMemorySettings,
+  onClearProject,
 }: CodingContextBudgetSectionProps) {
   const [rulesExpanded, setRulesExpanded] = useState(false);
   const [skillsExpanded, setSkillsExpanded] = useState(false);
@@ -134,21 +136,66 @@ export function CodingContextBudgetSection({
     return <p className="text-sm text-muted-foreground">暂无上下文占用数据，请稍后刷新重试。</p>;
   }
 
-  const budget = snapshot.referenceBudgetTokens || 20_000;
+  const rulesBudget = snapshot.rulesBudgetTokens || 10_000;
+  const extensionsBudget = snapshot.extensionsBudgetTokens || 20_000;
+  const totalBudget = snapshot.totalBudgetTokens || rulesBudget + extensionsBudget;
   const rulesTokens = snapshot.rules.totalTokens;
   const skillsTokens = snapshot.skills.totalTokens;
   const mcpTokens = snapshot.mcp.totalTokens;
   const combinedExtensionsTokens = skillsTokens + mcpTokens;
 
-  const rulesRatio = budget > 0 ? rulesTokens / budget : 0;
-  const extensionsRatio = budget > 0 ? combinedExtensionsTokens / budget : 0;
+  const rulesRatio = rulesBudget > 0 ? rulesTokens / rulesBudget : 0;
+  const extensionsRatio = extensionsBudget > 0 ? combinedExtensionsTokens / extensionsBudget : 0;
+  const totalRatio = totalBudget > 0 ? snapshot.totalEstimatedTokens / totalBudget : 0;
+  const isTotalOver = totalRatio >= 1;
+  const isRulesOver = rulesRatio >= 1;
+  const isExtensionsOver = extensionsRatio >= 1;
+  const isAnyOver = isTotalOver || isRulesOver || isExtensionsOver;
+  const isHighUsage =
+    isAnyOver ||
+    totalRatio >= 0.8 ||
+    rulesRatio >= 0.85 ||
+    extensionsRatio >= 0.85 ||
+    snapshot.skills.truncatedCount > 0;
+
+  const warningReasons: string[] = [];
+  if (isTotalOver) {
+    warningReasons.push(
+      `总估算占用已超出 ${formatNumber(totalBudget)} tokens 上限（${formatPercent(snapshot.totalEstimatedTokens, totalBudget)}）`,
+    );
+  } else if (totalRatio >= 0.8) {
+    warningReasons.push(
+      `总估算占用已达 ${formatNumber(totalBudget)} tokens 上限的 ${formatPercent(snapshot.totalEstimatedTokens, totalBudget)}`,
+    );
+  }
+  if (isRulesOver) {
+    warningReasons.push(`规则与常驻记忆已超出 ${formatNumber(rulesBudget)} tokens 上限`);
+  } else if (rulesRatio >= 0.85) {
+    warningReasons.push(`规则与常驻记忆接近 ${formatNumber(rulesBudget)} tokens 上限`);
+  }
+  if (isExtensionsOver) {
+    warningReasons.push(
+      `Skills 与 MCP 工具合计已超出 ${formatNumber(extensionsBudget)} tokens 上限`,
+    );
+  } else if (extensionsRatio >= 0.85) {
+    warningReasons.push(`Skills 与 MCP 工具接近 ${formatNumber(extensionsBudget)} tokens 上限`);
+  }
+  if (snapshot.skills.truncatedCount > 0) {
+    warningReasons.push(
+      `已自动略过靠后的 ${snapshot.skills.truncatedCount} 个 Skill（防止超出 ${formatNumber(extensionsBudget)} tokens 共享预算）`,
+    );
+  }
+
   const skillsWidth =
-    budget > 0 && skillsTokens > 0
-      ? Math.min(100, Math.max(1.2, (skillsTokens / budget) * 100))
+    extensionsBudget > 0 && skillsTokens > 0
+      ? Math.min(100, Math.max(1.2, (skillsTokens / extensionsBudget) * 100))
       : 0;
   const mcpWidth =
-    budget > 0 && mcpTokens > 0
-      ? Math.min(Math.max(0, 100 - skillsWidth), Math.max(1.2, (mcpTokens / budget) * 100))
+    extensionsBudget > 0 && mcpTokens > 0
+      ? Math.min(
+          Math.max(0, 100 - skillsWidth),
+          Math.max(1.2, (mcpTokens / extensionsBudget) * 100),
+        )
       : 0;
 
   const enabledServers = snapshot.mcp.servers.filter((item) => item.enabled);
@@ -180,27 +227,82 @@ export function CodingContextBudgetSection({
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="m-0 text-base font-semibold">上下文定制项 Token 估算</h2>
-              <Badge variant="outline" className="font-normal">
-                {snapshot.projectPath
-                  ? `项目：${projectBasename(snapshot.projectPath)}`
-                  : "仅全局（未打开项目）"}
-              </Badge>
+              {snapshot.projectPath ? (
+                <>
+                  <Badge
+                    variant="outline"
+                    title={snapshot.projectPath}
+                    className="border-blue-500/40 bg-blue-500/5 font-normal text-blue-600 dark:border-blue-400/40 dark:text-blue-400"
+                  >
+                    项目：{projectBasename(snapshot.projectPath)}
+                  </Badge>
+                  {onClearProject && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={onClearProject}
+                      className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      切回全局
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <Badge variant="outline" className="font-normal">
+                  全局配置（不含项目规则）
+                </Badge>
+              )}
             </div>
             <p className="m-0 text-xs text-muted-foreground">
-              下方按本地中英文与 JSON Schema 长度估算规则、常驻记忆、Skills 渐进式索引与 MCP
-              工具定义；支持按需懒加载工具的 Agent 实际单轮注入开销会更低。
+              {snapshot.projectPath
+                ? `已叠加「${projectBasename(snapshot.projectPath)}」项目内的 AGENTS.md / CLAUDE.md 等规则；支持按需懒加载工具的 Agent 实际单轮注入开销会更低。`
+                : "仅统计全局规则、常驻记忆、Skills 索引与 MCP 工具；要查看单个项目 AGENTS.md 的叠加占用，请在左侧项目列表菜单点击「查看上下文占用」。"}
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end">
-            <span className="font-mono text-lg font-semibold tabular-nums text-foreground">
-              {formatApproxTokens(snapshot.totalEstimatedTokens)} tokens
+            <span
+              className={`font-mono text-lg font-semibold tabular-nums ${
+                isAnyOver
+                  ? "text-destructive"
+                  : isHighUsage
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-foreground"
+              }`}
+            >
+              {formatApproxTokens(snapshot.totalEstimatedTokens)} / {formatNumber(totalBudget)}{" "}
+              tokens
             </span>
-            <span className="text-[11px] text-muted-foreground">当前已启用合计估算</span>
+            <span className="text-[11px] text-muted-foreground">
+              已占总预算 {formatPercent(snapshot.totalEstimatedTokens, totalBudget)}
+            </span>
           </div>
         </div>
 
         <CardContent className="flex flex-col gap-5 px-5 py-4">
-          {/* 进度条 1：规则与常驻记忆 */}
+          {isHighUsage && (
+            <div
+              role="status"
+              className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs ${
+                isAnyOver
+                  ? "border-destructive/40 bg-destructive/10 text-destructive"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              }`}
+            >
+              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="font-medium">
+                  {isAnyOver ? "上下文定制项占用已超限" : "上下文定制项占用偏高"}
+                </span>
+                <span>
+                  {warningReasons.join("；")}。建议精简规则正文，或停用低频 MCP 服务与 Skill
+                  以保留更多对话上下文。
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* 进度条 1：规则与常驻记忆（上限 10K） */}
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
@@ -210,38 +312,49 @@ export function CodingContextBudgetSection({
                     variant="outline"
                     className="border-destructive/50 px-1.5 py-0 text-[10px] text-destructive"
                   >
-                    已超 20K 参考线
+                    已超 10K 上限
                   </Badge>
                 ) : rulesRatio >= 0.85 ? (
                   <Badge
                     variant="outline"
                     className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
                   >
-                    接近参考线
+                    接近 10K 上限
                   </Badge>
                 ) : null}
               </div>
               <span className="font-mono tabular-nums text-muted-foreground">
-                {formatApproxTokens(rulesTokens)} / {formatNumber(budget)} tokens (
-                {formatPercent(rulesTokens, budget)})
+                {formatApproxTokens(rulesTokens)} / {formatNumber(rulesBudget)} tokens (
+                {formatPercent(rulesTokens, rulesBudget)})
               </span>
             </div>
             <div
               role="progressbar"
               aria-label="规则与常驻记忆估算占用"
               aria-valuemin={0}
-              aria-valuemax={budget}
+              aria-valuemax={rulesBudget}
               aria-valuenow={rulesTokens}
               className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
             >
               <div
                 className="h-full rounded-full bg-blue-500 transition-[width] dark:bg-blue-400"
-                style={{ width: `${barPercent(rulesTokens, budget)}%` }}
+                style={{ width: `${barPercent(rulesTokens, rulesBudget)}%` }}
               />
             </div>
+            {snapshot.projectPath && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                <span>
+                  {snapshot.rules.projectTokens > 0
+                    ? `本项目规则 ${formatApproxTokens(snapshot.rules.projectTokens)} tokens`
+                    : "当前项目未检测到规则文件"}
+                </span>
+                <span>·</span>
+                <span>全局规则与记忆 {formatApproxTokens(snapshot.rules.globalTokens)} tokens</span>
+              </div>
+            )}
           </div>
 
-          {/* 进度条 2：Skills 与 MCP 工具 */}
+          {/* 进度条 2：Skills 与 MCP 工具（共用上限 20K） */}
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
@@ -251,27 +364,27 @@ export function CodingContextBudgetSection({
                     variant="outline"
                     className="border-destructive/50 px-1.5 py-0 text-[10px] text-destructive"
                   >
-                    已超 20K 参考线
+                    已超 20K 上限
                   </Badge>
                 ) : extensionsRatio >= 0.85 ? (
                   <Badge
                     variant="outline"
                     className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
                   >
-                    接近参考线
+                    接近 20K 上限
                   </Badge>
                 ) : null}
               </div>
               <span className="font-mono tabular-nums text-muted-foreground">
-                {formatApproxTokens(combinedExtensionsTokens)} / {formatNumber(budget)} tokens (
-                {formatPercent(combinedExtensionsTokens, budget)})
+                {formatApproxTokens(combinedExtensionsTokens)} / {formatNumber(extensionsBudget)}{" "}
+                tokens ({formatPercent(combinedExtensionsTokens, extensionsBudget)})
               </span>
             </div>
             <div
               role="progressbar"
               aria-label="Skills 与 MCP 工具估算占用"
               aria-valuemin={0}
-              aria-valuemax={budget}
+              aria-valuemax={extensionsBudget}
               aria-valuenow={combinedExtensionsTokens}
               className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted"
             >
@@ -327,7 +440,12 @@ export function CodingContextBudgetSection({
               dotClass="bg-blue-500 dark:bg-blue-400"
               title="规则与常驻记忆"
               tokens={rulesTokens}
-              budget={budget}
+              budget={rulesBudget}
+              extraNote={
+                snapshot.projectPath
+                  ? `本项目 ~${formatNumber(snapshot.rules.projectTokens)} · 全局 ~${formatNumber(snapshot.rules.globalTokens)} tokens`
+                  : undefined
+              }
               toggleLabel={
                 rulesExpanded ? "收起明细" : `展开 ${snapshot.rules.items.length} 项明细`
               }
@@ -357,10 +475,10 @@ export function CodingContextBudgetSection({
               dotClass="bg-emerald-600 dark:bg-emerald-400"
               title="Skills 渐进式索引"
               tokens={skillsTokens}
-              budget={budget}
+              budget={extensionsBudget}
               extraNote={
                 snapshot.skills.truncatedCount > 0
-                  ? `${snapshot.skills.includedCount}/${snapshot.skills.enabledCount} 纳入索引 · ${snapshot.skills.truncatedCount} 个超 6,000 字符被略过`
+                  ? `${snapshot.skills.includedCount}/${snapshot.skills.enabledCount} 纳入索引 · ${snapshot.skills.truncatedCount} 个超出 20K 共享预算已略过`
                   : `${snapshot.skills.includedCount} 个已启用 · 触发后读取全文共约 ${formatNumber(snapshot.skills.enabledFullTokens)} tokens`
               }
               toggleLabel={
@@ -373,9 +491,9 @@ export function CodingContextBudgetSection({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
                 <span>
-                  索引注入预算：{formatNumber(snapshot.skills.usedChars)} /{" "}
-                  {formatNumber(snapshot.skills.maxChars)} 字符（含索引引导框约{" "}
-                  {formatNumber(snapshot.skills.overheadTokens)} tokens）
+                  Skill 可用额度：{formatApproxTokens(snapshot.skills.totalTokens)} /{" "}
+                  {formatApproxTokens(snapshot.skills.budgetTokens)} tokens（与 MCP 共用{" "}
+                  {formatNumber(extensionsBudget)} tokens 上限；超出时自动略过靠后的 Skill）
                 </span>
                 <span className="font-mono tabular-nums">
                   全文参考 {formatApproxTokens(snapshot.skills.enabledFullTokens)} tokens
@@ -415,7 +533,7 @@ export function CodingContextBudgetSection({
               dotClass="bg-amber-500 dark:bg-amber-400"
               title="MCP 工具"
               tokens={mcpTokens}
-              budget={budget}
+              budget={extensionsBudget}
               extraNote={`${snapshot.mcp.probedEnabledServerCount}/${snapshot.mcp.enabledServerCount} 服务已检测 · 共 ${snapshot.mcp.totalToolCount} 个工具`}
               toggleLabel={mcpExpanded ? "收起明细" : `展开 ${enabledServers.length} 项明细`}
               expanded={mcpExpanded}
@@ -610,7 +728,14 @@ function RuleRow({
           <span className={`text-sm font-medium ${rule.enabled ? "" : "opacity-60"}`}>
             {rule.name}
           </span>
-          <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+          <Badge
+            variant="outline"
+            className={`px-1.5 py-0 text-[10px] font-normal ${
+              rule.kind === "project-rule"
+                ? "border-blue-500/40 text-blue-600 dark:border-blue-400/40 dark:text-blue-400"
+                : ""
+            }`}
+          >
             {rule.sourceLabel}
           </Badge>
           {!rule.enabled && (
@@ -623,7 +748,7 @@ function RuleRow({
               variant="outline"
               className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
             >
-              超 4,000 字符已截断
+              超 {formatNumber(rule.maxTokens ?? 10_000)} tokens 已截断
             </Badge>
           )}
         </div>
