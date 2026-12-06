@@ -839,6 +839,9 @@ export function CodingWorkspace({
   const savedProjectsRef = useRef(savedProjects);
   savedProjectsRef.current = savedProjects;
   const hiddenProjects = savedProjectsQuery.data?.hidden ?? [];
+  const hiddenProjectsRef = useRef(hiddenProjects);
+  hiddenProjectsRef.current = hiddenProjects;
+  const hiddenAt = savedProjectsQuery.data?.hiddenAt;
   const listedSessions = allSessionsQuery.data ?? [];
   const scratchCwd = connectResult.scratchCwd ?? agentStatus.scratchCwd;
 
@@ -847,12 +850,21 @@ export function CodingWorkspace({
       groupProjectsAndSessions({
         savedProjects,
         hiddenProjects,
+        hiddenAt,
         listedSessions,
         createdSessions,
         scratchCwd,
         sessionStates: sessions,
       }),
-    [savedProjects, hiddenProjects, listedSessions, createdSessions, scratchCwd, sessions],
+    [
+      savedProjects,
+      hiddenProjects,
+      hiddenAt,
+      listedSessions,
+      createdSessions,
+      scratchCwd,
+      sessions,
+    ],
   );
   allSessionsRef.current = allSessions;
 
@@ -1289,7 +1301,9 @@ export function CodingWorkspace({
       if (path) {
         const snapshot = await api.addProject(path);
         queryClient.setQueryData(["agent", "projects"], snapshot);
-        const normalized = snapshot.projects[0]?.path ?? canonicalProjectPath(path);
+        const key = canonicalProjectPath(path);
+        const normalized =
+          snapshot.projects.find((item) => canonicalProjectPath(item.path) === key)?.path ?? key;
         expandProject(normalized);
         return normalized;
       }
@@ -1320,8 +1334,13 @@ export function CodingWorkspace({
   const ensureSavedProject = useCallback(
     (path: string) => {
       const key = canonicalProjectPath(path);
-      if (savedProjectsRef.current.some((entry) => canonicalProjectPath(entry.path) === key))
-        return;
+      const alreadySaved = savedProjectsRef.current.some(
+        (entry) => canonicalProjectPath(entry.path) === key,
+      );
+      const stillHidden = hiddenProjectsRef.current.some(
+        (entry) => canonicalProjectPath(entry) === key,
+      );
+      if (alreadySaved && !stillHidden) return;
       void api
         .addProject(path)
         .then((snapshot) => queryClient.setQueryData(["agent", "projects"], snapshot))
@@ -1479,6 +1498,7 @@ export function CodingWorkspace({
       presetId: sessionPresetId,
     };
     if (projectPath) {
+      ensureSavedProject(projectPath);
       expandProject(projectPath);
     }
     setWorkspace((current) => bindDraftToSession(current, paneId, nextActive, draftContent.key));

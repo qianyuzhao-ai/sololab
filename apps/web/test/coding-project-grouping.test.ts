@@ -68,6 +68,7 @@ describe("project-grouping", () => {
     const result = groupProjectsAndSessions({
       savedProjects: [project("/Users/demo/Developer/sololab")],
       hiddenProjects: ["/Users/demo/Developer/demo-site"],
+      hiddenAt: { "/Users/demo/Developer/demo-site": "2026-12-04T10:00:00Z" },
       scratchCwd: SCRATCH,
       listedSessions: [
         session("s1", "/Users/demo/Developer/sololab", "2026-12-04T05:00:00Z"),
@@ -79,6 +80,50 @@ describe("project-grouping", () => {
 
     expect(result.projects).toEqual(["/Users/demo/Developer/sololab"]);
     expect(result.recentSessions.map((s) => s.sessionId)).toEqual(["scratch-s"]);
+  });
+
+  it("被移除的项目在移除后新建聊天（本轮新建或晚于 hiddenAt）时自动恢复显示", () => {
+    // 场景 1：外部或刷新后出现比 hiddenAt 更新的会话
+    const revivedByTimestamp = groupProjectsAndSessions({
+      savedProjects: [project("/Users/demo/Developer/sololab")],
+      hiddenProjects: ["/Users/demo/Developer/demo-site"],
+      hiddenAt: { "/Users/demo/Developer/demo-site": "2026-12-04T10:00:00Z" },
+      scratchCwd: SCRATCH,
+      listedSessions: [
+        session("s1", "/Users/demo/Developer/sololab", "2026-12-04T05:00:00Z"),
+        session("old-s", "/Users/demo/Developer/demo-site", "2026-12-04T09:00:00Z"),
+        session("new-s", "/Users/demo/Developer/demo-site", "2026-12-04T10:05:00Z"),
+      ],
+      createdSessions: [],
+    });
+
+    expect(revivedByTimestamp.projects).toEqual([
+      "/Users/demo/Developer/sololab",
+      "/Users/demo/Developer/demo-site",
+    ]);
+    expect(
+      revivedByTimestamp.sessionsByProject["/Users/demo/Developer/demo-site"]?.map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual(["new-s", "old-s"]);
+
+    // 场景 2：即使没有 hiddenAt，本轮刚在该项目新建的会话也会立刻恢复显示目录
+    const revivedByCreated = groupProjectsAndSessions({
+      savedProjects: [],
+      hiddenProjects: ["/Users/demo/Developer/demo-site"],
+      scratchCwd: SCRATCH,
+      listedSessions: [session("old-s", "/Users/demo/Developer/demo-site", "2026-12-04T09:00:00Z")],
+      createdSessions: [
+        session("created-s", "/Users/demo/Developer/demo-site", "2026-12-04T11:00:00Z"),
+      ],
+    });
+
+    expect(revivedByCreated.projects).toEqual(["/Users/demo/Developer/demo-site"]);
+    expect(
+      revivedByCreated.sessionsByProject["/Users/demo/Developer/demo-site"]?.map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual(["created-s", "old-s"]);
   });
 
   it("自动发现过滤系统临时目录与 worktrees，但不阻拦用户手动添加的目录", () => {

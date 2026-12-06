@@ -337,10 +337,12 @@ export type AgentProject = {
   addedAt: string;
 };
 
-/** 主进程持久化的项目分组状态：手动添加的项目 + 显式移除（隐藏）的目录。 */
+/** 主进程持久化的项目分组状态：手动添加的项目 + 显式移除（隐藏）的目录及其移除时间。 */
 export type AgentProjectsSnapshot = {
   projects: AgentProject[];
   hidden: string[];
+  /** 每个被隐藏目录对应的移除时间（ISO 字符串），用于让移除之后新建的聊天自动恢复显示该目录。 */
+  hiddenAt?: Record<string, string>;
 };
 
 export type AgentAttachmentKind = "folder" | "file" | "image";

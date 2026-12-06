@@ -145,6 +145,8 @@ export async function fetchAllAgentSessions(
 export type ProjectGroupingInput = {
   savedProjects: readonly AgentProject[];
   hiddenProjects: readonly string[];
+  /** 每个被隐藏目录对应的移除时间（ISO 字符串）；若该项目之后产生了更新的会话则自动恢复显示。 */
+  hiddenAt?: Readonly<Record<string, string>>;
   listedSessions: readonly AgentSessionInfo[];
   createdSessions: readonly AgentSessionInfo[];
   scratchCwd?: string;
@@ -166,6 +168,7 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
   const {
     savedProjects,
     hiddenProjects,
+    hiddenAt,
     listedSessions,
     createdSessions,
     scratchCwd,
@@ -177,7 +180,9 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
   for (const entry of listedSessions) {
     sessionMap.set(entry.sessionId, entry);
   }
+  const createdSessionIds = new Set<string>();
   for (const entry of createdSessions) {
+    createdSessionIds.add(entry.sessionId);
     const existing = sessionMap.get(entry.sessionId);
     if (!existing) {
       sessionMap.set(entry.sessionId, entry);
@@ -192,7 +197,29 @@ export function groupProjectsAndSessions(input: ProjectGroupingInput): ProjectGr
   }
   const allSessions = [...sessionMap.values()];
 
+  const hiddenAtByKey = new Map<string, number>();
+  if (hiddenAt) {
+    for (const [rawPath, iso] of Object.entries(hiddenAt)) {
+      const key = canonicalProjectPath(rawPath);
+      const ms = parseTimestamp(iso);
+      if (key && ms > 0) {
+        hiddenAtByKey.set(key, ms);
+      }
+    }
+  }
+
   const hiddenKeys = new Set(hiddenProjects.map(canonicalProjectPath).filter(Boolean));
+  // 若被移除的项目之后又新建了会话（本轮新建，或会话活跃时间晚于移除时间），自动恢复显示该目录。
+  for (const session of allSessions) {
+    if (!isDiscoverableProjectCwd(session.cwd, scratchCwd)) continue;
+    const key = canonicalProjectPath(session.cwd);
+    if (!key || !hiddenKeys.has(key)) continue;
+    const hiddenMs = hiddenAtByKey.get(key) ?? 0;
+    const sessionMs = effectiveSessionTime(session, sessionStates);
+    if (createdSessionIds.has(session.sessionId) || (hiddenMs > 0 && sessionMs > hiddenMs)) {
+      hiddenKeys.delete(key);
+    }
+  }
   const scratchKey = scratchCwd ? canonicalProjectPath(scratchCwd) : undefined;
 
   // 2. 先放入用户显式保存的项目（未隐藏的），保留用户添加顺序，不受噪声路径过滤限制。

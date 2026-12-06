@@ -12,6 +12,7 @@ import type { AgentProject, AgentProjectsSnapshot } from "../shared/agent.ts";
 type StoredProjects = {
   projects: AgentProject[];
   hidden: string[];
+  hiddenAt: Record<string, string>;
 };
 
 function parseProjectList(raw: unknown): AgentProject[] {
@@ -61,6 +62,46 @@ function parseHiddenList(raw: unknown): string[] {
   return list;
 }
 
+function parseHiddenAt(
+  raw: unknown,
+  hidden: readonly string[],
+  fallbackIso: string,
+): { hiddenAt: Record<string, string>; migrated: boolean } {
+  const rawMap =
+    typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const normalizedRaw = new Map<string, string>();
+  for (const [key, value] of Object.entries(rawMap)) {
+    const trimmed = key.trim();
+    if (!trimmed || !isAbsolute(trimmed) || typeof value !== "string") continue;
+    if (!Number.isFinite(Date.parse(value))) continue;
+    normalizedRaw.set(resolve(trimmed), value);
+  }
+  const hiddenAt: Record<string, string> = {};
+  let migrated = false;
+  for (const path of hidden) {
+    const existing = normalizedRaw.get(path);
+    if (existing) {
+      hiddenAt[path] = existing;
+    } else {
+      // 旧版数据只存了 hidden 路径数组、没有移除时间；补记当前时间，
+      // 既不会让旧历史会话突然复活，也能让之后新建的聊天自动恢复显示目录。
+      hiddenAt[path] = fallbackIso;
+      migrated = true;
+    }
+  }
+  return { hiddenAt, migrated };
+}
+
+function snapshotOf(state: StoredProjects): AgentProjectsSnapshot {
+  return {
+    projects: [...state.projects],
+    hidden: [...state.hidden],
+    hiddenAt: { ...state.hiddenAt },
+  };
+}
+
 export class AgentProjectsStore {
   readonly #file: string;
   #state: Promise<StoredProjects> | undefined;
@@ -72,10 +113,7 @@ export class AgentProjectsStore {
 
   async list(): Promise<AgentProjectsSnapshot> {
     const state = await this.#load();
-    return {
-      projects: [...state.projects],
-      hidden: [...state.hidden],
-    };
+    return snapshotOf(state);
   }
 
   /** 添加一个项目目录（按绝对路径规范化并去重，并从隐藏列表中移除），返回最新快照。 */
@@ -85,7 +123,7 @@ export class AgentProjectsStore {
       throw new Error("项目路径必须是绝对路径");
     }
     const normalized = resolve(trimmed);
-    let result: AgentProjectsSnapshot = { projects: [], hidden: [] };
+    let result: AgentProjectsSnapshot = { projects: [], hidden: [], hiddenAt: {} };
     const run = this.#writes.then(async () => {
       const state = await this.#load();
       let changed = false;
@@ -102,46 +140,70 @@ export class AgentProjectsStore {
         state.hidden.splice(0, state.hidden.length, ...nextHidden);
         changed = true;
       }
+      if (normalized in state.hiddenAt) {
+        delete state.hiddenAt[normalized];
+        changed = true;
+      }
       if (changed) {
         await this.#persist(state);
       }
-      result = {
-        projects: [...state.projects],
-        hidden: [...state.hidden],
-      };
+      result = snapshotOf(state);
     });
     this.#writes = run.catch(() => {});
     await run;
     return result;
   }
 
-  /** 从侧栏移除一个项目目录（同时记入隐藏列表，避免被自动发现重新拉回），返回最新快照。 */
+  /** 从侧栏移除一个项目目录（同时记入隐藏列表与移除时间，避免历史会话把它拉回），返回最新快照。 */
   async remove(projectPath: string): Promise<AgentProjectsSnapshot> {
     const trimmed = projectPath.trim();
     if (!trimmed || !isAbsolute(trimmed)) {
       throw new Error("项目路径必须是绝对路径");
     }
     const normalized = resolve(trimmed);
-    let result: AgentProjectsSnapshot = { projects: [], hidden: [] };
+    let result: AgentProjectsSnapshot = { projects: [], hidden: [], hiddenAt: {} };
     const run = this.#writes.then(async () => {
       const state = await this.#load();
-      let changed = false;
       const nextProjects = state.projects.filter((item) => item.path !== normalized);
       if (nextProjects.length !== state.projects.length) {
         state.projects.splice(0, state.projects.length, ...nextProjects);
-        changed = true;
       }
       if (!state.hidden.includes(normalized)) {
         state.hidden.push(normalized);
+      }
+      state.hiddenAt[normalized] = new Date().toISOString();
+      await this.#persist(state);
+      result = snapshotOf(state);
+    });
+    this.#writes = run.catch(() => {});
+    await run;
+    return result;
+  }
+
+  /** 仅解除某个目录的隐藏标记（例如该目录下刚新建了会话），返回最新快照。 */
+  async unhide(projectPath: string): Promise<AgentProjectsSnapshot> {
+    const trimmed = projectPath.trim();
+    if (!trimmed || !isAbsolute(trimmed)) {
+      return this.list();
+    }
+    const normalized = resolve(trimmed);
+    let result: AgentProjectsSnapshot = { projects: [], hidden: [], hiddenAt: {} };
+    const run = this.#writes.then(async () => {
+      const state = await this.#load();
+      let changed = false;
+      const nextHidden = state.hidden.filter((item) => item !== normalized);
+      if (nextHidden.length !== state.hidden.length) {
+        state.hidden.splice(0, state.hidden.length, ...nextHidden);
+        changed = true;
+      }
+      if (normalized in state.hiddenAt) {
+        delete state.hiddenAt[normalized];
         changed = true;
       }
       if (changed) {
         await this.#persist(state);
       }
-      result = {
-        projects: [...state.projects],
-        hidden: [...state.hidden],
-      };
+      result = snapshotOf(state);
     });
     this.#writes = run.catch(() => {});
     await run;
@@ -160,18 +222,27 @@ export class AgentProjectsStore {
       (raw) => {
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          return { projects: parseProjectList(parsed), hidden: [] };
+          return { projects: parseProjectList(parsed), hidden: [], hiddenAt: {} };
         }
         if (typeof parsed === "object" && parsed !== null) {
-          const obj = parsed as { projects?: unknown; hidden?: unknown };
+          const obj = parsed as { projects?: unknown; hidden?: unknown; hiddenAt?: unknown };
           const projects = parseProjectList(obj.projects);
           const projectPaths = new Set(projects.map((item) => item.path));
           const hidden = parseHiddenList(obj.hidden).filter((path) => !projectPaths.has(path));
-          return { projects, hidden };
+          const { hiddenAt, migrated } = parseHiddenAt(
+            obj.hiddenAt,
+            hidden,
+            new Date().toISOString(),
+          );
+          const state: StoredProjects = { projects, hidden, hiddenAt };
+          if (migrated) {
+            this.#writes = this.#writes.then(() => this.#persist(state)).catch(() => {});
+          }
+          return state;
         }
-        return { projects: [], hidden: [] };
+        return { projects: [], hidden: [], hiddenAt: {} };
       },
-      () => ({ projects: [], hidden: [] }),
+      () => ({ projects: [], hidden: [], hiddenAt: {} }),
     );
     return this.#state;
   }

@@ -638,16 +638,21 @@ function registerIpc() {
   });
   handle(channels.agentNewSession, (_event, params: unknown) => {
     const obj = optionalRecord(params);
-    return runAgentOutcome(() =>
-      agentCenter.newSession(
+    const cwd = optionalString(obj.cwd);
+    return runAgentOutcome(async () => {
+      const result = await agentCenter.newSession(
         {
-          cwd: optionalString(obj.cwd),
+          cwd,
           additionalDirectories: optionalStringArray(obj.additionalDirectories),
           presetId: optionalPresetId(obj.presetId),
         },
         "user",
-      ),
-    );
+      );
+      if (cwd) {
+        await agentProjects.unhide(cwd).catch(() => {});
+      }
+      return result;
+    });
   });
   handle(channels.agentLoadSession, (_event, params: unknown) => {
     const obj = record(params, "加载会话参数不对");
