@@ -25,7 +25,6 @@ import {
   Folder,
   FolderOpen,
   Gauge,
-  GitBranch,
   LayoutList,
   Mail,
   MailOpen,
@@ -1610,52 +1609,6 @@ export function CodingWorkspace({
     toast.success("已恢复对话");
   }
 
-  async function forkExistingSession(
-    info: AgentSessionInfo,
-    projectPath: string | undefined,
-    mode: "current" | "split-right",
-  ) {
-    const targetPresetId = info.presetId ?? defaultPresetId;
-    const forked = await api.forkSession({
-      sessionId: info.sessionId,
-      cwd: info.cwd,
-      presetId: targetPresetId,
-    });
-    const created: AgentSessionInfo = {
-      sessionId: forked.sessionId,
-      cwd: info.cwd,
-      title: null,
-      updatedAt: new Date().toISOString(),
-      presetId: targetPresetId,
-    };
-    sessionPresetByIdRef.current.set(forked.sessionId, targetPresetId);
-    setCreatedSessions((items) => [
-      created,
-      ...items.filter((item) => item.sessionId !== forked.sessionId),
-    ]);
-    setSessions((current) => ({
-      ...current,
-      [forked.sessionId]: createSessionState({
-        configOptions: forked.configOptions,
-        modes: forked.modes,
-        meta: forked._meta,
-        hydrated: true,
-      }),
-    }));
-    const selection: CodingSessionSelection = {
-      sessionId: forked.sessionId,
-      cwd: info.cwd,
-      ...(projectPath ? { project: projectPath } : {}),
-      presetId: targetPresetId,
-    };
-    if (mode === "split-right") {
-      await splitWithSession(workspaceRef.current.focusedPaneId, "right", selection, created);
-    } else {
-      await openSessionInTargetPane(workspaceRef.current.focusedPaneId, selection, created);
-    }
-    void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
-  }
-
   const ensureSavedProject = useCallback(
     (path: string) => {
       const key = canonicalProjectPath(path);
@@ -2487,12 +2440,9 @@ export function CodingWorkspace({
 
   function sessionActions(item: SidebarSessionItem): RowAction[] {
     const { info, archived, projectPath, pinned } = item;
-    const targetPresetId = info.presetId ?? defaultPresetId;
     const title = sessionDisplayTitle(info, sessions[info.sessionId], findSessionMeta(info));
     const alreadyOpen = Boolean(findPaneBySessionId(workspace, info.sessionId));
     const splitDisabled = archived || (!alreadyOpen && !canSplitMore);
-    const canFork =
-      !archived && Boolean(capabilitiesForPreset(targetPresetId)?.sessionCapabilities?.fork);
     const isUnread = unreadSessionIds.has(info.sessionId);
     const projectPinned =
       Boolean(projectPath) &&
@@ -2575,80 +2525,50 @@ export function CodingWorkspace({
     });
 
     if (!archived) {
-      actions.push(
-        {
-          key: "fork",
-          label: "分叉",
-          icon: GitBranch,
-          disabled: !canFork,
-          children: [
-            {
-              key: "fork-current",
-              label: "在当前窗口分叉",
-              disabled: !canFork,
-              onSelect: () =>
-                void runAction(
-                  () => forkExistingSession(info, projectPath, "current"),
-                  "无法分叉对话。",
-                ),
-            },
-            {
-              key: "fork-split",
-              label: "在右侧分屏分叉",
-              disabled: !canFork || !canSplitMore,
-              onSelect: () =>
-                void runAction(
-                  () => forkExistingSession(info, projectPath, "split-right"),
-                  "无法分叉对话。",
-                ),
-            },
-          ],
-        },
-        {
-          key: "split",
-          label: "分屏",
-          icon: Columns2,
-          disabled: splitDisabled,
-          children: [
-            {
-              key: "split-right",
-              label: "在右侧分屏打开",
-              icon: Columns2,
-              disabled: splitDisabled,
-              onSelect: () =>
-                void splitWithSession(
-                  workspaceRef.current.focusedPaneId,
-                  "right",
-                  {
-                    sessionId: info.sessionId,
-                    cwd: info.cwd,
-                    project: projectPath,
-                    presetId: info.presetId,
-                  },
-                  info,
-                ),
-            },
-            {
-              key: "split-bottom",
-              label: "在下方分屏打开",
-              icon: Rows2,
-              disabled: splitDisabled,
-              onSelect: () =>
-                void splitWithSession(
-                  workspaceRef.current.focusedPaneId,
-                  "bottom",
-                  {
-                    sessionId: info.sessionId,
-                    cwd: info.cwd,
-                    project: projectPath,
-                    presetId: info.presetId,
-                  },
-                  info,
-                ),
-            },
-          ],
-        },
-      );
+      actions.push({
+        key: "split",
+        label: "分屏",
+        icon: Columns2,
+        disabled: splitDisabled,
+        children: [
+          {
+            key: "split-right",
+            label: "在右侧分屏打开",
+            icon: Columns2,
+            disabled: splitDisabled,
+            onSelect: () =>
+              void splitWithSession(
+                workspaceRef.current.focusedPaneId,
+                "right",
+                {
+                  sessionId: info.sessionId,
+                  cwd: info.cwd,
+                  project: projectPath,
+                  presetId: info.presetId,
+                },
+                info,
+              ),
+          },
+          {
+            key: "split-bottom",
+            label: "在下方分屏打开",
+            icon: Rows2,
+            disabled: splitDisabled,
+            onSelect: () =>
+              void splitWithSession(
+                workspaceRef.current.focusedPaneId,
+                "bottom",
+                {
+                  sessionId: info.sessionId,
+                  cwd: info.cwd,
+                  project: projectPath,
+                  presetId: info.presetId,
+                },
+                info,
+              ),
+          },
+        ],
+      });
     }
 
     actions.push(
