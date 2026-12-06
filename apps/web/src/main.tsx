@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { AppToaster } from "./components/app-toaster.tsx";
 import { router } from "./router.tsx";
 import "./styles.css";
 import "./lib/preferences.ts";
@@ -58,6 +59,7 @@ createRoot(root).render(
       <QueryClientProvider client={queryClient}>
         <AgentProvider>
           <RouterProvider router={router} />
+          <AppToaster />
         </AgentProvider>
       </QueryClientProvider>
     )}

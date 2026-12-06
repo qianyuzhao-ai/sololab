@@ -113,4 +113,30 @@ describe("Markdown 和块互转", () => {
     );
     expect(markdown.trim()).toBe("见 [[归档/a_b*c]] 和 （已删除的笔记）");
   });
+
+  it("高亮块及其子段落转成 Markdown 时保留全部文字与笔记链接", async () => {
+    const markdown = await blocksToMarkdown(
+      [
+        {
+          id: "callout-1",
+          type: "callout",
+          props: { backgroundColor: "brown" },
+          content: [
+            { type: "text", text: "重点说明，见 ", styles: {} },
+            { type: "noteLink", props: { id: "id-1" } },
+          ],
+          children: [
+            {
+              id: "child-1",
+              type: "paragraph",
+              content: [{ type: "text", text: "补充第二段", styles: {} }],
+            },
+          ],
+        },
+      ],
+      (id) => (id === "id-1" ? "架构笔记" : undefined),
+    );
+    expect(markdown).toContain("重点说明，见 [[架构笔记]]");
+    expect(markdown).toContain("补充第二段");
+  });
 });

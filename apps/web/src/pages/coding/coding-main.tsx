@@ -274,7 +274,7 @@ type CodingMainProps = {
   onConfigOptionsUpdated: (sessionId: string, configOptions: SessionConfigOption[]) => void;
   onModeUpdated: (sessionId: string, modeId: string) => void;
   onAuthRequired: (message: string) => void;
-  onSlashAction: (action: "new" | "fork" | "diff") => Promise<void>;
+  onSlashAction: (action: "new" | "diff") => Promise<void>;
   canCreateDraft: boolean;
 };
 
@@ -473,7 +473,6 @@ function CodingMainContent({
 
   const turns = sessionState?.turns ?? [];
   const activeTurn = turns.filter((turn) => turn.status === "inProgress").at(-1);
-  const canFork = Boolean(capabilities?.sessionCapabilities?.fork);
   const supportsImage = capabilities?.promptCapabilities?.image !== false;
   const settingsDisabled =
     sending || updatingConfig || Boolean(activeTurn) || Boolean(loading) || Boolean(loadError);
@@ -597,7 +596,6 @@ function CodingMainContent({
     : (draftAvailableCommands ?? []);
   const slashFiltered = slashMatch
     ? filterAgentSlashQuery(slashMatch.query, effectiveAvailableCommands, {
-        canFork,
         includeLocal: slashMatch.atStart,
         localSkills,
       })
@@ -621,7 +619,6 @@ function CodingMainContent({
             running: Boolean(activeTurn),
             hasProject: Boolean(project),
             hasSession: Boolean(sessionId),
-            canFork,
           }),
         localSkillPairs,
       )
@@ -868,7 +865,6 @@ function CodingMainContent({
     try {
       switch (command.id) {
         case "new":
-        case "fork":
         case "diff":
           await onSlashAction(command.id);
           break;
@@ -1052,7 +1048,6 @@ function CodingMainContent({
           running: Boolean(activeTurn),
           hasProject: Boolean(project),
           hasSession: Boolean(sessionId),
-          canFork,
         });
         if (unavailable) {
           setNotice(`/${resolution.command.name}：${unavailable}`);
@@ -1285,11 +1280,6 @@ function CodingMainContent({
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
                       answerable={isLastTurn && turn.status !== "inProgress"}
-                      onBranch={
-                        sessionId && canFork && isLastTurn && turn.status !== "inProgress"
-                          ? () => void onSlashAction("fork")
-                          : undefined
-                      }
                     />
                     {turn === activeTurn && (
                       <p

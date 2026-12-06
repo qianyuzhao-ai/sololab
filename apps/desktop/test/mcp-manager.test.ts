@@ -1,5 +1,5 @@
-import { mkdtempSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -327,7 +327,15 @@ describe("McpManager", () => {
     const stdioProbe = await manager.probeExternal(stdioServer.id);
     expect(stdioProbe).toMatchObject({ ok: true });
     expect(stdioProbe.serverInfo?.name).toBe("stdio-mock");
-    expect(stdioProbe.tools).toEqual([{ name: "hello_stdio", description: "来自 stdio 测试桩" }]);
+    expect(stdioProbe.tools).toEqual([
+      {
+        name: "hello_stdio",
+        description: "来自 stdio 测试桩",
+        estimatedTokens: expect.any(Number),
+      },
+    ]);
+    expect(stdioProbe.tools[0]?.estimatedTokens).toBeGreaterThan(0);
+    expect(stdioProbe.estimatedTokens).toBeGreaterThan(0);
   });
 
   it("支持远程 HTTP MCP 的 OAuth 2.1 浏览器授权、令牌持久化、ACP 自动注入与清除授权", async () => {
@@ -556,5 +564,115 @@ describe("McpManager", () => {
     });
     expect(probe.ok).toBe(false);
     expect(probe.authRequired).toBeUndefined();
+  });
+
+  it("持久化缓存 MCP 探测与 Token 估算，修改参数或删除服务时自动失效", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-mcp-probe-cache-"));
+    let serverOrigin = "";
+    const mockHttp: Server = createServer(async (req, res) => {
+      if (req.method !== "POST") {
+        res.writeHead(405).end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+
+      const server = new McpServer(
+        { name: "cached-http-mock", version: "1.0.0" },
+        { instructions: "SECRET_INSTRUCTIONS_SHOULD_NOT_BE_CACHED" },
+      );
+      server.registerTool(
+        "search_docs",
+        {
+          title: "Search Docs",
+          description: "按关键词检索内部文档并返回匹配片段。",
+          inputSchema: { query: z.string().describe("检索词"), limit: z.number().optional() },
+        },
+        async () => ({ content: [{ type: "text", text: "ok" }] }),
+      );
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      res.on("close", () => {
+        void transport.close();
+        void server.close();
+      });
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    });
+
+    await new Promise<void>((resolve) => mockHttp.listen(0, "127.0.0.1", resolve));
+    const port = (mockHttp.address() as AddressInfo).port;
+    serverOrigin = `http://127.0.0.1:${port}/mcp`;
+    cleanups.push(async () => {
+      mockHttp.closeAllConnections();
+      await new Promise<void>((resolve) => mockHttp.close(() => resolve()));
+    });
+
+    const notesStore = new NotesStore(join(dir, "notes"));
+    cleanups.push(async () => notesStore.close());
+    const notesMcp = new NotesMcp(() => notesStore);
+    const manager = makeManager(dir, [
+      { id: "sololab_notes", preferredPort: 0, server: notesMcp },
+      { id: "sololab_memory", preferredPort: 47824, server: createFakeBuiltin() },
+      { id: "sololab_canvas", preferredPort: 47826, server: createFakeBuiltin() },
+      { id: "sololab_browser", preferredPort: 47828, server: createFakeBuiltin() },
+    ]);
+    await manager.startEnabledBuiltins();
+
+    const builtinProbe = await manager.probeBuiltin("sololab_notes");
+    expect(builtinProbe.ok).toBe(true);
+    expect(builtinProbe.estimatedTokens).toBeGreaterThan(0);
+
+    const ext = await manager.addExternal({
+      name: "docs",
+      transport: "http",
+      url: serverOrigin,
+      headers: [],
+    });
+    const extProbe = await manager.probeExternal(ext.id);
+    expect(extProbe.ok).toBe(true);
+    expect(extProbe.instructionsTokens).toBeGreaterThan(0);
+    expect(extProbe.estimatedTokens).toBeGreaterThan(0);
+
+    const cacheFile = join(dir, "mcp-probe-cache.json");
+    expect(existsSync(cacheFile)).toBe(true);
+    const cacheRaw = await readFile(cacheFile, "utf8");
+    // 落盘缓存只保存 instructionsTokens 与工具列表，不写入原始 instructions 正文
+    expect(cacheRaw).not.toContain("SECRET_INSTRUCTIONS_SHOULD_NOT_BE_CACHED");
+
+    // 重新实例化 manager 时可直接从 snapshot().cachedProbes 读回缓存
+    const reloaded = makeManager(dir);
+    const snap = await reloaded.snapshot();
+    expect(snap.cachedProbes?.sololab_notes?.tools).toHaveLength(10);
+    expect(snap.cachedProbes?.[`ext:${ext.id}`]?.estimatedTokens).toBe(extProbe.estimatedTokens);
+    expect(snap.cachedProbes?.[`ext:${ext.id}`]?.instructionsTokens).toBe(
+      extProbe.instructionsTokens,
+    );
+
+    // 仅改名称和描述时保留探测缓存
+    await reloaded.updateExternal(ext.id, {
+      name: "docs-renamed",
+      description: "仅更新描述",
+      transport: "http",
+      url: serverOrigin,
+      headers: [],
+    });
+    expect((await reloaded.snapshot()).cachedProbes?.[`ext:${ext.id}`]).toBeDefined();
+
+    // 修改连接参数（URL）时自动清理对应缓存
+    await reloaded.updateExternal(ext.id, {
+      name: "docs-renamed",
+      transport: "http",
+      url: `${serverOrigin}?v=2`,
+      headers: [],
+    });
+    expect((await reloaded.snapshot()).cachedProbes?.[`ext:${ext.id}`]).toBeUndefined();
+
+    // 重新探测后删除外部服务时同步移除缓存条目
+    const reProbed = await reloaded.probeExternal(ext.id);
+    expect(reProbed.ok).toBe(true);
+    expect((await reloaded.snapshot()).cachedProbes?.[`ext:${ext.id}`]).toBeDefined();
+    await reloaded.removeExternal(ext.id);
+    expect((await reloaded.snapshot()).cachedProbes?.[`ext:${ext.id}`]).toBeUndefined();
   });
 });

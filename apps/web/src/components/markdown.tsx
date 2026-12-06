@@ -102,6 +102,9 @@ const components: Components = {
       {children}
     </a>
   ),
+  img: ({ src, alt, title }) => (
+    <img src={src} alt={alt ?? ""} title={title} className="max-w-full rounded-md" />
+  ),
   blockquote: ({ children }) => (
     <blockquote className="my-3.5 border-l-[3px] border-muted-foreground/45 py-0.5 pl-4 text-muted-foreground">
       {children}

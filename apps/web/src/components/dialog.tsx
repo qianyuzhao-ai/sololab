@@ -27,6 +27,10 @@ export interface DialogProps {
 // 宽度用 4px 网格的倍数：s = 105 × 4 = 420，m = 130 × 4 = 520。
 const WIDTH = { s: "sm:max-w-105", m: "sm:max-w-130", l: "" } as const;
 
+function isToastEventTarget(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && Boolean(target.closest("[data-sonner-toaster]"));
+}
+
 /**
  * 我们自己的弹窗：编辑表单、删除确认、偏好设置。在 shadcn 的 Dialog 上搭，统一了几件事：
  * 标题 + 说明 + 正文 + 底部按钮区的结构、三档宽度、带侧栏的大弹窗，
@@ -48,6 +52,22 @@ export function Dialog({
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={!closeControl}
+        onPointerDownOutside={(event) => {
+          if (
+            isToastEventTarget(event.target) ||
+            isToastEventTarget(event.detail?.originalEvent?.target)
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onInteractOutside={(event) => {
+          if (
+            isToastEventTarget(event.target) ||
+            isToastEventTarget(event.detail?.originalEvent?.target)
+          ) {
+            event.preventDefault();
+          }
+        }}
         onOpenAutoFocus={() => {
           trigger.current =
             document.activeElement instanceof HTMLElement ? document.activeElement : null;

@@ -177,3 +177,40 @@ export function parseFileLink(href: string, project: string): FileLink | null | 
   if (!relative || relative.split("/").includes("..")) return null;
   return line ? { path: relative, line } : { path: relative };
 }
+
+const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdown", "mkd", "mdx"]);
+
+/** 判断路径是不是 Markdown 文件（按扩展名判断，不区分大小写）。 */
+export function isMarkdownPath(path: string): boolean {
+  const ext = /\.([^./]+)$/.exec(baseName(path))?.[1]?.toLowerCase();
+  return Boolean(ext && MARKDOWN_EXTENSIONS.has(ext));
+}
+
+/**
+ * 把文件开头的 YAML frontmatter 拆出来，方便预览区折叠展示。
+ * 只认第 1 行是 `---`、有独立闭合行且首条内容像 `key: value` 的块，避免误伤普通分隔线。
+ */
+export function splitMarkdownFrontmatter(text: string): { frontmatter?: string; body: string } {
+  const normalized = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  const openMatch = /^---[ \t]*\r?\n/.exec(normalized);
+  if (!openMatch) return { body: text };
+
+  const rest = normalized.slice(openMatch[0].length);
+  const lines = rest.split(/\r?\n/);
+  const closeIndex = lines.findIndex((line) => /^(?:---|\.\.\.)[ \t]*$/.test(line));
+  if (closeIndex <= 0) return { body: text };
+
+  const frontmatterLines = lines.slice(0, closeIndex);
+  const firstContentLine = frontmatterLines.find((line) => {
+    const trimmed = line.trim();
+    return trimmed.length > 0 && !trimmed.startsWith("#");
+  });
+  if (!firstContentLine || !/^[A-Za-z0-9_.-]+\s*:/.test(firstContentLine)) {
+    return { body: text };
+  }
+
+  return {
+    frontmatter: frontmatterLines.join("\n"),
+    body: lines.slice(closeIndex + 1).join("\n"),
+  };
+}

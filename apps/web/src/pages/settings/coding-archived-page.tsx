@@ -2,6 +2,7 @@ import type { AgentPresetId, ArchivedAgentSession } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Folder, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { AgentIcon } from "../../components/provider-icon.tsx";
 import {
   AlertDialog,
@@ -72,7 +73,6 @@ export function CodingArchivedSettingsPage() {
   const [query, setQuery] = useState("");
   const [busyKey, setBusyKey] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<ArchivedAgentSession>();
-  const [error, setError] = useState("");
 
   const archivedQuery = useQuery({
     queryKey: ["agent", "archived-sessions"],
@@ -103,7 +103,6 @@ export function CodingArchivedSettingsPage() {
   async function handleRestore(item: ArchivedAgentSession) {
     const key = `${item.presetId}:${item.sessionId}`;
     setBusyKey(key);
-    setError("");
     try {
       await desktop().agent.unarchiveSession({
         sessionId: item.sessionId,
@@ -113,8 +112,10 @@ export function CodingArchivedSettingsPage() {
         queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
         queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
       ]);
+      const projectLabel = sessionProjectLabel(item.cwd);
+      toast.success(`已恢复「${sessionTitle(item)}」至 ${projectLabel}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法恢复对话。");
+      toast.error(reason instanceof Error ? reason.message : "无法恢复对话。");
     } finally {
       setBusyKey(undefined);
     }
@@ -123,7 +124,6 @@ export function CodingArchivedSettingsPage() {
   async function handleDelete(item: ArchivedAgentSession) {
     const key = `${item.presetId}:${item.sessionId}`;
     setBusyKey(key);
-    setError("");
     try {
       await desktop().agent.deleteSession({
         sessionId: item.sessionId,
@@ -135,8 +135,9 @@ export function CodingArchivedSettingsPage() {
         queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
         queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
       ]);
+      toast.success("已永久删除对话");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法删除对话。");
+      toast.error(reason instanceof Error ? reason.message : "无法删除对话。");
     } finally {
       setBusyKey(undefined);
       setDeleteTarget(undefined);
@@ -144,20 +145,14 @@ export function CodingArchivedSettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">已归档对话</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="m-0 text-2xl font-semibold">已归档对话</h1>
+        <p className="m-0 text-sm text-muted-foreground">
           已归档的对话不会出现在 Coding
           侧栏，也无法继续发送消息。恢复后会回到原来的项目或「最近」列表。
         </p>
       </header>
-
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
 
       {!isDesktop ? (
         <Empty className="border border-dashed border-border py-10">
@@ -175,6 +170,24 @@ export function CodingArchivedSettingsPage() {
         <p role="status" className="text-sm text-muted-foreground">
           正在读取已归档对话…
         </p>
+      ) : archivedQuery.isError ? (
+        <Card className="border border-border bg-muted py-0 ring-0">
+          <CardContent className="flex items-center justify-between gap-4 py-6">
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {archivedQuery.error instanceof Error
+                ? archivedQuery.error.message
+                : "无法读取已归档对话，请稍后重试。"}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void archivedQuery.refetch()}
+            >
+              重试
+            </Button>
+          </CardContent>
+        </Card>
       ) : items.length === 0 ? (
         <Empty className="border border-dashed border-border py-10">
           <EmptyHeader>

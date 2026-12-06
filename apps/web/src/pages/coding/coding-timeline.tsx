@@ -16,7 +16,6 @@ import {
   FileCode2,
   FileSearch,
   FoldVertical,
-  GitFork,
   Globe,
   Image,
   Link,
@@ -104,7 +103,6 @@ export function CodingTimeline({
   onResend,
   resendDisabled,
   answerable = false,
-  onBranch,
 }: {
   items: AgentTimelineItem[];
   isRunning?: boolean;
@@ -116,8 +114,6 @@ export function CodingTimeline({
   resendDisabled?: boolean;
   /** 是否允许交互回答本轮的结构化提问（通常仅最新且已结束的一轮为 true）。 */
   answerable?: boolean;
-  /** 从当前会话分叉出一个新聊天（只在这一轮结束后有）。 */
-  onBranch?: () => void;
 }) {
   const durationMs =
     startedAtMs != null && completedAtMs != null && completedAtMs >= startedAtMs
@@ -330,7 +326,6 @@ export function CodingTimeline({
                   (durationMs !== undefined ||
                     activityDurationMs(groups[index - 1]?.items ?? []) !== undefined)
                 }
-                onBranch={!isRunning && item === latestMessage ? onBranch : undefined}
               />
               {item.type === "toolCall" && renderApprovals(item)}
               {index === planAnchorIndex && planNode}
@@ -792,7 +787,6 @@ function TimelineItem({
   item,
   progress,
   hideDuration,
-  onBranch,
   questions,
   interactiveQuestion,
   onAnswer,
@@ -801,7 +795,6 @@ function TimelineItem({
   item: AgentTimelineItem;
   progress?: boolean;
   hideDuration?: boolean;
-  onBranch?: () => void;
   questions?: CodingQuestion[];
   interactiveQuestion?: boolean;
   onAnswer?: Resend;
@@ -831,18 +824,6 @@ function TimelineItem({
               {item.text && !progress && (
                 <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/agent-message:opacity-100 group-focus-within/agent-message:opacity-100">
                   <CopyMessageButton text={item.text} />
-                  {onBranch && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="从这里分叉到新聊天"
-                      title="从这里分叉到新聊天"
-                      onClick={onBranch}
-                    >
-                      <GitFork />
-                    </Button>
-                  )}
                   {!hideDuration && duration !== undefined && (
                     <span>用时 {formatDuration(duration)}</span>
                   )}

@@ -6,6 +6,7 @@ const exec = promisify(execFile);
 export interface NotesAISecrets {
   read(account: string): Promise<string | undefined>;
   write(account: string, value: string): Promise<void>;
+  delete?(account: string): Promise<void>;
 }
 
 /** 密钥通过 stdin 写入 security，避免出现在进程命令行参数中。 */
@@ -47,5 +48,20 @@ export class NotesAIKeychain implements NotesAISecrets {
       child.stdin.end(command);
     });
     if ((await this.read(account)) !== value) throw new Error("笔记 AI 密钥没有保存成功");
+  }
+
+  async delete(account: string): Promise<void> {
+    try {
+      await exec("/usr/bin/security", [
+        "delete-generic-password",
+        "-s",
+        this.service,
+        "-a",
+        account,
+      ]);
+    } catch (error) {
+      if ((error as { code?: number }).code === 44) return;
+      throw new Error("无法清除 AI 密钥，请检查系统授权");
+    }
   }
 }

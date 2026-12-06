@@ -6,7 +6,9 @@ import {
   type ScreenshotSettings,
 } from "@sololab/desktop/api";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
@@ -77,6 +79,16 @@ function eventToAccelerator(event: KeyboardEvent): string | null {
   return isValidScreenshotAccelerator(accelerator) ? accelerator : null;
 }
 
+function isPureModifierKey(event: KeyboardEvent): boolean {
+  return (
+    event.key === "Meta" ||
+    event.key === "Control" ||
+    event.key === "Alt" ||
+    event.key === "Shift" ||
+    event.key === "CapsLock"
+  );
+}
+
 function permissionBadge(status: ScreenshotPermissionStatus) {
   switch (status) {
     case "granted":
@@ -103,12 +115,15 @@ export function ScreenshotPage() {
   const [settings, setSettings] = useState<ScreenshotSettings>();
   const [permission, setPermission] = useState<ScreenshotPermissionStatus>("unknown");
   const [recording, setRecording] = useState(false);
+  const [recordingHint, setRecordingHint] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const recordButtonRef = useRef<HTMLButtonElement>(null);
 
-  const refreshState = useCallback(async () => {
+  const refreshState = useCallback(async (notify = false) => {
     if (!isDesktop) return;
+    setRefreshing(true);
     try {
       const [s, p] = await Promise.all([
         desktop().screenshot.settings(),
@@ -116,13 +131,19 @@ export function ScreenshotPage() {
       ]);
       setSettings(s);
       setPermission(p);
+      setLoadError("");
+      if (notify) toast.success("已刷新屏幕录制权限状态");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "读取截屏设置失败");
+      const message = reason instanceof Error ? reason.message : "读取截屏设置失败";
+      if (notify) toast.error(message);
+      else setLoadError(message);
+    } finally {
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void refreshState();
+    void refreshState(false);
     if (!isDesktop) return;
     return desktop().screenshot.onSettingsChanged((next) => setSettings(next));
   }, [refreshState]);
@@ -130,16 +151,14 @@ export function ScreenshotPage() {
   const updateSettings = useCallback(async (next: { enabled: boolean; shortcut: string }) => {
     if (!isDesktop) return;
     setSaving(true);
-    setError("");
-    setNotice("");
     try {
       const saved = await desktop().screenshot.saveSettings(next);
       setSettings(saved);
       if (!saved.shortcutConflict) {
-        setNotice("截屏设置已更新。");
+        toast.success("截屏设置已更新");
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "保存截屏设置失败");
+      toast.error(reason instanceof Error ? reason.message : "保存截屏设置失败");
     } finally {
       setSaving(false);
     }
@@ -147,20 +166,45 @@ export function ScreenshotPage() {
 
   useEffect(() => {
     if (!recording || !settings) return;
+
+    const cancelRecording = () => {
+      setRecording(false);
+      setRecordingHint("");
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeKey(event)) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.key === "Escape") {
-        setRecording(false);
+        cancelRecording();
         return;
       }
+      if (isPureModifierKey(event)) return;
       const accelerator = eventToAccelerator(event);
-      if (!accelerator) return;
-      setRecording(false);
+      if (!accelerator) {
+        setRecordingHint("组合键需包含 ⌘ / ⌥ / ⌃ 修饰键（例如 ⌘⇧A），按 Esc 取消。");
+        return;
+      }
+      cancelRecording();
       void updateSettings({ enabled: settings.enabled, shortcut: accelerator });
     };
+
+    // 点弹窗其他区域或切走焦点时自动结束录制，防止残留监听劫持按键。
+    const onPointerDown = (event: PointerEvent) => {
+      if (recordButtonRef.current?.contains(event.target as Node)) return;
+      cancelRecording();
+    };
+    const onBlur = () => cancelRecording();
+
     window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+    window.addEventListener("pointerdown", onPointerDown, { capture: true });
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      window.removeEventListener("blur", onBlur);
+    };
   }, [recording, settings, updateSettings]);
 
   if (!isDesktop) {
@@ -188,7 +232,7 @@ export function ScreenshotPage() {
 
       {!settings ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {error || "正在读取设置…"}
+          {loadError || "正在读取设置…"}
         </p>
       ) : (
         <>
@@ -201,29 +245,44 @@ export function ScreenshotPage() {
                 aria-label="启用全局截屏快捷键"
                 disabled={saving}
                 checked={settings.enabled}
-                onCheckedChange={(checked) =>
-                  void updateSettings({ enabled: checked, shortcut: settings.shortcut })
-                }
+                onCheckedChange={(checked) => {
+                  if (!checked) {
+                    setRecording(false);
+                    setRecordingHint("");
+                  }
+                  void updateSettings({ enabled: checked, shortcut: settings.shortcut });
+                }}
               />
             </SettingRow>
 
             <SettingRow
               title="截屏快捷键"
               description={
-                settings.shortcutConflict
-                  ? settings.shortcutConflict
-                  : recording
-                    ? "请直接按下新的组合键（需包含 ⌘ / ⌥ / ⌃），按 Esc 取消录制。"
-                    : "点击快捷键按钮即可重新录制组合键。"
+                recording ? (
+                  <span className="flex flex-col gap-1">
+                    <span>请直接按下含 ⌘ / ⌥ / ⌃ 的组合键，点击空白处或按 Esc 取消。</span>
+                    {recordingHint && (
+                      <span className="text-xs text-amber-600 dark:text-amber-400">
+                        {recordingHint}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  "点击按钮后按下含 ⌘ / ⌥ / ⌃ 的组合键，点击空白处或按 Esc 取消。"
+                )
               }
             >
               <div className="flex items-center gap-2">
                 <Button
+                  ref={recordButtonRef}
                   type="button"
                   size="sm"
                   variant={recording ? "default" : "outline"}
-                  disabled={saving}
-                  onClick={() => setRecording((prev) => !prev)}
+                  disabled={saving || !settings.enabled}
+                  onClick={() => {
+                    setRecordingHint("");
+                    setRecording((prev) => !prev);
+                  }}
                 >
                   {recording ? (
                     "请按下组合键…"
@@ -240,13 +299,15 @@ export function ScreenshotPage() {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    disabled={saving}
-                    onClick={() =>
+                    disabled={saving || !settings.enabled}
+                    onClick={() => {
+                      setRecording(false);
+                      setRecordingHint("");
                       void updateSettings({
                         enabled: settings.enabled,
                         shortcut: DEFAULT_SCREENSHOT_SHORTCUT,
-                      })
-                    }
+                      });
+                    }}
                   >
                     恢复默认
                   </Button>
@@ -276,8 +337,13 @@ export function ScreenshotPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => void refreshState()}
+                  disabled={refreshing}
+                  onClick={() => void refreshState(true)}
                 >
+                  <RefreshCw
+                    aria-hidden="true"
+                    className={refreshing ? "animate-spin" : undefined}
+                  />
                   刷新状态
                 </Button>
                 <Button
@@ -299,10 +365,9 @@ export function ScreenshotPage() {
                 type="button"
                 size="sm"
                 onClick={async () => {
-                  setError("");
                   const res = await desktop().screenshot.start();
                   if (!res.ok && res.message) {
-                    setError(res.message);
+                    toast.error(res.message);
                   }
                 }}
               >
@@ -315,22 +380,13 @@ export function ScreenshotPage() {
               description="截屏翻译的 API 密钥、模型与默认目标语言已统一并入「AI 模型」设置。"
             >
               <Button type="button" size="sm" variant="outline" asChild>
-                <Link to="/settings/ai">前往 AI 模型设置</Link>
+                <Link to="/settings/ai" hash="screenshot-translate" replace>
+                  前往截屏翻译设置 ↗
+                </Link>
               </Button>
             </SettingRow>
           </SettingsGroup>
         </>
-      )}
-
-      {error && (
-        <p role="alert" className="m-0 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="m-0 text-sm text-muted-foreground">
-          {notice}
-        </p>
       )}
     </div>
   );

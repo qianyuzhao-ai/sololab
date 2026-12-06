@@ -16,6 +16,9 @@ class MemorySecrets implements NotesAISecrets {
   async write(account: string, value: string): Promise<void> {
     this.map.set(account, value);
   }
+  async delete(account: string): Promise<void> {
+    this.map.delete(account);
+  }
 }
 
 const tempDirs: string[] = [];
@@ -242,5 +245,48 @@ describe("AISettingsStore", () => {
     });
     expect((dashModel as { provider?: string }).provider).toBe("openai.chat");
     expect((customModel as { provider?: string }).provider).toBe("openai.chat");
+  });
+
+  it("clears both primary and legacy keychain entries via clearProviderKey", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sololab-ai-clear-"));
+    tempDirs.push(dir);
+    const configPath = join(dir, "ai-settings.json");
+    const secrets = new MemorySecrets();
+    const legacyNotesSecrets = new MemorySecrets();
+    const legacyVoiceSecrets = new MemorySecrets();
+
+    const store = new AISettingsStore(configPath, secrets, {
+      notesSecrets: legacyNotesSecrets,
+      voiceSecrets: legacyVoiceSecrets,
+    });
+
+    await store.save({
+      provider: {
+        id: "deepseek",
+        baseURL: "https://api.deepseek.com",
+        apiKey: "sk-deepseek-primary",
+      },
+    });
+    const deepseekAcc = createHash("sha256")
+      .update("deepseek\nhttps://api.deepseek.com")
+      .digest("hex");
+    await legacyNotesSecrets.write(deepseekAcc, "sk-deepseek-legacy");
+
+    const clearedDeepseek = await store.clearProviderKey("deepseek");
+    expect(clearedDeepseek.providers.deepseek.hasKey).toBe(false);
+    await expect(store.resolveNotesCredentials()).rejects.toThrow("配置 API Key");
+    expect(legacyNotesSecrets.map.size).toBe(0);
+
+    // 即使只存在旧语音钥匙串条目（无主钥匙串条目），clearProviderKey 也能彻底清掉。
+    const legacyVoiceAcc = createHash("sha256")
+      .update("dashscope-voice\nhttps://dashscope.aliyuncs.com/compatible-mode/v1")
+      .digest("hex");
+    await legacyVoiceSecrets.write(legacyVoiceAcc, "sk-dashscope-legacy");
+    expect((await store.load()).providers.dashscope.hasKey).toBe(true);
+
+    const clearedDashscope = await store.clearProviderKey("dashscope");
+    expect(clearedDashscope.providers.dashscope.hasKey).toBe(false);
+    await expect(store.resolveVoiceCredentials()).rejects.toThrow("配置 API Key");
+    expect(legacyVoiceSecrets.map.size).toBe(0);
   });
 });

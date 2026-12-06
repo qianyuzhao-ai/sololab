@@ -1,7 +1,7 @@
 import type { Text } from "@codemirror/state";
 import type { GitExecResult } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronsDownUp, Folder, List, Search, X } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, Code2, Eye, Folder, List, Search, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CodeEditor,
@@ -10,6 +10,7 @@ import {
 } from "../../components/code-editor.tsx";
 import { FileIcon } from "../../components/file-icon.tsx";
 import { FileTreeRow } from "../../components/file-tree.tsx";
+import { Markdown } from "../../components/markdown.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +22,12 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { CodeBlockContent, CodeBlockLine } from "../../components/ui/code-block.tsx";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../../components/ui/collapsible.tsx";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -42,6 +49,8 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
+import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
+import { useHighlightedCode } from "../../hooks/use-highlighted-code.ts";
 import { attachmentRequests, fileRequests } from "../../lib/coding/panel-requests.ts";
 import {
   baseName,
@@ -51,6 +60,7 @@ import {
   folderHasChanges,
   type GitStatus,
   isIgnored,
+  isMarkdownPath,
   joinPath,
   MAX_EDITABLE_BYTES,
   parentPath,
@@ -58,6 +68,7 @@ import {
   parseGrep,
   relativePath,
   sortEntries,
+  splitMarkdownFrontmatter,
 } from "../../lib/coding/project-files.ts";
 import {
   fileOpenWith,
@@ -77,12 +88,14 @@ import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 type TreePosition = "auto" | "left" | "right";
+type MarkdownViewMode = "source" | "preview";
 type FilesPrefs = CodeEditorOptions & {
   treeOpen: boolean;
   treePosition: TreePosition;
   /** 单击打开的文件是「预览」：下一次单击别的文件会替换它，编辑或双击后才固定下来。 */
   previewTabs: boolean;
   autoSave: boolean;
+  markdownView: MarkdownViewMode;
 };
 
 const PREFS_KEY = "sololab.coding.files-panel";
@@ -92,6 +105,7 @@ const DEFAULT_PREFS: FilesPrefs = {
   treePosition: "auto",
   previewTabs: true,
   autoSave: true,
+  markdownView: "source",
 };
 const POSITION_LABEL: Record<TreePosition, string> = { auto: "自动", left: "左侧", right: "右侧" };
 const AUTO_SAVE_DELAY = 800;
@@ -108,6 +122,7 @@ function readPrefs(): FilesPrefs {
         Object.assign(prefs, { [key]: saved[key] });
     if (![2, 4, 8].includes(prefs.tabSize)) prefs.tabSize = 4;
     if (!["auto", "left", "right"].includes(prefs.treePosition)) prefs.treePosition = "auto";
+    if (!["source", "preview"].includes(prefs.markdownView)) prefs.markdownView = "source";
     return prefs;
   } catch {
     return DEFAULT_PREFS;
@@ -493,6 +508,8 @@ export function CodingFilesPanel({
                     visible={tab.path === active}
                     options={editorOptions}
                     autoSave={prefs.autoSave}
+                    defaultMarkdownView={prefs.markdownView}
+                    onMarkdownViewChange={(mode) => setPref("markdownView", mode)}
                     reveal={reveal[tab.path]}
                     onEdit={pinTab}
                     onDirtyChange={setTabDirty}
@@ -682,6 +699,8 @@ function FileEditor({
   visible,
   options,
   autoSave,
+  defaultMarkdownView,
+  onMarkdownViewChange,
   reveal,
   onEdit,
   onDirtyChange,
@@ -692,6 +711,8 @@ function FileEditor({
   visible: boolean;
   options: CodeEditorOptions;
   autoSave: boolean;
+  defaultMarkdownView: MarkdownViewMode;
+  onMarkdownViewChange: (mode: MarkdownViewMode) => void;
   reveal?: { line: number; nonce: number };
   onEdit: (path: string) => void;
   onDirtyChange: (path: string, dirty: boolean) => void;
@@ -710,6 +731,7 @@ function FileEditor({
     },
   });
   const disk = file.data?.kind === "text" ? file.data.text : undefined;
+  const isMarkdown = isMarkdownPath(path);
   // 编辑器第一次拿到的内容、上次保存或加载的内容、当前文档。
   const [initial, setInitial] = useState<string>();
   const saved = useRef<string>(undefined);
@@ -719,6 +741,11 @@ function FileEditor({
   const [isDirty, setIsDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [viewMode, setViewMode] = useState<MarkdownViewMode>(() =>
+    isMarkdown && !reveal ? defaultMarkdownView : "source",
+  );
+  // 切到预览时记下编辑器里的当前草稿，免得没保存的内容看不到。
+  const [previewDraft, setPreviewDraft] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -733,10 +760,16 @@ function FileEditor({
       // 磁盘上变了、这边没改过：直接换成新内容。
       saved.current = disk;
       doc.current = undefined;
+      setPreviewDraft(undefined);
       setReloadValue(disk);
       setRevision((value) => value + 1);
     } else if (doc.current?.toString() !== disk) setConflict(true);
   }, [disk, initial, isDirty]);
+
+  // 带行号跳转过来时，自动切回源码才能定位到那一行。
+  useEffect(() => {
+    if (reveal) setViewMode("source");
+  }, [reveal]);
 
   const markDirty = (value: boolean) => {
     setIsDirty(value);
@@ -774,14 +807,40 @@ function FileEditor({
     if (disk === undefined) return;
     saved.current = disk;
     doc.current = undefined;
+    setPreviewDraft(undefined);
     setReloadValue(disk);
     setRevision((value) => value + 1);
     setConflict(false);
     markDirty(false);
   };
 
+  const switchViewMode = (next: MarkdownViewMode) => {
+    if (next === viewMode) return;
+    if (next === "preview") setPreviewDraft(doc.current?.toString());
+    setViewMode(next);
+    onMarkdownViewChange(next);
+  };
+
+  const showPreview = isMarkdown && viewMode === "preview";
+  const previewText = previewDraft ?? reloadValue ?? initial ?? "";
+
   return (
-    <div role="tabpanel" hidden={!visible} className="flex min-h-0 flex-1 flex-col">
+    <div
+      role="tabpanel"
+      hidden={!visible}
+      onKeyDown={(event) => {
+        if (
+          showPreview &&
+          isDirty &&
+          (event.metaKey || event.ctrlKey) &&
+          event.key.toLowerCase() === "s"
+        ) {
+          event.preventDefault();
+          void save().catch(() => {});
+        }
+      }}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       {conflict && (
         <div
           role="alert"
@@ -804,41 +863,149 @@ function FileEditor({
           保存失败。修改还在，可以按 ⌘S 再试一次。
         </p>
       )}
-      {file.isLoading ? (
-        <PanelNote role="status">正在读取…</PanelNote>
-      ) : file.isError ? (
-        <PanelNote role="alert" className="text-destructive">
-          无法读取这个文件。
-        </PanelNote>
-      ) : file.data?.kind === "binary" ? (
-        <PanelNote>二进制文件，不能在这里编辑。</PanelNote>
-      ) : file.data?.kind === "tooLarge" ? (
-        <PanelNote>
-          文件太大（{Math.round(file.data.bytes / 1024 / 1024)} MB），不在这里打开。
-        </PanelNote>
-      ) : initial !== undefined ? (
-        <CodeEditor
-          className="flex-1"
-          path={path}
-          value={reloadValue ?? initial}
-          revision={revision}
-          options={options}
-          revealLine={reveal}
-          onChange={(next) => {
-            doc.current = next;
-            if (!isDirty) {
-              markDirty(true);
-              onEdit(path);
-            }
-            if (autoSave) {
-              if (timer.current) clearTimeout(timer.current);
-              timer.current = setTimeout(() => void save().catch(() => {}), AUTO_SAVE_DELAY);
-            }
-          }}
-          onSave={() => void save().catch(() => {})}
-        />
-      ) : null}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {isMarkdown && initial !== undefined && (
+          <div className="pointer-events-none absolute top-2.5 right-3 z-10 flex justify-end">
+            <ToggleGroup
+              type="single"
+              size="sm"
+              spacing={0}
+              variant="outline"
+              aria-label="Markdown 显示模式"
+              value={viewMode}
+              onValueChange={(value) => {
+                if (value === "source" || value === "preview") switchViewMode(value);
+              }}
+              className="pointer-events-auto rounded-lg bg-background/90 shadow-xs backdrop-blur-sm"
+            >
+              <ToggleGroupItem
+                value="source"
+                title="源码模式"
+                className="h-7 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+              >
+                <Code2 aria-hidden="true" className="size-3.5" />
+                源码
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="preview"
+                title="预览模式"
+                className="h-7 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+              >
+                <Eye aria-hidden="true" className="size-3.5" />
+                预览
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        )}
+        {file.isLoading ? (
+          <PanelNote role="status">正在读取…</PanelNote>
+        ) : file.isError ? (
+          <PanelNote role="alert" className="text-destructive">
+            无法读取这个文件。
+          </PanelNote>
+        ) : file.data?.kind === "binary" ? (
+          <PanelNote>二进制文件，不能在这里编辑。</PanelNote>
+        ) : file.data?.kind === "tooLarge" ? (
+          <PanelNote>
+            文件太大（{Math.round(file.data.bytes / 1024 / 1024)} MB），不在这里打开。
+          </PanelNote>
+        ) : initial !== undefined ? (
+          <>
+            {showPreview && <MarkdownFilePreview text={previewText} />}
+            {/* 隐藏而不是卸载编辑器，这样切回源码时撤销栈、光标和滚动位置还在。 */}
+            <CodeEditor
+              className={cn("flex-1", showPreview && "hidden")}
+              path={path}
+              value={reloadValue ?? initial}
+              revision={revision}
+              options={options}
+              revealLine={showPreview ? undefined : reveal}
+              onChange={(next) => {
+                doc.current = next;
+                if (!isDirty) {
+                  markDirty(true);
+                  onEdit(path);
+                }
+                if (autoSave) {
+                  if (timer.current) clearTimeout(timer.current);
+                  timer.current = setTimeout(() => void save().catch(() => {}), AUTO_SAVE_DELAY);
+                }
+              }}
+              onSave={() => void save().catch(() => {})}
+            />
+          </>
+        ) : null}
+      </div>
     </div>
+  );
+}
+
+/** Markdown 文件的阅读视图：把 YAML frontmatter 折叠在顶部，正文按 GFM 渲染。 */
+function MarkdownFilePreview({ text }: { text: string }) {
+  const { frontmatter, body } = useMemo(() => splitMarkdownFrontmatter(text), [text]);
+  const hasBody = body.trim().length > 0;
+
+  return (
+    <div
+      tabIndex={-1}
+      className="min-h-0 flex-1 overflow-auto overscroll-contain bg-background outline-none"
+    >
+      <div className="mx-auto w-full max-w-3xl px-6 pt-12 pb-10 text-sm">
+        {frontmatter && <MarkdownFrontmatterBlock yaml={frontmatter} defaultOpen={!hasBody} />}
+        {hasBody ? (
+          <Markdown text={body} />
+        ) : (
+          !frontmatter && (
+            <p className="text-sm text-muted-foreground">这个 Markdown 文件目前是空的。</p>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MarkdownFrontmatterBlock({ yaml, defaultOpen }: { yaml: string; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const lineCount = yaml ? yaml.split(/\r?\n/).length : 0;
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="mb-5 overflow-hidden rounded-lg border border-border bg-muted/30"
+    >
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
+          />
+          <span className="font-medium text-foreground">Frontmatter</span>
+          <span className="tabular-nums">· {lineCount} 行</span>
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <FrontmatterYamlCode yaml={yaml} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function FrontmatterYamlCode({ yaml }: { yaml: string }) {
+  const lines = useHighlightedCode(yaml, "yaml");
+  return (
+    <CodeBlockContent
+      data-selectable
+      className="max-h-80 border-t border-border bg-muted/20 text-xs"
+    >
+      {lines.map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: YAML 行列表只随内容整体替换
+        <CodeBlockLine key={index}>{line}</CodeBlockLine>
+      ))}
+    </CodeBlockContent>
   );
 }
 

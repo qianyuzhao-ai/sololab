@@ -196,7 +196,7 @@ function markRanges(node: ReactNode, ranges: WordRanges | undefined, className: 
   return out;
 }
 
-function DiffBody({
+export function DiffBody({
   file,
   diff,
   options,

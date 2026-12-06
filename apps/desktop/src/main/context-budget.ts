@@ -1,0 +1,481 @@
+/**
+ * 主进程上下文占用聚合服务：
+ * - 汇总 SoloLab 常驻记忆（`<sololab_memory>`）、当前项目规则文件与本机常见全局规则文件的估算 Token；
+ * - 按 `inspectSkillsPrompt` 完全一致的预算逻辑汇总 `~/.agents/skills/` 渐进式索引及完整文件 Token；
+ * - 结合 `McpManager` 持久化探测缓存，汇总已启用内置/外部 MCP 工具定义占用的 Token。
+ */
+import type { Stats } from "node:fs";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import {
+  type ContextBudgetSnapshot,
+  type ContextMcpServerItem,
+  type ContextRuleItem,
+  type ContextSkillItem,
+  EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+  RULES_CONTEXT_BUDGET_TOKENS,
+  type RuleSourceKind,
+  TOTAL_CONTEXT_BUDGET_TOKENS,
+} from "../shared/context-budget.ts";
+import type { BuiltinMcpId } from "../shared/mcp.ts";
+import { inspectPinnedMemoryPrompt } from "../shared/memory.ts";
+import { inspectSkillsPrompt } from "../shared/skills.ts";
+import { estimateTokens } from "../shared/token-estimate.ts";
+import type { McpManager } from "./mcp-manager.ts";
+import type { MemoryStore } from "./memory-store.ts";
+import type { SkillManager } from "./skill-manager.ts";
+
+export type ContextBudgetServiceOptions = {
+  mcpManager: McpManager;
+  skillManager: SkillManager;
+  memoryStore: MemoryStore;
+  /** 可选：覆盖用户主目录，便于测试本机全局规则扫描。 */
+  homeDir?: string;
+};
+
+const MAX_RULE_FILE_BYTES = 512 * 1024;
+const MAX_RULES_PER_DIR = 50;
+const MAX_RULE_WALK_DEPTH = 3;
+const IGNORED_DIR_NAMES = new Set([".git", "node_modules", ".DS_Store"]);
+
+const BUILTIN_LABELS: Record<BuiltinMcpId, string> = {
+  sololab_notes: "笔记",
+  sololab_memory: "个人记忆",
+  sololab_canvas: "白板画布",
+  sololab_browser: "内置浏览器",
+};
+
+type RuleFileTarget = {
+  path: string;
+  kind: RuleSourceKind;
+  sourceLabel: string;
+  displayName?: string;
+};
+
+async function safeStat(targetPath: string): Promise<Stats | null> {
+  try {
+    return await stat(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeRealPathKey(realPath: string): string {
+  // macOS 与 Windows 默认大小写不敏感，用小写作为去重键防止同一文件因大小写差异算两遍。
+  if (process.platform === "darwin" || process.platform === "win32") {
+    return realPath.toLowerCase();
+  }
+  return realPath;
+}
+
+/** 从规则文件（支持 YAML frontmatter）里提炼一行可读摘要，方便列表预览。 */
+function extractRuleSummary(rawContent: string): string {
+  const normalized = rawContent.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  let bodyStart = 0;
+
+  if (lines[0]?.trimEnd() === "---") {
+    for (let i = 1; i < lines.length; i += 1) {
+      const trimmed = lines[i]?.trim();
+      if (trimmed === "---" || trimmed === "...") {
+        for (let j = 1; j < i; j += 1) {
+          const fmLine = lines[j] ?? "";
+          const match = /^description:\s*(.+)$/.exec(fmLine);
+          const value = match?.[1]?.trim().replace(/^["']|["']$/g, "");
+          if (value && value !== "|" && value !== ">") {
+            return value.length > 140 ? `${value.slice(0, 139).trimEnd()}…` : value;
+          }
+        }
+        bodyStart = i + 1;
+        break;
+      }
+    }
+  }
+
+  for (let i = bodyStart; i < lines.length; i += 1) {
+    const trimmed = lines[i]?.trim() ?? "";
+    if (!trimmed) continue;
+    if (trimmed.startsWith("#") || trimmed.startsWith("```") || trimmed === "---") continue;
+    const cleaned = trimmed.replace(/^[-*+]\s+/, "").trim();
+    if (!cleaned) continue;
+    return cleaned.length > 140 ? `${cleaned.slice(0, 139).trimEnd()}…` : cleaned;
+  }
+  return "";
+}
+
+async function collectRuleFilesInDir(dirPath: string): Promise<string[]> {
+  const dirStat = await safeStat(dirPath);
+  if (!dirStat?.isDirectory()) return [];
+
+  const collected: string[] = [];
+  const visitedRealDirs = new Set<string>();
+  const realRoot = await realpath(dirPath).catch(() => resolve(dirPath));
+  visitedRealDirs.add(normalizeRealPathKey(realRoot));
+
+  async function walk(currentDir: string, depth: number): Promise<void> {
+    if (collected.length >= MAX_RULES_PER_DIR || depth > MAX_RULE_WALK_DEPTH) return;
+    const entries = await readdir(currentDir, { withFileTypes: true }).catch(() => []);
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const entry of entries) {
+      if (collected.length >= MAX_RULES_PER_DIR) return;
+      if (!entry.name || entry.name.startsWith(".") || IGNORED_DIR_NAMES.has(entry.name)) continue;
+
+      const fullPath = join(currentDir, entry.name);
+      const entryStat = await safeStat(fullPath);
+      if (!entryStat) continue;
+
+      if (entryStat.isDirectory()) {
+        const realSubdir = await realpath(fullPath).catch(() => resolve(fullPath));
+        const key = normalizeRealPathKey(realSubdir);
+        if (visitedRealDirs.has(key)) continue;
+        visitedRealDirs.add(key);
+        await walk(fullPath, depth + 1);
+      } else if (entryStat.isFile()) {
+        const ext = extname(entry.name).toLowerCase();
+        if (ext === ".md" || ext === ".mdc") {
+          collected.push(fullPath);
+        }
+      }
+    }
+  }
+
+  await walk(dirPath, 0);
+  return collected;
+}
+
+async function collectPluginRuleTargets(homeDir: string): Promise<RuleFileTarget[]> {
+  const pluginsRoot = join(homeDir, ".gemini", "config", "plugins");
+  const rootStat = await safeStat(pluginsRoot);
+  if (!rootStat?.isDirectory()) return [];
+
+  const entries = await readdir(pluginsRoot, { withFileTypes: true }).catch(() => []);
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+
+  const targets: RuleFileTarget[] = [];
+  for (const entry of entries) {
+    if (!entry.name || entry.name.startsWith(".")) continue;
+    const rulesDir = join(pluginsRoot, entry.name, "rules");
+    const files = await collectRuleFilesInDir(rulesDir);
+    for (const filePath of files) {
+      targets.push({
+        path: filePath,
+        kind: "global-rule",
+        sourceLabel: `Antigravity · ${entry.name}`,
+      });
+    }
+  }
+  return targets;
+}
+
+export class ContextBudgetService {
+  readonly #mcpManager: McpManager;
+  readonly #skillManager: SkillManager;
+  readonly #memoryStore: MemoryStore;
+  readonly #homeDir: string;
+
+  constructor(options: ContextBudgetServiceOptions) {
+    this.#mcpManager = options.mcpManager;
+    this.#skillManager = options.skillManager;
+    this.#memoryStore = options.memoryStore;
+    this.#homeDir = resolve(options.homeDir ?? homedir());
+  }
+
+  async snapshot(projectPath?: string): Promise<ContextBudgetSnapshot> {
+    const normalizedProject = await this.#resolveValidProjectDir(projectPath);
+
+    const [rulesSection, skillsSnapshot, mcpSnapshot] = await Promise.all([
+      this.#collectRules(normalizedProject),
+      this.#skillManager.snapshot(),
+      this.#mcpManager.snapshot(),
+    ]);
+
+    const cachedProbes = mcpSnapshot.cachedProbes ?? {};
+    const mcpServers: ContextMcpServerItem[] = [
+      ...mcpSnapshot.builtins.map((builtin): ContextMcpServerItem => {
+        const probe = cachedProbes[builtin.id];
+        const tools = [...(probe?.tools ?? [])].sort(
+          (a, b) => (b.estimatedTokens ?? 0) - (a.estimatedTokens ?? 0),
+        );
+        const tokens =
+          probe?.estimatedTokens ??
+          tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+        return {
+          key: builtin.id,
+          id: builtin.id,
+          name: BUILTIN_LABELS[builtin.id],
+          source: "builtin",
+          builtinId: builtin.id,
+          transport: "http",
+          enabled: builtin.enabled,
+          running: builtin.running,
+          probed: Boolean(probe?.ok),
+          ...(probe?.probedAt ? { probedAt: probe.probedAt } : {}),
+          toolCount: tools.length,
+          tokens,
+          instructionsTokens: probe?.instructionsTokens ?? 0,
+          tools,
+          ...(builtin.error ? { error: builtin.error } : {}),
+        };
+      }),
+      ...mcpSnapshot.externals.map((external): ContextMcpServerItem => {
+        const key = `ext:${external.id}`;
+        const probe = cachedProbes[key];
+        const tools = [...(probe?.tools ?? [])].sort(
+          (a, b) => (b.estimatedTokens ?? 0) - (a.estimatedTokens ?? 0),
+        );
+        const tokens =
+          probe?.estimatedTokens ??
+          tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+        return {
+          key,
+          id: external.id,
+          name: external.name,
+          source: "external",
+          transport: external.transport,
+          enabled: external.enabled,
+          running: external.enabled,
+          probed: Boolean(probe?.ok),
+          ...(probe?.probedAt ? { probedAt: probe.probedAt } : {}),
+          toolCount: tools.length,
+          tokens,
+          instructionsTokens: probe?.instructionsTokens ?? 0,
+          tools,
+        };
+      }),
+    ];
+
+    mcpServers.sort((a, b) => {
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      if (a.probed !== b.probed) return a.probed ? -1 : 1;
+      if (b.tokens !== a.tokens) return b.tokens - a.tokens;
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+
+    const enabledServers = mcpServers.filter((item) => item.enabled);
+    const probedEnabledServers = enabledServers.filter((item) => item.probed);
+    const mcpTotalTokens = probedEnabledServers.reduce((sum, item) => sum + item.tokens, 0);
+    const mcpTotalTools = probedEnabledServers.reduce((sum, item) => sum + item.toolCount, 0);
+
+    // Skills 与 MCP 工具共享 20K tokens 上限；MCP 占满后超出的 Skill 自动略过。
+    const availableSkillBudgetTokens = Math.max(
+      0,
+      EXTENSIONS_CONTEXT_BUDGET_TOKENS - mcpTotalTokens,
+    );
+    const skillsInspection = inspectSkillsPrompt(skillsSnapshot.skills, {
+      maxTokens: availableSkillBudgetTokens,
+    });
+    const skillItems: ContextSkillItem[] = skillsInspection.items.map((item) => ({
+      id: item.skill.id,
+      name: item.skill.name,
+      dirName: item.skill.dirName,
+      description: item.skill.description,
+      skillFilePath: item.skill.skillFilePath,
+      enabled: item.skill.enabled,
+      included: item.included,
+      truncated: item.truncated,
+      deduplicated: item.deduplicated,
+      isSymlink: item.skill.isSymlink,
+      extraFileCount: item.skill.extraFileCount,
+      indexTokens: item.indexTokens,
+      fullTokens: item.fullTokens,
+    }));
+    skillItems.sort((a, b) => {
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      if (a.included !== b.included) return a.included ? -1 : 1;
+      if (b.indexTokens !== a.indexTokens) return b.indexTokens - a.indexTokens;
+      return b.fullTokens - a.fullTokens;
+    });
+
+    const totalEstimatedTokens =
+      rulesSection.totalTokens + skillsInspection.totalTokens + mcpTotalTokens;
+
+    return {
+      generatedAt: new Date().toISOString(),
+      projectPath: normalizedProject,
+      referenceBudgetTokens: EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+      rulesBudgetTokens: RULES_CONTEXT_BUDGET_TOKENS,
+      extensionsBudgetTokens: EXTENSIONS_CONTEXT_BUDGET_TOKENS,
+      totalBudgetTokens: TOTAL_CONTEXT_BUDGET_TOKENS,
+      totalEstimatedTokens,
+      rules: rulesSection,
+      skills: {
+        totalTokens: skillsInspection.totalTokens,
+        budgetTokens: skillsInspection.budgetTokens,
+        overheadTokens: skillsInspection.overheadTokens,
+        untruncatedIndexTokens: skillsInspection.untruncatedIndexTokens,
+        enabledFullTokens: skillsInspection.enabledFullTokens,
+        usedChars: skillsInspection.usedChars,
+        maxChars: skillsInspection.maxChars,
+        totalCount: skillsInspection.totalCount,
+        enabledCount: skillsInspection.enabledCount,
+        includedCount: skillsInspection.includedCount,
+        truncatedCount: skillsInspection.truncatedCount,
+        items: skillItems,
+      },
+      mcp: {
+        totalTokens: mcpTotalTokens,
+        enabledServerCount: enabledServers.length,
+        probedEnabledServerCount: probedEnabledServers.length,
+        unprobedEnabledServerCount: enabledServers.length - probedEnabledServers.length,
+        totalToolCount: mcpTotalTools,
+        servers: mcpServers,
+      },
+    };
+  }
+
+  async #resolveValidProjectDir(projectPath?: string): Promise<string | null> {
+    const trimmed = projectPath?.trim();
+    if (!trimmed || !isAbsolute(trimmed)) return null;
+    const resolved = resolve(trimmed);
+    const info = await safeStat(resolved);
+    return info?.isDirectory() ? resolved : null;
+  }
+
+  async #collectRules(projectPath: string | null): Promise<ContextBudgetSnapshot["rules"]> {
+    const items: ContextRuleItem[] = [];
+
+    const memorySettings = this.#memoryStore.getSettings();
+    const pinnedMemories = this.#memoryStore.pinned();
+    const memoryInspection = inspectPinnedMemoryPrompt(pinnedMemories, memorySettings.enabled);
+    if (memoryInspection.pinnedCount > 0) {
+      items.push({
+        id: "sololab:memory",
+        name: "SoloLab 全局常驻记忆",
+        kind: "sololab-memory",
+        sourceLabel: "SoloLab 记忆",
+        enabled: memorySettings.enabled,
+        summary: memorySettings.enabled
+          ? `已启用 ${memoryInspection.includedCount}/${memoryInspection.pinnedCount} 条常驻记忆，自动注入会话上下文`
+          : `已在偏好设置中暂停（共有 ${memoryInspection.pinnedCount} 条常驻记忆）`,
+        chars: memoryInspection.chars,
+        maxChars: memoryInspection.maxChars,
+        maxTokens: memoryInspection.maxTokens,
+        truncated: memoryInspection.truncated,
+        itemCount: memoryInspection.pinnedCount,
+        tokens: memoryInspection.tokens,
+      });
+    }
+
+    const targets: RuleFileTarget[] = [];
+    if (projectPath) {
+      const projectFiles: Array<[string, string]> = [
+        ["AGENTS.md", "当前项目"],
+        ["AGENTS.override.md", "当前项目"],
+        ["CLAUDE.md", "当前项目"],
+        ["CLAUDE.local.md", "当前项目"],
+        ["GEMINI.md", "当前项目"],
+        [".cursorrules", "当前项目"],
+      ];
+      for (const [relPath, sourceLabel] of projectFiles) {
+        targets.push({
+          path: join(projectPath, relPath),
+          kind: "project-rule",
+          sourceLabel,
+        });
+      }
+      const projectRuleDirs: Array<[string, string]> = [
+        [join(projectPath, ".claude", "rules"), "当前项目 · Claude"],
+        [join(projectPath, ".gemini", "rules"), "当前项目 · Gemini"],
+        [join(projectPath, ".agents", "rules"), "当前项目 · Agents"],
+        [join(projectPath, ".agent", "rules"), "当前项目 · Agent"],
+        [join(projectPath, ".cursor", "rules"), "当前项目 · Cursor"],
+      ];
+      for (const [dirPath, sourceLabel] of projectRuleDirs) {
+        const files = await collectRuleFilesInDir(dirPath);
+        for (const filePath of files) {
+          targets.push({ path: filePath, kind: "project-rule", sourceLabel });
+        }
+      }
+    }
+
+    const globalFiles: Array<[string, string]> = [
+      [join(this.#homeDir, ".agents", "AGENTS.md"), "全局 · Agents"],
+      [join(this.#homeDir, ".claude", "CLAUDE.md"), "全局 · Claude"],
+      [join(this.#homeDir, ".codex", "AGENTS.md"), "全局 · Codex"],
+      [join(this.#homeDir, ".codex", "AGENTS.override.md"), "全局 · Codex"],
+      [join(this.#homeDir, ".gemini", "GEMINI.md"), "全局 · Gemini"],
+      [join(this.#homeDir, ".pi", "agent", "AGENTS.md"), "全局 · Pi"],
+    ];
+    for (const [filePath, sourceLabel] of globalFiles) {
+      targets.push({ path: filePath, kind: "global-rule", sourceLabel });
+    }
+
+    const globalRuleDirs: Array<[string, string]> = [
+      [join(this.#homeDir, ".claude", "rules"), "全局 · Claude"],
+      [join(this.#homeDir, ".gemini", "rules"), "全局 · Gemini"],
+      [join(this.#homeDir, ".gemini", "antigravity", "rules"), "全局 · Antigravity"],
+      [join(this.#homeDir, ".agents", "rules"), "全局 · Agents"],
+    ];
+    for (const [dirPath, sourceLabel] of globalRuleDirs) {
+      const files = await collectRuleFilesInDir(dirPath);
+      for (const filePath of files) {
+        targets.push({ path: filePath, kind: "global-rule", sourceLabel });
+      }
+    }
+
+    const pluginRuleTargets = await collectPluginRuleTargets(this.#homeDir);
+    targets.push(...pluginRuleTargets);
+
+    const seenRealFiles = new Set<string>();
+    for (const target of targets) {
+      const fileStat = await safeStat(target.path);
+      if (!fileStat?.isFile() || fileStat.size > MAX_RULE_FILE_BYTES) continue;
+
+      const realFile = await realpath(target.path).catch(() => resolve(target.path));
+      const dedupeKey = normalizeRealPathKey(realFile);
+      if (seenRealFiles.has(dedupeKey)) continue;
+      seenRealFiles.add(dedupeKey);
+
+      let rawContent: string;
+      try {
+        rawContent = await readFile(target.path, "utf8");
+      } catch {
+        continue;
+      }
+
+      const trimmed = rawContent.trim();
+      const tokens = trimmed ? estimateTokens(rawContent) : 0;
+      const summary = extractRuleSummary(rawContent);
+
+      items.push({
+        id: `file:${dedupeKey}`,
+        name: target.displayName ?? basename(target.path),
+        kind: target.kind,
+        sourceLabel: target.sourceLabel,
+        enabled: true,
+        path: target.path,
+        summary,
+        chars: rawContent.length,
+        tokens,
+      });
+    }
+
+    items.sort((a, b) => {
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      if (projectPath) {
+        const aIsProj = a.kind === "project-rule";
+        const bIsProj = b.kind === "project-rule";
+        if (aIsProj !== bIsProj) return aIsProj ? -1 : 1;
+      }
+      if (b.tokens !== a.tokens) return b.tokens - a.tokens;
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+
+    const enabledItems = items.filter((item) => item.enabled);
+    const totalTokens = enabledItems.reduce((sum, item) => sum + item.tokens, 0);
+    const projectTokens = enabledItems
+      .filter((item) => item.kind === "project-rule")
+      .reduce((sum, item) => sum + item.tokens, 0);
+    const globalTokens = Math.max(0, totalTokens - projectTokens);
+
+    return {
+      totalTokens,
+      projectTokens,
+      globalTokens,
+      enabledCount: enabledItems.length,
+      items,
+    };
+  }
+}

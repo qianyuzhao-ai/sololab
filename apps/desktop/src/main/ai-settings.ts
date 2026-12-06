@@ -239,6 +239,50 @@ export class AISettingsStore {
     }
   }
 
+  async clearProviderKey(provider: AIProviderId): Promise<AISettings> {
+    if (this.#saving) throw new Error("AI 模型配置正在保存，请稍后再试");
+    const parsedProvider = providerIdSchema.safeParse(provider);
+    if (!parsedProvider.success) {
+      throw new Error(`未知 AI 服务商：${String(provider)}`);
+    }
+
+    this.#saving = true;
+    try {
+      const current = await this.#readConfig();
+      const baseURL = normalizeBaseURL(current.providers[parsedProvider.data].baseURL);
+      await this.#secrets.delete?.(this.#account(parsedProvider.data, baseURL));
+
+      // 顺手清理旧版迁移前留在钥匙串里的备用条目，免得清除后又从兜底逻辑读出来。
+      if (
+        this.#legacy.notesSecrets?.delete &&
+        (parsedProvider.data === "deepseek" ||
+          parsedProvider.data === "openai" ||
+          parsedProvider.data === "google" ||
+          parsedProvider.data === "xai")
+      ) {
+        await Promise.all([
+          this.#legacy.notesSecrets
+            .delete(this.#account(parsedProvider.data, baseURL))
+            .catch(() => {}),
+          this.#legacy.notesSecrets
+            .delete(this.#account(parsedProvider.data, `${baseURL}/`))
+            .catch(() => {}),
+        ]);
+      }
+
+      if (this.#legacy.voiceSecrets?.delete && parsedProvider.data === "dashscope") {
+        await Promise.all([
+          this.#legacy.voiceSecrets.delete(this.#legacyVoiceAccount(baseURL)).catch(() => {}),
+          this.#legacy.voiceSecrets.delete(this.#legacyVoiceAccount(`${baseURL}/`)).catch(() => {}),
+        ]);
+      }
+
+      return await this.load();
+    } finally {
+      this.#saving = false;
+    }
+  }
+
   async resolveProviderCredentials(
     provider: AIProviderId,
   ): Promise<{ provider: AIProviderId; baseURL: string; apiKey: string }> {

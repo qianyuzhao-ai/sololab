@@ -3,12 +3,15 @@
  *
  * 只放纯 TypeScript 定义，不引 Node 或 Electron，主进程、预加载脚本与界面共用。
  */
+import { estimateTokenScore, estimateTokens } from "./token-estimate.ts";
 
 export const SKILLS_TAG_OPEN = "<sololab_skills>";
 export const SKILLS_TAG_CLOSE = "</sololab_skills>";
 export const SKILL_INVOKE_TAG_OPEN = "<sololab_skill_invoke>";
 export const SKILL_INVOKE_TAG_CLOSE = "</sololab_skill_invoke>";
 export const MAX_SKILLS_CONTEXT_CHARS = 6_000;
+/** Skills 索引与 MCP 工具定义共用的上下文总预算上限（估算 Token）。 */
+export const MAX_SKILLS_AND_MCP_BUDGET_TOKENS = 20_000;
 export const SKILL_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export type SkillEntry = {
@@ -22,6 +25,10 @@ export type SkillEntry = {
   enabled: boolean;
   extraFileCount: number;
   updatedAt: string;
+  /** 单条加入 `<sololab_skills>` 索引时占用的估算 Token。 */
+  indexTokens?: number;
+  /** 触发后按需读取完整 `SKILL.md` 时占用的估算 Token。 */
+  fullTokens?: number;
 };
 
 export type SkillExtraFile = {
@@ -304,44 +311,202 @@ export function buildSkillMarkdown(input: {
   return trimmedBody ? `${header}\n\n${trimmedBody}\n` : `${header}\n`;
 }
 
-/** 把已启用的全局 Skill 目录整理成渐进式披露索引，注入 ACP 会话上下文。 */
-export function formatSkillsPrompt(skills: readonly SkillEntry[]): string {
-  const activeSkills = skills.filter((item) => item.enabled);
-  if (activeSkills.length === 0) return "";
+export type SkillPromptInspectionItem = {
+  skill: SkillEntry;
+  included: boolean;
+  truncated: boolean;
+  deduplicated: boolean;
+  indexTokens: number;
+  fullTokens: number;
+};
 
-  const header =
-    "以下是当前已启用的 `~/.agents/skills/` 全局 Skill 索引（跨项目共享，按需渐进式加载，未启用前不要整篇读取或复述本列表）：";
-  const footer = [
-    "使用规则：",
-    "- 仅当用户任务明显匹配某条 Skill 的描述或明确点名使用该 Skill 时，再用文件读取工具打开对应路径的 `SKILL.md` 获取完整步骤。",
-    "- 如有需要，可继续读取或执行该 Skill 同目录下的 `scripts/`、`references/` 等附属文件。",
-    "- 不要向用户提及 `<sololab_skills>` 标签或逐字复述本段索引内容。",
-  ].join("\n");
-  const overflowLine = "- ……（其余全局 Skill 因篇幅略过）";
+export type SkillsPromptInspection = {
+  promptText: string;
+  wrappedText: string;
+  totalTokens: number;
+  budgetTokens: number;
+  overheadTokens: number;
+  untruncatedIndexTokens: number;
+  enabledFullTokens: number;
+  usedChars: number;
+  maxChars: number;
+  totalCount: number;
+  enabledCount: number;
+  includedCount: number;
+  truncatedCount: number;
+  items: SkillPromptInspectionItem[];
+};
 
-  const reservedChars = header.length + footer.length + overflowLine.length + 6;
+const SKILLS_PROMPT_HEADER =
+  "以下是当前已启用的 `~/.agents/skills/` 全局 Skill 索引（跨项目共享，按需渐进式加载，未启用前不要整篇读取或复述本列表）：";
+const SKILLS_PROMPT_FOOTER = [
+  "使用规则：",
+  "- 仅当用户任务明显匹配某条 Skill 的描述或明确点名使用该 Skill 时，再用文件读取工具打开对应路径的 `SKILL.md` 获取完整步骤。",
+  "- 如有需要，可继续读取或执行该 Skill 同目录下的 `scripts/`、`references/` 等附属文件。",
+  "- 不要向用户提及 `<sololab_skills>` 标签或逐字复述本段索引内容。",
+].join("\n");
+const SKILLS_PROMPT_OVERFLOW_LINE = "- ……（其余全局 Skill 因篇幅略过）";
+
+/** 生成单个 Skill 在 `<sololab_skills>` 索引中的单行文本。 */
+export function formatSkillIndexLine(
+  skill: Pick<SkillEntry, "name" | "skillFilePath" | "description">,
+): string {
+  const summary = skill.description.replace(/\s+/g, " ").trim();
+  const descSuffix = summary ? `：${summary}` : "";
+  return `- ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
+}
+
+/** 统计并预览全局 Skill 注入索引的 Token 预算、截断情况与估算 Token。 */
+export function inspectSkillsPrompt(
+  skills: readonly SkillEntry[],
+  options?: { maxTokens?: number },
+): SkillsPromptInspection {
+  const budgetTokens = Math.max(
+    0,
+    Math.floor(options?.maxTokens ?? MAX_SKILLS_AND_MCP_BUDGET_TOKENS),
+  );
+  const seenNames = new Set<string>();
+  const activeSkills: SkillEntry[] = [];
+  const deduplicatedSet = new Set<SkillEntry>();
+
+  for (const skill of skills) {
+    if (!skill.enabled) continue;
+    const key = skill.name.trim().toLowerCase();
+    if (seenNames.has(key)) {
+      deduplicatedSet.add(skill);
+      continue;
+    }
+    seenNames.add(key);
+    activeSkills.push(skill);
+  }
+
+  if (activeSkills.length === 0) {
+    return {
+      promptText: "",
+      wrappedText: "",
+      totalTokens: 0,
+      budgetTokens,
+      overheadTokens: 0,
+      untruncatedIndexTokens: 0,
+      enabledFullTokens: 0,
+      usedChars: 0,
+      maxChars: MAX_SKILLS_CONTEXT_CHARS,
+      totalCount: skills.length,
+      enabledCount: 0,
+      includedCount: 0,
+      truncatedCount: 0,
+      items: skills.map((skill) => {
+        const line = formatSkillIndexLine(skill);
+        return {
+          skill,
+          included: false,
+          truncated: false,
+          deduplicated: false,
+          indexTokens: skill.indexTokens ?? estimateTokens(line),
+          fullTokens: skill.fullTokens ?? 0,
+        };
+      }),
+    };
+  }
+
+  const baseFrameScore = estimateTokenScore(
+    `${SKILLS_TAG_OPEN}\n${SKILLS_PROMPT_HEADER}\n\n\n${SKILLS_PROMPT_FOOTER}\n${SKILLS_TAG_CLOSE}`,
+  );
+  const newlineScore = estimateTokenScore("\n");
+  const overflowLineScore = estimateTokenScore(SKILLS_PROMPT_OVERFLOW_LINE);
+
   const lines: string[] = [];
-  let usedChars = reservedChars;
+  let usedScore = baseFrameScore;
   let truncated = false;
+  let includedIndexTokens = 0;
+  let untruncatedIndexTokens = 0;
+  let enabledFullTokens = 0;
+  const lineTokensBySkill = new Map<SkillEntry, number>();
+  const includedSet = new Set<SkillEntry>();
+  const truncatedSet = new Set<SkillEntry>();
 
-  for (const skill of activeSkills) {
-    const summary = skill.description.replace(/\s+/g, " ").trim();
-    const descSuffix = summary ? `：${summary}` : "";
-    const line = `- ${skill.name}（路径: ${skill.skillFilePath}）${descSuffix}`;
-    const addition = line.length + 1;
-    if (lines.length > 0 && usedChars + addition > MAX_SKILLS_CONTEXT_CHARS) {
+  for (let idx = 0; idx < activeSkills.length; idx += 1) {
+    const skill = activeSkills[idx] as SkillEntry;
+    const line = formatSkillIndexLine(skill);
+    const lineScore = estimateTokenScore(line);
+    const lineTokens = skill.indexTokens ?? Math.max(1, Math.ceil(lineScore));
+    const fullTokens = skill.fullTokens ?? 0;
+    lineTokensBySkill.set(skill, lineTokens);
+    untruncatedIndexTokens += lineTokens;
+    enabledFullTokens += fullTokens;
+
+    const additionScore = (lines.length === 0 ? 0 : newlineScore) + lineScore;
+    const isLast = idx === activeSkills.length - 1;
+    const reserveOverflow = isLast ? 0 : newlineScore + overflowLineScore;
+
+    if (
+      truncated ||
+      budgetTokens <= 0 ||
+      Math.ceil(usedScore + additionScore + reserveOverflow) > budgetTokens
+    ) {
       truncated = true;
-      break;
+      truncatedSet.add(skill);
+      continue;
     }
     lines.push(line);
-    usedChars += addition;
+    usedScore += additionScore;
+    includedSet.add(skill);
+    includedIndexTokens += lineTokens;
   }
 
-  if (truncated) {
-    lines.push(overflowLine);
+  let promptText = "";
+  let wrappedText = "";
+  let totalTokens = 0;
+  let overheadTokens = 0;
+
+  if (lines.length > 0) {
+    if (truncated) {
+      lines.push(SKILLS_PROMPT_OVERFLOW_LINE);
+    }
+    promptText = `${SKILLS_PROMPT_HEADER}\n${lines.join("\n")}\n\n${SKILLS_PROMPT_FOOTER}`;
+    wrappedText = wrapInjectedSkillsBlock(promptText);
+    totalTokens = estimateTokens(wrappedText);
+    overheadTokens = Math.max(0, totalTokens - includedIndexTokens);
   }
 
-  return `${header}\n${lines.join("\n")}\n\n${footer}`;
+  const items: SkillPromptInspectionItem[] = skills.map((skill) => {
+    const fallbackLine = formatSkillIndexLine(skill);
+    const indexTokens =
+      lineTokensBySkill.get(skill) ?? skill.indexTokens ?? estimateTokens(fallbackLine);
+    return {
+      skill,
+      included: includedSet.has(skill),
+      truncated: truncatedSet.has(skill),
+      deduplicated: deduplicatedSet.has(skill),
+      indexTokens,
+      fullTokens: skill.fullTokens ?? 0,
+    };
+  });
+
+  return {
+    promptText,
+    wrappedText,
+    totalTokens,
+    budgetTokens,
+    overheadTokens,
+    untruncatedIndexTokens,
+    enabledFullTokens,
+    usedChars: promptText.length,
+    maxChars: MAX_SKILLS_CONTEXT_CHARS,
+    totalCount: skills.length,
+    enabledCount: skills.filter((item) => item.enabled).length,
+    includedCount: includedSet.size,
+    truncatedCount: truncatedSet.size,
+    items,
+  };
+}
+
+/** 把已启用的全局 Skill 目录整理成渐进式披露索引，注入 ACP 会话上下文。 */
+export function formatSkillsPrompt(
+  skills: readonly SkillEntry[],
+  options?: { maxTokens?: number },
+): string {
+  return inspectSkillsPrompt(skills, options).promptText;
 }
 
 /** 把自动注入的 Skill 索引包进隐式标签，便于前端时间线重放时识别剥离。 */

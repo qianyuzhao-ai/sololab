@@ -28,6 +28,8 @@ import {
   type AgentPresetId,
   type AgentPromptInput,
   type AgentRequestOutcome,
+  AI_PROVIDER_IDS,
+  type AIProviderId,
   type AITestFeature,
   type BrowserRect,
   BUILTIN_MCP_IDS,
@@ -61,8 +63,16 @@ import { Browsers, openInChrome, portOpen } from "./browser.ts";
 import { BrowserMcp } from "./browser-mcp.ts";
 import { CanvasMcp } from "./canvas-mcp.ts";
 import { CanvasStore } from "./canvas-store.ts";
+import { ContextBudgetService } from "./context-budget.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
+import {
+  gitCommitDetail,
+  gitFileDiff,
+  gitLog,
+  gitOverview,
+  gitUncommittedFiles,
+} from "./git-history.ts";
 import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
@@ -186,6 +196,12 @@ const mcpManager = new McpManager({
 });
 const skillManager = new SkillManager({
   configFile: join(app.getPath("userData"), "skills-config.json"),
+  getReservedMcpTokens: () => mcpManager.getEnabledEstimatedTokens(),
+});
+const contextBudget = new ContextBudgetService({
+  mcpManager,
+  skillManager,
+  memoryStore: memories,
 });
 
 const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
@@ -783,6 +799,9 @@ function registerIpc() {
   // ---- 统一 AI 模型配置 ----
   handle(channels.aiSettings, () => aiSettings.load());
   handle(channels.aiSaveSettings, (_event, input: unknown) => aiSettings.save(input));
+  handle(channels.aiClearProviderKey, (_event, provider: unknown) =>
+    aiSettings.clearProviderKey(aiProviderId(provider)),
+  );
   handle(channels.aiTest, (_event, feature: unknown) => runAITest(aiTestFeature(feature)));
 
   // ---- 截屏与图内翻译 ----
@@ -1028,6 +1047,55 @@ function registerIpc() {
       ...(startPoint !== undefined ? { startPoint } : {}),
     });
   });
+  handle(channels.filesGitOverview, (_event, cwd: unknown) => gitOverview(string(cwd)));
+  handle(channels.filesGitLog, (_event, cwd: unknown, query: unknown) => {
+    const obj = optionalRecord(query);
+    const ref = optionalString(obj.ref);
+    const search = optionalString(obj.search);
+    const limit = typeof obj.limit === "number" ? obj.limit : undefined;
+    const skip = typeof obj.skip === "number" ? obj.skip : undefined;
+    return gitLog(string(cwd), {
+      ...(ref !== undefined ? { ref } : {}),
+      ...(search !== undefined ? { search } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(skip !== undefined ? { skip } : {}),
+    });
+  });
+  handle(channels.filesGitCommitDetail, (_event, cwd: unknown, sha: unknown) =>
+    gitCommitDetail(string(cwd), string(sha)),
+  );
+  handle(channels.filesGitUncommittedFiles, (_event, cwd: unknown) =>
+    gitUncommittedFiles(string(cwd)),
+  );
+  handle(channels.filesGitFileDiff, (_event, cwd: unknown, target: unknown) => {
+    const obj = record(target, "文件 Diff 参数不对");
+    const kind = string(obj.kind);
+    const path = string(obj.path);
+    const oldPath = optionalString(obj.oldPath);
+    const ignoreWhitespace = obj.ignoreWhitespace === true;
+    if (kind === "commit") {
+      return gitFileDiff(string(cwd), {
+        kind: "commit",
+        sha: string(obj.sha),
+        path,
+        ...(oldPath !== undefined ? { oldPath } : {}),
+        ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+      });
+    }
+    if (kind === "uncommitted") {
+      const status = optionalString(obj.status);
+      return gitFileDiff(string(cwd), {
+        kind: "uncommitted",
+        path,
+        ...(oldPath !== undefined ? { oldPath } : {}),
+        ...(status !== undefined
+          ? { status: status as import("../shared/api.ts").GitChangedFileStatus }
+          : {}),
+        ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+      });
+    }
+    throw new Error("未知的 Diff 目标类型");
+  });
 
   // ---- 笔记 ----
   const parent = (value: unknown) => (value === null || value === undefined ? null : string(value));
@@ -1190,6 +1258,13 @@ function registerIpc() {
       sessionId: optionalString(obj.sessionId),
     });
   });
+  handle(channels.notificationsOpenSettings, async () => {
+    if (process.platform === "darwin") {
+      await shell.openExternal(
+        "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+      );
+    }
+  });
   handle(channels.updaterState, () => appUpdater.getState());
   handle(channels.updaterCheck, () => appUpdater.check());
   handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
@@ -1247,6 +1322,11 @@ function registerIpc() {
   );
   handle(channels.skillsImport, (_event, input: unknown) => skillManager.importSkill(input));
   handle(channels.skillsRemove, (_event, id: unknown) => skillManager.remove(string(id)));
+
+  // ---- 上下文占用统计 ----
+  handle(channels.contextBudgetSnapshot, (_event, projectPath: unknown) =>
+    contextBudget.snapshot(optionalString(projectPath)),
+  );
 }
 
 // 界面传来的参数都要检查类型，别信它。
@@ -1361,6 +1441,13 @@ function permissionOutcome(value: unknown): RequestPermissionOutcome {
 function aiTestFeature(value: unknown): AITestFeature {
   if (value === "notes" || value === "voice" || value === "screenshotTranslate") return value;
   throw new Error(`未知 AI 测试功能：${String(value)}`);
+}
+
+function aiProviderId(value: unknown): AIProviderId {
+  if (typeof value === "string" && (AI_PROVIDER_IDS as readonly string[]).includes(value)) {
+    return value as AIProviderId;
+  }
+  throw new Error(`未知 AI 服务商：${String(value)}`);
 }
 
 function optionalTargetLanguage(value: unknown): "auto" | "zh-CN" | "en" | "ja" | "ko" | undefined {
