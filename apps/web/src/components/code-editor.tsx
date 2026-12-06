@@ -72,6 +72,10 @@ const LANGUAGES: Record<string, () => Promise<LanguageSupport>> = {
   css: () => import("@codemirror/lang-css").then((m) => m.css()),
   html: () => import("@codemirror/lang-html").then((m) => m.html()),
   md: () => import("@codemirror/lang-markdown").then((m) => m.markdown()),
+  markdown: () => import("@codemirror/lang-markdown").then((m) => m.markdown()),
+  mdown: () => import("@codemirror/lang-markdown").then((m) => m.markdown()),
+  mkd: () => import("@codemirror/lang-markdown").then((m) => m.markdown()),
+  mdx: () => import("@codemirror/lang-markdown").then((m) => m.markdown()),
   py: () => import("@codemirror/lang-python").then((m) => m.python()),
   rs: () => import("@codemirror/lang-rust").then((m) => m.rust()),
   yaml: () => import("@codemirror/lang-yaml").then((m) => m.yaml()),
@@ -199,6 +203,7 @@ export function CodeEditor({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const lastRevealNonce = useRef<number>(undefined);
   const compartments = useRef({
     options: new Compartment(),
     language: new Compartment(),
@@ -299,7 +304,9 @@ export function CodeEditor({
 
   useEffect(() => {
     const editor = view.current;
-    if (!editor || !revealLine) return;
+    if (!editor || !revealLine || lastRevealNonce.current === revealLine.nonce) return;
+    // 同一次跳转只滚一次，免得从预览切回源码时又被拉回旧行号。
+    lastRevealNonce.current = revealLine.nonce;
     const line = editor.state.doc.line(
       Math.min(Math.max(revealLine.line, 1), editor.state.doc.lines),
     );
