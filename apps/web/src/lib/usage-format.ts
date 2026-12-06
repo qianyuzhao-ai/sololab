@@ -56,6 +56,8 @@ export function formatResetCountdown(resetTime: string | null, nowMs: number): s
   const resetMs = Date.parse(resetTime);
   if (!Number.isFinite(resetMs)) return "本周期未使用";
   const diffMs = resetMs - nowMs;
+  // 超过重置时间 1 分钟仍未更新，说明界面显示的是跨周期前的旧缓存。
+  if (diffMs < -60_000) return "周期已重置，待刷新";
   if (diffMs <= 60_000) return "即将重置";
 
   const totalMinutes = Math.ceil(diffMs / 60_000);

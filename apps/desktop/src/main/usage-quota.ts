@@ -6,11 +6,13 @@
  * - 并发刷新自动合并（single-flight）；
  * - 支持定时后台低频刷新与按需手动刷新。
  */
-import { execFile } from "node:child_process";
+import { type ExecFileException, execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import type { QuotaBucket, QuotaGroup, QuotaSnapshot, QuotaWindow } from "../shared/usage.ts";
 import { buildAugmentedPath, resolveBinaryPath } from "./agent-config.ts";
 
-const QUOTA_TIMEOUT_MS = 15_000;
+// agy usage --json 每次冷启动 language server 及已启用的 MCP 常需 20~30 秒，15 秒会把正常刷新强杀。
+const QUOTA_TIMEOUT_MS = 60_000;
 const DEFAULT_POLL_MS = 5 * 60 * 1000;
 const DEFAULT_STALE_MS = 60 * 1000;
 
@@ -109,6 +111,71 @@ export function parseAgyUsageJson(stdout: string): QuotaGroup[] {
   return groups;
 }
 
+/** 从 `agy usage --json` 失败的进程结果里提取一句人话，超时和常规报错分开提示。 */
+export function formatQuotaExecError(
+  error: Pick<ExecFileException, "killed" | "signal" | "message">,
+  stdout: string,
+  stderr: string,
+): string {
+  if (error.killed) {
+    return "获取 Antigravity 配额超时，请稍后重试";
+  }
+
+  let detail = stderr.trim();
+  if (!detail) {
+    const trimmedOut = stdout.trim();
+    if (trimmedOut) {
+      const jsonStart = trimmedOut.indexOf("{");
+      if (jsonStart !== -1) {
+        try {
+          const parsed = JSON.parse(trimmedOut.slice(jsonStart)) as RawUsagePayload;
+          if (typeof parsed.error === "string" && parsed.error.trim()) {
+            detail = parsed.error.trim();
+          }
+        } catch {
+          // stdout 不是合法 JSON，按纯文本处理。
+        }
+      }
+      if (!detail) {
+        detail = trimmedOut;
+      }
+    }
+  }
+  if (!detail) {
+    detail = error.message.trim();
+  }
+
+  const firstLine =
+    detail
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean) ?? "未知错误";
+  return `获取 Antigravity 配额失败：${firstLine}`;
+}
+
+function hasCrossedResetTime(
+  groups: readonly QuotaGroup[],
+  fetchedAt: number,
+  nowMs: number,
+): boolean {
+  for (const group of groups) {
+    for (const bucket of group.buckets) {
+      if (!bucket.resetTime) continue;
+      const resetMs = Date.parse(bucket.resetTime);
+      if (Number.isFinite(resetMs) && fetchedAt <= resetMs && resetMs <= nowMs) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { name?: unknown; code?: unknown };
+  return record.name === "AbortError" || record.code === "ABORT_ERR";
+}
+
 export type UsageQuotaOptions = {
   /** 测试用：替换实际执行 `agy usage --json` 的函数。 */
   execQuota?: () => Promise<string>;
@@ -117,6 +184,8 @@ export type UsageQuotaOptions = {
   now?: () => number;
   pollIntervalMs?: number;
   staleMs?: number;
+  /** 单次拉取配额的超时毫秒数（默认 60 秒）。 */
+  timeoutMs?: number;
 };
 
 export class UsageQuotaService {
@@ -130,6 +199,7 @@ export class UsageQuotaService {
   };
   #inFlight: Promise<QuotaSnapshot> | undefined;
   #pollTimer: NodeJS.Timeout | undefined;
+  #activeAbort: AbortController | undefined;
 
   constructor(options: UsageQuotaOptions = {}) {
     this.#options = options;
@@ -137,7 +207,13 @@ export class UsageQuotaService {
   }
 
   snapshot(): QuotaSnapshot {
-    return { ...this.#snapshot, groups: this.#snapshot.groups.map((g) => ({ ...g })) };
+    return {
+      ...this.#snapshot,
+      groups: this.#snapshot.groups.map((g) => ({
+        ...g,
+        buckets: g.buckets.map((b) => ({ ...b })),
+      })),
+    };
   }
 
   subscribe(listener: (snapshot: QuotaSnapshot) => void): () => void {
@@ -158,15 +234,24 @@ export class UsageQuotaService {
   }
 
   stopPolling(): void {
-    if (!this.#pollTimer) return;
-    clearInterval(this.#pollTimer);
-    this.#pollTimer = undefined;
+    if (this.#pollTimer) {
+      clearInterval(this.#pollTimer);
+      this.#pollTimer = undefined;
+    }
+    this.#activeAbort?.abort();
+    this.#activeAbort = undefined;
   }
 
-  /** 若缓存已过期则触发刷新，否则直接返回当前快照。 */
+  /** 若缓存已过期、上次失败或跨过重置点则触发刷新，否则直接返回当前快照。 */
   refreshIfStale(): Promise<QuotaSnapshot> {
     const staleMs = this.#options.staleMs ?? DEFAULT_STALE_MS;
-    if (this.#snapshot.fetchedAt > 0 && this.#now() - this.#snapshot.fetchedAt < staleMs) {
+    const now = this.#now();
+    if (
+      this.#snapshot.fetchedAt > 0 &&
+      !this.#snapshot.error &&
+      now - this.#snapshot.fetchedAt < staleMs &&
+      !hasCrossedResetTime(this.#snapshot.groups, this.#snapshot.fetchedAt, now)
+    ) {
       return Promise.resolve(this.snapshot());
     }
     return this.refresh();
@@ -190,14 +275,21 @@ export class UsageQuotaService {
           syncing: false,
         };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const unavailable = message.includes("未找到 agy");
-        this.#snapshot = {
-          ...this.#snapshot,
-          syncing: false,
-          error: unavailable ? undefined : message,
-          unavailableReason: unavailable ? message : undefined,
-        };
+        if (isAbortError(error)) {
+          this.#snapshot = {
+            ...this.#snapshot,
+            syncing: false,
+          };
+        } else {
+          const message = error instanceof Error ? error.message : String(error);
+          const unavailable = message.includes("未找到 agy");
+          this.#snapshot = {
+            ...this.#snapshot,
+            syncing: false,
+            error: unavailable ? undefined : message,
+            unavailableReason: unavailable ? message : undefined,
+          };
+        }
       } finally {
         this.#inFlight = undefined;
         this.#emit();
@@ -215,12 +307,16 @@ export class UsageQuotaService {
     if (!bin) {
       throw new Error("未找到 agy CLI，请先安装并登录 Antigravity CLI");
     }
+    const controller = new AbortController();
+    this.#activeAbort = controller;
     return new Promise<string>((resolve, reject) => {
       execFile(
         bin,
         ["usage", "--json"],
         {
-          timeout: QUOTA_TIMEOUT_MS,
+          timeout: this.#options.timeoutMs ?? QUOTA_TIMEOUT_MS,
+          signal: controller.signal,
+          cwd: tmpdir(),
           maxBuffer: 2 * 1024 * 1024,
           env: {
             ...process.env,
@@ -228,9 +324,15 @@ export class UsageQuotaService {
           },
         },
         (error, stdout, stderr) => {
+          if (this.#activeAbort === controller) {
+            this.#activeAbort = undefined;
+          }
           if (error) {
-            const detail = stderr.trim() || error.message;
-            reject(new Error(`获取 Antigravity 配额失败：${detail}`));
+            if (controller.signal.aborted) {
+              reject(error);
+              return;
+            }
+            reject(new Error(formatQuotaExecError(error, stdout, stderr)));
             return;
           }
           resolve(stdout);
