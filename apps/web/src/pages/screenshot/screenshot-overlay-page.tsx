@@ -4,8 +4,11 @@ import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import {
   clamp,
+  computeLoupeDrawSpec,
+  computeLoupePosition,
   computeToolbarPosition,
   constrainShapePoint,
+  formatRgbHex,
   hitTestHandle,
   moveRect,
   normalizeRect,
@@ -146,6 +149,7 @@ export function ScreenshotOverlayPage() {
 
   const [selection, setSelection] = useState<Rect | null>(null);
   const [cursorPoint, setCursorPoint] = useState<Point | null>(null);
+  const [sampledHex, setSampledHex] = useState<string>("#000000");
   const [hoverCursor, setHoverCursor] = useState<string>("crosshair");
 
   const [activeTool, setActiveTool] = useState<AnnotationTool | null>(null);
@@ -174,12 +178,14 @@ export function ScreenshotOverlayPage() {
   const dragRef = useRef<DragState | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const loupeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pixelSampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [toolbarWrapEl, setToolbarWrapEl] = useState<HTMLDivElement | null>(null);
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const colorCacheRef = useRef<ColorSampleCache>(new Map());
   const pixelatedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mosaicMaskCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const claimedDisplayRef = useRef(false);
+  const readySentRef = useRef(false);
   const translateRunRef = useRef(0);
 
   const strokeWidth = STROKE_WIDTHS[strokeWidthIndex] ?? STROKE_WIDTHS[1];
@@ -231,18 +237,28 @@ export function ScreenshotOverlayPage() {
         setSession(payload);
         setImageUrl(nextUrl);
         setSourceImage(img);
+        if (payload.isCursorDisplay && payload.initialCursor) {
+          setCursorPoint(payload.initialCursor);
+        }
         setTranslation((prev) => ({
           ...prev,
           targetLanguage: payload.defaultTargetLanguage,
         }));
         setPhase("selecting");
-
-        if (isDesktop) {
-          await desktop().screenshot.ready(payload.captureId, payload.displayId);
-        }
       } catch (error) {
         if (!active) return;
         setLoadError(error instanceof Error ? error.message : "加载截屏画面失败");
+        if (isDesktop && !readySentRef.current) {
+          const params = new URLSearchParams(window.location.search);
+          const captureId = params.get("captureId") ?? "";
+          const displayId = params.get("displayId") ?? "";
+          if (captureId && displayId) {
+            readySentRef.current = true;
+            void desktop()
+              .screenshot.ready(captureId, displayId)
+              .catch(() => {});
+          }
+        }
       }
     };
 
@@ -254,6 +270,29 @@ export function ScreenshotOverlayPage() {
       }
     };
   }, []);
+
+  // 首帧把底图与初始放大镜提交渲染两帧后，再通知主进程无感显窗，避免出现空白或半帧闪烁。
+  useEffect(() => {
+    if (!isDesktop || readySentRef.current) return;
+    if (phase !== "selecting" || !session || !sourceImage || !imageUrl) return;
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled || readySentRef.current) return;
+        readySentRef.current = true;
+        void desktop()
+          .screenshot.ready(session.captureId, session.displayId)
+          .catch(() => {});
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [imageUrl, phase, session, sourceImage]);
 
   // 测量悬浮工具栏和二级条的实际尺寸，用于边界自动翻转定位。
   useLayoutEffect(() => {
@@ -319,8 +358,8 @@ export function ScreenshotOverlayPage() {
     ctx.restore();
   }, [annotations, draftAnnotation, selection, session, sourceImage, translation]);
 
-  // 绘制选区前的像素放大镜。
-  useEffect(() => {
+  // 选区阶段同步更新放大镜像素网格与当前中心像素十六进制色值。
+  useLayoutEffect(() => {
     if (phase !== "selecting" || !cursorPoint || !sourceImage || !session) return;
     const loupe = loupeCanvasRef.current;
     if (!loupe) return;
@@ -329,25 +368,51 @@ export function ScreenshotOverlayPage() {
 
     const sampleCells = 11;
     const half = Math.floor(sampleCells / 2);
-    const sx = clamp(
-      Math.round(cursorPoint.x * session.scaleFactor) - half,
-      0,
-      Math.max(0, sourceImage.naturalWidth - sampleCells),
-    );
-    const sy = clamp(
-      Math.round(cursorPoint.y * session.scaleFactor) - half,
-      0,
-      Math.max(0, sourceImage.naturalHeight - sampleCells),
+    const spec = computeLoupeDrawSpec(
+      Math.round(cursorPoint.x * session.scaleFactor),
+      Math.round(cursorPoint.y * session.scaleFactor),
+      { width: sourceImage.naturalWidth, height: sourceImage.naturalHeight },
+      sampleCells,
+      loupe.width,
     );
 
-    ctx.clearRect(0, 0, loupe.width, loupe.height);
+    let sampleCanvas = pixelSampleCanvasRef.current;
+    if (!sampleCanvas) {
+      sampleCanvas = document.createElement("canvas");
+      sampleCanvas.width = 1;
+      sampleCanvas.height = 1;
+      pixelSampleCanvasRef.current = sampleCanvas;
+    }
+    const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+    if (sampleCtx) {
+      sampleCtx.clearRect(0, 0, 1, 1);
+      sampleCtx.drawImage(sourceImage, spec.centerPx.x, spec.centerPx.y, 1, 1, 0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0] = sampleCtx.getImageData(0, 0, 1, 1).data;
+      const nextHex = formatRgbHex(r, g, b);
+      setSampledHex((prev) => (prev === nextHex ? prev : nextHex));
+    }
+
+    ctx.fillStyle = "#18181b";
+    ctx.fillRect(0, 0, loupe.width, loupe.height);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(sourceImage, sx, sy, sampleCells, sampleCells, 0, 0, loupe.width, loupe.height);
+    if (spec.src.width > 0 && spec.src.height > 0) {
+      ctx.drawImage(
+        sourceImage,
+        spec.src.x,
+        spec.src.y,
+        spec.src.width,
+        spec.src.height,
+        spec.dst.x,
+        spec.dst.y,
+        spec.dst.width,
+        spec.dst.height,
+      );
+    }
 
     // 绘制十字准星高亮中心像素。
     const cellPx = loupe.width / sampleCells;
     const centerStart = half * cellPx;
-    ctx.strokeStyle = "rgba(59, 130, 246, 0.9)";
+    ctx.strokeStyle = "rgba(59, 130, 246, 0.95)";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(centerStart, centerStart, cellPx, cellPx);
   }, [cursorPoint, phase, session, sourceImage]);
@@ -961,10 +1026,7 @@ export function ScreenshotOverlayPage() {
       : null;
 
   const loupeOffset = cursorPoint
-    ? {
-        x: cursorPoint.x + 136 > viewport.width ? cursorPoint.x - 130 : cursorPoint.x + 18,
-        y: cursorPoint.y + 160 > viewport.height ? cursorPoint.y - 150 : cursorPoint.y + 18,
-      }
+    ? computeLoupePosition(cursorPoint, { width: 112, height: 152 }, viewport)
     : null;
 
   const handlePositions: Array<{ name: ResizeHandle; x: number; y: number }> = selection
@@ -987,6 +1049,11 @@ export function ScreenshotOverlayPage() {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerLeave={() => {
+        if (phase === "selecting" && !dragRef.current) {
+          setCursorPoint(null);
+        }
+      }}
       onDoubleClick={handleDoubleClick}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -1003,10 +1070,8 @@ export function ScreenshotOverlayPage() {
         className="pointer-events-none absolute inset-0 h-full w-full object-fill"
       />
 
-      {/* 四片暗色遮罩，避免选区内部失真或闪烁 */}
-      {!selection ? (
-        <div className="pointer-events-none absolute inset-0 bg-black/45" />
-      ) : (
+      {/* 仅在框出选区后渲染外侧四片暗色遮罩；未框选时保持原桌面画面，激活过程无感无闪烁。 */}
+      {selection && selection.width > 0 && selection.height > 0 && (
         <>
           <div
             className="pointer-events-none absolute top-0 right-0 left-0 bg-black/45"
@@ -1102,24 +1167,27 @@ export function ScreenshotOverlayPage() {
         />
       )}
 
-      {/* 初次框选顶部轻提示 */}
-      {phase === "selecting" && !selection && (
-        <div className="pointer-events-none fixed top-5 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-black/70 px-3.5 py-1.5 text-xs text-white shadow-lg backdrop-blur-md">
-          拖动选择截屏区域 · 双击或按 Space 全屏 · Esc 取消
-        </div>
-      )}
-
-      {/* 框选阶段跟随光标的像素放大镜 */}
+      {/* 框选阶段跟随光标的像素放大镜（色块 + 十六进制色值 + 屏幕坐标 / 选区尺寸） */}
       {phase === "selecting" && cursorPoint && loupeOffset && (
         <div
           className="pointer-events-none fixed z-30 flex flex-col overflow-hidden rounded-lg border border-white/25 bg-black/85 shadow-xl"
           style={{ left: loupeOffset.x, top: loupeOffset.y }}
         >
           <canvas ref={loupeCanvasRef} width={110} height={110} className="block size-27.5" />
-          <div className="border-t border-white/15 px-2 py-1 text-center font-mono text-[10px] text-white/90">
-            {selection
-              ? `${Math.round(selection.width * session.scaleFactor)} × ${Math.round(selection.height * session.scaleFactor)}`
-              : `${Math.round(cursorPoint.x)}, ${Math.round(cursorPoint.y)}`}
+          <div className="flex flex-col gap-0.5 border-t border-white/15 px-2 py-1 font-mono text-[10px] leading-tight text-white/90 tabular-nums">
+            <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <span
+                aria-hidden="true"
+                className="size-2.5 shrink-0 rounded-[2px] border border-white/35"
+                style={{ backgroundColor: sampledHex }}
+              />
+              <span>{sampledHex}</span>
+            </div>
+            <div className="text-center whitespace-nowrap text-white/75">
+              {selection
+                ? `${Math.round(selection.width * session.scaleFactor)} × ${Math.round(selection.height * session.scaleFactor)}`
+                : `${Math.round(cursorPoint.x)}, ${Math.round(cursorPoint.y)}`}
+            </div>
           </div>
         </div>
       )}

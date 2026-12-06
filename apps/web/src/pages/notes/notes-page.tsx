@@ -31,6 +31,7 @@ import {
   setPreferences,
   usePreferences,
 } from "../../lib/preferences.ts";
+import { cn } from "../../lib/utils.ts";
 import { useShell } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
@@ -145,11 +146,14 @@ function NotesPageContent() {
  */
 export function NotesWorkspace({
   sidebarOpen,
+  sidebarPosition = "left",
   sidebarClassName,
   resizable = false,
   onSelectedChange,
 }: {
   sidebarOpen: boolean;
+  /** 列表放左边还是右边，只在不拖宽的窄面板里生效。 */
+  sidebarPosition?: "left" | "right";
   /** 左边那列能不能拖宽。笔记页能；Coding 的面板本身就窄，不让拖。 */
   resizable?: boolean;
   /** 左边那列的额外样式，比如在窄面板里把它调窄。 */
@@ -410,7 +414,12 @@ export function NotesWorkspace({
 
   if (!resizable) {
     return (
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1",
+          sidebarPosition === "right" && "flex-row-reverse",
+        )}
+      >
         {sidebarOpen && sidebar}
         {content}
         {dialogs}

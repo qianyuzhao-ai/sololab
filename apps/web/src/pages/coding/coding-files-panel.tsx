@@ -183,6 +183,7 @@ export function CodingFilesPanel({
   const [closing, setClosing] = useState<string>();
   const savers = useRef(new Map<string, () => Promise<void>>());
   const filterInput = useRef<HTMLInputElement>(null);
+  const revealNonce = useRef(0);
 
   const git = async (args: string[]) => gitExec(project, args);
 
@@ -254,10 +255,11 @@ export function CodingFilesPanel({
       return previous.map((tab, index) => (index === replace ? { path, preview } : tab));
     });
     setActive(path);
-    if (line) setReveal((previous) => ({ ...previous, [path]: { line, nonce: Date.now() } }));
+    if (line)
+      setReveal((previous) => ({ ...previous, [path]: { line, nonce: ++revealNonce.current } }));
   };
 
-  // 对话里点了文件链接：固定打开，带行号就跳过去。
+  // 对话里点了文件链接：固定打开，带行号就跳过去，同时把上级目录展开方便定位。
   const openFileRef = useRef(openFile);
   openFileRef.current = openFile;
   useEffect(
@@ -265,6 +267,18 @@ export function CodingFilesPanel({
       fileRequests.subscribe((request) => {
         if (request.project !== project) return false;
         openFileRef.current(request.path, { pin: true, line: request.line });
+        const ancestors: string[] = [];
+        for (let dir = parentPath(request.path); dir; dir = parentPath(dir)) {
+          ancestors.push(dir);
+        }
+        if (ancestors.length > 0) {
+          setExpanded((previous) => {
+            if (ancestors.every((dir) => previous.has(dir))) return previous;
+            const next = new Set(previous);
+            for (const dir of ancestors) next.add(dir);
+            return next;
+          });
+        }
         return true;
       }),
     [project],

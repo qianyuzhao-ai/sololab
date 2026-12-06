@@ -11,6 +11,7 @@ import {
   parseGitStatus,
   parseGrep,
   relativePath,
+  resolveFileLinkTarget,
   sortEntries,
   splitMarkdownFrontmatter,
 } from "../src/lib/coding/project-files.ts";
@@ -82,14 +83,60 @@ describe("文件面板工具", () => {
 describe("回复里的文件链接", () => {
   it("认出项目内的相对 / 绝对路径和行号，网址照常放过", () => {
     expect(parseFileLink(".sololab/launch.json", "/p")).toEqual({ path: ".sololab/launch.json" });
+    expect(parseFileLink("README.md:12", "/p")).toEqual({ path: "README.md", line: 12 });
     expect(parseFileLink("./src/a.ts:12", "/p")).toEqual({ path: "src/a.ts", line: 12 });
     expect(parseFileLink("/p/src/a%20b.ts#L7-L9", "/p")).toEqual({ path: "src/a b.ts", line: 7 });
-    expect(parseFileLink("file:///p/README.md", "/p")).toEqual({ path: "README.md" });
+    expect(parseFileLink("file:///p/README.md#L12C3-L15C8", "/p")).toEqual({
+      path: "README.md",
+      line: 12,
+    });
     expect(parseFileLink("/other/a.ts", "/p")).toBeNull();
     expect(parseFileLink("../outside.ts", "/p")).toBeNull();
     expect(parseFileLink("https://example.com/a.ts", "/p")).toBeUndefined();
     expect(parseFileLink("mailto:a@b.c", "/p")).toBeUndefined();
     expect(parseFileLink("#section", "/p")).toBeUndefined();
+  });
+
+  it("能跨项目和无项目会话解析绝对路径文件，并保持非文件链接返回 undefined", () => {
+    expect(resolveFileLinkTarget("file:///p/src/a.ts#L9", "/p", ["/p"])).toEqual({
+      project: "/p",
+      path: "src/a.ts",
+      line: 9,
+    });
+    expect(resolveFileLinkTarget("README.md:5", "/p", ["/p"])).toEqual({
+      project: "/p",
+      path: "README.md",
+      line: 5,
+    });
+    // 多候选项目时按最长前缀匹配子项目，不被外层工作区截胡。
+    expect(
+      resolveFileLinkTarget("file:///repo/apps/web/src/app.tsx", "/other", [
+        "/repo",
+        "/repo/apps/web",
+      ]),
+    ).toEqual({
+      project: "/repo/apps/web",
+      path: "src/app.tsx",
+    });
+    // 项目外绝对路径与无项目会话：回退到文件所在父目录打开。
+    expect(
+      resolveFileLinkTarget("file:///Users/hugo/.gemini/plan.md#L20", "/repo", ["/repo"]),
+    ).toEqual({
+      project: "/Users/hugo/.gemini",
+      path: "plan.md",
+      line: 20,
+    });
+    expect(
+      resolveFileLinkTarget("file:///Users/hugo/%E6%96%87%E6%A1%A3/notes.md", undefined, []),
+    ).toEqual({
+      project: "/Users/hugo/文档",
+      path: "notes.md",
+    });
+    // 边界拦截：目录自身、相对路径无项目、越界路径、非文件链接。
+    expect(resolveFileLinkTarget("file:///p", "/p", ["/p"])).toBeNull();
+    expect(resolveFileLinkTarget("src/a.ts", undefined, ["/p"])).toBeNull();
+    expect(resolveFileLinkTarget("../outside.ts", "/p", ["/p"])).toBeNull();
+    expect(resolveFileLinkTarget("https://example.com/a.ts", "/p", ["/p"])).toBeUndefined();
   });
 });
 

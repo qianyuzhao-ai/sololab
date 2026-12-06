@@ -1083,9 +1083,29 @@
   app-region: drag;
 }
 
-[data-drag-region] :is(button, a, input, textarea, select, [role="button"], [data-slot="button"]) {
+[data-drag-region]
+  :is(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    [role="button"],
+    [role="tab"],
+    [role="tablist"],
+    [data-slot="button"],
+    [data-no-drag]
+  ) {
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+
+/* 拖着右边栏标签页挪位置时，整个页面切到抓手光标并临时禁止误选中文字。 */
+html:root[data-tab-dragging="true"][data-tab-dragging="true"],
+html:root[data-tab-dragging="true"][data-tab-dragging="true"] * {
+  cursor: grabbing;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* 模型回复中的 SoloLab 小人动效：轻跳挤压 + 眼神打量 + 自然眨眼。 */

@@ -140,20 +140,31 @@ export function parseGrep(stdout: string, limit = 200) {
 }
 
 export type FileLink = { path: string; line?: number };
+export type ResolvedFileTarget = { project: string; path: string; line?: number };
 
-/**
- * 回复里的链接是不是指向项目里的文件。Codex 常写 `[a.ts](src/a.ts:12)`、`(/绝对路径/a.ts#L12)` 这种。
- * 返回 undefined：不是文件链接（http、mailto、页内锚点），照常处理；
- * 返回 null：是文件，但不在这个项目里，打不开；
- * 返回 { path, line }：项目内的相对路径和行号。
- */
-export function parseFileLink(href: string, project: string): FileLink | null | undefined {
+const ROOT_FILE_LINE_RE = /^[^/:?#\s]+\.[^/:?#\s]+:\d+(?::\d+)?(?:[?#].*)?$/;
+
+function isRootFileLineHref(value: string): boolean {
+  return ROOT_FILE_LINE_RE.test(value);
+}
+
+function decodeTarget(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    // 不是合法的编码就用原文。
+    return raw;
+  }
+}
+
+/** 拆出链接里的路径与行号（不校验属于哪个项目）。非文件链接返回 undefined。 */
+function extractFileLocation(href: string): { target: string; line?: number } | null | undefined {
   let target = href.trim();
   if (!target || target.startsWith("#")) return undefined;
   if (/^file:\/\//i.test(target)) target = target.replace(/^file:\/\/(localhost)?/i, "");
-  else if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return undefined;
+  else if (!isRootFileLineHref(target) && /^[a-z][a-z0-9+.-]*:/i.test(target)) return undefined;
   let line: number | undefined;
-  const hash = /#L(\d+)(?:-L?\d+)?$/i.exec(target);
+  const hash = /#L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i.exec(target);
   if (hash) {
     line = Number(hash[1]);
     target = target.slice(0, hash.index);
@@ -163,19 +174,84 @@ export function parseFileLink(href: string, project: string): FileLink | null | 
     line ??= Number(suffix[1]);
     target = target.slice(0, suffix.index);
   }
-  target = target.replace(/\?.*$/, "");
-  try {
-    target = decodeURIComponent(target);
-  } catch {
-    // 不是合法的编码就用原文。
-  }
+  target = decodeTarget(target.replace(/\?.*$/, ""));
   if (!target) return undefined;
+  return line ? { target, line } : { target };
+}
+
+function matchRelativeInProject(root: string, target: string): string | undefined {
+  const direct = relativePath(root, target);
+  if (direct !== undefined) return direct;
+  const decodedRoot = decodeTarget(root);
+  return decodedRoot !== root ? relativePath(decodedRoot, target) : undefined;
+}
+
+/**
+ * 回复里的链接是不是指向项目里的文件。Codex 常写 `[a.ts](src/a.ts:12)`、`(/绝对路径/a.ts#L12)` 这种。
+ * 返回 undefined：不是文件链接（http、mailto、页内锚点），照常处理；
+ * 返回 null：是文件，但不在这个项目里，打不开；
+ * 返回 { path, line }：项目内的相对路径和行号。
+ */
+export function parseFileLink(href: string, project: string): FileLink | null | undefined {
+  const extracted = extractFileLocation(href);
+  if (!extracted) return extracted;
+  const { target, line } = extracted;
   let relative: string | undefined;
-  if (target.startsWith("/")) relative = relativePath(project, target);
+  if (target.startsWith("/")) relative = matchRelativeInProject(project, target);
   else if (target.startsWith("~")) return null;
   else relative = target.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
   if (!relative || relative.split("/").includes("..")) return null;
   return line ? { path: relative, line } : { path: relative };
+}
+
+/**
+ * 把回复里的文件链接解析成右侧栏「文件」面板能打开的目标（项目根目录 + 相对路径 + 行号）。
+ * 优先落进当前项目，其次匹配已知项目里最长的前缀；如果是项目外的绝对路径，就用它的父目录临时承接。
+ */
+export function resolveFileLinkTarget(
+  href: string,
+  project?: string,
+  candidateProjects: readonly string[] = [],
+): ResolvedFileTarget | null | undefined {
+  const extracted = extractFileLocation(href);
+  if (!extracted) return extracted;
+  const { target, line } = extracted;
+  const withLine = (resolvedProject: string, path: string): ResolvedFileTarget =>
+    line ? { project: resolvedProject, path, line } : { project: resolvedProject, path };
+
+  if (!target.startsWith("/")) {
+    if (target.startsWith("~") || !project) return null;
+    const relative = target.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+    if (!relative || relative.split("/").includes("..")) return null;
+    return withLine(project, relative);
+  }
+
+  const clean = target.replace(/\/+$/, "");
+  if (!clean || clean === "/" || clean.split("/").includes("..")) return null;
+
+  if (project) {
+    const inCurrent = matchRelativeInProject(project, clean);
+    if (inCurrent !== undefined) {
+      return inCurrent ? withLine(project, inCurrent) : null;
+    }
+  }
+
+  const sortedCandidates = [...candidateProjects].sort(
+    (a, b) => b.replace(/\/+$/, "").length - a.replace(/\/+$/, "").length,
+  );
+  for (const candidate of sortedCandidates) {
+    if (!candidate) continue;
+    const inCandidate = matchRelativeInProject(candidate, clean);
+    if (inCandidate !== undefined) {
+      return inCandidate ? withLine(candidate, inCandidate) : null;
+    }
+  }
+
+  const slash = clean.lastIndexOf("/");
+  const parentDir = slash > 0 ? clean.slice(0, slash) : "/";
+  const fileName = clean.slice(slash + 1);
+  if (!fileName) return null;
+  return withLine(parentDir, fileName);
 }
 
 const MARKDOWN_EXTENSIONS = new Set(["md", "markdown", "mdown", "mkd", "mdx"]);

@@ -1,8 +1,24 @@
 import { useNavigate } from "@tanstack/react-router";
 import { List, MessageSquareQuote } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
-import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
+import {
+  NOTES_LIST_POSITION_LABEL,
+  type NotesPanelPrefs,
+  readNotesPanelPrefs,
+  resolveNotesListSide,
+  writeNotesPanelPrefs,
+} from "../../lib/coding/notes-panel-prefs.ts";
 import { mentionRequests } from "../../lib/coding/panel-requests.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
@@ -30,7 +46,13 @@ export function CodingNotesPanel({
 }) {
   const module = useActiveModule();
   const navigate = useNavigate();
-  const [listOpen, setListOpen] = useState(true);
+  const [prefs, setPrefs] = useState(readNotesPanelPrefs);
+  const setPref = <K extends keyof NotesPanelPrefs>(key: K, value: NotesPanelPrefs[K]) =>
+    setPrefs((previous) => ({ ...previous, [key]: value }));
+  useEffect(() => {
+    writeNotesPanelPrefs(prefs);
+  }, [prefs]);
+  const listSide = resolveNotesListSide(prefs.listPosition);
   const [current, setCurrent] = useState<{ id: string; title: string; icon?: string | null }>();
   const title = current?.title;
 
@@ -79,19 +101,53 @@ export function CodingNotesPanel({
                   size="icon-xs"
                   variant="ghost"
                   aria-label="笔记列表"
-                  aria-pressed={listOpen}
+                  aria-pressed={prefs.listOpen}
                   title="笔记列表"
-                  className={cn(listOpen && "bg-accent")}
-                  onClick={() => setListOpen((open) => !open)}
+                  className={cn(prefs.listOpen && "bg-accent")}
+                  onClick={() => setPref("listOpen", !prefs.listOpen)}
                 >
                   <List aria-hidden="true" />
                 </Button>
               </>
             }
             menu={
-              <DropdownMenuItem onSelect={() => void navigate({ to: "/notes" })}>
-                在笔记页里打开
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.listOpen}
+                  onCheckedChange={(checked) => setPref("listOpen", checked === true)}
+                >
+                  显示笔记列表
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    笔记列表位置
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {NOTES_LIST_POSITION_LABEL[prefs.listPosition]}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={prefs.listPosition}
+                      onValueChange={(value) =>
+                        setPref(
+                          "listPosition",
+                          value === "left" || value === "right" ? value : "auto",
+                        )
+                      }
+                    >
+                      {(["auto", "left", "right"] as const).map((position) => (
+                        <DropdownMenuRadioItem key={position} value={position}>
+                          {NOTES_LIST_POSITION_LABEL[position]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => void navigate({ to: "/notes" })}>
+                  在笔记页里打开
+                </DropdownMenuItem>
+              </>
             }
           />
         )}
@@ -102,8 +158,12 @@ export function CodingNotesPanel({
           // 两个编辑器同时开着同一篇会各存各的、互相盖掉。切回来时重新读一遍，内容是最新的。
           module === "coding" && (
             <NotesWorkspace
-              sidebarOpen={listOpen}
-              sidebarClassName="w-52"
+              sidebarOpen={prefs.listOpen}
+              sidebarPosition={listSide}
+              sidebarClassName={cn(
+                "w-52 border-border",
+                listSide === "right" ? "border-l" : "border-r",
+              )}
               onSelectedChange={(note) => {
                 setCurrent((prev) =>
                   prev?.id === note?.id && prev?.title === note?.title && prev?.icon === note?.icon
