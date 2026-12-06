@@ -28,6 +28,8 @@ import {
   type AgentPresetId,
   type AgentPromptInput,
   type AgentRequestOutcome,
+  AI_PROVIDER_IDS,
+  type AIProviderId,
   type AITestFeature,
   type BrowserRect,
   BUILTIN_MCP_IDS,
@@ -797,6 +799,9 @@ function registerIpc() {
   // ---- 统一 AI 模型配置 ----
   handle(channels.aiSettings, () => aiSettings.load());
   handle(channels.aiSaveSettings, (_event, input: unknown) => aiSettings.save(input));
+  handle(channels.aiClearProviderKey, (_event, provider: unknown) =>
+    aiSettings.clearProviderKey(aiProviderId(provider)),
+  );
   handle(channels.aiTest, (_event, feature: unknown) => runAITest(aiTestFeature(feature)));
 
   // ---- 截屏与图内翻译 ----
@@ -1253,6 +1258,13 @@ function registerIpc() {
       sessionId: optionalString(obj.sessionId),
     });
   });
+  handle(channels.notificationsOpenSettings, async () => {
+    if (process.platform === "darwin") {
+      await shell.openExternal(
+        "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+      );
+    }
+  });
   handle(channels.updaterState, () => appUpdater.getState());
   handle(channels.updaterCheck, () => appUpdater.check());
   handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
@@ -1429,6 +1441,13 @@ function permissionOutcome(value: unknown): RequestPermissionOutcome {
 function aiTestFeature(value: unknown): AITestFeature {
   if (value === "notes" || value === "voice" || value === "screenshotTranslate") return value;
   throw new Error(`未知 AI 测试功能：${String(value)}`);
+}
+
+function aiProviderId(value: unknown): AIProviderId {
+  if (typeof value === "string" && (AI_PROVIDER_IDS as readonly string[]).includes(value)) {
+    return value as AIProviderId;
+  }
+  throw new Error(`未知 AI 服务商：${String(value)}`);
 }
 
 function optionalTargetLanguage(value: unknown): "auto" | "zh-CN" | "en" | "ja" | "ko" | undefined {

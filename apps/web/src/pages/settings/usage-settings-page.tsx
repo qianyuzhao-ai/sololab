@@ -28,7 +28,8 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { AgentIcon } from "../../components/provider-icon.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
@@ -103,11 +104,18 @@ export function UsageSettingsPage() {
   const [settings, setSettings] = useState<UsageSettings | null>(null);
   const [enabledPresets, setEnabledPresets] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+
+  const summarySeqRef = useRef(0);
+  const logsSeqRef = useRef(0);
+  const hasSummaryRef = useRef(false);
+  const queryRef = useRef({ range, presetFilter, modelFilter, logPage });
+  queryRef.current = { range, presetFilter, modelFilter, logPage };
 
   const loadLogs = useCallback(
     async (targetRange: UsageRange, presetId: string, modelId: string, page: number) => {
       if (!isDesktop) return;
+      const seq = ++logsSeqRef.current;
       const filter = {
         presetId: presetId !== "all" ? presetId : undefined,
         modelId: modelId !== "all" ? modelId : undefined,
@@ -120,19 +128,25 @@ export function UsageSettingsPage() {
           limit: LOG_PAGE_SIZE,
           offset: Math.max(0, page - 1) * LOG_PAGE_SIZE,
         });
+        if (seq !== logsSeqRef.current) return;
         setLogs(recentLogs);
       } catch {
-        setError("无法读取用量统计数据。");
+        if (seq !== logsSeqRef.current) return;
+        if (hasSummaryRef.current) toast.error("读取请求日志失败，请稍后重试。");
+        else setLoadError("无法读取用量统计数据。");
       } finally {
-        setLogsLoading(false);
+        if (seq === logsSeqRef.current) {
+          setLogsLoading(false);
+        }
       }
     },
     [],
   );
 
   const loadSummary = useCallback(
-    async (targetRange: UsageRange, presetId: string, modelId: string) => {
+    async (targetRange: UsageRange, presetId: string, modelId: string, notifyError = false) => {
       if (!isDesktop) return;
+      const seq = ++summarySeqRef.current;
       const filter = {
         presetId: presetId !== "all" ? presetId : undefined,
         modelId: modelId !== "all" ? modelId : undefined,
@@ -143,24 +157,42 @@ export function UsageSettingsPage() {
         const allSummaryPromise =
           targetRange === "all" ? summaryPromise : desktop().usage.summary("all", filter);
         const [data, allData] = await Promise.all([summaryPromise, allSummaryPromise]);
+        if (seq !== summarySeqRef.current) return;
+        hasSummaryRef.current = true;
         setSummary(data);
         setHeatmapDaily(allData.daily);
-        setError("");
+        setLoadError("");
       } catch {
-        setError("无法读取用量统计数据。");
+        if (seq !== summarySeqRef.current) return;
+        if (hasSummaryRef.current || notifyError) {
+          toast.error("刷新用量统计失败，请稍后重试。");
+        } else {
+          setLoadError("无法读取用量统计数据。");
+        }
       } finally {
-        setRefreshing(false);
+        if (seq === summarySeqRef.current) {
+          setRefreshing(false);
+        }
       }
     },
     [],
   );
 
   const loadAll = useCallback(
-    async (targetRange: UsageRange, presetId: string, modelId: string, page: number) => {
+    async (
+      targetRange: UsageRange,
+      presetId: string,
+      modelId: string,
+      page: number,
+      notify = false,
+    ) => {
       await Promise.all([
-        loadSummary(targetRange, presetId, modelId),
+        loadSummary(targetRange, presetId, modelId, notify),
         loadLogs(targetRange, presetId, modelId, page),
       ]);
+      if (notify && hasSummaryRef.current) {
+        toast.success("已刷新用量数据");
+      }
     },
     [loadLogs, loadSummary],
   );
@@ -175,6 +207,7 @@ export function UsageSettingsPage() {
     void loadLogs(range, presetFilter, modelFilter, logPage);
   }, [loadLogs, range, presetFilter, modelFilter, logPage]);
 
+  // 静态配置和事件订阅只在挂载时执行一次，避免翻页/改筛选时反复重查定价表和重绑监听。
   useEffect(() => {
     if (!isDesktop) return;
     let active = true;
@@ -201,7 +234,8 @@ export function UsageSettingsPage() {
 
     const off = desktop().usage.onEvent((event) => {
       if (event.kind === "recordAdded") {
-        void loadAll(range, presetFilter, modelFilter, logPage);
+        const latest = queryRef.current;
+        void loadAll(latest.range, latest.presetFilter, latest.modelFilter, latest.logPage);
       } else if (event.kind === "settingsChanged") {
         setSettings(event.settings);
       }
@@ -210,7 +244,7 @@ export function UsageSettingsPage() {
       active = false;
       off();
     };
-  }, [loadAll, range, presetFilter, modelFilter, logPage]);
+  }, [loadAll]);
 
   const presetOptions = useMemo(() => {
     const merged = new Set<string>(enabledPresets);
@@ -228,7 +262,8 @@ export function UsageSettingsPage() {
       const saved = await desktop().usage.saveSettings(patch);
       setSettings(saved);
     } catch {
-      setError("保存菜单栏设置失败，请重试。");
+      // 局部设置失败走轻提示，绝不清空整个统计看板。
+      toast.error("保存菜单栏设置失败，请重试。");
     }
   };
 
@@ -260,7 +295,7 @@ export function UsageSettingsPage() {
               size="sm"
               disabled={refreshing}
               className="h-8 gap-1.5 text-xs"
-              onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage)}
+              onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage, true)}
             >
               <RefreshCw
                 aria-hidden="true"
@@ -296,10 +331,17 @@ export function UsageSettingsPage() {
                       />
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium">订阅等级徽章</span>
+                      <span
+                        className={`text-xs font-medium ${
+                          settings.menuBarEnabled ? "" : "text-muted-foreground"
+                        }`}
+                      >
+                        订阅等级徽章
+                      </span>
                       <NativeSelect
                         aria-label="订阅等级徽章"
                         className="h-7 text-xs"
+                        disabled={!settings.menuBarEnabled}
                         value={settings.subscriptionTier}
                         onChange={(event) =>
                           void updateSettings({
@@ -323,10 +365,22 @@ export function UsageSettingsPage() {
 
       {!isDesktop ? (
         <p className="text-sm text-muted-foreground">请在 Mac App 中查看用量统计与菜单栏设置。</p>
-      ) : error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+      ) : !summary && loadError ? (
+        <Card className="border border-border bg-muted py-0 ring-0">
+          <CardContent className="flex items-center justify-between gap-4 py-6">
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {loadError}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage)}
+            >
+              重试
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
         <>
           {/* 第 1 段：筛选条 */}
@@ -475,7 +529,11 @@ export function UsageSettingsPage() {
           </section>
 
           {/* 第 3 段：36 周 × 7 天用量热力图 */}
-          <UsageHeatmap daily={heatmapDaily} weeks={36} />
+          <UsageHeatmap
+            daily={heatmapDaily}
+            weeks={36}
+            subtitle="近 36 周总览（不受时间范围筛选影响）"
+          />
 
           {/* 第 4 段：底部多 Tab 明细表 */}
           <section aria-label="用量明细" className="flex flex-col gap-3">
@@ -496,57 +554,74 @@ export function UsageSettingsPage() {
                 <Card className="border border-border bg-muted py-0 ring-0">
                   <CardContent className="px-0 py-0">
                     {logs.length ? (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>时间</TableHead>
-                            <TableHead>Agent</TableHead>
-                            <TableHead>模型</TableHead>
-                            <TableHead className="text-right">新增输入</TableHead>
-                            <TableHead className="text-right">输出</TableHead>
-                            <TableHead className="text-right">缓存命中</TableHead>
-                            <TableHead className="text-right">思考</TableHead>
-                            <TableHead className="text-right">成本</TableHead>
-                            <TableHead className="text-right">速度</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {logs.map((row) => (
-                            <TableRow key={row.id}>
-                              <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
-                                {formatLogTime(row.finishedAt)}
-                              </TableCell>
-                              <TableCell>
-                                <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-                                  <AgentIcon presetId={row.presetId} className="size-3.5" />
-                                  <span>{formatPresetLabel(row.presetId)}</span>
-                                </span>
-                              </TableCell>
-                              <TableCell className="max-w-44 truncate text-xs font-medium">
-                                {row.modelId}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-xs tabular-nums">
-                                {formatTokens(row.inputTokens)}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-xs tabular-nums">
-                                {formatTokens(row.outputTokens)}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-xs text-primary tabular-nums">
-                                {formatTokens(row.cachedReadTokens)}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                                {formatTokens(row.thoughtTokens)}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-xs tabular-nums">
-                                {formatUsd(row.estimatedCostUsd)}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                                {formatSpeed(row.tokensPerSec)}
-                              </TableCell>
+                      <div className="overflow-x-auto">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="px-3 whitespace-nowrap">时间</TableHead>
+                              <TableHead className="px-3 whitespace-nowrap">Agent</TableHead>
+                              <TableHead className="px-3 whitespace-nowrap">模型</TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                新增输入
+                              </TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                输出
+                              </TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                缓存命中
+                              </TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                思考
+                              </TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                成本
+                              </TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                速度
+                              </TableHead>
                             </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
+                          </TableHeader>
+                          <TableBody>
+                            {logs.map((row) => (
+                              <TableRow key={row.id}>
+                                <TableCell className="px-3 font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                                  {formatLogTime(row.finishedAt)}
+                                </TableCell>
+                                <TableCell className="px-3 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                                    <AgentIcon presetId={row.presetId} className="size-3.5" />
+                                    <span>{formatPresetLabel(row.presetId)}</span>
+                                  </span>
+                                </TableCell>
+                                <TableCell
+                                  title={row.modelId}
+                                  className="max-w-36 truncate px-3 text-xs font-medium"
+                                >
+                                  {row.modelId}
+                                </TableCell>
+                                <TableCell className="px-3 text-right font-mono text-xs whitespace-nowrap tabular-nums">
+                                  {formatTokens(row.inputTokens)}
+                                </TableCell>
+                                <TableCell className="px-3 text-right font-mono text-xs whitespace-nowrap tabular-nums">
+                                  {formatTokens(row.outputTokens)}
+                                </TableCell>
+                                <TableCell className="px-3 text-right font-mono text-xs whitespace-nowrap text-primary tabular-nums">
+                                  {formatTokens(row.cachedReadTokens)}
+                                </TableCell>
+                                <TableCell className="px-3 text-right font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                                  {formatTokens(row.thoughtTokens)}
+                                </TableCell>
+                                <TableCell className="px-3 text-right font-mono text-xs whitespace-nowrap tabular-nums">
+                                  {formatUsd(row.estimatedCostUsd)}
+                                </TableCell>
+                                <TableCell className="px-3 text-right font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                                  {formatSpeed(row.tokensPerSec)}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
                     ) : (
                       <EmptyDetail message="当前筛选条件下还没有请求日志" />
                     )}

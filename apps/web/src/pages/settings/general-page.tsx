@@ -1,13 +1,10 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
-import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
-import { Switch } from "../../components/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
-import { showDesktopNotification } from "../../lib/desktop.ts";
-import { isDesktop } from "../../lib/platform.ts";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
 import { useAppUpdater } from "../../lib/use-app-updater.ts";
-
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
 function updateDescription(state: ReturnType<typeof useAppUpdater>["state"]): string {
@@ -34,43 +31,17 @@ function updateDescription(state: ReturnType<typeof useAppUpdater>["state"]): st
 export function GeneralPage() {
   const preferences = usePreferences();
   const { state: updater, checkForUpdates, quitAndInstall } = useAppUpdater();
-  const [error, setError] = useState("");
   const [installing, setInstalling] = useState(false);
-  const [testingNotification, setTestingNotification] = useState(false);
 
   function change(value: Partial<Preferences>) {
     try {
       setPreferences(value);
-      setError("");
     } catch {
-      setError("偏好设置没有保存成功，请检查浏览器存储权限。");
-    }
-  }
-
-  async function handleTestNotification() {
-    setError("");
-    setTestingNotification(true);
-    try {
-      const result = await showDesktopNotification({
-        kind: "test",
-        tag: "test-notification",
-        title: "SoloLab 通知测试",
-        body: "桌面通知已就绪，Agent 完成任务或需要确认时会提醒你。",
-        silent: !preferences.codingDesktopNotificationSound,
-        force: true,
-      });
-      if (!result.shown && result.reason === "unsupported") {
-        setError("当前系统环境不支持桌面通知。");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "发送测试通知失败，请检查系统通知权限。");
-    } finally {
-      setTestingNotification(false);
+      toast.error("偏好设置没有保存成功，请检查本地存储权限。");
     }
   }
 
   async function handleUpdateAction() {
-    setError("");
     try {
       if (updater.phase === "downloaded") {
         setInstalling(true);
@@ -80,18 +51,20 @@ export function GeneralPage() {
       }
     } catch (err) {
       setInstalling(false);
-      setError(err instanceof Error ? err.message : "操作失败，请稍后重试。");
+      toast.error(err instanceof Error ? err.message : "操作失败，请稍后重试。");
     }
   }
+
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-2xl font-semibold">外观与使用</h1>
-        <p className="m-0 text-sm text-muted-foreground">调整 SoloLab 的外观与日常使用习惯。</p>
+        <p className="m-0 text-sm text-muted-foreground">调整 SoloLab 的全局外观与版本更新。</p>
       </header>
+
       <SettingsGroup title="外观">
         <SettingRow title="界面配色" description="选择 SoloLab 的显示主题。">
-          {/* 三选一，用 ToggleGroup：方向键能在三个之间移动，读屏念「已按下」 */}
+          {/* 图标 + 文字三选一分段控件，一眼能看懂，同时保持方向键切换。 */}
           <ToggleGroup
             type="single"
             variant="outline"
@@ -106,113 +79,40 @@ export function GeneralPage() {
                 ["dark", "深色"],
               ] as const
             ).map(([theme, label]) => (
-              <ToggleGroupItem key={theme} value={theme} aria-label={label} title={label}>
+              <ToggleGroupItem
+                key={theme}
+                value={theme}
+                aria-label={label}
+                className="gap-1.5 px-2.5 text-xs"
+              >
                 <span
                   aria-hidden="true"
-                  className={`size-4 bg-current [mask-size:contain] [mask-position:center] [mask-repeat:no-repeat] ${theme === "system" ? "[mask-image:url(/icons/theme-system.svg)]" : theme === "light" ? "[mask-image:url(/icons/theme-light.svg)]" : "[mask-image:url(/icons/theme-dark.svg)]"}`}
+                  className={`size-3.5 shrink-0 bg-current [mask-size:contain] [mask-position:center] [mask-repeat:no-repeat] ${theme === "system" ? "[mask-image:url(/icons/theme-system.svg)]" : theme === "light" ? "[mask-image:url(/icons/theme-light.svg)]" : "[mask-image:url(/icons/theme-dark.svg)]"}`}
                 />
+                <span>{label}</span>
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title="显示与输入">
-        <SettingRow title="语言" description="应用界面的显示语言">
-          <NativeSelect aria-label="语言" disabled className="w-46">
-            <NativeSelectOption>简体中文</NativeSelectOption>
-          </NativeSelect>
-        </SettingRow>
-        <SettingRow
-          title="启动时恢复上次会话"
-          description="开启后会用本地缓存秒开上次对话并在后台同步；关闭后每次启动直接进入新聊天。"
-        >
-          <Switch
-            aria-label="启动时恢复上次会话"
-            checked={preferences.codingRestoreLastSession}
-            onCheckedChange={(checked) => change({ codingRestoreLastSession: checked })}
-          />
-        </SettingRow>
-        <SettingRow
-          title="默认权限"
-          description="新建 Coding 对话时默认使用的执行与审批模式，会自动匹配各 Agent 对应的模式。"
-        >
-          <NativeSelect
-            aria-label="默认权限"
-            className="w-46"
-            value={preferences.codingDefaultPermission}
-            onChange={(event) =>
-              change({
-                codingDefaultPermission: event.target
-                  .value as Preferences["codingDefaultPermission"],
-              })
-            }
-          >
-            <NativeSelectOption value="agent">跟随 Agent 默认</NativeSelectOption>
-            <NativeSelectOption value="default">逐次确认（Default）</NativeSelectOption>
-            <NativeSelectOption value="accept-edits">自动写文件（Accept Edits）</NativeSelectOption>
-            <NativeSelectOption value="auto">完全自动（Auto）</NativeSelectOption>
-            <NativeSelectOption value="plan">先做计划（Plan）</NativeSelectOption>
-          </NativeSelect>
-        </SettingRow>
-        <SettingRow
-          title="回复中按回车"
-          description={
-            preferences.codingFollowUp === "queue"
-              ? "当前直接回车加入排队，⌘ + 回车打断并插话。"
-              : "当前直接回车打断并插话，⌘ + 回车加入排队。"
-          }
-        >
-          <NativeSelect
-            aria-label="回复中按回车"
-            className="w-46"
-            value={preferences.codingFollowUp}
-            onChange={(event) =>
-              change({
-                codingFollowUp: event.target.value as Preferences["codingFollowUp"],
-              })
-            }
-          >
-            <NativeSelectOption value="queue">排队等待（默认）</NativeSelectOption>
-            <NativeSelectOption value="steer">立即插话</NativeSelectOption>
-          </NativeSelect>
+
+        <SettingRow title="语言" description="应用界面的显示语言（暂仅支持简体中文）。">
+          <span className="text-sm text-muted-foreground">简体中文</span>
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="通知">
+
+      <SettingsGroup title="Coding 偏好">
         <SettingRow
-          title="桌面通知"
-          description="当 Agent 完成任务、需要权限审批或等待决策，且窗口不在当前对话时推送系统通知。"
+          title="Coding 会话与任务通知"
+          description="启动恢复、默认权限、回复中按回车与桌面通知已归入 Coding 分组。"
         >
-          <Switch
-            aria-label="桌面通知"
-            checked={preferences.codingDesktopNotifications}
-            onCheckedChange={(checked) => change({ codingDesktopNotifications: checked })}
-          />
+          <Button type="button" size="sm" variant="outline" asChild>
+            <Link to="/settings/coding/general" replace>
+              前往 Coding 通用偏好
+            </Link>
+          </Button>
         </SettingRow>
-        <SettingRow title="通知提示音" description="发送桌面通知时播放系统默认提示音。">
-          <Switch
-            aria-label="通知提示音"
-            disabled={!preferences.codingDesktopNotifications}
-            checked={preferences.codingDesktopNotificationSound}
-            onCheckedChange={(checked) => change({ codingDesktopNotificationSound: checked })}
-          />
-        </SettingRow>
-        {isDesktop && (
-          <SettingRow
-            title="测试系统通知"
-            description="立即发送一条测试通知，确认 macOS 已允许 SoloLab 显示通知横幅。"
-          >
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!preferences.codingDesktopNotifications || testingNotification}
-              onClick={() => void handleTestNotification()}
-            >
-              {testingNotification ? "发送中…" : "发送测试"}
-            </Button>
-          </SettingRow>
-        )}
       </SettingsGroup>
+
       <SettingsGroup title="关于与更新">
         <SettingRow
           title={`SoloLab v${updater.currentVersion}`}
@@ -250,11 +150,6 @@ export function GeneralPage() {
           )}
         </SettingRow>
       </SettingsGroup>
-      {error && (
-        <p role="alert" className="m-0 text-sm text-destructive">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

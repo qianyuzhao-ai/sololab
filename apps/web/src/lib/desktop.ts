@@ -85,6 +85,11 @@ export function dismissDesktopNotification(target: {
   return desktop().notifications.dismiss(target);
 }
 
+/** 打开 macOS 系统通知设置。 */
+export function openDesktopNotificationSettings(): Promise<void> {
+  return desktop().notifications.openSettings();
+}
+
 /** 监听用户点击系统通知事件。 */
 export function onDesktopNotificationClick(
   listener: (event: DesktopNotificationClickEvent) => void,

@@ -1,5 +1,5 @@
 import type { AgentApi } from "./agent.ts";
-import type { AISettings, AISettingsInput, AITestFeature } from "./ai.ts";
+import type { AIProviderId, AISettings, AISettingsInput, AITestFeature } from "./ai.ts";
 import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
 import type { ContextBudgetSnapshot } from "./context-budget.ts";
 import type {
@@ -586,6 +586,7 @@ export interface DesktopApi {
   ai: {
     settings(): Promise<AISettings>;
     saveSettings(input: AISettingsInput): Promise<AISettings>;
+    clearProviderKey(provider: AIProviderId): Promise<AISettings>;
     testConnection(feature: AITestFeature): Promise<void>;
   };
   /** 屏幕截图、标注与图内文字原位翻译。 */
@@ -792,6 +793,7 @@ export interface DesktopApi {
   notifications: {
     show(input: DesktopNotificationInput): Promise<DesktopNotificationResult>;
     dismiss(target: { tag?: string; sessionId?: string }): Promise<void>;
+    openSettings(): Promise<void>;
     onClick(listener: (event: DesktopNotificationClickEvent) => void): () => void;
   };
   /** 应用内自动更新（基于 GitHub Releases + electron-updater）。 */
@@ -872,6 +874,7 @@ export const channels = {
   agentProbe: "agent:probe",
   aiSettings: "ai:settings",
   aiSaveSettings: "ai:save-settings",
+  aiClearProviderKey: "ai:clear-provider-key",
   aiTest: "ai:test",
   screenshotSettings: "screenshot:settings",
   screenshotSaveSettings: "screenshot:save-settings",
@@ -990,6 +993,7 @@ export const channels = {
   appNavigate: "app:navigate",
   notificationsShow: "notifications:show",
   notificationsDismiss: "notifications:dismiss",
+  notificationsOpenSettings: "notifications:open-settings",
   notificationsClick: "notifications:click",
   updaterState: "updater:state",
   updaterCheck: "updater:check",

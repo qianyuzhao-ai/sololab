@@ -71,6 +71,7 @@ const api: DesktopApi = {
   ai: {
     settings: () => invoke(channels.aiSettings),
     saveSettings: (input) => invoke(channels.aiSaveSettings, input),
+    clearProviderKey: (provider) => invoke(channels.aiClearProviderKey, provider),
     testConnection: (feature) => invoke(channels.aiTest, feature),
   },
   screenshot: {
@@ -348,6 +349,7 @@ const api: DesktopApi = {
   notifications: {
     show: (input) => invoke(channels.notificationsShow, input),
     dismiss: (target) => invoke(channels.notificationsDismiss, target),
+    openSettings: () => invoke(channels.notificationsOpenSettings),
     onClick: (listener) => on<DesktopNotificationClickEvent>(channels.notificationsClick, listener),
   },
   updater: {
