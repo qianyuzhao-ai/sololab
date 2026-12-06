@@ -415,12 +415,17 @@ const composerTheme = EditorView.theme({
     overflow: "auto",
   },
   ".cm-content": {
-    padding: "0.375rem var(--composer-px, 0px)",
+    // 只在这里留上下内边距，水平内边距交给 .cm-line，和 CodeMirror 默认结构对齐。
+    padding: "0.375rem 0",
     minHeight: "var(--composer-min-h, 2rem)",
     caretColor: "var(--foreground)",
     fontFamily: "inherit",
   },
-  ".cm-line": { padding: "0" },
+  ".cm-line": {
+    // 左右至少留 2px 内边距：CodeMirror 自绘光标有 -0.6px 偏移，贴边时会被 .cm-scroller 裁掉看不见；
+    // 放在 .cm-line 上也能让多行选区背景紧贴文字边界。
+    padding: "0 var(--composer-px, 2px)",
+  },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection":
     {
@@ -695,7 +700,8 @@ export function ComposerTokenInput({
       data-disabled={disabled ? "true" : undefined}
       style={
         {
-          "--composer-px": variant === "coding" ? "0px" : "0.625rem",
+          // coding 模式也至少留 2px 水平内边距，防止空输入框或换行后行首的光标被裁掉。
+          "--composer-px": variant === "coding" ? "2px" : "0.625rem",
           "--composer-min-h": variant === "coding" ? "2rem" : "2.25rem",
         } as React.CSSProperties
       }

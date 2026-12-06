@@ -365,7 +365,7 @@ export function remapComposerTokensForTextEdit(
 
 /**
  * 提交前解析当前输入框正文、内联标签与文件附件：
- * - 独占句子的本地工作台命令（`/new`、`/fork`、`/diff`、`/status`、`/init`）返回 `localSlash`；
+ * - 独占句子的本地工作台命令（`/new`、`/diff`、`/status`、`/init`）返回 `localSlash`；
  * - 其余情况组装完整用户消息、按需注入 `<sololab_skill_invoke>`、`<sololab_mentions>` 与文件附件。
  */
 export function resolveComposerSubmit(input: {

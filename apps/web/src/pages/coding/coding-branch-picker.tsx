@@ -40,10 +40,11 @@ const commandItemClass =
 export async function invalidateProjectGitQueries(queryClient: QueryClient, project: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["workspace", "git-branches", project] }),
-    queryClient.invalidateQueries({ queryKey: ["workspace", "diff-branch", project] }),
-    queryClient.invalidateQueries({ queryKey: ["workspace", "diff-base", project] }),
-    queryClient.invalidateQueries({ queryKey: ["workspace", "diff-commits", project] }),
-    queryClient.invalidateQueries({ queryKey: ["workspace", "diff-content", project] }),
+    queryClient.invalidateQueries({ queryKey: ["workspace", "git-overview", project] }),
+    queryClient.invalidateQueries({ queryKey: ["workspace", "git-log", project] }),
+    queryClient.invalidateQueries({ queryKey: ["workspace", "git-commit-detail", project] }),
+    queryClient.invalidateQueries({ queryKey: ["workspace", "git-uncommitted", project] }),
+    queryClient.invalidateQueries({ queryKey: ["workspace", "git-file-diff", project] }),
     queryClient.invalidateQueries({ queryKey: ["workspace", "fs-git-status", project] }),
     queryClient.invalidateQueries({ queryKey: ["workspace", "fs-dir", project] }),
     queryClient.invalidateQueries({ queryKey: ["workspace", "fs-file", project] }),

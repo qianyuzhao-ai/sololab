@@ -71,6 +71,7 @@ const api: DesktopApi = {
   ai: {
     settings: () => invoke(channels.aiSettings),
     saveSettings: (input) => invoke(channels.aiSaveSettings, input),
+    clearProviderKey: (provider) => invoke(channels.aiClearProviderKey, provider),
     testConnection: (feature) => invoke(channels.aiTest, feature),
   },
   screenshot: {
@@ -249,6 +250,11 @@ const api: DesktopApi = {
     gitListBranches: (cwd) => invoke(channels.filesGitListBranches, cwd),
     gitSwitchBranch: (cwd, input) => invoke(channels.filesGitSwitchBranch, cwd, input),
     gitCreateBranch: (cwd, input) => invoke(channels.filesGitCreateBranch, cwd, input),
+    gitOverview: (cwd) => invoke(channels.filesGitOverview, cwd),
+    gitLog: (cwd, query) => invoke(channels.filesGitLog, cwd, query),
+    gitCommitDetail: (cwd, sha) => invoke(channels.filesGitCommitDetail, cwd, sha),
+    gitUncommittedFiles: (cwd) => invoke(channels.filesGitUncommittedFiles, cwd),
+    gitFileDiff: (cwd, target) => invoke(channels.filesGitFileDiff, cwd, target),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),
@@ -343,6 +349,7 @@ const api: DesktopApi = {
   notifications: {
     show: (input) => invoke(channels.notificationsShow, input),
     dismiss: (target) => invoke(channels.notificationsDismiss, target),
+    openSettings: () => invoke(channels.notificationsOpenSettings),
     onClick: (listener) => on<DesktopNotificationClickEvent>(channels.notificationsClick, listener),
   },
   updater: {
@@ -378,6 +385,9 @@ const api: DesktopApi = {
     importSkill: (input) => invoke(channels.skillsImport, input),
     remove: (id) => invoke(channels.skillsRemove, id),
     onEvent: (listener) => on<SkillEvent>(channels.skillsEvent, listener),
+  },
+  contextBudget: {
+    snapshot: (projectPath) => invoke(channels.contextBudgetSnapshot, projectPath),
   },
 };
 

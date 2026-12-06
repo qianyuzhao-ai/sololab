@@ -280,3 +280,47 @@ it("拖入本机文件到编辑区仍冒泡交给外层 onFilesDrop 处理", asy
   expect(dropEvent.defaultPrevented).toBe(true);
   expect(onFilesDrop).toHaveBeenCalledWith([file]);
 });
+
+it("为内联标签编辑器保留水平行内边距，避免行首或换行后光标被裁剪不可见", async () => {
+  const { editorControl } = await mountHarness({
+    initialText: "",
+    initialTokens: [],
+  });
+
+  const tokenHost = editorControl.closest(".cm-editor")?.parentElement;
+  expect(tokenHost).not.toBeNull();
+  expect(tokenHost?.style.getPropertyValue("--composer-px").trim()).toBe("2px");
+
+  const styleText = Array.from(document.head.querySelectorAll("style"))
+    .map((styleEl) => styleEl.textContent ?? "")
+    .join("\n");
+  expect(styleText).toMatch(/\.cm-content\s*\{[^}]*padding:\s*0\.375rem 0;/);
+  expect(styleText).toMatch(/\.cm-line\s*\{[^}]*padding:\s*0 var\(--composer-px,\s*2px\);/);
+  expect(styleText).not.toMatch(/\.cm-line\s*\{[^}]*padding:\s*0(?:px)?\s*;/);
+
+  const defaultHost = document.createElement("div");
+  document.body.append(defaultHost);
+  const defaultRoot = createRoot(defaultHost);
+  cleanups.push(() => {
+    act(() => defaultRoot.unmount());
+    defaultHost.remove();
+  });
+
+  await act(async () => {
+    defaultRoot.render(
+      <Composer
+        variant="default"
+        value=""
+        tokens={[]}
+        onChange={() => {}}
+        onSend={() => {}}
+        onStop={() => {}}
+        generating={false}
+      />,
+    );
+  });
+
+  const defaultTokenHost = defaultHost.querySelector(".cm-editor")?.parentElement;
+  expect(defaultTokenHost).not.toBeNull();
+  expect(defaultTokenHost?.style.getPropertyValue("--composer-px").trim()).toBe("0.625rem");
+});

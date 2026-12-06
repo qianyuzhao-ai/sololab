@@ -24,6 +24,8 @@ export type McpToolInfo = {
   name: string;
   title?: string;
   description?: string;
+  /** 工具名称、描述及 inputSchema 序列化后的估算 Token。 */
+  estimatedTokens?: number;
 };
 
 /** SoloLab 内置 MCP 服务的运行态与持久化开关快照。 */
@@ -108,6 +110,12 @@ export type McpProbeResult = {
   };
   instructions?: string;
   tools: McpToolInfo[];
+  /** 所有工具定义（含 Schema）合计占用的估算 Token。 */
+  estimatedTokens?: number;
+  /** 服务自述 instructions 文本占用的估算 Token（未计入上方工具合计，供参考）。 */
+  instructionsTokens?: number;
+  /** 最近一次探测的时间戳（ISO 字符串）。 */
+  probedAt?: string;
   error?: string;
   /** 远程 MCP 返回 401 且支持 OAuth 2.1 时为 true，提示界面引导用户去浏览器登录授权。 */
   authRequired?: boolean;
@@ -116,6 +124,8 @@ export type McpProbeResult = {
 export type McpSnapshot = {
   builtins: BuiltinMcpInfo[];
   externals: ExternalMcpServer[];
+  /** 本地持久化的最近一次成功探测缓存，按内置 id 或 `ext:<id>` 索引。 */
+  cachedProbes?: Record<string, McpProbeResult>;
 };
 
 export type McpEvent = {

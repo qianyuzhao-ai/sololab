@@ -8,10 +8,29 @@ import {
   ItemTitle,
 } from "../../components/ui/item.tsx";
 
-export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+export function SettingsGroup({
+  id,
+  title,
+  action,
+  className,
+  children,
+}: {
+  id?: string;
+  title: string;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section aria-label={title} className="flex flex-col gap-4">
-      <h2 className="text-base font-medium">{title}</h2>
+    <section
+      id={id}
+      aria-label={title}
+      className={className ? `flex flex-col gap-4 ${className}` : "flex flex-col gap-4"}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="m-0 text-base font-medium">{title}</h2>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
       <Card className="gap-0 border border-border bg-muted py-0 ring-0">
         <CardContent className="divide-y divide-border">{children}</CardContent>
       </Card>
@@ -25,7 +44,7 @@ export function SettingRow({
   children,
 }: {
   title: ReactNode;
-  description: string;
+  description: ReactNode;
   children: ReactNode;
 }) {
   return (

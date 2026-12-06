@@ -43,9 +43,7 @@ describe("ACP 斜杠命令", () => {
     expect(byCore.skills).toEqual([]);
   });
 
-  it("不支持分叉时直接隐藏 /fork，核心命令返回简短中文注释", () => {
-    const withoutFork = filterAgentSlash("/", agentCommands, { canFork: false });
-    expect(withoutFork.local.some((c) => c.id === "fork")).toBe(false);
+  it("核心命令返回简短中文注释，其余保留原有描述", () => {
     expect(formatAgentCommandDescription({ name: "swarm", description: "long english" })).toBe(
       "启动蜂群多 Agent 并行协作",
     );
@@ -54,25 +52,23 @@ describe("ACP 斜杠命令", () => {
 
   it("解析本地命令与不可用原因", () => {
     expect(parseLocalSlash("/status")?.command.id).toBe("status");
-    const forkCmd = LOCAL_SLASH_COMMANDS.find((c) => c.id === "fork");
-    expect(forkCmd).toBeDefined();
-    if (!forkCmd) return;
+    const initCmd = LOCAL_SLASH_COMMANDS.find((c) => c.id === "init");
+    expect(initCmd).toBeDefined();
+    if (!initCmd) return;
     expect(
-      localSlashUnavailable(forkCmd, {
+      localSlashUnavailable(initCmd, {
         running: false,
+        hasProject: false,
+        hasSession: true,
+      }),
+    ).toBe("需要先选项目");
+    expect(
+      localSlashUnavailable(initCmd, {
+        running: true,
         hasProject: true,
         hasSession: true,
-        canFork: false,
       }),
-    ).toBe("当前 Agent 不支持分叉");
-    expect(
-      localSlashUnavailable(forkCmd, {
-        running: false,
-        hasProject: true,
-        hasSession: false,
-        canFork: true,
-      }),
-    ).toBe("发出第一条消息后可用");
+    ).toBe("回复结束后可用");
   });
 
   it("支持匹配本地 .agents/skills/ 列表并与 Agent 原生同名 Skill 去重", () => {

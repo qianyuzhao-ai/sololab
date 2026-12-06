@@ -1,6 +1,7 @@
 import type { AgentConfigSnapshot, AgentPresetId, AgentProbeResult } from "@sololab/desktop/api";
 import { Check, Copy, EllipsisVertical, RefreshCw, Star, Terminal } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { AgentIcon } from "../../components/provider-icon.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -13,9 +14,11 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { splitCommandLine } from "../../lib/coding/launch-config.ts";
 import { connectAgent, refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
+import { useSettingsUnsavedGuard } from "./settings-layout.tsx";
 
 export const ADAPTED_AGENT_PRESET_IDS: readonly AgentPresetId[] = ["agy", "grok", "pi"];
 const ADAPTED_PRESET_SET = new Set<AgentPresetId>(ADAPTED_AGENT_PRESET_IDS);
@@ -116,8 +119,7 @@ export function CodingEditorSettingsPage() {
   const [probing, setProbing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState("");
   const busy = useRef(false);
 
   const copyCommand = (key: string, value: string) => {
@@ -125,14 +127,17 @@ export function CodingEditorSettingsPage() {
       .writeText(value)
       .then(() => {
         setCopiedId(key);
+        toast.success("已复制命令到剪贴板");
         setTimeout(() => {
           setCopiedId((current) => (current === key ? null : current));
         }, 1500);
       })
-      .catch(() => {});
+      .catch(() => {
+        toast.error("复制命令失败，请检查剪贴板权限");
+      });
   };
 
-  const probeAll = useCallback(async (presetIds: readonly AgentPresetId[]) => {
+  const probeAll = useCallback(async (presetIds: readonly AgentPresetId[], notify = false) => {
     if (!isDesktop) return {};
     setProbing(true);
     try {
@@ -148,6 +153,7 @@ export function CodingEditorSettingsPage() {
       });
       cachedProbes = { ...cachedProbes, ...next };
       setProbes((prev) => ({ ...prev, ...next }));
+      if (notify) toast.success("已完成本机 CLI 检测");
       return next;
     } finally {
       setProbing(false);
@@ -180,7 +186,7 @@ export function CodingEditorSettingsPage() {
         setPresetId(normalized.activePresetId);
         setEnabledPresetIds(normalized.enabledPresetIds);
       } catch {
-        if (active) setError("无法读取 ACP Agent 配置。");
+        if (active) setLoadError("无法读取 ACP Agent 配置。");
       }
     })();
     return () => {
@@ -188,9 +194,39 @@ export function CodingEditorSettingsPage() {
     };
   }, [probeAll]);
 
+  const savedSelection = useMemo(
+    () =>
+      normalizeAdaptedSelection(snapshot?.config.enabledPresetIds, snapshot?.config.activePresetId),
+    [snapshot],
+  );
+
+  const visiblePresets = useMemo(
+    () => (snapshot ? snapshot.presets.filter((entry) => isAdaptedAgentPreset(entry.id)) : []),
+    [snapshot],
+  );
+
+  const pendingChangeCount = useMemo(() => {
+    if (!snapshot) return 0;
+    let count = 0;
+    const savedSet = new Set(savedSelection.enabledPresetIds);
+    const draftSet = new Set(enabledPresetIds);
+    for (const entry of visiblePresets) {
+      if (savedSet.has(entry.id) !== draftSet.has(entry.id)) {
+        count += 1;
+      }
+    }
+    if (presetId !== savedSelection.activePresetId) {
+      count += 1;
+    }
+    return count;
+  }, [enabledPresetIds, presetId, savedSelection, snapshot, visiblePresets]);
+
+  useSettingsUnsavedGuard(
+    pendingChangeCount > 0,
+    "ACP Agent 变更尚未应用，离开后改动将丢失，确定放弃吗？",
+  );
+
   const togglePreset = (targetId: AgentPresetId, checked: boolean) => {
-    setError("");
-    setNotice("");
     setEnabledPresetIds((prev) => {
       if (checked) {
         return prev.includes(targetId) ? prev : [...prev, targetId];
@@ -204,22 +240,21 @@ export function CodingEditorSettingsPage() {
     });
   };
 
-  const visiblePresets = snapshot
-    ? snapshot.presets.filter((entry) => isAdaptedAgentPreset(entry.id))
-    : [];
+  const resetDraft = () => {
+    setEnabledPresetIds(savedSelection.enabledPresetIds);
+    setPresetId(savedSelection.activePresetId);
+  };
+
   const installedCount = visiblePresets.filter((entry) => probes[entry.id]?.installed).length;
-  const defaultPresetName = visiblePresets.find((entry) => entry.id === presetId)?.name ?? presetId;
 
   return (
     <form
       className="flex flex-col gap-6"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!snapshot || busy.current) return;
+        if (!snapshot || busy.current || pendingChangeCount === 0) return;
         busy.current = true;
         setSaving(true);
-        setError("");
-        setNotice("");
         try {
           const payload = buildAgentConfigInput({
             presetId,
@@ -244,9 +279,11 @@ export function CodingEditorSettingsPage() {
           await connectAgent({ forceReconnect: true }).catch(() => {});
           await refreshAgentStatus().catch(() => {});
           const names = saved.enabledPresets.map((item) => item.name).join("、");
-          setNotice(`已保存：启用 ${names}（默认：${saved.activePreset.name}）。`);
+          toast.success(`已应用 ACP Agent 配置（默认：${saved.activePreset.name}）`, {
+            description: `已启用：${names}`,
+          });
         } catch (reason) {
-          setError(reason instanceof Error ? reason.message : "保存配置失败，请重试。");
+          toast.error(reason instanceof Error ? reason.message : "保存配置失败，请重试。");
         } finally {
           busy.current = false;
           setSaving(false);
@@ -271,7 +308,12 @@ export function CodingEditorSettingsPage() {
               size="sm"
               variant="outline"
               disabled={probing}
-              onClick={() => void probeAll(visiblePresets.map((entry) => entry.id))}
+              onClick={() =>
+                void probeAll(
+                  visiblePresets.map((entry) => entry.id),
+                  true,
+                )
+              }
             >
               <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
               重新检测
@@ -284,14 +326,16 @@ export function CodingEditorSettingsPage() {
         <p className="text-sm text-muted-foreground">请在 Mac App 中配置 ACP Agent。</p>
       ) : !snapshot ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {error || "正在读取设置…"}
+          {loadError || "正在读取设置…"}
         </p>
       ) : (
-        <fieldset disabled={saving} className="flex min-w-0 flex-col gap-6">
+        <fieldset disabled={saving} className="flex min-w-0 flex-col gap-5">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {visiblePresets.map((entry) => {
               const enabled = enabledPresetIds.includes(entry.id);
+              const wasEnabled = savedSelection.enabledPresetIds.includes(entry.id);
               const isDefault = presetId === entry.id;
+              const wasDefault = savedSelection.activePresetId === entry.id;
               const probe = probes[entry.id];
               const hasProbe = probe !== undefined;
               const installed = Boolean(probe?.installed);
@@ -306,49 +350,91 @@ export function CodingEditorSettingsPage() {
                   ? (formattedVersion ?? "已安装")
                   : "未安装";
 
-              const statusText = !hasProbe
-                ? enabled
-                  ? "已启用"
-                  : "检测中…"
-                : enabled
-                  ? installed
-                    ? "已启用"
-                    : "已启用 · 未安装"
-                  : installed
-                    ? "已安装 · 未启用"
-                    : "未安装";
+              const pendingReason =
+                !wasEnabled && enabled
+                  ? "待应用 · 将启用"
+                  : wasEnabled && !enabled
+                    ? "待应用 · 将停用"
+                    : !wasDefault && isDefault
+                      ? "待应用 · 将设为默认"
+                      : null;
 
-              const statusTextClass = !hasProbe
-                ? "text-muted-foreground"
-                : enabled
-                  ? installed
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-amber-600 dark:text-amber-400"
-                  : "text-muted-foreground";
+              const statusText =
+                pendingReason ??
+                (!hasProbe
+                  ? enabled
+                    ? "已启用"
+                    : "检测中…"
+                  : enabled
+                    ? installed
+                      ? "已启用"
+                      : "已启用 · 未安装"
+                    : installed
+                      ? "已安装 · 未启用"
+                      : "未安装");
+
+              const statusTextClass = pendingReason
+                ? "text-amber-600 dark:text-amber-400"
+                : !hasProbe
+                  ? "text-muted-foreground"
+                  : enabled
+                    ? installed
+                      ? "text-green-600 dark:text-green-400"
+                      : "text-amber-600 dark:text-amber-400"
+                    : "text-muted-foreground";
+
+              const switchControl = (
+                <Switch
+                  aria-label={`启用 ${entry.name}`}
+                  checked={enabled}
+                  disabled={isOnlyEnabled}
+                  onCheckedChange={(checked) => togglePreset(entry.id, checked)}
+                />
+              );
 
               return (
                 <Card
                   key={entry.id}
                   className={`gap-0 py-0 ring-0 transition-colors ${
-                    enabled ? "border-foreground/20 bg-muted/80" : "border-border bg-muted/40"
+                    pendingReason
+                      ? "border-amber-500/45 bg-muted/80"
+                      : enabled
+                        ? "border-foreground/20 bg-muted/80"
+                        : "border-border bg-muted/40"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                     <div className="flex min-w-0 items-center gap-2">
-                      <AgentIcon presetId={entry.id} className="size-4" />
+                      <AgentIcon presetId={entry.id} className="size-4 shrink-0" />
                       <span className="truncate text-sm font-medium">{entry.name}</span>
                       {isDefault && (
                         <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
                           默认
                         </Badge>
                       )}
+                      {enabled && !isDefault && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          className="h-5.5 shrink-0 gap-1 px-1.5 text-[11px]"
+                          onClick={() => setPresetId(entry.id)}
+                        >
+                          <Star aria-hidden="true" className="size-3" />
+                          设为默认
+                        </Button>
+                      )}
                     </div>
-                    <Switch
-                      aria-label={`启用 ${entry.name}`}
-                      checked={enabled}
-                      disabled={isOnlyEnabled}
-                      onCheckedChange={(checked) => togglePreset(entry.id, checked)}
-                    />
+                    {isOnlyEnabled ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex">{switchControl}</span>
+                        </TooltipTrigger>
+                        <TooltipContent>至少保留 1 个已启用的 ACP Agent</TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      switchControl
+                    )}
                   </div>
 
                   <CardContent className="flex flex-col divide-y divide-border/60 p-0">
@@ -357,23 +443,27 @@ export function CodingEditorSettingsPage() {
                         <span
                           aria-hidden="true"
                           className={`grid size-4 shrink-0 place-items-center rounded-full border ${
-                            !hasProbe
-                              ? "border-muted-foreground/40"
-                              : enabled
-                                ? installed
-                                  ? "border-emerald-600/70 dark:border-emerald-400/70"
-                                  : "border-amber-600/70 dark:border-amber-400/70"
-                                : "border-muted-foreground/40"
+                            pendingReason
+                              ? "border-amber-600/70 dark:border-amber-400/70"
+                              : !hasProbe
+                                ? "border-muted-foreground/40"
+                                : enabled
+                                  ? installed
+                                    ? "border-green-600/70 dark:border-green-400/70"
+                                    : "border-amber-600/70 dark:border-amber-400/70"
+                                  : "border-muted-foreground/40"
                           }`}
                         >
-                          {enabled && (
+                          {(enabled || pendingReason) && (
                             <span
                               className={`size-2 rounded-full ${
-                                !hasProbe
-                                  ? "bg-muted-foreground/50"
-                                  : installed
-                                    ? "bg-emerald-600 dark:bg-emerald-400"
-                                    : "bg-amber-600 dark:bg-amber-400"
+                                pendingReason
+                                  ? "bg-amber-600 dark:bg-amber-400"
+                                  : !hasProbe
+                                    ? "bg-muted-foreground/50"
+                                    : installed
+                                      ? "bg-green-600 dark:bg-green-400"
+                                      : "bg-amber-600 dark:bg-amber-400"
                               }`}
                             />
                           )}
@@ -394,55 +484,47 @@ export function CodingEditorSettingsPage() {
                           </p>
                         </div>
 
-                        {(installed || !installCmd) && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label={`${entry.name} 更多操作`}
-                              >
-                                <EllipsisVertical className="size-3.5" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-max min-w-40">
-                              {enabled && !isDefault && (
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setPresetId(entry.id);
-                                    setError("");
-                                    setNotice("");
-                                  }}
-                                >
-                                  <Star aria-hidden="true" />
-                                  设为新建聊天默认
-                                </DropdownMenuItem>
-                              )}
-                              {loginCmd && (
-                                <DropdownMenuItem
-                                  onSelect={() => copyCommand(`login-${entry.id}`, loginCmd)}
-                                >
-                                  <Terminal aria-hidden="true" />
-                                  复制登录命令
-                                </DropdownMenuItem>
-                              )}
-                              {cmdText && (
-                                <DropdownMenuItem
-                                  onSelect={() => copyCommand(`cmd-${entry.id}`, cmdText)}
-                                >
-                                  <Copy aria-hidden="true" />
-                                  复制启动命令
-                                </DropdownMenuItem>
-                              )}
-                              {(enabled || loginCmd || cmdText) && <DropdownMenuSeparator />}
-                              <DropdownMenuItem onSelect={() => void probeAll([entry.id])}>
-                                <RefreshCw aria-hidden="true" />
-                                重新检测该 CLI
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              aria-label={`${entry.name} 更多操作`}
+                            >
+                              <EllipsisVertical className="size-3.5" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-max min-w-40">
+                            {enabled && !isDefault && (
+                              <DropdownMenuItem onSelect={() => setPresetId(entry.id)}>
+                                <Star aria-hidden="true" />
+                                设为新建聊天默认
                               </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
+                            )}
+                            {loginCmd && (
+                              <DropdownMenuItem
+                                onSelect={() => copyCommand(`login-${entry.id}`, loginCmd)}
+                              >
+                                <Terminal aria-hidden="true" />
+                                复制登录命令
+                              </DropdownMenuItem>
+                            )}
+                            {cmdText && (
+                              <DropdownMenuItem
+                                onSelect={() => copyCommand(`cmd-${entry.id}`, cmdText)}
+                              >
+                                <Copy aria-hidden="true" />
+                                复制启动命令
+                              </DropdownMenuItem>
+                            )}
+                            {(enabled || loginCmd || cmdText) && <DropdownMenuSeparator />}
+                            <DropdownMenuItem onSelect={() => void probeAll([entry.id], true)}>
+                              <RefreshCw aria-hidden="true" />
+                              重新检测该 CLI
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
 
                       {hasProbe && !installed && installCmd && (
@@ -450,7 +532,7 @@ export function CodingEditorSettingsPage() {
                           type="button"
                           size="xs"
                           variant="outline"
-                          className="w-full border-emerald-600/60 text-emerald-600 hover:bg-emerald-600/10 dark:border-emerald-400/50 dark:text-emerald-400"
+                          className="w-full border-green-600/60 text-green-600 hover:bg-green-600/10 dark:border-green-400/50 dark:text-green-400"
                           title={`复制安装命令：${installCmd}`}
                           onClick={() => copyCommand(`install-${entry.id}`, installCmd)}
                         >
@@ -489,24 +571,31 @@ export function CodingEditorSettingsPage() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 text-sm">
-              {error ? (
-                <p role="alert" className="m-0 text-destructive">
-                  {error}
-                </p>
-              ) : notice ? (
-                <p role="status" className="m-0 text-muted-foreground">
-                  {notice}
-                </p>
-              ) : (
-                <p className="m-0 text-xs text-muted-foreground">
-                  新建聊天默认：{defaultPresetName}（可在卡片右上角 ⋯ 中修改，点击右侧保存生效）
-                </p>
-              )}
+          <p className="m-0 text-xs text-muted-foreground">
+            至少保留 1 个已启用的 ACP Agent；仅剩 1 项时不可关闭。
+          </p>
+
+          {pendingChangeCount > 0 && (
+            <div className="sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover/95 px-4 py-3 shadow-md backdrop-blur-xs">
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
+                />
+                <span className="truncate text-foreground">
+                  有 {pendingChangeCount} 项未应用改动 · 应用后将重新连接 ACP Agent
+                </span>
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={resetDraft}>
+                  放弃改动
+                </Button>
+                <Button type="submit" size="sm">
+                  {saving ? "保存并应用中…" : "保存并应用"}
+                </Button>
+              </div>
             </div>
-            <Button type="submit">{saving ? "保存并应用中…" : "保存并应用"}</Button>
-          </div>
+          )}
         </fieldset>
       )}
     </form>

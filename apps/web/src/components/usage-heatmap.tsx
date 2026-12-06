@@ -40,6 +40,7 @@ export type UsageHeatmapProps = {
   nowMs?: number;
   weeks?: number;
   variant?: "default" | "compact";
+  subtitle?: string;
 };
 
 function formatLegendTitle(level: HeatmapLevel, scaleMax: number): string {
@@ -107,7 +108,13 @@ function HeatmapLegend({ scaleMax }: { scaleMax: number }) {
 /**
  * 53 周 / 自定义周数 × 7 天用量热力图矩阵（每列 7 格：周一至周日），按每日 Token 消耗着色，悬停查看请求与成本明细。
  */
-export function UsageHeatmap({ daily, nowMs, weeks = 53, variant = "default" }: UsageHeatmapProps) {
+export function UsageHeatmap({
+  daily,
+  nowMs,
+  weeks = 53,
+  variant = "default",
+  subtitle,
+}: UsageHeatmapProps) {
   const matrixRef = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<HoveredState | null>(null);
   const isCompact = variant === "compact";
@@ -154,7 +161,9 @@ export function UsageHeatmap({ daily, nowMs, weeks = 53, variant = "default" }: 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2">
                 <h2 className="m-0 text-sm font-medium">用量热力图</h2>
-                <span className="text-xs text-muted-foreground">最近 {grid.totalWeeks} 周</span>
+                <span className="text-xs text-muted-foreground">
+                  {subtitle ?? `最近 ${grid.totalWeeks} 周`}
+                </span>
               </div>
               <HeatmapLegend scaleMax={grid.scaleMax} />
             </div>

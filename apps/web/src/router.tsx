@@ -26,6 +26,7 @@ import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
 import { AISettingsPage } from "./pages/settings/ai-settings-page.tsx";
 import { CodingArchivedSettingsPage } from "./pages/settings/coding-archived-page.tsx";
+import { CodingGeneralPage } from "./pages/settings/coding-general-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { MemoryPage } from "./pages/settings/memory-page.tsx";
@@ -226,8 +227,14 @@ const codingSettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/coding",
   beforeLoad: () => {
-    throw redirect({ to: "/settings/coding/editor" });
+    throw redirect({ to: "/settings/coding/general" });
   },
+});
+
+const codingGeneralSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/coding/general",
+  component: CodingGeneralPage,
 });
 
 const codingEditorSettingsRoute = createRoute({
@@ -312,6 +319,7 @@ export const router = createRouter({
       voiceRoute,
       memoryRoute,
       codingSettingsRoute,
+      codingGeneralSettingsRoute,
       codingEditorSettingsRoute,
       codingUsageSettingsRoute,
       codingArchivedSettingsRoute,

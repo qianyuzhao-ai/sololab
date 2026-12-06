@@ -38,7 +38,7 @@ import {
 } from "@blocknote/xl-ai";
 import { zh as aiZh } from "@blocknote/xl-ai/locales";
 import type { NoteExportFormat, NoteOp } from "@sololab/desktop/api";
-import { Columns3, FilePlus, Network, Palette, Rows3, Trash2 } from "lucide-react";
+import { Columns3, FilePlus, Highlighter, Network, Palette, Rows3, Trash2 } from "lucide-react";
 import {
   type ComponentProps,
   type Ref,
@@ -54,6 +54,7 @@ import { NoteAIMenu } from "./note-ai-menu.tsx";
 import { NoteAISaveGuard } from "./note-ai-save-guard.ts";
 import { noteAITools } from "./note-ai-tools.ts";
 import { createNotesAITransport } from "./note-ai-transport.ts";
+import { noteCalloutBlock } from "./note-callout-block.tsx";
 import { noteCodeBlock } from "./note-code-block.tsx";
 import { noteSyntaxHighlighting } from "./note-code-languages.ts";
 import { createNoteExport } from "./note-export.ts";
@@ -102,7 +103,12 @@ const mindmapBlock = createReactBlockSpec(
 );
 
 export const noteSchema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, codeBlock: noteCodeBlock, mindmap: mindmapBlock() },
+  blockSpecs: {
+    ...defaultBlockSpecs,
+    codeBlock: noteCodeBlock,
+    callout: noteCalloutBlock,
+    mindmap: mindmapBlock(),
+  },
   inlineContentSpecs: { ...defaultInlineContentSpecs, noteLink },
 });
 
@@ -148,7 +154,8 @@ function NoteBlockMenuHighlight() {
 
   if (!blockId) return null;
   return (
-    <style>{`.bn-root .bn-block[data-id="${CSS.escape(blockId)}"] > .bn-block-content {
+    <style>{`.bn-root .bn-block[data-id="${CSS.escape(blockId)}"] > .bn-block-content,
+    .bn-root .bn-block[data-id="${CSS.escape(blockId)}"]:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type="callout"]) {
       border-radius: calc(var(--radius) - 2px);
       box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--color-blue-500) 18%, transparent);
     }`}</style>
@@ -285,7 +292,7 @@ export function NoteEditor({
     dictionary: {
       ...zh,
       ai: aiZh,
-      placeholders: { ...zh.placeholders, toggleListItem: "折叠列表" },
+      placeholders: { ...zh.placeholders, toggleListItem: "折叠列表", callout: "输入高亮内容…" },
       toggle_blocks: { ...zh.toggle_blocks, add_block_button: "暂无内容，点击添加块。" },
       formatting_toolbar: {
         ...zh.formatting_toolbar,
@@ -408,6 +415,22 @@ export function NoteEditor({
               groupNoteSlashItems(
                 [
                   ...getDefaultReactSlashMenuItems(editor),
+                  {
+                    title: "高亮块",
+                    subtext: "带背景色的重点内容卡片，支持切换颜色",
+                    aliases: [
+                      "callout",
+                      "highlight",
+                      "gaoliang",
+                      "gaoliangkuai",
+                      "提示",
+                      "强调",
+                      "卡片",
+                    ],
+                    group: zh.slash_menu.quote.group,
+                    icon: <Highlighter className="size-4" />,
+                    onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "callout" }),
+                  },
                   ...(isDesktop ? getAISlashMenuItems(editor) : []),
                   ...(onCreateSubpage
                     ? [
