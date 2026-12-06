@@ -785,7 +785,7 @@ const LAUNCHER_ITEMS: LauncherItem[] = [
   {
     kind: "git",
     title: "Git",
-    description: "查看分支、提交记录树与文件改动",
+    description: "查看分支、提交与改动",
     icon: GitBranch,
     requiresProject: false,
   },
@@ -863,7 +863,7 @@ function RightPanelLauncher({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-foreground">{item.title}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="truncate text-xs text-muted-foreground">
                       {disabled ? "需先选择项目" : item.description}
                     </div>
                   </div>
