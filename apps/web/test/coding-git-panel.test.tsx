@@ -230,6 +230,14 @@ async function flushUi() {
   });
 }
 
+async function waitForContent(getText: () => string | null | undefined, expected: string) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (getText()?.includes(expected)) return;
+    await flushUi();
+  }
+}
+
 describe("CodingGitPanel 完整交互", () => {
   let host: HTMLDivElement;
 
@@ -285,6 +293,7 @@ describe("CodingGitPanel 完整交互", () => {
       expect(branchNav?.textContent).toContain("v2.1.0");
 
       // 提交记录树默认选中最新提交并加载文件列表与详情
+      await waitForContent(() => host.textContent, "2 个文件");
       expect(host.textContent).toContain("feat: 添加 Git 面板主界面");
       expect(host.textContent).toContain("docs: 初始文档说明");
       expect(host.textContent).toContain("2 个文件");
@@ -349,6 +358,7 @@ describe("CodingGitPanel 完整交互", () => {
       await flushUi();
 
       // 进入单文件 Diff 视图并展示改动代码行
+      await waitForContent(() => host.textContent, "export function GitPanel()");
       const diffSection = host.querySelector('section[aria-label="单文件 Diff 视图"]');
       expect(diffSection).not.toBeNull();
       expect(diffSection?.textContent).toContain("export function GitPanel()");
@@ -367,8 +377,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         nextFileBtn?.click();
       });
-      await flushUi();
-      await flushUi();
+      await waitForContent(() => diffSection?.textContent, "Updated readme line");
       expect(diffSection?.textContent).toContain("Updated readme line");
 
       // 按 Escape 返回提交记录树

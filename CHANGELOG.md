@@ -4,6 +4,31 @@
 
 版本号遵循 [语义化版本（SemVer）](https://semver.org/lang/zh-CN/)。
 
+## [2.2.0] - 2026-12-06
+
+### 新增
+
+- **Coding 工作台**
+  - 右侧改动面板全面升级为完整 **Git 面板**，支持提交历史图谱、分支管理、改动文件树、单文件 Diff 预览与提交详情查看。
+  - 文件面板中的 Markdown 文件支持在「源码」与「预览」模式间切换。
+- **插件与上下文 Token 管理**
+  - 插件页新增上下文 Token 占用分析与明细展示，清晰呈现 MCP、Skills 与个人记忆的上下文开销。
+  - 调整上下文 Token 预算上限，并区分全局与单项目的用量分析入口。
+- **笔记**
+  - 编辑器新增 Notion 风格高亮块（Callout），支持切换多种背景颜色并兼容 Markdown 导出。
+- **偏好设置**
+  - 按 V2 设计规范重构偏好设置的信息架构与交互体验，整合常规、AI 模型、Coding、截屏、个人记忆与用量统计页面，并补充全局轻提示反馈。
+
+### 优化
+
+- 精简 Coding 右边栏添加功能页中 Git 与画布的描述文案。
+- 移除当前不可用的对话分叉功能按钮与 `/fork` 入口。
+
+### 修复
+
+- 修复聊天输入框为空或换行后行首光标被裁剪不可见的问题。
+- 修复笔记空高亮块占位文字被挤到右侧换行，以及点击后不显示闪烁光标的问题。
+
 ## [2.1.0] - 2026-12-06
 
 ### 新增
@@ -51,5 +76,6 @@
 - 内置 Excalidraw 画布模块（`sololab_canvas` MCP）与跨项目个人记忆中心（`sololab_memory` MCP）。
 - 统一 Coding 右边栏多标签页功能面板、输入框 `@` 菜单引用、全局快捷键提示与四段式用量统计页。
 
+[2.2.0]: https://github.com/qianyuzhao-ai/sololab/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/qianyuzhao-ai/sololab/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/qianyuzhao-ai/sololab/releases/tag/v2.0.0
