@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import type { DesktopApi, QuotaSnapshot, UsageEvent, UsageSettings } from "@sololab/desktop/api";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TrayUsagePage } from "../src/pages/tray/tray-usage-page.tsx";
+
+const hoisted = vi.hoisted(() => {
+  const listeners = new Set<(event: UsageEvent) => void>();
+  const getQuota = vi.fn<() => Promise<QuotaSnapshot>>();
+  const refreshQuota = vi.fn<() => Promise<QuotaSnapshot>>();
+  const settings = vi.fn<() => Promise<UsageSettings>>();
+  const resizeTray = vi.fn<(height: number) => Promise<void>>();
+  const openDetails = vi.fn<() => Promise<void>>();
+  const startScreenshot = vi.fn<() => Promise<void>>();
+
+  const mockDesktop = {
+    usage: {
+      getQuota,
+      refreshQuota,
+      settings,
+      resizeTray,
+      openDetails,
+      onEvent: vi.fn((listener: (event: UsageEvent) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      }),
+    },
+    screenshot: {
+      start: startScreenshot,
+    },
+  } as unknown as DesktopApi;
+
+  return {
+    listeners,
+    getQuota,
+    refreshQuota,
+    settings,
+    resizeTray,
+    openDetails,
+    startScreenshot,
+    mockDesktop,
+  };
+});
+
+vi.mock("../src/lib/platform.ts", () => ({
+  isDesktop: true,
+  desktop: () => hoisted.mockDesktop,
+}));
+
+function makeSnapshot(overrides: Partial<QuotaSnapshot> = {}): QuotaSnapshot {
+  return {
+    groups: [
+      {
+        name: "Gemini Models",
+        buckets: [
+          {
+            id: "gemini-5h",
+            name: "Five Hour Limit Remaining",
+            window: "5h",
+            remainingFraction: 0.7,
+            resetTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+          },
+        ],
+      },
+    ],
+    fetchedAt: 1000,
+    syncing: false,
+    ...overrides,
+  };
+}
+
+describe("TrayUsagePage", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
+    );
+    hoisted.listeners.clear();
+    hoisted.getQuota.mockReset();
+    hoisted.refreshQuota.mockReset();
+    hoisted.settings.mockReset();
+    hoisted.resizeTray.mockReset();
+    hoisted.openDetails.mockReset();
+    hoisted.startScreenshot.mockReset();
+    hoisted.settings.mockResolvedValue({ menuBarEnabled: true, subscriptionTier: "ultra" });
+    hoisted.resizeTray.mockResolvedValue(undefined);
+
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it("已有缓存分组且刷新失败时，同时保留配额与失败提示条", async () => {
+    hoisted.getQuota.mockResolvedValue(
+      makeSnapshot({
+        error: "获取 Antigravity 配额超时，请稍后重试",
+      }),
+    );
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("剩余 70%");
+    expect(host.textContent).toContain(
+      "刷新失败，当前显示上次缓存：获取 Antigravity 配额超时，请稍后重试",
+    );
+  });
+
+  it("点击立即刷新会调用 refreshQuota 并直接用返回值更新界面", async () => {
+    hoisted.getQuota.mockResolvedValue(makeSnapshot({ fetchedAt: 1000 }));
+    hoisted.refreshQuota.mockResolvedValue(
+      makeSnapshot({
+        fetchedAt: 2000,
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                id: "gemini-5h",
+                name: "Five Hour Limit Remaining",
+                window: "5h",
+                remainingFraction: 0.96,
+                resetTime: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("剩余 70%");
+
+    const refreshButton = Array.from(host.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("立即刷新"),
+    );
+    expect(refreshButton).toBeTruthy();
+
+    await act(async () => {
+      refreshButton?.click();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.refreshQuota).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("剩余 96%");
+  });
+
+  it("同 fetchedAt 的 syncing 事件先到时，不会被晚到的 getQuota 覆盖回非同步状态", async () => {
+    let resolveGetQuota: ((snapshot: QuotaSnapshot) => void) | undefined;
+    hoisted.getQuota.mockImplementation(
+      () =>
+        new Promise<QuotaSnapshot>((resolve) => {
+          resolveGetQuota = resolve;
+        }),
+    );
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+    });
+
+    await act(async () => {
+      for (const listener of hoisted.listeners) {
+        listener({
+          kind: "quotaUpdated",
+          quota: makeSnapshot({ fetchedAt: 1000, syncing: true }),
+        });
+      }
+    });
+
+    expect(host.textContent).toContain("正在同步…");
+
+    await act(async () => {
+      resolveGetQuota?.(makeSnapshot({ fetchedAt: 1000, syncing: false }));
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("正在同步…");
+  });
+});

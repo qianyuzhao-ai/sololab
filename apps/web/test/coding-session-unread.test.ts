@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearAllUnread,
   markSessionRead,
   markSessionUnread,
+  markSessionUnreadManual,
   readUnreadSessionIds,
   resolveSessionIndicator,
   writeUnreadSessionIds,
@@ -60,6 +62,11 @@ describe("session-unread", () => {
     const cleared = markSessionRead(updated, "s2");
     expect(cleared.has("s2")).toBe(false);
     expect(markSessionRead(cleared, "s2")).toBe(cleared);
+
+    // 多分屏时可见窗格集合中的所有会话都不标未读
+    const visible = new Set(["s1", "s3"]);
+    expect(markSessionUnread(initial, "s3", visible)).toBe(initial);
+    expect(markSessionUnread(initial, "s4", visible).has("s4")).toBe(true);
   });
 
   it("支持读写持久化存储并在清空后移除键", () => {
@@ -72,5 +79,15 @@ describe("session-unread", () => {
     writeUnreadSessionIds(new Set(), storage);
     expect(storage.length).toBe(0);
     expect(readUnreadSessionIds(storage).size).toBe(0);
+  });
+
+  it("支持手动标为未读与一键全部标为已读", () => {
+    const initial = new Set<string>(["s1"]);
+    const manual = markSessionUnreadManual(initial, "s2");
+    expect(Array.from(manual)).toEqual(["s1", "s2"]);
+    expect(markSessionUnreadManual(manual, "s2")).toBe(manual);
+
+    const cleared = clearAllUnread();
+    expect(cleared.size).toBe(0);
   });
 });

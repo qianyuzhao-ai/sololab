@@ -337,10 +337,62 @@ export type AgentProject = {
   addedAt: string;
 };
 
-/** 主进程持久化的项目分组状态：手动添加的项目 + 显式移除（隐藏）的目录。 */
+/** 主进程持久化的项目分组状态：手动添加的项目、置顶项目与手动排序顺序。 */
 export type AgentProjectsSnapshot = {
   projects: AgentProject[];
-  hidden: string[];
+  /** 已置顶的项目规范化绝对路径列表（按置顶先后顺序）。 */
+  pinnedProjects: string[];
+  /** 手动排序模式下保存的项目规范化绝对路径顺序。 */
+  manualOrder: string[];
+};
+
+/** 删除项目（仅移除项目及清理工作台会话，不删本地目录）入参。 */
+export type AgentDeleteProjectParams = {
+  path: string;
+  /** 前端已知的该项目活跃会话列表，主进程会一并关闭/标记删除，并自动扫描删除已归档会话中属于该目录的条目。 */
+  sessions?: Array<{ sessionId: string; presetId?: AgentPresetId }>;
+};
+
+export type AgentDeleteProjectResult = {
+  snapshot: AgentProjectsSnapshot;
+  deletedActiveCount: number;
+  deletedArchivedCount: number;
+};
+
+/** 单个项目目录对应的 Git 仓库元信息（用于按 Git 仓库分组和显示分支/worktree 副标题）。 */
+export type AgentProjectGitMeta = {
+  path: string;
+  /** Git 仓库主目录（对 worktree 会解析到主仓库根），非 Git 仓库为 null。 */
+  repoRoot: string | null;
+  /** 仓库展示名（repoRoot 最后一段）。 */
+  repoName: string | null;
+  /** 当前分支名（游离 HEAD 时为短 SHA 或 "HEAD"），非 Git 仓库为 null。 */
+  branch: string | null;
+  /** 是否为独立 git worktree。 */
+  isWorktree: boolean;
+};
+
+/** 持久化在本地的 Coding 会话附加元数据（重命名、置顶、最后发送时间）。 */
+export type AgentSessionMeta = {
+  presetId: AgentPresetId;
+  sessionId: string;
+  /** 用户手动重命名的自定义标题。 */
+  customTitle?: string;
+  /** 是否置顶该会话。 */
+  pinned?: boolean;
+  /** 置顶时间（ISO 字符串）。 */
+  pinnedAt?: string;
+  /** 用户最后一次发送 prompt 的时间（ISO 字符串），用于 Sort By: Last Prompt。 */
+  lastPromptAt?: string;
+};
+
+export type AgentUpdateSessionMetaParams = {
+  sessionId: string;
+  presetId?: AgentPresetId;
+  /** 传字符串设置自定义标题；传 null 或空串清除自定义标题。 */
+  customTitle?: string | null;
+  pinned?: boolean;
+  lastPromptAt?: string;
 };
 
 export type AgentAttachmentKind = "folder" | "file" | "image";
@@ -392,10 +444,18 @@ export interface AgentApi {
   /** 订阅主进程推送的批量事件（sessionUpdate 16ms 合并，其余事件立刻送达）。 */
   onEvents(listener: (events: AgentEvent[]) => void): () => void;
 
-  /** 本地项目目录管理（单一数据源：包含已保存项目与已隐藏项目）。 */
+  /** 列出、更新会话本地元数据（重命名、置顶、最后提问时间）。 */
+  listSessionMeta(): Promise<Record<string, AgentSessionMeta>>;
+  updateSessionMeta(params: AgentUpdateSessionMetaParams): Promise<AgentSessionMeta>;
+
+  /** 本地项目目录管理（添加、删除连带清理会话、置顶、手动排序、Git 仓库元信息）。 */
   listProjects(): Promise<AgentProjectsSnapshot>;
   addProject(path: string): Promise<AgentProjectsSnapshot>;
   removeProject(path: string): Promise<AgentProjectsSnapshot>;
+  deleteProject(params: AgentDeleteProjectParams): Promise<AgentDeleteProjectResult>;
+  pinProject(path: string, pinned: boolean): Promise<AgentProjectsSnapshot>;
+  reorderProjects(paths: string[]): Promise<AgentProjectsSnapshot>;
+  projectGitMeta(paths: string[]): Promise<Record<string, AgentProjectGitMeta>>;
 
   /** 系统文件/目录选择与拖拽附件解析。 */
   pickProject(): Promise<string | null>;

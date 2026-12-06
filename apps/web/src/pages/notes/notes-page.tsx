@@ -25,7 +25,12 @@ import {
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { isImeKey } from "../../lib/preferences.ts";
+import {
+  isImeKey,
+  notesContentWidthClass,
+  setPreferences,
+  usePreferences,
+} from "../../lib/preferences.ts";
 import { useShell } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
@@ -483,6 +488,7 @@ function NotePane({
   onMissing: () => void;
   onError: (message: string | undefined) => void;
 }) {
+  const { notesContentWidth } = usePreferences();
   const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [headings, setHeadings] = useState<NoteHeading[]>([]);
@@ -616,6 +622,14 @@ function NotePane({
       onNavigate={(heading) => localEditor.current?.scrollToHeading(heading)}
       loadBacklinks={loadBacklinks}
       wordCount={bodyWordCount + countNoteText(title)}
+      contentWidth={notesContentWidth}
+      onContentWidthChange={(width) => {
+        try {
+          setPreferences({ notesContentWidth: width });
+        } catch {
+          toast.error("偏好设置没有保存成功，请检查本地存储权限。");
+        }
+      }}
       onExport={async (format) => {
         const editor = localEditor.current;
         if (!editor) throw new Error("笔记尚未加载完成");
@@ -650,7 +664,9 @@ function NotePane({
         if (path) toast.success("笔记已导出", { description: path });
       }}
     >
-      <article className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col pb-16">
+      <article
+        className={`mx-auto flex w-full min-w-0 ${notesContentWidthClass(notesContentWidth)} flex-1 flex-col pb-16 transition-[max-width] duration-200 ease-out motion-reduce:transition-none`}
+      >
         <header className="group/note-title flex flex-col gap-2.5 pt-14 pb-7 @max-[560px]:pt-8 @max-[560px]:pb-5">
           <div className="px-15.5 @max-[560px]:pr-7 @max-[560px]:pl-14">
             <PageIconPicker

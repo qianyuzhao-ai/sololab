@@ -126,7 +126,7 @@ import {
   pickAttachments as pickAttachmentPaths,
 } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { usePreferences } from "../../lib/preferences.ts";
+import { codingContentWidthClass, usePreferences } from "../../lib/preferences.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
 import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
@@ -276,6 +276,8 @@ type CodingMainProps = {
   onAuthRequired: (message: string) => void;
   onSlashAction: (action: "new" | "diff") => Promise<void>;
   canCreateDraft: boolean;
+  /** 多分屏时只有当前焦点窗格会接收右侧面板推送过来的文本、引用与附件。 */
+  isFocused?: boolean;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -333,9 +335,11 @@ function CodingMainContent({
   onAuthRequired,
   onSlashAction,
   canCreateDraft,
+  isFocused = true,
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
+  const contentWidthClass = codingContentWidthClass(preferences.codingContentWidth);
   const hasComposer = Boolean(sessionId || canCreateDraft);
   const footerRef = useRef<HTMLElement>(null);
 
@@ -883,9 +887,9 @@ function CodingMainContent({
   }
 
   // 浏览器「发给 AI」：填进输入框，由人确认再发。
-  // 输入框未显示时不消费消息，让外层工作台自动打开新聊天草稿后再由新挂载的输入框接走。
+  // 输入框未显示或当前窗格未聚焦时不消费消息，交给外层工作台和焦点窗格处理。
   useEffect(() => {
-    if (!hasComposer) return;
+    if (!hasComposer || !isFocused) return;
     return composerRequests.subscribe((request) => {
       if (!request.text) return false;
       if (request.project !== undefined && request.project !== project) return false;
@@ -902,11 +906,11 @@ function CodingMainContent({
       setComposerFocus((value) => value + 1);
       return true;
     });
-  }, [hasComposer, project]);
+  }, [hasComposer, isFocused, project]);
 
   // 右侧笔记/画布「引用到对话」：把条目作为 @ 内联标签插入输入框光标处。
   useEffect(() => {
-    if (!hasComposer) return;
+    if (!hasComposer || !isFocused) return;
     return mentionRequests.subscribe((mention) => {
       let pos = Math.max(0, Math.min(cursorPosRef.current, draftRef.current.length));
       const covering = tokensRef.current.find((token) => token.from < pos && pos < token.to);
@@ -931,11 +935,11 @@ function CodingMainContent({
       setComposerFocus((value) => value + 1);
       return true;
     });
-  }, [hasComposer]);
+  }, [hasComposer, isFocused]);
 
   // 文件树右键「作为上下文附加」：只收当前项目的。
   useEffect(() => {
-    if (!hasComposer) return;
+    if (!hasComposer || !isFocused) return;
     return attachmentRequests.subscribe((request) => {
       if (!project || request.project !== project) return false;
       setAttachments((current) =>
@@ -952,7 +956,7 @@ function CodingMainContent({
       );
       return true;
     });
-  }, [hasComposer, project]);
+  }, [hasComposer, isFocused, project]);
 
   function addAttachments(paths: [string, AttachmentKind][]) {
     setAttachments((current) => {
@@ -1218,7 +1222,7 @@ function CodingMainContent({
     <section
       ref={sectionRef}
       aria-label="当前会话"
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       {...dropHandlers}
     >
       {draggingFiles && (
@@ -1241,7 +1245,9 @@ function CodingMainContent({
           onKeyDown={releaseStick}
           onScroll={updateStick}
         >
-          <MessageScrollerContent className="mx-auto max-w-190 gap-8 px-5 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)]">
+          <MessageScrollerContent
+            className={`mx-auto w-full ${contentWidthClass} gap-8 px-9 pt-6 pb-[calc(var(--composer-height,0px)+var(--spacing)*16)] transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5`}
+          >
             {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}
@@ -1363,12 +1369,14 @@ function CodingMainContent({
           ref={footerRef}
           className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
         >
-          <div className="pointer-events-auto w-full max-w-190 bg-background px-5 pt-3 pb-4">
+          <div
+            className={`pointer-events-auto relative w-full ${contentWidthClass} bg-background px-9 pt-3 pb-4 transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5`}
+          >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 -top-8 mx-auto h-8 max-w-190 bg-linear-to-t from-background to-transparent"
+              className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-t from-background to-transparent"
             />
-            <div className="mx-auto flex max-w-180 flex-col gap-2">
+            <div className="flex w-full flex-col gap-2">
               {actionError && (
                 <p role="alert" className="text-sm text-destructive">
                   {actionError}
