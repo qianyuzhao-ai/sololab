@@ -64,6 +64,13 @@ import { CanvasStore } from "./canvas-store.ts";
 import { ContextBudgetService } from "./context-budget.ts";
 import { openWith, openWithApps, reveal } from "./files.ts";
 import { gitCreateBranch, gitListBranches, gitSwitchBranch } from "./git-branches.ts";
+import {
+  gitCommitDetail,
+  gitFileDiff,
+  gitLog,
+  gitOverview,
+  gitUncommittedFiles,
+} from "./git-history.ts";
 import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
@@ -1034,6 +1041,55 @@ function registerIpc() {
       name: string(obj.name),
       ...(startPoint !== undefined ? { startPoint } : {}),
     });
+  });
+  handle(channels.filesGitOverview, (_event, cwd: unknown) => gitOverview(string(cwd)));
+  handle(channels.filesGitLog, (_event, cwd: unknown, query: unknown) => {
+    const obj = optionalRecord(query);
+    const ref = optionalString(obj.ref);
+    const search = optionalString(obj.search);
+    const limit = typeof obj.limit === "number" ? obj.limit : undefined;
+    const skip = typeof obj.skip === "number" ? obj.skip : undefined;
+    return gitLog(string(cwd), {
+      ...(ref !== undefined ? { ref } : {}),
+      ...(search !== undefined ? { search } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(skip !== undefined ? { skip } : {}),
+    });
+  });
+  handle(channels.filesGitCommitDetail, (_event, cwd: unknown, sha: unknown) =>
+    gitCommitDetail(string(cwd), string(sha)),
+  );
+  handle(channels.filesGitUncommittedFiles, (_event, cwd: unknown) =>
+    gitUncommittedFiles(string(cwd)),
+  );
+  handle(channels.filesGitFileDiff, (_event, cwd: unknown, target: unknown) => {
+    const obj = record(target, "文件 Diff 参数不对");
+    const kind = string(obj.kind);
+    const path = string(obj.path);
+    const oldPath = optionalString(obj.oldPath);
+    const ignoreWhitespace = obj.ignoreWhitespace === true;
+    if (kind === "commit") {
+      return gitFileDiff(string(cwd), {
+        kind: "commit",
+        sha: string(obj.sha),
+        path,
+        ...(oldPath !== undefined ? { oldPath } : {}),
+        ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+      });
+    }
+    if (kind === "uncommitted") {
+      const status = optionalString(obj.status);
+      return gitFileDiff(string(cwd), {
+        kind: "uncommitted",
+        path,
+        ...(oldPath !== undefined ? { oldPath } : {}),
+        ...(status !== undefined
+          ? { status: status as import("../shared/api.ts").GitChangedFileStatus }
+          : {}),
+        ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+      });
+    }
+    throw new Error("未知的 Diff 目标类型");
   });
 
   // ---- 笔记 ----

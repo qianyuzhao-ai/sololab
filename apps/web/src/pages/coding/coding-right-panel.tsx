@@ -1,6 +1,6 @@
 import {
-  FileDiff,
   FolderOpen,
+  GitBranch,
   Globe,
   LayoutGrid,
   LoaderCircle,
@@ -25,7 +25,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 import { CodingCanvasPanel } from "./coding-canvas-panel.tsx";
-import { CodingDiffPanel } from "./coding-diff-panel.tsx";
+import { CodingGitPanel } from "./coding-git-panel.tsx";
 import { CodingNotesPanel } from "./coding-notes-panel.tsx";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
@@ -37,12 +37,12 @@ const CodingFilesPanel = lazy(() =>
   import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
 );
 
-export type RightTabKind = "blank" | "terminal" | "diff" | "browser" | "files" | "notes" | "canvas";
+export type RightTabKind = "blank" | "terminal" | "git" | "browser" | "files" | "notes" | "canvas";
 
 export type RightTab =
   | { id: string; kind: "blank" }
   | { id: string; kind: "terminal"; project: string; title?: string; command?: string }
-  | { id: string; kind: "diff"; refreshNonce: number }
+  | { id: string; kind: "git"; refreshNonce: number; initialView?: "uncommitted" | "history" }
   | {
       id: string;
       kind: "browser";
@@ -63,6 +63,7 @@ export type OpenFeatureOptions = {
   title?: string;
   command?: string;
   activate?: boolean;
+  initialView?: "uncommitted" | "history";
 };
 
 export type CodingRightPanelHandle = {
@@ -276,19 +277,25 @@ export function CodingRightPanel({
           );
         }
 
-        if (kind === "diff") {
+        if (kind === "git") {
           const existing = prev.tabs.find(
-            (tab): tab is Extract<RightTab, { kind: "diff" }> => tab.kind === "diff",
+            (tab): tab is Extract<RightTab, { kind: "git" }> => tab.kind === "git",
           );
           if (existing) {
             return focusExistingTab(prev, existing.id, activate, {
               ...existing,
               refreshNonce: existing.refreshNonce + 1,
+              ...(options?.initialView ? { initialView: options.initialView } : {}),
             });
           }
           return replaceActiveBlankOrAppend(
             prev,
-            { id: crypto.randomUUID(), kind: "diff", refreshNonce: 1 },
+            {
+              id: crypto.randomUUID(),
+              kind: "git",
+              refreshNonce: 1,
+              ...(options?.initialView ? { initialView: options.initialView } : {}),
+            },
             activate,
           );
         }
@@ -384,11 +391,11 @@ export function CodingRightPanel({
           icon: <Terminal aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       }
-      case "diff":
+      case "git":
         return {
-          label: "改动",
-          title: "改动",
-          icon: <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />,
+          label: "Git",
+          title: "Git",
+          icon: <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       case "browser": {
         const label = tab.url ? tab.title || hostOf(tab.url) : "浏览器";
@@ -527,12 +534,14 @@ export function CodingRightPanel({
           );
         }
 
-        if (tab.kind === "diff") {
+        if (tab.kind === "git") {
           return (
             <div key={tab.id} hidden={!isActive} className="h-full min-h-0">
-              <CodingDiffPanel
-                key={`${currentProject}:${tab.refreshNonce}`}
+              <CodingGitPanel
+                key={currentProject}
                 project={currentProject}
+                refreshNonce={tab.refreshNonce}
+                initialView={tab.initialView}
                 showHeader={isActive}
                 headerTabs={headerTabs}
                 {...tabControls}
@@ -774,10 +783,10 @@ const LAUNCHER_ITEMS: LauncherItem[] = [
     requiresProject: true,
   },
   {
-    kind: "diff",
-    title: "改动",
-    description: "查看 Git 工作区改动与提交",
-    icon: FileDiff,
+    kind: "git",
+    title: "Git",
+    description: "查看分支、提交记录树与文件改动",
+    icon: GitBranch,
     requiresProject: false,
   },
   {

@@ -16,8 +16,15 @@ import type {
   FileWatchEvent,
   GitBranchActionResult,
   GitBranchesInfo,
+  GitChangedFile,
+  GitCommitDetail,
   GitCreateBranchInput,
   GitExecResult,
+  GitFileDiffResult,
+  GitFileDiffTarget,
+  GitLogQuery,
+  GitLogResult,
+  GitRepoOverview,
   GitSwitchBranchInput,
   TerminalEvent,
 } from "@sololab/desktop/api";
@@ -236,4 +243,24 @@ export function gitCreateBranch(
   input: GitCreateBranchInput,
 ): Promise<GitBranchActionResult> {
   return desktop().files.gitCreateBranch(cwd, input);
+}
+
+export function gitOverview(cwd: string): Promise<GitRepoOverview> {
+  return desktop().files.gitOverview(cwd);
+}
+
+export function gitLog(cwd: string, query?: GitLogQuery): Promise<GitLogResult> {
+  return desktop().files.gitLog(cwd, query);
+}
+
+export function gitCommitDetail(cwd: string, sha: string): Promise<GitCommitDetail> {
+  return desktop().files.gitCommitDetail(cwd, sha);
+}
+
+export function gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]> {
+  return desktop().files.gitUncommittedFiles(cwd);
+}
+
+export function gitFileDiff(cwd: string, target: GitFileDiffTarget): Promise<GitFileDiffResult> {
+  return desktop().files.gitFileDiff(cwd, target);
 }

@@ -2320,7 +2320,7 @@ export function CodingWorkspace({
                 onSlashAction={async (action) => {
                   if (action === "new") openDraft(currentProject ?? null);
                   else if (action === "diff") {
-                    openRightFeature("diff");
+                    openRightFeature("git", { initialView: "uncommitted" });
                   }
                 }}
               />

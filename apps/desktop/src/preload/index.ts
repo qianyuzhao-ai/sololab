@@ -249,6 +249,11 @@ const api: DesktopApi = {
     gitListBranches: (cwd) => invoke(channels.filesGitListBranches, cwd),
     gitSwitchBranch: (cwd, input) => invoke(channels.filesGitSwitchBranch, cwd, input),
     gitCreateBranch: (cwd, input) => invoke(channels.filesGitCreateBranch, cwd, input),
+    gitOverview: (cwd) => invoke(channels.filesGitOverview, cwd),
+    gitLog: (cwd, query) => invoke(channels.filesGitLog, cwd, query),
+    gitCommitDetail: (cwd, sha) => invoke(channels.filesGitCommitDetail, cwd, sha),
+    gitUncommittedFiles: (cwd) => invoke(channels.filesGitUncommittedFiles, cwd),
+    gitFileDiff: (cwd, target) => invoke(channels.filesGitFileDiff, cwd, target),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),

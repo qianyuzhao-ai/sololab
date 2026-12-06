@@ -1,0 +1,505 @@
+import type {
+  GitChangedFile,
+  GitChangedFileStatus,
+  GitCommitDetail,
+  GitRepoOverview,
+} from "@sololab/desktop/api";
+import {
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Folder,
+  FolderOpen,
+  FolderTree,
+  GitCommitHorizontal,
+  List,
+  LoaderCircle,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { DiffStat } from "../../components/diff-view.tsx";
+import { FileIcon } from "../../components/file-icon.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { CodeBlockCopyButton } from "../../components/ui/code-block.tsx";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "../../components/ui/resizable.tsx";
+import { splitPath } from "../../lib/coding/diff.ts";
+import { formatCommitDateTime, UNCOMMITTED_COMMIT_SHA } from "../../lib/coding/git-graph.ts";
+import {
+  buildChangedFileTree,
+  type ChangedFileTreeNode,
+  collectDirectoryPaths,
+} from "../../lib/coding/git-tree.ts";
+import { cn } from "../../lib/utils.ts";
+
+const STATUS_TONE: Record<GitChangedFileStatus, string> = {
+  A: "text-green-600 dark:text-green-400",
+  U: "text-green-600 dark:text-green-400",
+  M: "text-amber-600 dark:text-amber-400",
+  R: "text-amber-600 dark:text-amber-400",
+  C: "text-amber-600 dark:text-amber-400",
+  T: "text-amber-600 dark:text-amber-400",
+  D: "text-red-600 dark:text-red-400",
+};
+
+const STATUS_LABEL: Record<GitChangedFileStatus, string> = {
+  A: "新增",
+  U: "未跟踪",
+  M: "修改",
+  R: "重命名",
+  C: "复制",
+  T: "类型变更",
+  D: "删除",
+};
+
+/** 改动文件清单：同时被详情面板和单文件 Diff 的左侧文件列表复用。 */
+export function GitChangedFilesPane({
+  files,
+  loading = false,
+  error,
+  emptyText = "这次提交没有文件改动。",
+  treeMode,
+  onTreeModeChange,
+  activePath,
+  onSelectFile,
+  className,
+}: {
+  files: readonly GitChangedFile[];
+  loading?: boolean;
+  error?: string;
+  emptyText?: string;
+  treeMode: boolean;
+  onTreeModeChange: (tree: boolean) => void;
+  activePath?: string;
+  onSelectFile: (file: GitChangedFile) => void;
+  className?: string;
+}) {
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
+
+  const treeNodes = useMemo(() => buildChangedFileTree(files), [files]);
+  const allDirPaths = useMemo(() => collectDirectoryPaths(treeNodes), [treeNodes]);
+
+  const { totalAdditions, totalDeletions } = useMemo(() => {
+    let additions = 0;
+    let deletions = 0;
+    for (const file of files) {
+      additions += file.additions;
+      deletions += file.deletions;
+    }
+    return { totalAdditions: additions, totalDeletions: deletions };
+  }, [files]);
+
+  const allCollapsed =
+    allDirPaths.length > 0 && allDirPaths.every((dirPath) => collapsedDirs.has(dirPath));
+
+  const toggleDir = (dirPath: string) => {
+    setCollapsedDirs((previous) => {
+      const next = new Set(previous);
+      if (next.has(dirPath)) next.delete(dirPath);
+      else next.add(dirPath);
+      return next;
+    });
+  };
+
+  const toggleAllDirs = () => {
+    if (allCollapsed) {
+      setCollapsedDirs(new Set());
+    } else {
+      setCollapsedDirs(new Set(allDirPaths));
+    }
+  };
+
+  return (
+    <div className={cn("flex h-full min-h-0 flex-col bg-background", className)}>
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2.5">
+        <span className="text-xs font-medium text-foreground tabular-nums">
+          {files.length} 个文件
+        </span>
+        {(totalAdditions > 0 || totalDeletions > 0) && (
+          <DiffStat additions={totalAdditions} deletions={totalDeletions} />
+        )}
+        <div className="ml-auto flex items-center gap-0.5">
+          {treeMode && allDirPaths.length > 0 && (
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={allCollapsed ? "全部展开目录" : "全部折叠目录"}
+              title={allCollapsed ? "全部展开目录" : "全部折叠目录"}
+              onClick={toggleAllDirs}
+            >
+              {allCollapsed ? (
+                <ChevronsUpDown aria-hidden="true" />
+              ) : (
+                <ChevronsDownUp aria-hidden="true" />
+              )}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
+            aria-pressed={treeMode}
+            title={treeMode ? "切为平铺列表" : "切为目录树"}
+            onClick={() => onTreeModeChange(!treeMode)}
+          >
+            {treeMode ? <List aria-hidden="true" /> : <FolderTree aria-hidden="true" />}
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain py-1">
+        {loading && files.length === 0 ? (
+          <p
+            role="status"
+            className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"
+          >
+            <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+            正在读取改动文件…
+          </p>
+        ) : error ? (
+          <p role="alert" className="px-3 py-3 text-xs text-destructive">
+            {error}
+          </p>
+        ) : files.length === 0 ? (
+          <p className="px-3 py-3 text-xs text-muted-foreground">{emptyText}</p>
+        ) : treeMode ? (
+          <ChangedFileTreeNodes
+            nodes={treeNodes}
+            depth={0}
+            collapsedDirs={collapsedDirs}
+            activePath={activePath}
+            onToggleDir={toggleDir}
+            onSelectFile={onSelectFile}
+          />
+        ) : (
+          <ul aria-label="改动文件列表" className="flex flex-col">
+            {files.map((file) => (
+              <li key={file.path}>
+                <ChangedFileRow
+                  file={file}
+                  depth={0}
+                  treeMode={false}
+                  selected={activePath === file.path}
+                  onSelect={() => onSelectFile(file)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ChangedFileTreeNodes({
+  nodes,
+  depth,
+  collapsedDirs,
+  activePath,
+  onToggleDir,
+  onSelectFile,
+}: {
+  nodes: readonly ChangedFileTreeNode[];
+  depth: number;
+  collapsedDirs: ReadonlySet<string>;
+  activePath?: string;
+  onToggleDir: (path: string) => void;
+  onSelectFile: (file: GitChangedFile) => void;
+}) {
+  return (
+    <ul className="flex flex-col">
+      {nodes.map((node) => {
+        if (node.type === "dir") {
+          const expanded = !collapsedDirs.has(node.path);
+          return (
+            <li key={node.path}>
+              <button
+                type="button"
+                aria-expanded={expanded}
+                title={node.path}
+                onClick={() => onToggleDir(node.path)}
+                style={{ paddingLeft: `calc(var(--spacing) * ${depth * 3 + 2})` }}
+                className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                    expanded && "rotate-90",
+                  )}
+                />
+                {expanded ? (
+                  <FolderOpen
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ) : (
+                  <Folder aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="min-w-0 truncate text-foreground">{node.name}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                  {node.fileCount} 个文件
+                </span>
+              </button>
+              {expanded && (
+                <ChangedFileTreeNodes
+                  nodes={node.children}
+                  depth={depth + 1}
+                  collapsedDirs={collapsedDirs}
+                  activePath={activePath}
+                  onToggleDir={onToggleDir}
+                  onSelectFile={onSelectFile}
+                />
+              )}
+            </li>
+          );
+        }
+
+        return (
+          <li key={node.path}>
+            <ChangedFileRow
+              file={node.file}
+              depth={depth}
+              treeMode
+              selected={activePath === node.path}
+              onSelect={() => onSelectFile(node.file)}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function ChangedFileRow({
+  file,
+  depth,
+  treeMode,
+  selected,
+  onSelect,
+}: {
+  file: GitChangedFile;
+  depth: number;
+  treeMode: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { name, dir } = splitPath(file.path);
+  const titleText = file.oldPath
+    ? `${file.oldPath} → ${file.path}（${STATUS_LABEL[file.status]}）`
+    : `${file.path}（${STATUS_LABEL[file.status]}）`;
+
+  return (
+    <button
+      type="button"
+      aria-current={selected ? "true" : undefined}
+      title={titleText}
+      onClick={onSelect}
+      style={{ paddingLeft: `calc(var(--spacing) * ${treeMode ? depth * 3 + 5 : 2.5})` }}
+      className={cn(
+        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
+        selected && "bg-accent",
+      )}
+    >
+      <FileIcon path={file.path} />
+      {treeMode ? (
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            STATUS_TONE[file.status],
+            file.status === "D" && "line-through",
+          )}
+        >
+          {name}
+        </span>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span
+            className={cn(
+              "shrink-0 truncate",
+              STATUS_TONE[file.status],
+              file.status === "D" && "line-through",
+            )}
+          >
+            {name}
+          </span>
+          {dir && <span className="min-w-0 truncate text-[11px] text-muted-foreground">{dir}</span>}
+        </span>
+      )}
+      {file.binary && file.additions === 0 && file.deletions === 0 ? (
+        <span className="shrink-0 text-[11px] text-muted-foreground">二进制</span>
+      ) : (
+        <DiffStat additions={file.additions} deletions={file.deletions} />
+      )}
+      <span
+        className={cn("w-3 shrink-0 text-right font-mono text-[11px]", STATUS_TONE[file.status])}
+        title={STATUS_LABEL[file.status]}
+      >
+        {file.status}
+        <span className="sr-only">{STATUS_LABEL[file.status]}</span>
+      </span>
+    </button>
+  );
+}
+
+/** 右侧（宽屏）或下方（窄屏）详情栏：上方改动文件清单，下方提交信息/作者/父提交/所属分支。 */
+export function CodingGitDetail({
+  selectedSha,
+  overview,
+  commitDetail,
+  detailLoading,
+  detailError,
+  uncommittedFiles = [],
+  uncommittedLoading = false,
+  uncommittedError,
+  treeMode,
+  onTreeModeChange,
+  activeFilePath,
+  onOpenFile,
+  onSelectCommit,
+  className,
+}: {
+  selectedSha: string | null;
+  overview?: GitRepoOverview;
+  commitDetail?: GitCommitDetail;
+  detailLoading: boolean;
+  detailError?: string;
+  uncommittedFiles?: readonly GitChangedFile[];
+  uncommittedLoading?: boolean;
+  uncommittedError?: string;
+  treeMode: boolean;
+  onTreeModeChange: (tree: boolean) => void;
+  activeFilePath?: string;
+  onOpenFile: (file: GitChangedFile) => void;
+  onSelectCommit: (sha: string) => void;
+  className?: string;
+}) {
+  if (!selectedSha) {
+    return (
+      <section
+        aria-label="提交详情"
+        className={cn(
+          "flex h-full min-h-0 flex-col items-center justify-center gap-2 bg-background p-6 text-center",
+          className,
+        )}
+      >
+        <GitCommitHorizontal aria-hidden="true" className="size-6 text-muted-foreground" />
+        <p className="text-xs font-medium text-foreground">在左侧或上方选择一条提交记录</p>
+        <p className="text-xs text-muted-foreground">
+          点击任意提交可查看改动文件列表并查看单文件 Diff。
+        </p>
+      </section>
+    );
+  }
+
+  const isUncommitted = selectedSha === UNCOMMITTED_COMMIT_SHA;
+  const files = isUncommitted ? uncommittedFiles : (commitDetail?.files ?? []);
+  const filesLoading = isUncommitted ? uncommittedLoading : detailLoading;
+  const filesError = isUncommitted ? uncommittedError : detailError;
+
+  return (
+    <section
+      aria-label="提交详情与改动文件"
+      className={cn("flex h-full min-h-0 flex-col bg-background", className)}
+    >
+      <ResizablePanelGroup orientation="vertical">
+        <ResizablePanel defaultSize="64" minSize="25">
+          <GitChangedFilesPane
+            files={files}
+            loading={filesLoading}
+            error={filesError}
+            emptyText={
+              isUncommitted ? "当前工作区没有未提交的改动。" : "这次提交没有改动任何文件。"
+            }
+            treeMode={treeMode}
+            onTreeModeChange={onTreeModeChange}
+            activePath={activeFilePath}
+            onSelectFile={onOpenFile}
+          />
+        </ResizablePanel>
+        <ResizableHandle aria-label="调整文件列表与提交说明比例" className="hover:bg-ring" />
+        <ResizablePanel defaultSize="36" minSize="18">
+          <div className="h-full min-h-0 overflow-auto overscroll-contain p-3">
+            {isUncommitted ? (
+              <div className="flex flex-col gap-1.5 text-xs">
+                <p className="font-medium text-foreground">工作区未提交的改动</p>
+                <p className="text-muted-foreground">
+                  当前分支：{overview?.currentBranch ?? overview?.headShort ?? "未知"} · 共{" "}
+                  {uncommittedFiles.length} 个未提交文件（含未跟踪文件）
+                </p>
+                <p className="text-muted-foreground">
+                  点击上方列表里的任意文件，即可查看具体 Diff 改动。
+                </p>
+              </div>
+            ) : detailLoading && !commitDetail ? (
+              <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+                正在读取提交详情…
+              </p>
+            ) : detailError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {detailError}
+              </p>
+            ) : commitDetail ? (
+              <div data-selectable className="flex flex-col gap-2 text-xs">
+                <p className="font-medium leading-relaxed text-foreground">
+                  {commitDetail.subject}
+                </p>
+                {commitDetail.body && (
+                  <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">
+                    {commitDetail.body}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 font-mono text-foreground">
+                    {commitDetail.shortSha}
+                    <CodeBlockCopyButton
+                      value={commitDetail.sha}
+                      aria-label="复制完整提交哈希"
+                      title="复制完整提交哈希"
+                      className="size-5"
+                    />
+                  </span>
+                  <span>
+                    作者 {commitDetail.authorName}
+                    {commitDetail.authorEmail ? ` <${commitDetail.authorEmail}>` : ""}
+                  </span>
+                  <span className="tabular-nums">
+                    {formatCommitDateTime(commitDetail.timestamp)}
+                  </span>
+                </div>
+                {commitDetail.parents.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                    <span>父提交：</span>
+                    {commitDetail.parents.map((parentSha) => (
+                      <Button
+                        key={parentSha}
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => onSelectCommit(parentSha)}
+                        title={`跳转到父提交 ${parentSha}`}
+                        className="h-5 px-1.5 font-mono text-[11px]"
+                      >
+                        {parentSha.slice(0, 7)}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {commitDetail.branches.length > 0 && (
+                  <p className="leading-relaxed text-muted-foreground">
+                    在 {commitDetail.branches.length} 个分支中：{commitDetail.branches.join("、")}
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </section>
+  );
+}

@@ -14,7 +14,7 @@ export type LocalSlashCommand = {
 
 export const LOCAL_SLASH_COMMANDS: LocalSlashCommand[] = [
   { id: "new", name: "new", description: "在当前项目开一个新会话" },
-  { id: "diff", name: "diff", description: "查看工作区改动", needsProject: true },
+  { id: "diff", name: "diff", description: "打开 Git 面板查看改动与提交", needsProject: true },
   { id: "status", name: "status", description: "查看当前会话的设置和用量" },
   {
     id: "init",

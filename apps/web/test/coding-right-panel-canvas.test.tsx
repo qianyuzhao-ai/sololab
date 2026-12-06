@@ -238,7 +238,7 @@ describe("CodingRightPanel 画布功能页", () => {
 
       // 切去其它标签后再调用 openFeature("canvas")，应聚焦已有单例画布标签而非新建第二个。
       await act(async () => {
-        panelRef.current?.openFeature("diff");
+        panelRef.current?.openFeature("git");
       });
       expect(tabs()).toHaveLength(2);
       expect(tabs()[1]?.getAttribute("aria-selected")).toBe("true");

@@ -467,6 +467,120 @@ export type GitBranchActionResult = {
   branch: string;
 };
 
+/** 单个 Git 引用（本地分支、远端分支或标签）。 */
+export type GitRefEntry = {
+  /** 完整引用名，比如 refs/heads/main、refs/remotes/origin/main、refs/tags/v2.1.0。 */
+  fullRef: string;
+  /** 展示名，比如 main、origin/main、v2.1.0。 */
+  name: string;
+  kind: "local" | "remote" | "tag";
+  /** 远端分支所属的 remote 名称，比如 origin。 */
+  remote?: string;
+  /** 远端分支去掉 remote 前缀后的短名，比如 main。 */
+  shortName?: string;
+  /** 指向的目标提交 SHA（tag 会剥壳到真实 commit SHA）。 */
+  sha: string;
+  current?: boolean;
+  upstream?: string;
+  /** 创建或最近提交时间戳（秒）。 */
+  date?: number;
+};
+
+/** Git 仓库总览：HEAD 状态、全部分支/标签与工作区未提交文件数。 */
+export type GitRepoOverview = {
+  isGitRepo: boolean;
+  unborn: boolean;
+  detached: boolean;
+  currentBranch: string | null;
+  headSha: string | null;
+  headShort?: string;
+  localBranches: GitRefEntry[];
+  remoteBranches: GitRefEntry[];
+  tags: GitRefEntry[];
+  uncommittedCount: number;
+};
+
+/** 提交记录树中的单条提交节点。 */
+export type GitLogCommit = {
+  sha: string;
+  shortSha: string;
+  parents: string[];
+  subject: string;
+  authorName: string;
+  authorEmail: string;
+  /** 提交时间戳（秒）。 */
+  timestamp: number;
+};
+
+/** 查询提交记录树的筛选与分页参数。 */
+export type GitLogQuery = {
+  /** 为空或 "all" 时看全部分支；传 "HEAD" 或完整/短引用名则只看对应历史。 */
+  ref?: string;
+  search?: string;
+  limit?: number;
+  skip?: number;
+};
+
+/** 提交记录树分页结果。 */
+export type GitLogResult = {
+  commits: GitLogCommit[];
+  hasMore: boolean;
+};
+
+/** 改动文件状态字母：A 新增、M 修改、D 删除、R 重命名、C 复制、T 类型变更、U 未跟踪。 */
+export type GitChangedFileStatus = "A" | "M" | "D" | "R" | "C" | "T" | "U";
+
+/** 单次提交或未提交工作区中的一条改动文件记录。 */
+export type GitChangedFile = {
+  path: string;
+  oldPath?: string;
+  status: GitChangedFileStatus;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+};
+
+/** 某次提交的完整元信息、所属分支与改动文件清单。 */
+export type GitCommitDetail = {
+  sha: string;
+  shortSha: string;
+  parents: string[];
+  subject: string;
+  body: string;
+  authorName: string;
+  authorEmail: string;
+  timestamp: number;
+  branches: string[];
+  files: GitChangedFile[];
+};
+
+/** 请求单个文件 diff 时的目标定位。 */
+export type GitFileDiffTarget =
+  | {
+      kind: "commit";
+      sha: string;
+      path: string;
+      oldPath?: string;
+      ignoreWhitespace?: boolean;
+    }
+  | {
+      kind: "uncommitted";
+      path: string;
+      oldPath?: string;
+      status?: GitChangedFileStatus;
+      ignoreWhitespace?: boolean;
+    };
+
+/** 单个文件的 diff 返回内容。 */
+export type GitFileDiffResult = {
+  path: string;
+  oldPath?: string;
+  patch: string;
+  rawKind?: "add" | "delete";
+  binary: boolean;
+  tooLarge?: boolean;
+};
+
 export interface DesktopApi {
   /** 统一 AI 模型配置（笔记 AI、语音输入、截屏翻译共用）。 */
   ai: {
@@ -570,6 +684,16 @@ export interface DesktopApi {
     gitSwitchBranch(cwd: string, input: GitSwitchBranchInput): Promise<GitBranchActionResult>;
     /** 新建本地分支并立即切换过去。 */
     gitCreateBranch(cwd: string, input: GitCreateBranchInput): Promise<GitBranchActionResult>;
+    /** 获取仓库分支、标签、HEAD 与未提交计数总览。 */
+    gitOverview(cwd: string): Promise<GitRepoOverview>;
+    /** 读取带父子关系的提交记录列表，支持分支筛选、搜索与分页。 */
+    gitLog(cwd: string, query?: GitLogQuery): Promise<GitLogResult>;
+    /** 读取单次提交的完整说明、所属分支与改动文件列表。 */
+    gitCommitDetail(cwd: string, sha: string): Promise<GitCommitDetail>;
+    /** 列出当前工作区未提交的改动文件。 */
+    gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]>;
+    /** 读取单个文件在某次提交或工作区中的 diff 改动。 */
+    gitFileDiff(cwd: string, target: GitFileDiffTarget): Promise<GitFileDiffResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -802,6 +926,11 @@ export const channels = {
   filesGitListBranches: "files:git-list-branches",
   filesGitSwitchBranch: "files:git-switch-branch",
   filesGitCreateBranch: "files:git-create-branch",
+  filesGitOverview: "files:git-overview",
+  filesGitLog: "files:git-log",
+  filesGitCommitDetail: "files:git-commit-detail",
+  filesGitUncommittedFiles: "files:git-uncommitted-files",
+  filesGitFileDiff: "files:git-file-diff",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",
