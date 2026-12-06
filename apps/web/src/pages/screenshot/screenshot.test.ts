@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeLoupeDrawSpec,
+  computeLoupePosition,
   computeToolbarPosition,
   constrainShapePoint,
+  formatRgbHex,
   hitTestHandle,
   moveRect,
   normalizeRect,
@@ -91,6 +94,50 @@ describe("截屏几何与工具栏定位", () => {
       x: 728,
       y: 748,
       placement: "inside",
+    });
+  });
+
+  it("formats hex colors and computes loupe placement and pixel-aligned crop spec", () => {
+    expect(formatRgbHex(0, 0, 0)).toBe("#000000");
+    expect(formatRgbHex(255, 16, 171)).toBe("#FF10AB");
+    expect(formatRgbHex(-10, 299, 12.6)).toBe("#00FF0D");
+
+    expect(computeLoupePosition({ x: 100, y: 120 }, { width: 112, height: 152 }, bounds)).toEqual({
+      x: 118,
+      y: 138,
+    });
+    expect(computeLoupePosition({ x: 1150, y: 760 }, { width: 112, height: 152 }, bounds)).toEqual({
+      x: 1020,
+      y: 590,
+    });
+    // 极小视口时兜底夹紧在视口内
+    expect(
+      computeLoupePosition(
+        { x: 10, y: 10 },
+        { width: 112, height: 152 },
+        { width: 120, height: 160 },
+      ),
+    ).toEqual({ x: 8, y: 8 });
+
+    // 居中像素：11×11 源图铺满 110×110 画布
+    expect(computeLoupeDrawSpec(50, 60, { width: 200, height: 200 }, 11, 110)).toEqual({
+      centerPx: { x: 50, y: 60 },
+      src: { x: 45, y: 55, width: 11, height: 11 },
+      dst: { x: 0, y: 0, width: 110, height: 110 },
+    });
+
+    // 左上角 (0, 0)：只裁出右下方 6×6 像素并落到画布 (50, 50) 起，中心准星仍对准 (0, 0)
+    expect(computeLoupeDrawSpec(0, 0, { width: 200, height: 200 }, 11, 110)).toEqual({
+      centerPx: { x: 0, y: 0 },
+      src: { x: 0, y: 0, width: 6, height: 6 },
+      dst: { x: 50, y: 50, width: 60, height: 60 },
+    });
+
+    // 右下角 (199, 199)：只裁出左上方 6×6 像素并落到画布 (0, 0) 起，中心准星仍对准 (199, 199)
+    expect(computeLoupeDrawSpec(250, 250, { width: 200, height: 200 }, 11, 110)).toEqual({
+      centerPx: { x: 199, y: 199 },
+      src: { x: 194, y: 194, width: 6, height: 6 },
+      dst: { x: 0, y: 0, width: 60, height: 60 },
     });
   });
 });

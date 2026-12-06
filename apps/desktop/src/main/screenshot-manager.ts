@@ -95,6 +95,7 @@ type ActiveDisplayEntry = {
   window: BrowserWindow;
   pngBytes: Uint8Array;
   isCursorDisplay: boolean;
+  initialCursor?: { x: number; y: number };
   shown: boolean;
   readyTimer?: ReturnType<typeof setTimeout>;
 };
@@ -398,12 +399,25 @@ export class ScreenshotManager {
         window.webContents.on("will-navigate", (event) => event.preventDefault());
 
         const isCursorDisplay = display.id === cursorDisplay.id;
+        const initialCursor = isCursorDisplay
+          ? {
+              x: Math.max(
+                0,
+                Math.min(display.bounds.width, Math.round(cursorPoint.x - display.bounds.x)),
+              ),
+              y: Math.max(
+                0,
+                Math.min(display.bounds.height, Math.round(cursorPoint.y - display.bounds.y)),
+              ),
+            }
+          : undefined;
         const entry: ActiveDisplayEntry = {
           displayId,
           display,
           window,
           pngBytes,
           isCursorDisplay,
+          ...(initialCursor ? { initialCursor } : {}),
           shown: false,
         };
         entry.readyTimer = setTimeout(() => {
@@ -455,6 +469,7 @@ export class ScreenshotManager {
       logicalHeight: entry.display.bounds.height,
       scaleFactor: entry.display.scaleFactor || 1,
       isCursorDisplay: entry.isCursorDisplay,
+      ...(entry.initialCursor ? { initialCursor: entry.initialCursor } : {}),
       imageBytes: new Uint8Array(entry.pngBytes),
       defaultTargetLanguage: session.defaultTargetLanguage,
       hasTranslateAiKey: session.hasTranslateAiKey,

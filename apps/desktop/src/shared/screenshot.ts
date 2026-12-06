@@ -30,6 +30,8 @@ export type ScreenshotCapturePayload = {
   logicalHeight: number;
   scaleFactor: number;
   isCursorDisplay: boolean;
+  /** 触发截屏瞬间光标在当前屏幕内的逻辑坐标，用于首帧直接出现放大镜。 */
+  initialCursor?: { x: number; y: number };
   imageBytes: Uint8Array;
   defaultTargetLanguage: ScreenshotTargetLanguage;
   hasTranslateAiKey: boolean;

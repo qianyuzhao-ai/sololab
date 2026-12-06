@@ -319,4 +319,37 @@ describe("ScreenshotManager 窗口激活与焦点恢复", () => {
     expect(onOpenSettings).toHaveBeenCalledWith("/settings/ai");
     expect(restoreAppFocus).not.toHaveBeenCalled();
   });
+
+  it("getSession 只给光标所在屏带上夹紧后的初始坐标，副屏不误显示放大镜", async () => {
+    hoisted.screenMock.getAllDisplays.mockReturnValue([
+      { id: 1, bounds: { x: 0, y: 0, width: 1440, height: 900 }, scaleFactor: 2 },
+      { id: 2, bounds: { x: 1440, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
+    ]);
+    hoisted.screenMock.getCursorScreenPoint.mockReturnValue({ x: 3500, y: -12 });
+    hoisted.screenMock.getDisplayNearestPoint.mockReturnValue({
+      id: 2,
+      bounds: { x: 1440, y: 0, width: 1920, height: 1080 },
+      scaleFactor: 1,
+    });
+    hoisted.desktopCapturerMock.getSources.mockResolvedValue([
+      { display_id: "1", thumbnail: { isEmpty: () => false, toPNG: () => hoisted.fakePng } },
+      { display_id: "2", thumbnail: { isEmpty: () => false, toPNG: () => hoisted.fakePng } },
+    ]);
+
+    const { manager } = createManager({ frontmostPid: 43210 });
+    await manager.startCapture({ trigger: "shortcut" });
+
+    const url = hoisted.windows[0]?.loadURL.mock.calls[0]?.[0] as string;
+    const captureId = extractCaptureId(url);
+
+    const primarySession = manager.getSession(captureId, "1");
+    expect(primarySession.isCursorDisplay).toBe(false);
+    expect(primarySession.initialCursor).toBeUndefined();
+
+    const secondarySession = manager.getSession(captureId, "2");
+    expect(secondarySession.isCursorDisplay).toBe(true);
+    expect(secondarySession.initialCursor).toEqual({ x: 1920, y: 0 });
+
+    manager.destroy();
+  });
 });
