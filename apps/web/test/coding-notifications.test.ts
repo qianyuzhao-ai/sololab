@@ -41,6 +41,41 @@ describe("coding notifications", () => {
     expect(
       isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: "s1", rightExpanded: true }),
     ).toBe(false);
+
+    // 多分屏可见会话集合：任意已打开窗格里的会话都视为当前可见
+    const visible = new Set(["s1", "s2"]);
+    expect(
+      isSessionVisibleInUi("s1", {
+        pathname: "/",
+        activeSessionId: "s1",
+        visibleSessionIds: visible,
+        rightExpanded: false,
+      }),
+    ).toBe(true);
+    expect(
+      isSessionVisibleInUi("s2", {
+        pathname: "/",
+        activeSessionId: "s1",
+        visibleSessionIds: visible,
+        rightExpanded: false,
+      }),
+    ).toBe(true);
+    expect(
+      isSessionVisibleInUi("s3", {
+        pathname: "/",
+        activeSessionId: "s1",
+        visibleSessionIds: visible,
+        rightExpanded: false,
+      }),
+    ).toBe(false);
+    expect(
+      isSessionVisibleInUi("s2", {
+        pathname: "/",
+        activeSessionId: "s1",
+        visibleSessionIds: visible,
+        rightExpanded: true,
+      }),
+    ).toBe(false);
   });
 
   it("识别各种主动取消的错误", () => {

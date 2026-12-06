@@ -3,6 +3,11 @@ import { Check, Copy, Settings, Terminal } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import {
+  readPersistedSplitLayout,
+  type SplitWorkspaceState,
+  writePersistedSplitLayout,
+} from "../../lib/coding/split-layout.ts";
 import { useAgent } from "../../lib/coding/use-agent.tsx";
 import type { LaunchSplashStage } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
@@ -116,9 +121,15 @@ export function CodingPage({
   const { state, connect, restart, markAuthRequired } = useAgent();
   const [selection, setSelection] = useState(readSelection);
   const [restoreOnStart] = useState(() => getPreferences().codingRestoreLastSession);
+  const [initialRestoreLayout] = useState(() =>
+    restoreOnStart ? readPersistedSplitLayout() : undefined,
+  );
   const changeSelection = useCallback((next?: CodingSessionSelection) => {
     setSelection(next);
     writeSelection(next);
+  }, []);
+  const handleLayoutChange = useCallback((next: SplitWorkspaceState) => {
+    writePersistedSplitLayout(next);
   }, []);
 
   useEffect(() => {
@@ -160,8 +171,10 @@ export function CodingPage({
               ? selection
               : undefined
           }
+          restoreLayout={restoreOnStart ? initialRestoreLayout : undefined}
           defaultDraftProject={selection?.project}
           onSessionChange={changeSelection}
+          onLayoutChange={handleLayoutChange}
           onAuthRequired={markAuthRequired}
           onInitialLoadReady={onInitialLoadReady}
         />

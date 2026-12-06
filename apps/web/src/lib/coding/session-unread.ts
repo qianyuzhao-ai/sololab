@@ -24,9 +24,13 @@ export function resolveSessionIndicator(input: {
 export function markSessionUnread(
   current: ReadonlySet<string>,
   sessionId: string,
-  activeSessionId?: string,
+  activeOrVisible?: string | ReadonlySet<string>,
 ): Set<string> {
-  if (!sessionId || sessionId === activeSessionId || current.has(sessionId)) {
+  const isVisible =
+    typeof activeOrVisible === "string"
+      ? sessionId === activeOrVisible
+      : Boolean(activeOrVisible?.has(sessionId));
+  if (!sessionId || isVisible || current.has(sessionId)) {
     return current as Set<string>;
   }
   const next = new Set(current);

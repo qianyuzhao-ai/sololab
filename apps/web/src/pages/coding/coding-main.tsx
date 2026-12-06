@@ -276,6 +276,8 @@ type CodingMainProps = {
   onAuthRequired: (message: string) => void;
   onSlashAction: (action: "new" | "diff") => Promise<void>;
   canCreateDraft: boolean;
+  /** 多分屏时只有当前焦点窗格会接收右侧面板推送过来的文本、引用与附件。 */
+  isFocused?: boolean;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -333,6 +335,7 @@ function CodingMainContent({
   onAuthRequired,
   onSlashAction,
   canCreateDraft,
+  isFocused = true,
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
@@ -884,9 +887,9 @@ function CodingMainContent({
   }
 
   // 浏览器「发给 AI」：填进输入框，由人确认再发。
-  // 输入框未显示时不消费消息，让外层工作台自动打开新聊天草稿后再由新挂载的输入框接走。
+  // 输入框未显示或当前窗格未聚焦时不消费消息，交给外层工作台和焦点窗格处理。
   useEffect(() => {
-    if (!hasComposer) return;
+    if (!hasComposer || !isFocused) return;
     return composerRequests.subscribe((request) => {
       if (!request.text) return false;
       if (request.project !== undefined && request.project !== project) return false;
@@ -903,11 +906,11 @@ function CodingMainContent({
       setComposerFocus((value) => value + 1);
       return true;
     });
-  }, [hasComposer, project]);
+  }, [hasComposer, isFocused, project]);
 
   // 右侧笔记/画布「引用到对话」：把条目作为 @ 内联标签插入输入框光标处。
   useEffect(() => {
-    if (!hasComposer) return;
+    if (!hasComposer || !isFocused) return;
     return mentionRequests.subscribe((mention) => {
       let pos = Math.max(0, Math.min(cursorPosRef.current, draftRef.current.length));
       const covering = tokensRef.current.find((token) => token.from < pos && pos < token.to);
@@ -932,11 +935,11 @@ function CodingMainContent({
       setComposerFocus((value) => value + 1);
       return true;
     });
-  }, [hasComposer]);
+  }, [hasComposer, isFocused]);
 
   // 文件树右键「作为上下文附加」：只收当前项目的。
   useEffect(() => {
-    if (!hasComposer) return;
+    if (!hasComposer || !isFocused) return;
     return attachmentRequests.subscribe((request) => {
       if (!project || request.project !== project) return false;
       setAttachments((current) =>
@@ -953,7 +956,7 @@ function CodingMainContent({
       );
       return true;
     });
-  }, [hasComposer, project]);
+  }, [hasComposer, isFocused, project]);
 
   function addAttachments(paths: [string, AttachmentKind][]) {
     setAttachments((current) => {

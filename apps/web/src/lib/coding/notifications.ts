@@ -18,6 +18,7 @@ import type { AgentTurn } from "./session-reducer.ts";
 export type CodingUiViewState = {
   pathname: string;
   activeSessionId?: string;
+  visibleSessionIds?: ReadonlySet<string>;
   rightExpanded: boolean;
 };
 
@@ -29,14 +30,11 @@ function truncateText(text: string, maxLength: number): string {
   return `${text.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
 }
 
-/** 只有主窗口在 Coding 页、没被右侧全屏盖住且正停在目标会话时，才算用户在当前对话框。 */
+/** 只有主窗口在 Coding 页、没被右侧全屏盖住且目标会话正显示在任一聊天窗格时，才算用户在当前对话框。 */
 export function isSessionVisibleInUi(sessionId: string, view: CodingUiViewState): boolean {
-  return (
-    Boolean(sessionId) &&
-    view.pathname === "/" &&
-    !view.rightExpanded &&
-    view.activeSessionId === sessionId
-  );
+  if (!sessionId || view.pathname !== "/" || view.rightExpanded) return false;
+  if (view.visibleSessionIds) return view.visibleSessionIds.has(sessionId);
+  return view.activeSessionId === sessionId;
 }
 
 /** 识别用户主动取消/插话打断导致的错误，避免误发「任务出错」通知。 */

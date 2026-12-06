@@ -60,6 +60,11 @@ describe("session-unread", () => {
     const cleared = markSessionRead(updated, "s2");
     expect(cleared.has("s2")).toBe(false);
     expect(markSessionRead(cleared, "s2")).toBe(cleared);
+
+    // 多分屏时可见窗格集合中的所有会话都不标未读
+    const visible = new Set(["s1", "s3"]);
+    expect(markSessionUnread(initial, "s3", visible)).toBe(initial);
+    expect(markSessionUnread(initial, "s4", visible).has("s4")).toBe(true);
   });
 
   it("支持读写持久化存储并在清空后移除键", () => {

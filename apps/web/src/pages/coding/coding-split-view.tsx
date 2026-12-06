@@ -1,0 +1,707 @@
+import type { AgentPresetId, AgentSessionInfo } from "@sololab/desktop/api";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUp,
+  Columns2,
+  Folder,
+  Rows2,
+  X,
+} from "lucide-react";
+import { type DragEvent, type ReactNode, useEffect, useState } from "react";
+import { Button } from "../../components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "../../components/ui/resizable.tsx";
+import type { SessionIndicator } from "../../lib/coding/session-unread.ts";
+import {
+  type ChatPane,
+  countPanes,
+  type DropZone,
+  MAX_SPLIT_PANES,
+  resolveDropZone,
+  type SplitBranchNode,
+  type SplitLayoutNode,
+  type SplitWorkspaceState,
+} from "../../lib/coding/split-layout.ts";
+import { cn } from "../../lib/utils.ts";
+
+/** 自定义拖拽 MIME：避免写 text/plain 或 Files，以免干扰输入框或文件附件拖放。 */
+export const CHAT_DRAG_MIME = "application/x-sololab-chat-session";
+
+export type ChatDragPayload =
+  | {
+      kind: "sidebar-session";
+      session: {
+        sessionId: string;
+        cwd: string;
+        project?: string;
+        presetId?: AgentPresetId;
+      };
+      info: AgentSessionInfo;
+      title: string;
+    }
+  | {
+      kind: "sidebar-new-chat";
+      project: string | null;
+      title: string;
+    }
+  | {
+      kind: "pane";
+      paneId: string;
+      title: string;
+    };
+
+export type PaneMeta = {
+  title: string;
+  projectLabel?: string;
+  projectPath?: string;
+  indicator?: SessionIndicator;
+};
+
+type CodingSplitViewProps = {
+  workspace: SplitWorkspaceState;
+  draggingPayload: ChatDragPayload | null;
+  canSplitDrag: boolean;
+  getPaneMeta: (pane: ChatPane) => PaneMeta;
+  renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  onFocusPane: (paneId: string) => void;
+  onClosePane: (paneId: string) => void;
+  onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
+  onBranchResize: (splitId: string, sizes: [number, number]) => void;
+  onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
+  onEndDrag: () => void;
+  onDropOnPane: (targetPaneId: string, zone: DropZone) => void;
+};
+
+function childPanelId(node: SplitLayoutNode): string {
+  return node.type === "leaf" ? `coding-split-leaf-${node.paneId}` : `coding-split-node-${node.id}`;
+}
+
+function hasChatDragType(event: DragEvent<HTMLElement>): boolean {
+  const types = event.dataTransfer?.types;
+  if (!types) return false;
+  return Array.from(types).includes(CHAT_DRAG_MIME);
+}
+
+function dropZonePreviewClass(zone: DropZone): string {
+  switch (zone) {
+    case "top":
+      return "inset-x-2 top-2 h-[calc(50%-0.5rem)]";
+    case "bottom":
+      return "inset-x-2 bottom-2 h-[calc(50%-0.5rem)]";
+    case "left":
+      return "inset-y-2 left-2 w-[calc(50%-0.5rem)]";
+    case "right":
+      return "inset-y-2 right-2 w-[calc(50%-0.5rem)]";
+    case "center":
+      return "inset-2";
+  }
+}
+
+function dropZoneHint(
+  zone: DropZone,
+  payload: ChatDragPayload,
+  canSplit: boolean,
+): { icon: ReactNode; label: string } {
+  switch (zone) {
+    case "top":
+      return { icon: <ArrowUp aria-hidden="true" className="size-3.5" />, label: "上方分屏" };
+    case "bottom":
+      return { icon: <ArrowDown aria-hidden="true" className="size-3.5" />, label: "下方分屏" };
+    case "left":
+      return { icon: <ArrowLeft aria-hidden="true" className="size-3.5" />, label: "左侧分屏" };
+    case "right":
+      return { icon: <ArrowRight aria-hidden="true" className="size-3.5" />, label: "右侧分屏" };
+    case "center":
+      if (payload.kind === "pane") {
+        return {
+          icon: <ArrowLeftRight aria-hidden="true" className="size-3.5" />,
+          label: "互换位置",
+        };
+      }
+      return {
+        icon: <ArrowLeftRight aria-hidden="true" className="size-3.5" />,
+        label: canSplit ? "替换此窗格" : `已达 ${MAX_SPLIT_PANES} 屏上限 · 替换此窗格`,
+      };
+  }
+}
+
+function DropZoneOverlay({
+  draggingPayload,
+  canSplitDrag,
+  onDropZone,
+  onEndDrag,
+  ariaLabel,
+}: {
+  draggingPayload: ChatDragPayload;
+  canSplitDrag: boolean;
+  onDropZone: (zone: DropZone) => void;
+  onEndDrag: () => void;
+  ariaLabel: string;
+}) {
+  const [activeZone, setActiveZone] = useState<DropZone | null>(null);
+
+  const computeZone = (event: DragEvent<HTMLElement>): DropZone => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return activeZone ?? "center";
+    }
+    return resolveDropZone({
+      relX: (event.clientX - rect.left) / rect.width,
+      relY: (event.clientY - rect.top) / rect.height,
+      canSplit: canSplitDrag,
+      allowCenter: true,
+    });
+  };
+
+  const hint = activeZone ? dropZoneHint(activeZone, draggingPayload, canSplitDrag) : null;
+
+  return (
+    <section
+      data-split-drop-overlay
+      aria-label={ariaLabel}
+      className="absolute inset-0 z-40"
+      onDragEnter={(event) => {
+        if (!hasChatDragType(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setActiveZone(computeZone(event));
+      }}
+      onDragOver={(event) => {
+        if (!hasChatDragType(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = draggingPayload.kind === "pane" ? "move" : "copy";
+        }
+        const nextZone = computeZone(event);
+        setActiveZone((current) => (current === nextZone ? current : nextZone));
+      }}
+      onDragLeave={(event) => {
+        const nextTarget = event.relatedTarget as Node | null;
+        if (nextTarget && event.currentTarget.contains(nextTarget)) return;
+        setActiveZone(null);
+      }}
+      onDrop={(event) => {
+        if (!hasChatDragType(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const zone = computeZone(event);
+        setActiveZone(null);
+        onDropZone(zone);
+        onEndDrag();
+      }}
+    >
+      {activeZone && hint && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute flex items-center justify-center rounded-xl border-2 border-ring bg-accent/55 shadow-sm transition-all duration-75",
+            dropZonePreviewClass(activeZone),
+          )}
+        >
+          <span className="flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-sm">
+            {hint.icon}
+            <span>{hint.label}</span>
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** 打开插件页时如果从左侧栏拖过来会话，允许直接放下切回对话并分屏。 */
+export function PluginsDropOverlay({
+  draggingPayload,
+  canSplitDrag,
+  onDrop,
+  onEndDrag,
+}: {
+  draggingPayload: ChatDragPayload | null;
+  canSplitDrag: boolean;
+  onDrop: (zone: DropZone) => void;
+  onEndDrag: () => void;
+}) {
+  if (!draggingPayload || draggingPayload.kind === "pane") return null;
+  return (
+    <DropZoneOverlay
+      draggingPayload={draggingPayload}
+      canSplitDrag={canSplitDrag}
+      onDropZone={onDrop}
+      onEndDrag={onEndDrag}
+      ariaLabel="拖放会话到此处"
+    />
+  );
+}
+
+function PaneStatusDot({
+  indicator,
+  isFocused,
+}: {
+  indicator?: SessionIndicator;
+  isFocused: boolean;
+}) {
+  if (indicator === "approval") {
+    return (
+      <span
+        role="img"
+        aria-label="等待权限审批"
+        title="等待权限审批"
+        className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
+      />
+    );
+  }
+  if (indicator === "running") {
+    return (
+      <span
+        role="img"
+        aria-label="正在回复"
+        title="正在回复"
+        className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
+      />
+    );
+  }
+  if (indicator === "unread") {
+    return (
+      <span
+        role="img"
+        aria-label="回复完成，未读"
+        title="回复完成（未读）"
+        className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "size-1.5 shrink-0 rounded-full transition-colors",
+        isFocused ? "bg-foreground/80" : "bg-muted-foreground/30",
+      )}
+    />
+  );
+}
+
+function ChatPaneHeader({
+  pane,
+  meta,
+  isFocused,
+  canSplitMore,
+  onSplitNewDraft,
+  onClosePane,
+  onStartPaneDrag,
+  onEndDrag,
+}: {
+  pane: ChatPane;
+  meta: PaneMeta;
+  isFocused: boolean;
+  canSplitMore: boolean;
+  onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
+  onClosePane: (paneId: string) => void;
+  onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
+  onEndDrag: () => void;
+}) {
+  return (
+    <header
+      data-pane-header
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 select-none",
+        isFocused
+          ? "bg-muted/45 text-foreground shadow-[inset_0_2px_0_0_var(--primary)]"
+          : "bg-background text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <button
+        type="button"
+        draggable
+        onDragStart={(event) => onStartPaneDrag(pane, event)}
+        onDragEnd={onEndDrag}
+        aria-label={`拖动或聚焦窗格：${meta.title}`}
+        className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 text-left outline-none focus-visible:underline active:cursor-grabbing"
+      >
+        <PaneStatusDot indicator={meta.indicator} isFocused={isFocused} />
+        {meta.projectLabel && (
+          <span
+            className="flex shrink-0 items-center gap-1 rounded bg-muted/70 px-1.5 py-0.5 text-xs text-muted-foreground"
+            title={meta.projectPath}
+          >
+            <Folder aria-hidden="true" className="size-3 shrink-0" />
+            <span className="max-w-28 truncate">{meta.projectLabel}</span>
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate text-xs font-medium" title={meta.title}>
+          {meta.title}
+        </span>
+      </button>
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {canSplitMore && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="分屏操作"
+                title="分屏操作"
+              >
+                <Columns2 aria-hidden="true" className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-max whitespace-nowrap">
+              <DropdownMenuItem onSelect={() => onSplitNewDraft(pane.id, "right")}>
+                <Columns2 aria-hidden="true" />
+                向右分屏新建
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onSplitNewDraft(pane.id, "bottom")}>
+                <Rows2 aria-hidden="true" />
+                向下分屏新建
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="关闭此分屏"
+          title="关闭此分屏"
+          onClick={() => onClosePane(pane.id)}
+        >
+          <X aria-hidden="true" className="size-3.5" />
+        </Button>
+      </div>
+    </header>
+  );
+}
+
+function PaneSlot({
+  pane,
+  meta,
+  isFocused,
+  isSplit,
+  canSplitMore,
+  draggingPayload,
+  canSplitDrag,
+  renderPane,
+  onFocusPane,
+  onClosePane,
+  onSplitNewDraft,
+  onStartPaneDrag,
+  onEndDrag,
+  onDropOnPane,
+}: {
+  pane: ChatPane;
+  meta: PaneMeta;
+  isFocused: boolean;
+  isSplit: boolean;
+  canSplitMore: boolean;
+  draggingPayload: ChatDragPayload | null;
+  canSplitDrag: boolean;
+  renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  onFocusPane: (paneId: string) => void;
+  onClosePane: (paneId: string) => void;
+  onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
+  onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
+  onEndDrag: () => void;
+  onDropOnPane: (targetPaneId: string, zone: DropZone) => void;
+}) {
+  const isSameSessionPane =
+    draggingPayload?.kind === "sidebar-session" &&
+    pane.content.kind === "session" &&
+    pane.content.sessionId === draggingPayload.session.sessionId;
+  const showOverlay =
+    draggingPayload !== null &&
+    !(draggingPayload.kind === "pane" && draggingPayload.paneId === pane.id) &&
+    !isSameSessionPane;
+  const [overlayKey, setOverlayKey] = useState(0);
+
+  useEffect(() => {
+    if (!showOverlay) setOverlayKey((n) => n + 1);
+  }, [showOverlay]);
+
+  return (
+    <div
+      data-pane-id={pane.id}
+      data-pane-project={meta.projectPath ?? ""}
+      data-focused={isFocused ? "true" : "false"}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      onPointerDownCapture={() => onFocusPane(pane.id)}
+      onFocusCapture={() => onFocusPane(pane.id)}
+    >
+      {isSplit && (
+        <ChatPaneHeader
+          pane={pane}
+          meta={meta}
+          isFocused={isFocused}
+          canSplitMore={canSplitMore}
+          onSplitNewDraft={onSplitNewDraft}
+          onClosePane={onClosePane}
+          onStartPaneDrag={onStartPaneDrag}
+          onEndDrag={onEndDrag}
+        />
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {renderPane(pane, { isFocused, isSplit })}
+      </div>
+      {showOverlay && draggingPayload && (
+        <DropZoneOverlay
+          key={overlayKey}
+          draggingPayload={draggingPayload}
+          canSplitDrag={canSplitDrag}
+          onDropZone={(zone) => onDropOnPane(pane.id, zone)}
+          onEndDrag={onEndDrag}
+          ariaLabel={`放置到 ${meta.title}`}
+        />
+      )}
+    </div>
+  );
+}
+
+function SplitTreeNode({
+  node,
+  workspace,
+  isSplit,
+  canSplitMore,
+  draggingPayload,
+  canSplitDrag,
+  getPaneMeta,
+  renderPane,
+  onFocusPane,
+  onClosePane,
+  onSplitNewDraft,
+  onBranchResize,
+  onStartPaneDrag,
+  onEndDrag,
+  onDropOnPane,
+}: {
+  node: SplitLayoutNode;
+  workspace: SplitWorkspaceState;
+  isSplit: boolean;
+  canSplitMore: boolean;
+  draggingPayload: ChatDragPayload | null;
+  canSplitDrag: boolean;
+  getPaneMeta: (pane: ChatPane) => PaneMeta;
+  renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  onFocusPane: (paneId: string) => void;
+  onClosePane: (paneId: string) => void;
+  onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
+  onBranchResize: (splitId: string, sizes: [number, number]) => void;
+  onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
+  onEndDrag: () => void;
+  onDropOnPane: (targetPaneId: string, zone: DropZone) => void;
+}) {
+  if (node.type === "leaf") {
+    const pane = workspace.panes[node.paneId];
+    if (!pane) return null;
+    return (
+      <PaneSlot
+        pane={pane}
+        meta={getPaneMeta(pane)}
+        isFocused={workspace.focusedPaneId === pane.id}
+        isSplit={isSplit}
+        canSplitMore={canSplitMore}
+        draggingPayload={draggingPayload}
+        canSplitDrag={canSplitDrag}
+        renderPane={renderPane}
+        onFocusPane={onFocusPane}
+        onClosePane={onClosePane}
+        onSplitNewDraft={onSplitNewDraft}
+        onStartPaneDrag={onStartPaneDrag}
+        onEndDrag={onEndDrag}
+        onDropOnPane={onDropOnPane}
+      />
+    );
+  }
+
+  return (
+    <SplitBranch
+      branch={node}
+      workspace={workspace}
+      isSplit={isSplit}
+      canSplitMore={canSplitMore}
+      draggingPayload={draggingPayload}
+      canSplitDrag={canSplitDrag}
+      getPaneMeta={getPaneMeta}
+      renderPane={renderPane}
+      onFocusPane={onFocusPane}
+      onClosePane={onClosePane}
+      onSplitNewDraft={onSplitNewDraft}
+      onBranchResize={onBranchResize}
+      onStartPaneDrag={onStartPaneDrag}
+      onEndDrag={onEndDrag}
+      onDropOnPane={onDropOnPane}
+    />
+  );
+}
+
+function SplitBranch({
+  branch,
+  workspace,
+  isSplit,
+  canSplitMore,
+  draggingPayload,
+  canSplitDrag,
+  getPaneMeta,
+  renderPane,
+  onFocusPane,
+  onClosePane,
+  onSplitNewDraft,
+  onBranchResize,
+  onStartPaneDrag,
+  onEndDrag,
+  onDropOnPane,
+}: {
+  branch: SplitBranchNode;
+  workspace: SplitWorkspaceState;
+  isSplit: boolean;
+  canSplitMore: boolean;
+  draggingPayload: ChatDragPayload | null;
+  canSplitDrag: boolean;
+  getPaneMeta: (pane: ChatPane) => PaneMeta;
+  renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  onFocusPane: (paneId: string) => void;
+  onClosePane: (paneId: string) => void;
+  onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
+  onBranchResize: (splitId: string, sizes: [number, number]) => void;
+  onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
+  onEndDrag: () => void;
+  onDropOnPane: (targetPaneId: string, zone: DropZone) => void;
+}) {
+  const firstId = childPanelId(branch.children[0]);
+  const secondId = childPanelId(branch.children[1]);
+
+  return (
+    <ResizablePanelGroup
+      key={branch.id}
+      id={`coding-split-group-${branch.id}`}
+      orientation={branch.direction}
+      defaultLayout={{
+        [firstId]: branch.sizes[0],
+        [secondId]: branch.sizes[1],
+      }}
+      className="min-h-0 min-w-0 flex-1"
+      onLayoutChanged={(layout, meta) => {
+        if (!meta.isUserInteraction) return;
+        const source = meta.requestedLayout ?? layout;
+        const first = source[firstId];
+        const second = source[secondId];
+        if (typeof first === "number" && typeof second === "number") {
+          onBranchResize(branch.id, [first, second]);
+        }
+      }}
+    >
+      <ResizablePanel
+        key={firstId}
+        id={firstId}
+        defaultSize={`${branch.sizes[0]}%`}
+        minSize="15%"
+        className="flex min-h-0 min-w-0"
+      >
+        <SplitTreeNode
+          node={branch.children[0]}
+          workspace={workspace}
+          isSplit={isSplit}
+          canSplitMore={canSplitMore}
+          draggingPayload={draggingPayload}
+          canSplitDrag={canSplitDrag}
+          getPaneMeta={getPaneMeta}
+          renderPane={renderPane}
+          onFocusPane={onFocusPane}
+          onClosePane={onClosePane}
+          onSplitNewDraft={onSplitNewDraft}
+          onBranchResize={onBranchResize}
+          onStartPaneDrag={onStartPaneDrag}
+          onEndDrag={onEndDrag}
+          onDropOnPane={onDropOnPane}
+        />
+      </ResizablePanel>
+
+      <ResizableHandle
+        aria-label={branch.direction === "horizontal" ? "调整左右分屏比例" : "调整上下分屏比例"}
+        className="hover:bg-ring data-[separator=active]:bg-ring"
+      />
+
+      <ResizablePanel
+        key={secondId}
+        id={secondId}
+        defaultSize={`${branch.sizes[1]}%`}
+        minSize="15%"
+        className="flex min-h-0 min-w-0"
+      >
+        <SplitTreeNode
+          node={branch.children[1]}
+          workspace={workspace}
+          isSplit={isSplit}
+          canSplitMore={canSplitMore}
+          draggingPayload={draggingPayload}
+          canSplitDrag={canSplitDrag}
+          getPaneMeta={getPaneMeta}
+          renderPane={renderPane}
+          onFocusPane={onFocusPane}
+          onClosePane={onClosePane}
+          onSplitNewDraft={onSplitNewDraft}
+          onBranchResize={onBranchResize}
+          onStartPaneDrag={onStartPaneDrag}
+          onEndDrag={onEndDrag}
+          onDropOnPane={onDropOnPane}
+        />
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+}
+
+/**
+ * Coding 主对话区自由嵌套分屏容器（最多 4 屏）：
+ * 单屏时不渲染分屏顶栏或嵌套外壳；2~4 屏时递归渲染分隔条、窗格顶栏和拖拽落点预览。
+ */
+export function CodingSplitView({
+  workspace,
+  draggingPayload,
+  canSplitDrag,
+  getPaneMeta,
+  renderPane,
+  onFocusPane,
+  onClosePane,
+  onSplitNewDraft,
+  onBranchResize,
+  onStartPaneDrag,
+  onEndDrag,
+  onDropOnPane,
+}: CodingSplitViewProps) {
+  const paneCount = countPanes(workspace.root);
+  const isSplit = paneCount > 1;
+  const canSplitMore = paneCount < MAX_SPLIT_PANES;
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <SplitTreeNode
+        node={workspace.root}
+        workspace={workspace}
+        isSplit={isSplit}
+        canSplitMore={canSplitMore}
+        draggingPayload={draggingPayload}
+        canSplitDrag={canSplitDrag}
+        getPaneMeta={getPaneMeta}
+        renderPane={renderPane}
+        onFocusPane={onFocusPane}
+        onClosePane={onClosePane}
+        onSplitNewDraft={onSplitNewDraft}
+        onBranchResize={onBranchResize}
+        onStartPaneDrag={onStartPaneDrag}
+        onEndDrag={onEndDrag}
+        onDropOnPane={onDropOnPane}
+      />
+    </div>
+  );
+}
