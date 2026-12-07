@@ -64,6 +64,8 @@ async function runGit(
         maxBuffer: GIT_MAX_BUFFER_BYTES,
         env: {
           ...process.env,
+          LC_MESSAGES: "C",
+          LANGUAGE: "C",
           GIT_TERMINAL_PROMPT: "0",
           GIT_PAGER: "cat",
         },
@@ -408,13 +410,71 @@ export async function gitSwitchBranch(
   return { branch: name };
 }
 
-/** 新建本地分支并立即切换到该分支。 */
+async function resolveStartPoint(
+  root: string,
+  rawStartPoint: string,
+): Promise<{ resolved: string; isRemoteRef: boolean; remoteShort?: string }> {
+  const ref = rawStartPoint.trim();
+  if (
+    !ref ||
+    ref.length > 512 ||
+    ref.startsWith("-") ||
+    ref.includes("..") ||
+    ref.includes("//") ||
+    ref.includes("@{") ||
+    hasControlOrForbiddenChars(ref)
+  ) {
+    throw new Error("起始分支或提交引用不合法。");
+  }
+
+  let resolved = ref;
+  let isRemoteRef = false;
+  let remoteShort: string | undefined;
+
+  if (ref.startsWith("refs/heads/") || ref.startsWith("refs/tags/")) {
+    if (!(await refExists(root, ref))) {
+      throw new Error(`起始引用「${ref}」不存在。`);
+    }
+  } else if (ref.startsWith("refs/remotes/")) {
+    if (!(await refExists(root, ref))) {
+      throw new Error(`起始远端分支「${ref}」不存在。`);
+    }
+    isRemoteRef = true;
+    const remoteNames = await listRemoteNames(root);
+    remoteShort = extractLocalNameFromRemoteRef(ref.slice("refs/remotes/".length), remoteNames);
+  } else if (await refExists(root, `refs/heads/${ref}`)) {
+    resolved = `refs/heads/${ref}`;
+  } else if (await refExists(root, `refs/remotes/${ref}`)) {
+    resolved = `refs/remotes/${ref}`;
+    isRemoteRef = true;
+    const remoteNames = await listRemoteNames(root);
+    remoteShort = extractLocalNameFromRemoteRef(ref, remoteNames);
+  } else if (await refExists(root, `refs/tags/${ref}`)) {
+    resolved = `refs/tags/${ref}`;
+  } else if (!/^[0-9a-f]{4,64}$/i.test(ref)) {
+    throw new Error(`起始引用「${ref}」不存在。`);
+  }
+
+  const commitCheck = await runGit(root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${resolved}^{commit}`,
+  ]);
+  if (commitCheck.exitCode !== 0) {
+    throw new Error(`起始引用「${ref}」不存在或未指向有效提交。`);
+  }
+  return { resolved, isRemoteRef, remoteShort };
+}
+
+/** 新建本地分支，默认立即切换到该分支；也支持仅在指定起点创建而不切换。 */
 export async function gitCreateBranch(
   cwd: string,
   input: GitCreateBranchInput,
 ): Promise<GitBranchActionResult> {
   const root = await ensureGitRepo(cwd);
   const name = validateGitBranchName(input.name);
+  const checkout = input.checkout !== false;
 
   // 再用 git 自带的 --branch 规则复核一次，覆盖更多边缘格式。
   const formatCheck = await runGit(root, ["check-ref-format", "--branch", name]);
@@ -429,18 +489,29 @@ export async function gitCreateBranch(
   const rawStartPoint = input.startPoint?.trim();
   let res: GitExecResult;
   if (rawStartPoint) {
-    const startPoint = validateGitBranchName(rawStartPoint);
-    if (!(await refExists(root, `refs/heads/${startPoint}`))) {
-      throw new Error(`起始分支「${startPoint}」不存在。`);
-    }
-    res = await runGit(root, ["switch", "-c", name, `refs/heads/${startPoint}`]);
+    const start = await resolveStartPoint(root, rawStartPoint);
+    // 基于远端分支新建一个不同名本地分支时加上 --no-track，避免误把新分支推到原上游（比如 origin/main）。
+    const noTrack = start.isRemoteRef && start.remoteShort !== name;
+    res = checkout
+      ? await runGit(root, [
+          "switch",
+          ...(noTrack ? ["--no-track"] : []),
+          "-c",
+          name,
+          start.resolved,
+        ])
+      : await runGit(root, ["branch", ...(noTrack ? ["--no-track"] : []), name, start.resolved]);
   } else {
     const hasHeadCommit = await runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    if (!checkout && hasHeadCommit.exitCode !== 0) {
+      throw new Error("当前仓库还没有任何提交，请勾选创建后切换，或先完成首次提交。");
+    }
     // 刚 git init 还没有任何提交时，git switch -c 在部分 Git 版本下会报 invalid reference，用 checkout -b 更稳。
-    res =
-      hasHeadCommit.exitCode !== 0
+    res = checkout
+      ? hasHeadCommit.exitCode !== 0
         ? await runGit(root, ["checkout", "-b", name])
-        : await runGit(root, ["switch", "-c", name]);
+        : await runGit(root, ["switch", "-c", name])
+      : await runGit(root, ["branch", name]);
   }
 
   if (res.exitCode !== 0) {

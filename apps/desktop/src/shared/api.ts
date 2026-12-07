@@ -463,14 +463,28 @@ export type GitSwitchBranchInput =
 /** 新建分支的参数。 */
 export type GitCreateBranchInput = {
   name: string;
-  /** 基于哪个已有本地分支创建；不填就从当前位置拉。 */
+  /** 基于哪个已有本地分支名、完整引用（refs/...）或提交哈希创建；不填就从当前位置拉。 */
   startPoint?: string;
+  /** 创建后是否立即切换到新分支；默认 true。 */
+  checkout?: boolean;
 };
 
 /** 切换或新建分支后的结果。 */
 export type GitBranchActionResult = {
   branch: string;
 };
+
+/** 一条储藏记录（git stash）。 */
+export type GitStashEntry = {
+  index: number;
+  ref: string;
+  sha: string;
+  message: string;
+  timestamp: number;
+};
+
+/** 当前仓库正在进行的多步操作状态。 */
+export type GitOperationState = "merge" | "rebase" | "cherry-pick" | "revert";
 
 /** 单个 Git 引用（本地分支、远端分支或标签）。 */
 export type GitRefEntry = {
@@ -487,11 +501,19 @@ export type GitRefEntry = {
   sha: string;
   current?: boolean;
   upstream?: string;
+  /** 相对上游分支领先的提交数。 */
+  ahead?: number;
+  /** 相对上游分支落后的提交数。 */
+  behind?: number;
+  /** 上游跟踪分支已在远端被删除（gone）。 */
+  upstreamGone?: boolean;
+  /** 分支已在其他 worktree 中检出。 */
+  checkedOutElsewhere?: boolean;
   /** 创建或最近提交时间戳（秒）。 */
   date?: number;
 };
 
-/** Git 仓库总览：HEAD 状态、全部分支/标签与工作区未提交文件数。 */
+/** Git 仓库总览：HEAD 状态、全部分支/标签、储藏与工作区状态。 */
 export type GitRepoOverview = {
   isGitRepo: boolean;
   unborn: boolean;
@@ -503,6 +525,14 @@ export type GitRepoOverview = {
   remoteBranches: GitRefEntry[];
   tags: GitRefEntry[];
   uncommittedCount: number;
+  /** 已配置的远端名称列表（按最长前缀优先排序）。 */
+  remotes?: string[];
+  /** 当前储藏列表（仅仓库有效时返回）。 */
+  stashes?: GitStashEntry[];
+  /** 正在进行中的合并/变基/拣选/撤销操作。 */
+  operationState?: GitOperationState;
+  /** 工作区尚未解决的冲突文件数。 */
+  conflictCount?: number;
 };
 
 /** 提交记录树中的单条提交节点。 */
@@ -543,6 +573,20 @@ export type GitChangedFile = {
   additions: number;
   deletions: number;
   binary: boolean;
+  /** git status --porcelain 的暂存区状态字母。 */
+  indexStatus?: string;
+  /** git status --porcelain 的工作区状态字母。 */
+  worktreeStatus?: string;
+  /** 是否包含已暂存的改动。 */
+  staged?: boolean;
+  /** 是否包含未暂存的改动（含未跟踪和冲突文件）。 */
+  unstaged?: boolean;
+  /** 是否处于合并冲突状态。 */
+  conflicted?: boolean;
+  stagedAdditions?: number;
+  stagedDeletions?: number;
+  unstagedAdditions?: number;
+  unstagedDeletions?: number;
 };
 
 /** 某次提交的完整元信息、所属分支与改动文件清单。 */
@@ -574,6 +618,8 @@ export type GitFileDiffTarget =
       oldPath?: string;
       status?: GitChangedFileStatus;
       ignoreWhitespace?: boolean;
+      /** 仅在未提交文件查看时区分总 diff、已暂存 diff 与未暂存 diff。 */
+      scope?: "all" | "staged" | "unstaged";
     };
 
 /** 单个文件的 diff 返回内容。 */
@@ -585,6 +631,119 @@ export type GitFileDiffResult = {
   binary: boolean;
   tooLarge?: boolean;
 };
+
+/** Git 写操作统一返回的结果摘要。 */
+export type GitActionMessageResult = {
+  message: string;
+  conflicts?: boolean;
+  sha?: string;
+  branch?: string;
+};
+
+/** 拉取远端引用（Fetch）的参数。 */
+export type GitFetchInput = {
+  remote?: string;
+  prune?: boolean;
+};
+
+/** 拉取并更新当前分支（Pull）的参数。 */
+export type GitPullInput = {
+  mode?: "merge" | "rebase" | "ff-only";
+  remote?: string;
+  branch?: string;
+};
+
+/** 推送分支或标签到远端（Push）的参数。 */
+export type GitPushInput = {
+  remote?: string;
+  branch?: string;
+  setUpstream?: boolean;
+  forceWithLease?: boolean;
+  tags?: boolean;
+};
+
+/** 更新指定本地分支的参数（当前分支走 pull，非当前分支做无检出快进更新）。 */
+export type GitUpdateBranchInput = {
+  name: string;
+  mode?: "merge" | "rebase" | "ff-only";
+};
+
+/** 删除本地或远端分支的参数。 */
+export type GitDeleteBranchInput = {
+  kind: "local" | "remote";
+  name: string;
+  force?: boolean;
+  deleteRemote?: boolean;
+  remote?: string;
+};
+
+/** 重命名本地分支的参数。 */
+export type GitRenameBranchInput = {
+  oldName: string;
+  newName: string;
+};
+
+/** 合并指定引用到当前分支的参数。 */
+export type GitMergeInput = {
+  ref: string;
+  noFf?: boolean;
+};
+
+/** 将当前分支变基到目标引用的参数。 */
+export type GitRebaseInput = {
+  onto: string;
+};
+
+/** 继续、跳过或中止正在进行的合并/变基/拣选/撤销。 */
+export type GitOperationContinueInput = {
+  action: "continue" | "abort" | "skip";
+};
+
+/** 暂存工作区改动参数。 */
+export type GitStageInput = {
+  paths?: string[];
+  all?: boolean;
+};
+
+/** 取消暂存参数。 */
+export type GitUnstageInput = {
+  paths?: string[];
+  all?: boolean;
+};
+
+/** 丢弃工作区改动参数。 */
+export type GitDiscardInput = {
+  paths?: string[];
+  all?: boolean;
+  includeUntracked?: boolean;
+};
+
+/** 提交暂存区（或全部改动）参数。 */
+export type GitCommitInput = {
+  message: string;
+  amend?: boolean;
+  stageAll?: boolean;
+  push?: boolean;
+};
+
+/** 针对单个提交节点的操作参数。 */
+export type GitCommitActionInput =
+  | { action: "checkout"; sha: string }
+  | { action: "cherry-pick"; sha: string }
+  | { action: "revert"; sha: string }
+  | { action: "reset"; sha: string; mode: "soft" | "mixed" | "hard" };
+
+/** 标签创建、推送或删除参数。 */
+export type GitTagActionInput =
+  | { action: "create"; name: string; target?: string; message?: string; push?: boolean }
+  | { action: "delete"; name: string; deleteRemote?: boolean; remote?: string }
+  | { action: "push"; name: string; remote?: string };
+
+/** 储藏（Stash）保存、应用、弹出、建分支或删除参数。 */
+export type GitStashActionInput =
+  | { action: "save"; message?: string; includeUntracked?: boolean }
+  | { action: "apply" | "pop" | "drop"; ref: string }
+  | { action: "branch"; ref: string; branchName: string };
 
 export interface DesktopApi {
   /** 统一 AI 模型配置（笔记 AI、语音输入、截屏翻译共用）。 */
@@ -700,6 +859,38 @@ export interface DesktopApi {
     gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]>;
     /** 读取单个文件在某次提交或工作区中的 diff 改动。 */
     gitFileDiff(cwd: string, target: GitFileDiffTarget): Promise<GitFileDiffResult>;
+    /** 从远端获取最新引用（Fetch）。 */
+    gitFetch(cwd: string, input?: GitFetchInput): Promise<GitActionMessageResult>;
+    /** 从上游拉取并更新当前分支（Pull）。 */
+    gitPull(cwd: string, input?: GitPullInput): Promise<GitActionMessageResult>;
+    /** 推送当前或指定分支/标签到远端（Push）。 */
+    gitPush(cwd: string, input?: GitPushInput): Promise<GitActionMessageResult>;
+    /** 更新本地分支（当前分支走 pull，非当前分支做快进同步）。 */
+    gitUpdateBranch(cwd: string, input: GitUpdateBranchInput): Promise<GitActionMessageResult>;
+    /** 删除本地分支（可选强删与同步删远端）或远端分支。 */
+    gitDeleteBranch(cwd: string, input: GitDeleteBranchInput): Promise<GitActionMessageResult>;
+    /** 重命名本地分支。 */
+    gitRenameBranch(cwd: string, input: GitRenameBranchInput): Promise<GitActionMessageResult>;
+    /** 合并指定分支或提交到当前分支。 */
+    gitMerge(cwd: string, input: GitMergeInput): Promise<GitActionMessageResult>;
+    /** 将当前分支变基到目标分支或引用。 */
+    gitRebase(cwd: string, input: GitRebaseInput): Promise<GitActionMessageResult>;
+    /** 继续、跳过或中止进行中的合并/变基/拣选/撤销操作。 */
+    gitOperation(cwd: string, input: GitOperationContinueInput): Promise<GitActionMessageResult>;
+    /** 暂存工作区指定文件或全部改动。 */
+    gitStage(cwd: string, input: GitStageInput): Promise<GitActionMessageResult>;
+    /** 取消暂存指定文件或全部改动。 */
+    gitUnstage(cwd: string, input: GitUnstageInput): Promise<GitActionMessageResult>;
+    /** 丢弃工作区指定文件或全部未暂存改动。 */
+    gitDiscard(cwd: string, input: GitDiscardInput): Promise<GitActionMessageResult>;
+    /** 创建提交（支持 amend、自动全部暂存与顺带推送）。 */
+    gitCommit(cwd: string, input: GitCommitInput): Promise<GitActionMessageResult>;
+    /** 对指定提交执行检出、拣选、撤销或重置操作。 */
+    gitCommitAction(cwd: string, input: GitCommitActionInput): Promise<GitActionMessageResult>;
+    /** 创建、推送或删除标签。 */
+    gitTagAction(cwd: string, input: GitTagActionInput): Promise<GitActionMessageResult>;
+    /** 保存、应用、弹出、转分支或删除储藏（Stash）。 */
+    gitStashAction(cwd: string, input: GitStashActionInput): Promise<GitActionMessageResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -945,6 +1136,22 @@ export const channels = {
   filesGitCommitDetail: "files:git-commit-detail",
   filesGitUncommittedFiles: "files:git-uncommitted-files",
   filesGitFileDiff: "files:git-file-diff",
+  filesGitFetch: "files:git-fetch",
+  filesGitPull: "files:git-pull",
+  filesGitPush: "files:git-push",
+  filesGitUpdateBranch: "files:git-update-branch",
+  filesGitDeleteBranch: "files:git-delete-branch",
+  filesGitRenameBranch: "files:git-rename-branch",
+  filesGitMerge: "files:git-merge",
+  filesGitRebase: "files:git-rebase",
+  filesGitOperation: "files:git-operation",
+  filesGitStage: "files:git-stage",
+  filesGitUnstage: "files:git-unstage",
+  filesGitDiscard: "files:git-discard",
+  filesGitCommit: "files:git-commit",
+  filesGitCommitAction: "files:git-commit-action",
+  filesGitTagAction: "files:git-tag-action",
+  filesGitStashAction: "files:git-stash-action",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",

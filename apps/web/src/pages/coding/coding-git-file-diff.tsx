@@ -7,6 +7,9 @@ import {
   Columns2,
   List,
   LoaderCircle,
+  Minus,
+  Plus,
+  RotateCcw,
   WrapText,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -31,6 +34,7 @@ export function CodingGitFileDiff({
   project,
   commitSha,
   shortSha,
+  diffScope = "all",
   files,
   activeFile,
   onSelectFile,
@@ -41,11 +45,16 @@ export function CodingGitFileDiff({
   onTreeModeChange,
   onToggleSideBySide,
   onToggleWrap,
+  busyAction,
+  onStageFile,
+  onUnstageFile,
+  onDiscardFile,
   defaultSidebarOpen = false,
 }: {
   project: string;
   commitSha: string;
   shortSha?: string;
+  diffScope?: "all" | "staged" | "unstaged";
   files: readonly GitChangedFile[];
   activeFile: GitChangedFile;
   onSelectFile: (file: GitChangedFile) => void;
@@ -56,10 +65,15 @@ export function CodingGitFileDiff({
   onTreeModeChange: (tree: boolean) => void;
   onToggleSideBySide: () => void;
   onToggleWrap: () => void;
+  busyAction?: string | null;
+  onStageFile?: (file: GitChangedFile) => void;
+  onUnstageFile?: (file: GitChangedFile) => void;
+  onDiscardFile?: (file: GitChangedFile) => void;
   defaultSidebarOpen?: boolean;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(defaultSidebarOpen);
   const isUncommitted = commitSha === UNCOMMITTED_COMMIT_SHA;
+  const busy = Boolean(busyAction);
 
   const diffQuery = useQuery({
     queryKey: [
@@ -70,6 +84,7 @@ export function CodingGitFileDiff({
       activeFile.path,
       activeFile.oldPath ?? "",
       activeFile.status,
+      diffScope,
       ignoreWhitespace,
     ],
     enabled: isDesktop && Boolean(project),
@@ -83,6 +98,7 @@ export function CodingGitFileDiff({
               path: activeFile.path,
               ...(activeFile.oldPath ? { oldPath: activeFile.oldPath } : {}),
               status: activeFile.status,
+              ...(diffScope !== "all" ? { scope: diffScope } : {}),
               ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
             }
           : {
@@ -164,7 +180,13 @@ export function CodingGitFileDiff({
         </Button>
 
         <span className="shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-          {isUncommitted ? "未提交" : (shortSha ?? commitSha.slice(0, 7))}
+          {isUncommitted
+            ? diffScope === "staged"
+              ? "已暂存"
+              : diffScope === "unstaged"
+                ? "未暂存"
+                : "未提交"
+            : (shortSha ?? commitSha.slice(0, 7))}
         </span>
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5" title={fullPathTitle}>
@@ -189,6 +211,50 @@ export function CodingGitFileDiff({
         />
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {isUncommitted && (diffScope === "unstaged" || activeFile.unstaged) && onStageFile && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onStageFile(activeFile)}
+              className="mr-0.5 h-6 px-1.5 text-xs"
+              title="暂存此文件"
+            >
+              <Plus aria-hidden="true" />
+              <span>暂存</span>
+            </Button>
+          )}
+          {isUncommitted &&
+            (diffScope === "staged" || (activeFile.staged && diffScope === "all")) &&
+            onUnstageFile && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onUnstageFile(activeFile)}
+                className="mr-0.5 h-6 px-1.5 text-xs"
+                title="取消暂存此文件"
+              >
+                <Minus aria-hidden="true" />
+                <span>取消暂存</span>
+              </Button>
+            )}
+          {isUncommitted && diffScope !== "staged" && onDiscardFile && (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onDiscardFile(activeFile)}
+              className="mr-0.5 h-6 px-1.5 text-xs text-destructive hover:text-destructive"
+              title="丢弃此文件未暂存改动…"
+            >
+              <RotateCcw aria-hidden="true" />
+              <span>丢弃</span>
+            </Button>
+          )}
           {files.length > 1 && (
             <>
               <Button

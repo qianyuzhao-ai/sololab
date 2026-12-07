@@ -78,6 +78,24 @@ import {
   gitOverview,
   gitUncommittedFiles,
 } from "./git-history.ts";
+import {
+  gitCommit,
+  gitCommitAction,
+  gitDeleteBranch,
+  gitDiscard,
+  gitFetch,
+  gitMerge,
+  gitOperation,
+  gitPull,
+  gitPush,
+  gitRebase,
+  gitRenameBranch,
+  gitStage,
+  gitStashAction,
+  gitTagAction,
+  gitUnstage,
+  gitUpdateBranch,
+} from "./git-operations.ts";
 import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
@@ -1133,9 +1151,11 @@ function registerIpc() {
   handle(channels.filesGitCreateBranch, (_event, cwd: unknown, input: unknown) => {
     const obj = record(input, "新建分支参数不对");
     const startPoint = optionalString(obj.startPoint);
+    const checkout = optionalBoolean(obj.checkout);
     return gitCreateBranch(string(cwd), {
       name: string(obj.name),
       ...(startPoint !== undefined ? { startPoint } : {}),
+      ...(checkout !== undefined ? { checkout } : {}),
     });
   });
   handle(channels.filesGitOverview, (_event, cwd: unknown) => gitOverview(string(cwd)));
@@ -1175,6 +1195,14 @@ function registerIpc() {
     }
     if (kind === "uncommitted") {
       const status = optionalString(obj.status);
+      const scopeRaw = optionalString(obj.scope);
+      const scope =
+        scopeRaw === "all" || scopeRaw === "staged" || scopeRaw === "unstaged"
+          ? scopeRaw
+          : undefined;
+      if (scopeRaw !== undefined && scope === undefined) {
+        throw new Error("未知的未提交 Diff 范围");
+      }
       return gitFileDiff(string(cwd), {
         kind: "uncommitted",
         path,
@@ -1183,9 +1211,218 @@ function registerIpc() {
           ? { status: status as import("../shared/api.ts").GitChangedFileStatus }
           : {}),
         ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+        ...(scope !== undefined ? { scope } : {}),
       });
     }
     throw new Error("未知的 Diff 目标类型");
+  });
+  handle(channels.filesGitFetch, (_event, cwd: unknown, input: unknown) => {
+    const obj = optionalRecord(input);
+    const remote = optionalString(obj.remote);
+    const prune = optionalBoolean(obj.prune);
+    return gitFetch(string(cwd), {
+      ...(remote !== undefined ? { remote } : {}),
+      ...(prune !== undefined ? { prune } : {}),
+    });
+  });
+  handle(channels.filesGitPull, (_event, cwd: unknown, input: unknown) => {
+    const obj = optionalRecord(input);
+    const modeRaw = optionalString(obj.mode);
+    const mode =
+      modeRaw === "merge" || modeRaw === "rebase" || modeRaw === "ff-only" ? modeRaw : undefined;
+    if (modeRaw !== undefined && !mode) throw new Error("未知的拉取模式");
+    const remote = optionalString(obj.remote);
+    const branch = optionalString(obj.branch);
+    return gitPull(string(cwd), {
+      ...(mode !== undefined ? { mode } : {}),
+      ...(remote !== undefined ? { remote } : {}),
+      ...(branch !== undefined ? { branch } : {}),
+    });
+  });
+  handle(channels.filesGitPush, (_event, cwd: unknown, input: unknown) => {
+    const obj = optionalRecord(input);
+    const remote = optionalString(obj.remote);
+    const branch = optionalString(obj.branch);
+    const setUpstream = optionalBoolean(obj.setUpstream);
+    const forceWithLease = optionalBoolean(obj.forceWithLease);
+    const tags = optionalBoolean(obj.tags);
+    return gitPush(string(cwd), {
+      ...(remote !== undefined ? { remote } : {}),
+      ...(branch !== undefined ? { branch } : {}),
+      ...(setUpstream !== undefined ? { setUpstream } : {}),
+      ...(forceWithLease !== undefined ? { forceWithLease } : {}),
+      ...(tags !== undefined ? { tags } : {}),
+    });
+  });
+  handle(channels.filesGitUpdateBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "更新分支参数不对");
+    const modeRaw = optionalString(obj.mode);
+    const mode =
+      modeRaw === "merge" || modeRaw === "rebase" || modeRaw === "ff-only" ? modeRaw : undefined;
+    if (modeRaw !== undefined && !mode) throw new Error("未知的更新模式");
+    return gitUpdateBranch(string(cwd), {
+      name: string(obj.name),
+      ...(mode !== undefined ? { mode } : {}),
+    });
+  });
+  handle(channels.filesGitDeleteBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "删除分支参数不对");
+    const kind = string(obj.kind);
+    if (kind !== "local" && kind !== "remote") throw new Error("未知的分支类型");
+    const force = optionalBoolean(obj.force);
+    const deleteRemote = optionalBoolean(obj.deleteRemote);
+    const remote = optionalString(obj.remote);
+    return gitDeleteBranch(string(cwd), {
+      kind,
+      name: string(obj.name),
+      ...(force !== undefined ? { force } : {}),
+      ...(deleteRemote !== undefined ? { deleteRemote } : {}),
+      ...(remote !== undefined ? { remote } : {}),
+    });
+  });
+  handle(channels.filesGitRenameBranch, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "重命名分支参数不对");
+    return gitRenameBranch(string(cwd), {
+      oldName: string(obj.oldName),
+      newName: string(obj.newName),
+    });
+  });
+  handle(channels.filesGitMerge, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "合并参数不对");
+    const noFf = optionalBoolean(obj.noFf);
+    return gitMerge(string(cwd), {
+      ref: string(obj.ref),
+      ...(noFf !== undefined ? { noFf } : {}),
+    });
+  });
+  handle(channels.filesGitRebase, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "变基参数不对");
+    return gitRebase(string(cwd), { onto: string(obj.onto) });
+  });
+  handle(channels.filesGitOperation, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "操作状态参数不对");
+    const action = string(obj.action);
+    if (action !== "continue" && action !== "abort" && action !== "skip") {
+      throw new Error("未知的操作控制动作");
+    }
+    return gitOperation(string(cwd), { action });
+  });
+  handle(channels.filesGitStage, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "暂存参数不对");
+    const paths = optionalStringArray(obj.paths);
+    const all = optionalBoolean(obj.all);
+    return gitStage(string(cwd), {
+      ...(paths !== undefined ? { paths } : {}),
+      ...(all !== undefined ? { all } : {}),
+    });
+  });
+  handle(channels.filesGitUnstage, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "取消暂存参数不对");
+    const paths = optionalStringArray(obj.paths);
+    const all = optionalBoolean(obj.all);
+    return gitUnstage(string(cwd), {
+      ...(paths !== undefined ? { paths } : {}),
+      ...(all !== undefined ? { all } : {}),
+    });
+  });
+  handle(channels.filesGitDiscard, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "丢弃改动参数不对");
+    const paths = optionalStringArray(obj.paths);
+    const all = optionalBoolean(obj.all);
+    const includeUntracked = optionalBoolean(obj.includeUntracked);
+    return gitDiscard(string(cwd), {
+      ...(paths !== undefined ? { paths } : {}),
+      ...(all !== undefined ? { all } : {}),
+      ...(includeUntracked !== undefined ? { includeUntracked } : {}),
+    });
+  });
+  handle(channels.filesGitCommit, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "提交参数不对");
+    const amend = optionalBoolean(obj.amend);
+    const stageAll = optionalBoolean(obj.stageAll);
+    const push = optionalBoolean(obj.push);
+    return gitCommit(string(cwd), {
+      message: string(obj.message),
+      ...(amend !== undefined ? { amend } : {}),
+      ...(stageAll !== undefined ? { stageAll } : {}),
+      ...(push !== undefined ? { push } : {}),
+    });
+  });
+  handle(channels.filesGitCommitAction, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "提交操作参数不对");
+    const action = string(obj.action);
+    const sha = string(obj.sha);
+    if (action === "checkout" || action === "cherry-pick" || action === "revert") {
+      return gitCommitAction(string(cwd), { action, sha });
+    }
+    if (action === "reset") {
+      const mode = string(obj.mode);
+      if (mode !== "soft" && mode !== "mixed" && mode !== "hard") {
+        throw new Error("未知的 Reset 模式");
+      }
+      return gitCommitAction(string(cwd), { action: "reset", sha, mode });
+    }
+    throw new Error("未知的提交操作类型");
+  });
+  handle(channels.filesGitTagAction, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "标签操作参数不对");
+    const action = string(obj.action);
+    const name = string(obj.name);
+    if (action === "create") {
+      const target = optionalString(obj.target);
+      const message = optionalString(obj.message);
+      const push = optionalBoolean(obj.push);
+      return gitTagAction(string(cwd), {
+        action: "create",
+        name,
+        ...(target !== undefined ? { target } : {}),
+        ...(message !== undefined ? { message } : {}),
+        ...(push !== undefined ? { push } : {}),
+      });
+    }
+    if (action === "delete") {
+      const deleteRemote = optionalBoolean(obj.deleteRemote);
+      const remote = optionalString(obj.remote);
+      return gitTagAction(string(cwd), {
+        action: "delete",
+        name,
+        ...(deleteRemote !== undefined ? { deleteRemote } : {}),
+        ...(remote !== undefined ? { remote } : {}),
+      });
+    }
+    if (action === "push") {
+      const remote = optionalString(obj.remote);
+      return gitTagAction(string(cwd), {
+        action: "push",
+        name,
+        ...(remote !== undefined ? { remote } : {}),
+      });
+    }
+    throw new Error("未知的标签操作类型");
+  });
+  handle(channels.filesGitStashAction, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "储藏操作参数不对");
+    const action = string(obj.action);
+    if (action === "save") {
+      const message = optionalString(obj.message);
+      const includeUntracked = optionalBoolean(obj.includeUntracked);
+      return gitStashAction(string(cwd), {
+        action: "save",
+        ...(message !== undefined ? { message } : {}),
+        ...(includeUntracked !== undefined ? { includeUntracked } : {}),
+      });
+    }
+    if (action === "apply" || action === "pop" || action === "drop") {
+      return gitStashAction(string(cwd), { action, ref: string(obj.ref) });
+    }
+    if (action === "branch") {
+      return gitStashAction(string(cwd), {
+        action: "branch",
+        ref: string(obj.ref),
+        branchName: string(obj.branchName),
+      });
+    }
+    throw new Error("未知的储藏操作类型");
   });
 
   // ---- 笔记 ----

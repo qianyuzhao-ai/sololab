@@ -11,9 +11,13 @@ import {
   Folder,
   FolderOpen,
   FolderTree,
+  GitBranch,
   GitCommitHorizontal,
+  History,
   List,
   LoaderCircle,
+  Tag,
+  Undo2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DiffStat } from "../../components/diff-view.tsx";
@@ -33,6 +37,7 @@ import {
   collectDirectoryPaths,
 } from "../../lib/coding/git-tree.ts";
 import { cn } from "../../lib/utils.ts";
+import { CodingGitWorkingTree } from "./coding-git-working-tree.tsx";
 
 const STATUS_TONE: Record<GitChangedFileStatus, string> = {
   A: "text-green-600 dark:text-green-400",
@@ -346,7 +351,31 @@ function ChangedFileRow({
   );
 }
 
-/** 右侧（宽屏）或下方（窄屏）详情栏：上方改动文件清单，下方提交信息/作者/父提交/所属分支。 */
+export type GitDetailActions = {
+  busyAction?: string | null;
+  lastCommitMessage?: string;
+  onStageFiles?: (paths: string[]) => void;
+  onStageAll?: () => void;
+  onUnstageFiles?: (paths: string[]) => void;
+  onUnstageAll?: () => void;
+  onDiscardFiles?: (paths: string[]) => void;
+  onDiscardAll?: (hasUntracked: boolean) => void;
+  onCommit?: (input: {
+    message: string;
+    amend: boolean;
+    stageAll: boolean;
+    push: boolean;
+  }) => Promise<boolean>;
+  onSaveStash?: () => void;
+  onCreateBranchFromCommit?: (detail: GitCommitDetail) => void;
+  onCreateTagFromCommit?: (detail: GitCommitDetail) => void;
+  onCheckoutCommit?: (detail: GitCommitDetail) => void;
+  onCherryPickCommit?: (detail: GitCommitDetail) => void;
+  onRevertCommit?: (detail: GitCommitDetail) => void;
+  onResetCommit?: (detail: GitCommitDetail) => void;
+};
+
+/** 右侧（宽屏）或下方（窄屏）详情栏：未提交时展示工作区暂存与提交台，提交记录展示文件清单、详情与提交操作。 */
 export function CodingGitDetail({
   selectedSha,
   overview,
@@ -359,8 +388,10 @@ export function CodingGitDetail({
   treeMode,
   onTreeModeChange,
   activeFilePath,
+  activeDiffScope,
   onOpenFile,
   onSelectCommit,
+  actions = {},
   className,
 }: {
   selectedSha: string | null;
@@ -374,8 +405,10 @@ export function CodingGitDetail({
   treeMode: boolean;
   onTreeModeChange: (tree: boolean) => void;
   activeFilePath?: string;
-  onOpenFile: (file: GitChangedFile) => void;
+  activeDiffScope?: "all" | "staged" | "unstaged";
+  onOpenFile: (file: GitChangedFile, scope?: "all" | "staged" | "unstaged") => void;
   onSelectCommit: (sha: string) => void;
+  actions?: GitDetailActions;
   className?: string;
 }) {
   if (!selectedSha) {
@@ -397,9 +430,48 @@ export function CodingGitDetail({
   }
 
   const isUncommitted = selectedSha === UNCOMMITTED_COMMIT_SHA;
-  const files = isUncommitted ? uncommittedFiles : (commitDetail?.files ?? []);
-  const filesLoading = isUncommitted ? uncommittedLoading : detailLoading;
-  const filesError = isUncommitted ? uncommittedError : detailError;
+  if (isUncommitted) {
+    return (
+      <section
+        aria-label="工作区改动与提交"
+        className={cn("flex h-full min-h-0 flex-col bg-background", className)}
+      >
+        <CodingGitWorkingTree
+          overview={overview}
+          files={uncommittedFiles}
+          loading={uncommittedLoading}
+          error={uncommittedError}
+          lastCommitMessage={actions.lastCommitMessage}
+          treeMode={treeMode}
+          onTreeModeChange={onTreeModeChange}
+          activeFilePath={activeFilePath}
+          activeDiffScope={activeDiffScope}
+          busyAction={actions.busyAction ?? null}
+          onOpenFile={(file, scope) => onOpenFile(file, scope)}
+          onStageFiles={(paths) => actions.onStageFiles?.(paths)}
+          onStageAll={() => actions.onStageAll?.()}
+          onUnstageFiles={(paths) => actions.onUnstageFiles?.(paths)}
+          onUnstageAll={() => actions.onUnstageAll?.()}
+          onDiscardFiles={(paths) => actions.onDiscardFiles?.(paths)}
+          onDiscardAll={(hasUntracked) => actions.onDiscardAll?.(hasUntracked)}
+          onCommit={(input) =>
+            actions.onCommit ? actions.onCommit(input) : Promise.resolve(false)
+          }
+          onSaveStash={() => actions.onSaveStash?.()}
+        />
+      </section>
+    );
+  }
+
+  const files = commitDetail?.files ?? [];
+  const busy = Boolean(actions.busyAction);
+  const hasCommitActions =
+    actions.onCreateBranchFromCommit ||
+    actions.onCreateTagFromCommit ||
+    actions.onCheckoutCommit ||
+    actions.onCherryPickCommit ||
+    actions.onRevertCommit ||
+    actions.onResetCommit;
 
   return (
     <section
@@ -410,32 +482,19 @@ export function CodingGitDetail({
         <ResizablePanel defaultSize="64" minSize="25">
           <GitChangedFilesPane
             files={files}
-            loading={filesLoading}
-            error={filesError}
-            emptyText={
-              isUncommitted ? "当前工作区没有未提交的改动。" : "这次提交没有改动任何文件。"
-            }
+            loading={detailLoading}
+            error={detailError}
+            emptyText="这次提交没有改动任何文件。"
             treeMode={treeMode}
             onTreeModeChange={onTreeModeChange}
             activePath={activeFilePath}
-            onSelectFile={onOpenFile}
+            onSelectFile={(file) => onOpenFile(file, "all")}
           />
         </ResizablePanel>
         <ResizableHandle aria-label="调整文件列表与提交说明比例" className="hover:bg-ring" />
         <ResizablePanel defaultSize="36" minSize="18">
           <div className="h-full min-h-0 overflow-auto overscroll-contain p-3">
-            {isUncommitted ? (
-              <div className="flex flex-col gap-1.5 text-xs">
-                <p className="font-medium text-foreground">工作区未提交的改动</p>
-                <p className="text-muted-foreground">
-                  当前分支：{overview?.currentBranch ?? overview?.headShort ?? "未知"} · 共{" "}
-                  {uncommittedFiles.length} 个未提交文件（含未跟踪文件）
-                </p>
-                <p className="text-muted-foreground">
-                  点击上方列表里的任意文件，即可查看具体 Diff 改动。
-                </p>
-              </div>
-            ) : detailLoading && !commitDetail ? (
+            {detailLoading && !commitDetail ? (
               <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
                 <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
                 正在读取提交详情…
@@ -494,6 +553,82 @@ export function CodingGitDetail({
                   <p className="leading-relaxed text-muted-foreground">
                     在 {commitDetail.branches.length} 个分支中：{commitDetail.branches.join("、")}
                   </p>
+                )}
+                {hasCommitActions && (
+                  <div className="flex flex-wrap items-center gap-1 pt-1">
+                    {actions.onCreateBranchFromCommit && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => actions.onCreateBranchFromCommit?.(commitDetail)}
+                      >
+                        <GitBranch aria-hidden="true" />
+                        建分支
+                      </Button>
+                    )}
+                    {actions.onCreateTagFromCommit && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => actions.onCreateTagFromCommit?.(commitDetail)}
+                      >
+                        <Tag aria-hidden="true" />
+                        打标签
+                      </Button>
+                    )}
+                    {actions.onCheckoutCommit && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => actions.onCheckoutCommit?.(commitDetail)}
+                      >
+                        <GitCommitHorizontal aria-hidden="true" />
+                        检出
+                      </Button>
+                    )}
+                    {actions.onCherryPickCommit && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => actions.onCherryPickCommit?.(commitDetail)}
+                      >
+                        拣选
+                      </Button>
+                    )}
+                    {actions.onRevertCommit && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => actions.onRevertCommit?.(commitDetail)}
+                      >
+                        <Undo2 aria-hidden="true" />
+                        撤销
+                      </Button>
+                    )}
+                    {actions.onResetCommit && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => actions.onResetCommit?.(commitDetail)}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <History aria-hidden="true" />
+                        重置
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             ) : null}

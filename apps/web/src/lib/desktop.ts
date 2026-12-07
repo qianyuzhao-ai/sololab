@@ -14,18 +14,35 @@ import type {
   FileReadResult,
   FileSearchHit,
   FileWatchEvent,
+  GitActionMessageResult,
   GitBranchActionResult,
   GitBranchesInfo,
   GitChangedFile,
+  GitCommitActionInput,
   GitCommitDetail,
+  GitCommitInput,
   GitCreateBranchInput,
+  GitDeleteBranchInput,
+  GitDiscardInput,
   GitExecResult,
+  GitFetchInput,
   GitFileDiffResult,
   GitFileDiffTarget,
   GitLogQuery,
   GitLogResult,
+  GitMergeInput,
+  GitOperationContinueInput,
+  GitPullInput,
+  GitPushInput,
+  GitRebaseInput,
+  GitRenameBranchInput,
   GitRepoOverview,
+  GitStageInput,
+  GitStashActionInput,
   GitSwitchBranchInput,
+  GitTagActionInput,
+  GitUnstageInput,
+  GitUpdateBranchInput,
   TerminalEvent,
 } from "@sololab/desktop/api";
 import { desktop } from "./platform.ts";
@@ -268,4 +285,89 @@ export function gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]> {
 
 export function gitFileDiff(cwd: string, target: GitFileDiffTarget): Promise<GitFileDiffResult> {
   return desktop().files.gitFileDiff(cwd, target);
+}
+
+export function gitFetch(cwd: string, input?: GitFetchInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitFetch(cwd, input);
+}
+
+export function gitPull(cwd: string, input?: GitPullInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitPull(cwd, input);
+}
+
+export function gitPush(cwd: string, input?: GitPushInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitPush(cwd, input);
+}
+
+export function gitUpdateBranch(
+  cwd: string,
+  input: GitUpdateBranchInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitUpdateBranch(cwd, input);
+}
+
+export function gitDeleteBranch(
+  cwd: string,
+  input: GitDeleteBranchInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitDeleteBranch(cwd, input);
+}
+
+export function gitRenameBranch(
+  cwd: string,
+  input: GitRenameBranchInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitRenameBranch(cwd, input);
+}
+
+export function gitMerge(cwd: string, input: GitMergeInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitMerge(cwd, input);
+}
+
+export function gitRebase(cwd: string, input: GitRebaseInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitRebase(cwd, input);
+}
+
+export function gitOperation(
+  cwd: string,
+  input: GitOperationContinueInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitOperation(cwd, input);
+}
+
+export function gitStage(cwd: string, input: GitStageInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitStage(cwd, input);
+}
+
+export function gitUnstage(cwd: string, input: GitUnstageInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitUnstage(cwd, input);
+}
+
+export function gitDiscard(cwd: string, input: GitDiscardInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitDiscard(cwd, input);
+}
+
+export function gitCommit(cwd: string, input: GitCommitInput): Promise<GitActionMessageResult> {
+  return desktop().files.gitCommit(cwd, input);
+}
+
+export function gitCommitAction(
+  cwd: string,
+  input: GitCommitActionInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitCommitAction(cwd, input);
+}
+
+export function gitTagAction(
+  cwd: string,
+  input: GitTagActionInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitTagAction(cwd, input);
+}
+
+export function gitStashAction(
+  cwd: string,
+  input: GitStashActionInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitStashAction(cwd, input);
 }

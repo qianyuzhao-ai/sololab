@@ -1,11 +1,25 @@
 import type { GitLogCommit, GitRepoOverview } from "@sololab/desktop/api";
-import { Copy, GitBranch, LoaderCircle, Search, Tag, X } from "lucide-react";
+import {
+  Archive,
+  Copy,
+  GitBranch,
+  GitCommitHorizontal,
+  History,
+  LoaderCircle,
+  Plus,
+  RotateCcw,
+  Search,
+  Tag,
+  Undo2,
+  X,
+} from "lucide-react";
 import { type KeyboardEvent, useMemo, useRef } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "../../components/ui/context-menu.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group.tsx";
@@ -84,7 +98,20 @@ function refFilterLabel(selectedRef: string, overview?: GitRepoOverview): string
   return selectedRef;
 }
 
-/** 中间提交记录树：搜索/筛选工具条、彩色 DAG 拓扑图、分支标签徽章、作者与时间。 */
+export type GitGraphActions = {
+  busy?: boolean;
+  onCreateBranchFromCommit?: (commit: GitLogCommit) => void;
+  onCreateTagFromCommit?: (commit: GitLogCommit) => void;
+  onCheckoutCommit?: (commit: GitLogCommit) => void;
+  onCherryPickCommit?: (commit: GitLogCommit) => void;
+  onRevertCommit?: (commit: GitLogCommit) => void;
+  onResetCommit?: (commit: GitLogCommit) => void;
+  onStageAll?: () => void;
+  onSaveStash?: () => void;
+  onDiscardAll?: () => void;
+};
+
+/** 中间提交记录树：搜索/筛选工具条、彩色 DAG 拓扑图、分支标签徽章、作者与时间及右键提交操作。 */
 export function CodingGitGraph({
   overview,
   commits,
@@ -99,6 +126,7 @@ export function CodingGitGraph({
   onClearRefFilter,
   onSelectCommit,
   onLoadMore,
+  actions = {},
   showBranchToggle = false,
   branchDrawerOpen = false,
   onToggleBranchDrawer,
@@ -117,6 +145,7 @@ export function CodingGitGraph({
   onClearRefFilter: () => void;
   onSelectCommit: (sha: string) => void;
   onLoadMore: () => void;
+  actions?: GitGraphActions;
   showBranchToggle?: boolean;
   branchDrawerOpen?: boolean;
   onToggleBranchDrawer?: () => void;
@@ -335,13 +364,116 @@ export function CodingGitGraph({
               );
 
               if (isSynthetic) {
-                return <div key={commit.sha}>{rowContent}</div>;
+                const hasSyntheticMenu =
+                  actions.onStageAll || actions.onSaveStash || actions.onDiscardAll;
+                if (!hasSyntheticMenu) {
+                  return <div key={commit.sha}>{rowContent}</div>;
+                }
+                return (
+                  <ContextMenu key={commit.sha}>
+                    <ContextMenuTrigger asChild>{rowContent}</ContextMenuTrigger>
+                    <ContextMenuContent>
+                      {actions.onStageAll && (
+                        <ContextMenuItem disabled={actions.busy} onSelect={actions.onStageAll}>
+                          <Plus aria-hidden="true" />
+                          暂存全部改动
+                        </ContextMenuItem>
+                      )}
+                      {actions.onSaveStash && !overview?.unborn && (
+                        <ContextMenuItem disabled={actions.busy} onSelect={actions.onSaveStash}>
+                          <Archive aria-hidden="true" />
+                          储藏工作区改动…
+                        </ContextMenuItem>
+                      )}
+                      {actions.onDiscardAll && (
+                        <>
+                          <ContextMenuSeparator />
+                          <ContextMenuItem
+                            disabled={actions.busy}
+                            onSelect={actions.onDiscardAll}
+                            className="text-destructive focus:text-destructive"
+                          >
+                            <RotateCcw aria-hidden="true" />
+                            丢弃全部未暂存改动…
+                          </ContextMenuItem>
+                        </>
+                      )}
+                    </ContextMenuContent>
+                  </ContextMenu>
+                );
               }
+
+              const hasCommitActions =
+                actions.onCreateBranchFromCommit ||
+                actions.onCreateTagFromCommit ||
+                actions.onCheckoutCommit ||
+                actions.onCherryPickCommit ||
+                actions.onRevertCommit ||
+                actions.onResetCommit;
 
               return (
                 <ContextMenu key={commit.sha}>
                   <ContextMenuTrigger asChild>{rowContent}</ContextMenuTrigger>
                   <ContextMenuContent>
+                    {actions.onCreateBranchFromCommit && (
+                      <ContextMenuItem
+                        disabled={actions.busy}
+                        onSelect={() => actions.onCreateBranchFromCommit?.(commit)}
+                      >
+                        <GitBranch aria-hidden="true" />
+                        基于此提交新建分支…
+                      </ContextMenuItem>
+                    )}
+                    {actions.onCreateTagFromCommit && (
+                      <ContextMenuItem
+                        disabled={actions.busy}
+                        onSelect={() => actions.onCreateTagFromCommit?.(commit)}
+                      >
+                        <Tag aria-hidden="true" />
+                        在此提交创建标签…
+                      </ContextMenuItem>
+                    )}
+                    {actions.onCheckoutCommit && (
+                      <ContextMenuItem
+                        disabled={actions.busy}
+                        onSelect={() => actions.onCheckoutCommit?.(commit)}
+                      >
+                        <GitCommitHorizontal aria-hidden="true" />
+                        检出此提交（游离 HEAD）…
+                      </ContextMenuItem>
+                    )}
+                    {(actions.onCherryPickCommit ||
+                      actions.onRevertCommit ||
+                      actions.onResetCommit) && <ContextMenuSeparator />}
+                    {actions.onCherryPickCommit && (
+                      <ContextMenuItem
+                        disabled={actions.busy}
+                        onSelect={() => actions.onCherryPickCommit?.(commit)}
+                      >
+                        <GitBranch aria-hidden="true" />
+                        拣选此提交（Cherry-pick）
+                      </ContextMenuItem>
+                    )}
+                    {actions.onRevertCommit && (
+                      <ContextMenuItem
+                        disabled={actions.busy}
+                        onSelect={() => actions.onRevertCommit?.(commit)}
+                      >
+                        <Undo2 aria-hidden="true" />
+                        撤销此提交（Revert）…
+                      </ContextMenuItem>
+                    )}
+                    {actions.onResetCommit && (
+                      <ContextMenuItem
+                        disabled={actions.busy}
+                        onSelect={() => actions.onResetCommit?.(commit)}
+                        className="text-destructive focus:text-destructive"
+                      >
+                        <History aria-hidden="true" />
+                        重置当前分支到此提交…
+                      </ContextMenuItem>
+                    )}
+                    {hasCommitActions && <ContextMenuSeparator />}
                     <ContextMenuItem onSelect={() => copyText(commit.sha)}>
                       <Copy aria-hidden="true" />
                       复制完整哈希（{commit.shortSha}）
