@@ -2964,6 +2964,7 @@ export function CodingWorkspace({
         onAuthRequired={onAuthRequired}
         canCreateDraft={Boolean(paneDraft)}
         isFocused={isFocused}
+        hideTurnNav={rightExpanded}
         onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
         onOpenWorktreeProject={(path) => selectProjectInPane(pane.id, path)}
         onSlashAction={async (action) => {
@@ -2978,7 +2979,7 @@ export function CodingWorkspace({
 
   return (
     <div
-      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
       {codingTitlebar &&
@@ -3134,7 +3135,7 @@ export function CodingWorkspace({
             inert={rightExpanded || !sidebarOpen}
             aria-label="项目和会话"
             data-surface="sidebar"
-            className="flex h-full min-h-0 flex-col bg-sidebar"
+            className={`isolate flex h-full min-h-0 flex-col bg-sidebar ${rightExpanded ? "invisible" : ""}`}
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
               <header className="flex flex-col gap-1">
@@ -3268,7 +3269,7 @@ export function CodingWorkspace({
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className="flex min-w-0 bg-background"
+          className={`isolate flex min-w-0 bg-background ${rightExpanded ? "invisible" : ""}`}
         >
           <div className="relative flex min-w-0 flex-1">
             <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
@@ -3379,7 +3380,7 @@ export function CodingWorkspace({
           inert={!rightPanelVisible}
           className={
             rightExpanded
-              ? "absolute inset-0 z-10 bg-background"
+              ? "absolute inset-0 z-30 bg-background"
               : rightPanelVisible
                 ? undefined
                 : "invisible"

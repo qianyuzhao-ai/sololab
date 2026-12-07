@@ -647,4 +647,65 @@ describe("Coding 目录与分支展示位置", () => {
     });
     expect(onOpenWorktreeProject).toHaveBeenCalledWith("/Users/hugo/Developer/sololab-feat-wt-ui");
   });
+
+  it("hideTurnNav 为 true 时隐藏聊天左侧消息轮次导航", async () => {
+    const sessionState = {
+      ...createSessionState({ hydrated: true, modes: MODES }),
+      turns: [
+        {
+          id: "turn-1",
+          status: "completed" as const,
+          items: [
+            {
+              id: "user-1",
+              type: "userMessage" as const,
+              blocks: [{ type: "text" as const, text: "检查右侧栏全屏时的导航点显示" }],
+            },
+            {
+              id: "agent-1",
+              type: "agentMessage" as const,
+              text: "已检查",
+              blocks: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <CodingMain
+            {...createCodingMainProps({
+              sessionId: "sess-1",
+              canCreateDraft: false,
+              sessionState,
+            })}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await flushUi();
+
+    expect(host.querySelector('nav[aria-label="消息轮次导航"]')).not.toBeNull();
+
+    act(() => {
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <CodingMain
+            {...createCodingMainProps({
+              sessionId: "sess-1",
+              canCreateDraft: false,
+              sessionState,
+              hideTurnNav: true,
+            })}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await flushUi();
+
+    expect(host.querySelector('nav[aria-label="消息轮次导航"]')).toBeNull();
+  });
 });

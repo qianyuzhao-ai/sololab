@@ -280,6 +280,8 @@ type CodingMainProps = {
   isFocused?: boolean;
   onOpenGitCommit?: () => void;
   onOpenWorktreeProject?: (path: string) => void;
+  /** 右侧面板全屏盖住聊天区时隐藏左侧轮次导航圆点。 */
+  hideTurnNav?: boolean;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -340,6 +342,7 @@ function CodingMainContent({
   isFocused = true,
   onOpenGitCommit,
   onOpenWorktreeProject,
+  hideTurnNav = false,
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
@@ -1240,7 +1243,9 @@ function CodingMainContent({
         </p>
       )}
       <MessageScroller className="size-auto flex-1">
-        <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
+        {!hideTurnNav && (
+          <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
+        )}
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label="Coding 对话"
