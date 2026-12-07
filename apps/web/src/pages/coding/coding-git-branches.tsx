@@ -350,7 +350,7 @@ export function CodingGitBranches({
             }
           >
             {filteredTags.length === 0 ? (
-              <p className="px-4 py-1 text-[11px] text-muted-foreground">暂无标签</p>
+              <p className="py-1 pr-2 pl-6 text-[11px] text-muted-foreground">暂无标签</p>
             ) : (
               <ul aria-label="标签" className="flex flex-col">
                 {filteredTags.map((tag) => {
@@ -365,7 +365,7 @@ export function CodingGitBranches({
                             title={tag.name}
                             onClick={() => onSelectRef(tag.fullRef)}
                             className={cn(
-                              "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 pl-4 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
+                              "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 pl-6 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
                               selected && "bg-accent font-medium text-foreground",
                             )}
                           >
@@ -448,7 +448,7 @@ export function CodingGitBranches({
             }
           >
             {filteredStashes.length === 0 ? (
-              <p className="px-4 py-1 text-[11px] text-muted-foreground">暂无储藏记录</p>
+              <p className="py-1 pr-2 pl-6 text-[11px] text-muted-foreground">暂无储藏记录</p>
             ) : (
               <ul aria-label="储藏列表" className="flex flex-col">
                 {filteredStashes.map((stash) => {
@@ -463,7 +463,7 @@ export function CodingGitBranches({
                             title={`${stash.ref} · ${stash.message}`}
                             onClick={() => actions.onSelectStash?.(stash)}
                             className={cn(
-                              "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 pl-4 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
+                              "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 pl-6 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
                               selected && "bg-accent font-medium text-foreground",
                             )}
                           >
@@ -551,7 +551,7 @@ function BranchSection({
   children: React.ReactNode;
 }) {
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="mt-1 flex flex-col">
+    <Collapsible open={open} onOpenChange={onOpenChange} className="mt-1.5 flex flex-col">
       <div className="flex h-7 items-center pr-1">
         <CollapsibleTrigger className="group/branch-sec flex h-7 min-w-0 flex-1 items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent">
           <ChevronRight
@@ -563,7 +563,10 @@ function BranchSection({
         </CollapsibleTrigger>
         {headerAction && <div className="ml-0.5 shrink-0">{headerAction}</div>}
       </div>
-      <CollapsibleContent className="flex flex-col">{children}</CollapsibleContent>
+      {/* 分组展开后在折叠箭头中心（13px）画一条细竖线，明确标示归属范围 */}
+      <CollapsibleContent className="relative flex flex-col before:pointer-events-none before:absolute before:top-0.5 before:bottom-1 before:left-[13px] before:w-px before:bg-border/60">
+        {children}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
@@ -595,19 +598,26 @@ function BranchTreeNodes({
   isDetached: boolean;
   actions: GitBranchNavigationActions;
 }) {
+  // 同层有目录或已在子目录内时，叶子节点留出折叠箭头槽位，让同级图标垂直对齐、父子每层稳定缩进 16px。
+  const hasSiblingFolders = nodes.some((node) => node.type === "folder");
+  const alignLeafWithFolder = depth > 0 || hasSiblingFolders;
+  const rowPaddingLeft = `calc(var(--spacing) * ${depth * 4 + 5})`;
+  const flatLeafPaddingLeft = "calc(var(--spacing) * 6)";
+
   return (
     <ul className="flex flex-col">
       {nodes.map((node) => {
-        const paddingLeft = `calc(var(--spacing) * ${depth * 3 + 2})`;
         if (node.type === "folder") {
           const expanded = isFolderExpanded(node.id);
+          // 竖向引导线对准当前目录折叠箭头的中心（paddingLeft + 7px）。
+          const guideLeft = `calc(var(--spacing) * ${depth * 4 + 5} + 7px)`;
           return (
             <li key={node.id}>
               <button
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => onToggleFolder(node.id)}
-                style={{ paddingLeft }}
+                style={{ paddingLeft: rowPaddingLeft }}
                 className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
               >
                 <ChevronRight
@@ -628,20 +638,27 @@ function BranchTreeNodes({
                 <span className="min-w-0 flex-1 truncate">{node.name}</span>
               </button>
               {expanded && (
-                <BranchTreeNodes
-                  nodes={node.children}
-                  depth={depth + 1}
-                  selectedRef={selectedRef}
-                  isFolderExpanded={isFolderExpanded}
-                  onToggleFolder={onToggleFolder}
-                  onSelectRef={onSelectRef}
-                  onSwitchBranch={onSwitchBranch}
-                  switching={switching}
-                  hasRemotes={hasRemotes}
-                  isUnborn={isUnborn}
-                  isDetached={isDetached}
-                  actions={actions}
-                />
+                <div className="relative">
+                  <span
+                    aria-hidden="true"
+                    style={{ left: guideLeft }}
+                    className="pointer-events-none absolute top-0.5 bottom-1 w-px bg-border/60"
+                  />
+                  <BranchTreeNodes
+                    nodes={node.children}
+                    depth={depth + 1}
+                    selectedRef={selectedRef}
+                    isFolderExpanded={isFolderExpanded}
+                    onToggleFolder={onToggleFolder}
+                    onSelectRef={onSelectRef}
+                    onSwitchBranch={onSwitchBranch}
+                    switching={switching}
+                    hasRemotes={hasRemotes}
+                    isUnborn={isUnborn}
+                    isDetached={isDetached}
+                    actions={actions}
+                  />
+                </div>
               )}
             </li>
           );
@@ -654,7 +671,6 @@ function BranchTreeNodes({
         const isRemote = refEntry.kind === "remote";
         const ahead = refEntry.ahead ?? 0;
         const behind = refEntry.behind ?? 0;
-        const leafPad = `calc(var(--spacing) * ${depth * 3 + 4})`;
         return (
           <li key={node.id}>
             <ContextMenu>
@@ -666,13 +682,16 @@ function BranchTreeNodes({
                     refEntry.upstream ? `${refEntry.name} → ${refEntry.upstream}` : refEntry.name
                   }
                   onClick={() => onSelectRef(refEntry.fullRef)}
-                  style={{ paddingLeft: leafPad }}
+                  style={{
+                    paddingLeft: alignLeafWithFolder ? rowPaddingLeft : flatLeafPaddingLeft,
+                  }}
                   className={cn(
                     "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
                     selected && "bg-accent",
                     isCurrent && "font-medium text-foreground",
                   )}
                 >
+                  {alignLeafWithFolder && <span aria-hidden="true" className="size-3.5 shrink-0" />}
                   {isRemote ? (
                     <Globe aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                   ) : (
