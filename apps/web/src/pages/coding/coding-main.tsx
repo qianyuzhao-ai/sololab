@@ -6,6 +6,7 @@ import type {
   AgentPromptInput,
   AttachmentKind,
   AvailableCommand,
+  ContextBudgetSnapshot,
   PageSearchHit,
   PendingPermission,
   RequestPermissionOutcome,
@@ -107,7 +108,12 @@ import {
   resolveComposerSubmit,
   sanitizeComposerTokens,
 } from "../../lib/coding/composer-tokens.ts";
-import { buildContextUsageDetails } from "../../lib/coding/context-usage.ts";
+import {
+  buildContextWindowBreakdown,
+  buildSystemBaselineKey,
+  getCachedSystemBaseline,
+  setCachedSystemBaseline,
+} from "../../lib/coding/context-usage.ts";
 import { branchDisplayLabel } from "../../lib/coding/git-branch.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
@@ -127,12 +133,12 @@ import {
 } from "../../lib/desktop.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { codingContentWidthClass, usePreferences } from "../../lib/preferences.ts";
-import { formatTokens } from "../../lib/usage-format.ts";
 import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
+import { CodingContextPopover } from "./coding-context-popover.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
@@ -146,25 +152,6 @@ const STICK_THRESHOLD = 80;
 
 function clampPercent(value: number) {
   return Math.round(Math.min(100, Math.max(0, value)));
-}
-
-function usageStroke(percent: number | undefined): string {
-  if (percent === undefined) return "stroke-foreground";
-  if (percent >= 90) return "stroke-destructive";
-  if (percent >= 80) return "stroke-amber-500";
-  return "stroke-foreground";
-}
-
-function usageBarTone(percent: number): string {
-  if (percent >= 90) return "bg-destructive";
-  if (percent >= 80) return "bg-amber-500";
-  return "bg-foreground/80";
-}
-
-function usageTextTone(percent: number): string {
-  if (percent >= 90) return "text-red-600 dark:text-red-400";
-  if (percent >= 80) return "text-amber-600 dark:text-amber-400";
-  return "text-foreground";
 }
 
 type ThoughtLevelTheme = {
@@ -236,6 +223,7 @@ type CodingMainProps = {
   selectedAgentId?: AgentPresetId;
   onSelectAgent?: (presetId: AgentPresetId) => void;
   onManageAgents?: () => void;
+  onOpenContextBudget?: () => void;
   capabilities?: AgentCapabilities | null;
   localMcps?: readonly AgentMcpStatus[];
   localSkills?: readonly SkillEntry[];
@@ -295,6 +283,7 @@ function CodingMainContent({
   selectedAgentId,
   onSelectAgent,
   onManageAgents,
+  onOpenContextBudget,
   capabilities,
   localMcps,
   localSkills = [],
@@ -495,13 +484,65 @@ function CodingMainContent({
   const currentModeFormatted = currentModeOption ? formatModeOption(currentModeOption) : undefined;
 
   const usage = sessionState?.usage;
-  const contextDetails = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
+  const effectivePresetId = sessionPresetId ?? selectedAgentId;
+  const baselineKey = buildSystemBaselineKey(effectivePresetId, currentModelOption?.value);
+  const [budgetSnapshot, setBudgetSnapshot] = useState<ContextBudgetSnapshot | null>(null);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [budgetNonce, setBudgetNonce] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时清掉上一个项目的规则/MCP 快照。
+  useEffect(() => {
+    setBudgetSnapshot(null);
+    setBudgetError("");
+  }, [project]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 打开弹窗或手动重试时刷新当前项目的规则、技能与 MCP 占用。
+  useEffect(() => {
+    if (!usageOpen || !isDesktop) return;
+    let cancelled = false;
+    setBudgetLoading(true);
+    setBudgetError("");
+    void desktop()
+      .contextBudget.snapshot(project)
+      .then((next) => {
+        if (cancelled) return;
+        setBudgetSnapshot(next);
+        setBudgetLoading(false);
+      })
+      .catch((reason) => {
+        if (cancelled) return;
+        setBudgetLoading(false);
+        setBudgetError(reason instanceof Error ? reason.message : "读取上下文预算失败");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [usageOpen, project, budgetNonce]);
+
+  const contextBreakdown = useMemo(
+    () =>
+      buildContextWindowBreakdown({
+        sessionState,
+        contextBudget: budgetSnapshot,
+        presetId: effectivePresetId,
+        cachedSystemBaseline: getCachedSystemBaseline(baselineKey),
+      }),
+    [sessionState, budgetSnapshot, effectivePresetId, baselineKey],
+  );
+
+  useEffect(() => {
+    const calibrated = contextBreakdown?.calibratedSystemBaseline;
+    if (calibrated !== undefined && (!isDesktop || budgetSnapshot !== null)) {
+      setCachedSystemBaseline(baselineKey, calibrated);
+    }
+  }, [baselineKey, budgetSnapshot, contextBreakdown?.calibratedSystemBaseline]);
+
   const contextPercent =
     usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
-  const contextLabel =
-    contextPercent === undefined
-      ? "上下文用量暂无数据"
-      : `上下文已用 ${contextPercent}%（${usage?.used.toLocaleString()} / ${usage?.size.toLocaleString()} tokens）`;
+  const contextLabel = contextBreakdown
+    ? `上下文已用 ${contextBreakdown.percentExact.toFixed(1)}%（${contextBreakdown.used.toLocaleString()} / ${contextBreakdown.size.toLocaleString()} tokens）`
+    : "上下文用量暂无数据";
 
   // ---- 跟随最新内容往下滚 ----
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -2041,82 +2082,17 @@ function CodingMainContent({
                   </DropdownMenu>
                 )}
 
-                <Popover open={usageOpen} onOpenChange={setUsageOpen}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="ml-auto"
-                      aria-label={contextLabel}
-                      title={contextLabel}
-                    >
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 20 20"
-                        className="size-4 -rotate-90"
-                        fill="none"
-                        strokeWidth="2"
-                      >
-                        <circle cx="10" cy="10" r="8" className="stroke-muted-foreground/40" />
-                        {contextPercent !== undefined && contextPercent > 0 && (
-                          <circle
-                            cx="10"
-                            cy="10"
-                            r="8"
-                            pathLength="100"
-                            strokeDasharray={`${contextPercent} 100`}
-                            className={usageStroke(contextPercent)}
-                          />
-                        )}
-                      </svg>
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    side="top"
-                    align="end"
-                    aria-label="上下文用量"
-                    className="w-72 p-3.5"
-                  >
-                    <div className="flex flex-col gap-3 text-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="m-0 font-medium">上下文用量</p>
-                        {contextDetails && (
-                          <span
-                            className={`font-mono text-xs font-medium tabular-nums ${usageTextTone(contextDetails.percent)}`}
-                          >
-                            已用 {contextDetails.percent}%
-                          </span>
-                        )}
-                      </div>
-
-                      {contextDetails ? (
-                        /* 窗口占用条与剩余量 */
-                        <div className="flex flex-col gap-1.5">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/12">
-                            <div
-                              className={`h-full rounded-full transition-[width] duration-300 ${usageBarTone(contextDetails.percent)}`}
-                              style={{ width: `${contextDetails.percent}%` }}
-                            />
-                          </div>
-                          <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
-                            <span className="text-foreground">
-                              {formatTokens(contextDetails.used)} /{" "}
-                              {formatTokens(contextDetails.size)}
-                            </span>
-                            <span className="text-muted-foreground">
-                              剩余 {formatTokens(contextDetails.remaining)}（
-                              {contextDetails.remainingPercent}%）
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="m-0 text-xs text-muted-foreground">
-                          发送消息后显示当前会话的上下文占用。
-                        </p>
-                      )}
-                    </div>
-                  </PopoverContent>
-                </Popover>
+                <CodingContextPopover
+                  open={usageOpen}
+                  onOpenChange={setUsageOpen}
+                  percent={contextPercent}
+                  ariaLabel={contextLabel}
+                  breakdown={contextBreakdown}
+                  budgetLoading={budgetLoading}
+                  budgetError={budgetError}
+                  onRetryBudget={() => setBudgetNonce((n) => n + 1)}
+                  onOpenContextBudget={onOpenContextBudget}
+                />
               </div>
 
               <CodingStatusDialog

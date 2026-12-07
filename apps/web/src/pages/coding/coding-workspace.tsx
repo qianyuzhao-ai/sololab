@@ -672,7 +672,7 @@ export function CodingWorkspace({
     setPluginsView(true);
   }, []);
 
-  const openProjectContextBudget = useCallback((path: string) => {
+  const openProjectContextBudget = useCallback((path?: string) => {
     pluginsTabNonceRef.current += 1;
     setPluginsContextProject(path);
     setPluginsTabRequest({ tab: "context", nonce: pluginsTabNonceRef.current });
@@ -2802,6 +2802,7 @@ export function CodingWorkspace({
             state: { settingsReturnTo: "/" },
           })
         }
+        onOpenContextBudget={() => openProjectContextBudget(paneProject)}
         capabilities={capabilitiesForPreset(panePresetId)}
         localMcps={extractLocalMcpStatuses(agentStatus)}
         localSkills={activeLocalSkills}
