@@ -672,7 +672,7 @@ export function CodingWorkspace({
     setPluginsView(true);
   }, []);
 
-  const openProjectContextBudget = useCallback((path: string) => {
+  const openProjectContextBudget = useCallback((path?: string) => {
     pluginsTabNonceRef.current += 1;
     setPluginsContextProject(path);
     setPluginsTabRequest({ tab: "context", nonce: pluginsTabNonceRef.current });
@@ -2183,7 +2183,11 @@ export function CodingWorkspace({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
       return;
     const link = (event.target as Element).closest?.("a[href]");
-    if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
+    if (
+      !(link instanceof HTMLAnchorElement) ||
+      link.closest("[data-coding-browser], #coding-browser")
+    )
+      return;
     const paneProjectAttr = (event.target as Element)
       .closest?.("[data-pane-project]")
       ?.getAttribute("data-pane-project");
@@ -2960,6 +2964,9 @@ export function CodingWorkspace({
         onAuthRequired={onAuthRequired}
         canCreateDraft={Boolean(paneDraft)}
         isFocused={isFocused}
+        hideTurnNav={rightExpanded}
+        onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
+        onOpenWorktreeProject={(path) => selectProjectInPane(pane.id, path)}
         onSlashAction={async (action) => {
           if (action === "new") openDraftInTargetPane(pane.id, paneProject ?? null);
           else if (action === "diff") {
@@ -2972,7 +2979,7 @@ export function CodingWorkspace({
 
   return (
     <div
-      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
       {codingTitlebar &&
@@ -3128,7 +3135,7 @@ export function CodingWorkspace({
             inert={rightExpanded || !sidebarOpen}
             aria-label="项目和会话"
             data-surface="sidebar"
-            className="flex h-full min-h-0 flex-col bg-sidebar"
+            className={`isolate flex h-full min-h-0 flex-col bg-sidebar ${rightExpanded ? "invisible" : ""}`}
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
               <header className="flex flex-col gap-1">
@@ -3262,7 +3269,7 @@ export function CodingWorkspace({
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className="flex min-w-0 bg-background"
+          className={`isolate flex min-w-0 bg-background ${rightExpanded ? "invisible" : ""}`}
         >
           <div className="relative flex min-w-0 flex-1">
             <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
@@ -3319,18 +3326,14 @@ export function CodingWorkspace({
                 className="w-80 shrink-0 border-l border-border"
                 project={currentProject}
                 sessionId={active?.sessionId}
+                presetId={activeSessionPresetId}
                 sessionState={activeSessionState}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
                 onOpenPlugins={openGlobalPlugins}
-                onCompact={
-                  active
-                    ? () =>
-                        void handleSendPromptForPane(workspace.focusedPaneId, [
-                          { type: "text", text: "/compact" },
-                        ])
-                    : undefined
-                }
+                onOpenContextBudget={() => openProjectContextBudget(currentProject)}
+                onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
+                onOpenWorktreeProject={(path) => selectProjectInPane(workspace.focusedPaneId, path)}
                 onCancelTurn={
                   active
                     ? () =>
@@ -3377,7 +3380,7 @@ export function CodingWorkspace({
           inert={!rightPanelVisible}
           className={
             rightExpanded
-              ? "absolute inset-0 z-10 bg-background"
+              ? "absolute inset-0 z-30 bg-background"
               : rightPanelVisible
                 ? undefined
                 : "invisible"

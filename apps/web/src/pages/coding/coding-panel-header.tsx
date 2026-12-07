@@ -53,7 +53,7 @@ export function CodingPanelHeader({
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label={`${title}更多操作`}
                   title="更多"
@@ -68,7 +68,7 @@ export function CodingPanelHeader({
           )}
           <Button
             type="button"
-            size="icon-xs"
+            size="icon"
             variant="ghost"
             aria-label={expandLabel}
             title={expandLabel}
@@ -78,7 +78,7 @@ export function CodingPanelHeader({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon"
             variant="ghost"
             aria-label={closeLabel}
             title={closeLabel}

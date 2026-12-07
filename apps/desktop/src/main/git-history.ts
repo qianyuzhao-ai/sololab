@@ -5,7 +5,7 @@
  * 同时对分支名、提交哈希与文件相对路径做严格校验，所有命令只走受控只读参数。
  */
 import { execFile } from "node:child_process";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type {
   GitChangedFile,
@@ -16,8 +16,10 @@ import type {
   GitLogCommit,
   GitLogQuery,
   GitLogResult,
+  GitOperationState,
   GitRefEntry,
   GitRepoOverview,
+  GitStashEntry,
 } from "../shared/api.ts";
 
 const GIT_TIMEOUT_MS = 10_000;
@@ -40,6 +42,8 @@ const FOR_EACH_REF_FORMAT = [
   "%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)",
   "%(upstream:short)",
   "%(creatordate:unix)",
+  "%(upstream:track)",
+  "%(worktreepath)",
 ].join("%1f");
 const LOG_FORMAT = "%x1e%H%x1f%h%x1f%P%x1f%s%x1f%an%x1f%ae%x1f%ct";
 const SHOW_HEADER_FORMAT = "%H%x1f%h%x1f%P%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%ct";
@@ -82,6 +86,8 @@ async function runGit(
         maxBuffer: options.maxBuffer ?? GIT_MAX_BUFFER_BYTES,
         env: {
           ...process.env,
+          LC_MESSAGES: "C",
+          LANGUAGE: "C",
           GIT_TERMINAL_PROMPT: "0",
           GIT_PAGER: "cat",
         },
@@ -232,25 +238,114 @@ function splitRemoteNameAndShort(
   };
 }
 
-function countPorcelainEntries(stdout: string): number {
-  if (!stdout) return 0;
+async function pathExists(targetPath: string): Promise<boolean> {
+  try {
+    await access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isUnmergedPair(x: string, y: string): boolean {
+  return x === "U" || y === "U" || (x === "D" && y === "D") || (x === "A" && y === "A");
+}
+
+function parseUpstreamTrack(trackRaw: string): {
+  ahead?: number;
+  behind?: number;
+  upstreamGone?: boolean;
+} {
+  const track = trackRaw.trim();
+  if (!track) return {};
+  if (track === "[gone]") return { upstreamGone: true };
+  const aheadMatch = /\bahead\s+(\d+)\b/.exec(track);
+  const behindMatch = /\bbehind\s+(\d+)\b/.exec(track);
+  const ahead = aheadMatch ? Number(aheadMatch[1]) : 0;
+  const behind = behindMatch ? Number(behindMatch[1]) : 0;
+  return {
+    ...(ahead > 0 ? { ahead } : {}),
+    ...(behind > 0 ? { behind } : {}),
+    ...(track.includes("gone") ? { upstreamGone: true } : {}),
+  };
+}
+
+function countPorcelainStats(stdout: string): { total: number; conflicts: number } {
+  if (!stdout) return { total: 0, conflicts: 0 };
   const tokens = stdout.split("\0");
-  let count = 0;
+  let total = 0;
+  let conflicts = 0;
   for (let i = 0; i < tokens.length; i += 1) {
     const entry = tokens[i];
     if (!entry || entry.length < 4) continue;
-    count += 1;
+    total += 1;
     const x = entry[0] ?? " ";
     const y = entry[1] ?? " ";
+    if (isUnmergedPair(x, y)) {
+      conflicts += 1;
+    }
     // -z 模式下重命名/复制记录后面紧跟一条旧路径，跳过它避免算成两个文件。
     if (x === "R" || x === "C" || y === "R" || y === "C") {
       i += 1;
     }
   }
-  return count;
+  return { total, conflicts };
 }
 
-/** 读取仓库分支、标签、HEAD 与工作区未提交数量总览。 */
+async function detectOperationState(root: string): Promise<GitOperationState | undefined> {
+  const res = await runGit(root, [
+    "rev-parse",
+    "--git-path",
+    "MERGE_HEAD",
+    "--git-path",
+    "rebase-merge",
+    "--git-path",
+    "rebase-apply",
+    "--git-path",
+    "CHERRY_PICK_HEAD",
+    "--git-path",
+    "REVERT_HEAD",
+  ]);
+  if (res.exitCode !== 0) return undefined;
+  const [mergeHead = "", rebaseMerge = "", rebaseApply = "", cherryPickHead = "", revertHead = ""] =
+    res.stdout.trim().split(/\r?\n/);
+  const checks = await Promise.all([
+    rebaseMerge ? pathExists(resolve(root, rebaseMerge.trim())) : Promise.resolve(false),
+    rebaseApply ? pathExists(resolve(root, rebaseApply.trim())) : Promise.resolve(false),
+    mergeHead ? pathExists(resolve(root, mergeHead.trim())) : Promise.resolve(false),
+    cherryPickHead ? pathExists(resolve(root, cherryPickHead.trim())) : Promise.resolve(false),
+    revertHead ? pathExists(resolve(root, revertHead.trim())) : Promise.resolve(false),
+  ]);
+  if (checks[0] || checks[1]) return "rebase";
+  if (checks[2]) return "merge";
+  if (checks[3]) return "cherry-pick";
+  if (checks[4]) return "revert";
+  return undefined;
+}
+
+function parseStashList(stdout: string): GitStashEntry[] {
+  if (!stdout.trim()) return [];
+  const entries: GitStashEntry[] = [];
+  const lines = stdout.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line) continue;
+    const [ref = "", sha = "", message = "", tsRaw = "0"] = line.split(FIELD_SEP);
+    if (!ref) continue;
+    const indexMatch = /\{(\d+)\}/.exec(ref);
+    const index = indexMatch ? Number(indexMatch[1]) : entries.length;
+    const timestamp = Number(tsRaw) || 0;
+    entries.push({
+      index,
+      ref,
+      sha,
+      message,
+      timestamp,
+    });
+  }
+  return entries;
+}
+
+/** 读取仓库分支、标签、HEAD、储藏与工作区未提交数量总览。 */
 export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
   const root = assertAbsolute(cwd, "工作目录");
   if (!(await isExistingDirectory(root))) {
@@ -282,23 +377,32 @@ export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
     };
   }
 
-  const [headSymRes, headRevRes, headShortRes, remoteNames, refsRes, statusRes] = await Promise.all(
-    [
-      runGit(root, ["symbolic-ref", "--short", "-q", "HEAD"]),
-      runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
-      runGit(root, ["rev-parse", "--short", "HEAD"]),
-      listRemoteNames(root),
-      runGit(root, [
-        "for-each-ref",
-        "--sort=-creatordate",
-        `--format=${FOR_EACH_REF_FORMAT}`,
-        "refs/heads",
-        "refs/remotes",
-        "refs/tags",
-      ]),
-      runGit(root, ["status", "--porcelain=v1", "-z", "-uall"]),
-    ],
-  );
+  const [
+    headSymRes,
+    headRevRes,
+    headShortRes,
+    remoteNames,
+    refsRes,
+    statusRes,
+    operationState,
+    stashRes,
+  ] = await Promise.all([
+    runGit(root, ["symbolic-ref", "--short", "-q", "HEAD"]),
+    runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    runGit(root, ["rev-parse", "--short", "HEAD"]),
+    listRemoteNames(root),
+    runGit(root, [
+      "for-each-ref",
+      "--sort=-creatordate",
+      `--format=${FOR_EACH_REF_FORMAT}`,
+      "refs/heads",
+      "refs/remotes",
+      "refs/tags",
+    ]),
+    runGit(root, ["status", "--porcelain=v1", "-z", "-uall"]),
+    detectOperationState(root),
+    runGit(root, ["stash", "list", `--format=%gd%x1f%H%x1f%gs%x1f%ct`]),
+  ]);
 
   const headSha = headRevRes.exitCode === 0 ? headRevRes.stdout.trim() || null : null;
   const unborn = headSha === null;
@@ -314,8 +418,16 @@ export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
   if (refsRes.exitCode === 0) {
     for (const line of refsRes.stdout.split(/\r?\n/)) {
       if (!line) continue;
-      const [fullRef = "", headFlag = "", symref = "", sha = "", upstreamRaw = "", dateRaw = ""] =
-        line.split(FIELD_SEP);
+      const [
+        fullRef = "",
+        headFlag = "",
+        symref = "",
+        sha = "",
+        upstreamRaw = "",
+        dateRaw = "",
+        trackRaw = "",
+        worktreeRaw = "",
+      ] = line.split(FIELD_SEP);
 
       const parsedDate = Number(dateRaw);
       const date = Number.isFinite(parsedDate) && parsedDate > 0 ? parsedDate : undefined;
@@ -325,6 +437,8 @@ export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
         if (!name) continue;
         const isCurrent = headFlag === "*";
         const upstream = upstreamRaw.trim() || undefined;
+        const track = parseUpstreamTrack(trackRaw);
+        const checkedOutElsewhere = !isCurrent && worktreeRaw.trim().length > 0;
         localBranches.push({
           fullRef,
           name,
@@ -332,6 +446,10 @@ export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
           sha,
           ...(isCurrent ? { current: true } : {}),
           ...(upstream ? { upstream } : {}),
+          ...(track.ahead !== undefined ? { ahead: track.ahead } : {}),
+          ...(track.behind !== undefined ? { behind: track.behind } : {}),
+          ...(track.upstreamGone ? { upstreamGone: true } : {}),
+          ...(checkedOutElsewhere ? { checkedOutElsewhere: true } : {}),
           ...(date !== undefined ? { date } : {}),
         });
       } else if (fullRef.startsWith("refs/remotes/")) {
@@ -377,7 +495,9 @@ export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
   // 把当前分支放到本地分支最上面，其余维持最近提交时间倒序。
   localBranches.sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)));
 
-  const uncommittedCount = statusRes.exitCode === 0 ? countPorcelainEntries(statusRes.stdout) : 0;
+  const statusStats =
+    statusRes.exitCode === 0 ? countPorcelainStats(statusRes.stdout) : { total: 0, conflicts: 0 };
+  const stashes = stashRes.exitCode === 0 ? parseStashList(stashRes.stdout) : [];
 
   return {
     isGitRepo: true,
@@ -389,7 +509,11 @@ export async function gitOverview(cwd: string): Promise<GitRepoOverview> {
     localBranches,
     remoteBranches,
     tags,
-    uncommittedCount,
+    uncommittedCount: statusStats.total,
+    remotes: remoteNames,
+    stashes,
+    ...(operationState ? { operationState } : {}),
+    conflictCount: statusStats.conflicts,
   };
 }
 
@@ -702,12 +826,14 @@ function mapPorcelainStatus(x: string, y: string): GitChangedFileStatus {
   return "M";
 }
 
-/** 列出当前工作区所有未提交改动的文件（含增删行数与未跟踪文件）。 */
+/** 列出当前工作区所有未提交改动的文件（拆分已暂存、未暂存与冲突状态及各自增删行数）。 */
 export async function gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]> {
   const root = await ensureGitRepo(cwd);
-  const [statusRes, headCheck] = await Promise.all([
+  const [statusRes, headCheck, stagedNumstatRes, unstagedNumstatRes] = await Promise.all([
     runGit(root, ["status", "--porcelain=v1", "-z", "-uall"]),
     runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    runGit(root, ["diff", "--cached", "--numstat", "-z", "-M", "--"]),
+    runGit(root, ["diff", "--numstat", "-z", "-M", "--"]),
   ]);
 
   if (statusRes.exitCode !== 0) {
@@ -720,6 +846,10 @@ export async function gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]
       : ["diff", "--cached", "--numstat", "-z", "-M", "--"];
   const numstatRes = await runGit(root, numstatArgs);
   const numstatMap = numstatRes.exitCode === 0 ? parseNumstatZ(numstatRes.stdout) : new Map();
+  const stagedNumstatMap =
+    stagedNumstatRes.exitCode === 0 ? parseNumstatZ(stagedNumstatRes.stdout) : new Map();
+  const unstagedNumstatMap =
+    unstagedNumstatRes.exitCode === 0 ? parseNumstatZ(unstagedNumstatRes.stdout) : new Map();
 
   const tokens = statusRes.stdout.split("\0");
   const files: GitChangedFile[] = [];
@@ -739,6 +869,12 @@ export async function gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]
 
     const status = mapPorcelainStatus(x, y);
     const statInfo = numstatMap.get(filePath);
+    const stagedStat = stagedNumstatMap.get(filePath);
+    const unstagedStat = unstagedNumstatMap.get(filePath);
+    const conflicted = isUnmergedPair(x, y);
+    const staged = !conflicted && x !== " " && x !== "?";
+    const unstaged = conflicted || y !== " " || x === "?";
+
     files.push({
       path: filePath,
       ...(oldPath ? { oldPath } : {}),
@@ -746,6 +882,23 @@ export async function gitUncommittedFiles(cwd: string): Promise<GitChangedFile[]
       additions: statInfo?.additions ?? 0,
       deletions: statInfo?.deletions ?? 0,
       binary: statInfo?.binary ?? false,
+      indexStatus: x,
+      worktreeStatus: y,
+      staged,
+      unstaged,
+      conflicted,
+      ...(stagedStat
+        ? {
+            stagedAdditions: stagedStat.additions,
+            stagedDeletions: stagedStat.deletions,
+          }
+        : {}),
+      ...(unstagedStat
+        ? {
+            unstagedAdditions: unstagedStat.additions,
+            unstagedDeletions: unstagedStat.deletions,
+          }
+        : {}),
     });
   }
   return files;
@@ -812,46 +965,26 @@ export async function gitFileDiff(
     };
   }
 
-  if (target.status === "U") {
-    const candidate = resolve(root, path);
-    const rel = relative(root, candidate);
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-      throw new Error("文件路径超出仓库目录范围。");
-    }
-    const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(candidate)]);
-    if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}${sep}`)) {
-      throw new Error("文件路径超出仓库目录范围。");
-    }
-    const info = await stat(realTarget);
-    if (!info.isFile()) {
-      return { path, patch: "", binary: false };
-    }
-    if (info.size > MAX_UNTRACKED_DIFF_BYTES) {
-      return { path, patch: "", binary: false, tooLarge: true };
-    }
-    const bytes = await readFile(realTarget);
-    if (bytes.subarray(0, 8192).includes(0)) {
-      return { path, patch: "", binary: true };
-    }
-    try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      return {
-        path,
-        patch: text,
-        rawKind: "add",
-        binary: false,
-      };
-    } catch {
-      return { path, patch: "", binary: true };
-    }
+  const scope = target.scope ?? "all";
+
+  if (target.status === "U" && scope !== "staged") {
+    return readWorkingTreeFileAsAdd(root, path);
   }
 
-  const headCheck = await runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
-  const args =
-    headCheck.exitCode === 0
-      ? ["diff", "-M", ...options, "HEAD", "--", ...pathspecs]
-      : ["diff", "--cached", "-M", ...options, "--", ...pathspecs];
-  const res = await runGit(root, args, { maxBuffer: GIT_DIFF_MAX_BUFFER_BYTES });
+  let args: string[];
+  if (scope === "staged") {
+    args = ["diff", "--cached", "-M", ...options, "--", ...pathspecs];
+  } else if (scope === "unstaged") {
+    args = ["diff", "-M", ...options, "--", ...pathspecs];
+  } else {
+    const headCheck = await runGit(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    args =
+      headCheck.exitCode === 0
+        ? ["diff", "-M", ...options, "HEAD", "--", ...pathspecs]
+        : ["diff", "--cached", "-M", ...options, "--", ...pathspecs];
+  }
+
+  let res = await runGit(root, args, { maxBuffer: GIT_DIFF_MAX_BUFFER_BYTES });
   if (res.maxBufferExceeded) {
     return {
       path,
@@ -864,10 +997,60 @@ export async function gitFileDiff(
   if (res.exitCode !== 0) {
     throw new Error(formatGitCommandError(res.stderr, "无法读取文件改动"));
   }
+
+  // 合并冲突文件 git diff 会输出 diff --cc 或 * Unmerged path；切到标准 unified diff（对比 ours）或工作区全文显示冲突标记。
+  if (
+    scope !== "staged" &&
+    (/^\* Unmerged path /m.test(res.stdout) || /^diff --cc /m.test(res.stdout))
+  ) {
+    const oursRes = await runGit(root, ["diff", "-2", "-M", ...options, "--", ...pathspecs], {
+      maxBuffer: GIT_DIFF_MAX_BUFFER_BYTES,
+    });
+    if (oursRes.exitCode === 0 && /^@@ /m.test(oursRes.stdout)) {
+      res = oursRes;
+    } else {
+      return readWorkingTreeFileAsAdd(root, path);
+    }
+  }
+
   return {
     path,
     ...(oldPath ? { oldPath } : {}),
     patch: res.stdout,
     binary: isBinaryPatchOutput(res.stdout),
   };
+}
+
+async function readWorkingTreeFileAsAdd(root: string, path: string): Promise<GitFileDiffResult> {
+  const candidate = resolve(root, path);
+  const rel = relative(root, candidate);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new Error("文件路径超出仓库目录范围。");
+  }
+  const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(candidate)]);
+  if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}${sep}`)) {
+    throw new Error("文件路径超出仓库目录范围。");
+  }
+  const info = await stat(realTarget);
+  if (!info.isFile()) {
+    return { path, patch: "", binary: false };
+  }
+  if (info.size > MAX_UNTRACKED_DIFF_BYTES) {
+    return { path, patch: "", binary: false, tooLarge: true };
+  }
+  const bytes = await readFile(realTarget);
+  if (bytes.subarray(0, 8192).includes(0)) {
+    return { path, patch: "", binary: true };
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return {
+      path,
+      patch: text,
+      rawKind: "add",
+      binary: false,
+    };
+  } catch {
+    return { path, patch: "", binary: true };
+  }
 }

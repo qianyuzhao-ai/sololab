@@ -14,6 +14,7 @@ export type CanvasExternalSync = {
   elements: CanvasElement[];
   appState: CanvasAppState;
   files?: CanvasFiles;
+  fitToContent?: boolean;
 };
 
 function readDarkTheme(): boolean {
@@ -116,7 +117,7 @@ export default function ExcalidrawBoard({
       appState: nextAppState as unknown as Parameters<ExcalidrawApi["updateScene"]>[0]["appState"],
     });
 
-    if (externalSync.elements.length > 0) {
+    if (externalSync.elements.length > 0 && externalSync.fitToContent !== false) {
       if (visibleRef.current) {
         pendingFitElementsRef.current = null;
         api.scrollToContent(

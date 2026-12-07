@@ -278,6 +278,10 @@ type CodingMainProps = {
   canCreateDraft: boolean;
   /** 多分屏时只有当前焦点窗格会接收右侧面板推送过来的文本、引用与附件。 */
   isFocused?: boolean;
+  onOpenGitCommit?: () => void;
+  onOpenWorktreeProject?: (path: string) => void;
+  /** 右侧面板全屏盖住聊天区时隐藏左侧轮次导航圆点。 */
+  hideTurnNav?: boolean;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -336,6 +340,9 @@ function CodingMainContent({
   onSlashAction,
   canCreateDraft,
   isFocused = true,
+  onOpenGitCommit,
+  onOpenWorktreeProject,
+  hideTurnNav = false,
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
@@ -1236,7 +1243,9 @@ function CodingMainContent({
         </p>
       )}
       <MessageScroller className="size-auto flex-1">
-        <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
+        {!hideTurnNav && (
+          <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
+        )}
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label="Coding 对话"
@@ -1547,6 +1556,8 @@ function CodingMainContent({
                       disabled={projectMenuDisabled || sending || Boolean(activeTurn)}
                       activeTurnRunning={Boolean(activeTurn)}
                       onError={setActionError}
+                      onOpenGitCommit={onOpenGitCommit}
+                      onOpenWorktreeProject={onOpenWorktreeProject}
                     />
                   )}
                 </section>

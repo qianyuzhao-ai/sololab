@@ -147,15 +147,14 @@ export function CodingFilesPanel({
 } & CodingPanelControls) {
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
-  const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) =>
+  const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) => {
     setPrefs((previous) => ({ ...previous, [key]: value }));
-  useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), [key]: value }));
     } catch {
       // 存不了就只在这次生效。
     }
-  }, [prefs]);
+  };
   const editorOptions = useMemo<CodeEditorOptions>(
     () => ({
       wrap: prefs.wrap,
@@ -349,7 +348,11 @@ export function CodingFilesPanel({
   const treeLeft = prefs.treePosition === "left";
 
   return (
-    <aside id="coding-files" aria-label="文件" className="h-full min-h-0 bg-background">
+    <aside
+      id={showHeader ? "coding-files" : undefined}
+      aria-label="文件"
+      className="h-full min-h-0 bg-background"
+    >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
@@ -361,7 +364,7 @@ export function CodingFilesPanel({
               <>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="折叠所有文件夹"
                   title="折叠所有文件夹"
@@ -372,7 +375,7 @@ export function CodingFilesPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="文件树"
                   aria-pressed={prefs.treeOpen}
@@ -861,10 +864,10 @@ function FileEditor({
           className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-sm"
         >
           <span className="min-w-0 flex-1">这个文件在磁盘上被改过了，跟你没保存的修改冲突。</span>
-          <Button type="button" size="xs" variant="outline" onClick={reload}>
+          <Button type="button" size="sm" variant="outline" onClick={reload}>
             用磁盘上的
           </Button>
-          <Button type="button" size="xs" variant="ghost" onClick={() => setConflict(false)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setConflict(false)}>
             保留我的
           </Button>
         </div>

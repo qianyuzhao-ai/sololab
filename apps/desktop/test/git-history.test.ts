@@ -339,6 +339,57 @@ describe("git-history 仓库总览、提交树、详情与单文件 Diff", () =>
     ).rejects.toThrow("上级目录");
     await expect(gitLog(repo, { ref: "--exec=sh" })).rejects.toThrow("无效的分支或标签引用");
   });
+
+  it("拆分工作区已暂存与未暂存文件统计、Diff 范围及领先/落后追踪信息", async () => {
+    const bare = makeTempDir("sololab-hist-track-bare-");
+    runGitSync(bare, ["init", "--bare", "-q"]);
+
+    const repo = initRepo("main");
+    commitFiles(repo, { "app.ts": "line1\nline2\n" }, "init", "2026-01-01T00:00:00Z");
+    runGitSync(repo, ["remote", "add", "origin", bare]);
+    runGitSync(repo, ["push", "-q", "-u", "origin", "main"]);
+
+    // 本地新增一条领先提交
+    commitFiles(repo, { "ahead.ts": "a\n" }, "local ahead", "2026-01-02T00:00:00Z");
+    const overview = await gitOverview(repo);
+    expect(overview.remotes).toEqual(["origin"]);
+    expect(overview.localBranches.find((b) => b.name === "main")?.ahead).toBe(1);
+
+    // 同一文件同时有暂存修改与工作区修改（MM）
+    writeFileSync(join(repo, "app.ts"), "line1-staged\nline2\n");
+    runGitSync(repo, ["add", "app.ts"]);
+    writeFileSync(join(repo, "app.ts"), "line1-staged\nline2\nline3-unstaged\n");
+
+    const files = await gitUncommittedFiles(repo);
+    const appFile = files.find((f) => f.path === "app.ts");
+    expect(appFile).toMatchObject({
+      staged: true,
+      unstaged: true,
+      conflicted: false,
+      indexStatus: "M",
+      worktreeStatus: "M",
+      stagedAdditions: 1,
+      stagedDeletions: 1,
+      unstagedAdditions: 1,
+      unstagedDeletions: 0,
+    });
+
+    const stagedDiff = await gitFileDiff(repo, {
+      kind: "uncommitted",
+      path: "app.ts",
+      scope: "staged",
+    });
+    expect(stagedDiff.patch).toContain("+line1-staged");
+    expect(stagedDiff.patch).not.toContain("+line3-unstaged");
+
+    const unstagedDiff = await gitFileDiff(repo, {
+      kind: "uncommitted",
+      path: "app.ts",
+      scope: "unstaged",
+    });
+    expect(unstagedDiff.patch).toContain("+line3-unstaged");
+    expect(unstagedDiff.patch).not.toContain("+line1-staged");
+  });
 });
 
 function uncommittedSummary(files: Awaited<ReturnType<typeof gitUncommittedFiles>>) {
