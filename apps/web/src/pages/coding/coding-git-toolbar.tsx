@@ -170,7 +170,7 @@ export function CodingGitToolbar({
                 <ChevronDown aria-hidden="true" className="size-3" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
+            <DropdownMenuContent align="start" className="w-max whitespace-nowrap">
               <DropdownMenuItem onSelect={() => onPull("merge")}>
                 拉取并合并（Merge）
               </DropdownMenuItem>
@@ -225,7 +225,7 @@ export function CodingGitToolbar({
                 <ChevronDown aria-hidden="true" className="size-3" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
+            <DropdownMenuContent align="start" className="w-max whitespace-nowrap">
               <DropdownMenuItem disabled={!canPush} onSelect={() => onPush()}>
                 {hasUpstream ? "推送当前分支" : "推送并设为上游分支（-u）"}
               </DropdownMenuItem>
