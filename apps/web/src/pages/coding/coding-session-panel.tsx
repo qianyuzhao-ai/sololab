@@ -108,6 +108,8 @@ export function CodingSessionPanel({
   agentName,
   onOpenPlugins,
   onOpenContextBudget,
+  onOpenGitCommit,
+  onOpenWorktreeProject,
   onCancelTurn,
   onAskAgentStopTool,
   onDismissTool,
@@ -121,6 +123,8 @@ export function CodingSessionPanel({
   agentName?: string;
   onOpenPlugins?: () => void;
   onOpenContextBudget?: () => void;
+  onOpenGitCommit?: () => void;
+  onOpenWorktreeProject?: (path: string) => void;
   /** 停止当前活跃轮次中正在执行的工具（发送 ACP session/cancel）。 */
   onCancelTurn?: () => Promise<void> | void;
   /** 通知 Agent 停止历史轮遗留的后台常驻任务。 */
@@ -247,6 +251,8 @@ export function CodingSessionPanel({
             disabled={busy}
             activeTurnRunning={busy}
             onError={setBranchError}
+            onOpenGitCommit={onOpenGitCommit}
+            onOpenWorktreeProject={onOpenWorktreeProject}
           />
         )}
         {branchError && (

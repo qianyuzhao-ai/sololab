@@ -1,6 +1,6 @@
 import type { GitRepoOverview } from "@sololab/desktop/api";
-import { AlertTriangle } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { AlertTriangle, FolderOpen } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { TextField } from "../../components/text-field.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -23,6 +23,11 @@ export type GitDialogState =
       defaultStartPoint?: string;
       startPointLabel?: string;
       prefillName?: string;
+    }
+  | {
+      kind: "create-worktree";
+      defaultStartPoint?: string;
+      startPointLabel?: string;
     }
   | {
       kind: "rename-branch";
@@ -81,12 +86,37 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-/** Git 操作台弹窗集合：新建/重命名/删除分支、标签、储藏、合并、Reset 与危险操作确认。 */
+function buildDefaultWorktreePath(
+  projectPath: string | undefined,
+  branchName: string,
+  parentOverride?: string,
+): string {
+  const trimmedProject = projectPath?.replace(/\/+$/, "") ?? "";
+  const lastSlash = trimmedProject.lastIndexOf("/");
+  const repoName =
+    (lastSlash >= 0 ? trimmedProject.slice(lastSlash + 1) : trimmedProject) || "repo";
+  const parentDir =
+    parentOverride?.replace(/\/+$/, "") ??
+    (lastSlash > 0 ? trimmedProject.slice(0, lastSlash) : lastSlash === 0 ? "/" : "");
+  const slug = branchName
+    .trim()
+    .replace(/[/\\:\s]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const folderName = slug ? `${repoName}-${slug}` : `${repoName}-worktree`;
+  if (!parentDir) return folderName;
+  return parentDir === "/" ? `/${folderName}` : `${parentDir}/${folderName}`;
+}
+
+/** Git 操作台弹窗集合：新建/重命名/删除分支、工作树、标签、储藏、合并、Reset 与危险操作确认。 */
 export function CodingGitDialogs({
   state,
   overview,
+  projectPath,
   onClose,
   onCreateBranch,
+  onCreateWorktree,
+  canOpenWorktree = false,
+  onPickWorktreeParentDir,
   onRenameBranch,
   onDeleteBranch,
   onCreateTag,
@@ -98,12 +128,22 @@ export function CodingGitDialogs({
 }: {
   state: GitDialogState | null;
   overview?: GitRepoOverview;
+  projectPath?: string;
   onClose: () => void;
   onCreateBranch: (input: {
     name: string;
     startPoint?: string;
     checkout: boolean;
   }) => Promise<void>;
+  onCreateWorktree?: (input: {
+    path: string;
+    branch: string;
+    createBranch: boolean;
+    startPoint?: string;
+    openAfterCreate: boolean;
+  }) => Promise<void>;
+  canOpenWorktree?: boolean;
+  onPickWorktreeParentDir?: () => Promise<string | null>;
   onRenameBranch: (input: { oldName: string; newName: string }) => Promise<void>;
   onDeleteBranch: (input: {
     kind: "local" | "remote";
@@ -143,6 +183,14 @@ export function CodingGitDialogs({
   const [includeUntracked, setIncludeUntracked] = useState(true);
   const [resetMode, setResetMode] = useState<"soft" | "mixed" | "hard">("mixed");
   const [mergeNoFf, setMergeNoFf] = useState(false);
+  const [wtCreateBranch, setWtCreateBranch] = useState(true);
+  const [wtExistingBranch, setWtExistingBranch] = useState("");
+  const [wtPath, setWtPath] = useState("");
+  const [wtPathEdited, setWtPathEdited] = useState(false);
+  const [wtParentOverride, setWtParentOverride] = useState<string>();
+  const [wtOpenAfterCreate, setWtOpenAfterCreate] = useState(true);
+  const initContextRef = useRef({ projectPath, localBranches: overview?.localBranches });
+  initContextRef.current = { projectPath, localBranches: overview?.localBranches };
 
   useEffect(() => {
     setError(undefined);
@@ -155,6 +203,20 @@ export function CodingGitDialogs({
         setStartPoint(state.defaultStartPoint ?? CURRENT_HEAD_OPTION);
         setCheckoutAfterCreate(true);
         break;
+      case "create-worktree": {
+        const firstReusable = (initContextRef.current.localBranches ?? []).find(
+          (b) => !b.current && !b.checkedOutElsewhere,
+        );
+        setWtCreateBranch(true);
+        setNameInput("");
+        setWtExistingBranch(firstReusable?.name ?? "");
+        setStartPoint(state.defaultStartPoint ?? CURRENT_HEAD_OPTION);
+        setWtParentOverride(undefined);
+        setWtPathEdited(false);
+        setWtPath(buildDefaultWorktreePath(initContextRef.current.projectPath, ""));
+        setWtOpenAfterCreate(true);
+        break;
+      }
       case "rename-branch":
         setNameInput(state.branchName);
         break;
@@ -320,6 +382,276 @@ export function CodingGitDialogs({
               创建后立即切换到新分支
             </label>
           </div>
+        </form>
+      </Dialog>
+    );
+  }
+
+  if (state.kind === "create-worktree") {
+    const reusableBranches = (overview?.localBranches ?? []).filter(
+      (b) => !b.current && !b.checkedOutElsewhere,
+    );
+    const startOptions = [
+      ...(state.defaultStartPoint
+        ? [
+            {
+              value: state.defaultStartPoint,
+              label: state.startPointLabel ?? state.defaultStartPoint,
+            },
+          ]
+        : []),
+      {
+        value: CURRENT_HEAD_OPTION,
+        label: overview?.currentBranch
+          ? `当前分支（${overview.currentBranch}）`
+          : `当前提交（${overview?.headShort ?? "HEAD"}）`,
+      },
+      ...(overview?.localBranches ?? [])
+        .filter(
+          (b) =>
+            b.name !== state.defaultStartPoint &&
+            `refs/heads/${b.name}` !== state.defaultStartPoint,
+        )
+        .map((b) => ({ value: b.name, label: b.name })),
+    ];
+
+    const activeBranchForPath = wtCreateBranch ? nameInput : wtExistingBranch;
+
+    const handlePickParentDir = async () => {
+      if (!onPickWorktreeParentDir || submitting) return;
+      const picked = await onPickWorktreeParentDir();
+      if (!picked) return;
+      setWtParentOverride(picked);
+      setWtPathEdited(false);
+      setWtPath(buildDefaultWorktreePath(projectPath, activeBranchForPath, picked));
+      if (error) setError(undefined);
+    };
+
+    const submitWorktree = async () => {
+      if (submitting || !onCreateWorktree) return;
+      const trimmedPath = wtPath.trim();
+      if (!trimmedPath.startsWith("/")) {
+        setError("工作树目录必须是绝对路径。");
+        return;
+      }
+      let targetBranch = "";
+      if (wtCreateBranch) {
+        const branchErr = validateNewBranchName(nameInput, existingLocalNames);
+        if (branchErr) {
+          setError(branchErr);
+          return;
+        }
+        targetBranch = nameInput.trim();
+      } else {
+        if (!wtExistingBranch) {
+          setError("请选择一个未检出的本地分支。");
+          return;
+        }
+        targetBranch = wtExistingBranch;
+      }
+
+      setSubmitting(true);
+      setError(undefined);
+      try {
+        await onCreateWorktree({
+          path: trimmedPath,
+          branch: targetBranch,
+          createBranch: wtCreateBranch,
+          ...(wtCreateBranch && startPoint !== CURRENT_HEAD_OPTION ? { startPoint } : {}),
+          openAfterCreate: canOpenWorktree ? wtOpenAfterCreate : false,
+        });
+        onClose();
+      } catch (e) {
+        setError(errorText(e, "创建工作树失败，请重试。"));
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    return (
+      <Dialog
+        open
+        onOpenChange={closeIfIdle}
+        size="s"
+        title="新建工作树"
+        description="在独立目录创建并行工作区，无需切换当前分支即可并行开发。"
+        footer={
+          <>
+            <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" form={formId} disabled={submitting || !onCreateWorktree}>
+              {submitting ? "正在创建…" : "创建工作树"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={formId}
+          className="flex flex-col gap-3.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitWorktree();
+          }}
+        >
+          <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-muted/60 p-1">
+            <Button
+              type="button"
+              size="xs"
+              variant={wtCreateBranch ? "secondary" : "ghost"}
+              disabled={submitting}
+              onClick={() => {
+                setWtCreateBranch(true);
+                if (!wtPathEdited) {
+                  setWtPath(buildDefaultWorktreePath(projectPath, nameInput, wtParentOverride));
+                }
+                if (error) setError(undefined);
+              }}
+            >
+              新建分支
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant={!wtCreateBranch ? "secondary" : "ghost"}
+              disabled={submitting || reusableBranches.length === 0}
+              title={
+                reusableBranches.length === 0
+                  ? "当前没有未检出的本地分支可复用"
+                  : "检出已有但未在任何工作区打开的本地分支"
+              }
+              onClick={() => {
+                setWtCreateBranch(false);
+                if (!wtPathEdited) {
+                  setWtPath(
+                    buildDefaultWorktreePath(projectPath, wtExistingBranch, wtParentOverride),
+                  );
+                }
+                if (error) setError(undefined);
+              }}
+            >
+              已有本地分支
+            </Button>
+          </div>
+
+          {wtCreateBranch ? (
+            <>
+              <TextField
+                label="新分支名称"
+                value={nameInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNameInput(val);
+                  if (!wtPathEdited) {
+                    setWtPath(buildDefaultWorktreePath(projectPath, val, wtParentOverride));
+                  }
+                  if (error) setError(undefined);
+                }}
+                placeholder="feat/parallel-task"
+                autoFocus
+                spellCheck={false}
+                autoComplete="off"
+                disabled={submitting}
+              />
+              {!overview?.unborn && (
+                <Field>
+                  <FieldLabel htmlFor={selectId}>基于起点</FieldLabel>
+                  <Select value={startPoint} onValueChange={setStartPoint} disabled={submitting}>
+                    <SelectTrigger id={selectId} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                      {startOptions.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </>
+          ) : (
+            <Field>
+              <FieldLabel htmlFor={selectId}>选择本地分支</FieldLabel>
+              <Select
+                value={wtExistingBranch}
+                onValueChange={(val) => {
+                  setWtExistingBranch(val);
+                  if (!wtPathEdited) {
+                    setWtPath(buildDefaultWorktreePath(projectPath, val, wtParentOverride));
+                  }
+                  if (error) setError(undefined);
+                }}
+                disabled={submitting}
+              >
+                <SelectTrigger id={selectId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  {reusableBranches.map((b) => (
+                    <SelectItem key={b.name} value={b.name}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+
+          <div className="flex items-end gap-1.5">
+            <TextField
+              label="工作树目录"
+              value={wtPath}
+              onChange={(e) => {
+                setWtPath(e.target.value);
+                setWtPathEdited(true);
+                if (error) setError(undefined);
+              }}
+              placeholder="/path/to/repo-worktree"
+              spellCheck={false}
+              autoComplete="off"
+              disabled={submitting}
+              className="min-w-0 flex-1"
+            />
+            {onPickWorktreeParentDir && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submitting}
+                onClick={() => void handlePickParentDir()}
+                title="选择工作树所在上级目录"
+                aria-label="选择目录"
+                className="h-9 shrink-0"
+              >
+                <FolderOpen aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+
+          {canOpenWorktree && (
+            <div className="flex items-center gap-2 pt-0.5">
+              <Checkbox
+                id={check1Id}
+                checked={wtOpenAfterCreate}
+                onCheckedChange={(v) => setWtOpenAfterCreate(v === true)}
+                disabled={submitting}
+              />
+              <label
+                htmlFor={check1Id}
+                className="cursor-pointer select-none text-xs text-foreground"
+              >
+                创建后切换到该工作树目录
+              </label>
+            </div>
+          )}
+
+          {error && (
+            <p role="alert" className="text-xs leading-relaxed text-destructive">
+              {error}
+            </p>
+          )}
         </form>
       </Dialog>
     );

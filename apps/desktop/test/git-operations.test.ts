@@ -15,6 +15,7 @@ import { gitOverview } from "../src/main/git-history.ts";
 import {
   gitCommit,
   gitCommitAction,
+  gitCreateWorktree,
   gitDeleteBranch,
   gitDiscard,
   gitFetch,
@@ -473,5 +474,56 @@ describe("git-operations 完整 Git 操作台后端", () => {
     await expect(gitStashAction(repo, { action: "apply", ref: "HEAD~1" })).rejects.toThrow(
       "无效的储藏引用",
     );
+  });
+
+  it("支持基于新分支或已有未检出分支创建独立 Git 工作树，并拦截异常路径与重名检出", async () => {
+    const repo = initRepo("main");
+    const c1 = commitFiles(repo, { "base.txt": "v1\n" }, "init", "2026-01-01T00:00:00Z");
+    const c2 = commitFiles(repo, { "base.txt": "v2\n" }, "second", "2026-01-02T00:00:00Z");
+    runGitSync(repo, ["branch", "feat/existing", c1]);
+
+    const wtParent = makeTempDir("sololab-create-wt-");
+    const wtNewPath = join(wtParent, "wt-new");
+    const createdNew = await gitCreateWorktree(repo, {
+      path: wtNewPath,
+      branch: "feat/from-wt",
+      createBranch: true,
+      startPoint: c1.slice(0, 7),
+    });
+    expect(createdNew).toMatchObject({ branch: "feat/from-wt", path: wtNewPath });
+    expect(runGitSync(wtNewPath, ["rev-parse", "HEAD"])).toBe(c1);
+    expect(runGitSync(repo, ["rev-parse", "HEAD"])).toBe(c2);
+
+    // 复用已有未检出本地分支创建工作树
+    const wtExistingPath = join(wtParent, "wt-existing");
+    const createdExisting = await gitCreateWorktree(repo, {
+      path: wtExistingPath,
+      branch: "feat/existing",
+      createBranch: false,
+    });
+    expect(createdExisting).toMatchObject({ branch: "feat/existing", path: wtExistingPath });
+    expect(runGitSync(wtExistingPath, ["symbolic-ref", "--short", "HEAD"])).toBe("feat/existing");
+
+    // 拦截已存在目录、相对路径、非法分支名和已在其他工作树检出的分支
+    await expect(
+      gitCreateWorktree(repo, { path: wtNewPath, branch: "feat/another", createBranch: true }),
+    ).rejects.toThrow("已存在");
+    await expect(
+      gitCreateWorktree(repo, { path: "relative/wt", branch: "feat/another", createBranch: true }),
+    ).rejects.toThrow("绝对路径");
+    await expect(
+      gitCreateWorktree(repo, {
+        path: join(wtParent, "wt-bad"),
+        branch: "--bad",
+        createBranch: true,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      gitCreateWorktree(repo, {
+        path: join(wtParent, "wt-dup"),
+        branch: "feat/existing",
+        createBranch: false,
+      }),
+    ).rejects.toThrow("工作树");
   });
 });

@@ -2964,6 +2964,8 @@ export function CodingWorkspace({
         onAuthRequired={onAuthRequired}
         canCreateDraft={Boolean(paneDraft)}
         isFocused={isFocused}
+        onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
+        onOpenWorktreeProject={(path) => selectProjectInPane(pane.id, path)}
         onSlashAction={async (action) => {
           if (action === "new") openDraftInTargetPane(pane.id, paneProject ?? null);
           else if (action === "diff") {
@@ -3329,6 +3331,8 @@ export function CodingWorkspace({
                 agentName={agentDisplayName}
                 onOpenPlugins={openGlobalPlugins}
                 onOpenContextBudget={() => openProjectContextBudget(currentProject)}
+                onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
+                onOpenWorktreeProject={(path) => selectProjectInPane(workspace.focusedPaneId, path)}
                 onCancelTurn={
                   active
                     ? () =>

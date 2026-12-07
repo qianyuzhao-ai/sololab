@@ -277,6 +277,7 @@ const api: DesktopApi = {
     gitCommitAction: (cwd, input) => invoke(channels.filesGitCommitAction, cwd, input),
     gitTagAction: (cwd, input) => invoke(channels.filesGitTagAction, cwd, input),
     gitStashAction: (cwd, input) => invoke(channels.filesGitStashAction, cwd, input),
+    gitCreateWorktree: (cwd, input) => invoke(channels.filesGitCreateWorktree, cwd, input),
   },
   pages: {
     tree: () => invoke(channels.pagesTree),

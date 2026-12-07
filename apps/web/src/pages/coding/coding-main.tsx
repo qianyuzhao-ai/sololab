@@ -278,6 +278,8 @@ type CodingMainProps = {
   canCreateDraft: boolean;
   /** 多分屏时只有当前焦点窗格会接收右侧面板推送过来的文本、引用与附件。 */
   isFocused?: boolean;
+  onOpenGitCommit?: () => void;
+  onOpenWorktreeProject?: (path: string) => void;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -336,6 +338,8 @@ function CodingMainContent({
   onSlashAction,
   canCreateDraft,
   isFocused = true,
+  onOpenGitCommit,
+  onOpenWorktreeProject,
 }: CodingMainProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
@@ -1547,6 +1551,8 @@ function CodingMainContent({
                       disabled={projectMenuDisabled || sending || Boolean(activeTurn)}
                       activeTurnRunning={Boolean(activeTurn)}
                       onError={setActionError}
+                      onOpenGitCommit={onOpenGitCommit}
+                      onOpenWorktreeProject={onOpenWorktreeProject}
                     />
                   )}
                 </section>

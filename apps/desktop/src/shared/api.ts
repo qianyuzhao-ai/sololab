@@ -638,6 +638,19 @@ export type GitActionMessageResult = {
   conflicts?: boolean;
   sha?: string;
   branch?: string;
+  path?: string;
+};
+
+/** 创建独立 Git 工作树（Worktree）的参数。 */
+export type GitCreateWorktreeInput = {
+  /** 新工作树目标目录的绝对路径（不能已存在）。 */
+  path: string;
+  /** 分支名：createBranch 为 true 时新建该分支，为 false 时检出已有本地分支。 */
+  branch: string;
+  /** 是否同时新建分支（-b），默认 true。 */
+  createBranch?: boolean;
+  /** 新建分支时的起始引用/提交（可选，默认 HEAD）。 */
+  startPoint?: string;
 };
 
 /** 拉取远端引用（Fetch）的参数。 */
@@ -891,6 +904,8 @@ export interface DesktopApi {
     gitTagAction(cwd: string, input: GitTagActionInput): Promise<GitActionMessageResult>;
     /** 保存、应用、弹出、转分支或删除储藏（Stash）。 */
     gitStashAction(cwd: string, input: GitStashActionInput): Promise<GitActionMessageResult>;
+    /** 在独立目录创建并检出新的 Git 工作树（Worktree）。 */
+    gitCreateWorktree(cwd: string, input: GitCreateWorktreeInput): Promise<GitActionMessageResult>;
   };
   /** 笔记的页面。一律按页面的 id 找，见 shared/notes.ts。 */
   pages: {
@@ -1152,6 +1167,7 @@ export const channels = {
   filesGitCommitAction: "files:git-commit-action",
   filesGitTagAction: "files:git-tag-action",
   filesGitStashAction: "files:git-stash-action",
+  filesGitCreateWorktree: "files:git-create-worktree",
   pagesTree: "pages:tree",
   pagesRead: "pages:read",
   pagesCreate: "pages:create",

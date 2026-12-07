@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import type { AgentApi, DesktopApi, GitBranchesInfo, SessionModeState } from "@sololab/desktop/api";
+import type {
+  AgentApi,
+  DesktopApi,
+  GitBranchesInfo,
+  GitRepoOverview,
+  SessionModeState,
+} from "@sololab/desktop/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -20,6 +26,47 @@ const BRANCHES_INFO: GitBranchesInfo = {
     { name: "dev", current: false },
   ],
   remoteBranches: [],
+};
+
+const OVERVIEW_INFO: GitRepoOverview = {
+  isGitRepo: true,
+  unborn: false,
+  detached: false,
+  currentBranch: "feat/git-branch-picker",
+  headSha: "sha-2",
+  headShort: "2222222",
+  localBranches: [
+    {
+      fullRef: "refs/heads/feat/git-branch-picker",
+      name: "feat/git-branch-picker",
+      kind: "local",
+      sha: "sha-2",
+      current: true,
+      upstream: "origin/feat/git-branch-picker",
+      ahead: 1,
+    },
+    {
+      fullRef: "refs/heads/dev",
+      name: "dev",
+      kind: "local",
+      sha: "sha-1",
+      upstream: "origin/dev",
+      behind: 2,
+    },
+  ],
+  remoteBranches: [
+    {
+      fullRef: "refs/remotes/origin/main",
+      name: "origin/main",
+      kind: "remote",
+      remote: "origin",
+      shortName: "main",
+      sha: "sha-1",
+    },
+  ],
+  tags: [],
+  uncommittedCount: 3,
+  remotes: ["origin"],
 };
 
 const MODES: SessionModeState = {
@@ -46,14 +93,37 @@ const hoisted = vi.hoisted(() => {
 
   const navigateMock = vi.fn();
   const gitListBranchesMock = vi.fn(async (): Promise<GitBranchesInfo> => BRANCHES_INFO);
+  const gitOverviewMock = vi.fn(async (): Promise<GitRepoOverview> => OVERVIEW_INFO);
+  const gitSwitchBranchMock = vi.fn(async () => ({ branch: "dev" }));
+  const gitCreateBranchMock = vi.fn(async () => ({ branch: "feat/new" }));
+  const gitCreateWorktreeMock = vi.fn(
+    async (_cwd: string, input: { path: string; branch: string }) => ({
+      message: `已创建工作树「${input.branch}」`,
+      branch: input.branch,
+      path: input.path,
+    }),
+  );
+  const gitPullMock = vi.fn(async () => ({ message: "已更新" }));
+  const gitPushMock = vi.fn(async () => ({ message: "已推送" }));
+  const gitUpdateBranchMock = vi.fn(async () => ({ message: "已更新分支" }));
+  const gitDeleteBranchMock = vi.fn(async () => ({ message: "已删除分支" }));
   const mockDesktop = {
+    agent: {
+      pickFolder: vi.fn(async () => "/Users/hugo/Developer"),
+    },
     app: {
       setTheme: vi.fn(async () => {}),
     },
     files: {
       gitListBranches: gitListBranchesMock,
-      gitSwitchBranch: vi.fn(async () => ({ branch: "dev" })),
-      gitCreateBranch: vi.fn(async () => ({ branch: "feat/new" })),
+      gitOverview: gitOverviewMock,
+      gitSwitchBranch: gitSwitchBranchMock,
+      gitCreateBranch: gitCreateBranchMock,
+      gitCreateWorktree: gitCreateWorktreeMock,
+      gitPull: gitPullMock,
+      gitPush: gitPushMock,
+      gitUpdateBranch: gitUpdateBranchMock,
+      gitDeleteBranch: gitDeleteBranchMock,
     },
     pages: {
       tree: vi.fn(async () => []),
@@ -77,6 +147,10 @@ const hoisted = vi.hoisted(() => {
   return {
     navigateMock,
     gitListBranchesMock,
+    gitOverviewMock,
+    gitSwitchBranchMock,
+    gitCreateWorktreeMock,
+    gitPushMock,
     mockDesktop,
   };
 });
@@ -179,6 +253,10 @@ describe("Coding 目录与分支展示位置", () => {
       HTMLElement.prototype.scrollIntoView = vi.fn();
     }
     hoisted.gitListBranchesMock.mockClear();
+    hoisted.gitOverviewMock.mockClear();
+    hoisted.gitSwitchBranchMock.mockClear();
+    hoisted.gitCreateWorktreeMock.mockClear();
+    hoisted.gitPushMock.mockClear();
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -443,5 +521,130 @@ describe("Coding 目录与分支展示位置", () => {
     });
     expect(onAskAgentStopTool).toHaveBeenCalledTimes(1);
     expect(onAskAgentStopTool.mock.calls[0]?.[0]).toMatchObject({ toolCallId: "bg-1" });
+  });
+
+  it("分支按钮展开 Git 操作面板（不含最近与签出标记或修订），支持提交入口、新建工作树与分支子菜单", async () => {
+    const onOpenGitCommit = vi.fn();
+    const onOpenWorktreeProject = vi.fn();
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <CodingMain
+            {...createCodingMainProps({
+              sessionId: undefined,
+              canCreateDraft: true,
+              onOpenGitCommit,
+              onOpenWorktreeProject,
+            })}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await flushUi();
+
+    const branchButton = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Git 分支，当前 feat/git-branch-picker"]',
+    );
+    expect(branchButton).not.toBeNull();
+
+    // 打开分支操作面板
+    await act(async () => {
+      branchButton?.click();
+    });
+    await flushUi();
+    await flushUi();
+
+    const popover = document.body.querySelector<HTMLElement>('[aria-label="Git 分支操作台"]');
+    expect(popover).not.toBeNull();
+    expect(popover?.textContent).toContain("更新项目…");
+    expect(popover?.textContent).toContain("提交…");
+    expect(popover?.textContent).toContain("推送…");
+    expect(popover?.textContent).toContain("新建分支…");
+    expect(popover?.textContent).toContain("新建工作树…");
+    expect(popover?.textContent).toContain("本地");
+    expect(popover?.textContent).toContain("远程");
+    expect(popover?.textContent).not.toContain("最近");
+    expect(popover?.textContent).not.toContain("签出标记或修订");
+
+    // 点击分支行展开子菜单并切换到 dev
+    const devBranchBtn = Array.from(popover?.querySelectorAll("button") ?? []).find(
+      (btn) => btn.textContent?.includes("dev") && btn.textContent?.includes("origin/dev"),
+    );
+    expect(devBranchBtn).toBeDefined();
+    await act(async () => {
+      devBranchBtn?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    await flushUi();
+
+    const switchItem = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find(
+      (item) => item.textContent?.includes("切换到此分支"),
+    ) as HTMLElement | undefined;
+    expect(switchItem).toBeDefined();
+    await act(async () => {
+      switchItem?.click();
+    });
+    await flushUi();
+    expect(hoisted.gitSwitchBranchMock).toHaveBeenCalledWith(PROJECT_PATH, {
+      kind: "local",
+      name: "dev",
+    });
+
+    // 重新打开面板测试「提交…」和「新建工作树…」
+    await act(async () => {
+      branchButton?.click();
+    });
+    await flushUi();
+
+    const commitBtn = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Git 分支操作台"] button'),
+    ).find((btn) => btn.textContent?.includes("提交…"));
+    await act(async () => {
+      commitBtn?.click();
+    });
+    await flushUi();
+    expect(onOpenGitCommit).toHaveBeenCalledTimes(1);
+
+    // 再次打开点「新建工作树…」并提交表单
+    await act(async () => {
+      branchButton?.click();
+    });
+    await flushUi();
+
+    const newWtBtn = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Git 分支操作台"] button'),
+    ).find((btn) => btn.textContent?.includes("新建工作树…"));
+    await act(async () => {
+      newWtBtn?.click();
+    });
+    await flushUi();
+
+    const wtBranchInput = document.body.querySelector<HTMLInputElement>(
+      'input[placeholder="feat/parallel-task"]',
+    );
+    expect(wtBranchInput).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(wtBranchInput, "feat/wt-ui");
+      wtBranchInput?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flushUi();
+
+    const submitWtBtn = Array.from(document.body.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.trim() === "创建工作树",
+    );
+    await act(async () => {
+      submitWtBtn?.click();
+    });
+    await flushUi();
+
+    expect(hoisted.gitCreateWorktreeMock).toHaveBeenCalledWith(PROJECT_PATH, {
+      path: "/Users/hugo/Developer/sololab-feat-wt-ui",
+      branch: "feat/wt-ui",
+      createBranch: true,
+    });
+    expect(onOpenWorktreeProject).toHaveBeenCalledWith("/Users/hugo/Developer/sololab-feat-wt-ui");
   });
 });

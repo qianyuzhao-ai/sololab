@@ -22,6 +22,7 @@ import type {
   GitCommitDetail,
   GitCommitInput,
   GitCreateBranchInput,
+  GitCreateWorktreeInput,
   GitDeleteBranchInput,
   GitDiscardInput,
   GitExecResult,
@@ -370,4 +371,11 @@ export function gitStashAction(
   input: GitStashActionInput,
 ): Promise<GitActionMessageResult> {
   return desktop().files.gitStashAction(cwd, input);
+}
+
+export function gitCreateWorktree(
+  cwd: string,
+  input: GitCreateWorktreeInput,
+): Promise<GitActionMessageResult> {
+  return desktop().files.gitCreateWorktree(cwd, input);
 }

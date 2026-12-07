@@ -12,6 +12,7 @@ import type {
   GitActionMessageResult,
   GitCommitActionInput,
   GitCommitInput,
+  GitCreateWorktreeInput,
   GitDeleteBranchInput,
   GitDiscardInput,
   GitExecResult,
@@ -1315,5 +1316,102 @@ export async function gitStashAction(
   }
   return {
     message: input.action === "pop" ? `已弹出并应用「${ref}」` : `已应用「${ref}」到工作区`,
+  };
+}
+
+/** 在指定目录创建独立 Git 工作树（Worktree），支持同时新建分支或复用未检出的本地分支。 */
+export async function gitCreateWorktree(
+  cwd: string,
+  input: GitCreateWorktreeInput,
+): Promise<GitActionMessageResult> {
+  const root = await ensureGitRepo(cwd);
+  const targetPath = assertAbsolute(input.path, "工作树目录");
+  if (targetPath === root) {
+    throw new Error("工作树目录不能与当前项目目录相同。");
+  }
+  if (await pathExists(targetPath)) {
+    throw new Error("目标目录已存在，请换一个尚不存在的路径。");
+  }
+
+  const branch = validateGitBranchName(input.branch);
+  const createBranch = input.createBranch !== false;
+
+  if (createBranch) {
+    if (!(await commitExists(root, "HEAD"))) {
+      throw new Error("当前仓库还没有任何提交，请先完成首次提交后再创建工作树。");
+    }
+    const formatCheck = await runGit(root, ["check-ref-format", "--branch", branch]);
+    if (formatCheck.exitCode !== 0) {
+      throw new Error("分支名称不合法，请检查后重试。");
+    }
+    if (await refExists(root, `refs/heads/${branch}`)) {
+      throw new Error(`分支「${branch}」已存在，请换一个名称或改为复用已有分支。`);
+    }
+
+    const args = ["worktree", "add"];
+    const rawStart = input.startPoint?.trim();
+    let resolvedStart: string | undefined;
+    if (rawStart) {
+      const safeStart = validateSafeRefToken(rawStart, "起始分支或提交");
+      let isRemote = false;
+      if (safeStart.startsWith("refs/remotes/")) {
+        resolvedStart = safeStart;
+        isRemote = true;
+      } else if (safeStart.startsWith("refs/heads/") || safeStart.startsWith("refs/tags/")) {
+        resolvedStart = safeStart;
+      } else if (await refExists(root, `refs/heads/${safeStart}`)) {
+        resolvedStart = `refs/heads/${safeStart}`;
+      } else if (await refExists(root, `refs/remotes/${safeStart}`)) {
+        resolvedStart = `refs/remotes/${safeStart}`;
+        isRemote = true;
+      } else if (await refExists(root, `refs/tags/${safeStart}`)) {
+        resolvedStart = `refs/tags/${safeStart}`;
+      } else if (/^[0-9a-f]{4,64}$/i.test(safeStart)) {
+        resolvedStart = safeStart;
+      } else {
+        throw new Error(`起始分支或提交「${safeStart}」不存在。`);
+      }
+
+      if (!(await commitExists(root, resolvedStart))) {
+        throw new Error(`起始引用「${safeStart}」未指向有效提交。`);
+      }
+      if (isRemote) {
+        args.push("--no-track");
+      }
+    }
+
+    args.push("-b", branch, targetPath);
+    if (resolvedStart) {
+      args.push(resolvedStart);
+    }
+
+    const res = await runGit(root, args);
+    if (res.exitCode !== 0) {
+      throw new Error(formatGitOpError(res, `创建工作树「${branch}」失败`));
+    }
+    return {
+      message: `已创建工作树「${branch}」`,
+      branch,
+      path: targetPath,
+    };
+  }
+
+  const localRef = `refs/heads/${branch}`;
+  if (!(await refExists(root, localRef))) {
+    throw new Error(`本地分支「${branch}」不存在。`);
+  }
+  const wtRes = await runGit(root, ["for-each-ref", "--format=%(worktreepath)", localRef]);
+  if (wtRes.exitCode === 0 && wtRes.stdout.trim().length > 0) {
+    throw new Error(`分支「${branch}」已在当前或其它工作树中检出，请选择其它分支或新建分支。`);
+  }
+
+  const res = await runGit(root, ["worktree", "add", targetPath, branch]);
+  if (res.exitCode !== 0) {
+    throw new Error(formatGitOpError(res, `创建工作树「${branch}」失败`));
+  }
+  return {
+    message: `已创建工作树「${branch}」`,
+    branch,
+    path: targetPath,
   };
 }

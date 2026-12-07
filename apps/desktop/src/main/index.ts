@@ -81,6 +81,7 @@ import {
 import {
   gitCommit,
   gitCommitAction,
+  gitCreateWorktree,
   gitDeleteBranch,
   gitDiscard,
   gitFetch,
@@ -1423,6 +1424,17 @@ function registerIpc() {
       });
     }
     throw new Error("未知的储藏操作类型");
+  });
+  handle(channels.filesGitCreateWorktree, (_event, cwd: unknown, input: unknown) => {
+    const obj = record(input, "新建工作树参数不对");
+    const createBranch = optionalBoolean(obj.createBranch);
+    const startPoint = optionalString(obj.startPoint);
+    return gitCreateWorktree(string(cwd), {
+      path: string(obj.path),
+      branch: string(obj.branch),
+      ...(createBranch !== undefined ? { createBranch } : {}),
+      ...(startPoint !== undefined ? { startPoint } : {}),
+    });
   });
 
   // ---- 笔记 ----
