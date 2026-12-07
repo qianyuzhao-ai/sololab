@@ -3,6 +3,358 @@ export type TabRect = {
   width: number;
 };
 
+export type RightTabKind = "blank" | "terminal" | "git" | "browser" | "files" | "notes" | "canvas";
+
+export type RightTab =
+  | { id: string; kind: "blank" }
+  | { id: string; kind: "terminal"; project: string; title?: string; command?: string }
+  | { id: string; kind: "git"; refreshNonce: number; initialView?: "uncommitted" | "history" }
+  | {
+      id: string;
+      kind: "browser";
+      project?: string;
+      initialUrl?: string;
+      title?: string;
+      url?: string;
+      loading?: boolean;
+    }
+  | { id: string; kind: "files"; project: string }
+  | {
+      id: string;
+      kind: "notes";
+      initialPageId?: string | null;
+      initialListOpen?: boolean;
+      pageId?: string;
+      title?: string;
+      icon?: string | null;
+    }
+  | {
+      id: string;
+      kind: "canvas";
+      initialCanvasId?: string;
+      initialListOpen?: boolean;
+      avoidCanvasIds?: string[];
+      canvasId?: string;
+      title?: string;
+    };
+
+export type OpenFeatureOptions = {
+  id?: string;
+  project?: string;
+  url?: string;
+  title?: string;
+  command?: string;
+  activate?: boolean;
+  initialView?: "uncommitted" | "history";
+  forceNew?: boolean;
+  pageId?: string;
+  canvasId?: string;
+};
+
+export type RightPanelState = {
+  tabs: RightTab[];
+  activeTabId: string;
+};
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+export { hostOf };
+
+function replaceActiveBlankOrAppend(
+  prev: RightPanelState,
+  newTab: RightTab,
+  activate: boolean,
+): RightPanelState {
+  const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
+  if (activate && activeTab?.kind === "blank") {
+    return {
+      tabs: prev.tabs.map((tab) => (tab.id === activeTab.id ? newTab : tab)),
+      activeTabId: newTab.id,
+    };
+  }
+  return {
+    tabs: [...prev.tabs, newTab],
+    activeTabId: activate ? newTab.id : prev.activeTabId,
+  };
+}
+
+function focusExistingTab(
+  prev: RightPanelState,
+  existingId: string,
+  activate: boolean,
+  updatedTab?: RightTab,
+): RightPanelState {
+  const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
+  const dropBlankId =
+    activate && activeTab?.kind === "blank" && activeTab.id !== existingId && prev.tabs.length > 1
+      ? activeTab.id
+      : undefined;
+  const tabs = prev.tabs
+    .filter((tab) => tab.id !== dropBlankId)
+    .map((tab) => (tab.id === existingId && updatedTab ? updatedTab : tab));
+  return {
+    tabs,
+    activeTabId: activate ? existingId : prev.activeTabId,
+  };
+}
+
+/**
+ * 在右侧栏打开指定功能页：
+ * - `forceNew: true`（用户主动从启动器新建或在列表右键「在新标签页打开」）一律新建或替换当前空白页；
+ * - 外部上下文跳转（不传 `forceNew`）优先聚焦已有匹配标签，避免重复刷屏。
+ */
+export function openRightPanelFeature(
+  prev: RightPanelState,
+  kind: Exclude<RightTabKind, "blank">,
+  options?: OpenFeatureOptions,
+  createId: () => string = () => crypto.randomUUID(),
+): RightPanelState {
+  const targetProject = options?.project;
+  const activate = options?.activate !== false;
+  const forceNew = options?.forceNew === true;
+
+  if (kind === "terminal") {
+    if (!targetProject) return prev;
+    if (forceNew || options?.command) {
+      return replaceActiveBlankOrAppend(
+        prev,
+        {
+          id: createId(),
+          kind: "terminal",
+          project: targetProject,
+          title: options?.title,
+          ...(options?.command ? { command: options.command } : {}),
+        },
+        activate,
+      );
+    }
+    const existing = prev.tabs.find(
+      (tab): tab is Extract<RightTab, { kind: "terminal" }> =>
+        tab.kind === "terminal" && tab.project === targetProject,
+    );
+    if (existing) return focusExistingTab(prev, existing.id, activate);
+    return replaceActiveBlankOrAppend(
+      prev,
+      {
+        id: createId(),
+        kind: "terminal",
+        project: targetProject,
+        title: options?.title,
+      },
+      activate,
+    );
+  }
+
+  if (kind === "browser") {
+    const requestedId = options?.id;
+    const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
+    if (requestedId) {
+      const existing = prev.tabs.find((tab) => tab.id === requestedId);
+      if (existing) {
+        const updated =
+          existing.kind === "browser" && options?.url && !existing.url && !existing.initialUrl
+            ? { ...existing, initialUrl: options.url }
+            : undefined;
+        return focusExistingTab(prev, existing.id, activate, updated);
+      }
+      if (activate && activeTab?.kind === "browser" && !activeTab.url && !activeTab.initialUrl) {
+        const replacement: RightTab = {
+          id: requestedId,
+          kind: "browser",
+          project: targetProject,
+          initialUrl: options?.url,
+        };
+        return {
+          tabs: prev.tabs.map((tab) => (tab.id === activeTab.id ? replacement : tab)),
+          activeTabId: requestedId,
+        };
+      }
+      return replaceActiveBlankOrAppend(
+        prev,
+        {
+          id: requestedId,
+          kind: "browser",
+          project: targetProject,
+          initialUrl: options?.url,
+        },
+        activate,
+      );
+    }
+
+    if (
+      !forceNew &&
+      options?.url &&
+      activeTab?.kind === "browser" &&
+      activeTab.project === targetProject &&
+      !activeTab.url &&
+      !activeTab.initialUrl
+    ) {
+      return {
+        ...prev,
+        tabs: prev.tabs.map((tab) =>
+          tab.id === activeTab.id && tab.kind === "browser"
+            ? { ...tab, initialUrl: options.url }
+            : tab,
+        ),
+      };
+    }
+    return replaceActiveBlankOrAppend(
+      prev,
+      {
+        id: createId(),
+        kind: "browser",
+        project: targetProject,
+        initialUrl: options?.url,
+      },
+      activate,
+    );
+  }
+
+  if (kind === "files") {
+    if (!targetProject) return prev;
+    if (!forceNew) {
+      const existing = prev.tabs.find(
+        (tab): tab is Extract<RightTab, { kind: "files" }> =>
+          tab.kind === "files" && tab.project === targetProject,
+      );
+      if (existing) return focusExistingTab(prev, existing.id, activate);
+    }
+    return replaceActiveBlankOrAppend(
+      prev,
+      { id: createId(), kind: "files", project: targetProject },
+      activate,
+    );
+  }
+
+  if (kind === "git") {
+    if (!forceNew) {
+      const existing = prev.tabs.find(
+        (tab): tab is Extract<RightTab, { kind: "git" }> => tab.kind === "git",
+      );
+      if (existing) {
+        return focusExistingTab(prev, existing.id, activate, {
+          ...existing,
+          refreshNonce: existing.refreshNonce + 1,
+          ...(options?.initialView ? { initialView: options.initialView } : {}),
+        });
+      }
+    }
+    return replaceActiveBlankOrAppend(
+      prev,
+      {
+        id: createId(),
+        kind: "git",
+        refreshNonce: 1,
+        ...(options?.initialView ? { initialView: options.initialView } : {}),
+      },
+      activate,
+    );
+  }
+
+  if (kind === "notes") {
+    if (!forceNew) {
+      const existing = options?.pageId
+        ? prev.tabs.find(
+            (tab): tab is Extract<RightTab, { kind: "notes" }> =>
+              tab.kind === "notes" && tab.pageId === options.pageId,
+          )
+        : prev.tabs.find(
+            (tab): tab is Extract<RightTab, { kind: "notes" }> => tab.kind === "notes",
+          );
+      if (existing) return focusExistingTab(prev, existing.id, activate);
+    }
+    const hasNotesTab = prev.tabs.some((tab) => tab.kind === "notes");
+    const newNotesTab: Extract<RightTab, { kind: "notes" }> = options?.pageId
+      ? {
+          id: createId(),
+          kind: "notes",
+          initialPageId: options.pageId,
+          pageId: options.pageId,
+        }
+      : hasNotesTab
+        ? {
+            id: createId(),
+            kind: "notes",
+            initialPageId: null,
+            initialListOpen: true,
+          }
+        : {
+            id: createId(),
+            kind: "notes",
+          };
+    return replaceActiveBlankOrAppend(prev, newNotesTab, activate);
+  }
+
+  if (!forceNew) {
+    const existing = options?.canvasId
+      ? prev.tabs.find(
+          (tab): tab is Extract<RightTab, { kind: "canvas" }> =>
+            tab.kind === "canvas" && tab.canvasId === options.canvasId,
+        )
+      : prev.tabs.find(
+          (tab): tab is Extract<RightTab, { kind: "canvas" }> => tab.kind === "canvas",
+        );
+    if (existing) return focusExistingTab(prev, existing.id, activate);
+  }
+  const existingCanvasTabs = prev.tabs.filter(
+    (tab): tab is Extract<RightTab, { kind: "canvas" }> => tab.kind === "canvas",
+  );
+  let newCanvasTab: Extract<RightTab, { kind: "canvas" }>;
+  if (options?.canvasId) {
+    newCanvasTab = {
+      id: createId(),
+      kind: "canvas",
+      initialCanvasId: options.canvasId,
+      canvasId: options.canvasId,
+    };
+  } else if (existingCanvasTabs.length > 0) {
+    const avoidCanvasIds = [
+      ...new Set(
+        existingCanvasTabs.map((tab) => tab.canvasId).filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    newCanvasTab = {
+      id: createId(),
+      kind: "canvas",
+      initialListOpen: true,
+      ...(avoidCanvasIds.length > 0 ? { avoidCanvasIds } : {}),
+    };
+  } else {
+    newCanvasTab = { id: createId(), kind: "canvas" };
+  }
+  return replaceActiveBlankOrAppend(prev, newCanvasTab, activate);
+}
+
+/** 多个 Git 标签页时追加序号，方便区分。 */
+export function formatGitTabLabel(tabs: readonly RightTab[], tabId: string): string {
+  const gitTabs = tabs.filter((tab) => tab.kind === "git");
+  if (gitTabs.length <= 1) return "Git";
+  const index = gitTabs.findIndex((tab) => tab.id === tabId);
+  return index >= 0 ? `Git ${index + 1}` : "Git";
+}
+
+/** 多个文件标签页时：不同项目显示目录名，同项目多开时追加序号。 */
+export function formatFilesTabLabel(
+  tabs: readonly RightTab[],
+  tab: Extract<RightTab, { kind: "files" }>,
+): string {
+  const filesTabs = tabs.filter(
+    (item): item is Extract<RightTab, { kind: "files" }> => item.kind === "files",
+  );
+  const dirName = tab.project.split("/").filter(Boolean).at(-1);
+  const base = filesTabs.length > 1 && dirName ? dirName : "文件";
+  const sameProjectTabs = filesTabs.filter((item) => item.project === tab.project);
+  if (sameProjectTabs.length <= 1) return base;
+  const index = sameProjectTabs.findIndex((item) => item.id === tab.id);
+  return index >= 0 ? `${base} ${index + 1}` : base;
+}
+
 /** 把数组里的元素从 fromIndex 挪到 toIndex，索引越界或原地不动时返回原顺序拷贝。 */
 export function moveTabByIndex<T>(tabs: readonly T[], fromIndex: number, toIndex: number): T[] {
   if (

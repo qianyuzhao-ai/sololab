@@ -1,42 +1,57 @@
 import { useNavigate } from "@tanstack/react-router";
 import { List, MessageSquareQuote, PenTool } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
 import { mentionRequests } from "../../lib/coding/panel-requests.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useActiveModule } from "../app-shell.tsx";
-import { CanvasWorkspace, type SelectedCanvasInfo } from "../canvas/canvas-page.tsx";
+import {
+  CanvasWorkspace,
+  type SelectedCanvasInfo,
+  writeLastCanvasId,
+} from "../canvas/canvas-page.tsx";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 /**
  * Coding 右侧的「画布」面板：对话在中间，画布在右边，边聊边画、边改。
  *
- * 里面复用独立画布页那套「画布列表 + Excalidraw 画板」，读写同一份本机 SQLite 画布数据。
+ * 里面复用独立画布页那套「画布列表 + Excalidraw 画板」，读写同一份本机 SQLite 画布数据，支持多开画布标签。
  * 画布不属于任何项目，所以不管现在在哪个项目的会话里都能打开。
  */
 export function CodingCanvasPanel({
   visible = true,
   showHeader = true,
   headerTabs,
+  initialCanvasId,
+  initialListOpen,
+  avoidCanvasIds,
   onCanvasChange,
   ...controls
 }: CodingPanelControls & {
   visible?: boolean;
   showHeader?: boolean;
   headerTabs?: ReactNode;
+  initialCanvasId?: string;
+  initialListOpen?: boolean;
+  avoidCanvasIds?: readonly string[];
   onCanvasChange?: (canvas?: SelectedCanvasInfo) => void;
 }) {
   const module = useActiveModule();
   const navigate = useNavigate();
-  // 右边栏空间比较窄，默认先把画布列表收起来让 Excalidraw 占满画面，需要时再点顶栏按钮展开。
-  const [listOpen, setListOpen] = useState(false);
+  // 右边栏空间比较窄，默认先把画布列表收起来让 Excalidraw 占满画面，需要时再点顶栏按钮展开；多开第 2+ 个画布时默认展开方便挑画布。
+  const [listOpen, setListOpen] = useState(() => initialListOpen ?? false);
+  const lastCanvasIdRef = useRef<string | undefined>(initialCanvasId);
   const [current, setCurrent] = useState<SelectedCanvasInfo>();
   const title = current?.title;
 
   return (
-    <aside id="coding-canvas" aria-label="画布" className="h-full min-h-0 bg-background">
+    <aside
+      id={showHeader ? "coding-canvas" : undefined}
+      aria-label="画布"
+      className="h-full min-h-0 bg-background"
+    >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
@@ -89,20 +104,28 @@ export function CodingCanvasPanel({
               </>
             }
             menu={
-              <DropdownMenuItem onSelect={() => void navigate({ to: "/canvas" })}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  if (current?.id) writeLastCanvasId(current.id);
+                  void navigate({ to: "/canvas" });
+                }}
+              >
                 在画布页里打开
               </DropdownMenuItem>
             }
           />
         )}
-        {/* 切到独立画布页时这里不渲染：Coding 页只是藏起来没卸载，两个 Excalidraw 同时开同一张画布会互相盖掉。 */}
+        {/* 切到独立画布页时这里不渲染：Coding 页只是藏起来没卸载，切回来时按本标签记住的画布重读最新内容。 */}
         {module === "coding" && (
           <CanvasWorkspace
             sidebarOpen={listOpen}
             sidebarClassName="w-52"
             visible={visible}
             refreshKey={controls.expanded}
+            initialCanvasId={lastCanvasIdRef.current}
+            avoidCanvasIds={avoidCanvasIds}
             onSelectedChange={(canvas) => {
+              lastCanvasIdRef.current = canvas?.id;
               setCurrent((prev) =>
                 prev?.id === canvas?.id && prev?.title === canvas?.title ? prev : canvas,
               );

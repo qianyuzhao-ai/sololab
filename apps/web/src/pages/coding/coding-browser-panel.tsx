@@ -339,7 +339,12 @@ export function CodingBrowserPanel({
     );
 
   return (
-    <aside id="coding-browser" aria-label="浏览器" className="h-full min-h-0 bg-background">
+    <aside
+      id={showHeader ? "coding-browser" : undefined}
+      data-coding-browser=""
+      aria-label="浏览器"
+      className="h-full min-h-0 bg-background"
+    >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader

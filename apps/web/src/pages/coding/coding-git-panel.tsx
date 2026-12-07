@@ -363,7 +363,11 @@ export function CodingGitPanel({
     overviewQuery.isFetching || logQuery.isFetching || commitDetailQuery.isFetching;
 
   return (
-    <aside id="coding-git" aria-label="Git" className="h-full min-h-0 bg-background">
+    <aside
+      id={showHeader ? "coding-git" : undefined}
+      aria-label="Git"
+      className="h-full min-h-0 bg-background"
+    >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader

@@ -2183,7 +2183,11 @@ export function CodingWorkspace({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
       return;
     const link = (event.target as Element).closest?.("a[href]");
-    if (!(link instanceof HTMLAnchorElement) || link.closest("#coding-browser")) return;
+    if (
+      !(link instanceof HTMLAnchorElement) ||
+      link.closest("[data-coding-browser], #coding-browser")
+    )
+      return;
     const paneProjectAttr = (event.target as Element)
       .closest?.("[data-pane-project]")
       ?.getAttribute("data-pane-project");

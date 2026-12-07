@@ -147,15 +147,14 @@ export function CodingFilesPanel({
 } & CodingPanelControls) {
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
-  const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) =>
+  const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) => {
     setPrefs((previous) => ({ ...previous, [key]: value }));
-  useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), [key]: value }));
     } catch {
       // 存不了就只在这次生效。
     }
-  }, [prefs]);
+  };
   const editorOptions = useMemo<CodeEditorOptions>(
     () => ({
       wrap: prefs.wrap,
@@ -349,7 +348,11 @@ export function CodingFilesPanel({
   const treeLeft = prefs.treePosition === "left";
 
   return (
-    <aside id="coding-files" aria-label="文件" className="h-full min-h-0 bg-background">
+    <aside
+      id={showHeader ? "coding-files" : undefined}
+      aria-label="文件"
+      className="h-full min-h-0 bg-background"
+    >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
