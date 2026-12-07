@@ -7,7 +7,7 @@ overrides:
   # CI 和本机都使用 Node 22，避免导出包引入另一套 Node 事件类型。
   "@types/node": 22.20.5
   ai: 6.0.320
-  "@ai-sdk/react": 3.0.323
+  "@ai-sdk/react": 3.0.339
 
 # pnpm 默认不让依赖包跑安装脚本，下面是放行名单。
 # electron、esbuild、node-pty：安装脚本负责准备平台对应的二进制文件，必须放行。

@@ -22,8 +22,14 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "@types/node 跟着 .node-version 走，现在是 Node 22",
-      "matchPackageNames": ["@types/node"],
+      "description": "package.json 的 engines.node 只声明最低要求 >=22，不要被 pin 策略改成写死的最新大版本",
+      "matchDepTypes": ["engines"],
+      "matchPackageNames": ["node"],
+      "enabled": false
+    },
+    {
+      "description": ".node-version 与 @types/node 统一锁定在 Node 22 LTS，不自动跨大版本升级",
+      "matchPackageNames": ["node", "@types/node"],
       "allowedVersions": "<23"
     },
     {
