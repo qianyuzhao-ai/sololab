@@ -165,17 +165,17 @@ export function CodingGitFileDiff({
 
   return (
     <section aria-label="单文件 Diff 视图" className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2">
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="ghost"
           onClick={onBack}
           aria-label="返回提交列表"
           title="返回提交记录 (Esc)"
-          className="h-7 shrink-0 gap-1 px-2 text-xs"
+          className="shrink-0"
         >
-          <ArrowLeft aria-hidden="true" className="size-3.5" />
+          <ArrowLeft aria-hidden="true" />
           <span>返回</span>
         </Button>
 
@@ -214,11 +214,11 @@ export function CodingGitFileDiff({
           {isUncommitted && (diffScope === "unstaged" || activeFile.unstaged) && onStageFile && (
             <Button
               type="button"
-              size="xs"
+              size="sm"
               variant="outline"
               disabled={busy}
               onClick={() => onStageFile(activeFile)}
-              className="mr-0.5 h-6 px-1.5 text-xs"
+              className="mr-0.5"
               title="暂存此文件"
             >
               <Plus aria-hidden="true" />
@@ -230,11 +230,11 @@ export function CodingGitFileDiff({
             onUnstageFile && (
               <Button
                 type="button"
-                size="xs"
+                size="sm"
                 variant="outline"
                 disabled={busy}
                 onClick={() => onUnstageFile(activeFile)}
-                className="mr-0.5 h-6 px-1.5 text-xs"
+                className="mr-0.5"
                 title="取消暂存此文件"
               >
                 <Minus aria-hidden="true" />
@@ -244,11 +244,11 @@ export function CodingGitFileDiff({
           {isUncommitted && diffScope !== "staged" && onDiscardFile && (
             <Button
               type="button"
-              size="xs"
+              size="sm"
               variant="ghost"
               disabled={busy}
               onClick={() => onDiscardFile(activeFile)}
-              className="mr-0.5 h-6 px-1.5 text-xs text-destructive hover:text-destructive"
+              className="mr-0.5 text-destructive hover:text-destructive"
               title="丢弃此文件未暂存改动…"
             >
               <RotateCcw aria-hidden="true" />
@@ -259,7 +259,7 @@ export function CodingGitFileDiff({
             <>
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={!prevFile}
                 onClick={() => prevFile && onSelectFile(prevFile)}
@@ -273,7 +273,7 @@ export function CodingGitFileDiff({
               </span>
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={!nextFile}
                 onClick={() => nextFile && onSelectFile(nextFile)}
@@ -287,7 +287,7 @@ export function CodingGitFileDiff({
 
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="并排对比"
             aria-pressed={viewOptions.sideBySide}
@@ -299,7 +299,7 @@ export function CodingGitFileDiff({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="自动换行"
             aria-pressed={viewOptions.wrap}
@@ -311,7 +311,7 @@ export function CodingGitFileDiff({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="提交文件列表"
             aria-pressed={sidebarOpen}
@@ -324,6 +324,7 @@ export function CodingGitFileDiff({
           {diffQuery.data?.patch && (
             <CodeBlockCopyButton
               value={diffQuery.data.patch}
+              size="icon-sm"
               aria-label="复制文件差异"
               title="复制差异"
             />

@@ -71,7 +71,7 @@ export function CodingCanvasPanel({
               <>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="把这张画布引用到对话"
                   title="引用到对话"
@@ -91,7 +91,7 @@ export function CodingCanvasPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="画布列表"
                   aria-pressed={listOpen}

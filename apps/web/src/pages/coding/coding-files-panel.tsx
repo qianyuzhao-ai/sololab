@@ -364,7 +364,7 @@ export function CodingFilesPanel({
               <>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="折叠所有文件夹"
                   title="折叠所有文件夹"
@@ -375,7 +375,7 @@ export function CodingFilesPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="文件树"
                   aria-pressed={prefs.treeOpen}
@@ -864,10 +864,10 @@ function FileEditor({
           className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-sm"
         >
           <span className="min-w-0 flex-1">这个文件在磁盘上被改过了，跟你没保存的修改冲突。</span>
-          <Button type="button" size="xs" variant="outline" onClick={reload}>
+          <Button type="button" size="sm" variant="outline" onClick={reload}>
             用磁盘上的
           </Button>
-          <Button type="button" size="xs" variant="ghost" onClick={() => setConflict(false)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setConflict(false)}>
             保留我的
           </Button>
         </div>

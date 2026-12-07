@@ -126,7 +126,7 @@ export function GitChangedFilesPane({
     <div className={cn("flex min-h-0 flex-col bg-background", !collapsed && "h-full", className)}>
       <div
         className={cn(
-          "flex h-8 shrink-0 items-center gap-2 px-2.5",
+          "flex h-9 shrink-0 items-center gap-2 px-2.5",
           !collapsed && "border-b border-border",
         )}
       >
@@ -168,7 +168,7 @@ export function GitChangedFilesPane({
             {treeMode && allDirPaths.length > 0 && (
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 aria-label={allCollapsed ? "全部展开目录" : "全部折叠目录"}
                 title={allCollapsed ? "全部展开目录" : "全部折叠目录"}
@@ -183,7 +183,7 @@ export function GitChangedFilesPane({
             )}
             <Button
               type="button"
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost"
               aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
               aria-pressed={treeMode}
@@ -632,11 +632,11 @@ export function CodingGitDetail({
                 </p>
               )}
               {hasCommitActions && (
-                <div className="flex flex-wrap items-center gap-1 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {actions.onCreateBranchFromCommit && (
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => actions.onCreateBranchFromCommit?.(commitDetail)}
@@ -648,7 +648,7 @@ export function CodingGitDetail({
                   {actions.onCreateTagFromCommit && (
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => actions.onCreateTagFromCommit?.(commitDetail)}
@@ -660,7 +660,7 @@ export function CodingGitDetail({
                   {actions.onCheckoutCommit && (
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => actions.onCheckoutCommit?.(commitDetail)}
@@ -672,7 +672,7 @@ export function CodingGitDetail({
                   {actions.onCherryPickCommit && (
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => actions.onCherryPickCommit?.(commitDetail)}
@@ -683,7 +683,7 @@ export function CodingGitDetail({
                   {actions.onRevertCommit && (
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => actions.onRevertCommit?.(commitDetail)}
@@ -695,7 +695,7 @@ export function CodingGitDetail({
                   {actions.onResetCommit && (
                     <Button
                       type="button"
-                      size="xs"
+                      size="sm"
                       variant="outline"
                       disabled={busy}
                       onClick={() => actions.onResetCommit?.(commitDetail)}

@@ -110,7 +110,7 @@ export function CodingNotesPanel({
               <>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="把这篇笔记引用到对话"
                   title="引用到对话"
@@ -131,7 +131,7 @@ export function CodingNotesPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon"
                   variant="ghost"
                   aria-label="笔记列表"
                   aria-pressed={listOpen}

@@ -528,7 +528,7 @@ export function CodingRightPanel({
         return {
           label: "新标签页",
           title: "新标签页",
-          icon: <LayoutGrid aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <LayoutGrid aria-hidden="true" className="size-4 shrink-0" />,
         };
       case "terminal": {
         const index = terminalTabs.findIndex((item) => item.id === tab.id) + 1;
@@ -536,7 +536,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <Terminal aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <Terminal aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
       case "git": {
@@ -544,7 +544,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <GitBranch aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
       case "browser": {
@@ -554,9 +554,9 @@ export function CodingRightPanel({
           title: tab.url || "浏览器",
           icon:
             tab.loading && tab.url ? (
-              <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
+              <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin" />
             ) : (
-              <Globe aria-hidden="true" className="size-3.5 shrink-0" />
+              <Globe aria-hidden="true" className="size-4 shrink-0" />
             ),
         };
       }
@@ -565,7 +565,7 @@ export function CodingRightPanel({
         return {
           label,
           title: tab.project || "文件",
-          icon: <FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <FolderOpen aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
       case "notes": {
@@ -576,7 +576,7 @@ export function CodingRightPanel({
           icon: tab.icon ? (
             <PageIcon icon={tab.icon} />
           ) : (
-            <NotebookText aria-hidden="true" className="size-3.5 shrink-0" />
+            <NotebookText aria-hidden="true" className="size-4 shrink-0" />
           ),
         };
       }
@@ -585,7 +585,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <PenTool aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <PenTool aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
     }
@@ -619,7 +619,7 @@ export function CodingRightPanel({
                     else tabElementsRef.current.delete(tab.id);
                   }}
                   className={cn(
-                    "flex max-w-44 shrink-0 touch-none items-center rounded-md select-none",
+                    "flex max-w-44 shrink-0 touch-none items-center rounded-lg select-none",
                     canCloseAny && "pr-1",
                     isDragging
                       ? "relative z-10 bg-accent text-foreground shadow-xs"
@@ -702,7 +702,7 @@ export function CodingRightPanel({
                         });
                       }
                     }}
-                    className="flex h-6 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
+                    className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
                   >
                     {icon}
                     <span className="truncate">{label}</span>
@@ -743,7 +743,7 @@ export function CodingRightPanel({
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         aria-label="新建标签页"
         title="新建标签页"
         className="shrink-0"

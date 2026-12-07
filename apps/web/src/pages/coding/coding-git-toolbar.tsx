@@ -115,7 +115,7 @@ export function CodingGitToolbar({
 
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="outline"
           disabled={!hasRemotes || busy}
           onClick={onFetch}
@@ -134,7 +134,7 @@ export function CodingGitToolbar({
         <div className="inline-flex items-center">
           <Button
             type="button"
-            size="xs"
+            size="sm"
             variant="outline"
             disabled={!canPull || busy}
             onClick={() => onPull()}
@@ -160,14 +160,14 @@ export function CodingGitToolbar({
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                size="xs"
+                size="sm"
                 variant="outline"
                 disabled={!canPull || busy}
                 aria-label="选择拉取方式"
                 title="选择拉取方式"
-                className="rounded-l-none px-1"
+                className="rounded-l-none px-1.5"
               >
-                <ChevronDown aria-hidden="true" className="size-3" />
+                <ChevronDown aria-hidden="true" className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-max whitespace-nowrap">
@@ -187,7 +187,7 @@ export function CodingGitToolbar({
         <div className="inline-flex items-center">
           <Button
             type="button"
-            size="xs"
+            size="sm"
             variant="outline"
             disabled={!canPush || busy}
             onClick={() => onPush()}
@@ -215,14 +215,14 @@ export function CodingGitToolbar({
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                size="xs"
+                size="sm"
                 variant="outline"
                 disabled={!hasRemotes || overview.unborn || busy}
                 aria-label="更多推送选项"
                 title="更多推送选项"
-                className="rounded-l-none px-1"
+                className="rounded-l-none px-1.5"
               >
-                <ChevronDown aria-hidden="true" className="size-3" />
+                <ChevronDown aria-hidden="true" className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-max whitespace-nowrap">
@@ -246,7 +246,7 @@ export function CodingGitToolbar({
 
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="outline"
           disabled={busy}
           onClick={onCreateBranch}
@@ -258,7 +258,7 @@ export function CodingGitToolbar({
 
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="outline"
           disabled={busy || overview.unborn || overview.uncommittedCount === 0}
           onClick={onSaveStash}
@@ -273,7 +273,7 @@ export function CodingGitToolbar({
             type="button"
             onClick={onOpenUncommitted}
             className={cn(
-              "ml-auto rounded-sm px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-accent",
+              "ml-auto inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium transition-colors hover:bg-accent",
               conflictCount > 0
                 ? "bg-destructive/15 text-destructive"
                 : "bg-amber-500/12 text-amber-700 dark:text-amber-300",
@@ -307,13 +307,13 @@ export function CodingGitToolbar({
           )}
           <div className="ml-auto flex items-center gap-1.5">
             {conflictCount > 0 && (
-              <Button type="button" size="xs" variant="outline" onClick={onOpenUncommitted}>
+              <Button type="button" size="sm" variant="outline" onClick={onOpenUncommitted}>
                 查看冲突
               </Button>
             )}
             <Button
               type="button"
-              size="xs"
+              size="sm"
               disabled={busy || conflictCount > 0}
               onClick={onOperationContinue}
             >
@@ -322,7 +322,7 @@ export function CodingGitToolbar({
             {overview.operationState === "rebase" && (
               <Button
                 type="button"
-                size="xs"
+                size="sm"
                 variant="outline"
                 disabled={busy}
                 onClick={onOperationSkip}
@@ -332,7 +332,7 @@ export function CodingGitToolbar({
             )}
             <Button
               type="button"
-              size="xs"
+              size="sm"
               variant="outline"
               disabled={busy}
               onClick={onOperationAbort}

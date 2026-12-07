@@ -233,7 +233,7 @@ export function CodingGitWorkingTree({
     <div className={cn("flex min-h-0 flex-col bg-background", filesOpen && "h-full")}>
       <div
         className={cn(
-          "flex h-8 shrink-0 items-center gap-1.5 px-2.5",
+          "flex h-9 shrink-0 items-center gap-1.5 px-2.5",
           filesOpen && "border-b border-border",
         )}
       >
@@ -269,7 +269,7 @@ export function CodingGitWorkingTree({
             {unstagedFiles.length > 0 && (
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={busy}
                 onClick={onStageAll}
@@ -282,7 +282,7 @@ export function CodingGitWorkingTree({
             {stagedFiles.length > 0 && (
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={busy}
                 onClick={onUnstageAll}
@@ -295,7 +295,7 @@ export function CodingGitWorkingTree({
             {files.length > 0 && !overview?.unborn && (
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={busy}
                 onClick={onSaveStash}
@@ -307,7 +307,7 @@ export function CodingGitWorkingTree({
             )}
             <Button
               type="button"
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost"
               aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
               aria-pressed={treeMode}
@@ -530,7 +530,7 @@ export function CodingGitWorkingTree({
               {canPush && (
                 <Button
                   type="button"
-                  size="xs"
+                  size="sm"
                   variant="outline"
                   disabled={!canSubmit}
                   onClick={() => void submitCommit(true)}
@@ -541,7 +541,7 @@ export function CodingGitWorkingTree({
               )}
               <Button
                 type="submit"
-                size="xs"
+                size="sm"
                 disabled={!canSubmit}
                 title={
                   needsAutoStageAll

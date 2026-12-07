@@ -363,7 +363,7 @@ export function CodingBrowserPanel({
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
-                    size="icon-xs"
+                    size="icon"
                     variant="ghost"
                     aria-label="本机服务"
                     title="本机服务"
@@ -505,7 +505,7 @@ export function CodingBrowserPanel({
         >
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="后退"
             disabled={!url}
@@ -515,7 +515,7 @@ export function CodingBrowserPanel({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="前进"
             disabled={!url}
@@ -525,7 +525,7 @@ export function CodingBrowserPanel({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="重新加载"
             disabled={!url}
@@ -611,7 +611,7 @@ function ConsoleErrors({
       <PopoverTrigger asChild>
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="ghost"
           aria-label={`页面有 ${errors.length} 个报错`}
           className="shrink-0 gap-1 text-destructive hover:text-destructive"
@@ -623,10 +623,10 @@ function ConsoleErrors({
       <PopoverContent align="end" className="flex w-96 flex-col gap-2 p-2">
         <div className="flex items-center gap-2 px-1">
           <h2 className="m-0 flex-1 text-sm font-medium">页面报错</h2>
-          <Button type="button" size="xs" variant="ghost" onClick={onClear}>
+          <Button type="button" size="sm" variant="ghost" onClick={onClear}>
             清空
           </Button>
-          <Button type="button" size="xs" onClick={() => send(errors)}>
+          <Button type="button" size="sm" onClick={() => send(errors)}>
             全部发给 AI
           </Button>
         </div>
@@ -649,7 +649,7 @@ function ConsoleErrors({
                 </div>
                 <Button
                   type="button"
-                  size="xs"
+                  size="sm"
                   variant="outline"
                   className="shrink-0"
                   onClick={() => send([error])}

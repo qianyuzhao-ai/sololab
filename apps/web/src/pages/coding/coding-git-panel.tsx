@@ -1019,7 +1019,7 @@ export function CodingGitPanel({
                   <>
                     <Button
                       type="button"
-                      size="icon-xs"
+                      size="icon"
                       variant="ghost"
                       aria-label="分支与标签栏"
                       aria-pressed={branchesToggleActive}
@@ -1031,7 +1031,7 @@ export function CodingGitPanel({
                     </Button>
                     <Button
                       type="button"
-                      size="icon-xs"
+                      size="icon"
                       variant="ghost"
                       aria-label="改动文件与提交详情栏"
                       aria-pressed={prefs.detailOpen}
@@ -1050,7 +1050,7 @@ export function CodingGitPanel({
                 {project && (
                   <Button
                     type="button"
-                    size="icon-xs"
+                    size="icon"
                     variant="ghost"
                     aria-label="刷新 Git 状态"
                     title="刷新"
@@ -1163,7 +1163,7 @@ export function CodingGitPanel({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon-sm"
               aria-label="关闭错误提示"
               onClick={() => setActionError(undefined)}
             >
