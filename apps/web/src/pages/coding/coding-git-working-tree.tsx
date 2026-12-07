@@ -113,6 +113,10 @@ export function CodingGitWorkingTree({
   onTreeModeChange,
   activeFilePath,
   activeDiffScope,
+  filesOpen = true,
+  onFilesOpenChange,
+  infoOpen = true,
+  onInfoOpenChange,
   busyAction,
   onOpenFile,
   onStageFiles,
@@ -133,6 +137,10 @@ export function CodingGitWorkingTree({
   onTreeModeChange: (tree: boolean) => void;
   activeFilePath?: string;
   activeDiffScope?: "all" | "staged" | "unstaged";
+  filesOpen?: boolean;
+  onFilesOpenChange?: (open: boolean) => void;
+  infoOpen?: boolean;
+  onInfoOpenChange?: (open: boolean) => void;
   busyAction: string | null;
   onOpenFile: (file: GitChangedFile, scope: "staged" | "unstaged" | "all") => void;
   onStageFiles: (paths: string[]) => void;
@@ -221,200 +229,256 @@ export function CodingGitWorkingTree({
     }
   };
 
-  return (
-    <ResizablePanelGroup orientation="vertical">
-      <ResizablePanel defaultSize="62" minSize="28">
-        <div className="flex h-full min-h-0 flex-col bg-background">
-          <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border px-2.5">
+  const filesSection = (
+    <div className={cn("flex min-h-0 flex-col bg-background", filesOpen && "h-full")}>
+      <div
+        className={cn(
+          "flex h-8 shrink-0 items-center gap-1.5 px-2.5",
+          filesOpen && "border-b border-border",
+        )}
+      >
+        {onFilesOpenChange ? (
+          <button
+            type="button"
+            aria-expanded={filesOpen}
+            aria-label={filesOpen ? "折叠未提交文件列表" : "展开未提交文件列表"}
+            title={filesOpen ? "折叠未提交文件列表" : "展开未提交文件列表"}
+            onClick={() => onFilesOpenChange(!filesOpen)}
+            className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                filesOpen && "rotate-90",
+              )}
+            />
             <span className="min-w-0 truncate text-xs font-medium text-foreground tabular-nums">
               {conflictFiles.length > 0 ? `${conflictFiles.length} 冲突 · ` : ""}
               已暂存 {stagedFiles.length} / 未暂存 {unstagedFiles.length}
             </span>
-            <div className="ml-auto flex items-center gap-0.5">
-              {unstagedFiles.length > 0 && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={onStageAll}
-                  aria-label="全部暂存"
-                  title="全部暂存"
-                >
-                  <Plus aria-hidden="true" />
-                </Button>
-              )}
-              {stagedFiles.length > 0 && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={onUnstageAll}
-                  aria-label="全部取消暂存"
-                  title="全部取消暂存"
-                >
-                  <Minus aria-hidden="true" />
-                </Button>
-              )}
-              {files.length > 0 && !overview?.unborn && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={onSaveStash}
-                  aria-label="储藏工作区改动"
-                  title="储藏改动"
-                >
-                  <Archive aria-hidden="true" />
-                </Button>
-              )}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate text-xs font-medium text-foreground tabular-nums">
+            {conflictFiles.length > 0 ? `${conflictFiles.length} 冲突 · ` : ""}
+            已暂存 {stagedFiles.length} / 未暂存 {unstagedFiles.length}
+          </span>
+        )}
+        {filesOpen && (
+          <div className="ml-auto flex items-center gap-0.5">
+            {unstagedFiles.length > 0 && (
               <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
-                aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
-                aria-pressed={treeMode}
-                title={treeMode ? "切为平铺列表" : "切为目录树"}
-                onClick={() => onTreeModeChange(!treeMode)}
+                disabled={busy}
+                onClick={onStageAll}
+                aria-label="全部暂存"
+                title="全部暂存"
               >
-                {treeMode ? <List aria-hidden="true" /> : <FolderTree aria-hidden="true" />}
+                <Plus aria-hidden="true" />
               </Button>
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-auto overscroll-contain py-1">
-            {loading && files.length === 0 ? (
-              <p
-                role="status"
-                className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"
+            )}
+            {stagedFiles.length > 0 && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                disabled={busy}
+                onClick={onUnstageAll}
+                aria-label="全部取消暂存"
+                title="全部取消暂存"
               >
-                <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-                正在读取工作区改动…
-              </p>
-            ) : error ? (
-              <p role="alert" className="px-3 py-3 text-xs text-destructive">
-                {error}
-              </p>
-            ) : files.length === 0 ? (
-              <p className="px-3 py-3 text-xs text-muted-foreground">
-                当前工作区没有未提交的改动。
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1">
-                {conflictFiles.length > 0 && (
-                  <WorkingSection
-                    title="合并冲突"
-                    count={conflictFiles.length}
-                    open={conflictsOpen}
-                    onOpenChange={setConflictsOpen}
-                    tone="danger"
-                    files={conflictFiles}
-                    treeMode={treeMode}
-                    scope="unstaged"
-                    activeFilePath={activeFilePath}
-                    activeDiffScope={activeDiffScope}
-                    busy={busy}
-                    onOpenFile={(file) => onOpenFile(file, "unstaged")}
-                    onPrimaryAction={(file) => onStageFiles([file.path])}
-                    primaryActionLabel="标记已解决（暂存）"
-                    primaryIcon="resolve"
-                    onDiscardFile={(file) => onDiscardFiles([file.path])}
-                  />
-                )}
+                <Minus aria-hidden="true" />
+              </Button>
+            )}
+            {files.length > 0 && !overview?.unborn && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                disabled={busy}
+                onClick={onSaveStash}
+                aria-label="储藏工作区改动"
+                title="储藏改动"
+              >
+                <Archive aria-hidden="true" />
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
+              aria-pressed={treeMode}
+              title={treeMode ? "切为平铺列表" : "切为目录树"}
+              onClick={() => onTreeModeChange(!treeMode)}
+            >
+              {treeMode ? <List aria-hidden="true" /> : <FolderTree aria-hidden="true" />}
+            </Button>
+          </div>
+        )}
+      </div>
 
-                {stagedFiles.length > 0 && (
-                  <WorkingSection
-                    title="已暂存的改动"
-                    count={stagedFiles.length}
-                    open={stagedOpen}
-                    onOpenChange={setStagedOpen}
-                    headerAction={
+      {filesOpen && (
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain py-1">
+          {loading && files.length === 0 ? (
+            <p
+              role="status"
+              className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"
+            >
+              <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+              正在读取工作区改动…
+            </p>
+          ) : error ? (
+            <p role="alert" className="px-3 py-3 text-xs text-destructive">
+              {error}
+            </p>
+          ) : files.length === 0 ? (
+            <p className="px-3 py-3 text-xs text-muted-foreground">当前工作区没有未提交的改动。</p>
+          ) : (
+            <div className="flex flex-col gap-1">
+              {conflictFiles.length > 0 && (
+                <WorkingSection
+                  title="合并冲突"
+                  count={conflictFiles.length}
+                  open={conflictsOpen}
+                  onOpenChange={setConflictsOpen}
+                  tone="danger"
+                  files={conflictFiles}
+                  treeMode={treeMode}
+                  scope="unstaged"
+                  activeFilePath={activeFilePath}
+                  activeDiffScope={activeDiffScope}
+                  busy={busy}
+                  onOpenFile={(file) => onOpenFile(file, "unstaged")}
+                  onPrimaryAction={(file) => onStageFiles([file.path])}
+                  primaryActionLabel="标记已解决（暂存）"
+                  primaryIcon="resolve"
+                  onDiscardFile={(file) => onDiscardFiles([file.path])}
+                />
+              )}
+
+              {stagedFiles.length > 0 && (
+                <WorkingSection
+                  title="已暂存的改动"
+                  count={stagedFiles.length}
+                  open={stagedOpen}
+                  onOpenChange={setStagedOpen}
+                  headerAction={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={onUnstageAll}
+                      aria-label="取消暂存全部"
+                      title="全部取消暂存"
+                      className="size-5"
+                    >
+                      <Minus aria-hidden="true" />
+                    </Button>
+                  }
+                  files={stagedFiles}
+                  treeMode={treeMode}
+                  scope="staged"
+                  activeFilePath={activeFilePath}
+                  activeDiffScope={activeDiffScope}
+                  busy={busy}
+                  onOpenFile={(file) => onOpenFile(file, "staged")}
+                  onPrimaryAction={(file) => onUnstageFiles([file.path])}
+                  primaryActionLabel="取消暂存"
+                  primaryIcon="unstage"
+                />
+              )}
+
+              {unstagedFiles.length > 0 && (
+                <WorkingSection
+                  title="未暂存的改动"
+                  count={unstagedFiles.length}
+                  open={unstagedOpen}
+                  onOpenChange={setUnstagedOpen}
+                  headerAction={
+                    <div className="flex items-center gap-0.5">
                       <Button
                         type="button"
                         size="icon-xs"
                         variant="ghost"
                         disabled={busy}
-                        onClick={onUnstageAll}
-                        aria-label="取消暂存全部"
-                        title="全部取消暂存"
+                        onClick={onStageAll}
+                        aria-label="暂存全部未暂存文件"
+                        title="全部暂存"
                         className="size-5"
                       >
-                        <Minus aria-hidden="true" />
+                        <Plus aria-hidden="true" />
                       </Button>
-                    }
-                    files={stagedFiles}
-                    treeMode={treeMode}
-                    scope="staged"
-                    activeFilePath={activeFilePath}
-                    activeDiffScope={activeDiffScope}
-                    busy={busy}
-                    onOpenFile={(file) => onOpenFile(file, "staged")}
-                    onPrimaryAction={(file) => onUnstageFiles([file.path])}
-                    primaryActionLabel="取消暂存"
-                    primaryIcon="unstage"
-                  />
-                )}
-
-                {unstagedFiles.length > 0 && (
-                  <WorkingSection
-                    title="未暂存的改动"
-                    count={unstagedFiles.length}
-                    open={unstagedOpen}
-                    onOpenChange={setUnstagedOpen}
-                    headerAction={
-                      <div className="flex items-center gap-0.5">
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={onStageAll}
-                          aria-label="暂存全部未暂存文件"
-                          title="全部暂存"
-                          className="size-5"
-                        >
-                          <Plus aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => onDiscardAll(hasUntracked)}
-                          aria-label="丢弃全部未暂存改动"
-                          title="丢弃全部未暂存改动…"
-                          className="size-5 text-destructive hover:text-destructive"
-                        >
-                          <RotateCcw aria-hidden="true" />
-                        </Button>
-                      </div>
-                    }
-                    files={unstagedFiles}
-                    treeMode={treeMode}
-                    scope="unstaged"
-                    activeFilePath={activeFilePath}
-                    activeDiffScope={activeDiffScope}
-                    busy={busy}
-                    onOpenFile={(file) => onOpenFile(file, "unstaged")}
-                    onPrimaryAction={(file) => onStageFiles([file.path])}
-                    primaryActionLabel="暂存"
-                    primaryIcon="stage"
-                    onDiscardFile={(file) => onDiscardFiles([file.path])}
-                  />
-                )}
-              </div>
-            )}
-          </div>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => onDiscardAll(hasUntracked)}
+                        aria-label="丢弃全部未暂存改动"
+                        title="丢弃全部未暂存改动…"
+                        className="size-5 text-destructive hover:text-destructive"
+                      >
+                        <RotateCcw aria-hidden="true" />
+                      </Button>
+                    </div>
+                  }
+                  files={unstagedFiles}
+                  treeMode={treeMode}
+                  scope="unstaged"
+                  activeFilePath={activeFilePath}
+                  activeDiffScope={activeDiffScope}
+                  busy={busy}
+                  onOpenFile={(file) => onOpenFile(file, "unstaged")}
+                  onPrimaryAction={(file) => onStageFiles([file.path])}
+                  primaryActionLabel="暂存"
+                  primaryIcon="stage"
+                  onDiscardFile={(file) => onDiscardFiles([file.path])}
+                />
+              )}
+            </div>
+          )}
         </div>
-      </ResizablePanel>
+      )}
+    </div>
+  );
 
-      <ResizableHandle aria-label="调整工作区文件与提交表单比例" className="hover:bg-ring" />
-
-      <ResizablePanel defaultSize="38" minSize="24">
+  const commitSection = (
+    <div className={cn("flex min-h-0 flex-col bg-background", infoOpen && "h-full")}>
+      {onInfoOpenChange && (
+        <button
+          type="button"
+          aria-expanded={infoOpen}
+          aria-label={infoOpen ? "折叠提交表单" : "展开提交表单"}
+          title={infoOpen ? "折叠提交表单" : "展开提交表单"}
+          onClick={() => onInfoOpenChange(!infoOpen)}
+          className={cn(
+            "flex h-8 w-full shrink-0 items-center gap-1.5 px-2.5 text-left text-xs outline-none hover:bg-accent/60 focus-visible:bg-accent",
+            (!filesOpen || !infoOpen) && "border-t border-border",
+            infoOpen && "border-b border-border",
+          )}
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform",
+              infoOpen && "rotate-90",
+            )}
+          />
+          <span className="shrink-0 font-medium text-foreground">提交说明</span>
+          {!infoOpen && commitMessage.trim() && (
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              {commitMessage.trim()}
+            </span>
+          )}
+        </button>
+      )}
+      {infoOpen && (
         <form
-          className="flex h-full min-h-0 flex-col gap-2 overflow-auto overscroll-contain p-2.5"
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto overscroll-contain p-2.5"
           onSubmit={(e) => {
             e.preventDefault();
             void submitCommit(false);
@@ -501,8 +565,31 @@ export function CodingGitWorkingTree({
             </div>
           </div>
         </form>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+      )}
+    </div>
+  );
+
+  if (filesOpen && infoOpen) {
+    return (
+      <ResizablePanelGroup orientation="vertical">
+        <ResizablePanel defaultSize="62" minSize="28">
+          {filesSection}
+        </ResizablePanel>
+
+        <ResizableHandle aria-label="调整工作区文件与提交表单比例" className="hover:bg-ring" />
+
+        <ResizablePanel defaultSize="38" minSize="24">
+          {commitSection}
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className={filesOpen ? "min-h-0 flex-1" : "shrink-0"}>{filesSection}</div>
+      <div className={infoOpen ? "min-h-0 flex-1" : "shrink-0"}>{commitSection}</div>
+    </div>
   );
 }
 

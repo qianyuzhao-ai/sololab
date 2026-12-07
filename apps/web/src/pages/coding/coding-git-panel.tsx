@@ -8,7 +8,15 @@ import type {
   GitStashEntry,
 } from "@sololab/desktop/api";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranch, LoaderCircle, PanelLeft, RefreshCw, X } from "lucide-react";
+import {
+  GitBranch,
+  LoaderCircle,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_DIFF_VIEW, type DiffViewOptions } from "../../components/diff-view.tsx";
@@ -69,6 +77,9 @@ const PREFS_KEY = "sololab.coding.git-panel";
 
 type GitPanelPrefs = DiffViewOptions & {
   branchesOpen: boolean;
+  detailOpen: boolean;
+  detailFilesOpen: boolean;
+  detailInfoOpen: boolean;
   fileTreeMode: boolean;
   ignoreWhitespace: boolean;
 };
@@ -76,6 +87,9 @@ type GitPanelPrefs = DiffViewOptions & {
 const DEFAULT_PREFS: GitPanelPrefs = {
   ...DEFAULT_DIFF_VIEW,
   branchesOpen: true,
+  detailOpen: true,
+  detailFilesOpen: true,
+  detailInfoOpen: true,
   fileTreeMode: true,
   ignoreWhitespace: false,
 };
@@ -359,6 +373,7 @@ export function CodingGitPanel({
           toast.warning(result.message);
           setActiveDiff(null);
           setSelectedSha(UNCOMMITTED_COMMIT_SHA);
+          setPref("detailOpen", true);
         } else if (!options?.silentSuccess && result.message) {
           toast.success(result.message);
         }
@@ -375,7 +390,7 @@ export function CodingGitPanel({
         setBusyAction(null);
       }
     },
-    [busyAction, project, queryClient],
+    [busyAction, project, queryClient, setPref],
   );
 
   const handleRefreshAll = useCallback(() => {
@@ -401,7 +416,8 @@ export function CodingGitPanel({
     setSearch("");
     setActiveDiff(null);
     setSelectedSha(UNCOMMITTED_COMMIT_SHA);
-  }, []);
+    setPref("detailOpen", true);
+  }, [setPref]);
 
   const handleOpenFile = useCallback(
     (file: GitChangedFile, scope: "all" | "staged" | "unstaged" = "all") => {
@@ -655,6 +671,7 @@ export function CodingGitPanel({
       onSelectStash: (stash: GitStashEntry) => {
         handleSelectCommit(stash.sha);
         setDrawerOpen(false);
+        setPref("detailOpen", true);
       },
       onApplyStash: (stash) => {
         if (!project) return;
@@ -706,6 +723,7 @@ export function CodingGitPanel({
       project,
       runGitMutation,
       selectedSha,
+      setPref,
     ],
   );
 
@@ -971,6 +989,10 @@ export function CodingGitPanel({
       activeDiffScope={activeDiff?.scope}
       onOpenFile={handleOpenFile}
       onSelectCommit={handleSelectCommit}
+      filesOpen={prefs.detailFilesOpen}
+      onFilesOpenChange={(open) => setPref("detailFilesOpen", open)}
+      infoOpen={prefs.detailInfoOpen}
+      onInfoOpenChange={(open) => setPref("detailInfoOpen", open)}
       actions={detailActions}
     />
   );
@@ -994,18 +1016,36 @@ export function CodingGitPanel({
             actions={
               <>
                 {isGitRepo && !activeDiff && (
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="分支与标签栏"
-                    aria-pressed={branchesToggleActive}
-                    title="显示或隐藏分支栏"
-                    className={cn(branchesToggleActive && "bg-accent")}
-                    onClick={toggleBranches}
-                  >
-                    <PanelLeft aria-hidden="true" />
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="分支与标签栏"
+                      aria-pressed={branchesToggleActive}
+                      title="显示或隐藏分支栏"
+                      className={cn(branchesToggleActive && "bg-accent")}
+                      onClick={toggleBranches}
+                    >
+                      <PanelLeft aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="改动文件与提交详情栏"
+                      aria-pressed={prefs.detailOpen}
+                      title={prefs.detailOpen ? "隐藏改动文件与提交详情" : "显示改动文件与提交详情"}
+                      className={cn(prefs.detailOpen && "bg-accent")}
+                      onClick={() => setPref("detailOpen", !prefs.detailOpen)}
+                    >
+                      {layoutMode === "narrow" ? (
+                        <PanelBottom aria-hidden="true" />
+                      ) : (
+                        <PanelRight aria-hidden="true" />
+                      )}
+                    </Button>
+                  </>
                 )}
                 {project && (
                   <Button
@@ -1029,6 +1069,12 @@ export function CodingGitPanel({
                   onCheckedChange={(checked) => setPref("branchesOpen", checked === true)}
                 >
                   宽屏显示分支栏
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={prefs.detailOpen}
+                  onCheckedChange={(checked) => setPref("detailOpen", checked === true)}
+                >
+                  显示改动文件与提交详情
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.fileTreeMode}
@@ -1202,7 +1248,10 @@ export function CodingGitPanel({
                 )}
 
                 {layoutMode === "wide" ? (
-                  <ResizablePanelGroup key={`wide-${prefs.branchesOpen}`} orientation="horizontal">
+                  <ResizablePanelGroup
+                    key={`wide-${prefs.branchesOpen}-${prefs.detailOpen}`}
+                    orientation="horizontal"
+                  >
                     {prefs.branchesOpen && (
                       <>
                         <ResizablePanel defaultSize="18" minSize="12" maxSize="32">
@@ -1211,33 +1260,59 @@ export function CodingGitPanel({
                         <ResizableHandle aria-label="调整分支栏宽度" className="hover:bg-ring" />
                       </>
                     )}
-                    <ResizablePanel defaultSize={prefs.branchesOpen ? "48" : "60"} minSize="28">
+                    <ResizablePanel
+                      defaultSize={
+                        prefs.detailOpen
+                          ? prefs.branchesOpen
+                            ? "48"
+                            : "60"
+                          : prefs.branchesOpen
+                            ? "82"
+                            : "100"
+                      }
+                      minSize="28"
+                    >
                       {graphNode(false)}
                     </ResizablePanel>
-                    <ResizableHandle aria-label="调整提交详情宽度" className="hover:bg-ring" />
-                    <ResizablePanel defaultSize={prefs.branchesOpen ? "34" : "40"} minSize="22">
-                      {detailNode}
-                    </ResizablePanel>
+                    {prefs.detailOpen && (
+                      <>
+                        <ResizableHandle aria-label="调整提交详情宽度" className="hover:bg-ring" />
+                        <ResizablePanel defaultSize={prefs.branchesOpen ? "34" : "40"} minSize="22">
+                          {detailNode}
+                        </ResizablePanel>
+                      </>
+                    )}
                   </ResizablePanelGroup>
                 ) : layoutMode === "medium" ? (
-                  <ResizablePanelGroup key="medium" orientation="horizontal">
-                    <ResizablePanel defaultSize="58" minSize="32">
+                  <ResizablePanelGroup key={`medium-${prefs.detailOpen}`} orientation="horizontal">
+                    <ResizablePanel defaultSize={prefs.detailOpen ? "58" : "100"} minSize="32">
                       {graphNode(true)}
                     </ResizablePanel>
-                    <ResizableHandle aria-label="调整提交详情宽度" className="hover:bg-ring" />
-                    <ResizablePanel defaultSize="42" minSize="26">
-                      {detailNode}
-                    </ResizablePanel>
+                    {prefs.detailOpen && (
+                      <>
+                        <ResizableHandle aria-label="调整提交详情宽度" className="hover:bg-ring" />
+                        <ResizablePanel defaultSize="42" minSize="26">
+                          {detailNode}
+                        </ResizablePanel>
+                      </>
+                    )}
                   </ResizablePanelGroup>
                 ) : (
-                  <ResizablePanelGroup key="narrow" orientation="vertical">
-                    <ResizablePanel defaultSize="52" minSize="28">
+                  <ResizablePanelGroup key={`narrow-${prefs.detailOpen}`} orientation="vertical">
+                    <ResizablePanel defaultSize={prefs.detailOpen ? "52" : "100"} minSize="28">
                       {graphNode(true)}
                     </ResizablePanel>
-                    <ResizableHandle aria-label="调整提交树与详情高度" className="hover:bg-ring" />
-                    <ResizablePanel defaultSize="48" minSize="25">
-                      {detailNode}
-                    </ResizablePanel>
+                    {prefs.detailOpen && (
+                      <>
+                        <ResizableHandle
+                          aria-label="调整提交树与详情高度"
+                          className="hover:bg-ring"
+                        />
+                        <ResizablePanel defaultSize="48" minSize="25">
+                          {detailNode}
+                        </ResizablePanel>
+                      </>
+                    )}
                   </ResizablePanelGroup>
                 )}
               </div>

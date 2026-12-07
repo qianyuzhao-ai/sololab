@@ -794,4 +794,94 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => root.unmount());
     }
   });
+
+  it("支持隐藏与展开整块详情栏，以及在详情栏内分别折叠改动文件和提交描述", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <CodingGitPanel
+              project="/repo/sololab"
+              expanded={false}
+              onToggleExpand={() => {}}
+              onClose={() => {}}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitForContent(() => host.textContent, "2 个文件");
+
+      // 1. 顶部详情栏开关可以隐藏和重新展开整块详情栏
+      const toggleDetailBtn = host.querySelector<HTMLButtonElement>(
+        'button[aria-label="改动文件与提交详情栏"]',
+      );
+      expect(toggleDetailBtn).not.toBeNull();
+      expect(host.querySelector('section[aria-label="提交详情与改动文件"]')).not.toBeNull();
+
+      await act(async () => {
+        toggleDetailBtn?.click();
+      });
+      await flushUi();
+      expect(host.querySelector('section[aria-label="提交详情与改动文件"]')).toBeNull();
+
+      await act(async () => {
+        toggleDetailBtn?.click();
+      });
+      await flushUi();
+      const detailSection = host.querySelector('section[aria-label="提交详情与改动文件"]');
+      expect(detailSection).not.toBeNull();
+
+      // 2. 折叠并重新展开「改动文件列表」
+      const collapseFilesBtn = detailSection?.querySelector<HTMLButtonElement>(
+        'button[aria-label="折叠改动文件列表"]',
+      );
+      expect(collapseFilesBtn).not.toBeNull();
+      await act(async () => {
+        collapseFilesBtn?.click();
+      });
+      await flushUi();
+      expect(detailSection?.textContent).not.toContain("git-panel.tsx");
+
+      const expandFilesBtn = detailSection?.querySelector<HTMLButtonElement>(
+        'button[aria-label="展开改动文件列表"]',
+      );
+      expect(expandFilesBtn).not.toBeNull();
+      await act(async () => {
+        expandFilesBtn?.click();
+      });
+      await flushUi();
+      expect(detailSection?.textContent).toContain("git-panel.tsx");
+
+      // 3. 折叠并重新展开「提交描述」
+      const collapseInfoBtn = detailSection?.querySelector<HTMLButtonElement>(
+        'button[aria-label="折叠提交描述"]',
+      );
+      expect(collapseInfoBtn).not.toBeNull();
+      expect(detailSection?.textContent).toContain("父提交：");
+      await act(async () => {
+        collapseInfoBtn?.click();
+      });
+      await flushUi();
+      expect(detailSection?.textContent).not.toContain("父提交：");
+      expect(detailSection?.textContent).toContain("2222222 · feat: 添加 Git 面板主界面");
+
+      const expandInfoBtn = detailSection?.querySelector<HTMLButtonElement>(
+        'button[aria-label="展开提交描述"]',
+      );
+      expect(expandInfoBtn).not.toBeNull();
+      await act(async () => {
+        expandInfoBtn?.click();
+      });
+      await flushUi();
+      expect(detailSection?.textContent).toContain("父提交：");
+    } finally {
+      queryClient.clear();
+      await act(async () => root.unmount());
+    }
+  });
 });
