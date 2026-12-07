@@ -178,7 +178,10 @@ export default function CodingTerminal({
   ) : null;
 
   return (
-    <div id="coding-terminal" className="flex h-full min-h-0 min-w-0 flex-col bg-background">
+    <div
+      id={showHeader ? "coding-terminal" : undefined}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-background"
+    >
       {header}
       <div className="min-h-0 min-w-0 flex-1">
         <TerminalSession

@@ -7,6 +7,9 @@ import {
   Columns2,
   List,
   LoaderCircle,
+  Minus,
+  Plus,
+  RotateCcw,
   WrapText,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -31,6 +34,7 @@ export function CodingGitFileDiff({
   project,
   commitSha,
   shortSha,
+  diffScope = "all",
   files,
   activeFile,
   onSelectFile,
@@ -41,11 +45,16 @@ export function CodingGitFileDiff({
   onTreeModeChange,
   onToggleSideBySide,
   onToggleWrap,
+  busyAction,
+  onStageFile,
+  onUnstageFile,
+  onDiscardFile,
   defaultSidebarOpen = false,
 }: {
   project: string;
   commitSha: string;
   shortSha?: string;
+  diffScope?: "all" | "staged" | "unstaged";
   files: readonly GitChangedFile[];
   activeFile: GitChangedFile;
   onSelectFile: (file: GitChangedFile) => void;
@@ -56,10 +65,15 @@ export function CodingGitFileDiff({
   onTreeModeChange: (tree: boolean) => void;
   onToggleSideBySide: () => void;
   onToggleWrap: () => void;
+  busyAction?: string | null;
+  onStageFile?: (file: GitChangedFile) => void;
+  onUnstageFile?: (file: GitChangedFile) => void;
+  onDiscardFile?: (file: GitChangedFile) => void;
   defaultSidebarOpen?: boolean;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(defaultSidebarOpen);
   const isUncommitted = commitSha === UNCOMMITTED_COMMIT_SHA;
+  const busy = Boolean(busyAction);
 
   const diffQuery = useQuery({
     queryKey: [
@@ -70,6 +84,7 @@ export function CodingGitFileDiff({
       activeFile.path,
       activeFile.oldPath ?? "",
       activeFile.status,
+      diffScope,
       ignoreWhitespace,
     ],
     enabled: isDesktop && Boolean(project),
@@ -83,6 +98,7 @@ export function CodingGitFileDiff({
               path: activeFile.path,
               ...(activeFile.oldPath ? { oldPath: activeFile.oldPath } : {}),
               status: activeFile.status,
+              ...(diffScope !== "all" ? { scope: diffScope } : {}),
               ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
             }
           : {
@@ -149,22 +165,28 @@ export function CodingGitFileDiff({
 
   return (
     <section aria-label="单文件 Diff 视图" className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2">
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="ghost"
           onClick={onBack}
           aria-label="返回提交列表"
           title="返回提交记录 (Esc)"
-          className="h-7 shrink-0 gap-1 px-2 text-xs"
+          className="shrink-0"
         >
-          <ArrowLeft aria-hidden="true" className="size-3.5" />
+          <ArrowLeft aria-hidden="true" />
           <span>返回</span>
         </Button>
 
         <span className="shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-          {isUncommitted ? "未提交" : (shortSha ?? commitSha.slice(0, 7))}
+          {isUncommitted
+            ? diffScope === "staged"
+              ? "已暂存"
+              : diffScope === "unstaged"
+                ? "未暂存"
+                : "未提交"
+            : (shortSha ?? commitSha.slice(0, 7))}
         </span>
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5" title={fullPathTitle}>
@@ -189,11 +211,55 @@ export function CodingGitFileDiff({
         />
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {isUncommitted && (diffScope === "unstaged" || activeFile.unstaged) && onStageFile && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onStageFile(activeFile)}
+              className="mr-0.5"
+              title="暂存此文件"
+            >
+              <Plus aria-hidden="true" />
+              <span>暂存</span>
+            </Button>
+          )}
+          {isUncommitted &&
+            (diffScope === "staged" || (activeFile.staged && diffScope === "all")) &&
+            onUnstageFile && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onUnstageFile(activeFile)}
+                className="mr-0.5"
+                title="取消暂存此文件"
+              >
+                <Minus aria-hidden="true" />
+                <span>取消暂存</span>
+              </Button>
+            )}
+          {isUncommitted && diffScope !== "staged" && onDiscardFile && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onDiscardFile(activeFile)}
+              className="mr-0.5 text-destructive hover:text-destructive"
+              title="丢弃此文件未暂存改动…"
+            >
+              <RotateCcw aria-hidden="true" />
+              <span>丢弃</span>
+            </Button>
+          )}
           {files.length > 1 && (
             <>
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={!prevFile}
                 onClick={() => prevFile && onSelectFile(prevFile)}
@@ -207,7 +273,7 @@ export function CodingGitFileDiff({
               </span>
               <Button
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 disabled={!nextFile}
                 onClick={() => nextFile && onSelectFile(nextFile)}
@@ -221,7 +287,7 @@ export function CodingGitFileDiff({
 
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="并排对比"
             aria-pressed={viewOptions.sideBySide}
@@ -233,7 +299,7 @@ export function CodingGitFileDiff({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="自动换行"
             aria-pressed={viewOptions.wrap}
@@ -245,7 +311,7 @@ export function CodingGitFileDiff({
           </Button>
           <Button
             type="button"
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label="提交文件列表"
             aria-pressed={sidebarOpen}
@@ -258,6 +324,7 @@ export function CodingGitFileDiff({
           {diffQuery.data?.patch && (
             <CodeBlockCopyButton
               value={diffQuery.data.patch}
+              size="icon-sm"
               aria-label="复制文件差异"
               title="复制差异"
             />

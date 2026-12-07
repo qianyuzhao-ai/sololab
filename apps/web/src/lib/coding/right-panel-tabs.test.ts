@@ -3,7 +3,11 @@ import {
   closeOtherTabs,
   closeTabsToRight,
   computeTabDropIndex,
+  formatFilesTabLabel,
+  formatGitTabLabel,
   moveTabByIndex,
+  openRightPanelFeature,
+  type RightPanelState,
   reorderTabById,
   restoreTabOrder,
   type TabRect,
@@ -106,5 +110,192 @@ describe("right-panel-tabs", () => {
       tabs: [{ id: "a" }, { id: "b" }],
       activeTabId: "b",
     });
+  });
+
+  it("openRightPanelFeature 支持笔记多开、带 pageId 新开及第 2 个笔记默认不重复打开同页", () => {
+    let seq = 0;
+    const nextId = () => `id-${++seq}`;
+
+    // 首次从启动器开笔记：替换空白页，不传 initialPageId / initialListOpen（沿用上次打开页与偏好）。
+    const initial: RightPanelState = {
+      tabs: [{ id: "blank-1", kind: "blank" }],
+      activeTabId: "blank-1",
+    };
+    const afterFirst = openRightPanelFeature(initial, "notes", { forceNew: true }, nextId);
+    expect(afterFirst).toEqual({
+      tabs: [{ id: "id-1", kind: "notes" }],
+      activeTabId: "id-1",
+    });
+
+    // 点 + 新建空白页后再开第 2 个笔记：替换空白页而不跳回第 1 个，且 initialPageId: null + initialListOpen: true。
+    const withBlank: RightPanelState = {
+      tabs: [
+        { id: "id-1", kind: "notes", pageId: "p-1", title: "第一篇" },
+        { id: "blank-2", kind: "blank" },
+      ],
+      activeTabId: "blank-2",
+    };
+    const afterSecond = openRightPanelFeature(withBlank, "notes", { forceNew: true }, nextId);
+    expect(afterSecond).toEqual({
+      tabs: [
+        { id: "id-1", kind: "notes", pageId: "p-1", title: "第一篇" },
+        { id: "id-2", kind: "notes", initialPageId: null, initialListOpen: true },
+      ],
+      activeTabId: "id-2",
+    });
+
+    // 右键某篇笔记「在新标签页打开」：即使同一篇已在某标签打开，也新建标签并指定 initialPageId / pageId。
+    const afterOpenPage = openRightPanelFeature(
+      afterSecond,
+      "notes",
+      { pageId: "p-1", forceNew: true },
+      nextId,
+    );
+    expect(afterOpenPage.tabs).toHaveLength(3);
+    expect(afterOpenPage.tabs[2]).toEqual({
+      id: "id-3",
+      kind: "notes",
+      initialPageId: "p-1",
+      pageId: "p-1",
+    });
+    expect(afterOpenPage.activeTabId).toBe("id-3");
+
+    // 非 forceNew 时按 pageId 聚焦已有标签，不新建重复标签。
+    const focusedExisting = openRightPanelFeature(
+      {
+        tabs: [
+          { id: "id-1", kind: "notes", pageId: "p-1" },
+          { id: "blank-3", kind: "blank" },
+        ],
+        activeTabId: "blank-3",
+      },
+      "notes",
+      { pageId: "p-1" },
+      nextId,
+    );
+    expect(focusedExisting).toEqual({
+      tabs: [{ id: "id-1", kind: "notes", pageId: "p-1" }],
+      activeTabId: "id-1",
+    });
+  });
+
+  it("openRightPanelFeature 支持画布多开并避开已打开画布", () => {
+    let seq = 0;
+    const nextId = () => `c-${++seq}`;
+
+    const first = openRightPanelFeature(
+      { tabs: [{ id: "b1", kind: "blank" }], activeTabId: "b1" },
+      "canvas",
+      { forceNew: true },
+      nextId,
+    );
+    expect(first).toEqual({
+      tabs: [{ id: "c-1", kind: "canvas" }],
+      activeTabId: "c-1",
+    });
+
+    const second = openRightPanelFeature(
+      {
+        tabs: [
+          { id: "c-1", kind: "canvas", canvasId: "cv-1", title: "架构图" },
+          { id: "b2", kind: "blank" },
+        ],
+        activeTabId: "b2",
+      },
+      "canvas",
+      { forceNew: true },
+      nextId,
+    );
+    expect(second).toEqual({
+      tabs: [
+        { id: "c-1", kind: "canvas", canvasId: "cv-1", title: "架构图" },
+        {
+          id: "c-2",
+          kind: "canvas",
+          initialListOpen: true,
+          avoidCanvasIds: ["cv-1"],
+        },
+      ],
+      activeTabId: "c-2",
+    });
+  });
+
+  it("openRightPanelFeature 区分 forceNew 多开与外部跳转聚焦，并正确生成 Git / 文件标签名", () => {
+    let seq = 0;
+    const nextId = () => `t-${++seq}`;
+
+    // 外部点击文件/终端/Git（无 forceNew）会聚焦已有标签并刷新 Git。
+    const base: RightPanelState = {
+      tabs: [
+        { id: "term-1", kind: "terminal", project: "/repo/a" },
+        { id: "files-1", kind: "files", project: "/repo/a" },
+        { id: "git-1", kind: "git", refreshNonce: 1 },
+        { id: "blank-1", kind: "blank" },
+      ],
+      activeTabId: "blank-1",
+    };
+
+    const focusFiles = openRightPanelFeature(base, "files", { project: "/repo/a" }, nextId);
+    expect(focusFiles.activeTabId).toBe("files-1");
+    expect(focusFiles.tabs).toHaveLength(3);
+
+    const focusGit = openRightPanelFeature(base, "git", { initialView: "uncommitted" }, nextId);
+    expect(focusGit.activeTabId).toBe("git-1");
+    expect(focusGit.tabs.find((t) => t.id === "git-1")).toEqual({
+      id: "git-1",
+      kind: "git",
+      refreshNonce: 2,
+      initialView: "uncommitted",
+    });
+
+    // 用户从启动器点击（forceNew: true）一律在当前空白页新开同类型标签。
+    const newTerm = openRightPanelFeature(
+      base,
+      "terminal",
+      { project: "/repo/a", forceNew: true },
+      nextId,
+    );
+    expect(newTerm.activeTabId).toBe("t-1");
+    expect(newTerm.tabs.filter((t) => t.kind === "terminal")).toHaveLength(2);
+
+    const newFiles = openRightPanelFeature(
+      base,
+      "files",
+      { project: "/repo/a", forceNew: true },
+      nextId,
+    );
+    expect(newFiles.activeTabId).toBe("t-2");
+    const filesTabs = newFiles.tabs.filter(
+      (t): t is Extract<(typeof newFiles.tabs)[number], { kind: "files" }> => t.kind === "files",
+    );
+    expect(filesTabs.map((t) => formatFilesTabLabel(newFiles.tabs, t))).toEqual(["a 1", "a 2"]);
+
+    const diffProjectFiles = [
+      { id: "f1", kind: "files" as const, project: "/repo/alpha" },
+      { id: "f2", kind: "files" as const, project: "/repo/beta" },
+    ];
+    expect(diffProjectFiles.map((t) => formatFilesTabLabel(diffProjectFiles, t))).toEqual([
+      "alpha",
+      "beta",
+    ]);
+
+    const newGit = openRightPanelFeature(base, "git", { forceNew: true }, nextId);
+    expect(newGit.activeTabId).toBe("t-3");
+    expect(formatGitTabLabel(newGit.tabs, "git-1")).toBe("Git 1");
+    expect(formatGitTabLabel(newGit.tabs, "t-3")).toBe("Git 2");
+
+    // 浏览器空白标签在 forceNew 时不复用，而是开新标签。
+    const browserBase: RightPanelState = {
+      tabs: [{ id: "br-1", kind: "browser", project: "/repo/a" }],
+      activeTabId: "br-1",
+    };
+    const newBrowser = openRightPanelFeature(
+      browserBase,
+      "browser",
+      { project: "/repo/a", url: "http://localhost:3000", forceNew: true },
+      nextId,
+    );
+    expect(newBrowser.tabs).toHaveLength(2);
+    expect(newBrowser.activeTabId).toBe("t-4");
   });
 });

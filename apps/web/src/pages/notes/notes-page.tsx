@@ -37,6 +37,7 @@ import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
 import { NotePaneLayout } from "./note-pane-layout.tsx";
+import { runSerializedNoteSave, subscribeNoteSaved, waitForNoteSaves } from "./note-sync.ts";
 import { countNoteText } from "./note-word-count.ts";
 import { MoveDialog } from "./notes-dialogs.tsx";
 import { NotesLibraryPage } from "./notes-library.tsx";
@@ -91,7 +92,7 @@ function readLastPage(): string | undefined {
   }
 }
 
-function writeLastPage(id: string | undefined) {
+export function writeLastPage(id: string | undefined) {
   try {
     if (id) localStorage.setItem(LAST_PAGE_KEY, id);
     else localStorage.removeItem(LAST_PAGE_KEY);
@@ -141,14 +142,17 @@ function NotesPageContent() {
 /**
  * 笔记的「页面树 + 编辑器」。笔记页用它，Coding 右侧的笔记面板也用它。
  *
- * 同一时间只能有一个在屏幕上：两个编辑器同时开着同一页，各存各的会互相盖掉。
- * 笔记页在切去 Coding 时会卸载；Coding 那边的面板在切去笔记时自己不渲染它（见 coding-notes-panel.tsx）。
+ * 多标签同时打开同一篇笔记时，通过 note-sync.ts 串行保存并在切回可见时从库里同步最新内容，
+ * 避免不同实例各自保存互相覆盖。
  */
 export function NotesWorkspace({
   sidebarOpen,
   sidebarPosition = "left",
   sidebarClassName,
   resizable = false,
+  visible = true,
+  initialPageId,
+  onOpenInNewTab,
   onSelectedChange,
 }: {
   sidebarOpen: boolean;
@@ -158,14 +162,23 @@ export function NotesWorkspace({
   resizable?: boolean;
   /** 左边那列的额外样式，比如在窄面板里把它调窄。 */
   sidebarClassName?: string;
+  /** 当前标签是否正显示在屏幕上；隐藏时先落盘，切回来时按需重载最新内容。 */
+  visible?: boolean;
+  /** 指定初始打开的页面 id；传 null 表示初始不选中任何页，不传则恢复上次打开的页面。 */
+  initialPageId?: string | null;
+  /** 右键「在新标签页打开」时通知外层多开一个笔记标签。 */
+  onOpenInNewTab?: (id: string) => void;
   /** 开着的页面变了（换一页、改标题、关掉）时告诉外面。 */
   onSelectedChange?: (
     page: { id: string; title: string; icon?: string | null } | undefined,
   ) => void;
 }) {
+  const [instanceId] = useState(() => crypto.randomUUID());
   // undefined 是还没读到。
   const [tree, setTree] = useState<PageTreeNode[]>();
-  const [selected, setSelected] = useState(readLastPage);
+  const [selected, setSelected] = useState<string | undefined>(() =>
+    initialPageId === undefined ? readLastPage() : (initialPageId ?? undefined),
+  );
   // 每打开一页加一，编辑器跟着重新挂载。
   const [opened, setOpened] = useState(0);
   // 刚新建的那一页：打开时把光标放进标题，直接起名字。
@@ -175,6 +188,9 @@ export function NotesWorkspace({
   const editor = useRef<NoteEditorHandle>(null);
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const needsReloadRef = useRef(false);
   const pending = useRef<Pending | null>(null);
   const [initialSidebarWidth] = useState(readSidebarWidth);
   // 正文的位置显示的是当前页面、库还是废纸篓。打开任何一页就回到页面。
@@ -194,21 +210,24 @@ export function NotesWorkspace({
   const onSelectedChangeRef = useRef(onSelectedChange);
   onSelectedChangeRef.current = onSelectedChange;
   useEffect(() => {
+    if (!tree) return;
     onSelectedChangeRef.current?.(
       selected && selectedTitle !== undefined
         ? { id: selected, title: pageTitle(selectedTitle), icon: selectedIcon }
         : undefined,
     );
-  }, [selected, selectedTitle, selectedIcon]);
+  }, [tree, selected, selectedTitle, selectedIcon]);
 
   const clearSelected = useCallback(() => {
     pending.current?.discard();
+    needsReloadRef.current = false;
     selectedNow.current = undefined;
     setSelected(undefined);
     writeLastPage(undefined);
   }, []);
 
   const select = useCallback((id: string | undefined) => {
+    needsReloadRef.current = false;
     selectedNow.current = id;
     setSelected(id);
     writeLastPage(id);
@@ -238,18 +257,56 @@ export function NotesWorkspace({
     void Promise.resolve(flushing).finally(() => void loadTree());
   }, [loadTree]);
 
+  // 切走隐藏时立刻把未保存的标题/正文落盘；切回来时若有外部或别的标签修改则重读最新内容。
+  const prevVisibleRef = useRef(visible);
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (wasVisible && !visible) {
+      void pending.current?.flush();
+      return;
+    }
+    if (!wasVisible && visible && needsReloadRef.current) {
+      needsReloadRef.current = false;
+      if (selectedNow.current) {
+        setOpened((count) => count + 1);
+      }
+    }
+  }, [visible]);
+
   // 读页面树；之后结构有变化（新建、改标题、挪动、删除）主进程会通知，再读一次。
   useEffect(() => {
     void loadTree();
     return desktop().pages.onEvent((event) => {
       if (event.kind === "tree") void loadTree();
       else if (event.id === selectedNow.current && event.ops) {
-        // agent 改了开着的这一页。编辑器还没加载出来的话，重新打开一次，读到的就是改完的。
-        if (editor.current) editor.current.applyOps(event.ops);
-        else setOpened((count) => count + 1);
+        // 隐藏的标签页不直接往旧编辑器 applyOps（免得触发保存反过来覆盖），只标脏等切回时重读。
+        if (!visibleRef.current) {
+          pending.current?.discard();
+          needsReloadRef.current = true;
+        } else if (editor.current) {
+          editor.current.applyOps(event.ops);
+        } else {
+          setOpened((count) => count + 1);
+        }
       }
     });
   }, [loadTree]);
+
+  // 同一窗口里其他笔记标签保存了同篇笔记：隐藏的先标脏等切回重读，当前显示的立刻刷新。
+  useEffect(
+    () =>
+      subscribeNoteSaved((event) => {
+        if (event.sourceId === instanceId || event.pageId !== selectedNow.current) return;
+        pending.current?.discard();
+        if (!visibleRef.current) {
+          needsReloadRef.current = true;
+        } else {
+          setOpened((count) => count + 1);
+        }
+      }),
+    [instanceId],
+  );
 
   // 搜索框里有字就搜。停手一小会儿再搜，免得每敲一个字都搜一次。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 页面标题或图标改变后，刷新已有搜索结果。
@@ -329,6 +386,7 @@ export function NotesWorkspace({
       onQueryChange={setQuery}
       results={results}
       onSelect={select}
+      onOpenInNewTab={onOpenInNewTab}
       onCreate={(parentId) => void create(parentId)}
       onRemove={(id) => void remove(id)}
       onRequestMove={setMoving}
@@ -374,6 +432,7 @@ export function NotesWorkspace({
         <NotesLibraryPage
           tree={tree}
           onSelect={select}
+          onOpenInNewTab={onOpenInNewTab}
           onCreate={(parentId) => void create(parentId)}
           onRequestMove={setMoving}
           onRemove={(id) => void remove(id)}
@@ -383,6 +442,7 @@ export function NotesWorkspace({
           // 换一页就整个重新挂载，上一页没保存的内容在卸载时存掉。
           key={opened}
           id={selected}
+          instanceId={instanceId}
           trail={trail}
           tree={tree}
           onSelect={select}
@@ -471,6 +531,7 @@ export function NotesWorkspace({
  */
 function NotePane({
   id,
+  instanceId,
   trail,
   tree,
   onSelect,
@@ -483,6 +544,7 @@ function NotePane({
   onError,
 }: {
   id: string;
+  instanceId: string;
   /** 从最外层到这一页。标题改了、被挪走了会变，这个组件不重新挂载。 */
   trail: PageTreeNode[];
   tree: PageTreeNode[];
@@ -506,6 +568,13 @@ function NotePane({
   const unsaved = useRef<NoteBlock[] | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
   const titleInput = useRef<HTMLInputElement>(null);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const titleDirtyRef = useRef(false);
+  const onTitleCommittedRef = useRef(onTitleCommitted);
+  onTitleCommittedRef.current = onTitleCommitted;
   // 页面树变了（新建、改标题、挪动、删除）这里跟着变，正文里的链接就显示成最新的标题。
   const linkTargets = useMemo(() => collectNoteLinkTargets(tree), [tree]);
   const loadBacklinks = useCallback(() => desktop().pages.backlinks(id), [id]);
@@ -550,20 +619,20 @@ function NotePane({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在挂载时读一次；换一页外面会换 key 重新挂载。
   useEffect(() => {
     let cancelled = false;
-    desktop()
-      .pages.read(id)
-      .then(
-        (loaded) => {
-          if (cancelled) return;
-          setPage(loaded);
-          setTitle(loaded.title);
-        },
-        (reason) => {
-          if (cancelled) return;
-          onError(message(reason));
-          onMissing();
-        },
-      );
+    void (async () => {
+      try {
+        await waitForNoteSaves(id);
+        const loaded = await desktop().pages.read(id);
+        if (cancelled) return;
+        setPage(loaded);
+        setTitle(loaded.title);
+        titleDirtyRef.current = false;
+      } catch (reason) {
+        if (cancelled) return;
+        onError(message(reason));
+        onMissing();
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -575,22 +644,51 @@ function NotePane({
 
   // 标题在别处被改了（agent 改的）：跟着变。自己正在打字的时候不动。
   const savedTitle = trail.at(-1)?.title;
+  const savedTitleRef = useRef(savedTitle);
+  savedTitleRef.current = savedTitle;
   useEffect(() => {
     if (savedTitle === undefined || document.activeElement === titleInput.current) return;
     setTitle(savedTitle);
+    titleDirtyRef.current = false;
   }, [savedTitle]);
+
+  const commitTitle = useCallback(async () => {
+    onTitleCommittedRef.current();
+    titleDirtyRef.current = false;
+    const loaded = pageRef.current;
+    const currentSaved = savedTitleRef.current;
+    if (!loaded || titleRef.current === currentSaved) return;
+    try {
+      await desktop().pages.rename(id, titleRef.current.trim());
+      onError(undefined);
+    } catch (reason) {
+      setTitle(currentSaved ?? loaded.title);
+      onError(message(reason));
+    }
+  }, [id, onError]);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     const blocks = unsaved.current;
-    if (!blocks) return;
     unsaved.current = undefined;
+    const shouldCommitTitle = Boolean(
+      titleDirtyRef.current && pageRef.current && titleRef.current !== savedTitleRef.current,
+    );
+    titleDirtyRef.current = false;
+    if (!blocks && !shouldCommitTitle) return;
     try {
-      await desktop().pages.save(id, blocks);
+      await runSerializedNoteSave(id, instanceId, async () => {
+        if (shouldCommitTitle) {
+          await commitTitle();
+        }
+        if (blocks) {
+          await desktop().pages.save(id, blocks);
+        }
+      });
     } catch (reason) {
       onError(`没保存上：${message(reason)}`);
     }
-  }, [id, onError]);
+  }, [commitTitle, id, instanceId, onError]);
 
   // 卸载（换一页、切去 Coding）时把没存的存掉。
   useEffect(() => () => void flush(), [flush]);
@@ -601,6 +699,7 @@ function NotePane({
       discard() {
         window.clearTimeout(timer.current);
         unsaved.current = undefined;
+        titleDirtyRef.current = false;
       },
     };
     pendingRef.current = handle;
@@ -608,18 +707,6 @@ function NotePane({
       if (pendingRef.current === handle) pendingRef.current = null;
     };
   }, [pendingRef, flush]);
-
-  const commitTitle = async () => {
-    onTitleCommitted();
-    if (!page || title === savedTitle) return;
-    try {
-      await desktop().pages.rename(id, title.trim());
-      onError(undefined);
-    } catch (reason) {
-      setTitle(savedTitle ?? page.title);
-      onError(message(reason));
-    }
-  };
 
   if (!page) return null;
 
@@ -692,7 +779,10 @@ function NotePane({
             placeholder="未命名"
             className="w-full bg-transparent px-15.5 text-[2rem] leading-[1.25] font-bold tracking-[-0.02em] outline-none placeholder:text-muted-foreground/50 @max-[560px]:pr-7 @max-[560px]:pl-14 @max-[560px]:text-[1.75rem]"
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => {
+              titleDirtyRef.current = true;
+              setTitle(event.target.value);
+            }}
             onBlur={() => void commitTitle()}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !isImeKey(event.nativeEvent)) event.currentTarget.blur();

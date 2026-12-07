@@ -36,6 +36,14 @@ import {
   closeOtherTabs,
   closeTabsToRight,
   computeTabDropIndex,
+  formatFilesTabLabel,
+  formatGitTabLabel,
+  hostOf,
+  type OpenFeatureOptions,
+  openRightPanelFeature,
+  type RightPanelState,
+  type RightTab,
+  type RightTabKind,
   reorderTabById,
   restoreTabOrder,
 } from "../../lib/coding/right-panel-tabs.ts";
@@ -54,44 +62,12 @@ const CodingFilesPanel = lazy(() =>
   import("./coding-files-panel.tsx").then((module) => ({ default: module.CodingFilesPanel })),
 );
 
-export type RightTabKind = "blank" | "terminal" | "git" | "browser" | "files" | "notes" | "canvas";
-
-export type RightTab =
-  | { id: string; kind: "blank" }
-  | { id: string; kind: "terminal"; project: string; title?: string; command?: string }
-  | { id: string; kind: "git"; refreshNonce: number; initialView?: "uncommitted" | "history" }
-  | {
-      id: string;
-      kind: "browser";
-      project?: string;
-      initialUrl?: string;
-      title?: string;
-      url?: string;
-      loading?: boolean;
-    }
-  | { id: string; kind: "files"; project: string }
-  | { id: string; kind: "notes"; title?: string; icon?: string | null }
-  | { id: string; kind: "canvas"; title?: string };
-
-export type OpenFeatureOptions = {
-  id?: string;
-  project?: string;
-  url?: string;
-  title?: string;
-  command?: string;
-  activate?: boolean;
-  initialView?: "uncommitted" | "history";
-};
+export type { OpenFeatureOptions, RightTab, RightTabKind };
 
 export type CodingRightPanelHandle = {
   openFeature: (kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) => void;
   focusTab: (id: string) => boolean;
   closeTab: (id: string) => void;
-};
-
-type PanelState = {
-  tabs: RightTab[];
-  activeTabId: string;
 };
 
 type DragSession = {
@@ -150,54 +126,8 @@ function createBlankTab(): Extract<RightTab, { kind: "blank" }> {
   return { id: crypto.randomUUID(), kind: "blank" };
 }
 
-function hostOf(url: string) {
-  try {
-    return new URL(url).host || url;
-  } catch {
-    return url;
-  }
-}
-
 function revealTab(trigger: HTMLButtonElement | null) {
   trigger?.scrollIntoView({ block: "nearest", inline: "nearest" });
-}
-
-function replaceActiveBlankOrAppend(
-  prev: PanelState,
-  newTab: RightTab,
-  activate: boolean,
-): PanelState {
-  const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
-  if (activate && activeTab?.kind === "blank") {
-    return {
-      tabs: prev.tabs.map((tab) => (tab.id === activeTab.id ? newTab : tab)),
-      activeTabId: newTab.id,
-    };
-  }
-  return {
-    tabs: [...prev.tabs, newTab],
-    activeTabId: activate ? newTab.id : prev.activeTabId,
-  };
-}
-
-function focusExistingTab(
-  prev: PanelState,
-  existingId: string,
-  activate: boolean,
-  updatedTab?: RightTab,
-): PanelState {
-  const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
-  const dropBlankId =
-    activate && activeTab?.kind === "blank" && activeTab.id !== existingId && prev.tabs.length > 1
-      ? activeTab.id
-      : undefined;
-  const tabs = prev.tabs
-    .filter((tab) => tab.id !== dropBlankId)
-    .map((tab) => (tab.id === existingId && updatedTab ? updatedTab : tab));
-  return {
-    tabs,
-    activeTabId: activate ? existingId : prev.activeTabId,
-  };
 }
 
 export function CodingRightPanel({
@@ -219,7 +149,7 @@ export function CodingRightPanel({
   onClose: () => void;
   onOpenInTerminal: (project: string, dir: string) => void;
 }) {
-  const [state, setState] = useState<PanelState>(() => {
+  const [state, setState] = useState<RightPanelState>(() => {
     const initial = createBlankTab();
     return { tabs: [initial], activeTabId: initial.id };
   });
@@ -327,170 +257,7 @@ export function CodingRightPanel({
   const openFeature = useCallback(
     (kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) => {
       const targetProject = options?.project ?? currentProject;
-      const activate = options?.activate !== false;
-      setState((prev) => {
-        if (kind === "terminal") {
-          if (!targetProject) return prev;
-          if (options?.command) {
-            return replaceActiveBlankOrAppend(
-              prev,
-              {
-                id: crypto.randomUUID(),
-                kind: "terminal",
-                project: targetProject,
-                title: options.title,
-                command: options.command,
-              },
-              activate,
-            );
-          }
-          const existing = prev.tabs.find(
-            (tab): tab is Extract<RightTab, { kind: "terminal" }> =>
-              tab.kind === "terminal" && tab.project === targetProject,
-          );
-          if (existing) return focusExistingTab(prev, existing.id, activate);
-          return replaceActiveBlankOrAppend(
-            prev,
-            {
-              id: crypto.randomUUID(),
-              kind: "terminal",
-              project: targetProject,
-              title: options?.title,
-            },
-            activate,
-          );
-        }
-
-        if (kind === "browser") {
-          const requestedId = options?.id;
-          const activeTab = prev.tabs.find((tab) => tab.id === prev.activeTabId);
-          if (requestedId) {
-            const existing = prev.tabs.find((tab) => tab.id === requestedId);
-            if (existing) {
-              const updated =
-                existing.kind === "browser" && options?.url && !existing.url && !existing.initialUrl
-                  ? { ...existing, initialUrl: options.url }
-                  : undefined;
-              return focusExistingTab(prev, existing.id, activate, updated);
-            }
-            if (
-              activate &&
-              activeTab?.kind === "browser" &&
-              !activeTab.url &&
-              !activeTab.initialUrl
-            ) {
-              const replacement: RightTab = {
-                id: requestedId,
-                kind: "browser",
-                project: targetProject,
-                initialUrl: options?.url,
-              };
-              return {
-                tabs: prev.tabs.map((tab) => (tab.id === activeTab.id ? replacement : tab)),
-                activeTabId: requestedId,
-              };
-            }
-            return replaceActiveBlankOrAppend(
-              prev,
-              {
-                id: requestedId,
-                kind: "browser",
-                project: targetProject,
-                initialUrl: options?.url,
-              },
-              activate,
-            );
-          }
-
-          if (
-            options?.url &&
-            activeTab?.kind === "browser" &&
-            activeTab.project === targetProject &&
-            !activeTab.url &&
-            !activeTab.initialUrl
-          ) {
-            return {
-              ...prev,
-              tabs: prev.tabs.map((tab) =>
-                tab.id === activeTab.id && tab.kind === "browser"
-                  ? { ...tab, initialUrl: options.url }
-                  : tab,
-              ),
-            };
-          }
-          return replaceActiveBlankOrAppend(
-            prev,
-            {
-              id: crypto.randomUUID(),
-              kind: "browser",
-              project: targetProject,
-              initialUrl: options?.url,
-            },
-            activate,
-          );
-        }
-
-        if (kind === "files") {
-          if (!targetProject) return prev;
-          const existing = prev.tabs.find(
-            (tab): tab is Extract<RightTab, { kind: "files" }> =>
-              tab.kind === "files" && tab.project === targetProject,
-          );
-          if (existing) return focusExistingTab(prev, existing.id, activate);
-          return replaceActiveBlankOrAppend(
-            prev,
-            { id: crypto.randomUUID(), kind: "files", project: targetProject },
-            activate,
-          );
-        }
-
-        if (kind === "git") {
-          const existing = prev.tabs.find(
-            (tab): tab is Extract<RightTab, { kind: "git" }> => tab.kind === "git",
-          );
-          if (existing) {
-            return focusExistingTab(prev, existing.id, activate, {
-              ...existing,
-              refreshNonce: existing.refreshNonce + 1,
-              ...(options?.initialView ? { initialView: options.initialView } : {}),
-            });
-          }
-          return replaceActiveBlankOrAppend(
-            prev,
-            {
-              id: crypto.randomUUID(),
-              kind: "git",
-              refreshNonce: 1,
-              ...(options?.initialView ? { initialView: options.initialView } : {}),
-            },
-            activate,
-          );
-        }
-
-        if (kind === "notes") {
-          // notes 单例，避免多个笔记编辑器实例互相覆盖。
-          const existingNotes = prev.tabs.find(
-            (tab): tab is Extract<RightTab, { kind: "notes" }> => tab.kind === "notes",
-          );
-          if (existingNotes) return focusExistingTab(prev, existingNotes.id, activate);
-          return replaceActiveBlankOrAppend(
-            prev,
-            { id: crypto.randomUUID(), kind: "notes" },
-            activate,
-          );
-        }
-
-        // canvas 单例，避免多个 Excalidraw 实例同时编辑同一张画布互相覆盖。
-        const existingCanvas = prev.tabs.find(
-          (tab): tab is Extract<RightTab, { kind: "canvas" }> => tab.kind === "canvas",
-        );
-        if (existingCanvas) return focusExistingTab(prev, existingCanvas.id, activate);
-        return replaceActiveBlankOrAppend(
-          prev,
-          { id: crypto.randomUUID(), kind: "canvas" },
-          activate,
-        );
-      });
+      setState((prev) => openRightPanelFeature(prev, kind, { ...options, project: targetProject }));
     },
     [currentProject],
   );
@@ -753,7 +520,6 @@ export function CodingRightPanel({
   const { tabs, activeTabId } = state;
   const terminalTabs = tabs.filter((tab) => tab.kind === "terminal");
   const terminalCount = terminalTabs.length;
-  const filesCount = tabs.filter((tab) => tab.kind === "files").length;
   const canCloseAny = !(tabs.length === 1 && tabs[0]?.kind === "blank");
 
   const tabMeta = (tab: RightTab): { label: string; title: string; icon: ReactNode } => {
@@ -762,7 +528,7 @@ export function CodingRightPanel({
         return {
           label: "新标签页",
           title: "新标签页",
-          icon: <LayoutGrid aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <LayoutGrid aria-hidden="true" className="size-4 shrink-0" />,
         };
       case "terminal": {
         const index = terminalTabs.findIndex((item) => item.id === tab.id) + 1;
@@ -770,15 +536,17 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <Terminal aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <Terminal aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
-      case "git":
+      case "git": {
+        const label = formatGitTabLabel(tabs, tab.id);
         return {
-          label: "Git",
-          title: "Git",
-          icon: <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />,
+          label,
+          title: label,
+          icon: <GitBranch aria-hidden="true" className="size-4 shrink-0" />,
         };
+      }
       case "browser": {
         const label = tab.url ? tab.title || hostOf(tab.url) : "浏览器";
         return {
@@ -786,19 +554,18 @@ export function CodingRightPanel({
           title: tab.url || "浏览器",
           icon:
             tab.loading && tab.url ? (
-              <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
+              <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin" />
             ) : (
-              <Globe aria-hidden="true" className="size-3.5 shrink-0" />
+              <Globe aria-hidden="true" className="size-4 shrink-0" />
             ),
         };
       }
       case "files": {
-        const dirName = tab.project.split("/").filter(Boolean).at(-1);
-        const label = filesCount > 1 && dirName ? dirName : "文件";
+        const label = formatFilesTabLabel(tabs, tab);
         return {
           label,
           title: tab.project || "文件",
-          icon: <FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <FolderOpen aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
       case "notes": {
@@ -809,7 +576,7 @@ export function CodingRightPanel({
           icon: tab.icon ? (
             <PageIcon icon={tab.icon} />
           ) : (
-            <NotebookText aria-hidden="true" className="size-3.5 shrink-0" />
+            <NotebookText aria-hidden="true" className="size-4 shrink-0" />
           ),
         };
       }
@@ -818,7 +585,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <PenTool aria-hidden="true" className="size-3.5 shrink-0" />,
+          icon: <PenTool aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
     }
@@ -852,7 +619,7 @@ export function CodingRightPanel({
                     else tabElementsRef.current.delete(tab.id);
                   }}
                   className={cn(
-                    "flex max-w-44 shrink-0 touch-none items-center rounded-md select-none",
+                    "flex max-w-44 shrink-0 touch-none items-center rounded-lg select-none",
                     canCloseAny && "pr-1",
                     isDragging
                       ? "relative z-10 bg-accent text-foreground shadow-xs"
@@ -935,7 +702,7 @@ export function CodingRightPanel({
                         });
                       }
                     }}
-                    className="flex h-6 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
+                    className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
                   >
                     {icon}
                     <span className="truncate">{label}</span>
@@ -976,7 +743,7 @@ export function CodingRightPanel({
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         aria-label="新建标签页"
         title="新建标签页"
         className="shrink-0"
@@ -1011,7 +778,7 @@ export function CodingRightPanel({
                 showHeader={isActive}
                 headerTabs={headerTabs}
                 currentProject={currentProject}
-                onSelect={(kind) => openFeature(kind)}
+                onSelect={(kind) => openFeature(kind, { forceNew: true })}
                 {...tabControls}
               />
             </div>
@@ -1038,24 +805,34 @@ export function CodingRightPanel({
           return (
             <div key={tab.id} hidden={!isActive} className="h-full min-h-0">
               <CodingNotesPanel
+                visible={open && isActive}
                 showHeader={isActive}
                 headerTabs={headerTabs}
+                initialPageId={tab.initialPageId}
+                initialListOpen={tab.initialListOpen}
+                onOpenInNewTab={(pageId) => openFeature("notes", { pageId, forceNew: true })}
                 onNoteChange={(note) =>
                   setState((prev) => {
+                    const nextPageId = note?.id;
                     const nextTitle = note?.title;
                     const nextIcon = note?.icon;
                     const target = prev.tabs.find(
                       (item): item is Extract<RightTab, { kind: "notes" }> =>
                         item.id === tab.id && item.kind === "notes",
                     );
-                    if (!target || (target.title === nextTitle && target.icon === nextIcon)) {
+                    if (
+                      !target ||
+                      (target.pageId === nextPageId &&
+                        target.title === nextTitle &&
+                        target.icon === nextIcon)
+                    ) {
                       return prev;
                     }
                     return {
                       ...prev,
                       tabs: prev.tabs.map((item) =>
                         item.id === tab.id && item.kind === "notes"
-                          ? { ...item, title: nextTitle, icon: nextIcon }
+                          ? { ...item, pageId: nextPageId, title: nextTitle, icon: nextIcon }
                           : item,
                       ),
                     };
@@ -1074,19 +851,28 @@ export function CodingRightPanel({
                 visible={open && isActive}
                 showHeader={isActive}
                 headerTabs={headerTabs}
+                initialCanvasId={tab.initialCanvasId}
+                initialListOpen={tab.initialListOpen}
+                avoidCanvasIds={tab.avoidCanvasIds}
                 onCanvasChange={(canvas) =>
                   setState((prev) => {
+                    const nextCanvasId = canvas?.id;
                     const nextTitle = canvas?.title;
                     const target = prev.tabs.find(
                       (item): item is Extract<RightTab, { kind: "canvas" }> =>
                         item.id === tab.id && item.kind === "canvas",
                     );
-                    if (!target || target.title === nextTitle) return prev;
+                    if (
+                      !target ||
+                      (target.canvasId === nextCanvasId && target.title === nextTitle)
+                    ) {
+                      return prev;
+                    }
                     return {
                       ...prev,
                       tabs: prev.tabs.map((item) =>
                         item.id === tab.id && item.kind === "canvas"
-                          ? { ...item, title: nextTitle }
+                          ? { ...item, canvasId: nextCanvasId, title: nextTitle }
                           : item,
                       ),
                     };

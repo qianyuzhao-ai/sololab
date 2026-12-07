@@ -1,14 +1,5 @@
-import type { AgentMcpStatus } from "@sololab/desktop/api";
-import {
-  ChevronRight,
-  Folder,
-  Laptop,
-  LoaderCircle,
-  Minimize2,
-  Puzzle,
-  Square,
-  X,
-} from "lucide-react";
+import type { AgentMcpStatus, AgentPresetId, ContextBudgetSnapshot } from "@sololab/desktop/api";
+import { ChevronRight, Folder, Laptop, LoaderCircle, Puzzle, Square, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -23,25 +14,25 @@ import {
   TooltipTrigger,
 } from "../../components/ui/tooltip.tsx";
 import {
-  buildContextUsageDetails,
-  type ContextSessionTotals,
-  type ContextUsageDetails,
-  formatTokenDelta,
-  type NormalizedTurnTokens,
-  summarizeTurnUsages,
+  findCurrentSelectOption,
+  partitionConfigOptions,
+} from "../../lib/coding/agent-config-options.ts";
+import {
+  buildContextWindowBreakdown,
+  buildSystemBaselineKey,
+  getCachedSystemBaseline,
+  setCachedSystemBaseline,
 } from "../../lib/coding/context-usage.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
-import {
-  type AgentSessionState,
-  type AgentToolCallItem,
-  type AgentTurn,
-  type AgentUsagePoint,
-  looksCompactedUsage,
+import type {
+  AgentSessionState,
+  AgentToolCallItem,
+  AgentTurn,
 } from "../../lib/coding/session-reducer.ts";
-import { isDesktop } from "../../lib/platform.ts";
-import { formatTokens as formatCompactTokens } from "../../lib/usage-format.ts";
+import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
+import { CodingContextPopoverCard } from "./coding-context-popover.tsx";
 import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
 /** 把 /Users/名字/xxx 写成 ~/xxx，路径短一点。 */
@@ -111,11 +102,14 @@ function toolCallPreview(item: AgentToolCallItem, lines = 12): string {
 export function CodingSessionPanel({
   project,
   sessionId,
+  presetId,
   sessionState,
   localMcps,
   agentName,
-  onCompact,
   onOpenPlugins,
+  onOpenContextBudget,
+  onOpenGitCommit,
+  onOpenWorktreeProject,
   onCancelTurn,
   onAskAgentStopTool,
   onDismissTool,
@@ -123,11 +117,14 @@ export function CodingSessionPanel({
 }: {
   project?: string;
   sessionId?: string;
+  presetId?: AgentPresetId;
   sessionState?: AgentSessionState;
   localMcps?: readonly AgentMcpStatus[];
   agentName?: string;
-  onCompact?: () => void;
   onOpenPlugins?: () => void;
+  onOpenContextBudget?: () => void;
+  onOpenGitCommit?: () => void;
+  onOpenWorktreeProject?: (path: string) => void;
   /** 停止当前活跃轮次中正在执行的工具（发送 ACP session/cancel）。 */
   onCancelTurn?: () => Promise<void> | void;
   /** 通知 Agent 停止历史轮遗留的后台常驻任务。 */
@@ -138,15 +135,45 @@ export function CodingSessionPanel({
 }) {
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchError, setBranchError] = useState<string>();
+  const [contextOpen, setContextOpen] = useState(false);
+  const [budgetSnapshot, setBudgetSnapshot] = useState<ContextBudgetSnapshot | null>(null);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [budgetNonce, setBudgetNonce] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [stoppingId, setStoppingId] = useState<string>();
   const [toolError, setToolError] = useState<string>();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时收起分支弹层并清掉错误提示。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时收起分支弹层并清掉错误与上一个项目的规则/MCP 快照。
   useEffect(() => {
     setBranchOpen(false);
     setBranchError(undefined);
+    setBudgetSnapshot(null);
+    setBudgetError("");
   }, [project]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 展开上下文分区或手动重试时刷新当前项目的规则、技能与 MCP 占用。
+  useEffect(() => {
+    if (!contextOpen || !isDesktop) return;
+    let cancelled = false;
+    setBudgetLoading(true);
+    setBudgetError("");
+    void desktop()
+      .contextBudget.snapshot(project)
+      .then((next) => {
+        if (cancelled) return;
+        setBudgetSnapshot(next);
+        setBudgetLoading(false);
+      })
+      .catch((reason) => {
+        if (cancelled) return;
+        setBudgetLoading(false);
+        setBudgetError(reason instanceof Error ? reason.message : "读取上下文预算失败");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contextOpen, project, budgetNonce]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时清掉工具停止状态和错误提示。
   useEffect(() => {
@@ -158,22 +185,35 @@ export function CodingSessionPanel({
   const turns = sessionState?.turns ?? [];
   const tasks = useMemo(() => activeToolEntries(turns), [turns]);
   const usage = sessionState?.usage;
-  const usageHistory = sessionState?.usageHistory ?? [];
-  const details = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
-  const turnSummary = useMemo(
+  const { model } = useMemo(
     () =>
-      details
-        ? { latestTurn: details.latestTurn, sessionTotals: details.sessionTotals }
-        : summarizeTurnUsages(turns),
-    [details, turns],
+      partitionConfigOptions(sessionState?.configOptions ?? [], sessionState?.modes ?? undefined),
+    [sessionState?.configOptions, sessionState?.modes],
   );
-  const supportsCompact = Boolean(
-    sessionState?.availableCommands.some((command) => command.name.toLowerCase() === "compact"),
+  const currentModelOption = findCurrentSelectOption(model);
+  const baselineKey = buildSystemBaselineKey(presetId, currentModelOption?.value);
+
+  const contextBreakdown = useMemo(
+    () =>
+      buildContextWindowBreakdown({
+        sessionState,
+        contextBudget: budgetSnapshot,
+        presetId,
+        cachedSystemBaseline: getCachedSystemBaseline(baselineKey),
+      }),
+    [sessionState, budgetSnapshot, presetId, baselineKey],
   );
+
+  useEffect(() => {
+    const calibrated = contextBreakdown?.calibratedSystemBaseline;
+    if (calibrated !== undefined && (!isDesktop || budgetSnapshot !== null)) {
+      setCachedSystemBaseline(baselineKey, calibrated);
+    }
+  }, [baselineKey, budgetSnapshot, contextBreakdown?.calibratedSystemBaseline]);
+
   const busy = turns.some((turn) => turn.status === "inProgress");
   const contextPercent =
-    details?.percent ??
-    (usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined);
+    usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
 
   const projectName = project?.split("/").filter(Boolean).at(-1);
   const projectParent = project
@@ -181,10 +221,6 @@ export function CodingSessionPanel({
     : "";
   const mcps = useMemo(() => resolveLocalMcps(localMcps), [localMcps]);
   const connectedMcpCount = mcps.filter((item) => item.running).length;
-
-  const hasContextInfo = Boolean(
-    details || turnSummary.latestTurn || turnSummary.sessionTotals || usageHistory.length > 0,
-  );
 
   return (
     <aside
@@ -215,6 +251,8 @@ export function CodingSessionPanel({
             disabled={busy}
             activeTurnRunning={busy}
             onError={setBranchError}
+            onOpenGitCommit={onOpenGitCommit}
+            onOpenWorktreeProject={onOpenWorktreeProject}
           />
         )}
         {branchError && (
@@ -226,6 +264,8 @@ export function CodingSessionPanel({
 
       <Expandable
         title="上下文"
+        open={contextOpen}
+        onOpenChange={setContextOpen}
         summary={
           contextPercent === undefined ? (
             <span className="text-muted-foreground">—</span>
@@ -234,18 +274,18 @@ export function CodingSessionPanel({
           )
         }
       >
-        {hasContextInfo ? (
-          <ContextDetail
-            details={details}
-            latestTurn={turnSummary.latestTurn}
-            sessionTotals={turnSummary.sessionTotals}
-            history={usageHistory}
-            compactAction={
-              supportsCompact && sessionId && onCompact
-                ? { disabled: busy, onClick: onCompact }
-                : undefined
-            }
-          />
+        {contextBreakdown ? (
+          <div className="pb-3">
+            <CodingContextPopoverCard
+              key={sessionId ?? "draft"}
+              showTitle={false}
+              breakdown={contextBreakdown}
+              budgetLoading={budgetLoading}
+              budgetError={budgetError}
+              onRetryBudget={() => setBudgetNonce((n) => n + 1)}
+              onOpenContextBudget={onOpenContextBudget}
+            />
+          </div>
         ) : (
           <Detail>
             {sessionId ? "这个会话还没有用量数据，发一条消息后显示。" : "打开会话后显示。"}
@@ -518,14 +558,18 @@ function Row({ icon, title, children }: { icon: ReactNode; title?: string; child
 function Expandable({
   title,
   summary,
+  open,
+  onOpenChange,
   children,
 }: {
   title: string;
   summary: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
   return (
-    <Collapsible asChild>
+    <Collapsible open={open} onOpenChange={onOpenChange} asChild>
       <section aria-label={title} className="border-b border-border">
         <CollapsibleTrigger className="group/row flex h-12 w-full items-center gap-1 text-left text-sm outline-none focus-visible:underline">
           <span className="font-medium">{title}</span>
@@ -561,238 +605,4 @@ function Meter({ percent, label }: { percent: number; label: string }) {
 
 function Detail({ children }: { children: ReactNode }) {
   return <p className="pb-3 text-xs text-muted-foreground">{children}</p>;
-}
-
-const formatTokens = (value: number) => value.toLocaleString();
-
-function usageBarTone(percent: number): string {
-  if (percent >= 90) return "bg-destructive";
-  if (percent >= 80) return "bg-amber-500";
-  return "bg-primary";
-}
-
-function formatCacheRate(rate: number | null): string {
-  return rate !== null ? `${Math.round(rate * 100)}%` : "—";
-}
-
-function ContextDetail({
-  details,
-  latestTurn,
-  sessionTotals,
-  history,
-  compactAction,
-}: {
-  details: ContextUsageDetails | null;
-  latestTurn: NormalizedTurnTokens | null;
-  sessionTotals: ContextSessionTotals | null;
-  history: AgentUsagePoint[];
-  compactAction?: { disabled: boolean; onClick: () => void };
-}) {
-  return (
-    <div className="flex flex-col gap-4 pb-3">
-      {details && (
-        <div className="flex flex-col gap-1.5">
-          <div aria-hidden="true" className="relative h-1.5 rounded-full bg-muted">
-            <div
-              className={cn(
-                "absolute inset-y-0 left-0 rounded-full transition-[width] duration-300",
-                usageBarTone(details.percent),
-              )}
-              style={{ width: `${details.percent}%` }}
-            />
-          </div>
-          <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
-            <span
-              className="text-foreground"
-              title={`${formatTokens(details.used)} / ${formatTokens(details.size)} tokens`}
-            >
-              {formatCompactTokens(details.used)} / {formatCompactTokens(details.size)}
-            </span>
-            <span
-              className="text-muted-foreground"
-              title={`剩余 ${formatTokens(details.remaining)} tokens`}
-            >
-              剩余 {formatCompactTokens(details.remaining)}（{details.remainingPercent}%）
-            </span>
-          </div>
-          {details.deltaFromPrevious !== null && (
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>{details.compacted ? "上下文已压缩" : "较上轮变化"}</span>
-              <span
-                className={cn(
-                  "font-mono tabular-nums",
-                  details.compacted && "text-green-600 dark:text-green-400",
-                )}
-              >
-                {formatTokenDelta(details.deltaFromPrevious, formatCompactTokens)}
-              </span>
-            </div>
-          )}
-          {details.cost && (
-            <p className="text-xs text-muted-foreground tabular-nums">
-              会话费用：{details.cost.amount.toFixed(4)} {details.cost.currency}
-            </p>
-          )}
-        </div>
-      )}
-
-      {latestTurn && sessionTotals && (
-        <table className="w-full text-xs tabular-nums">
-          <caption className="sr-only">token 用量：最近一轮和整个会话累计</caption>
-          <thead>
-            <tr className="text-muted-foreground">
-              <th scope="col" className="pb-1 text-left font-normal">
-                <span className="sr-only">项目</span>
-              </th>
-              <th scope="col" className="pb-1 text-right font-normal">
-                最近一轮
-              </th>
-              <th scope="col" className="pb-1 text-right font-normal">
-                会话累计（{sessionTotals.turns} 轮）
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <UsageRow
-              label="新增输入"
-              last={latestTurn.inputTokens}
-              total={sessionTotals.inputTokens}
-            />
-            {latestTurn.cachedReadTokens > 0 || sessionTotals.cachedReadTokens > 0 ? (
-              <UsageRow
-                label="缓存读取"
-                last={latestTurn.cachedReadTokens}
-                total={sessionTotals.cachedReadTokens}
-              />
-            ) : null}
-            {latestTurn.cachedWriteTokens > 0 || sessionTotals.cachedWriteTokens > 0 ? (
-              <UsageRow
-                label="写入缓存"
-                last={latestTurn.cachedWriteTokens}
-                total={sessionTotals.cachedWriteTokens}
-              />
-            ) : null}
-            <UsageRow
-              label="输出"
-              last={latestTurn.outputTokens}
-              total={sessionTotals.outputTokens}
-            />
-            {latestTurn.thoughtTokens > 0 || sessionTotals.thoughtTokens > 0 ? (
-              <UsageRow
-                sub
-                label="思考"
-                last={latestTurn.thoughtTokens}
-                total={sessionTotals.thoughtTokens}
-              />
-            ) : null}
-            {(latestTurn.cacheHitRate !== null || sessionTotals.cacheHitRate !== null) && (
-              <tr className="text-muted-foreground">
-                <th scope="row" className="py-0.5 text-left font-normal">
-                  缓存命中率
-                </th>
-                <td className="py-0.5 text-right">{formatCacheRate(latestTurn.cacheHitRate)}</td>
-                <td className="py-0.5 text-right">{formatCacheRate(sessionTotals.cacheHitRate)}</td>
-              </tr>
-            )}
-            <tr className="border-t border-border font-medium">
-              <th scope="row" className="pt-1.5 text-left font-medium">
-                合计
-              </th>
-              <td className="pt-1.5 text-right" title={formatTokens(latestTurn.totalTokens)}>
-                {formatCompactTokens(latestTurn.totalTokens)}
-              </td>
-              <td className="pt-1.5 text-right" title={formatTokens(sessionTotals.totalTokens)}>
-                {formatCompactTokens(sessionTotals.totalTokens)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      )}
-
-      {history.length > 0 && <TurnUsageBars history={history} />}
-
-      {compactAction && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={compactAction.disabled}
-          className="h-7 w-full gap-1.5 text-xs"
-          onClick={compactAction.onClick}
-        >
-          <Minimize2 aria-hidden="true" className="size-3.5" />
-          压缩上下文（/compact）
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function UsageRow({
-  label,
-  last,
-  total,
-  sub = false,
-}: {
-  label: string;
-  last: number;
-  total: number;
-  sub?: boolean;
-}) {
-  return (
-    <tr className={sub ? "text-muted-foreground" : undefined}>
-      <th scope="row" className={cn("py-0.5 text-left font-normal", sub && "pl-3")}>
-        {sub ? `其中${label}` : label}
-      </th>
-      <td className="py-0.5 text-right" title={formatTokens(last)}>
-        {formatCompactTokens(last)}
-      </td>
-      <td className="py-0.5 text-right" title={formatTokens(total)}>
-        {formatCompactTokens(total)}
-      </td>
-    </tr>
-  );
-}
-
-function TurnUsageBars({ history }: { history: AgentUsagePoint[] }) {
-  const peak = Math.max(...history.map((item) => item.used), 1);
-  return (
-    <section aria-label="每一轮的上下文">
-      <h4 className="mb-1 flex items-baseline text-xs font-medium">
-        每一轮
-        <span className="ml-auto font-normal text-muted-foreground tabular-nums">
-          {history.length} 轮
-        </span>
-      </h4>
-      <div className="flex h-12 items-end gap-0.5 border-b border-border">
-        {history.map(({ turnId, used, size }, index) => {
-          const previous = history[index - 1]?.used;
-          const compacted = looksCompactedUsage(previous, used);
-          const percent = size > 0 ? clampPercent((used / size) * 100) : undefined;
-          const label = [
-            `第 ${index + 1} 轮：${formatTokens(used)} tokens`,
-            percent === undefined ? "" : `（${percent}%）`,
-            compacted ? "，上下文变少了，可能压缩过" : "",
-          ].join("");
-          return (
-            <span
-              key={turnId}
-              title={label}
-              className="group/bar flex h-full min-w-0 flex-1 items-end"
-            >
-              <span
-                className={cn(
-                  "w-full rounded-t-sm group-hover/bar:opacity-80",
-                  compacted ? "bg-muted-foreground" : "bg-primary",
-                )}
-                style={{ height: `${Math.max((used / peak) * 100, 2)}%` }}
-              />
-              <span className="sr-only">{label}</span>
-            </span>
-          );
-        })}
-      </div>
-      <p className="mt-1 text-xs text-muted-foreground">灰色柱表示上下文回落，可能触发了压缩。</p>
-    </section>
-  );
 }

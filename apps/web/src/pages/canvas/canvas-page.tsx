@@ -15,6 +15,11 @@ import { Spinner } from "../../components/ui/spinner.tsx";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useShell } from "../app-shell.tsx";
+import {
+  runSerializedCanvasSave,
+  subscribeCanvasSaved,
+  waitForCanvasSaves,
+} from "./canvas-sync.ts";
 import type { CanvasExternalSync } from "./excalidraw-board.tsx";
 
 const ExcalidrawBoard = lazy(() => import("./excalidraw-board.tsx"));
@@ -32,7 +37,7 @@ function readLastCanvasId(): string | undefined {
   }
 }
 
-function writeLastCanvasId(id: string | undefined): void {
+export function writeLastCanvasId(id: string | undefined): void {
   try {
     if (id) localStorage.setItem(LAST_CANVAS_KEY, id);
     else localStorage.removeItem(LAST_CANVAS_KEY);
@@ -71,12 +76,16 @@ export function CanvasWorkspace({
   sidebarClassName = "w-60",
   visible = true,
   refreshKey,
+  initialCanvasId,
+  avoidCanvasIds,
   onSelectedChange,
 }: {
   sidebarOpen: boolean;
   sidebarClassName?: string;
   visible?: boolean;
   refreshKey?: string | number | boolean;
+  initialCanvasId?: string;
+  avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
 }) {
   if (!isDesktop) {
@@ -95,6 +104,8 @@ export function CanvasWorkspace({
       sidebarClassName={sidebarClassName}
       visible={visible}
       refreshKey={refreshKey}
+      initialCanvasId={initialCanvasId}
+      avoidCanvasIds={avoidCanvasIds}
       onSelectedChange={onSelectedChange}
     />
   );
@@ -155,16 +166,23 @@ function DesktopCanvasWorkspace({
   sidebarClassName,
   visible,
   refreshKey,
+  initialCanvasId,
+  avoidCanvasIds,
   onSelectedChange,
 }: {
   sidebarOpen: boolean;
   sidebarClassName: string;
   visible: boolean;
   refreshKey?: string | number | boolean;
+  initialCanvasId?: string;
+  avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
 }) {
+  const [instanceId] = useState(() => crypto.randomUUID());
   const [list, setList] = useState<CanvasSummary[]>();
-  const [selectedId, setSelectedId] = useState<string | undefined>(readLastCanvasId);
+  const [selectedId, setSelectedId] = useState<string | undefined>(
+    () => initialCanvasId ?? readLastCanvasId(),
+  );
   const [activeDoc, setActiveDoc] = useState<CanvasDocument | null>(null);
   const [externalSync, setExternalSync] = useState<CanvasExternalSync>();
   const [editingId, setEditingId] = useState<string>();
@@ -172,6 +190,13 @@ function DesktopCanvasWorkspace({
 
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const needsReloadRef = useRef(false);
+  const needsFitOnReloadRef = useRef(false);
+  const removingIdRef = useRef<string | undefined>(undefined);
+  const initialCanvasIdRef = useRef(initialCanvasId);
+  const avoidCanvasIdsRef = useRef(avoidCanvasIds);
   const onSelectedChangeRef = useRef(onSelectedChange);
   onSelectedChangeRef.current = onSelectedChange;
 
@@ -183,6 +208,7 @@ function DesktopCanvasWorkspace({
     activeDoc?.title;
 
   useEffect(() => {
+    if (selectedId && selectedTitle === undefined) return;
     onSelectedChangeRef.current?.(
       selectedId && selectedTitle !== undefined
         ? { id: selectedId, title: selectedTitle }
@@ -199,11 +225,13 @@ function DesktopCanvasWorkspace({
     pendingSaveRef.current = null;
     if (!pending) return;
     try {
-      await desktop().canvas.save(pending.id, pending.input);
+      await runSerializedCanvasSave(pending.id, instanceId, () =>
+        desktop().canvas.save(pending.id, pending.input),
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存画布失败");
     }
-  }, []);
+  }, [instanceId]);
 
   const refreshList = useCallback(async () => {
     const items = await desktop().canvas.list();
@@ -211,9 +239,33 @@ function DesktopCanvasWorkspace({
     return items;
   }, []);
 
+  const syncCurrentCanvasFromStore = useCallback(async (id: string, fitToContent: boolean) => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveRef.current = null;
+    await waitForCanvasSaves(id);
+    const doc = await desktop().canvas.read(id);
+    if (!doc || doc.id !== selectedIdRef.current) return;
+    setActiveDoc((prev) =>
+      prev && prev.id === doc.id ? { ...prev, title: doc.title, updatedAt: doc.updatedAt } : doc,
+    );
+    setExternalSync((prev) => ({
+      revision: (prev?.revision ?? 0) + 1,
+      elements: doc.elements,
+      appState: doc.appState,
+      files: doc.files,
+      fitToContent,
+    }));
+  }, []);
+
   const openCanvas = useCallback(
     async (id: string) => {
+      needsReloadRef.current = false;
+      needsFitOnReloadRef.current = false;
       await flushPendingSave();
+      await waitForCanvasSaves(id);
       const doc = await desktop().canvas.read(id);
       if (!doc) return;
       selectedIdRef.current = doc.id;
@@ -225,7 +277,7 @@ function DesktopCanvasWorkspace({
     [flushPendingSave],
   );
 
-  // 初始化：读取画布列表，没有则自动建一张默认画布。
+  // 初始化：读取画布列表，没有则自动建一张默认画布；多开画布标签时优先避开其他标签已打开的画布。
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -243,11 +295,23 @@ function DesktopCanvasWorkspace({
           setActiveDoc(created);
           return;
         }
-        const preferred =
-          selectedIdRef.current && items.some((item) => item.id === selectedIdRef.current)
+        const initialTarget =
+          initialCanvasIdRef.current && items.some((item) => item.id === initialCanvasIdRef.current)
+            ? initialCanvasIdRef.current
+            : undefined;
+        let preferred =
+          initialTarget ??
+          (selectedIdRef.current && items.some((item) => item.id === selectedIdRef.current)
             ? selectedIdRef.current
-            : items[0]?.id;
+            : items[0]?.id);
+        const avoidIds = avoidCanvasIdsRef.current;
+        if (!initialTarget && preferred && avoidIds?.includes(preferred)) {
+          const alternative = items.find((item) => !avoidIds.includes(item.id));
+          if (alternative) preferred = alternative.id;
+        }
         if (preferred) {
+          await waitForCanvasSaves(preferred);
+          if (cancelled) return;
           const doc = await desktop().canvas.read(preferred);
           if (cancelled) return;
           if (doc) {
@@ -268,11 +332,34 @@ function DesktopCanvasWorkspace({
     };
   }, [refreshList]);
 
-  // 订阅画布事件：列表变动时刷新列表；MCP 修改当前画布时实时同步到 Excalidraw。
+  // 订阅画布事件：列表变动时刷新并处理当前画布被删；MCP 修改当前画布时按显隐状态实时同步或延后重载。
   useEffect(() => {
     const off = desktop().canvas.onEvent((event) => {
       if (event.kind === "listChanged") {
-        void refreshList();
+        void refreshList().then((items) => {
+          const currentId = selectedIdRef.current;
+          if (!currentId || currentId === removingIdRef.current) return;
+          if (items.some((item) => item.id === currentId)) return;
+          if (pendingSaveRef.current?.id === currentId) {
+            if (saveTimerRef.current) {
+              clearTimeout(saveTimerRef.current);
+              saveTimerRef.current = null;
+            }
+            pendingSaveRef.current = null;
+          }
+          needsReloadRef.current = false;
+          needsFitOnReloadRef.current = false;
+          const fallback = items[0];
+          if (fallback) {
+            void openCanvas(fallback.id);
+          } else {
+            selectedIdRef.current = undefined;
+            setSelectedId(undefined);
+            writeLastCanvasId(undefined);
+            setActiveDoc(null);
+            setExternalSync(undefined);
+          }
+        });
         return;
       }
       if (event.kind === "changed" && event.source === "mcp") {
@@ -284,29 +371,59 @@ function DesktopCanvasWorkspace({
             saveTimerRef.current = null;
           }
           pendingSaveRef.current = null;
-          void desktop()
-            .canvas.read(event.id)
-            .then((doc) => {
-              if (!doc || doc.id !== selectedIdRef.current) return;
-              setExternalSync((prev) => ({
-                revision: (prev?.revision ?? 0) + 1,
-                elements: doc.elements,
-                appState: doc.appState,
-                files: doc.files,
-              }));
-            });
+          if (!visibleRef.current) {
+            needsReloadRef.current = true;
+            needsFitOnReloadRef.current = true;
+            return;
+          }
+          void syncCurrentCanvasFromStore(event.id, true);
         }
       }
     });
     return () => {
       off();
     };
-  }, [refreshList]);
+  }, [openCanvas, refreshList, syncCurrentCanvasFromStore]);
 
-  // 切出画布页面、收起或切换右边栏标签前把未保存改动落盘，避免丢字也方便 Agent 立即通过 MCP 读到。
+  // 同窗口其他画布标签保存后：刷新列表，若打开了同一张画布则在隐藏时标脏、显示时直接同步（不重置缩放视角）。
+  useEffect(
+    () =>
+      subscribeCanvasSaved((event) => {
+        void refreshList();
+        if (event.sourceId === instanceId || event.canvasId !== selectedIdRef.current) return;
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        pendingSaveRef.current = null;
+        if (!visibleRef.current) {
+          needsReloadRef.current = true;
+          return;
+        }
+        void syncCurrentCanvasFromStore(event.canvasId, false);
+      }),
+    [instanceId, refreshList, syncCurrentCanvasFromStore],
+  );
+
+  // 切出画布页面、收起或切换右边栏标签前把未保存改动落盘；切回来时若有外部或其他标签改过则重载。
+  const prevVisibleRef = useRef(visible);
   useEffect(() => {
-    if (!visible) void flushPendingSave();
-  }, [visible, flushPendingSave]);
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (wasVisible && !visible) {
+      void flushPendingSave();
+      return;
+    }
+    if (!wasVisible && visible && needsReloadRef.current) {
+      const fitToContent = needsFitOnReloadRef.current;
+      needsReloadRef.current = false;
+      needsFitOnReloadRef.current = false;
+      const currentId = selectedIdRef.current;
+      if (currentId) {
+        void syncCurrentCanvasFromStore(currentId, fitToContent);
+      }
+    }
+  }, [visible, flushPendingSave, syncCurrentCanvasFromStore]);
 
   useEffect(() => {
     return () => {
@@ -356,6 +473,7 @@ function DesktopCanvasWorkspace({
   };
 
   const handleRemove = async (id: string) => {
+    removingIdRef.current = id;
     try {
       if (pendingSaveRef.current?.id === id) {
         if (saveTimerRef.current) {
@@ -381,6 +499,10 @@ function DesktopCanvasWorkspace({
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除画布失败");
+    } finally {
+      if (removingIdRef.current === id) {
+        removingIdRef.current = undefined;
+      }
     }
   };
 

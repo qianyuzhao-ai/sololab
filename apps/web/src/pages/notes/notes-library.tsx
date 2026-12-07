@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  ExternalLink,
   FolderInput,
   Library,
   Plus,
@@ -78,12 +79,14 @@ function hasAnyUpdatedAt(nodes: PageTreeNode[]): boolean {
 export function NotesLibraryPage({
   tree,
   onSelect,
+  onOpenInNewTab,
   onCreate,
   onRequestMove,
   onRemove,
 }: {
   tree: PageTreeNode[];
   onSelect: (id: string) => void;
+  onOpenInNewTab?: (id: string) => void;
   onCreate: (parentId?: string) => void;
   onRequestMove: (id: string) => void;
   onRemove: (id: string) => void;
@@ -231,10 +234,21 @@ export function NotesLibraryPage({
                       const updated = formatUpdatedAt(row.updatedAt);
                       let guideLevel = 0;
                       const actions = [
+                        ...(onOpenInNewTab
+                          ? [
+                              {
+                                key: "open-in-new-tab",
+                                label: "在新标签页打开",
+                                icon: ExternalLink,
+                                onSelect: () => onOpenInNewTab(row.id),
+                              },
+                            ]
+                          : []),
                         {
                           key: "create",
                           label: "新建子页面",
                           icon: SquarePen,
+                          separatorBefore: Boolean(onOpenInNewTab),
                           onSelect: () => onCreate(row.id),
                         },
                         {

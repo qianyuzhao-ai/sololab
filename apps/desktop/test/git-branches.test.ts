@@ -244,4 +244,35 @@ describe("git-branches 分支列表、切换与新建", () => {
 
     await expect(gitSwitchBranch(repo, { name: "feat/wt" })).rejects.toThrow("worktree");
   });
+
+  it("支持基于提交哈希和远端分支新建分支，且支持 checkout: false 不切换创建", async () => {
+    const bare = makeTempDir("sololab-bare-start-");
+    runGitSync(bare, ["init", "--bare", "-q"]);
+
+    const repo = initRepo("main");
+    const c1 = commitFile(repo, "a.txt", "1\n", "first", "2026-01-01T00:00:00Z");
+    const c2 = commitFile(repo, "a.txt", "2\n", "second", "2026-01-02T00:00:00Z");
+    runGitSync(repo, ["remote", "add", "origin", bare]);
+    runGitSync(repo, ["push", "-q", "-u", "origin", "main"]);
+
+    // 基于短 SHA 创建分支且不切换当前分支
+    const noSwitch = await gitCreateBranch(repo, {
+      name: "feat/no-switch",
+      startPoint: c1.slice(0, 7),
+      checkout: false,
+    });
+    expect(noSwitch).toEqual({ branch: "feat/no-switch" });
+    expect(runGitSync(repo, ["rev-parse", "HEAD"])).toBe(c2);
+    expect(runGitSync(repo, ["symbolic-ref", "--short", "HEAD"])).toBe("main");
+    expect(runGitSync(repo, ["rev-parse", "refs/heads/feat/no-switch"])).toBe(c1);
+
+    // 基于不同名的远端分支新建分支时，不应错误建立到 origin/main 的上游跟踪
+    const fromRemote = await gitCreateBranch(repo, {
+      name: "feat/from-remote",
+      startPoint: "refs/remotes/origin/main",
+    });
+    expect(fromRemote).toEqual({ branch: "feat/from-remote" });
+    const after = await gitListBranches(repo);
+    expect(after.branches.find((b) => b.name === "feat/from-remote")?.upstream).toBeUndefined();
+  });
 });

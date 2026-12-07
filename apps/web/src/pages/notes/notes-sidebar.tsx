@@ -2,6 +2,7 @@ import type { PageSearchHit, PageTreeNode } from "@sololab/desktop/api";
 import {
   ChevronsDownUp,
   ChevronsUpDown,
+  ExternalLink,
   FolderInput,
   Library,
   Plus,
@@ -54,6 +55,7 @@ export function NotesSidebar({
   onQueryChange,
   results,
   onSelect,
+  onOpenInNewTab,
   onCreate,
   onRemove,
   onRequestMove,
@@ -72,6 +74,8 @@ export function NotesSidebar({
   /** 搜索结果。不传是没在搜，显示页面树。 */
   results?: PageSearchHit[];
   onSelect: (id: string) => void;
+  /** 传了则在右键菜单显示「在新标签页打开」。 */
+  onOpenInNewTab?: (id: string) => void;
   /** 新建页面。parentId 不传就建在最外层。 */
   onCreate: (parentId?: string) => void;
   onRemove: (id: string) => void;
@@ -176,10 +180,21 @@ export function NotesSidebar({
         <div key={node.id} className="flex flex-col gap-0.5">
           <RowContextMenu
             actions={[
+              ...(onOpenInNewTab
+                ? [
+                    {
+                      key: "open-in-new-tab",
+                      label: "在新标签页打开",
+                      icon: ExternalLink,
+                      onSelect: () => onOpenInNewTab(node.id),
+                    },
+                  ]
+                : []),
               {
                 key: "create",
                 label: "新建子页面",
                 icon: SquarePen,
+                separatorBefore: Boolean(onOpenInNewTab),
                 onSelect: () => {
                   updateExpanded((ids) => ids.add(node.id));
                   onCreate(node.id);
@@ -328,28 +343,43 @@ export function NotesSidebar({
           <section aria-label="搜索结果" className="flex flex-col gap-1">
             {results.length ? (
               results.map((hit) => (
-                <button
+                <RowContextMenu
                   key={hit.id}
-                  type="button"
-                  aria-current={hit.id === selectedId || undefined}
-                  className={cn(
-                    "flex w-full min-w-0 flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent",
-                    hit.id === selectedId && "bg-accent",
-                  )}
-                  onClick={() => onSelect(hit.id)}
+                  actions={
+                    onOpenInNewTab
+                      ? [
+                          {
+                            key: "open-in-new-tab",
+                            label: "在新标签页打开",
+                            icon: ExternalLink,
+                            onSelect: () => onOpenInNewTab(hit.id),
+                          },
+                        ]
+                      : []
+                  }
                 >
-                  <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
-                    <PageIcon icon={hit.icon} />
-                    <span className="truncate">
-                      <HighlightedText text={pageTitle(hit.title)} terms={terms} />
+                  <button
+                    type="button"
+                    aria-current={hit.id === selectedId || undefined}
+                    className={cn(
+                      "flex w-full min-w-0 flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent",
+                      hit.id === selectedId && "bg-accent",
+                    )}
+                    onClick={() => onSelect(hit.id)}
+                  >
+                    <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
+                      <PageIcon icon={hit.icon} />
+                      <span className="truncate">
+                        <HighlightedText text={pageTitle(hit.title)} terms={terms} />
+                      </span>
                     </span>
-                  </span>
-                  {hit.snippet && (
-                    <span className="line-clamp-2 text-xs text-muted-foreground">
-                      <HighlightedText text={hit.snippet} terms={terms} />
-                    </span>
-                  )}
-                </button>
+                    {hit.snippet && (
+                      <span className="line-clamp-2 text-xs text-muted-foreground">
+                        <HighlightedText text={hit.snippet} terms={terms} />
+                      </span>
+                    )}
+                  </button>
+                </RowContextMenu>
               ))
             ) : (
               <p className="px-2 py-1 text-sm text-muted-foreground">没搜到</p>
