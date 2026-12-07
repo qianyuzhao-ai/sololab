@@ -2802,7 +2802,6 @@ export function CodingWorkspace({
             state: { settingsReturnTo: "/" },
           })
         }
-        onOpenContextBudget={() => openProjectContextBudget(paneProject)}
         capabilities={capabilitiesForPreset(panePresetId)}
         localMcps={extractLocalMcpStatuses(agentStatus)}
         localSkills={activeLocalSkills}
@@ -3324,18 +3323,12 @@ export function CodingWorkspace({
                 className="w-80 shrink-0 border-l border-border"
                 project={currentProject}
                 sessionId={active?.sessionId}
+                presetId={activeSessionPresetId}
                 sessionState={activeSessionState}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
                 onOpenPlugins={openGlobalPlugins}
-                onCompact={
-                  active
-                    ? () =>
-                        void handleSendPromptForPane(workspace.focusedPaneId, [
-                          { type: "text", text: "/compact" },
-                        ])
-                    : undefined
-                }
+                onOpenContextBudget={() => openProjectContextBudget(currentProject)}
                 onCancelTurn={
                   active
                     ? () =>

@@ -683,9 +683,15 @@ export function resolveSystemBaselineTokens({
     return { tokens: Math.min(safeUsed, Math.round(cachedBaseline)) };
   }
 
+  const cap = SYSTEM_BASELINE_CAP_BY_PRESET[presetId ?? "custom"] ?? 8_000;
   if (residual > 0) {
-    const cap = SYSTEM_BASELINE_CAP_BY_PRESET[presetId ?? "custom"] ?? 8_000;
     return { tokens: Math.min(safeUsed, cap, Math.round(residual)) };
+  }
+
+  // 长会话无缓存且本地消息估算偏高导致 residual <= 0 时，只要实际占用明显大于静态+系统基线，
+  // 仍给出该 Agent 的典型系统开销兜底，避免长会话里「系统与内置工具」显示为 0。
+  if (safeUsed >= knownStaticTokens + cap * 2) {
+    return { tokens: cap };
   }
 
   return { tokens: 0 };

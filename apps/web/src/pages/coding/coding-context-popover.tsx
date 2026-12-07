@@ -1,7 +1,6 @@
 import { ArrowLeft, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import type {
   ContextCategoryId,
@@ -29,13 +28,6 @@ const CATEGORY_TITLE: Record<Exclude<ContextPopoverView, "overview">, string> = 
   mcp: "MCP 工具",
 };
 
-function usageStroke(percent: number | undefined): string {
-  if (percent === undefined) return "stroke-foreground";
-  if (percent >= 90) return "stroke-destructive";
-  if (percent >= 80) return "stroke-amber-500";
-  return "stroke-foreground";
-}
-
 function usageTextTone(percent: number): string {
   if (percent >= 90) return "text-red-600 dark:text-red-400";
   if (percent >= 80) return "text-amber-600 dark:text-amber-400";
@@ -54,16 +46,18 @@ export type CodingContextPopoverCardProps = {
   budgetLoading?: boolean;
   budgetError?: string;
   initialView?: ContextPopoverView;
+  showTitle?: boolean;
   onRetryBudget?: () => void;
   onOpenContextBudget?: () => void;
 };
 
-/** 上下文窗口详细拆分卡片（总览与二级明细都在一张小卡片里切换，方便放进 Popover 和 Storybook）。 */
+/** 上下文窗口详细拆分卡片（总览与二级明细都在一张小卡片里切换，可嵌入会话面板或独立预览）。 */
 export function CodingContextPopoverCard({
   breakdown,
   budgetLoading = false,
   budgetError = "",
   initialView = "overview",
+  showTitle = true,
   onRetryBudget,
   onOpenContextBudget,
 }: CodingContextPopoverCardProps) {
@@ -73,7 +67,7 @@ export function CodingContextPopoverCard({
   if (!breakdown) {
     return (
       <div className="flex flex-col gap-2 text-sm">
-        <p className="m-0 font-medium">上下文窗口</p>
+        {showTitle && <p className="m-0 font-medium">上下文窗口</p>}
         <p className="m-0 text-xs text-muted-foreground">发送消息后显示当前会话的上下文占用。</p>
       </div>
     );
@@ -148,26 +142,35 @@ export function CodingContextPopoverCard({
   return (
     <div className="flex flex-col gap-3 text-sm">
       <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">上下文窗口</span>
-          {breakdown.compactionCount > 0 && (
-            <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
-              已压缩 {breakdown.compactionCount} 次
-            </span>
-          )}
-        </div>
+        {showTitle && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">上下文窗口</span>
+            {breakdown.compactionCount > 0 && (
+              <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
+                已压缩 {breakdown.compactionCount} 次
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="flex items-baseline justify-between gap-2">
-          <span
-            className={cn(
-              "text-sm font-semibold tabular-nums",
-              usageTextTone(breakdown.percentExact),
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                "text-sm font-semibold tabular-nums",
+                usageTextTone(breakdown.percentExact),
+              )}
+            >
+              已使用 {breakdown.percentExact.toFixed(1)}%
+            </span>
+            {!showTitle && breakdown.compactionCount > 0 && (
+              <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
+                已压缩 {breakdown.compactionCount} 次
+              </span>
             )}
-          >
-            已使用 {breakdown.percentExact.toFixed(1)}%
-          </span>
+          </div>
           <span
-            className="font-mono text-xs text-muted-foreground tabular-nums"
+            className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
             title={`${breakdown.used.toLocaleString()} / ${breakdown.size.toLocaleString()} tokens`}
           >
             {formatTokens(breakdown.used)} / {formatTokens(breakdown.size)}
@@ -532,84 +535,5 @@ function McpDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
         })}
       </ul>
     </>
-  );
-}
-
-export function CodingContextPopover({
-  open,
-  onOpenChange,
-  percent,
-  ariaLabel,
-  breakdown,
-  budgetLoading = false,
-  budgetError = "",
-  onRetryBudget,
-  onOpenContextBudget,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  percent: number | undefined;
-  ariaLabel: string;
-  breakdown: ContextWindowBreakdown | null;
-  budgetLoading?: boolean;
-  budgetError?: string;
-  onRetryBudget?: () => void;
-  onOpenContextBudget?: () => void;
-}) {
-  // 每次重新打开默认回到总览页（用 key 跟随关闭重置内部视图状态）。
-  const [instanceKey, setInstanceKey] = useState(0);
-  useEffect(() => {
-    if (!open) setInstanceKey((k) => k + 1);
-  }, [open]);
-
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="ml-auto"
-          aria-label={ariaLabel}
-          title={ariaLabel}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            className="size-4 -rotate-90"
-            fill="none"
-            strokeWidth="2"
-          >
-            <circle cx="10" cy="10" r="8" className="stroke-muted-foreground/40" />
-            {percent !== undefined && percent > 0 && (
-              <circle
-                cx="10"
-                cy="10"
-                r="8"
-                pathLength="100"
-                strokeDasharray={`${percent} 100`}
-                className={usageStroke(percent)}
-              />
-            )}
-          </svg>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="end" aria-label="上下文窗口" className="w-80 p-3.5">
-        <CodingContextPopoverCard
-          key={instanceKey}
-          breakdown={breakdown}
-          budgetLoading={budgetLoading}
-          budgetError={budgetError}
-          onRetryBudget={onRetryBudget}
-          onOpenContextBudget={
-            onOpenContextBudget
-              ? () => {
-                  onOpenChange(false);
-                  onOpenContextBudget();
-                }
-              : undefined
-          }
-        />
-      </PopoverContent>
-    </Popover>
   );
 }

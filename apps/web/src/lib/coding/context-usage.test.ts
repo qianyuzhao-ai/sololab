@@ -293,5 +293,26 @@ describe("context-usage", () => {
     });
     expect(tiny?.categories.slice(0, 5).reduce((s, c) => s + c.tokens, 0)).toBe(1_000);
     expect(tiny?.remaining).toBe(255_000);
+
+    // 长会话无缓存且本地消息估算偏高导致 residual <= 0 时，「系统与内置工具」按预设上限兜底而不显示 0。
+    const longOverestimated: AgentSessionState = {
+      ...createSessionState(),
+      turns: [
+        makeTurn("t1", [
+          { id: "u1", type: "userMessage", blocks: [{ type: "text", text: "hi" }] },
+          { id: "a1", type: "agentMessage", text: "A".repeat(2_000_000), blocks: [] },
+        ]),
+      ],
+      usage: { used: 420_400, size: 1_050_000 },
+      usageHistory: [{ turnId: "t1", used: 420_400, size: 1_050_000 }],
+    };
+    const longBreakdown = buildContextWindowBreakdown({
+      sessionState: longOverestimated,
+      contextBudget: budget,
+      presetId: "agy",
+    });
+    expect(longBreakdown?.categories.find((c) => c.id === "system")?.tokens).toBe(12_000);
+    expect(longBreakdown?.categories.slice(0, 5).reduce((s, c) => s + c.tokens, 0)).toBe(420_400);
+    expect(longBreakdown?.remaining).toBe(1_050_000 - 420_400);
   });
 });
