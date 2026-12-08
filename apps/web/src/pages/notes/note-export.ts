@@ -1,15 +1,20 @@
 import { BlockNoteEditor, type PartialBlock } from "@blocknote/core";
-import { zh } from "@blocknote/core/locales";
-import type { NoteBlock, NoteExportFormat } from "@sololab/desktop/api";
+import { en, zh } from "@blocknote/core/locales";
+import type { AppLocale, NoteBlock, NoteExportFormat } from "@sololab/desktop/api";
+import { getLocale, intlLocaleTag } from "../../lib/i18n/index.ts";
 import { prepareNoteExport } from "./note-export-blocks.ts";
 
 function escapeHTML(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-export function noteExportHTML(title: string, body: string): string {
+export function noteExportHTML(
+  title: string,
+  body: string,
+  locale: AppLocale = getLocale(),
+): string {
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
+<html lang="${intlLocaleTag(locale)}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:; media-src data: https: http:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHTML(title)}</title>
@@ -32,6 +37,7 @@ export async function createNoteExport(
   title: string,
   labelOf: (id: string) => string | undefined,
   readAsset: (url: string) => Promise<string>,
+  locale: AppLocale = getLocale(),
 ): Promise<string | Uint8Array> {
   const prepared = await prepareNoteExport(blocks, labelOf, readAsset);
   if (format === "docx") prepared.unshift({ type: "heading", props: { level: 1 }, content: title });
@@ -52,7 +58,7 @@ export async function createNoteExport(
       import("docx"),
     ]);
     const exporter = new DOCXExporter(editor.schema, docxDefaultSchemaMappings, {
-      dictionary: zh,
+      dictionary: locale === "en" ? en : zh,
       resolveFileUrl: async (url) => {
         const data = url.startsWith("data:") ? url : await readAsset(url);
         const comma = data.indexOf(",");
@@ -68,9 +74,9 @@ export async function createNoteExport(
     const doc = await exporter.toDocxJsDocument(editor.document, {
       sectionOptions: {},
       documentOptions: { title, creator: "SoloLab" },
-      locale: "zh-CN",
+      locale: intlLocaleTag(locale),
     });
     return new Uint8Array(await (await Packer.toBlob(doc)).arrayBuffer());
   }
-  return noteExportHTML(title, await editor.blocksToHTMLLossy(editor.document));
+  return noteExportHTML(title, await editor.blocksToHTMLLossy(editor.document), locale);
 }

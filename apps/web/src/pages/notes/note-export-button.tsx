@@ -10,6 +10,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 
 const formats: { value: NoteExportFormat; label: string }[] = [
   { value: "md", label: "Markdown (.md)" },
@@ -23,6 +24,7 @@ export function NoteExportButton({
 }: {
   onExport: (format: NoteExportFormat) => Promise<void>;
 }) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   async function run(format: NoteExportFormat) {
@@ -32,7 +34,11 @@ export function NoteExportButton({
     try {
       await onExport(format);
     } catch (error) {
-      toast.error(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+      toast.error(
+        t("notes.export.error", {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
     } finally {
       running.current = false;
       setBusy(false);
@@ -45,8 +51,8 @@ export function NoteExportButton({
           variant="ghost"
           size="icon-sm"
           disabled={busy}
-          aria-label={busy ? "正在导出笔记" : "导出笔记"}
-          title={busy ? "正在导出…" : "导出笔记"}
+          aria-label={busy ? t("notes.export.busyAria") : t("notes.export.aria")}
+          title={busy ? t("notes.export.busyTitle") : t("notes.export.aria")}
         >
           {busy ? (
             <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
@@ -56,7 +62,7 @@ export function NoteExportButton({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>导出当前页</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("notes.export.menuLabel")}</DropdownMenuLabel>
         {formats.map(({ value, label }) => (
           <DropdownMenuItem key={value} onSelect={() => void run(value)}>
             {label}

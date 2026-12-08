@@ -24,6 +24,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "../../components/ui/resizable.tsx";
+import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import {
   isImeKey,
@@ -114,6 +115,7 @@ type Pending = {
 };
 
 export function NotesPage() {
+  const { t } = useT();
   if (!isDesktop) {
     return (
       <Empty>
@@ -121,8 +123,8 @@ export function NotesPage() {
           <EmptyMedia variant="icon">
             <NotebookText />
           </EmptyMedia>
-          <EmptyTitle>笔记只在 Mac App 里可用</EmptyTitle>
-          <EmptyDescription>笔记存在 App 自己的数据里，浏览器里读不到。</EmptyDescription>
+          <EmptyTitle>{t("notes.desktopOnly.title")}</EmptyTitle>
+          <EmptyDescription>{t("notes.desktopOnly.description")}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -173,6 +175,7 @@ export function NotesWorkspace({
     page: { id: string; title: string; icon?: string | null } | undefined,
   ) => void;
 }) {
+  const { t, locale } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
   // undefined 是还没读到。
   const [tree, setTree] = useState<PageTreeNode[]>();
@@ -209,6 +212,7 @@ export function NotesWorkspace({
   const selectedIcon = trail?.at(-1)?.icon;
   const onSelectedChangeRef = useRef(onSelectedChange);
   onSelectedChangeRef.current = onSelectedChange;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换界面语言时刷新无标题页签名称。
   useEffect(() => {
     if (!tree) return;
     onSelectedChangeRef.current?.(
@@ -216,7 +220,7 @@ export function NotesWorkspace({
         ? { id: selected, title: pageTitle(selectedTitle), icon: selectedIcon }
         : undefined,
     );
-  }, [tree, selected, selectedTitle, selectedIcon]);
+  }, [tree, selected, selectedTitle, selectedIcon, locale]);
 
   const clearSelected = useCallback(() => {
     pending.current?.discard();
@@ -460,11 +464,11 @@ export function NotesWorkspace({
             <EmptyMedia variant="icon">
               <NotebookText />
             </EmptyMedia>
-            <EmptyTitle>选一页，或者新建一页</EmptyTitle>
+            <EmptyTitle>{t("notes.empty.title")}</EmptyTitle>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={() => void create()}>
-              新页面
+              {t("notes.newPage")}
             </Button>
           </EmptyContent>
         </Empty>
@@ -511,7 +515,7 @@ export function NotesWorkspace({
             >
               {sidebar}
             </ResizablePanel>
-            <ResizableHandle aria-label="调整笔记左栏宽度" className="hover:bg-ring" />
+            <ResizableHandle aria-label={t("notes.resizeSidebarAria")} className="hover:bg-ring" />
           </>
         )}
         <ResizablePanel id="notes-main" minSize="320px" className="flex min-w-0">
@@ -559,12 +563,14 @@ function NotePane({
   onMissing: () => void;
   onError: (message: string | undefined) => void;
 }) {
+  const { t, locale } = useT();
   const { notesContentWidth } = usePreferences();
   const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [headings, setHeadings] = useState<NoteHeading[]>([]);
   const [bodyWordCount, setBodyWordCount] = useState(0);
   const localEditor = useRef<NoteEditorHandle>(null);
+  const latestBlocks = useRef<NoteBlock[] | undefined>(undefined);
   const unsaved = useRef<NoteBlock[] | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -576,7 +582,8 @@ function NotePane({
   const onTitleCommittedRef = useRef(onTitleCommitted);
   onTitleCommittedRef.current = onTitleCommitted;
   // 页面树变了（新建、改标题、挪动、删除）这里跟着变，正文里的链接就显示成最新的标题。
-  const linkTargets = useMemo(() => collectNoteLinkTargets(tree), [tree]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换界面语言时刷新无标题笔记的链接文案。
+  const linkTargets = useMemo(() => collectNoteLinkTargets(tree), [tree, locale]);
   const loadBacklinks = useCallback(() => desktop().pages.backlinks(id), [id]);
 
   // 附件（图片等）：文件存在这一页名下，正文里只记 `asset:文件名`。
@@ -585,7 +592,11 @@ function NotePane({
   const uploadFile = useCallback(
     async (file: File) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const name = await desktop().pages.saveAsset(id, file.name || "附件", bytes);
+      const name = await desktop().pages.saveAsset(
+        id,
+        file.name || translate("notes.defaultAttachmentName"),
+        bytes,
+      );
       return ASSET_PREFIX + encodeURIComponent(name);
     },
     [id],
@@ -624,6 +635,7 @@ function NotePane({
         await waitForNoteSaves(id);
         const loaded = await desktop().pages.read(id);
         if (cancelled) return;
+        latestBlocks.current = loaded.blocks;
         setPage(loaded);
         setTitle(loaded.title);
         titleDirtyRef.current = false;
@@ -686,7 +698,7 @@ function NotePane({
         }
       });
     } catch (reason) {
-      onError(`没保存上：${message(reason)}`);
+      onError(translate("notes.error.saveFailed", { message: message(reason) }));
     }
   }, [commitTitle, id, instanceId, onError]);
 
@@ -723,12 +735,12 @@ function NotePane({
         try {
           setPreferences({ notesContentWidth: width });
         } catch {
-          toast.error("偏好设置没有保存成功，请检查本地存储权限。");
+          toast.error(t("common.error.savePreferences"));
         }
       }}
       onExport={async (format) => {
         const editor = localEditor.current;
-        if (!editor) throw new Error("笔记尚未加载完成");
+        if (!editor) throw new Error(t("notes.error.notLoaded"));
         const exportedTitle = pageTitle(title.trim());
         const assets: NoteExportAsset[] = [];
         const content = await editor.export(format, exportedTitle, async (url) => {
@@ -750,14 +762,14 @@ function NotePane({
           return new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(new Error(`附件读取失败：${name}`));
+            reader.onerror = () => reject(new Error(t("notes.error.readAsset", { name })));
             reader.readAsDataURL(
               new Blob([new Uint8Array(resource.bytes)], { type: resource.type }),
             );
           });
         });
         const path = await desktop().pages.exportFile(exportedTitle, format, content, assets);
-        if (path) toast.success("笔记已导出", { description: path });
+        if (path) toast.success(t("notes.exported"), { description: path });
       }}
     >
       <article
@@ -775,8 +787,8 @@ function NotePane({
           </div>
           <input
             ref={titleInput}
-            aria-label="标题"
-            placeholder="未命名"
+            aria-label={t("notes.titleAria")}
+            placeholder={t("common.untitled")}
             className="w-full bg-transparent px-15.5 text-[2rem] leading-[1.25] font-bold tracking-[-0.02em] outline-none placeholder:text-muted-foreground/50 @max-[560px]:pr-7 @max-[560px]:pl-14 @max-[560px]:text-[1.75rem]"
             value={title}
             onChange={(event) => {
@@ -790,6 +802,7 @@ function NotePane({
           />
         </header>
         <NoteEditor
+          key={locale}
           ref={(handle) => {
             localEditor.current = handle;
             if (typeof editorRef === "function") editorRef(handle);
@@ -801,11 +814,13 @@ function NotePane({
           selfId={id}
           onOpenNote={onSelect}
           onCreateSubpage={() => onCreateChild(id)}
-          initialContent={page.blocks}
+          initialContent={latestBlocks.current ?? page.blocks}
           uploadFile={uploadFile}
           resolveFileUrl={resolveFileUrl}
           onChange={(document) => {
-            unsaved.current = document as NoteBlock[];
+            const nextBlocks = document as NoteBlock[];
+            latestBlocks.current = nextBlocks;
+            unsaved.current = nextBlocks;
             window.clearTimeout(timer.current);
             timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
           }}

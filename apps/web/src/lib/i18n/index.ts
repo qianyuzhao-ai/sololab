@@ -9,7 +9,9 @@
 import { type AppLocale, resolveAppLocale } from "@sololab/desktop/api";
 import { useCallback } from "react";
 import { getPreferences, usePreferences } from "../preferences.ts";
+import { canvasEn, canvasZhCN } from "./locales/canvas.ts";
 import { commonEn, commonZhCN } from "./locales/common.ts";
+import { notesEn, notesZhCN } from "./locales/notes.ts";
 import { screenshotEn, screenshotZhCN } from "./locales/screenshot.ts";
 import { settingsEn, settingsZhCN } from "./locales/settings.ts";
 import { trayEn, trayZhCN } from "./locales/tray.ts";
@@ -21,6 +23,8 @@ export const MESSAGES_ZH_CN = {
   ...settingsZhCN,
   ...screenshotZhCN,
   ...trayZhCN,
+  ...canvasZhCN,
+  ...notesZhCN,
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES_ZH_CN;
@@ -30,6 +34,8 @@ export const MESSAGES_EN: Record<MessageKey, string> = {
   ...settingsEn,
   ...screenshotEn,
   ...trayEn,
+  ...canvasEn,
+  ...notesEn,
 } satisfies Record<MessageKey, string>;
 
 export const MESSAGES: Record<AppLocale, Record<MessageKey, string>> = {
@@ -39,7 +45,15 @@ export const MESSAGES: Record<AppLocale, Record<MessageKey, string>> = {
 
 export type MessageParams = Record<string, string | number>;
 
+let testSystemLanguage: string | undefined;
+
+/** 仅用于测试环境固定系统语言，避免受 Node/jsdom/CI runner 默认语言或 vi.stubGlobal("navigator") 影响。 */
+export function setTestSystemLanguage(language: string | undefined): void {
+  testSystemLanguage = language;
+}
+
 function readBrowserLanguage(): string | undefined {
+  if (testSystemLanguage !== undefined) return testSystemLanguage;
   if (typeof navigator === "undefined") return undefined;
   return navigator.language;
 }

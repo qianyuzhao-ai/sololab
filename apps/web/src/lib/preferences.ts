@@ -1,7 +1,6 @@
 import { isLocalePreference, type LocalePreference, resolveAppLocale } from "@sololab/desktop/api";
 import { useSyncExternalStore } from "react";
-import { syncWindowLocale, syncWindowTheme } from "./desktop.ts";
-import { isDesktop } from "./platform.ts";
+import { desktop, isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
 export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
@@ -157,8 +156,8 @@ function apply() {
   document.documentElement.lang = resolveAppLocale(current.locale, navigator.language);
   // Mac App 里，红绿灯和窗口外观、顶部菜单栏、托盘提示由主进程控制，要单独同步。
   if (isDesktop) {
-    void syncWindowTheme(current.theme).catch(() => {});
-    void syncWindowLocale(current.locale).catch(() => {});
+    void (desktop().app?.setTheme?.(current.theme) ?? Promise.resolve()).catch(() => {});
+    void (desktop().app?.setLocale?.(current.locale) ?? Promise.resolve()).catch(() => {});
   }
 }
 

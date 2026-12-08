@@ -1,4 +1,5 @@
 import { aiDocumentFormats, type StreamToolsProvider } from "@blocknote/xl-ai";
+import { t } from "../../lib/i18n/index.ts";
 
 function protectedBlock(
   block: { type: string; children?: { type: string }[] } | undefined,
@@ -17,13 +18,17 @@ export const noteAITools: StreamToolsProvider<string> = {
       {
         ...update,
         validate: (op) =>
-          isProtected(op.id) ? { ok: false, error: "AI 暂不修改思维导图" } : update.validate(op),
+          isProtected(op.id)
+            ? { ok: false, error: t("notes.ai.noEditMindmap") }
+            : update.validate(op),
       },
       add,
       {
         ...remove,
         validate: (op) =>
-          isProtected(op.id) ? { ok: false, error: "AI 暂不删除思维导图" } : remove.validate(op),
+          isProtected(op.id)
+            ? { ok: false, error: t("notes.ai.noDeleteMindmap") }
+            : remove.validate(op),
       },
     ];
   },

@@ -133,6 +133,72 @@ export const commonZhCN = {
   "settings.general.update.btnDownloading": "下载中 {progress}%",
   "settings.general.update.btnUnavailable": "暂不可用",
   "settings.general.update.btnCheck": "检查更新",
+
+  // 公共组件：输入框（Composer）
+  "composer.placeholder": "发消息",
+  "composer.inputAria": "消息输入",
+  "composer.messageAria": "消息",
+  "composer.dropHint": "松开以添加图片、文件或文件夹",
+  "composer.stop": "停止",
+  "composer.steer": "插话",
+  "composer.send": "发送",
+  "composer.removeTokenAria": "移除 {label}",
+
+  // 公共组件：代码差异（DiffView）
+  "diff.statSrOnly": "新增 {additions} 行，删除 {deletions} 行",
+  "diff.copyPatch": "复制差异",
+  "diff.binaryFile": "二进制文件，不显示内容。",
+  "diff.noLineChanges": "没有可显示的行改动（可能只是改名或改了权限）。",
+  "diff.skippedLines": "{count} 行未修改",
+  "diff.category.source": "源文件",
+  "diff.category.test": "测试文件",
+  "diff.category.build": "构建文件",
+  "diff.category.generated": "生成的文件",
+  "diff.rootDir": "（根目录）",
+
+  // 公共组件：文件树（FileTree）
+  "fileTree.mark.M": "已修改",
+  "fileTree.mark.R": "已改名",
+  "fileTree.mark.A": "已添加",
+  "fileTree.mark.U": "未跟踪",
+  "fileTree.mark.D": "已删除",
+  "fileTree.mark.C": "有冲突",
+  "fileTree.changed": "有改动",
+
+  // 公共组件：图片预览弹窗（ImagePreviewDialog）
+  "imagePreview.defaultAlt": "图片",
+  "imagePreview.description": "图片大图预览，支持缩放、双击放大与按 Esc 关闭。",
+  "imagePreview.zoomOutAria": "缩小图片",
+  "imagePreview.zoomOutTitle": "缩小（-）",
+  "imagePreview.resetZoomAria": "重置缩放",
+  "imagePreview.resetZoomTitle": "恢复适配窗口（0）",
+  "imagePreview.zoomInAria": "放大图片",
+  "imagePreview.zoomInTitle": "放大（+）",
+  "imagePreview.restoreDefaultAria": "恢复默认大小",
+  "imagePreview.closeAria": "关闭预览",
+  "imagePreview.closeTitle": "关闭（Esc）",
+  "imagePreview.doubleClickFit": "双击恢复适配窗口",
+  "imagePreview.doubleClickZoom": "双击放大查看",
+
+  // 公共组件：Markdown
+  "markdown.codeFallbackTitle": "代码",
+  "markdown.copyCode": "复制代码",
+
+  // 公共组件：用量热力图（UsageHeatmap）
+  "heatmap.ariaLabel": "用量热力图",
+  "heatmap.title": "用量热力图",
+  "heatmap.compactHeader": "近期用量 · 最近 {weeks} 周",
+  "heatmap.recentWeeks": "最近 {weeks} 周",
+  "heatmap.less": "少",
+  "heatmap.more": "多",
+  "heatmap.noUsage": "无用量",
+  "heatmap.requests": "{count} 次请求",
+  "heatmap.noUsageDay": "当日无用量记录",
+  "heatmap.cellAria": "{date} {weekday}，消耗 {tokens} tokens，{requests} 次请求，{cost}",
+  "heatmap.weekday.mon": "周一",
+  "heatmap.weekday.wed": "周三",
+  "heatmap.weekday.fri": "周五",
+  "heatmap.weekday.sun": "周日",
 } as const;
 
 export type CommonMessageKey = keyof typeof commonZhCN;
@@ -273,6 +339,74 @@ export const commonEn = {
   "settings.general.update.btnDownloading": "Downloading {progress}%",
   "settings.general.update.btnUnavailable": "Unavailable",
   "settings.general.update.btnCheck": "Check for Updates",
+
+  // 公共组件：输入框（Composer）
+  "composer.placeholder": "Send a message",
+  "composer.inputAria": "Message composer",
+  "composer.messageAria": "Message",
+  "composer.dropHint": "Drop to attach images, files, or folders",
+  "composer.stop": "Stop",
+  "composer.steer": "Steer",
+  "composer.send": "Send",
+  "composer.removeTokenAria": "Remove {label}",
+
+  // 公共组件：代码差异（DiffView）
+  "diff.statSrOnly": "{additions} additions, {deletions} deletions",
+  "diff.copyPatch": "Copy diff",
+  "diff.binaryFile": "Binary file — content not shown.",
+  "diff.noLineChanges":
+    "No line changes to display (file may only be renamed or have mode changes).",
+  "diff.skippedLines": "{count} unchanged lines",
+  "diff.category.source": "Source files",
+  "diff.category.test": "Test files",
+  "diff.category.build": "Build files",
+  "diff.category.generated": "Generated files",
+  "diff.rootDir": "(Root)",
+
+  // 公共组件：文件树（FileTree）
+  "fileTree.mark.M": "Modified",
+  "fileTree.mark.R": "Renamed",
+  "fileTree.mark.A": "Added",
+  "fileTree.mark.U": "Untracked",
+  "fileTree.mark.D": "Deleted",
+  "fileTree.mark.C": "Conflicted",
+  "fileTree.changed": "Contains changes",
+
+  // 公共组件：图片预览弹窗（ImagePreviewDialog）
+  "imagePreview.defaultAlt": "Image",
+  "imagePreview.description":
+    "Full-size image preview with zoom controls, double-click zoom, and Esc to close.",
+  "imagePreview.zoomOutAria": "Zoom out",
+  "imagePreview.zoomOutTitle": "Zoom out (-)",
+  "imagePreview.resetZoomAria": "Reset zoom",
+  "imagePreview.resetZoomTitle": "Fit to window (0)",
+  "imagePreview.zoomInAria": "Zoom in",
+  "imagePreview.zoomInTitle": "Zoom in (+)",
+  "imagePreview.restoreDefaultAria": "Reset to default size",
+  "imagePreview.closeAria": "Close preview",
+  "imagePreview.closeTitle": "Close (Esc)",
+  "imagePreview.doubleClickFit": "Double-click to fit window",
+  "imagePreview.doubleClickZoom": "Double-click to zoom in",
+
+  // 公共组件：Markdown
+  "markdown.codeFallbackTitle": "Code",
+  "markdown.copyCode": "Copy code",
+
+  // 公共组件：用量热力图（UsageHeatmap）
+  "heatmap.ariaLabel": "Usage heatmap",
+  "heatmap.title": "Usage Heatmap",
+  "heatmap.compactHeader": "Recent usage · Last {weeks} wks",
+  "heatmap.recentWeeks": "Last {weeks} weeks",
+  "heatmap.less": "Less",
+  "heatmap.more": "More",
+  "heatmap.noUsage": "No usage",
+  "heatmap.requests": "{count} reqs",
+  "heatmap.noUsageDay": "No usage recorded",
+  "heatmap.cellAria": "{date} {weekday}, {tokens} tokens, {requests} requests, {cost}",
+  "heatmap.weekday.mon": "Mon",
+  "heatmap.weekday.wed": "Wed",
+  "heatmap.weekday.fri": "Fri",
+  "heatmap.weekday.sun": "Sun",
 } as const satisfies Record<CommonMessageKey, string>;
 
 export const commonMessages: Record<AppLocale, Record<CommonMessageKey, string>> = {

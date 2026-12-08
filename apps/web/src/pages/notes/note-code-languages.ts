@@ -1,7 +1,7 @@
 import { SyntaxHighlightingExtension } from "@blocknote/core/extensions";
 
 export const noteCodeLanguages = {
-  text: "纯文本",
+  text: "Plain Text",
   javascript: "JavaScript",
   typescript: "TypeScript",
   jsx: "JSX",

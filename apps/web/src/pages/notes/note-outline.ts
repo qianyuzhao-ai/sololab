@@ -1,4 +1,5 @@
 import type { NoteBlock } from "@sololab/desktop/api";
+import { t } from "../../lib/i18n/index.ts";
 
 export type NoteHeading = { id: string; level: number; text: string };
 
@@ -38,7 +39,7 @@ export function collectNoteHeadings(blocks: NoteBlock[]): NoteHeading[] {
         headings.push({
           id: block.id,
           level,
-          text: inlineText(block.content).trim() || "未命名标题",
+          text: inlineText(block.content).trim() || t("notes.outline.untitledHeading"),
         });
       }
     }

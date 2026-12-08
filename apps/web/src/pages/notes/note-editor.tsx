@@ -9,7 +9,7 @@ import {
   type PartialBlock,
 } from "@blocknote/core";
 import { SideMenuExtension } from "@blocknote/core/extensions";
-import { zh } from "@blocknote/core/locales";
+import { en, zh } from "@blocknote/core/locales";
 import {
   BlockColorsItem,
   createReactBlockSpec,
@@ -36,7 +36,7 @@ import {
   AIToolbarButton,
   getAISlashMenuItems,
 } from "@blocknote/xl-ai";
-import { zh as aiZh } from "@blocknote/xl-ai/locales";
+import { en as aiEn, zh as aiZh } from "@blocknote/xl-ai/locales";
 import type { NoteExportFormat, NoteOp } from "@sololab/desktop/api";
 import { Columns3, FilePlus, Highlighter, Network, Palette, Rows3, Trash2 } from "lucide-react";
 import {
@@ -49,6 +49,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { NoteAIMenu } from "./note-ai-menu.tsx";
 import { NoteAISaveGuard } from "./note-ai-save-guard.ts";
@@ -70,6 +71,32 @@ import { compactNoteSlashItem, groupNoteSlashItems } from "./note-slash-items.ts
 import { countNoteBody } from "./note-word-count.ts";
 import { PageIcon } from "./page-icon.tsx";
 
+function MindmapBlockView({
+  outline,
+  editable,
+  onChange,
+}: {
+  outline: string;
+  editable: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useT();
+  return (
+    <div className="my-1.5 flex w-full flex-col gap-2 rounded-lg border border-border bg-muted p-3">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Network aria-hidden="true" className="size-3.5" />
+        {t("notes.editor.mindmapPlaceholder")}
+      </div>
+      <textarea
+        readOnly={!editable}
+        className="min-h-20 w-full resize-y bg-transparent font-mono text-sm outline-none"
+        value={outline}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
+
 /**
  * 第 0 块验证用的自定义块：思维导图的占位。
  *
@@ -79,25 +106,16 @@ import { PageIcon } from "./page-icon.tsx";
 const mindmapBlock = createReactBlockSpec(
   {
     type: "mindmap",
-    propSchema: { outline: { default: "- 中心主题\n  - 分支" } },
+    propSchema: { outline: { default: "- Central topic\n  - Branch" } },
     content: "none",
   },
   {
     render: ({ block, editor }) => (
-      <div className="my-1.5 flex w-full flex-col gap-2 rounded-lg border border-border bg-muted p-3">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Network aria-hidden="true" className="size-3.5" />
-          思维导图（占位）
-        </div>
-        <textarea
-          readOnly={!editor.isEditable}
-          className="min-h-20 w-full resize-y bg-transparent font-mono text-sm outline-none"
-          value={block.props.outline}
-          onChange={(event) =>
-            editor.updateBlock(block, { props: { outline: event.target.value } })
-          }
-        />
-      </div>
+      <MindmapBlockView
+        outline={block.props.outline}
+        editable={editor.isEditable}
+        onChange={(outline) => editor.updateBlock(block, { props: { outline } })}
+      />
     ),
   },
 );
@@ -256,6 +274,7 @@ export function NoteEditor({
    */
   onCreateSubpage?: () => Promise<string | undefined>;
 }) {
+  const { t, locale } = useT();
   const dark = useDark();
   const targetsRef = useRef(linkTargets);
   targetsRef.current = linkTargets;
@@ -281,6 +300,8 @@ export function NoteEditor({
       }),
     [],
   );
+  const baseDictionary = locale === "en" ? en : zh;
+  const aiDictionary = locale === "en" ? aiEn : aiZh;
   const editor = useCreateBlockNote({
     schema: noteSchema,
     // 关掉浏览器自带的拼写检查，避免笔记里的英文词、命令、标识符被标红波浪线。
@@ -289,21 +310,41 @@ export function NoteEditor({
       noteSyntaxHighlighting,
       AIExtension({ transport, streamToolsProvider: noteAITools }),
     ],
-    dictionary: {
-      ...zh,
-      ai: aiZh,
-      placeholders: { ...zh.placeholders, toggleListItem: "折叠列表", callout: "输入高亮内容…" },
-      toggle_blocks: { ...zh.toggle_blocks, add_block_button: "暂无内容，点击添加块。" },
-      formatting_toolbar: {
-        ...zh.formatting_toolbar,
-        align_justify: { tooltip: "两端对齐" },
-      },
-      file_panel: {
-        ...zh.file_panel,
-        upload: { ...zh.file_panel.upload, upload_error: "上传失败，请重试" },
-        embed: { ...zh.file_panel.embed, url_placeholder: "输入文件地址" },
-      },
-    },
+    dictionary:
+      locale === "en"
+        ? {
+            ...en,
+            ai: aiDictionary,
+            placeholders: {
+              ...en.placeholders,
+              callout: t("notes.editor.calloutPlaceholder"),
+            },
+          }
+        : {
+            ...zh,
+            ai: aiDictionary,
+            placeholders: {
+              ...zh.placeholders,
+              toggleListItem: t("notes.editor.toggleListItemPlaceholder"),
+              callout: t("notes.editor.calloutPlaceholder"),
+            },
+            toggle_blocks: {
+              ...zh.toggle_blocks,
+              add_block_button: t("notes.editor.toggleAddBlock"),
+            },
+            formatting_toolbar: {
+              ...zh.formatting_toolbar,
+              align_justify: { tooltip: t("notes.editor.alignJustify") },
+            },
+            file_panel: {
+              ...zh.file_panel,
+              upload: { ...zh.file_panel.upload, upload_error: t("notes.editor.uploadError") },
+              embed: {
+                ...zh.file_panel.embed,
+                url_placeholder: t("notes.editor.embedUrlPlaceholder"),
+              },
+            },
+          },
     // BlockNote 不接受空数组。
     initialContent: initialContent?.length ? (initialContent as NoteBlock[]) : undefined,
     uploadFile,
@@ -312,9 +353,9 @@ export function NoteEditor({
 
   const ai = useMemo(() => {
     const extension = editor.getExtension(AIExtension);
-    if (!extension) throw new Error("笔记 AI 扩展未加载");
+    if (!extension) throw new Error(t("notes.editor.aiNotLoaded"));
     return extension;
-  }, [editor]);
+  }, [editor, t]);
   useEffect(() => syncNoteSideMenuBlock(editor), [editor]);
   useEffect(() => {
     if (!onWordCountChange) return;
@@ -360,10 +401,17 @@ export function NoteEditor({
   useImperativeHandle(ref, () => ({
     async export(format, title, readAsset) {
       if (ai.store.state.aiMenuState !== "closed") {
-        throw new Error("请先接受或撤销 AI 建议，再导出笔记。");
+        throw new Error(t("notes.editor.exportWhileAIOpen"));
       }
       const labels = new Map(targetsRef.current?.map((target) => [target.id, target.title]));
-      return createNoteExport(editor.document, format, title, (id) => labels.get(id), readAsset);
+      return createNoteExport(
+        editor.document,
+        format,
+        title,
+        (id) => labels.get(id),
+        readAsset,
+        locale,
+      );
     },
     scrollToHeading(id) {
       scrollToNoteHeading(editor.domElement, id);
@@ -372,7 +420,7 @@ export function NoteEditor({
       const interrupted = ai.store.state.aiMenuState !== "closed";
       void guard
         .external(() => {
-          if (interrupted) toast.info("笔记已被更新，AI 建议已撤销，请重新生成。");
+          if (interrupted) toast.info(t("notes.editor.externalInterruptedAI"));
           for (const op of ops) {
             try {
               if (op.type === "remove") editor.removeBlocks([op.id]);
@@ -388,7 +436,7 @@ export function NoteEditor({
             }
           }
         })
-        .catch(() => toast.error("笔记更新未应用，请重新打开这篇笔记。"));
+        .catch(() => toast.error(t("notes.editor.externalApplyFailed")));
     },
   }));
 
@@ -416,8 +464,8 @@ export function NoteEditor({
                 [
                   ...getDefaultReactSlashMenuItems(editor),
                   {
-                    title: "高亮块",
-                    subtext: "带背景色的重点内容卡片，支持切换颜色",
+                    title: t("notes.editor.slash.calloutTitle"),
+                    subtext: t("notes.editor.slash.calloutSubtext"),
                     aliases: [
                       "callout",
                       "highlight",
@@ -427,7 +475,7 @@ export function NoteEditor({
                       "强调",
                       "卡片",
                     ],
-                    group: zh.slash_menu.quote.group,
+                    group: baseDictionary.slash_menu.quote.group,
                     icon: <Highlighter className="size-4" />,
                     onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "callout" }),
                   },
@@ -435,10 +483,10 @@ export function NoteEditor({
                   ...(onCreateSubpage
                     ? [
                         {
-                          title: "子页面",
-                          subtext: "在这一页下面新建一页，并在这里放一个链接",
+                          title: t("notes.editor.slash.subpageTitle"),
+                          subtext: t("notes.editor.slash.subpageSubtext"),
                           aliases: ["page", "subpage", "zi", "ziyemian", "页面"],
-                          group: "其他",
+                          group: t("notes.editor.slash.groupOther"),
                           icon: <FilePlus className="size-4" />,
                           onItemClick: () => {
                             void createSubpageRef.current?.().then((id) => {
@@ -457,12 +505,16 @@ export function NoteEditor({
                       ]
                     : []),
                   {
-                    title: "思维导图",
-                    subtext: "用缩进的列表写一张思维导图",
+                    title: t("notes.editor.slash.mindmapTitle"),
+                    subtext: t("notes.editor.slash.mindmapSubtext"),
                     aliases: ["mindmap", "siweidaotu", "导图"],
-                    group: "其他",
+                    group: t("notes.editor.slash.groupOther"),
                     icon: <Network className="size-4" />,
-                    onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "mindmap" }),
+                    onItemClick: () =>
+                      insertOrUpdateBlockForSlashMenu(editor, {
+                        type: "mindmap",
+                        props: { outline: t("notes.editor.mindmapDefaultOutline") },
+                      }),
                   },
                 ].map(compactNoteSlashItem),
               ),

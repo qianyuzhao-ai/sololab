@@ -1,5 +1,6 @@
 import type { NotesAIPort } from "@sololab/desktop/api";
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
+import { t } from "../../lib/i18n/index.ts";
 
 /** 将官方 AI SDK 的流转到桌面 IPC；凭据不经过这里。 */
 export function createNotesAITransport(port: NotesAIPort): ChatTransport<UIMessage> {
@@ -7,9 +8,9 @@ export function createNotesAITransport(port: NotesAIPort): ChatTransport<UIMessa
     async sendMessages({ messages, body, abortSignal }) {
       const definitions = body && "toolDefinitions" in body ? body.toolDefinitions : undefined;
       if (!definitions || typeof definitions !== "object" || Array.isArray(definitions)) {
-        throw new Error("缺少笔记 AI 编辑工具定义");
+        throw new Error(t("notes.ai.missingToolDefs"));
       }
-      if (abortSignal?.aborted) throw new DOMException("已取消", "AbortError");
+      if (abortSignal?.aborted) throw new DOMException(t("notes.ai.cancelled"), "AbortError");
       const id = crypto.randomUUID();
       let done = false;
       let controller: ReadableStreamDefaultController<UIMessageChunk>;
@@ -21,7 +22,7 @@ export function createNotesAITransport(port: NotesAIPort): ChatTransport<UIMessa
         else controller.close();
       };
       const abort = () => {
-        finish(new DOMException("已取消", "AbortError"));
+        finish(new DOMException(t("notes.ai.cancelled"), "AbortError"));
         void port.cancel(id).catch(() => {});
       };
       const stream = new ReadableStream<UIMessageChunk>({
@@ -47,7 +48,7 @@ export function createNotesAITransport(port: NotesAIPort): ChatTransport<UIMessa
           },
         )
         .catch((error: unknown) => {
-          finish(error instanceof Error ? error : new Error("笔记 AI 请求失败"));
+          finish(error instanceof Error ? error : new Error(t("notes.ai.requestFailed")));
         });
       return stream;
     },

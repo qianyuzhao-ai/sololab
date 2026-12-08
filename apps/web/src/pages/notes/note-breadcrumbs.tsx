@@ -7,6 +7,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "../../components/ui/breadcrumb.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { PageIcon } from "./page-icon.tsx";
 import { pageTitle } from "./page-tree.ts";
 
@@ -19,10 +20,11 @@ export function NoteBreadcrumbs({
   trail: { id: string; title: string; icon?: string | null }[];
   onSelect: (id: string) => void;
 }) {
+  const { t } = useT();
   const current = trail.at(-1);
   const label = trail.map((page) => pageTitle(page.title)).join(" / ");
   return (
-    <Breadcrumb aria-label="页面位置" className="min-w-0 flex-1" title={label}>
+    <Breadcrumb aria-label={t("notes.breadcrumbs.aria")} className="min-w-0 flex-1" title={label}>
       <BreadcrumbList className="flex-nowrap gap-1 overflow-hidden">
         {trail.slice(0, -1).map((page) => (
           <Fragment key={page.id}>

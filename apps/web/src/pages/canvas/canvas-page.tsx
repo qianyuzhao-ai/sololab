@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useShell } from "../app-shell.tsx";
@@ -47,11 +48,12 @@ export function writeLastCanvasId(id: string | undefined): void {
 }
 
 function BoardLoadingFallback() {
+  const { t } = useT();
   return (
     <div className="grid flex-1 place-items-center bg-background">
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
-        正在加载画布…
+        {t("canvas.loading")}
       </p>
     </div>
   );
@@ -123,12 +125,13 @@ function BrowserPreviewCanvas({
   visible: boolean;
   refreshKey?: string | number | boolean;
 }) {
+  const { t } = useT();
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       {sidebarOpen && (
         <aside
           data-surface="sidebar"
-          aria-label="画布列表"
+          aria-label={t("canvas.sidebarAria")}
           className={cn(
             "flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
             sidebarClassName,
@@ -137,11 +140,11 @@ function BrowserPreviewCanvas({
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
             <div className="flex items-center gap-2 text-sm font-medium">
               <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
-              <span>画布</span>
+              <span>{t("canvas.title")}</span>
             </div>
           </div>
           <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
-            浏览器预览模式（多画布保存与 MCP 同步在 Mac App 中可用）
+            {t("canvas.browserPreviewHint")}
           </div>
         </aside>
       )}
@@ -178,6 +181,7 @@ function DesktopCanvasWorkspace({
   avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
 }) {
+  const { t } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
   const [list, setList] = useState<CanvasSummary[]>();
   const [selectedId, setSelectedId] = useState<string | undefined>(
@@ -229,7 +233,7 @@ function DesktopCanvasWorkspace({
         desktop().canvas.save(pending.id, pending.input),
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "保存画布失败");
+      toast.error(error instanceof Error ? error.message : translate("canvas.error.save"));
     }
   }, [instanceId]);
 
@@ -285,7 +289,7 @@ function DesktopCanvasWorkspace({
         let items = await refreshList();
         if (cancelled) return;
         if (items.length === 0) {
-          const created = await desktop().canvas.create("未命名画布");
+          const created = await desktop().canvas.create(translate("canvas.untitled"));
           if (cancelled) return;
           items = await refreshList();
           if (cancelled) return;
@@ -323,7 +327,7 @@ function DesktopCanvasWorkspace({
         }
       } catch (error) {
         if (!cancelled) {
-          toast.error(error instanceof Error ? error.message : "读取画布失败");
+          toast.error(error instanceof Error ? error.message : translate("canvas.error.load"));
         }
       }
     })();
@@ -447,7 +451,7 @@ function DesktopCanvasWorkspace({
   const handleCreate = async () => {
     try {
       await flushPendingSave();
-      const created = await desktop().canvas.create("未命名画布");
+      const created = await desktop().canvas.create(translate("canvas.untitled"));
       await refreshList();
       selectedIdRef.current = created.id;
       setSelectedId(created.id);
@@ -455,7 +459,7 @@ function DesktopCanvasWorkspace({
       setActiveDoc(created);
       setExternalSync(undefined);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "新建画布失败");
+      toast.error(error instanceof Error ? error.message : translate("canvas.error.create"));
     }
   };
 
@@ -468,7 +472,7 @@ function DesktopCanvasWorkspace({
       await refreshList();
       setActiveDoc((prev) => (prev && prev.id === id ? { ...prev, title: nextTitle } : prev));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重命名失败");
+      toast.error(error instanceof Error ? error.message : translate("canvas.error.rename"));
     }
   };
 
@@ -489,7 +493,7 @@ function DesktopCanvasWorkspace({
         if (next) {
           await openCanvas(next.id);
         } else {
-          const created = await desktop().canvas.create("未命名画布");
+          const created = await desktop().canvas.create(translate("canvas.untitled"));
           await refreshList();
           selectedIdRef.current = created.id;
           setSelectedId(created.id);
@@ -498,7 +502,7 @@ function DesktopCanvasWorkspace({
         }
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "删除画布失败");
+      toast.error(error instanceof Error ? error.message : translate("canvas.error.delete"));
     } finally {
       if (removingIdRef.current === id) {
         removingIdRef.current = undefined;
@@ -511,7 +515,7 @@ function DesktopCanvasWorkspace({
       {sidebarOpen && (
         <aside
           data-surface="sidebar"
-          aria-label="画布列表"
+          aria-label={t("canvas.sidebarAria")}
           className={cn(
             "flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
             sidebarClassName,
@@ -520,14 +524,14 @@ function DesktopCanvasWorkspace({
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
             <div className="flex items-center gap-2 text-sm font-medium">
               <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
-              <span>画布</span>
+              <span>{t("canvas.title")}</span>
             </div>
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="新建画布"
-              title="新建画布"
+              aria-label={t("canvas.new")}
+              title={t("canvas.new")}
               onClick={() => void handleCreate()}
             >
               <Plus />
@@ -535,9 +539,9 @@ function DesktopCanvasWorkspace({
           </div>
           <div className="flex-1 overflow-y-auto p-2">
             {list === undefined ? (
-              <p className="px-2 py-4 text-xs text-muted-foreground">正在加载…</p>
+              <p className="px-2 py-4 text-xs text-muted-foreground">{t("common.loading")}</p>
             ) : list.length === 0 ? (
-              <p className="px-2 py-4 text-xs text-muted-foreground">暂无画布</p>
+              <p className="px-2 py-4 text-xs text-muted-foreground">{t("canvas.empty")}</p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {list.map((item) => {
@@ -563,7 +567,12 @@ function DesktopCanvasWorkspace({
                             }}
                             className="h-6 px-1.5 text-xs"
                           />
-                          <Button type="submit" variant="ghost" size="icon-xs" aria-label="确认">
+                          <Button
+                            type="submit"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={t("common.confirm")}
+                          >
                             <Check />
                           </Button>
                         </form>
@@ -590,7 +599,7 @@ function DesktopCanvasWorkspace({
                               type="button"
                               variant="ghost"
                               size="icon-xs"
-                              aria-label="重命名画布"
+                              aria-label={t("canvas.rename")}
                               onClick={() => {
                                 setEditingId(item.id);
                                 setEditingTitle(item.title);
@@ -602,7 +611,7 @@ function DesktopCanvasWorkspace({
                               type="button"
                               variant="ghost"
                               size="icon-xs"
-                              aria-label="删除画布"
+                              aria-label={t("canvas.delete")}
                               onClick={() => void handleRemove(item.id)}
                             >
                               <Trash2 />
