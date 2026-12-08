@@ -46,31 +46,15 @@ import {
 } from "../../components/ui/table.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
+import { formatLocaleNumber, type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { formatSpeed, formatTokens, formatTtft, formatUsd } from "../../lib/usage-format.ts";
 
-const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
-  { value: "today", label: "今日" },
-  { value: "7d", label: "近 7 天" },
-  { value: "30d", label: "近 30 天" },
-  { value: "all", label: "全部" },
-];
+const RANGE_VALUES: UsageRange[] = ["today", "7d", "30d", "all"];
 
 const LOG_PAGE_SIZE = 20;
 
-const PRESET_LABELS: Record<string, string> = {
-  agy: "Antigravity",
-  grok: "Grok Build",
-  codex: "Codex",
-  claude: "Claude Code",
-  pi: "Pi",
-  gemini: "Gemini CLI",
-  custom: "自定义 Agent",
-};
-
-function formatPresetLabel(presetId: string): string {
-  return PRESET_LABELS[presetId] ?? presetId;
-}
+const KNOWN_PRESET_IDS = new Set(["agy", "grok", "codex", "claude", "pi", "gemini", "custom"]);
 
 function formatLogTime(timestampMs: number): string {
   const date = new Date(timestampMs);
@@ -89,6 +73,14 @@ function formatLogTime(timestampMs: number): string {
 }
 
 export function UsageSettingsPage() {
+  const { t, locale } = useT();
+  const formatPresetLabel = useCallback(
+    (presetId: string): string =>
+      KNOWN_PRESET_IDS.has(presetId)
+        ? t(`settings.agentPreset.${presetId}` as MessageKey)
+        : presetId,
+    [t],
+  );
   const [range, setRange] = useState<UsageRange>("30d");
   const [presetFilter, setPresetFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
@@ -132,15 +124,15 @@ export function UsageSettingsPage() {
         setLogs(recentLogs);
       } catch {
         if (seq !== logsSeqRef.current) return;
-        if (hasSummaryRef.current) toast.error("读取请求日志失败，请稍后重试。");
-        else setLoadError("无法读取用量统计数据。");
+        if (hasSummaryRef.current) toast.error(t("settings.usage.logsError"));
+        else setLoadError(t("settings.usage.loadError"));
       } finally {
         if (seq === logsSeqRef.current) {
           setLogsLoading(false);
         }
       }
     },
-    [],
+    [t],
   );
 
   const loadSummary = useCallback(
@@ -165,9 +157,9 @@ export function UsageSettingsPage() {
       } catch {
         if (seq !== summarySeqRef.current) return;
         if (hasSummaryRef.current || notifyError) {
-          toast.error("刷新用量统计失败，请稍后重试。");
+          toast.error(t("settings.usage.refreshError"));
         } else {
-          setLoadError("无法读取用量统计数据。");
+          setLoadError(t("settings.usage.loadError"));
         }
       } finally {
         if (seq === summarySeqRef.current) {
@@ -175,7 +167,7 @@ export function UsageSettingsPage() {
         }
       }
     },
-    [],
+    [t],
   );
 
   const loadAll = useCallback(
@@ -191,10 +183,10 @@ export function UsageSettingsPage() {
         loadLogs(targetRange, presetId, modelId, page),
       ]);
       if (notify && hasSummaryRef.current) {
-        toast.success("已刷新用量数据");
+        toast.success(t("settings.usage.refreshedToast"));
       }
     },
-    [loadLogs, loadSummary],
+    [loadLogs, loadSummary, t],
   );
 
   useEffect(() => {
@@ -263,7 +255,7 @@ export function UsageSettingsPage() {
       setSettings(saved);
     } catch {
       // 局部设置失败走轻提示，绝不清空整个统计看板。
-      toast.error("保存菜单栏设置失败，请重试。");
+      toast.error(t("settings.usage.menuBarSaveError"));
     }
   };
 
@@ -281,10 +273,8 @@ export function UsageSettingsPage() {
       {/* 顶部标题与菜单栏设置 */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h1 className="m-0 text-2xl font-semibold">用量统计</h1>
-          <p className="m-0 text-sm text-muted-foreground">
-            统计 SoloLab 本地 ACP 会话的 Token、请求流水与参考费用。
-          </p>
+          <h1 className="m-0 text-2xl font-semibold">{t("settings.usage.title")}</h1>
+          <p className="m-0 text-sm text-muted-foreground">{t("settings.usage.subtitle")}</p>
         </div>
 
         {isDesktop && (
@@ -301,7 +291,7 @@ export function UsageSettingsPage() {
                 aria-hidden="true"
                 className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
               />
-              立即刷新
+              {t("settings.usage.refreshNow")}
             </Button>
 
             {settings && (
@@ -309,21 +299,25 @@ export function UsageSettingsPage() {
                 <PopoverTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
                     <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-                    菜单栏设置
+                    {t("settings.usage.menuBarSettings")}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-72 p-3.5">
                   <div className="flex flex-col gap-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium">macOS 菜单栏配额</span>
+                      <span className="text-sm font-medium">
+                        {t("settings.usage.menuBarTitle")}
+                      </span>
                       <span className="text-xs text-muted-foreground">
-                        常驻系统顶部菜单栏，查看 Antigravity 订阅剩余配额与重置倒计时。
+                        {t("settings.usage.menuBarDesc")}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-border pt-2.5">
-                      <span className="text-xs font-medium">在菜单栏显示配额</span>
+                      <span className="text-xs font-medium">
+                        {t("settings.usage.menuBarToggle")}
+                      </span>
                       <Switch
-                        aria-label="在菜单栏显示配额"
+                        aria-label={t("settings.usage.menuBarToggle")}
                         checked={settings.menuBarEnabled}
                         onCheckedChange={(checked) =>
                           void updateSettings({ menuBarEnabled: checked })
@@ -336,10 +330,10 @@ export function UsageSettingsPage() {
                           settings.menuBarEnabled ? "" : "text-muted-foreground"
                         }`}
                       >
-                        订阅等级徽章
+                        {t("settings.usage.tierBadge")}
                       </span>
                       <NativeSelect
-                        aria-label="订阅等级徽章"
+                        aria-label={t("settings.usage.tierBadge")}
                         className="h-7 text-xs"
                         disabled={!settings.menuBarEnabled}
                         value={settings.subscriptionTier}
@@ -352,7 +346,9 @@ export function UsageSettingsPage() {
                         <NativeSelectOption value="ultra">Ultra</NativeSelectOption>
                         <NativeSelectOption value="pro">Pro</NativeSelectOption>
                         <NativeSelectOption value="free">Free</NativeSelectOption>
-                        <NativeSelectOption value="none">不显示</NativeSelectOption>
+                        <NativeSelectOption value="none">
+                          {t("settings.usage.tierNone")}
+                        </NativeSelectOption>
                       </NativeSelect>
                     </div>
                   </div>
@@ -364,7 +360,7 @@ export function UsageSettingsPage() {
       </header>
 
       {!isDesktop ? (
-        <p className="text-sm text-muted-foreground">请在 Mac App 中查看用量统计与菜单栏设置。</p>
+        <p className="text-sm text-muted-foreground">{t("settings.usage.desktopOnly")}</p>
       ) : !summary && loadError ? (
         <Card className="border border-border bg-muted py-0 ring-0">
           <CardContent className="flex items-center justify-between gap-4 py-6">
@@ -377,7 +373,7 @@ export function UsageSettingsPage() {
               variant="outline"
               onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage)}
             >
-              重试
+              {t("common.retry")}
             </Button>
           </CardContent>
         </Card>
@@ -385,12 +381,12 @@ export function UsageSettingsPage() {
         <>
           {/* 第 1 段：筛选条 */}
           <section
-            aria-label="筛选条件"
+            aria-label={t("settings.usage.filtersAria")}
             className="flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex flex-wrap items-center gap-2">
               <NativeSelect
-                aria-label="按 Agent 筛选"
+                aria-label={t("settings.usage.filterAgentAria")}
                 className="h-8 text-xs"
                 value={presetFilter}
                 onChange={(event) => {
@@ -399,7 +395,7 @@ export function UsageSettingsPage() {
                   setLogPage(1);
                 }}
               >
-                <NativeSelectOption value="all">全部 Agent</NativeSelectOption>
+                <NativeSelectOption value="all">{t("settings.usage.allAgents")}</NativeSelectOption>
                 {presetOptions.map((presetId) => (
                   <NativeSelectOption key={presetId} value={presetId}>
                     {formatPresetLabel(presetId)}
@@ -408,7 +404,7 @@ export function UsageSettingsPage() {
               </NativeSelect>
 
               <NativeSelect
-                aria-label="按模型筛选"
+                aria-label={t("settings.usage.filterModelAria")}
                 className="h-8 text-xs"
                 value={modelFilter}
                 onChange={(event) => {
@@ -416,7 +412,7 @@ export function UsageSettingsPage() {
                   setLogPage(1);
                 }}
               >
-                <NativeSelectOption value="all">全部模型</NativeSelectOption>
+                <NativeSelectOption value="all">{t("settings.usage.allModels")}</NativeSelectOption>
                 {modelOptions.map((modelId) => (
                   <NativeSelectOption key={modelId} value={modelId}>
                     {modelId}
@@ -433,9 +429,9 @@ export function UsageSettingsPage() {
               }}
             >
               <TabsList>
-                {RANGE_OPTIONS.map((opt) => (
-                  <TabsTrigger key={opt.value} value={opt.value}>
-                    {opt.label}
+                {RANGE_VALUES.map((value) => (
+                  <TabsTrigger key={value} value={value}>
+                    {t(`settings.usage.range.${value}` as MessageKey)}
                   </TabsTrigger>
                 ))}
               </TabsList>
@@ -443,39 +439,48 @@ export function UsageSettingsPage() {
           </section>
 
           {/* 第 2 段：4 张核心 KPI 卡片 + 可折叠更多指标 */}
-          <section aria-label="核心指标" className="flex flex-col gap-3">
+          <section aria-label={t("settings.usage.kpiAria")} className="flex flex-col gap-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
                 icon={<Coins className="size-4 text-muted-foreground" />}
-                label="总成本"
+                label={t("settings.usage.kpi.cost")}
                 value={formatUsd(summary?.estimatedCostUsd ?? 0)}
                 detail={
                   summary && summary.savedByCacheUsd > 0
-                    ? `缓存已省 ${formatUsd(summary.savedByCacheUsd)}`
-                    : "参考估算费用"
+                    ? t("settings.usage.kpi.cacheSaved", {
+                        amount: formatUsd(summary.savedByCacheUsd),
+                      })
+                    : t("settings.usage.kpi.estimatedCost")
                 }
               />
               <StatCard
                 icon={<Hash className="size-4 text-muted-foreground" />}
-                label="总请求数"
-                value={(summary?.requests ?? 0).toLocaleString()}
+                label={t("settings.usage.kpi.requests")}
+                value={formatLocaleNumber(summary?.requests ?? 0, undefined, locale)}
                 detail={
                   presetFilter === "all"
-                    ? "全部已记录轮次"
-                    : `${formatPresetLabel(presetFilter)} 轮次`
+                    ? t("settings.usage.kpi.allTurns")
+                    : t("settings.usage.kpi.agentTurns", {
+                        agent: formatPresetLabel(presetFilter),
+                      })
                 }
               />
               <StatCard
                 icon={<Layers className="size-4 text-muted-foreground" />}
-                label="总消耗 Tokens"
+                label={t("settings.usage.kpi.tokens")}
                 value={formatTokens(summary?.totalTokens ?? 0)}
-                detail={`输入 ${formatTokens(summary?.inputTokens ?? 0)} · 输出 ${formatTokens(summary?.outputTokens ?? 0)}`}
+                detail={t("settings.usage.kpi.inOut", {
+                  input: formatTokens(summary?.inputTokens ?? 0),
+                  output: formatTokens(summary?.outputTokens ?? 0),
+                })}
               />
               <StatCard
                 icon={<Sparkles className="size-4 text-muted-foreground" />}
-                label="缓存命中率"
+                label={t("settings.usage.kpi.cacheHit")}
                 value={cacheHitPercent}
-                detail={`缓存读取 ${formatTokens(summary?.cachedReadTokens ?? 0)}`}
+                detail={t("settings.usage.kpi.cacheRead", {
+                  tokens: formatTokens(summary?.cachedReadTokens ?? 0),
+                })}
               />
             </div>
 
@@ -487,7 +492,7 @@ export function UsageSettingsPage() {
                 className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
                 onClick={() => setShowMoreMetrics((prev) => !prev)}
               >
-                <span>更多指标</span>
+                <span>{t("settings.usage.moreMetrics")}</span>
                 <ChevronDown
                   aria-hidden="true"
                   className={`size-3.5 transition-transform duration-150 ${showMoreMetrics ? "rotate-180" : ""}`}
@@ -499,28 +504,28 @@ export function UsageSettingsPage() {
               <Card className="border border-border bg-muted py-0 ring-0">
                 <CardContent className="grid grid-cols-2 gap-4 py-4 sm:grid-cols-3 lg:grid-cols-6">
                   <TokenBreakdownItem
-                    label="新增输入"
+                    label={t("settings.usage.metric.newInput")}
                     value={formatTokens(summary?.inputTokens ?? 0)}
                   />
                   <TokenBreakdownItem
-                    label="输出"
+                    label={t("settings.usage.metric.output")}
                     value={formatTokens(summary?.outputTokens ?? 0)}
                   />
                   <TokenBreakdownItem
-                    label="缓存读取"
+                    label={t("settings.usage.metric.cacheRead")}
                     value={formatTokens(summary?.cachedReadTokens ?? 0)}
                     accent
                   />
                   <TokenBreakdownItem
-                    label="思考 / 缓存写入"
+                    label={t("settings.usage.metric.thoughtCacheWrite")}
                     value={`${formatTokens(summary?.thoughtTokens ?? 0)} / ${formatTokens(summary?.cachedWriteTokens ?? 0)}`}
                   />
                   <TokenBreakdownItem
-                    label="平均 TTFT"
+                    label={t("settings.usage.metric.avgTtft")}
                     value={formatTtft(summary?.avgTtftMs ?? null)}
                   />
                   <TokenBreakdownItem
-                    label="平均输出速度"
+                    label={t("settings.usage.metric.avgSpeed")}
                     value={formatSpeed(summary?.avgTokensPerSec ?? null)}
                   />
                 </CardContent>
@@ -532,11 +537,11 @@ export function UsageSettingsPage() {
           <UsageHeatmap
             daily={heatmapDaily}
             weeks={36}
-            subtitle="近 36 周总览（不受时间范围筛选影响）"
+            subtitle={t("settings.usage.heatmapSubtitle")}
           />
 
           {/* 第 4 段：底部多 Tab 明细表 */}
-          <section aria-label="用量明细" className="flex flex-col gap-3">
+          <section aria-label={t("settings.usage.detailsAria")} className="flex flex-col gap-3">
             <Tabs
               value={detailTab}
               onValueChange={(value) =>
@@ -544,10 +549,10 @@ export function UsageSettingsPage() {
               }
             >
               <TabsList>
-                <TabsTrigger value="logs">请求日志</TabsTrigger>
-                <TabsTrigger value="presets">按 Agent</TabsTrigger>
-                <TabsTrigger value="models">按模型</TabsTrigger>
-                <TabsTrigger value="pricing">定价</TabsTrigger>
+                <TabsTrigger value="logs">{t("settings.usage.tab.logs")}</TabsTrigger>
+                <TabsTrigger value="presets">{t("settings.usage.tab.presets")}</TabsTrigger>
+                <TabsTrigger value="models">{t("settings.usage.tab.models")}</TabsTrigger>
+                <TabsTrigger value="pricing">{t("settings.usage.tab.pricing")}</TabsTrigger>
               </TabsList>
 
               <TabsContent value="logs" className="mt-3">
@@ -558,26 +563,32 @@ export function UsageSettingsPage() {
                         <Table>
                           <TableHeader>
                             <TableRow>
-                              <TableHead className="px-3 whitespace-nowrap">时间</TableHead>
-                              <TableHead className="px-3 whitespace-nowrap">Agent</TableHead>
-                              <TableHead className="px-3 whitespace-nowrap">模型</TableHead>
-                              <TableHead className="px-3 text-right whitespace-nowrap">
-                                新增输入
+                              <TableHead className="px-3 whitespace-nowrap">
+                                {t("settings.usage.col.time")}
+                              </TableHead>
+                              <TableHead className="px-3 whitespace-nowrap">
+                                {t("settings.usage.col.agent")}
+                              </TableHead>
+                              <TableHead className="px-3 whitespace-nowrap">
+                                {t("settings.usage.col.model")}
                               </TableHead>
                               <TableHead className="px-3 text-right whitespace-nowrap">
-                                输出
+                                {t("settings.usage.col.newInput")}
                               </TableHead>
                               <TableHead className="px-3 text-right whitespace-nowrap">
-                                缓存命中
+                                {t("settings.usage.col.output")}
                               </TableHead>
                               <TableHead className="px-3 text-right whitespace-nowrap">
-                                思考
+                                {t("settings.usage.col.cacheHit")}
                               </TableHead>
                               <TableHead className="px-3 text-right whitespace-nowrap">
-                                成本
+                                {t("settings.usage.col.thought")}
                               </TableHead>
                               <TableHead className="px-3 text-right whitespace-nowrap">
-                                速度
+                                {t("settings.usage.col.cost")}
+                              </TableHead>
+                              <TableHead className="px-3 text-right whitespace-nowrap">
+                                {t("settings.usage.col.speed")}
                               </TableHead>
                             </TableRow>
                           </TableHeader>
@@ -623,13 +634,16 @@ export function UsageSettingsPage() {
                         </Table>
                       </div>
                     ) : (
-                      <EmptyDetail message="当前筛选条件下还没有请求日志" />
+                      <EmptyDetail message={t("settings.usage.emptyLogs")} />
                     )}
                     {totalLogCount > 0 && (
                       <div className="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
                         <span className="tabular-nums">
-                          共 {totalLogCount.toLocaleString()} 条 · 第 {currentLogPage} /{" "}
-                          {totalLogPages} 页
+                          {t("settings.usage.pagination", {
+                            total: formatLocaleNumber(totalLogCount, undefined, locale),
+                            page: currentLogPage,
+                            pages: totalLogPages,
+                          })}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <Button
@@ -641,7 +655,7 @@ export function UsageSettingsPage() {
                             onClick={() => setLogPage((page) => Math.max(1, page - 1))}
                           >
                             <ChevronLeft aria-hidden="true" className="size-3.5" />
-                            上一页
+                            {t("settings.usage.prevPage")}
                           </Button>
                           <Button
                             type="button"
@@ -651,7 +665,7 @@ export function UsageSettingsPage() {
                             disabled={currentLogPage >= totalLogPages || logsLoading || refreshing}
                             onClick={() => setLogPage((page) => Math.min(totalLogPages, page + 1))}
                           >
-                            下一页
+                            {t("settings.usage.nextPage")}
                             <ChevronRight aria-hidden="true" className="size-3.5" />
                           </Button>
                         </div>
@@ -668,11 +682,19 @@ export function UsageSettingsPage() {
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Agent</TableHead>
-                            <TableHead className="text-right">请求</TableHead>
-                            <TableHead className="text-right">输入 / 输出 / 缓存</TableHead>
-                            <TableHead className="text-right">缓存命中率</TableHead>
-                            <TableHead className="text-right">参考费用</TableHead>
+                            <TableHead>{t("settings.usage.col.agent")}</TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.requests")}
+                            </TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.ioCache")}
+                            </TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.cacheHitRate")}
+                            </TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.estimatedCost")}
+                            </TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -715,7 +737,7 @@ export function UsageSettingsPage() {
                         </TableBody>
                       </Table>
                     ) : (
-                      <EmptyDetail message="当前筛选条件下还没有 Agent 统计" />
+                      <EmptyDetail message={t("settings.usage.emptyPresets")} />
                     )}
                   </CardContent>
                 </Card>
@@ -728,11 +750,19 @@ export function UsageSettingsPage() {
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>模型</TableHead>
-                            <TableHead className="text-right">请求</TableHead>
-                            <TableHead className="text-right">输入 / 输出 / 缓存</TableHead>
-                            <TableHead className="text-right">TTFT / 速度</TableHead>
-                            <TableHead className="text-right">参考费用</TableHead>
+                            <TableHead>{t("settings.usage.col.model")}</TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.requests")}
+                            </TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.ioCache")}
+                            </TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.ttftSpeed")}
+                            </TableHead>
+                            <TableHead className="text-right">
+                              {t("settings.usage.col.estimatedCost")}
+                            </TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -766,7 +796,7 @@ export function UsageSettingsPage() {
                         </TableBody>
                       </Table>
                     ) : (
-                      <EmptyDetail message="发送 Coding 对话后，这里会自动按模型汇总消耗" />
+                      <EmptyDetail message={t("settings.usage.emptyModels")} />
                     )}
                   </CardContent>
                 </Card>
@@ -778,11 +808,19 @@ export function UsageSettingsPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>模型系列</TableHead>
-                          <TableHead className="text-right">新增输入 / 1M</TableHead>
-                          <TableHead className="text-right">输出（含思考）/ 1M</TableHead>
-                          <TableHead className="text-right">缓存读取 / 1M</TableHead>
-                          <TableHead className="text-right">缓存写入 / 1M</TableHead>
+                          <TableHead>{t("settings.usage.col.modelFamily")}</TableHead>
+                          <TableHead className="text-right">
+                            {t("settings.usage.col.inputPerM")}
+                          </TableHead>
+                          <TableHead className="text-right">
+                            {t("settings.usage.col.outputPerM")}
+                          </TableHead>
+                          <TableHead className="text-right">
+                            {t("settings.usage.col.cacheReadPerM")}
+                          </TableHead>
+                          <TableHead className="text-right">
+                            {t("settings.usage.col.cacheWritePerM")}
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>

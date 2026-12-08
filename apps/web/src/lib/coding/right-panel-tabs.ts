@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 export type TabRect = {
   left: number;
   width: number;
@@ -348,7 +350,7 @@ export function formatFilesTabLabel(
     (item): item is Extract<RightTab, { kind: "files" }> => item.kind === "files",
   );
   const dirName = tab.project.split("/").filter(Boolean).at(-1);
-  const base = filesTabs.length > 1 && dirName ? dirName : "文件";
+  const base = filesTabs.length > 1 && dirName ? dirName : t("coding.rightPanel.tab.files");
   const sameProjectTabs = filesTabs.filter((item) => item.project === tab.project);
   if (sameProjectTabs.length <= 1) return base;
   const index = sameProjectTabs.findIndex((item) => item.id === tab.id);

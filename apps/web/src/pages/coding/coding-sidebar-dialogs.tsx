@@ -19,6 +19,7 @@ import {
 } from "../../components/ui/dialog.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { projectDisplayName } from "../../lib/coding/project-grouping.ts";
+import { useT } from "../../lib/i18n/index.ts";
 
 export type DeleteProjectTarget = {
   path: string;
@@ -35,54 +36,56 @@ export function DeleteProjectDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (path: string) => void;
 }) {
+  const { t } = useT();
   const hasConversations = Boolean(target && (target.activeCount > 0 || target.archivedCount > 0));
 
   return (
     <AlertDialog open={Boolean(target)} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>删除项目</AlertDialogTitle>
+          <AlertDialogTitle>{t("coding.sidebar.deleteProject.title")}</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2 text-sm text-muted-foreground">
               <p>
-                确定要删除项目{" "}
+                {t("coding.sidebar.deleteProject.confirmPrefix")}
                 <strong className="font-medium text-foreground">
                   {target ? projectDisplayName(target.path) : ""}
-                </strong>{" "}
-                吗？
+                </strong>
+                {t("coding.sidebar.deleteProject.confirmSuffix")}
               </p>
               {target && hasConversations ? (
                 <p>
-                  这将永久删除该项目下的{" "}
+                  {t("coding.sidebar.deleteProject.impactPrefix")}
                   <strong className="font-medium text-foreground">
-                    {target.activeCount} 个活跃对话
+                    {t("coding.sidebar.deleteProject.activeCount", { count: target.activeCount })}
                   </strong>
                   {target.archivedCount > 0 && (
                     <>
-                      {" "}
-                      和{" "}
+                      {t("coding.sidebar.deleteProject.and")}
                       <strong className="font-medium text-foreground">
-                        {target.archivedCount} 个已归档对话
+                        {t("coding.sidebar.deleteProject.archivedCount", {
+                          count: target.archivedCount,
+                        })}
                       </strong>
                     </>
                   )}
-                  。本地文件夹和代码不会被删除。
+                  {t("coding.sidebar.deleteProject.impactSuffix")}
                 </p>
               ) : (
-                <p>该项目下暂无对话，将直接从项目列表中移除。本地文件夹和代码不会被删除。</p>
+                <p>{t("coding.sidebar.deleteProject.emptyDesc")}</p>
               )}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             onClick={() => {
               if (target) onConfirm(target.path);
             }}
           >
-            删除
+            {t("common.delete")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -101,6 +104,7 @@ export function RenameSessionDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (title: string) => void;
 }) {
+  const { t } = useT();
   const [value, setValue] = useState(initialTitle);
 
   useEffect(() => {
@@ -118,7 +122,7 @@ export function RenameSessionDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>重命名对话</DialogTitle>
+            <DialogTitle>{t("coding.sidebar.renameSession.title")}</DialogTitle>
           </DialogHeader>
           <div className="py-4">
             <Input
@@ -126,15 +130,15 @@ export function RenameSessionDialog({
               value={value}
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) => setValue(event.target.value)}
-              placeholder="输入新标题（留空恢复默认标题）"
-              aria-label="对话标题"
+              placeholder={t("coding.sidebar.renameSession.placeholder")}
+              aria-label={t("coding.sidebar.renameSession.aria")}
             />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              取消
+              {t("common.cancel")}
             </Button>
-            <Button type="submit">保存</Button>
+            <Button type="submit">{t("common.save")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

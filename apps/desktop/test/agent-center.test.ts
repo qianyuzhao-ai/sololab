@@ -913,4 +913,45 @@ describe("AgentEventBatcher", () => {
     expect(configAutoRes.stopReason).toBe("end_turn");
     expect(events.some((e) => e.kind === "permissionRequested")).toBe(false);
   });
+
+  it("握手声明 subagents 能力（报 -32602 自动降级），且子会话自动继承父会话 Auto 审批", async () => {
+    // 1. 服务端拒收 subagents 能力报 -32602 时自动降级重试成功
+    const fallbackDir = mkdtempSync(join(tmpdir(), "sololab-agent-center-subagent-"));
+    const fallbackCenter = new AgentCenter({
+      config: new AgentConfigStore(join(fallbackDir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(fallbackDir, "origins.json")),
+      launchOverride: async () => ({
+        bin: process.execPath,
+        args: [fakeAcpServer],
+        env: { ...process.env, FAKE_ACP_REJECT_SUBAGENT_CAP: "1" },
+      }),
+    });
+    centers.push(fallbackCenter);
+    const fallbackConn = await fallbackCenter.connect();
+    expect(fallbackConn.agentInfo?.name).toBe("Fake ACP Server");
+    await fallbackCenter.shutdown();
+
+    // 2. 正常握手声明 subagents，且父会话开启 Auto 后，子智能体会话的 MCP 请求自动放行
+    const { center, events } = makeCenter();
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo-subagent" });
+    await center.setMode({ sessionId, modeId: "auto" });
+
+    events.length = 0;
+    const res = await center.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "__approve_subagent_notes__" }],
+    });
+    expect(res.stopReason).toBe("end_turn");
+    expect(events.some((e) => e.kind === "permissionRequested")).toBe(false);
+    expect(
+      events.some(
+        (e) =>
+          e.kind === "sessionUpdate" &&
+          e.notification.update.sessionUpdate === "subagent_update" &&
+          e.notification.update.sessionId === `${sessionId}-child`,
+      ),
+    ).toBe(true);
+  });
 });

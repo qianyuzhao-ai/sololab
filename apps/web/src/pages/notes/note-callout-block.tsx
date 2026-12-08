@@ -4,6 +4,7 @@ import { Check, Palette } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 
 export type NoteCalloutColor =
   | "default"
@@ -17,17 +18,17 @@ export type NoteCalloutColor =
   | "purple"
   | "pink";
 
-export const NOTE_CALLOUT_COLORS: readonly { value: NoteCalloutColor; label: string }[] = [
-  { value: "default", label: "默认" },
-  { value: "gray", label: "灰色" },
-  { value: "brown", label: "棕色" },
-  { value: "red", label: "红色" },
-  { value: "orange", label: "橙色" },
-  { value: "yellow", label: "黄色" },
-  { value: "green", label: "绿色" },
-  { value: "blue", label: "蓝色" },
-  { value: "purple", label: "紫色" },
-  { value: "pink", label: "粉色" },
+export const NOTE_CALLOUT_COLORS: readonly { value: NoteCalloutColor; labelKey: MessageKey }[] = [
+  { value: "default", labelKey: "notes.callout.color.default" },
+  { value: "gray", labelKey: "notes.callout.color.gray" },
+  { value: "brown", labelKey: "notes.callout.color.brown" },
+  { value: "red", labelKey: "notes.callout.color.red" },
+  { value: "orange", labelKey: "notes.callout.color.orange" },
+  { value: "yellow", labelKey: "notes.callout.color.yellow" },
+  { value: "green", labelKey: "notes.callout.color.green" },
+  { value: "blue", labelKey: "notes.callout.color.blue" },
+  { value: "purple", labelKey: "notes.callout.color.purple" },
+  { value: "pink", labelKey: "notes.callout.color.pink" },
 ];
 
 const calloutBlockConfig = {
@@ -44,6 +45,7 @@ function NoteCalloutBlock({
   editor,
   contentRef,
 }: ReactCustomBlockRenderProps<typeof calloutBlockConfig>) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const currentColor = block.props.backgroundColor || "default";
 
@@ -59,8 +61,8 @@ function NoteCalloutBlock({
                 variant="ghost"
                 size="icon-xs"
                 className="note-callout-color-trigger size-6 rounded-md text-muted-foreground/80 hover:bg-background/40 hover:text-foreground"
-                aria-label="切换高亮块背景颜色"
-                title="切换背景颜色"
+                aria-label={t("notes.callout.triggerAria")}
+                title={t("notes.callout.triggerTitle")}
                 onMouseDown={(event) => event.preventDefault()}
               >
                 <Palette aria-hidden="true" className="size-3.5" />
@@ -72,17 +74,20 @@ function NoteCalloutBlock({
               className="w-auto gap-1.5 p-2"
               onOpenAutoFocus={(event) => event.preventDefault()}
             >
-              <div className="px-0.5 text-xs font-medium text-muted-foreground">背景颜色</div>
+              <div className="px-0.5 text-xs font-medium text-muted-foreground">
+                {t("notes.callout.heading")}
+              </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {NOTE_CALLOUT_COLORS.map((color) => {
                   const selected = currentColor === color.value;
+                  const label = t(color.labelKey);
                   return (
                     <button
                       key={color.value}
                       type="button"
                       aria-pressed={selected}
-                      aria-label={`${color.label}背景`}
-                      title={color.label}
+                      aria-label={t("notes.callout.colorAria", { color: label })}
+                      title={label}
                       style={{ backgroundColor: `var(--note-highlight-${color.value})` }}
                       className={
                         selected

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { PageIcon } from "./page-icon.tsx";
 import { pageTitle } from "./page-tree.ts";
 
@@ -19,6 +20,7 @@ export function NoteBacklinksButton({
   load: () => Promise<PageBacklink[]>;
   onSelect: (id: string) => void;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   // undefined 是还在查，null 是没查出来。
   const [backlinks, setBacklinks] = useState<PageBacklink[] | null>();
@@ -39,7 +41,12 @@ export function NoteBacklinksButton({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="打开反向链接" title="反向链接">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("notes.backlinks.openAria")}
+          title={t("notes.backlinks.title")}
+        >
           <Link2 aria-hidden="true" />
         </Button>
       </PopoverTrigger>
@@ -47,14 +54,14 @@ export function NoteBacklinksButton({
         align="end"
         className="flex max-h-[70dvh] w-64 flex-col p-2 [--scroll-shadow-color:var(--popover)]"
       >
-        <p className="px-2 py-1 text-xs text-muted-foreground">链接到这里的笔记</p>
-        <ScrollShadow className="min-h-0 flex-1" aria-label="反向链接滚动区域">
-          <nav aria-label="反向链接">
+        <p className="px-2 py-1 text-xs text-muted-foreground">{t("notes.backlinks.heading")}</p>
+        <ScrollShadow className="min-h-0 flex-1" aria-label={t("notes.backlinks.scrollAria")}>
+          <nav aria-label={t("notes.backlinks.title")}>
             {backlinks === null ? (
-              <p className="px-2 py-3 text-sm text-destructive">没查出来，关掉再点开试试。</p>
+              <p className="px-2 py-3 text-sm text-destructive">{t("notes.backlinks.error")}</p>
             ) : backlinks?.length === 0 ? (
               <p className="px-2 py-3 text-sm text-muted-foreground">
-                还没有笔记链接到这里。在别的笔记里打 @ 可以链过来。
+                {t("notes.backlinks.empty")}
               </p>
             ) : (
               <ul className="flex flex-col gap-0.5">

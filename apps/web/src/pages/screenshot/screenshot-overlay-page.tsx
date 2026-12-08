@@ -1,5 +1,6 @@
 import type { ScreenshotCapturePayload, ScreenshotTargetLanguage } from "@sololab/desktop/api";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import {
@@ -82,7 +83,7 @@ function createDemoCaptureData(): {
     ctx.fillStyle = "#a1a1aa";
     ctx.font = "400 15px -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.fillText("Drag to select an area, annotate with shapes, or translate text.", 172, 212);
-    ctx.fillText("这是一个用于浏览器预览截屏交互的示例画布。", 172, 246);
+    ctx.fillText(translate("screenshot.demoCaption"), 172, 246);
   }
   return {
     payload: {
@@ -141,6 +142,7 @@ function buildShapeAnnotation(
 
 /** 全屏截屏覆盖窗口页面：框选区域、标注形状/马赛克/文字、原位译文覆盖、下载与确认进剪贴板。 */
 export function ScreenshotOverlayPage() {
+  const { t } = useT();
   const [phase, setPhase] = useState<Phase>("loading");
   const [session, setSession] = useState<ScreenshotCapturePayload | null>(null);
   const [imageUrl, setImageUrl] = useState<string>("");
@@ -207,7 +209,7 @@ export function ScreenshotOverlayPage() {
           const captureId = params.get("captureId") ?? "";
           const displayId = params.get("displayId") ?? "";
           if (!captureId || !displayId) {
-            throw new Error("缺少截屏会话参数");
+            throw new Error(translate("screenshot.error.missingParams"));
           }
           payload = await desktop().screenshot.getSession(captureId, displayId);
           const blob = new Blob([new Uint8Array(payload.imageBytes)], { type: "image/png" });
@@ -247,7 +249,9 @@ export function ScreenshotOverlayPage() {
         setPhase("selecting");
       } catch (error) {
         if (!active) return;
-        setLoadError(error instanceof Error ? error.message : "加载截屏画面失败");
+        setLoadError(
+          error instanceof Error ? error.message : translate("screenshot.error.loadFailed"),
+        );
         if (isDesktop && !readySentRef.current) {
           const params = new URLSearchParams(window.location.search);
           const captureId = params.get("captureId") ?? "";
@@ -493,7 +497,9 @@ export function ScreenshotOverlayPage() {
         setBusy(false);
       }
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "复制到剪贴板失败");
+      setActionError(
+        error instanceof Error ? error.message : translate("screenshot.error.copyFailed"),
+      );
       setBusy(false);
     }
   }, [busy, commitTextDraft, selection, session, sourceImage, translation]);
@@ -531,7 +537,9 @@ export function ScreenshotOverlayPage() {
         setBusy(false);
       }
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "保存图片失败");
+      setActionError(
+        error instanceof Error ? error.message : translate("screenshot.error.saveFailed"),
+      );
       setBusy(false);
     }
   }, [busy, commitTextDraft, selection, session, sourceImage, translation]);
@@ -548,7 +556,7 @@ export function ScreenshotOverlayPage() {
           targetLanguage,
           blocks: [],
           cropRect: selection,
-          error: "浏览器预览模式无法调用桌面端翻译服务",
+          error: translate("screenshot.error.previewTranslate"),
         });
         return;
       }
@@ -585,7 +593,8 @@ export function ScreenshotOverlayPage() {
           targetLanguage,
           blocks: [],
           cropRect: cropSnapshot,
-          error: error instanceof Error ? error.message : "翻译失败，请重试",
+          error:
+            error instanceof Error ? error.message : translate("screenshot.error.translateFailed"),
         });
       }
     },
@@ -1008,7 +1017,7 @@ export function ScreenshotOverlayPage() {
             onClick={() => void handleCancel()}
             className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium hover:bg-white/25"
           >
-            关闭
+            {t("common.close")}
           </button>
         </div>
       </div>
@@ -1045,7 +1054,7 @@ export function ScreenshotOverlayPage() {
   return (
     <div
       role="application"
-      aria-label="截屏画布"
+      aria-label={t("screenshot.canvasAria")}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -1147,7 +1156,7 @@ export function ScreenshotOverlayPage() {
           ref={textAreaRef}
           value={textDraft.value}
           rows={1}
-          placeholder="输入文字…"
+          placeholder={t("screenshot.textPlaceholder")}
           onPointerDown={(event) => event.stopPropagation()}
           onChange={(event) => {
             setTextDraft({ ...textDraft, value: event.target.value });

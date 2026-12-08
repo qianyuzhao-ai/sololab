@@ -1,5 +1,6 @@
 import type { UsageDailyPoint } from "@sololab/desktop/api";
 import { useMemo, useRef, useState } from "react";
+import { type MessageKey, useT } from "../lib/i18n/index.ts";
 import { formatTokens, formatUsd } from "../lib/usage-format.ts";
 import {
   buildUsageHeatmap,
@@ -19,15 +20,15 @@ const LEVEL_CLASSES: Record<HeatmapLevel, string> = {
 
 const LEGEND_LEVELS: readonly HeatmapLevel[] = [0, 1, 2, 3, 4];
 
-const WEEKDAY_ROWS = [
-  { weekday: 0, label: "周一" },
-  { weekday: 1, label: "" },
-  { weekday: 2, label: "周三" },
-  { weekday: 3, label: "" },
-  { weekday: 4, label: "周五" },
-  { weekday: 5, label: "" },
-  { weekday: 6, label: "周日" },
-] as const;
+const WEEKDAY_ROWS: readonly { weekday: number; labelKey?: MessageKey }[] = [
+  { weekday: 0, labelKey: "heatmap.weekday.mon" },
+  { weekday: 1 },
+  { weekday: 2, labelKey: "heatmap.weekday.wed" },
+  { weekday: 3 },
+  { weekday: 4, labelKey: "heatmap.weekday.fri" },
+  { weekday: 5 },
+  { weekday: 6, labelKey: "heatmap.weekday.sun" },
+];
 
 type HoveredState = {
   cell: HeatmapCell;
@@ -43,8 +44,8 @@ export type UsageHeatmapProps = {
   subtitle?: string;
 };
 
-function formatLegendTitle(level: HeatmapLevel, scaleMax: number): string {
-  if (level === 0) return "无用量";
+function formatLegendTitle(level: HeatmapLevel, scaleMax: number, noUsageLabel: string): string {
+  if (level === 0) return noUsageLabel;
   if (level === 1) return `≤ ${formatTokens(scaleMax * HEATMAP_LEVEL_RATIOS[0])}`;
   if (level === 2) return `≤ ${formatTokens(scaleMax * HEATMAP_LEVEL_RATIOS[1])}`;
   if (level === 3) return `≤ ${formatTokens(scaleMax * HEATMAP_LEVEL_RATIOS[2])}`;
@@ -52,6 +53,7 @@ function formatLegendTitle(level: HeatmapLevel, scaleMax: number): string {
 }
 
 function HeatmapTooltip({ hovered }: { hovered: HoveredState }) {
+  const { t } = useT();
   const { cell, x, y } = hovered;
   const hasUsage = cell.requests > 0 || cell.totalTokens > 0 || cell.estimatedCostUsd > 0;
 
@@ -72,7 +74,7 @@ function HeatmapTooltip({ hovered }: { hovered: HoveredState }) {
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] opacity-75 tabular-nums">
-            <span>{cell.requests} 次请求</span>
+            <span>{t("heatmap.requests", { count: cell.requests })}</span>
             <span>·</span>
             <span>{formatUsd(cell.estimatedCostUsd)}</span>
           </div>
@@ -82,7 +84,7 @@ function HeatmapTooltip({ hovered }: { hovered: HoveredState }) {
           <div className="font-medium">
             {cell.date} {cell.weekdayLabel}
           </div>
-          <div className="mt-0.5 text-[11px] opacity-80">当日无用量记录</div>
+          <div className="mt-0.5 text-[11px] opacity-80">{t("heatmap.noUsageDay")}</div>
         </>
       )}
     </div>
@@ -90,17 +92,19 @@ function HeatmapTooltip({ hovered }: { hovered: HoveredState }) {
 }
 
 function HeatmapLegend({ scaleMax }: { scaleMax: number }) {
+  const { t } = useT();
+  const noUsageLabel = t("heatmap.noUsage");
   return (
     <div className="flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
-      <span>少</span>
+      <span>{t("heatmap.less")}</span>
       {LEGEND_LEVELS.map((level) => (
         <span
           key={`legend-${level}`}
-          title={formatLegendTitle(level, scaleMax)}
+          title={formatLegendTitle(level, scaleMax, noUsageLabel)}
           className={`size-2.5 rounded-[2px] ${LEVEL_CLASSES[level]}`}
         />
       ))}
-      <span>多</span>
+      <span>{t("heatmap.more")}</span>
     </div>
   );
 }
@@ -115,11 +119,15 @@ export function UsageHeatmap({
   variant = "default",
   subtitle,
 }: UsageHeatmapProps) {
+  const { t, locale } = useT();
   const matrixRef = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<HoveredState | null>(null);
   const isCompact = variant === "compact";
 
-  const grid = useMemo(() => buildUsageHeatmap(daily, { weeks, nowMs }), [daily, weeks, nowMs]);
+  const grid = useMemo(
+    () => buildUsageHeatmap(daily, { weeks, nowMs, locale }),
+    [daily, weeks, nowMs, locale],
+  );
 
   const monthByWeek = useMemo(() => {
     const map = new Map<number, string>();
@@ -141,7 +149,7 @@ export function UsageHeatmap({
   };
 
   return (
-    <section aria-label="用量热力图" className="flex flex-col gap-3">
+    <section aria-label={t("heatmap.ariaLabel")} className="flex flex-col gap-3">
       <Card
         className={
           isCompact
@@ -153,16 +161,16 @@ export function UsageHeatmap({
           {isCompact ? (
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-muted-foreground">
-                近期用量 · 最近 {grid.totalWeeks} 周
+                {t("heatmap.compactHeader", { weeks: grid.totalWeeks })}
               </span>
               <HeatmapLegend scaleMax={grid.scaleMax} />
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2">
-                <h2 className="m-0 text-sm font-medium">用量热力图</h2>
+                <h2 className="m-0 text-sm font-medium">{t("heatmap.title")}</h2>
                 <span className="text-xs text-muted-foreground">
-                  {subtitle ?? `最近 ${grid.totalWeeks} 周`}
+                  {subtitle ?? t("heatmap.recentWeeks", { weeks: grid.totalWeeks })}
                 </span>
               </div>
               <HeatmapLegend scaleMax={grid.scaleMax} />
@@ -204,7 +212,7 @@ export function UsageHeatmap({
                       key={`weekday-${row.weekday}`}
                       className="flex items-center justify-end pr-0.5 leading-none"
                     >
-                      {row.label}
+                      {row.labelKey ? t(row.labelKey) : ""}
                     </div>
                   ))}
                 </div>
@@ -231,7 +239,13 @@ export function UsageHeatmap({
                           <button
                             key={cell.date}
                             type="button"
-                            aria-label={`${cell.date} ${cell.weekdayLabel}，消耗 ${formatTokens(cell.totalTokens)} tokens，${cell.requests} 次请求，${formatUsd(cell.estimatedCostUsd)}`}
+                            aria-label={t("heatmap.cellAria", {
+                              date: cell.date,
+                              weekday: cell.weekdayLabel,
+                              tokens: formatTokens(cell.totalTokens),
+                              requests: cell.requests,
+                              cost: formatUsd(cell.estimatedCostUsd),
+                            })}
                             className={`aspect-square w-full cursor-pointer rounded-[3px] transition-shadow duration-100 hover:ring-1 hover:ring-foreground/35 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${LEVEL_CLASSES[cell.level]}`}
                             onMouseEnter={(event) => handleCellEnter(cell, event.currentTarget)}
                             onMouseLeave={() => setHovered(null)}

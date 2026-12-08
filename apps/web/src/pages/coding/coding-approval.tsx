@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../../components/ui/card.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 
 /**
  * 订阅主进程推送的 ACP `session/request_permission` 审批队列。
@@ -71,29 +72,29 @@ export function useAgentApprovals(
   };
 }
 
-function approvalTitle(kind: ToolKind | null | undefined): string {
+function approvalTitleKey(kind: ToolKind | null | undefined): MessageKey {
   switch (kind) {
     case "execute":
-      return "允许运行命令？";
+      return "coding.approval.title.execute";
     case "edit":
     case "delete":
     case "move":
-      return "允许修改文件？";
+      return "coding.approval.title.edit";
     case "fetch":
-      return "允许访问网络？";
+      return "coding.approval.title.fetch";
     case "read":
     case "search":
-      return "允许读取内容？";
+      return "coding.approval.title.read";
     default:
-      return "允许执行操作？";
+      return "coding.approval.title.default";
   }
 }
 
-const OPTION_KIND_LABEL: Record<PermissionOptionKind, string> = {
-  allow_once: "同意",
-  allow_always: "始终同意",
-  reject_once: "拒绝",
-  reject_always: "始终拒绝",
+const OPTION_KIND_LABEL_KEYS: Record<PermissionOptionKind, MessageKey> = {
+  allow_once: "coding.approval.option.allowOnce",
+  allow_always: "coding.approval.option.allowAlways",
+  reject_once: "coding.approval.option.rejectOnce",
+  reject_always: "coding.approval.option.rejectAlways",
 };
 
 const GENERIC_OPTION_NAMES = new Set([
@@ -116,14 +117,15 @@ const GENERIC_OPTION_PATTERNS = [
   /^no,?\s*and don't ask again/i,
 ];
 
-function optionLabel(option: PermissionOption): string {
+function optionLabel(option: PermissionOption, t: (key: MessageKey) => string): string {
   const trimmed = option.name.trim();
   if (
     !trimmed ||
     GENERIC_OPTION_NAMES.has(trimmed.toLowerCase()) ||
     GENERIC_OPTION_PATTERNS.some((pattern) => pattern.test(trimmed))
   ) {
-    return OPTION_KIND_LABEL[option.kind] ?? trimmed;
+    const key = OPTION_KIND_LABEL_KEYS[option.kind];
+    return key ? t(key) : trimmed;
   }
   return trimmed;
 }
@@ -191,10 +193,11 @@ export function ApprovalCard({
   permission: PendingPermission;
   onRespond: (requestId: string, outcome: RequestPermissionOutcome) => Promise<void>;
 }) {
+  const { t } = useT();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const { toolCall } = permission;
-  const title = approvalTitle(toolCall.kind);
+  const title = t(approvalTitleKey(toolCall.kind));
   const subtitle = toolCall.title?.trim() || toolCall.name?.trim() || undefined;
   const inputText = formatRawInput(toolCall.rawInput, toolCall._meta);
   const locations = toolCall.locations ?? [];
@@ -207,7 +210,7 @@ export function ApprovalCard({
     try {
       await onRespond(permission.requestId, outcome);
     } catch {
-      setError("没能提交审批结果，请重试。");
+      setError(t("coding.approval.submitError"));
       setSubmitting(false);
     }
   }
@@ -238,7 +241,7 @@ export function ApprovalCard({
           </ul>
         )}
         {!inputText && !locations.length && !subtitle && (
-          <p className="text-muted-foreground">Agent 请求执行该操作。</p>
+          <p className="text-muted-foreground">{t("coding.approval.fallbackBody")}</p>
         )}
         {error && (
           <p role="alert" className="text-xs text-destructive">
@@ -258,7 +261,7 @@ export function ApprovalCard({
               disabled={submitting}
               onClick={() => void decide({ outcome: "selected", optionId: option.optionId })}
             >
-              {optionLabel(option)}
+              {optionLabel(option, t)}
             </Button>
           ))
         ) : (
@@ -269,7 +272,7 @@ export function ApprovalCard({
             disabled={submitting}
             onClick={() => void decide({ outcome: "cancelled" })}
           >
-            取消
+            {t("common.cancel")}
           </Button>
         )}
       </CardFooter>

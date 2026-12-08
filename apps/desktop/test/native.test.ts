@@ -5,7 +5,14 @@ import type { TerminalEvent } from "../src/shared/api.ts";
 
 // browser.ts 引用了 electron；测试只用到它不碰 electron 的几个函数。
 vi.mock("electron", () => ({}));
-const { parseUrl, portOpen } = await import("../src/main/browser.ts");
+const {
+  isLoopbackUrl,
+  loopbackRetryDelayMs,
+  parseUrl,
+  portOpen,
+  shouldReloadViaLoadUrl,
+  shouldRetryLoopbackLoad,
+} = await import("../src/main/browser.ts");
 const { openWith, openWithApps, reveal } = await import("../src/main/files.ts");
 const { Terminals } = await import("../src/main/terminal.ts");
 
@@ -58,14 +65,53 @@ describe("内置浏览器的小工具", () => {
     expect(() => parseUrl("不是网址")).toThrow("无效");
   });
 
-  it("端口有没有服务在听", async () => {
-    const server = createServer().listen(0, "127.0.0.1");
-    await new Promise((resolve) => server.once("listening", resolve));
-    const { port } = server.address() as { port: number };
-    expect(await portOpen(port)).toBe(true);
-    await new Promise((resolve) => server.close(resolve));
-    expect(await portOpen(port)).toBe(false);
+  it("端口有没有服务在听（兼容 IPv4 127.0.0.1 与 IPv6 ::1）", async () => {
+    const serverV4 = createServer().listen(0, "127.0.0.1");
+    await new Promise((resolve) => serverV4.once("listening", resolve));
+    const { port: portV4 } = serverV4.address() as { port: number };
+    expect(await portOpen(portV4)).toBe(true);
+    await new Promise((resolve) => serverV4.close(resolve));
+    expect(await portOpen(portV4)).toBe(false);
+
+    const serverV6 = createServer().listen(0, "::1");
+    await new Promise((resolve) => serverV6.once("listening", resolve));
+    const { port: portV6 } = serverV6.address() as { port: number };
+    expect(await portOpen(portV6)).toBe(true);
+    await new Promise((resolve) => serverV6.close(resolve));
+    expect(await portOpen(portV6)).toBe(false);
+
     expect(await portOpen(70000)).toBe(false);
+  });
+
+  it("本地开发服务启动瞬时断连时允许自动退避重试，外网与首次拒连不重试", () => {
+    expect(isLoopbackUrl("http://localhost:3000/")).toBe(true);
+    expect(isLoopbackUrl("http://127.0.0.1:3000/")).toBe(true);
+    expect(isLoopbackUrl("http://[::1]:3000/")).toBe(true);
+    expect(isLoopbackUrl("http://app.localhost:3000/")).toBe(true);
+    expect(isLoopbackUrl("https://example.com/")).toBe(false);
+    expect(isLoopbackUrl("不是网址")).toBe(false);
+
+    // Next.js / Vite 冷启动时可能先断开连接报 ERR_EMPTY_RESPONSE (-324) 或 ERR_CONNECTION_RESET (-101)
+    expect(shouldRetryLoopbackLoad("http://localhost:3000/", -324, 0)).toBe(true);
+    expect(shouldRetryLoopbackLoad("http://localhost:3000/", -101, 0)).toBe(true);
+    // 首次直接 ERR_CONNECTION_REFUSED (-102) 说明服务大概率没起，不拖延报错
+    expect(shouldRetryLoopbackLoad("http://localhost:3000/", -102, 0)).toBe(false);
+    // 重试期间遇到 worker 重启瞬间的 -102 允许继续重试
+    expect(shouldRetryLoopbackLoad("http://localhost:3000/", -102, 1)).toBe(true);
+    // 超出重试次数或非本机地址不再重试
+    expect(shouldRetryLoopbackLoad("http://localhost:3000/", -324, 4)).toBe(false);
+    expect(shouldRetryLoopbackLoad("https://example.com/", -324, 0)).toBe(false);
+
+    expect(loopbackRetryDelayMs(0)).toBeGreaterThan(0);
+    expect(loopbackRetryDelayMs(4)).toBeUndefined();
+  });
+
+  it("首次加载失败或停在错误页时，刷新走 loadURL 而不是空转 reload", () => {
+    expect(shouldReloadViaLoadUrl("", false)).toBe(true);
+    expect(shouldReloadViaLoadUrl("about:blank", false)).toBe(true);
+    expect(shouldReloadViaLoadUrl("chrome-error://chromewebdata/", false)).toBe(true);
+    expect(shouldReloadViaLoadUrl("http://localhost:3000/", true)).toBe(true);
+    expect(shouldReloadViaLoadUrl("http://localhost:3000/", false)).toBe(false);
   });
 });
 

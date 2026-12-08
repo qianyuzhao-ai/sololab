@@ -18,13 +18,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
-const OP_LABEL: Record<GitOperationState, string> = {
-  merge: "合并",
-  rebase: "变基",
-  "cherry-pick": "拣选",
-  revert: "撤销",
+const OP_LABEL_KEY: Record<GitOperationState, MessageKey> = {
+  merge: "git.op.merge",
+  rebase: "git.op.rebase",
+  "cherry-pick": "git.op.cherryPick",
+  revert: "git.op.revert",
 };
 
 /**
@@ -58,6 +59,7 @@ export function CodingGitToolbar({
   onOperationSkip: () => void;
   onOperationAbort: () => void;
 }) {
+  const { t } = useT();
   const busy = Boolean(busyAction);
   const currentEntry = overview.localBranches.find((b) => b.current);
   const hasRemotes = (overview.remotes?.length ?? 0) > 0;
@@ -72,7 +74,7 @@ export function CodingGitToolbar({
     <div className="flex shrink-0 flex-col border-b border-border bg-background">
       <div
         role="toolbar"
-        aria-label="Git 操作台"
+        aria-label={t("git.toolbar.aria")}
         className="flex flex-wrap items-center gap-1 px-2.5 py-1.5"
       >
         <div
@@ -85,12 +87,13 @@ export function CodingGitToolbar({
         >
           <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="max-w-36 truncate font-medium text-foreground">
-            {overview.currentBranch ?? (overview.headShort ? `游离 ${overview.headShort}` : "HEAD")}
+            {overview.currentBranch ??
+              (overview.headShort ? t("git.detachedShort", { sha: overview.headShort }) : "HEAD")}
           </span>
           {ahead > 0 && (
             <span
               className="rounded-sm bg-sky-500/12 px-1 py-0.5 text-[11px] leading-none font-medium text-sky-600 tabular-nums dark:text-sky-400"
-              title={`本地领先远端 ${ahead} 个提交`}
+              title={t("git.toolbar.aheadTitle", { count: ahead })}
             >
               ↑{ahead}
             </span>
@@ -98,7 +101,7 @@ export function CodingGitToolbar({
           {behind > 0 && (
             <span
               className="rounded-sm bg-amber-500/15 px-1 py-0.5 text-[11px] leading-none font-medium text-amber-700 tabular-nums dark:text-amber-300"
-              title={`落后远端 ${behind} 个提交`}
+              title={t("git.toolbar.behindTitle", { count: behind })}
             >
               ↓{behind}
             </span>
@@ -106,9 +109,9 @@ export function CodingGitToolbar({
           {currentEntry?.upstreamGone && (
             <span
               className="rounded-sm border border-border px-1 py-0.5 text-[10px] leading-none text-muted-foreground"
-              title="上游远端分支已被删除"
+              title={t("git.toolbar.upstreamGoneTitle")}
             >
-              远端已删
+              {t("git.toolbar.upstreamGoneBadge")}
             </span>
           )}
         </div>
@@ -119,16 +122,14 @@ export function CodingGitToolbar({
           variant="outline"
           disabled={!hasRemotes || busy}
           onClick={onFetch}
-          title={
-            hasRemotes ? "从远端获取全部引用并清理过期分支（Fetch --prune）" : "未配置远程仓库"
-          }
+          title={hasRemotes ? t("git.toolbar.fetchTitle") : t("git.picker.noRemote")}
         >
           {busyAction === "fetch" ? (
             <LoaderCircle aria-hidden="true" className="animate-spin" />
           ) : (
             <CloudDownload aria-hidden="true" />
           )}
-          <span>获取</span>
+          <span>{t("git.toolbar.fetch")}</span>
         </Button>
 
         <div className="inline-flex items-center">
@@ -140,12 +141,12 @@ export function CodingGitToolbar({
             onClick={() => onPull()}
             title={
               !hasRemotes
-                ? "未配置远程仓库"
+                ? t("git.picker.noRemote")
                 : overview.detached
-                  ? "游离 HEAD 不可直接拉取"
+                  ? t("git.toolbar.pullDetachedTitle")
                   : !hasUpstream
-                    ? "当前分支未关联上游分支"
-                    : "从上游拉取更新当前分支（Pull）"
+                    ? t("git.toolbar.pullNoUpstreamTitle")
+                    : t("git.toolbar.pullTitle")
             }
             className="rounded-r-none border-r-0"
           >
@@ -154,7 +155,9 @@ export function CodingGitToolbar({
             ) : (
               <ArrowDownToLine aria-hidden="true" />
             )}
-            <span>拉取{behind > 0 ? ` (${behind})` : ""}</span>
+            <span>
+              {behind > 0 ? t("git.toolbar.pullCount", { count: behind }) : t("git.toolbar.pull")}
+            </span>
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -163,8 +166,8 @@ export function CodingGitToolbar({
                 size="sm"
                 variant="outline"
                 disabled={!canPull || busy}
-                aria-label="选择拉取方式"
-                title="选择拉取方式"
+                aria-label={t("git.toolbar.pullModeAria")}
+                title={t("git.toolbar.pullModeAria")}
                 className="rounded-l-none px-1.5"
               >
                 <ChevronDown aria-hidden="true" className="size-3.5" />
@@ -172,13 +175,13 @@ export function CodingGitToolbar({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-max whitespace-nowrap">
               <DropdownMenuItem onSelect={() => onPull("merge")}>
-                拉取并合并（Merge）
+                {t("git.toolbar.pullMerge")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onPull("rebase")}>
-                拉取并变基（Rebase）
+                {t("git.toolbar.pullRebase")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onPull("ff-only")}>
-                仅快进更新（FF-only）
+                {t("git.toolbar.pullFfOnly")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -193,14 +196,14 @@ export function CodingGitToolbar({
             onClick={() => onPush()}
             title={
               !hasRemotes
-                ? "未配置远程仓库"
+                ? t("git.picker.noRemote")
                 : overview.detached
-                  ? "游离 HEAD 不可推送，请先新建分支"
+                  ? t("git.toolbar.pushDetachedTitle")
                   : overview.unborn
-                    ? "还没有任何提交"
+                    ? t("git.picker.pushUnbornTitle")
                     : hasUpstream
-                      ? "推送当前分支到远端（Push）"
-                      : "推送并发布当前分支到远端（Push -u）"
+                      ? t("git.toolbar.pushUpstreamTitle")
+                      : t("git.toolbar.pushPublishTitle")
             }
             className="rounded-r-none border-r-0"
           >
@@ -209,7 +212,13 @@ export function CodingGitToolbar({
             ) : (
               <ArrowUpFromLine aria-hidden="true" />
             )}
-            <span>{hasUpstream ? `推送${ahead > 0 ? ` (${ahead})` : ""}` : "发布分支"}</span>
+            <span>
+              {hasUpstream
+                ? ahead > 0
+                  ? t("git.toolbar.pushCount", { count: ahead })
+                  : t("git.toolbar.push")
+                : t("git.toolbar.publishBranch")}
+            </span>
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -218,8 +227,8 @@ export function CodingGitToolbar({
                 size="sm"
                 variant="outline"
                 disabled={!hasRemotes || overview.unborn || busy}
-                aria-label="更多推送选项"
-                title="更多推送选项"
+                aria-label={t("git.toolbar.pushMoreAria")}
+                title={t("git.toolbar.pushMoreAria")}
                 className="rounded-l-none px-1.5"
               >
                 <ChevronDown aria-hidden="true" className="size-3.5" />
@@ -227,10 +236,10 @@ export function CodingGitToolbar({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-max whitespace-nowrap">
               <DropdownMenuItem disabled={!canPush} onSelect={() => onPush()}>
-                {hasUpstream ? "推送当前分支" : "推送并设为上游分支（-u）"}
+                {hasUpstream ? t("git.toolbar.pushCurrent") : t("git.toolbar.pushSetUpstream")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onPush({ tags: true })}>
-                推送所有本地标签（--tags）
+                {t("git.toolbar.pushTags")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -238,7 +247,7 @@ export function CodingGitToolbar({
                 onSelect={onForcePushWithLease}
                 className="text-destructive focus:text-destructive"
               >
-                安全强推（--force-with-lease）…
+                {t("git.toolbar.forcePushLease")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -250,10 +259,10 @@ export function CodingGitToolbar({
           variant="outline"
           disabled={busy}
           onClick={onCreateBranch}
-          title="基于当前分支新建本地分支"
+          title={t("git.toolbar.newBranchTitle")}
         >
           <Plus aria-hidden="true" />
-          <span>新建分支</span>
+          <span>{t("git.toolbar.newBranch")}</span>
         </Button>
 
         <Button
@@ -262,10 +271,10 @@ export function CodingGitToolbar({
           variant="outline"
           disabled={busy || overview.unborn || overview.uncommittedCount === 0}
           onClick={onSaveStash}
-          title="将当前工作区改动暂存到储藏（Stash）"
+          title={t("git.toolbar.stashTitle")}
         >
           <Archive aria-hidden="true" />
-          <span>储藏</span>
+          <span>{t("git.toolbar.stash")}</span>
         </Button>
 
         {overview.uncommittedCount > 0 && (
@@ -280,15 +289,18 @@ export function CodingGitToolbar({
             )}
           >
             {conflictCount > 0
-              ? `${conflictCount} 个冲突 · ${overview.uncommittedCount} 个改动`
-              : `${overview.uncommittedCount} 个未提交改动`}
+              ? t("git.toolbar.uncommittedConflicts", {
+                  conflicts: conflictCount,
+                  changes: overview.uncommittedCount,
+                })
+              : t("git.toolbar.uncommittedChanges", { count: overview.uncommittedCount })}
           </button>
         )}
       </div>
 
       {overview.operationState && (
         <section
-          aria-label="进行中的 Git 操作"
+          aria-label={t("git.toolbar.opBannerAria")}
           className="flex flex-wrap items-center gap-2 border-t border-border bg-amber-500/10 px-3 py-1.5 text-xs"
         >
           <AlertTriangle
@@ -296,19 +308,19 @@ export function CodingGitToolbar({
             className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
           />
           <span className="font-medium text-foreground">
-            正在进行{OP_LABEL[overview.operationState]}
+            {t("git.toolbar.opInProgress", { op: t(OP_LABEL_KEY[overview.operationState]) })}
           </span>
           {conflictCount > 0 ? (
             <span className="text-muted-foreground">
-              存在 {conflictCount} 个未解决的冲突文件，解决并暂存后点击继续
+              {t("git.toolbar.opHasConflicts", { count: conflictCount })}
             </span>
           ) : (
-            <span className="text-muted-foreground">所有冲突已解决，可以继续完成操作</span>
+            <span className="text-muted-foreground">{t("git.toolbar.opReady")}</span>
           )}
           <div className="ml-auto flex items-center gap-1.5">
             {conflictCount > 0 && (
               <Button type="button" size="sm" variant="outline" onClick={onOpenUncommitted}>
-                查看冲突
+                {t("git.toolbar.viewConflicts")}
               </Button>
             )}
             <Button
@@ -317,7 +329,7 @@ export function CodingGitToolbar({
               disabled={busy || conflictCount > 0}
               onClick={onOperationContinue}
             >
-              继续{OP_LABEL[overview.operationState]}
+              {t("git.toolbar.opContinue", { op: t(OP_LABEL_KEY[overview.operationState]) })}
             </Button>
             {overview.operationState === "rebase" && (
               <Button
@@ -327,7 +339,7 @@ export function CodingGitToolbar({
                 disabled={busy}
                 onClick={onOperationSkip}
               >
-                跳过此提交
+                {t("git.toolbar.opSkip")}
               </Button>
             )}
             <Button
@@ -338,7 +350,7 @@ export function CodingGitToolbar({
               onClick={onOperationAbort}
               className="text-destructive hover:text-destructive"
             >
-              中止
+              {t("git.toolbar.opAbort")}
             </Button>
           </div>
         </section>

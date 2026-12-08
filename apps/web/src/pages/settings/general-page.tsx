@@ -1,8 +1,10 @@
+import type { LocalePreference } from "@sololab/desktop/api";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import {
   CONTENT_WIDTH_OPTIONS,
   type ContentWidth,
@@ -13,27 +15,6 @@ import {
 import { useAppUpdater } from "../../lib/use-app-updater.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
-function updateDescription(state: ReturnType<typeof useAppUpdater>["state"]): string {
-  switch (state.phase) {
-    case "disabled":
-      return state.message ?? "当前版本未启用自动更新。";
-    case "checking":
-      return "正在检查 GitHub Releases 上的新版本…";
-    case "available":
-      return `发现新版本 v${state.availableVersion ?? "未知"}，准备下载…`;
-    case "downloading":
-      return `正在后台下载 v${state.availableVersion ?? "新版本"}（${state.progress ?? 0}%）…`;
-    case "downloaded":
-      return `新版本 v${state.availableVersion ?? "未知"} 已下载就绪，重启后完成安装。`;
-    case "not-available":
-      return "当前已是最新版本。";
-    case "error":
-      return state.message ? `检查更新出错：${state.message}` : "检查更新失败，请稍后重试。";
-    default:
-      return "启动后与每 4 小时自动检查 GitHub Releases 更新。";
-  }
-}
-
 function ContentWidthToggle({
   ariaLabel,
   value,
@@ -43,6 +24,7 @@ function ContentWidthToggle({
   value: ContentWidth;
   onChange: (width: ContentWidth) => void;
 }) {
+  const { t } = useT();
   return (
     <ToggleGroup
       type="single"
@@ -51,31 +33,67 @@ function ContentWidthToggle({
       value={value}
       onValueChange={(width) => width && onChange(width as ContentWidth)}
     >
-      {CONTENT_WIDTH_OPTIONS.map((option) => (
-        <ToggleGroupItem
-          key={option.value}
-          value={option.value}
-          aria-label={`${option.label}（${option.sizeLabel}）`}
-          title={`${option.label} · ${option.description}`}
-          className="px-2.5 text-xs tabular-nums"
-        >
-          {option.sizeLabel}
-        </ToggleGroupItem>
-      ))}
+      {CONTENT_WIDTH_OPTIONS.map((option) => {
+        const label = t(`common.contentWidth.${option.value}.label` as MessageKey);
+        const sizeLabel = t(`common.contentWidth.${option.value}.sizeLabel` as MessageKey);
+        const description = t(`common.contentWidth.${option.value}.description` as MessageKey);
+        return (
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value}
+            aria-label={t("common.contentWidth.itemAria", { label, sizeLabel })}
+            title={`${label} · ${description}`}
+            className="px-2.5 text-xs tabular-nums"
+          >
+            {sizeLabel}
+          </ToggleGroupItem>
+        );
+      })}
     </ToggleGroup>
   );
 }
 
 export function GeneralPage() {
+  const { t } = useT();
   const preferences = usePreferences();
   const { state: updater, checkForUpdates, quitAndInstall } = useAppUpdater();
   const [installing, setInstalling] = useState(false);
+
+  function updateDescription(state: ReturnType<typeof useAppUpdater>["state"]): string {
+    switch (state.phase) {
+      case "disabled":
+        return state.message ?? t("settings.general.update.disabled");
+      case "checking":
+        return t("settings.general.update.checking");
+      case "available":
+        return t("settings.general.update.available", {
+          version: state.availableVersion ?? t("common.unknown"),
+        });
+      case "downloading":
+        return t("settings.general.update.downloading", {
+          version: state.availableVersion ?? t("settings.general.update.newVersionFallback"),
+          progress: state.progress ?? 0,
+        });
+      case "downloaded":
+        return t("settings.general.update.downloaded", {
+          version: state.availableVersion ?? t("common.unknown"),
+        });
+      case "not-available":
+        return t("settings.general.update.latest");
+      case "error":
+        return state.message
+          ? t("settings.general.update.errorWithMessage", { message: state.message })
+          : t("settings.general.update.error");
+      default:
+        return t("settings.general.update.idle");
+    }
+  }
 
   function change(value: Partial<Preferences>) {
     try {
       setPreferences(value);
     } catch {
-      toast.error("偏好设置没有保存成功，请检查本地存储权限。");
+      toast.error(t("common.error.savePreferences"));
     }
   }
 
@@ -89,32 +107,35 @@ export function GeneralPage() {
       }
     } catch (err) {
       setInstalling(false);
-      toast.error(err instanceof Error ? err.message : "操作失败，请稍后重试。");
+      toast.error(err instanceof Error ? err.message : t("common.error.operationFailed"));
     }
   }
 
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">外观与使用</h1>
-        <p className="m-0 text-sm text-muted-foreground">调整 SoloLab 的全局外观与版本更新。</p>
+        <h1 className="m-0 text-2xl font-semibold">{t("settings.general.title")}</h1>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.general.subtitle")}</p>
       </header>
 
-      <SettingsGroup title="外观">
-        <SettingRow title="界面配色" description="选择 SoloLab 的显示主题。">
+      <SettingsGroup title={t("settings.general.group.appearance")}>
+        <SettingRow
+          title={t("settings.general.theme.title")}
+          description={t("settings.general.theme.description")}
+        >
           {/* 图标 + 文字三选一分段控件，一眼能看懂，同时保持方向键切换。 */}
           <ToggleGroup
             type="single"
             variant="outline"
-            aria-label="界面配色"
+            aria-label={t("settings.general.theme.title")}
             value={preferences.theme}
             onValueChange={(theme) => theme && change({ theme: theme as Preferences["theme"] })}
           >
             {(
               [
-                ["system", "跟随系统"],
-                ["light", "浅色"],
-                ["dark", "深色"],
+                ["system", t("settings.general.theme.system")],
+                ["light", t("settings.general.theme.light")],
+                ["dark", t("settings.general.theme.dark")],
               ] as const
             ).map(([theme, label]) => (
               <ToggleGroupItem
@@ -134,46 +155,75 @@ export function GeneralPage() {
         </SettingRow>
 
         <SettingRow
-          title="Coding 内容宽度"
-          description="调整 Coding 对话消息与输入框的最大宽度，也可在 Coding 顶栏随时切换。"
+          title={t("settings.general.codingWidth.title")}
+          description={t("settings.general.codingWidth.description")}
         >
           <ContentWidthToggle
-            ariaLabel="Coding 内容宽度"
+            ariaLabel={t("settings.general.codingWidth.title")}
             value={preferences.codingContentWidth}
             onChange={(codingContentWidth) => change({ codingContentWidth })}
           />
         </SettingRow>
 
         <SettingRow
-          title="笔记正文宽度"
-          description="调整笔记编辑区正文的最大宽度，也可在笔记顶栏随时切换。"
+          title={t("settings.general.notesWidth.title")}
+          description={t("settings.general.notesWidth.description")}
         >
           <ContentWidthToggle
-            ariaLabel="笔记正文宽度"
+            ariaLabel={t("settings.general.notesWidth.title")}
             value={preferences.notesContentWidth}
             onChange={(notesContentWidth) => change({ notesContentWidth })}
           />
         </SettingRow>
 
-        <SettingRow title="语言" description="应用界面的显示语言（暂仅支持简体中文）。">
-          <span className="text-sm text-muted-foreground">简体中文</span>
+        <SettingRow
+          title={t("settings.general.language.title")}
+          description={t("settings.general.language.description")}
+        >
+          {/* 语言本身保持原生自称（简体中文 / English），防止误切到陌生语言后找不到切回入口。 */}
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label={t("settings.general.language.title")}
+            value={preferences.locale}
+            onValueChange={(nextLocale) =>
+              nextLocale && change({ locale: nextLocale as LocalePreference })
+            }
+          >
+            {(
+              [
+                ["system", t("settings.general.language.system")],
+                ["zh-CN", t("settings.general.language.zhCN")],
+                ["en", t("settings.general.language.en")],
+              ] as const
+            ).map(([value, label]) => (
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                aria-label={label}
+                className="px-2.5 text-xs"
+              >
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title="Coding 偏好">
+      <SettingsGroup title={t("settings.general.group.coding")}>
         <SettingRow
-          title="Coding 会话与任务通知"
-          description="启动恢复、默认权限、回复中按回车与桌面通知已归入 Coding 分组。"
+          title={t("settings.general.codingShortcuts.title")}
+          description={t("settings.general.codingShortcuts.description")}
         >
           <Button type="button" size="sm" variant="outline" asChild>
             <Link to="/settings/coding/general" replace>
-              前往 Coding 通用偏好
+              {t("settings.general.codingShortcuts.action")}
             </Link>
           </Button>
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title="关于与更新">
+      <SettingsGroup title={t("settings.general.group.about")}>
         <SettingRow
           title={`SoloLab v${updater.currentVersion}`}
           description={updateDescription(updater)}
@@ -185,7 +235,9 @@ export function GeneralPage() {
               disabled={installing}
               onClick={() => void handleUpdateAction()}
             >
-              {installing ? "正在重启…" : "重启更新"}
+              {installing
+                ? t("settings.general.update.btnRestarting")
+                : t("settings.general.update.btnRestart")}
             </Button>
           ) : (
             <Button
@@ -200,12 +252,12 @@ export function GeneralPage() {
               onClick={() => void handleUpdateAction()}
             >
               {updater.phase === "checking"
-                ? "检查中…"
+                ? t("settings.general.update.btnChecking")
                 : updater.phase === "downloading"
-                  ? `下载中 ${updater.progress ?? 0}%`
+                  ? t("settings.general.update.btnDownloading", { progress: updater.progress ?? 0 })
                   : updater.phase === "disabled"
-                    ? "暂不可用"
-                    : "检查更新"}
+                    ? t("settings.general.update.btnUnavailable")
+                    : t("settings.general.update.btnCheck")}
             </Button>
           )}
         </SettingRow>

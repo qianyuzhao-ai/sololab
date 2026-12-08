@@ -12,16 +12,20 @@ import {
 } from "../shared/ai.ts";
 import type { NotesAISettings } from "../shared/notes-ai.ts";
 import { VOICE_BUILTIN_MODELS, type VoiceSettings } from "../shared/voice.ts";
+import { mt } from "./i18n/index.ts";
 import type { NotesAISecrets } from "./notes-ai-keychain.ts";
 import type { VoiceCredentials } from "./voice-service.ts";
 
 const providerIdSchema = z.enum(AI_PROVIDER_IDS);
 const targetLanguageSchema = z.enum(SCREENSHOT_TARGET_LANGUAGES);
 
-const httpsUrlSchema = z.url().refine((value) => {
-  const url = new URL(value);
-  return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
-}, "API 地址必须是没有账号、查询参数或片段的 HTTPS 地址");
+const httpsUrlSchema = z.url().refine(
+  (value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+  },
+  { message: mt("ai.invalidUrl") },
+);
 
 const modelNameSchema = z.string().trim().min(1).max(200);
 const apiKeySchema = z
@@ -29,7 +33,7 @@ const apiKeySchema = z
   .trim()
   .min(1)
   .max(4096)
-  .refine((value) => !/[\r\n\0]/.test(value), "API Key 不能包含换行或空字符");
+  .refine((value) => !/[\r\n\0]/.test(value), { message: mt("ai.invalidApiKey") });
 
 const storedProviderSchema = z.object({
   baseURL: httpsUrlSchema,
@@ -92,7 +96,7 @@ const settingsInputSchema = z
           value.voice ||
           value.screenshotTranslate,
       ),
-    "至少需要更新一项 AI 配置",
+    { message: mt("ai.emptyUpdate") },
   );
 
 const legacyNotesSchema = z.object({
@@ -185,10 +189,10 @@ export class AISettingsStore {
   }
 
   async save(input: unknown): Promise<AISettings> {
-    if (this.#saving) throw new Error("AI 模型配置正在保存，请稍后再试");
+    if (this.#saving) throw new Error(mt("ai.saving"));
     const parsed = settingsInputSchema.safeParse(input);
     if (!parsed.success) {
-      throw new Error("请检查服务商、模型名称、HTTPS 地址和密钥格式");
+      throw new Error(mt("ai.invalidInput"));
     }
 
     this.#saving = true;
@@ -227,7 +231,7 @@ export class AISettingsStore {
         const existingKey = await this.#readKey(update.id, baseURL);
         if (!existingKey) {
           const label = AI_PROVIDER_DEFAULTS[update.id].label;
-          throw new Error(`请为「${label}」的当前地址填写 API Key`);
+          throw new Error(mt("ai.keyRequiredForUrl", { label }));
         }
         next.providers[update.id] = { baseURL };
       }
@@ -240,10 +244,10 @@ export class AISettingsStore {
   }
 
   async clearProviderKey(provider: AIProviderId): Promise<AISettings> {
-    if (this.#saving) throw new Error("AI 模型配置正在保存，请稍后再试");
+    if (this.#saving) throw new Error(mt("ai.saving"));
     const parsedProvider = providerIdSchema.safeParse(provider);
     if (!parsedProvider.success) {
-      throw new Error(`未知 AI 服务商：${String(provider)}`);
+      throw new Error(mt("ai.unknownProvider", { provider: String(provider) }));
     }
 
     this.#saving = true;
@@ -291,7 +295,7 @@ export class AISettingsStore {
     const apiKey = await this.#readKey(provider, baseURL);
     if (!apiKey) {
       const label = AI_PROVIDER_DEFAULTS[provider].label;
-      throw new Error(`请先在「偏好设置 → AI 模型」中为「${label}」配置 API Key`);
+      throw new Error(mt("ai.configureKeyFirst", { label }));
     }
     return { provider, baseURL, apiKey };
   }
@@ -364,7 +368,7 @@ export class AISettingsStore {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return await this.#migrateFromLegacy();
       }
-      throw new Error("AI 模型配置无法读取，请重新保存设置");
+      throw new Error(mt("ai.readFailed"));
     }
   }
 

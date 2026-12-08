@@ -5,6 +5,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { mt } from "./i18n/index.ts";
 
 /** 「打开方式」里列的应用：只列本机装了的。名字就是 `open -a` 认的应用名。 */
 const KNOWN_APPS: [name: string, bundles: string[]][] = [
@@ -17,13 +18,15 @@ const KNOWN_APPS: [name: string, bundles: string[]][] = [
 ];
 
 function existing(path: string): string {
-  if (!isAbsolute(path) || !existsSync(path)) throw new Error("文件不存在");
+  if (!isAbsolute(path) || !existsSync(path)) throw new Error(mt("files.notFound"));
   return path;
 }
 
 function open(args: string[]): Promise<void> {
   return new Promise((resolve, reject) =>
-    execFile("/usr/bin/open", args, (error) => (error ? reject(new Error("打开失败")) : resolve())),
+    execFile("/usr/bin/open", args, (error) =>
+      error ? reject(new Error(mt("files.openFailed"))) : resolve(),
+    ),
   );
 }
 
@@ -38,7 +41,7 @@ export function openWithApps(): string[] {
 export function openWith(path: string, app: string | null): Promise<void> {
   const target = existing(path);
   if (app === null) return open([target]);
-  if (!KNOWN_APPS.some(([name]) => name === app)) throw new Error("不支持这个应用");
+  if (!KNOWN_APPS.some(([name]) => name === app)) throw new Error(mt("files.unsupportedApp"));
   return open(["-a", app, target]);
 }
 

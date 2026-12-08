@@ -29,13 +29,13 @@ import {
   ItemMedia,
   ItemTitle,
 } from "../../components/ui/item.tsx";
+import { formatLocaleDate, useT } from "../../lib/i18n/index.ts";
 import { PageIcon } from "./page-icon.tsx";
 import { pageTitle } from "./page-tree.ts";
 
 /** 进废纸篓多久以后自动清掉（天）。要跟主进程 notes-store.ts 里的一致。 */
 const TRASH_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric" });
 
 /** 还有几天会被自动清掉。不到一天的算 1 天；已经到期的（等下次启动清）算 0。 */
 export function daysLeft(deletedAt: string, now = Date.now()): number {
@@ -62,6 +62,7 @@ export function NotesTrashPage({
   /** 彻底删除，回不来。这里已经问过确认了。 */
   onPurge: (id: string) => Promise<void>;
 }) {
+  const { t, locale } = useT();
   // undefined 是还在查，null 是没查出来。
   const [pages, setPages] = useState<TrashedPage[] | null>();
   // 每做完一次操作加一，列表跟着重新查。
@@ -94,30 +95,35 @@ export function NotesTrashPage({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-11 shrink-0 items-center border-b border-border/60 px-4">
-        <h1 className="text-sm font-medium">废纸篓</h1>
+        <h1 className="text-sm font-medium">{t("notes.trash.title")}</h1>
       </header>
-      <ScrollShadow className="flex-1" aria-label="废纸篓">
+      <ScrollShadow className="flex-1" aria-label={t("notes.trash.title")}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 pt-10 pb-10">
           <p className="text-sm text-muted-foreground">
-            删掉的页面留 {TRASH_DAYS} 天，之后自动清掉。放回去时，跟着它一起删的子页面也会回来。
+            {t("notes.trash.hint", { days: TRASH_DAYS })}
           </p>
           {error && <p className="text-sm text-destructive">{error}</p>}
           {pages === null ? (
-            <p className="text-sm text-destructive">没查出来，切到别的页面再回来试试。</p>
+            <p className="text-sm text-destructive">{t("notes.trash.loadError")}</p>
           ) : pages?.length === 0 ? (
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <Trash2 />
                 </EmptyMedia>
-                <EmptyTitle>废纸篓是空的</EmptyTitle>
-                <EmptyDescription>删掉的页面会先放在这里。</EmptyDescription>
+                <EmptyTitle>{t("notes.trash.emptyTitle")}</EmptyTitle>
+                <EmptyDescription>{t("notes.trash.emptyDescription")}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
-            <ItemGroup aria-label="废纸篓里的页面">
+            <ItemGroup aria-label={t("notes.trash.listAria")}>
               {pages?.map((page) => {
                 const title = pageTitle(page.title);
+                const deletedDate = formatLocaleDate(
+                  page.deletedAt,
+                  { month: "long", day: "numeric" },
+                  locale,
+                );
                 return (
                   <Item key={page.id} variant="outline" size="sm">
                     <ItemMedia variant="icon">
@@ -130,26 +136,28 @@ export function NotesTrashPage({
                         </span>
                       </ItemTitle>
                       <ItemDescription>
-                        {dateFormat.format(new Date(page.deletedAt))}删除 · 还剩{" "}
-                        {daysLeft(page.deletedAt)} 天
+                        {t("notes.trash.deletedMeta", {
+                          date: deletedDate,
+                          days: daysLeft(page.deletedAt),
+                        })}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
                       <Button
                         variant="outline"
                         size="sm"
-                        aria-label={`放回「${title}」`}
+                        aria-label={t("notes.trash.restoreAria", { title })}
                         onClick={() => void run(onRestore(page.id))}
                       >
-                        放回去
+                        {t("notes.trash.restore")}
                       </Button>
                       <Button
                         variant="destructive"
                         size="sm"
-                        aria-label={`彻底删除「${title}」`}
+                        aria-label={t("notes.trash.purgeAria", { title })}
                         onClick={() => setPurging(page)}
                       >
-                        彻底删除
+                        {t("notes.trash.purge")}
                       </Button>
                     </ItemActions>
                   </Item>
@@ -168,21 +176,21 @@ export function NotesTrashPage({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              彻底删除「{purging ? pageTitle(purging.title) : ""}」？
+              {t("notes.trash.purgeTitle", {
+                title: purging ? pageTitle(purging.title) : "",
+              })}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              它下面的页面、里面的图片等附件会一起删掉，删了就找不回来了。
-            </AlertDialogDescription>
+            <AlertDialogDescription>{t("notes.trash.purgeDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 if (purging) void run(onPurge(purging.id));
               }}
             >
-              彻底删除
+              {t("notes.trash.purge")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

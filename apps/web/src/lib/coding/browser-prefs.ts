@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 /** 内置浏览器的显示选项，存在本机。单独放一个文件，对话区判断要不要拦链接时不用加载整个浏览器面板。 */
 export type Viewport = "responsive" | "1280x800" | "1024x768" | "phone" | "tablet";
 export const VIEWPORTS: {
@@ -6,11 +8,30 @@ export const VIEWPORTS: {
   note?: string;
   size?: [number, number];
 }[] = [
-  { value: "responsive", label: "响应式" },
+  {
+    value: "responsive",
+    get label() {
+      return t("coding.browser.viewport.responsive");
+    },
+  },
   { value: "1280x800", label: "1280 × 800", note: "16:10", size: [1280, 800] },
   { value: "1024x768", label: "1024 × 768", note: "4:3", size: [1024, 768] },
-  { value: "phone", label: "手机", note: "375 × 812", size: [375, 812] },
-  { value: "tablet", label: "平板电脑", note: "768 × 1024", size: [768, 1024] },
+  {
+    value: "phone",
+    get label() {
+      return t("coding.browser.viewport.phone");
+    },
+    note: "375 × 812",
+    size: [375, 812],
+  },
+  {
+    value: "tablet",
+    get label() {
+      return t("coding.browser.viewport.tablet");
+    },
+    note: "768 × 1024",
+    size: [768, 1024],
+  },
 ];
 
 export type BrowserPrefs = { viewport: Viewport; openLinksInBrowser: boolean };

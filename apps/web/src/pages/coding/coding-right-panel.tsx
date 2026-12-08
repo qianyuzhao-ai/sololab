@@ -47,6 +47,7 @@ import {
   reorderTabById,
   restoreTabOrder,
 } from "../../lib/coding/right-panel-tabs.ts";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 import { CodingCanvasPanel } from "./coding-canvas-panel.tsx";
@@ -149,6 +150,7 @@ export function CodingRightPanel({
   onClose: () => void;
   onOpenInTerminal: (project: string, dir: string) => void;
 }) {
+  const { t } = useT();
   const [state, setState] = useState<RightPanelState>(() => {
     const initial = createBlankTab();
     return { tabs: [initial], activeTabId: initial.id };
@@ -526,13 +528,17 @@ export function CodingRightPanel({
     switch (tab.kind) {
       case "blank":
         return {
-          label: "新标签页",
-          title: "新标签页",
+          label: t("coding.rightPanel.newTab"),
+          title: t("coding.rightPanel.newTab"),
           icon: <LayoutGrid aria-hidden="true" className="size-4 shrink-0" />,
         };
       case "terminal": {
         const index = terminalTabs.findIndex((item) => item.id === tab.id) + 1;
-        const label = tab.title ?? (terminalCount > 1 ? `终端 ${index}` : "终端");
+        const label =
+          tab.title ??
+          (terminalCount > 1
+            ? t("coding.rightPanel.terminalIndex", { index })
+            : t("coding.terminal.title"));
         return {
           label,
           title: label,
@@ -548,10 +554,10 @@ export function CodingRightPanel({
         };
       }
       case "browser": {
-        const label = tab.url ? tab.title || hostOf(tab.url) : "浏览器";
+        const label = tab.url ? tab.title || hostOf(tab.url) : t("coding.browser.title");
         return {
           label,
-          title: tab.url || "浏览器",
+          title: tab.url || t("coding.browser.title"),
           icon:
             tab.loading && tab.url ? (
               <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin" />
@@ -564,12 +570,12 @@ export function CodingRightPanel({
         const label = formatFilesTabLabel(tabs, tab);
         return {
           label,
-          title: tab.project || "文件",
+          title: tab.project || t("coding.files.title"),
           icon: <FolderOpen aria-hidden="true" className="size-4 shrink-0" />,
         };
       }
       case "notes": {
-        const label = tab.title || "笔记";
+        const label = tab.title || t("coding.notesPanel.title");
         return {
           label,
           title: label,
@@ -581,7 +587,7 @@ export function CodingRightPanel({
         };
       }
       case "canvas": {
-        const label = tab.title || "画布";
+        const label = tab.title || t("coding.canvasPanel.title");
         return {
           label,
           title: label,
@@ -596,7 +602,7 @@ export function CodingRightPanel({
       <div
         ref={tablistRef}
         role="tablist"
-        aria-label="右边栏标签"
+        aria-label={t("coding.rightPanel.tabsAria")}
         onWheel={(event) => {
           const list = event.currentTarget;
           if (list.scrollWidth <= list.clientWidth) return;
@@ -712,7 +718,7 @@ export function CodingRightPanel({
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={`关闭 ${label}`}
+                      aria-label={t("coding.rightPanel.closeTabAria", { label })}
                       onClick={() => closeTab(tab.id)}
                     >
                       <X aria-hidden="true" />
@@ -722,19 +728,21 @@ export function CodingRightPanel({
               </ContextMenuTrigger>
               <ContextMenuContent>
                 <ContextMenuItem disabled={!canCloseAny} onSelect={() => closeTab(tab.id)}>
-                  关闭标签页
+                  {t("coding.rightPanel.closeTab")}
                 </ContextMenuItem>
                 <ContextMenuItem disabled={tabs.length <= 1} onSelect={() => closeOthers(tab.id)}>
-                  关闭其他标签页
+                  {t("coding.rightPanel.closeOthers")}
                 </ContextMenuItem>
                 <ContextMenuItem
                   disabled={index >= tabs.length - 1}
                   onSelect={() => closeRight(tab.id)}
                 >
-                  关闭右侧标签页
+                  {t("coding.rightPanel.closeRight")}
                 </ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={addBlankTab}>新建标签页</ContextMenuItem>
+                <ContextMenuItem onSelect={addBlankTab}>
+                  {t("coding.rightPanel.createTab")}
+                </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
           );
@@ -744,8 +752,8 @@ export function CodingRightPanel({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label="新建标签页"
-        title="新建标签页"
+        aria-label={t("coding.rightPanel.createTab")}
+        title={t("coding.rightPanel.createTab")}
         className="shrink-0"
         onClick={addBlankTab}
       >
@@ -890,12 +898,12 @@ export function CodingRightPanel({
               <Suspense
                 fallback={
                   <LoadingTabFallback
-                    title="终端"
+                    title={t("coding.terminal.title")}
                     showHeader={isActive}
                     headerTabs={headerTabs}
                     {...tabControls}
                   >
-                    正在加载终端…
+                    {t("coding.rightPanel.loadingTerminal")}
                   </LoadingTabFallback>
                 }
               >
@@ -918,12 +926,12 @@ export function CodingRightPanel({
               <Suspense
                 fallback={
                   <LoadingTabFallback
-                    title="浏览器"
+                    title={t("coding.browser.title")}
                     showHeader={isActive}
                     headerTabs={headerTabs}
                     {...tabControls}
                   >
-                    正在加载浏览器…
+                    {t("coding.rightPanel.loadingBrowser")}
                   </LoadingTabFallback>
                 }
               >
@@ -988,12 +996,12 @@ export function CodingRightPanel({
             <Suspense
               fallback={
                 <LoadingTabFallback
-                  title="文件"
+                  title={t("coding.files.title")}
                   showHeader={isActive}
                   headerTabs={headerTabs}
                   {...tabControls}
                 >
-                  正在加载文件面板…
+                  {t("coding.rightPanel.loadingFiles")}
                 </LoadingTabFallback>
               }
             >
@@ -1024,10 +1032,16 @@ function LoadingTabFallback({
   headerTabs: ReactNode;
   children: string;
 } & CodingPanelControls) {
+  const { t } = useT();
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {showHeader && (
-        <CodingPanelHeader title={title} closeLabel="收起右边栏" tabs={headerTabs} {...controls} />
+        <CodingPanelHeader
+          title={title}
+          closeLabel={t("coding.panelHeader.collapseRight")}
+          tabs={headerTabs}
+          {...controls}
+        />
       )}
       <p role="status" className="p-3 text-sm text-muted-foreground">
         {children}
@@ -1038,8 +1052,9 @@ function LoadingTabFallback({
 
 type LauncherItem = {
   kind: Exclude<RightTabKind, "blank">;
-  title: string;
-  description: string;
+  titleKey?: MessageKey;
+  staticTitle?: string;
+  descriptionKey: MessageKey;
   icon: LucideIcon;
   requiresProject: boolean;
 };
@@ -1047,43 +1062,43 @@ type LauncherItem = {
 const LAUNCHER_ITEMS: LauncherItem[] = [
   {
     kind: "terminal",
-    title: "终端",
-    description: "在项目目录中运行命令",
+    titleKey: "coding.terminal.title",
+    descriptionKey: "coding.rightPanel.launcher.terminalDesc",
     icon: Terminal,
     requiresProject: true,
   },
   {
     kind: "git",
-    title: "Git",
-    description: "查看分支、提交与改动",
+    staticTitle: "Git",
+    descriptionKey: "coding.rightPanel.launcher.gitDesc",
     icon: GitBranch,
     requiresProject: false,
   },
   {
     kind: "browser",
-    title: "浏览器",
-    description: "预览本地服务或打开网页",
+    titleKey: "coding.browser.title",
+    descriptionKey: "coding.rightPanel.launcher.browserDesc",
     icon: Globe,
     requiresProject: false,
   },
   {
     kind: "files",
-    title: "文件",
-    description: "浏览本地目录并编辑文件",
+    titleKey: "coding.files.title",
+    descriptionKey: "coding.rightPanel.launcher.filesDesc",
     icon: FolderOpen,
     requiresProject: true,
   },
   {
     kind: "notes",
-    title: "笔记",
-    description: "边聊边看、边记本地笔记",
+    titleKey: "coding.notesPanel.title",
+    descriptionKey: "coding.rightPanel.launcher.notesDesc",
     icon: NotebookText,
     requiresProject: false,
   },
   {
     kind: "canvas",
-    title: "画布",
-    description: "边聊边画、编辑本地画布",
+    titleKey: "coding.canvasPanel.title",
+    descriptionKey: "coding.rightPanel.launcher.canvasDesc",
     icon: PenTool,
     requiresProject: false,
   },
@@ -1101,19 +1116,30 @@ function RightPanelLauncher({
   currentProject?: string;
   onSelect: (kind: Exclude<RightTabKind, "blank">) => void;
 } & CodingPanelControls) {
+  const { t } = useT();
   return (
-    <aside aria-label="右边栏" className="flex h-full min-h-0 flex-col bg-background">
+    <aside
+      aria-label={t("coding.rightPanel.title")}
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
       {showHeader && (
-        <CodingPanelHeader title="右边栏" closeLabel="收起右边栏" tabs={headerTabs} {...controls} />
+        <CodingPanelHeader
+          title={t("coding.rightPanel.title")}
+          closeLabel={t("coding.panelHeader.collapseRight")}
+          tabs={headerTabs}
+          {...controls}
+        />
       )}
       <div className="@container flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
         <div className="flex w-full max-w-md flex-col gap-3">
           <div className="flex flex-col gap-1">
-            <h2 className="text-sm font-medium text-foreground">添加功能页</h2>
+            <h2 className="text-sm font-medium text-foreground">
+              {t("coding.rightPanel.launcher.title")}
+            </h2>
             <p className="text-xs text-muted-foreground">
               {currentProject
-                ? "选择一个功能添加到当前标签页，也可继续点击右上角 + 新建更多标签页。"
-                : "当前未选择项目，项目相关功能需先在左侧选择项目后可用。"}
+                ? t("coding.rightPanel.launcher.descWithProject")
+                : t("coding.rightPanel.launcher.descNoProject")}
             </p>
           </div>
           <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
@@ -1132,9 +1158,13 @@ function RightPanelLauncher({
                     <Icon aria-hidden="true" className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-foreground">{item.title}</div>
+                    <div className="text-sm font-medium text-foreground">
+                      {item.titleKey ? t(item.titleKey) : item.staticTitle}
+                    </div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {disabled ? "需先选择项目" : item.description}
+                      {disabled
+                        ? t("coding.rightPanel.launcher.requiresProject")
+                        : t(item.descriptionKey)}
                     </div>
                   </div>
                 </button>

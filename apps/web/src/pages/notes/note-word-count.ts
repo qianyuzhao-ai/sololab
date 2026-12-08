@@ -1,4 +1,5 @@
 import type { NoteBlock } from "@sololab/desktop/api";
+import { t } from "../../lib/i18n/index.ts";
 
 const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -22,7 +23,7 @@ export function countNoteBody(
     const item = value as Record<string, unknown>;
     if (item.type === "noteLink") {
       const props = item.props as { id?: string } | undefined;
-      return labelOf(props?.id ?? "") ?? "已删除的笔记";
+      return labelOf(props?.id ?? "") ?? t("notes.link.deleted");
     }
     if (typeof item.text === "string") return item.text;
     return ["content", "rows", "cells"].map((key) => contentText(item[key])).join("");

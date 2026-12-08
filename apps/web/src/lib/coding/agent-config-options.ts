@@ -5,6 +5,7 @@ import type {
   SessionConfigSelectOption,
   SessionModeState,
 } from "@sololab/desktop/api";
+import { type MessageKey, t } from "../i18n/index.ts";
 import type { CodingDefaultPermission } from "../preferences.ts";
 
 export type SelectConfigOption = Extract<SessionConfigOption, { type: "select" }>;
@@ -93,16 +94,16 @@ export function saveProjectAgentPreset(project: string | undefined, presetId: Ag
   }
 }
 
-const THOUGHT_LABELS: Record<string, string> = {
-  off: "关闭",
-  none: "无",
-  minimal: "极低",
-  low: "低",
-  medium: "中等",
-  high: "高",
-  xhigh: "极高",
-  max: "最高",
-  ultra: "超高",
+const THOUGHT_LABEL_KEYS: Record<string, MessageKey> = {
+  off: "coding.thought.off",
+  none: "coding.thought.none",
+  minimal: "coding.thought.minimal",
+  low: "coding.thought.low",
+  medium: "coding.thought.medium",
+  high: "coding.thought.high",
+  xhigh: "coding.thought.xhigh",
+  max: "coding.thought.max",
+  ultra: "coding.thought.ultra",
 };
 
 const THOUGHT_ORDER: Record<string, number> = {
@@ -131,16 +132,16 @@ export function sortThoughtLevelOptions(
   });
 }
 
-const MODE_DESCRIPTIONS: Record<string, string> = {
-  default: "敏感操作与命令执行前逐次确认",
-  "accept-edits": "自动写文件，执行命令前仍需确认",
-  acceptedits: "自动写文件，执行命令前仍需确认",
-  auto: "自动执行操作，减少审批中断",
-  "always-approve": "自动批准工具执行，不再逐次确认",
-  bypasspermissions: "跳过权限审批，自动执行操作",
-  plan: "先分析与制定计划，不改动文件",
-  ask: "仅只读问答，不执行修改或命令",
-  "read-only": "仅只读分析，不执行修改或命令",
+const MODE_DESCRIPTION_KEYS: Record<string, MessageKey> = {
+  default: "coding.mode.desc.default",
+  "accept-edits": "coding.mode.desc.acceptEdits",
+  acceptedits: "coding.mode.desc.acceptEdits",
+  auto: "coding.mode.desc.auto",
+  "always-approve": "coding.mode.desc.alwaysApprove",
+  bypasspermissions: "coding.mode.desc.bypassPermissions",
+  plan: "coding.mode.desc.plan",
+  ask: "coding.mode.desc.ask",
+  "read-only": "coding.mode.desc.readOnly",
 };
 
 function isGroupList(
@@ -223,7 +224,7 @@ export function partitionConfigOptions(
     modeFromLegacy = true;
     mode = {
       id: "mode",
-      name: "模式",
+      name: t("coding.mode.name"),
       category: "mode",
       type: "select",
       currentValue: modes.currentModeId,
@@ -241,19 +242,21 @@ export function partitionConfigOptions(
 export function formatThoughtLevelLabel(
   option: Pick<SessionConfigSelectOption, "value" | "name">,
 ): string {
-  return THOUGHT_LABELS[option.value.toLowerCase()] ?? option.name ?? option.value;
+  const key = THOUGHT_LABEL_KEYS[option.value.toLowerCase()];
+  return (key ? t(key) : undefined) ?? option.name ?? option.value;
 }
 
-/** 保留各家 CLI 原生模式名，并补一句一行以内的简短中文注释。 */
+/** 保留各家 CLI 原生模式名，并补一句一行以内的简短说明。 */
 export function formatModeOption(option: SessionConfigSelectOption): {
   label: string;
   description?: string;
 } {
   const key = option.value.toLowerCase();
-  const knownNote = MODE_DESCRIPTIONS[key] ?? MODE_DESCRIPTIONS[(option.name || "").toLowerCase()];
+  const knownKey =
+    MODE_DESCRIPTION_KEYS[key] ?? MODE_DESCRIPTION_KEYS[(option.name || "").toLowerCase()];
   return {
     label: option.name || option.value,
-    description: knownNote ?? option.description ?? undefined,
+    description: (knownKey ? t(knownKey) : undefined) ?? option.description ?? undefined,
   };
 }
 

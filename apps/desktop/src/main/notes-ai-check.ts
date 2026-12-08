@@ -6,6 +6,7 @@ import {
   toolSetToToolDefinitions,
 } from "@blocknote/xl-ai/server";
 import type { LanguageModel } from "ai";
+import { mt } from "./i18n/index.ts";
 import { streamNotesAI } from "./notes-ai-stream.ts";
 
 /** 固定的短测试笔记，不读取用户文档。 */
@@ -54,5 +55,5 @@ export async function checkNotesAI(model: LanguageModel) {
         );
     }
   }
-  if (!valid) throw new Error("模型没有返回有效的笔记编辑操作，请换一个支持工具调用的模型");
+  if (!valid) throw new Error(mt("notesAi.checkNoValidEdit"));
 }

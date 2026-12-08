@@ -5,6 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 
 /** /status：当前会话的设置和用量。 */
 export function CodingStatusDialog({
@@ -16,12 +17,13 @@ export function CodingStatusDialog({
   onOpenChange: (open: boolean) => void;
   rows: [label: string, value: string][];
 }) {
+  const { t } = useT();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>会话状态</DialogTitle>
-          <DialogDescription>当前会话的 Agent、模型配置与上下文用量。</DialogDescription>
+          <DialogTitle>{t("coding.statusDialog.title")}</DialogTitle>
+          <DialogDescription>{t("coding.statusDialog.description")}</DialogDescription>
         </DialogHeader>
         <dl data-selectable className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           {rows.map(([label, value]) => (

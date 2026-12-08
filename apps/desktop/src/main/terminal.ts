@@ -10,6 +10,7 @@ import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { type IPty, spawn } from "node-pty";
 import type { TerminalEvent } from "../shared/api.ts";
+import { mt } from "./i18n/index.ts";
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
@@ -24,11 +25,11 @@ export class Terminals {
     rows: number,
     onEvent: (event: TerminalEvent) => void,
   ): void {
-    if (this.#shuttingDown) throw new Error("SoloLab 正在退出");
-    if (!ID.test(id)) throw new Error("终端 id 无效");
-    if (this.#sessions.has(id)) throw new Error("终端已经存在");
+    if (this.#shuttingDown) throw new Error(mt("terminal.shuttingDown"));
+    if (!ID.test(id)) throw new Error(mt("terminal.invalidId"));
+    if (this.#sessions.has(id)) throw new Error(mt("terminal.alreadyExists"));
     checkSize(cols, rows);
-    if (!isAbsolute(cwd) || !isDirectory(cwd)) throw new Error("项目目录不可用");
+    if (!isAbsolute(cwd) || !isDirectory(cwd)) throw new Error(mt("terminal.invalidCwd"));
 
     const shell = process.env.SHELL || "/bin/zsh";
     const pty = spawn(shell, ["-l"], {
@@ -50,13 +51,13 @@ export class Terminals {
 
   write(id: string, data: string | Uint8Array): void {
     const pty = this.#sessions.get(id);
-    if (!pty) throw new Error("终端已关闭");
+    if (!pty) throw new Error(mt("terminal.closed"));
     pty.write(typeof data === "string" ? data : Buffer.from(data));
   }
 
   resize(id: string, cols: number, rows: number): void {
     const pty = this.#sessions.get(id);
-    if (!pty) throw new Error("终端已关闭");
+    if (!pty) throw new Error(mt("terminal.closed"));
     checkSize(cols, rows);
     pty.resize(cols, rows);
   }
@@ -77,7 +78,7 @@ export class Terminals {
 
 function checkSize(cols: number, rows: number) {
   if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1) {
-    throw new Error("终端尺寸无效");
+    throw new Error(mt("terminal.invalidSize"));
   }
 }
 

@@ -2,6 +2,7 @@ import type { NoteExportFormat, PageBacklink } from "@sololab/desktop/api";
 import { type ReactNode, useId, useState } from "react";
 import { ContentWidthButton } from "../../components/content-width-button.tsx";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
+import { formatLocaleNumber, useT } from "../../lib/i18n/index.ts";
 import type { ContentWidth } from "../../lib/preferences.ts";
 import { NoteBacklinksButton } from "./note-backlinks.tsx";
 import { NoteBreadcrumbs } from "./note-breadcrumbs.tsx";
@@ -35,6 +36,7 @@ export function NotePaneLayout({
   onContentWidthChange?: (width: ContentWidth) => void;
   children: ReactNode;
 }) {
+  const { t, locale } = useT();
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   return (
@@ -46,7 +48,7 @@ export function NotePaneLayout({
             <ContentWidthButton
               value={contentWidth}
               onChange={onContentWidthChange}
-              menuLabel="笔记正文宽度"
+              menuLabel={t("notes.contentWidthMenu")}
               size="icon-sm"
             />
           )}
@@ -62,23 +64,25 @@ export function NotePaneLayout({
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        <ScrollShadow className="flex-1" aria-label="笔记正文">
+        <ScrollShadow className="flex-1" aria-label={t("notes.bodyAria")}>
           {children}
         </ScrollShadow>
         {expanded && (
           <aside
             id={panelId}
-            aria-label="标题目录"
+            aria-label={t("notes.outline.asideAria")}
             className="hidden min-h-0 w-56 shrink-0 flex-col gap-2 p-3 @[900px]:flex"
           >
-            <h2 className="px-2 text-xs font-medium text-muted-foreground">目录</h2>
+            <h2 className="px-2 text-xs font-medium text-muted-foreground">
+              {t("notes.outline.heading")}
+            </h2>
             <NoteOutlineNav headings={headings} onNavigate={onNavigate} />
           </aside>
         )}
       </div>
       <footer className="flex h-8 shrink-0 items-center justify-end border-t border-border/60 px-4 text-xs text-muted-foreground">
-        <span className="tabular-nums" title="标题与正文的非空白字符数，包含标点，不含子页面正文">
-          {wordCount.toLocaleString("zh-CN")} 字
+        <span className="tabular-nums" title={t("notes.wordCountTitle")}>
+          {t("notes.wordCount", { count: formatLocaleNumber(wordCount, undefined, locale) })}
         </span>
       </footer>
     </div>

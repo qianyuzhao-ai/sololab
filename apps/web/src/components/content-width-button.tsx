@@ -1,9 +1,6 @@
 import { UnfoldHorizontal } from "lucide-react";
-import {
-  CONTENT_WIDTH_OPTIONS,
-  type ContentWidth,
-  getContentWidthOption,
-} from "../lib/preferences.ts";
+import { type MessageKey, useT } from "../lib/i18n/index.ts";
+import { CONTENT_WIDTH_OPTIONS, type ContentWidth } from "../lib/preferences.ts";
 import { Button } from "./ui/button.tsx";
 import {
   DropdownMenu,
@@ -38,8 +35,14 @@ export function ContentWidthButton({
   className,
   tooltip = false,
 }: ContentWidthButtonProps) {
-  const current = getContentWidthOption(value);
-  const hint = `${menuLabel}（当前：${current.label} · ${current.sizeLabel}）`;
+  const { t } = useT();
+  const currentLabel = t(`common.contentWidth.${value}.label` as MessageKey);
+  const currentSizeLabel = t(`common.contentWidth.${value}.sizeLabel` as MessageKey);
+  const hint = t("common.contentWidth.ariaCurrent", {
+    menuLabel,
+    label: currentLabel,
+    sizeLabel: currentSizeLabel,
+  });
   const triggerButton = (
     <Button
       type="button"
@@ -73,20 +76,21 @@ export function ContentWidthButton({
             if (next) onChange(next as ContentWidth);
           }}
         >
-          {CONTENT_WIDTH_OPTIONS.map((option) => (
-            <DropdownMenuRadioItem
-              key={option.value}
-              value={option.value}
-              title={option.description}
-            >
-              <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                <span>{option.label}</span>
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {option.sizeLabel}
+          {CONTENT_WIDTH_OPTIONS.map((option) => {
+            const label = t(`common.contentWidth.${option.value}.label` as MessageKey);
+            const sizeLabel = t(`common.contentWidth.${option.value}.sizeLabel` as MessageKey);
+            const description = t(`common.contentWidth.${option.value}.description` as MessageKey);
+            return (
+              <DropdownMenuRadioItem key={option.value} value={option.value} title={description}>
+                <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                  <span>{label}</span>
+                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {sizeLabel}
+                  </span>
                 </span>
-              </span>
-            </DropdownMenuRadioItem>
-          ))}
+              </DropdownMenuRadioItem>
+            );
+          })}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>

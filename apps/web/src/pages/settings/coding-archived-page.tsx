@@ -1,7 +1,7 @@
 import type { AgentPresetId, ArchivedAgentSession } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Folder, RotateCcw, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AgentIcon } from "../../components/provider-icon.tsx";
 import {
@@ -34,45 +34,55 @@ import {
 import { clearComposerDraft, composerDraftKey } from "../../lib/coding/composer-drafts.ts";
 import { isNoiseProjectPath, projectDisplayName } from "../../lib/coding/project-grouping.ts";
 import { removeSessionSnapshot } from "../../lib/coding/session-cache.ts";
+import { formatLocaleDate, type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 
-const PRESET_LABELS: Record<AgentPresetId, string> = {
-  agy: "Antigravity",
-  grok: "Grok Build",
-  codex: "Codex",
-  claude: "Claude Code",
-  pi: "Pi",
-  custom: "自定义 Agent",
-};
-
-const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function formatArchivedAt(iso: string): string {
-  const ts = Date.parse(iso);
-  return Number.isFinite(ts) ? dateFormatter.format(new Date(ts)) : iso;
-}
-
-function sessionTitle(item: ArchivedAgentSession): string {
-  const trimmed = item.title?.trim();
-  return trimmed || "新会话";
-}
-
-function sessionProjectLabel(cwd?: string): string {
-  if (!cwd?.trim()) return "无项目";
-  if (isNoiseProjectPath(cwd) || cwd.endsWith("/agent-scratch")) return "无项目";
-  return projectDisplayName(cwd);
-}
-
 export function CodingArchivedSettingsPage() {
+  const { t, locale } = useT();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [busyKey, setBusyKey] = useState<string>();
   const [deleteTarget, setDeleteTarget] = useState<ArchivedAgentSession>();
+
+  const presetLabel = useCallback(
+    (id: AgentPresetId): string => {
+      const key = `settings.agentPreset.${id}` as MessageKey;
+      return t(key);
+    },
+    [t],
+  );
+
+  const formatArchivedAt = useCallback(
+    (iso: string): string => {
+      const ts = Date.parse(iso);
+      if (!Number.isFinite(ts)) return iso;
+      return formatLocaleDate(
+        ts,
+        { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+        locale,
+      );
+    },
+    [locale],
+  );
+
+  const sessionTitle = useCallback(
+    (item: ArchivedAgentSession): string => {
+      const trimmed = item.title?.trim();
+      return trimmed || t("settings.archived.newSession");
+    },
+    [t],
+  );
+
+  const sessionProjectLabel = useCallback(
+    (cwd?: string): string => {
+      if (!cwd?.trim()) return t("settings.archived.noProject");
+      if (isNoiseProjectPath(cwd) || cwd.endsWith("/agent-scratch")) {
+        return t("settings.archived.noProject");
+      }
+      return projectDisplayName(cwd);
+    },
+    [t],
+  );
 
   const archivedQuery = useQuery({
     queryKey: ["agent", "archived-sessions"],
@@ -92,13 +102,13 @@ export function CodingArchivedSettingsPage() {
         sessionTitle(item),
         sessionProjectLabel(item.cwd),
         item.cwd ?? "",
-        PRESET_LABELS[item.presetId] ?? item.presetId,
+        presetLabel(item.presetId),
       ]
         .join(" ")
         .toLowerCase();
       return terms.every((term) => haystack.includes(term));
     });
-  }, [items, query]);
+  }, [items, presetLabel, query, sessionProjectLabel, sessionTitle]);
 
   async function handleRestore(item: ArchivedAgentSession) {
     const key = `${item.presetId}:${item.sessionId}`;
@@ -113,9 +123,14 @@ export function CodingArchivedSettingsPage() {
         queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
       ]);
       const projectLabel = sessionProjectLabel(item.cwd);
-      toast.success(`已恢复「${sessionTitle(item)}」至 ${projectLabel}`);
+      toast.success(
+        t("settings.archived.restoredToast", {
+          title: sessionTitle(item),
+          project: projectLabel,
+        }),
+      );
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "无法恢复对话。");
+      toast.error(reason instanceof Error ? reason.message : t("settings.archived.restoreError"));
     } finally {
       setBusyKey(undefined);
     }
@@ -135,9 +150,9 @@ export function CodingArchivedSettingsPage() {
         queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
         queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
       ]);
-      toast.success("已永久删除对话");
+      toast.success(t("settings.archived.deletedToast"));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "无法删除对话。");
+      toast.error(reason instanceof Error ? reason.message : t("settings.archived.deleteError"));
     } finally {
       setBusyKey(undefined);
       setDeleteTarget(undefined);
@@ -147,11 +162,8 @@ export function CodingArchivedSettingsPage() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">已归档对话</h1>
-        <p className="m-0 text-sm text-muted-foreground">
-          已归档的对话不会出现在 Coding
-          侧栏，也无法继续发送消息。恢复后会回到原来的项目或「最近」列表。
-        </p>
+        <h1 className="m-0 text-2xl font-semibold">{t("settings.archived.title")}</h1>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.archived.subtitle")}</p>
       </header>
 
       {!isDesktop ? (
@@ -160,15 +172,13 @@ export function CodingArchivedSettingsPage() {
             <EmptyMedia variant="icon">
               <Archive />
             </EmptyMedia>
-            <EmptyTitle>仅在桌面客户端可用</EmptyTitle>
-            <EmptyDescription>
-              请在 Mac 端 SoloLab 中查看和管理已归档的 Coding 对话。
-            </EmptyDescription>
+            <EmptyTitle>{t("settings.archived.desktopOnlyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("settings.archived.desktopOnlyDesc")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : archivedQuery.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
-          正在读取已归档对话…
+          {t("settings.archived.loading")}
         </p>
       ) : archivedQuery.isError ? (
         <Card className="border border-border bg-muted py-0 ring-0">
@@ -176,7 +186,7 @@ export function CodingArchivedSettingsPage() {
             <p role="alert" className="m-0 text-sm text-destructive">
               {archivedQuery.error instanceof Error
                 ? archivedQuery.error.message
-                : "无法读取已归档对话，请稍后重试。"}
+                : t("settings.archived.loadError")}
             </p>
             <Button
               type="button"
@@ -184,7 +194,7 @@ export function CodingArchivedSettingsPage() {
               variant="outline"
               onClick={() => void archivedQuery.refetch()}
             >
-              重试
+              {t("common.retry")}
             </Button>
           </CardContent>
         </Card>
@@ -194,10 +204,8 @@ export function CodingArchivedSettingsPage() {
             <EmptyMedia variant="icon">
               <Archive />
             </EmptyMedia>
-            <EmptyTitle>暂无已归档对话</EmptyTitle>
-            <EmptyDescription>
-              在 Coding 左侧会话菜单点击「归档」，对话会收纳到这里，随时可以恢复。
-            </EmptyDescription>
+            <EmptyTitle>{t("settings.archived.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("settings.archived.emptyDesc")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -210,14 +218,16 @@ export function CodingArchivedSettingsPage() {
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="按标题、项目或 Agent 搜索已归档对话…"
-              aria-label="搜索已归档对话"
+              placeholder={t("settings.archived.searchPlaceholder")}
+              aria-label={t("settings.archived.searchAria")}
               className="pl-9"
             />
           </div>
 
           {filtered.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的已归档对话</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {t("settings.archived.noMatch")}
+            </p>
           ) : (
             <Card className="gap-0 border border-border bg-muted py-0 ring-0">
               <CardContent className="divide-y divide-border">
@@ -232,13 +242,17 @@ export function CodingArchivedSettingsPage() {
                         <ItemDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                           <span className="inline-flex items-center gap-1">
                             <AgentIcon presetId={item.presetId} className="size-3.5" />
-                            {PRESET_LABELS[item.presetId] ?? item.presetId}
+                            {presetLabel(item.presetId)}
                           </span>
                           <span className="inline-flex items-center gap-1" title={item.cwd}>
                             <Folder aria-hidden="true" className="size-3" />
                             {projectLabel}
                           </span>
-                          <span>归档于 {formatArchivedAt(item.archivedAt)}</span>
+                          <span>
+                            {t("settings.archived.archivedAt", {
+                              time: formatArchivedAt(item.archivedAt),
+                            })}
+                          </span>
                         </ItemDescription>
                       </ItemContent>
                       <ItemActions className="ml-auto shrink-0 gap-1.5">
@@ -250,15 +264,17 @@ export function CodingArchivedSettingsPage() {
                           onClick={() => void handleRestore(item)}
                         >
                           <RotateCcw className="size-3.5" />
-                          恢复
+                          {t("settings.archived.restore")}
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
                           className="text-muted-foreground hover:text-destructive"
-                          aria-label={`删除 ${sessionTitle(item)}`}
-                          title="删除对话"
+                          aria-label={t("settings.archived.deleteAria", {
+                            title: sessionTitle(item),
+                          })}
+                          title={t("settings.archived.deleteTitle")}
                           disabled={busy}
                           onClick={() => setDeleteTarget(item)}
                         >
@@ -282,21 +298,22 @@ export function CodingArchivedSettingsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除对话？</AlertDialogTitle>
+            <AlertDialogTitle>{t("settings.archived.deleteConfirmTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              「{deleteTarget ? sessionTitle(deleteTarget) : ""}」将从 SoloLab
-              中永久移除，此操作无法撤销。
+              {t("settings.archived.deleteConfirmDesc", {
+                title: deleteTarget ? sessionTitle(deleteTarget) : "",
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 if (deleteTarget) void handleDelete(deleteTarget);
               }}
             >
-              删除对话
+              {t("settings.archived.deleteTitle")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -12,6 +12,7 @@ import {
   type ExternalMcpTransport,
   type McpKeyValue,
 } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 import { shellQuote, splitCommandLine } from "./launch-config.ts";
 
 export type ExternalAppTargetId =
@@ -33,44 +34,60 @@ export type ExternalAppTargetInfo = {
 export const EXTERNAL_APP_TARGETS: readonly ExternalAppTargetInfo[] = [
   {
     id: "generic",
-    label: "通用 JSON",
-    hint: "适用于 Cursor、Cherry Studio、Windsurf 等支持 Streamable HTTP 的客户端（如 mcp.json）",
+    get label() {
+      return t("plugins.target.generic.label");
+    },
+    get hint() {
+      return t("plugins.target.generic.hint");
+    },
     language: "json",
   },
   {
     id: "claude-code",
     label: "Claude Code",
-    hint: "在系统终端运行以下命令，把选中的 SoloLab MCP 加进 Claude Code",
+    get hint() {
+      return t("plugins.target.claudeCode.hint");
+    },
     language: "bash",
   },
   {
     id: "codex",
     label: "Codex CLI",
-    hint: "追加到 ~/.codex/config.toml",
+    get hint() {
+      return t("plugins.target.codex.hint");
+    },
     language: "toml",
   },
   {
     id: "pi",
     label: "Pi CLI",
-    hint: "在系统终端运行以下命令，把选中的 SoloLab MCP 加进 ~/.pi/agent/mcp.json",
+    get hint() {
+      return t("plugins.target.pi.hint");
+    },
     language: "bash",
   },
   {
     id: "antigravity",
     label: "Antigravity",
-    hint: "添加到 ~/.gemini/antigravity/mcp_config.json",
+    get hint() {
+      return t("plugins.target.antigravity.hint");
+    },
     language: "json",
   },
   {
     id: "vscode",
     label: "VS Code",
-    hint: "添加到工作区 .vscode/mcp.json 或用户配置 mcp.json",
+    get hint() {
+      return t("plugins.target.vscode.hint");
+    },
     language: "json",
   },
   {
     id: "claude-desktop",
     label: "Claude Desktop",
-    hint: "通过 mcp-remote 桥接本机 HTTP MCP，添加到 claude_desktop_config.json",
+    get hint() {
+      return t("plugins.target.claudeDesktop.hint");
+    },
     language: "json",
   },
 ];
@@ -203,65 +220,64 @@ export function validateExternalMcpDraft(
   ignoreName?: string,
 ): string | undefined {
   const name = draft.name.trim();
-  if (!name) return "请填写 MCP 服务名称";
+  if (!name) return t("plugins.validate.nameRequired");
   if (!MCP_NAME_RE.test(name)) {
-    return "名称只能包含英文字母、数字、点（.）、下划线（_）和连字符（-）";
+    return t("plugins.validate.nameFormat");
   }
   if (BUILTIN_ID_SET.has(name.toLowerCase())) {
-    return `「${name}」是 SoloLab 内置 MCP 保留名称，请换一个名称`;
+    return t("plugins.validate.nameReserved", { name });
   }
   const ignoreLower = ignoreName?.trim().toLowerCase();
   const conflict = existingNames.some((item) => {
     const lower = item.trim().toLowerCase();
     return lower === name.toLowerCase() && lower !== ignoreLower;
   });
-  if (conflict) return `已存在名为「${name}」的外部 MCP 服务`;
+  if (conflict) return t("plugins.validate.nameDuplicate", { name });
 
   if (draft.description.trim().length > 200) {
-    return "说明文字不能超过 200 个字符";
+    return t("plugins.validate.descTooLong");
   }
 
   if (draft.transport === "stdio") {
     const parts = splitCommandLine(draft.commandLine);
-    if (parts.length === 0)
-      return "请填写启动命令，例如 npx -y @modelcontextprotocol/server-github";
+    if (parts.length === 0) return t("plugins.validate.commandRequired");
     const envPairs = filterValidPairs(draft.env);
     const seen = new Set<string>();
     for (const pair of envPairs) {
-      if (!pair.name) return "环境变量名称不能为空";
+      if (!pair.name) return t("plugins.validate.envNameEmpty");
       if (pair.name.includes("=") || /[\0\r\n]/.test(pair.name)) {
-        return `环境变量名不合法：${pair.name}`;
+        return t("plugins.validate.envNameInvalid", { name: pair.name });
       }
-      if (seen.has(pair.name)) return `环境变量 ${pair.name} 重复`;
+      if (seen.has(pair.name)) return t("plugins.validate.envDuplicate", { name: pair.name });
       seen.add(pair.name);
     }
     return undefined;
   }
 
   const rawUrl = draft.url.trim();
-  if (!rawUrl) return "请填写远程 MCP 地址";
+  if (!rawUrl) return t("plugins.validate.urlRequired");
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return "请输入合法的 http 或 https URL";
+    return t("plugins.validate.urlInvalid");
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return "远程 MCP 地址只支持 http 或 https 协议";
+    return t("plugins.validate.urlProtocol");
   }
 
   const headerPairs = filterValidPairs(draft.headers);
   const seenHeaders = new Set<string>();
   for (const pair of headerPairs) {
-    if (!pair.name) return "HTTP 请求头名称不能为空";
+    if (!pair.name) return t("plugins.validate.headerNameEmpty");
     if (!HTTP_HEADER_NAME_RE.test(pair.name)) {
-      return `HTTP 请求头名称不合法：${pair.name}`;
+      return t("plugins.validate.headerNameInvalid", { name: pair.name });
     }
     if (/[\0\r\n]/.test(pair.value)) {
-      return `HTTP 请求头 ${pair.name} 的值不能包含换行`;
+      return t("plugins.validate.headerValueNewline", { name: pair.name });
     }
     const lower = pair.name.toLowerCase();
-    if (seenHeaders.has(lower)) return `HTTP 请求头 ${pair.name} 重复`;
+    if (seenHeaders.has(lower)) return t("plugins.validate.headerDuplicate", { name: pair.name });
     seenHeaders.add(lower);
   }
 
@@ -392,13 +408,13 @@ function parseSingleEntry(
 ): { item?: ExternalMcpServerInput; warning?: string } {
   const cleanName = name.trim();
   if (!MCP_NAME_RE.test(cleanName)) {
-    return { warning: `已跳过「${name}」：名称格式不支持` };
+    return { warning: t("plugins.import.skipNameFormat", { name }) };
   }
   if (BUILTIN_ID_SET.has(cleanName.toLowerCase())) {
-    return { warning: `已跳过「${cleanName}」：与 SoloLab 内置 MCP 重名` };
+    return { warning: t("plugins.import.skipBuiltin", { name: cleanName }) };
   }
   if (existingLower.has(cleanName.toLowerCase())) {
-    return { warning: `已跳过「${cleanName}」：已存在同名外部 MCP` };
+    return { warning: t("plugins.import.skipDuplicate", { name: cleanName }) };
   }
 
   const description = typeof spec.description === "string" ? spec.description.trim() : "";
@@ -410,7 +426,7 @@ function parseSingleEntry(
       : [];
     const env = parseKeyValueField(spec.env);
     if (!env) {
-      return { warning: `已跳过「${cleanName}」：env 字段格式不正确` };
+      return { warning: t("plugins.import.skipEnvFormat", { name: cleanName }) };
     }
     return {
       item: {
@@ -436,14 +452,14 @@ function parseSingleEntry(
     try {
       parsed = new URL(rawUrl);
     } catch {
-      return { warning: `已跳过「${cleanName}」：URL 格式不合法` };
+      return { warning: t("plugins.import.skipUrlFormat", { name: cleanName }) };
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { warning: `已跳过「${cleanName}」：仅支持 http / https 地址` };
+      return { warning: t("plugins.import.skipUrlProtocol", { name: cleanName }) };
     }
     const headers = parseKeyValueField(spec.headers);
     if (!headers) {
-      return { warning: `已跳过「${cleanName}」：headers 字段格式不正确` };
+      return { warning: t("plugins.import.skipHeadersFormat", { name: cleanName }) };
     }
     return {
       item: {
@@ -457,7 +473,7 @@ function parseSingleEntry(
     };
   }
 
-  return { warning: `已跳过「${cleanName}」：缺少 command 或 url` };
+  return { warning: t("plugins.import.skipMissingEndpoint", { name: cleanName }) };
 }
 
 /**
@@ -480,11 +496,11 @@ export function parseMcpJsonImport(
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { items: [], warnings: [], error: "JSON 格式不正确，请检查括号与引号" };
+    return { items: [], warnings: [], error: t("plugins.import.errorJsonSyntax") };
   }
 
   if (!isRecord(parsed)) {
-    return { items: [], warnings: [], error: "顶层结构必须是 JSON 对象" };
+    return { items: [], warnings: [], error: t("plugins.import.errorRootObject") };
   }
 
   let map: Record<string, unknown> | undefined;
@@ -509,7 +525,7 @@ export function parseMcpJsonImport(
 
   for (const [name, value] of Object.entries(map)) {
     if (!isRecord(value)) {
-      warnings.push(`已跳过「${name}」：配置值必须是对象`);
+      warnings.push(t("plugins.import.skipNotObject", { name }));
       continue;
     }
     const res = parseSingleEntry(name, value, existingLower);
@@ -524,7 +540,7 @@ export function parseMcpJsonImport(
   }
 
   if (items.length === 0 && warnings.length === 0) {
-    return { items: [], warnings: [], error: "未在 JSON 中找到可用的 MCP 服务配置" };
+    return { items: [], warnings: [], error: t("plugins.import.errorEmpty") };
   }
 
   return { items, warnings };

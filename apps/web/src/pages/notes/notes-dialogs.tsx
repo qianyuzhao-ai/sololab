@@ -2,6 +2,7 @@ import type { PageTreeNode } from "@sololab/desktop/api";
 import { useEffect, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { canMovePage, findTrail, flattenPages, pageTitle, parentIdOf } from "./page-tree.ts";
 import { PageTreeRow } from "./page-tree-row.tsx";
 
@@ -18,6 +19,7 @@ export function MoveDialog({
   onMove: (id: string, parentId: string | null) => Promise<void>;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useT();
   const [error, setError] = useState<string>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换一个要挪的页面就清掉上次的报错。
   useEffect(() => setError(undefined), [pageId]);
@@ -39,17 +41,21 @@ export function MoveDialog({
       open={Boolean(page)}
       onOpenChange={onOpenChange}
       size="s"
-      title={page ? `把「${pageTitle(page.title)}」移到…` : "移到…"}
+      title={
+        page
+          ? t("notes.moveDialog.title", { title: pageTitle(page.title) })
+          : t("notes.moveDialog.fallbackTitle")
+      }
       footer={
         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-          取消
+          {t("common.cancel")}
         </Button>
       }
     >
       <div className="flex max-h-80 flex-col overflow-auto">
         {pageId &&
           [
-            { id: null, title: "最外层", depth: 0, icon: null },
+            { id: null, title: t("notes.moveDialog.topLevel"), depth: 0, icon: null },
             ...flattenPages(tree).map((target) => ({ ...target, depth: target.depth + 1 })),
           ].map((target) => (
             <PageTreeRow

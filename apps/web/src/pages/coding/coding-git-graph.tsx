@@ -32,6 +32,7 @@ import {
   formatCommitTime,
   UNCOMMITTED_COMMIT_SHA,
 } from "../../lib/coding/git-graph.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
 const ROW_HEIGHT = 32;
@@ -151,6 +152,7 @@ export function CodingGitGraph({
   onToggleBranchDrawer?: () => void;
   className?: string;
 }) {
+  const { t } = useT();
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const trimmedSearch = search.trim();
   const isFilteredBySearch = Boolean(trimmedSearch);
@@ -173,13 +175,13 @@ export function CodingGitGraph({
       sha: UNCOMMITTED_COMMIT_SHA,
       shortSha: "",
       parents: overview.headSha ? [overview.headSha] : [],
-      subject: `未提交的改动（${overview.uncommittedCount} 个文件）`,
-      authorName: "工作区",
+      subject: t("git.graph.uncommittedSubject", { count: overview.uncommittedCount }),
+      authorName: t("git.graph.workingTreeAuthor"),
       authorEmail: "",
       timestamp: 0,
     };
     return [synthetic, ...commits];
-  }, [commits, overview, showUncommittedNode]);
+  }, [commits, overview, showUncommittedNode, t]);
 
   const { rows: graphRows, maxLanes } = useMemo(
     () => computeCommitGraph(displayItems, { filtered: isFilteredBySearch }),
@@ -209,7 +211,7 @@ export function CodingGitGraph({
 
   return (
     <section
-      aria-label="提交记录树"
+      aria-label={t("git.graph.aria")}
       className={cn("@container flex h-full min-h-0 flex-col bg-background", className)}
     >
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
@@ -219,12 +221,12 @@ export function CodingGitGraph({
             size="sm"
             variant={branchDrawerOpen ? "secondary" : "outline"}
             onClick={onToggleBranchDrawer}
-            aria-label="切换分支栏"
+            aria-label={t("git.graph.toggleBranchesAria")}
             aria-pressed={branchDrawerOpen}
             className="h-7 shrink-0 gap-1 px-2 text-xs"
           >
             <GitBranch aria-hidden="true" className="size-3.5" />
-            <span className="max-w-24 truncate">{activeFilterBadge ?? "全部分支"}</span>
+            <span className="max-w-24 truncate">{activeFilterBadge ?? t("git.branches.all")}</span>
           </Button>
         )}
         <InputGroup className="h-7 min-w-0 flex-1">
@@ -237,8 +239,8 @@ export function CodingGitGraph({
             onKeyDown={(event) => {
               if (event.key === "Escape") onSearchChange("");
             }}
-            placeholder="搜索提交信息、哈希或作者…"
-            aria-label="搜索提交记录"
+            placeholder={t("git.graph.searchPlaceholder")}
+            aria-label={t("git.graph.searchAria")}
             className="text-xs"
           />
           {search && (
@@ -247,7 +249,7 @@ export function CodingGitGraph({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="清空提交搜索"
+                aria-label={t("git.graph.clearSearchAria")}
                 onClick={() => onSearchChange("")}
                 className="size-5"
               >
@@ -262,7 +264,7 @@ export function CodingGitGraph({
             variant="secondary"
             size="xs"
             onClick={onClearRefFilter}
-            title={`当前仅看 ${activeFilterBadge}，点击切回全部分支`}
+            title={t("git.graph.clearFilterTitle", { ref: activeFilterBadge })}
             className="h-6 max-w-40 shrink-0 gap-1 rounded-md px-2 text-xs"
           >
             <GitBranch aria-hidden="true" className="size-3 shrink-0" />
@@ -274,7 +276,7 @@ export function CodingGitGraph({
 
       <div
         role="listbox"
-        aria-label="提交历史列表"
+        aria-label={t("git.graph.listAria")}
         tabIndex={0}
         onKeyDown={handleListKeyDown}
         className="min-h-0 flex-1 overflow-auto overscroll-contain outline-none"
@@ -285,7 +287,7 @@ export function CodingGitGraph({
             className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground"
           >
             <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-            正在读取提交记录…
+            {t("git.graph.loading")}
           </p>
         ) : error ? (
           <p role="alert" className="px-3 py-4 text-xs text-destructive">
@@ -294,10 +296,10 @@ export function CodingGitGraph({
         ) : displayItems.length === 0 ? (
           <p className="px-3 py-4 text-xs text-muted-foreground">
             {isFilteredBySearch
-              ? "没有找到匹配的提交记录。"
+              ? t("git.graph.noMatches")
               : overview?.unborn
-                ? "当前仓库还没有任何提交记录。"
-                : "当前分支暂无提交记录。"}
+                ? t("git.graph.unbornEmpty")
+                : t("git.graph.branchEmpty")}
           </p>
         ) : (
           <div className="flex flex-col py-0.5">
@@ -358,7 +360,9 @@ export function CodingGitGraph({
                     className="hidden w-20 shrink-0 truncate text-right text-[11px] text-muted-foreground tabular-nums @sm:block"
                     title={!isSynthetic ? formatCommitDateTime(commit.timestamp) : undefined}
                   >
-                    {isSynthetic ? "工作区" : formatCommitTime(commit.timestamp)}
+                    {isSynthetic
+                      ? t("git.graph.workingTreeAuthor")
+                      : formatCommitTime(commit.timestamp)}
                   </span>
                 </button>
               );
@@ -376,13 +380,13 @@ export function CodingGitGraph({
                       {actions.onStageAll && (
                         <ContextMenuItem disabled={actions.busy} onSelect={actions.onStageAll}>
                           <Plus aria-hidden="true" />
-                          暂存全部改动
+                          {t("git.graph.stageAll")}
                         </ContextMenuItem>
                       )}
                       {actions.onSaveStash && !overview?.unborn && (
                         <ContextMenuItem disabled={actions.busy} onSelect={actions.onSaveStash}>
                           <Archive aria-hidden="true" />
-                          储藏工作区改动…
+                          {t("git.graph.stashChanges")}
                         </ContextMenuItem>
                       )}
                       {actions.onDiscardAll && (
@@ -394,7 +398,7 @@ export function CodingGitGraph({
                             className="text-destructive focus:text-destructive"
                           >
                             <RotateCcw aria-hidden="true" />
-                            丢弃全部未暂存改动…
+                            {t("git.graph.discardAll")}
                           </ContextMenuItem>
                         </>
                       )}
@@ -421,7 +425,7 @@ export function CodingGitGraph({
                         onSelect={() => actions.onCreateBranchFromCommit?.(commit)}
                       >
                         <GitBranch aria-hidden="true" />
-                        基于此提交新建分支…
+                        {t("git.graph.newBranchFromCommit")}
                       </ContextMenuItem>
                     )}
                     {actions.onCreateTagFromCommit && (
@@ -430,7 +434,7 @@ export function CodingGitGraph({
                         onSelect={() => actions.onCreateTagFromCommit?.(commit)}
                       >
                         <Tag aria-hidden="true" />
-                        在此提交创建标签…
+                        {t("git.graph.newTagFromCommit")}
                       </ContextMenuItem>
                     )}
                     {actions.onCheckoutCommit && (
@@ -439,7 +443,7 @@ export function CodingGitGraph({
                         onSelect={() => actions.onCheckoutCommit?.(commit)}
                       >
                         <GitCommitHorizontal aria-hidden="true" />
-                        检出此提交（游离 HEAD）…
+                        {t("git.graph.checkoutCommit")}
                       </ContextMenuItem>
                     )}
                     {(actions.onCherryPickCommit ||
@@ -451,7 +455,7 @@ export function CodingGitGraph({
                         onSelect={() => actions.onCherryPickCommit?.(commit)}
                       >
                         <GitBranch aria-hidden="true" />
-                        拣选此提交（Cherry-pick）
+                        {t("git.graph.cherryPickCommit")}
                       </ContextMenuItem>
                     )}
                     {actions.onRevertCommit && (
@@ -460,7 +464,7 @@ export function CodingGitGraph({
                         onSelect={() => actions.onRevertCommit?.(commit)}
                       >
                         <Undo2 aria-hidden="true" />
-                        撤销此提交（Revert）…
+                        {t("git.graph.revertCommit")}
                       </ContextMenuItem>
                     )}
                     {actions.onResetCommit && (
@@ -470,21 +474,21 @@ export function CodingGitGraph({
                         className="text-destructive focus:text-destructive"
                       >
                         <History aria-hidden="true" />
-                        重置当前分支到此提交…
+                        {t("git.graph.resetToCommit")}
                       </ContextMenuItem>
                     )}
                     {hasCommitActions && <ContextMenuSeparator />}
                     <ContextMenuItem onSelect={() => copyText(commit.sha)}>
                       <Copy aria-hidden="true" />
-                      复制完整哈希（{commit.shortSha}）
+                      {t("git.graph.copyFullHash", { shortSha: commit.shortSha })}
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => copyText(commit.shortSha)}>
                       <Copy aria-hidden="true" />
-                      复制短哈希
+                      {t("git.graph.copyShortHash")}
                     </ContextMenuItem>
                     <ContextMenuItem onSelect={() => copyText(commit.subject)}>
                       <Copy aria-hidden="true" />
-                      复制提交信息
+                      {t("git.graph.copyMessage")}
                     </ContextMenuItem>
                   </ContextMenuContent>
                 </ContextMenu>
@@ -503,10 +507,10 @@ export function CodingGitGraph({
                   {loadingMore ? (
                     <>
                       <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-                      正在加载更多…
+                      {t("git.graph.loadingMore")}
                     </>
                   ) : (
-                    "加载更多提交"
+                    t("git.graph.loadMore")
                   )}
                 </Button>
               </div>

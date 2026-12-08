@@ -1,7 +1,8 @@
 /**
  * 用量与配额界面的纯格式化与计算函数（菜单栏 Popover 与设置用量页共用）。
  */
-import type { QuotaWindow, SubscriptionTier } from "@sololab/desktop/api";
+import type { AppLocale, QuotaWindow, SubscriptionTier } from "@sololab/desktop/api";
+import { getLocale, tFor } from "./i18n/index.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -17,17 +18,17 @@ export function tierLabel(tier: SubscriptionTier | undefined): string | null {
   return null;
 }
 
-export function quotaGroupTitle(name: string): string {
+export function quotaGroupTitle(name: string, locale: AppLocale = getLocale()): string {
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
-    return "第三方模型";
+    return tFor(locale, "usage.group.thirdParty");
   }
   return name;
 }
 
-export function quotaWindowLabel(window: QuotaWindow): string {
-  return window === "5h" ? "5 小时" : "本周";
+export function quotaWindowLabel(window: QuotaWindow, locale: AppLocale = getLocale()): string {
+  return tFor(locale, window === "5h" ? "usage.window.5h" : "usage.window.weekly");
 }
 
 export function formatRemainingPercent(fraction: number): number {
@@ -51,14 +52,18 @@ export function remainingTimeRatio(
   return Math.min(1, Math.max(0, remainingMs / WINDOW_DURATION_MS[window]));
 }
 
-export function formatResetCountdown(resetTime: string | null, nowMs: number): string {
-  if (!resetTime) return "本周期未使用";
+export function formatResetCountdown(
+  resetTime: string | null,
+  nowMs: number,
+  locale: AppLocale = getLocale(),
+): string {
+  if (!resetTime) return tFor(locale, "usage.reset.unused");
   const resetMs = Date.parse(resetTime);
-  if (!Number.isFinite(resetMs)) return "本周期未使用";
+  if (!Number.isFinite(resetMs)) return tFor(locale, "usage.reset.unused");
   const diffMs = resetMs - nowMs;
   // 超过重置时间 1 分钟仍未更新，说明界面显示的是跨周期前的旧缓存。
-  if (diffMs < -60_000) return "周期已重置，待刷新";
-  if (diffMs <= 60_000) return "即将重置";
+  if (diffMs < -60_000) return tFor(locale, "usage.reset.stale");
+  if (diffMs <= 60_000) return tFor(locale, "usage.reset.soon");
 
   const totalMinutes = Math.ceil(diffMs / 60_000);
   const days = Math.floor(totalMinutes / (60 * 24));
@@ -66,12 +71,16 @@ export function formatResetCountdown(resetTime: string | null, nowMs: number): s
   const minutes = totalMinutes % 60;
 
   if (days > 0) {
-    return hours > 0 ? `重置倒计时 ${days}天 ${hours}小时` : `重置倒计时 ${days}天`;
+    return hours > 0
+      ? tFor(locale, "usage.reset.daysHours", { days, hours })
+      : tFor(locale, "usage.reset.days", { days });
   }
   if (hours > 0) {
-    return minutes > 0 ? `重置倒计时 ${hours}小时 ${minutes}分` : `重置倒计时 ${hours}小时`;
+    return minutes > 0
+      ? tFor(locale, "usage.reset.hoursMinutes", { hours, minutes })
+      : tFor(locale, "usage.reset.hours", { hours });
   }
-  return `重置倒计时 ${minutes}分`;
+  return tFor(locale, "usage.reset.minutes", { minutes });
 }
 
 export function formatTokens(count: number): string {

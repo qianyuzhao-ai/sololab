@@ -1,6 +1,6 @@
+import { isLocalePreference, type LocalePreference, resolveAppLocale } from "@sololab/desktop/api";
 import { useSyncExternalStore } from "react";
-import { syncWindowTheme } from "./desktop.ts";
-import { isDesktop } from "./platform.ts";
+import { desktop, isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
 export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
@@ -59,6 +59,7 @@ export function notesContentWidthClass(width: ContentWidth): string {
 
 export type Preferences = {
   theme: "system" | "light" | "dark";
+  locale: LocalePreference;
   codingFollowUp: "steer" | "queue";
   codingRestoreLastSession: boolean;
   codingDefaultPermission: CodingDefaultPermission;
@@ -69,6 +70,7 @@ export type Preferences = {
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
+  locale: "system",
   codingFollowUp: "queue",
   codingRestoreLastSession: true,
   codingDefaultPermission: "agent",
@@ -104,6 +106,7 @@ export function parsePreferences(raw: string | null): Preferences {
         : "agent";
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
+      locale: isLocalePreference(value?.locale) ? value.locale : "system",
       codingFollowUp: value?.codingFollowUp === "steer" ? "steer" : "queue",
       codingRestoreLastSession:
         typeof value?.codingRestoreLastSession === "boolean"
@@ -136,7 +139,9 @@ function read(): Preferences {
 let current = read();
 const listeners = new Set<() => void>();
 const darkQuery =
-  typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : undefined;
 
 /** 照 shadcn 的做法，深色就给 <html> 加 .dark。「跟随系统」看系统当前的深浅色。 */
 export function isDarkTheme(theme: Preferences["theme"], systemDark: boolean): boolean {
@@ -148,8 +153,12 @@ function apply() {
     "dark",
     isDarkTheme(current.theme, darkQuery?.matches ?? false),
   );
-  // Mac App 里，红绿灯和窗口外观跟的是窗口自己的设置，不看网页的 .dark，要单独同步。
-  if (isDesktop) void syncWindowTheme(current.theme).catch(() => {});
+  document.documentElement.lang = resolveAppLocale(current.locale, navigator.language);
+  // Mac App 里，红绿灯和窗口外观、顶部菜单栏、托盘提示由主进程控制，要单独同步。
+  if (isDesktop) {
+    void (desktop().app?.setTheme?.(current.theme) ?? Promise.resolve()).catch(() => {});
+    void (desktop().app?.setLocale?.(current.locale) ?? Promise.resolve()).catch(() => {});
+  }
 }
 
 if (typeof window !== "undefined") {

@@ -125,6 +125,7 @@ import {
   pastedAttachments,
   pickAttachments as pickAttachmentPaths,
 } from "../../lib/desktop.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { codingContentWidthClass, usePreferences } from "../../lib/preferences.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
@@ -247,6 +248,10 @@ type CodingMainProps = {
   sessionId?: string;
   sessionPresetId?: AgentPresetId;
   sessionState?: AgentSessionState;
+  /** 仅包含当前会话关联的子智能体会话状态，用于实时展示子步骤。 */
+  childSessions?: Readonly<Record<string, AgentSessionState>>;
+  /** 停止支持取消的 ACP 原生子智能体会话。 */
+  onCancelSubagent?: (subagentSessionId: string) => Promise<void> | void;
   draftConfigOptions?: SessionConfigOption[];
   draftModes?: SessionModeState;
   draftAvailableCommands?: AvailableCommand[];
@@ -310,6 +315,8 @@ function CodingMainContent({
   sessionId,
   sessionPresetId,
   sessionState,
+  childSessions,
+  onCancelSubagent,
   draftConfigOptions,
   draftModes,
   draftAvailableCommands,
@@ -344,6 +351,8 @@ function CodingMainContent({
   onOpenWorktreeProject,
   hideTurnNav = false,
 }: CodingMainProps) {
+  const { t, locale } = useT();
+  const intlLocale = locale === "en" ? "en-US" : "zh-CN";
   const sectionRef = useRef<HTMLElement>(null);
   const preferences = usePreferences();
   const contentWidthClass = codingContentWidthClass(preferences.codingContentWidth);
@@ -507,8 +516,12 @@ function CodingMainContent({
     usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
   const contextLabel =
     contextPercent === undefined
-      ? "上下文用量暂无数据"
-      : `上下文已用 ${contextPercent}%（${usage?.used.toLocaleString()} / ${usage?.size.toLocaleString()} tokens）`;
+      ? t("coding.main.contextEmpty")
+      : t("coding.main.contextUsed", {
+          percent: contextPercent,
+          used: usage?.used.toLocaleString(intlLocale) ?? "0",
+          size: usage?.size.toLocaleString(intlLocale) ?? "0",
+        });
 
   // ---- 跟随最新内容往下滚 ----
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -558,10 +571,14 @@ function CodingMainContent({
       saveProjectConfigChoice(project, configId, value, sessionPresetId);
     } catch (err) {
       if (isAgentAuthRequiredError(err)) {
-        onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+        onAuthRequired(err instanceof Error ? err.message : t("coding.main.cliSignInRequired"));
         return;
       }
-      setActionError(`切换设置失败：${err instanceof Error ? err.message : String(err)}`);
+      setActionError(
+        t("coding.main.switchOptionError", {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
     } finally {
       setUpdatingConfig(false);
     }
@@ -587,10 +604,14 @@ function CodingMainContent({
       saveProjectConfigChoice(project, "mode", modeId, sessionPresetId);
     } catch (err) {
       if (isAgentAuthRequiredError(err)) {
-        onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+        onAuthRequired(err instanceof Error ? err.message : t("coding.main.cliSignInRequired"));
         return;
       }
-      setActionError(`切换模式失败：${err instanceof Error ? err.message : String(err)}`);
+      setActionError(
+        t("coding.main.switchModeError", {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
     } finally {
       setUpdatingConfig(false);
     }
@@ -888,7 +909,10 @@ function CodingMainContent({
       }
     } catch (err) {
       setActionError(
-        `/${command.name} 没能完成：${err instanceof Error ? err.message : String(err)}`,
+        t("coding.main.slashFailed", {
+          name: command.name,
+          detail: err instanceof Error ? err.message : String(err),
+        }),
       );
     }
   }
@@ -988,7 +1012,11 @@ function CodingMainContent({
       setComposerCursorOffset(undefined);
       setComposerFocus((value) => value + 1);
     } catch (err) {
-      setActionError(`无法添加拖入的附件：${err instanceof Error ? err.message : String(err)}`);
+      setActionError(
+        t("coding.main.dropAttachmentError", {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   }
 
@@ -1000,7 +1028,11 @@ function CodingMainContent({
         addAttachments(resolved);
       }
     } catch (err) {
-      setActionError(`无法添加粘贴的图片：${err instanceof Error ? err.message : String(err)}`);
+      setActionError(
+        t("coding.main.pasteImageError", {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   }
 
@@ -1012,7 +1044,11 @@ function CodingMainContent({
         addAttachments(resolved);
       }
     } catch (err) {
-      setActionError(`无法添加粘贴的图片：${err instanceof Error ? err.message : String(err)}`);
+      setActionError(
+        t("coding.main.pasteImageError", {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   }
 
@@ -1026,7 +1062,7 @@ function CodingMainContent({
     try {
       addAttachments(await pickAttachmentPaths());
     } catch {
-      setActionError("无法打开文件和文件夹选择器，请重试。");
+      setActionError(t("coding.main.pickAttachmentError"));
     }
   }
 
@@ -1042,7 +1078,7 @@ function CodingMainContent({
     const tokensSnapshot = tokens;
     const attachmentsSnapshot = [...attachments];
     let blocks: AgentPromptInput[];
-    let queueLabel = "附件";
+    let queueLabel = t("coding.main.attachment");
 
     if (editedInput) {
       blocks = [...editedInput];
@@ -1061,7 +1097,12 @@ function CodingMainContent({
           hasSession: Boolean(sessionId),
         });
         if (unavailable) {
-          setNotice(`/${resolution.command.name}：${unavailable}`);
+          setNotice(
+            t("coding.main.slashUnavailable", {
+              name: resolution.command.name,
+              reason: unavailable,
+            }),
+          );
           return false;
         }
         clearComposerDraft(draftKey);
@@ -1140,10 +1181,10 @@ function CodingMainContent({
       return true;
     } catch (err) {
       if (isAgentAuthRequiredError(err)) {
-        onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+        onAuthRequired(err instanceof Error ? err.message : t("coding.main.cliSignInRequired"));
         return false;
       }
-      setActionError(err instanceof Error ? err.message : "发送失败，请重试。");
+      setActionError(err instanceof Error ? err.message : t("coding.main.sendFailed"));
       return false;
     } finally {
       sendLock.current = false;
@@ -1158,7 +1199,7 @@ function CodingMainContent({
     try {
       await api.cancel({ sessionId });
     } catch {
-      setActionError("无法停止，请重试。");
+      setActionError(t("coding.main.stopFailed"));
     } finally {
       stopLock.current = false;
     }
@@ -1166,7 +1207,7 @@ function CodingMainContent({
 
   const attachmentContent = attachments.length > 0 && (
     <ul
-      aria-label="附件"
+      aria-label={t("coding.main.attachment")}
       className="flex w-full flex-nowrap items-end gap-2 overflow-x-auto overflow-y-hidden py-1"
     >
       {attachments.map((attachment) => (
@@ -1228,13 +1269,13 @@ function CodingMainContent({
   return (
     <section
       ref={sectionRef}
-      aria-label="当前会话"
+      aria-label={t("coding.main.sessionAria")}
       className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       {...dropHandlers}
     >
       {draggingFiles && (
         <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-ring bg-background/90 text-sm text-foreground">
-          松开以添加图片、文件或文件夹
+          {t("coding.main.dropOverlay")}
         </div>
       )}
       {error && (
@@ -1248,7 +1289,7 @@ function CodingMainContent({
         )}
         <MessageScrollerViewport
           ref={viewportRef}
-          aria-label="Coding 对话"
+          aria-label={t("coding.main.chatViewportAria")}
           className="coding-message-viewport"
           onWheel={releaseStick}
           onKeyDown={releaseStick}
@@ -1259,7 +1300,7 @@ function CodingMainContent({
           >
             {(restoring || loading) && turns.length === 0 ? (
               <p role="status" className="text-sm text-muted-foreground">
-                {restoring ? "正在恢复上次打开的会话…" : "正在读取对话…"}
+                {restoring ? t("coding.main.restoring") : t("coding.main.loading")}
               </p>
             ) : loadError ? (
               <div className="flex flex-col items-start gap-2">
@@ -1269,12 +1310,12 @@ function CodingMainContent({
                 <div className="flex flex-wrap items-center gap-2">
                   {onRetryLoad && (
                     <Button variant="outline" size="sm" onClick={onRetryLoad}>
-                      重试
+                      {t("coding.main.retry")}
                     </Button>
                   )}
                   {onDeleteSession && (
                     <Button variant="ghost" size="sm" onClick={onDeleteSession}>
-                      删除对话
+                      {t("coding.main.deleteSession")}
                     </Button>
                   )}
                 </div>
@@ -1295,6 +1336,9 @@ function CodingMainContent({
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
                       answerable={isLastTurn && turn.status !== "inProgress"}
+                      subagentSnapshots={sessionState?.subagents}
+                      childSessions={childSessions}
+                      onCancelSubagent={onCancelSubagent}
                     />
                     {turn === activeTurn && (
                       <p
@@ -1302,21 +1346,25 @@ function CodingMainContent({
                         className="mt-4 flex w-fit items-center gap-2 text-sm text-muted-foreground"
                       >
                         {approvals.length ? (
-                          "等待审批"
+                          t("coding.main.waitingApproval")
                         ) : (
                           <>
                             <SoloLabMascot animated className="size-5 shrink-0" />
-                            <span className="shimmer motion-reduce:shimmer-none">模型回复中</span>
+                            <span className="shimmer motion-reduce:shimmer-none">
+                              {t("coding.main.replying")}
+                            </span>
                           </>
                         )}
                       </p>
                     )}
                     {turn.status === "cancelled" && (
-                      <p className="mt-2 text-xs text-muted-foreground">已停止</p>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {t("coding.main.stopped")}
+                      </p>
                     )}
                     {turn.status === "failed" && (
                       <p role="alert" className="mt-2 break-words text-sm text-destructive">
-                        {turn.error ?? "这轮对话失败了。"}
+                        {turn.error ?? t("coding.main.turnFailed")}
                       </p>
                     )}
                   </MessageScrollerItem>
@@ -1340,20 +1388,20 @@ function CodingMainContent({
                 <h3 className="text-lg font-semibold">
                   {sessionId
                     ? sessionState?.emptyHistory
-                      ? "没有可重放的历史消息"
-                      : "从第一条消息开始"
+                      ? t("coding.main.emptyHistoryTitle")
+                      : t("coding.main.startFirstTitle")
                     : project
-                      ? "打开一个会话"
-                      : "打开一个项目"}
+                      ? t("coding.main.openSessionTitle")
+                      : t("coding.main.openProjectTitle")}
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {sessionId
                     ? sessionState?.emptyHistory
-                      ? "这条会话记录可能来自旧版外部导入或尚未产生对话。你可以直接发消息继续，或在左侧菜单归档或删除它。"
-                      : "对话和执行记录会显示在这里。"
+                      ? t("coding.main.emptyHistoryDesc")
+                      : t("coding.main.startFirstDesc")
                     : project
-                      ? "从左侧选择已有会话，或新建会话。"
-                      : "从左侧选择本地目录，开始一个 Coding 会话。"}
+                      ? t("coding.main.openSessionDesc")
+                      : t("coding.main.openProjectDesc")}
                 </p>
               </div>
             )}
@@ -1368,7 +1416,7 @@ function CodingMainContent({
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton
-          aria-label="回到最新消息"
+          aria-label={t("coding.main.scrollToLatest")}
           className="data-[direction=end]:bottom-[calc(var(--composer-height,0px)+var(--spacing)*4)]"
         />
       </MessageScroller>
@@ -1409,13 +1457,15 @@ function CodingMainContent({
                       />
                     )}
                     {voice.status === "recording"
-                      ? `实时转写中 ${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")} · 再次点击麦克风结束，Esc 取消`
+                      ? t("coding.main.voice.recording", {
+                          time: `${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")}`,
+                        })
                       : voice.status === "transcribing"
-                        ? "正在识别语音…"
-                        : "正在整理口述、去掉口水词…"}
+                        ? t("coding.main.voice.transcribing")
+                        : t("coding.main.voice.polishing")}
                   </span>
                   <Button type="button" size="xs" variant="ghost" onClick={() => voice.cancel()}>
-                    取消
+                    {t("common.cancel")}
                   </Button>
                 </div>
               )}
@@ -1424,7 +1474,7 @@ function CodingMainContent({
                   role="status"
                   className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
                 >
-                  <span>已自动去掉口水词</span>
+                  <span>{t("coding.main.voice.polished")}</span>
                   <div className="flex shrink-0 items-center gap-1">
                     <Button
                       type="button"
@@ -1432,13 +1482,13 @@ function CodingMainContent({
                       variant="ghost"
                       onClick={() => voice.restoreRaw()}
                     >
-                      还原识别原文
+                      {t("coding.main.voice.restoreRaw")}
                     </Button>
                     <Button
                       type="button"
                       size="icon-xs"
                       variant="ghost"
-                      aria-label="关闭语音整理提示"
+                      aria-label={t("coding.main.voice.dismissPolishAria")}
                       onClick={() => voice.dismissRestore()}
                     >
                       <X />
@@ -1466,14 +1516,14 @@ function CodingMainContent({
                           });
                         }}
                       >
-                        去配置
+                        {t("coding.main.voice.configure")}
                       </Button>
                     )}
                     <Button
                       type="button"
                       size="icon-xs"
                       variant="ghost"
-                      aria-label="关闭语音提示"
+                      aria-label={t("coding.main.voice.dismissErrorAria")}
                       onClick={() => voice.clearError()}
                     >
                       <X />
@@ -1500,7 +1550,7 @@ function CodingMainContent({
               )}
               {isNewChat && (
                 <section
-                  aria-label="新聊天工作区"
+                  aria-label={t("coding.main.newChatWorkspaceAria")}
                   className="flex min-w-0 flex-wrap items-center gap-1 px-1"
                 >
                   <DropdownMenu
@@ -1515,18 +1565,20 @@ function CodingMainContent({
                         className="min-w-0 max-w-56"
                         disabled={projectMenuDisabled || sending}
                         title={project}
-                        aria-label={`聊天项目，${project ? projectName(project) : "无项目"}`}
+                        aria-label={t("coding.main.chatProjectAria", {
+                          project: project ? projectName(project) : t("coding.main.noProject"),
+                        })}
                       >
                         <Folder aria-hidden="true" />
                         <span className="truncate">
-                          {project ? projectName(project) : "无项目"}
+                          {project ? projectName(project) : t("coding.main.noProject")}
                         </span>
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side="top" align="start" className="w-max">
                       <DropdownMenuItem disabled={!project} onSelect={() => onSelectProject(null)}>
                         <MessageSquare aria-hidden="true" />
-                        不在项目中聊天
+                        {t("coding.main.chatWithoutProject")}
                       </DropdownMenuItem>
                       {projects.length > 0 && <DropdownMenuSeparator />}
                       {projects.slice(0, 8).map((path) => (
@@ -1543,7 +1595,7 @@ function CodingMainContent({
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onSelect={onChooseProject}>
                         <FolderOpen aria-hidden="true" />
-                        选择新项目
+                        {t("coding.main.chooseNewProject")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -1623,9 +1675,9 @@ function CodingMainContent({
                     sendLabel={
                       activeTurn
                         ? preferences.codingFollowUp === "queue"
-                          ? "排队"
-                          : "插话"
-                        : "发送"
+                          ? t("coding.main.sendQueue")
+                          : t("coding.main.sendSteer")
+                        : t("coding.main.send")
                     }
                     sendPending={sending}
                     disabled={Boolean(loading) || Boolean(loadError)}
@@ -1637,8 +1689,8 @@ function CodingMainContent({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label="添加附件"
-                          title="添加附件"
+                          aria-label={t("coding.main.addAttachment")}
+                          title={t("coding.main.addAttachment")}
                           disabled={sending || Boolean(loading) || Boolean(loadError)}
                         >
                           <Plus />
@@ -1653,17 +1705,17 @@ function CodingMainContent({
                         className={voice.status === "recording" ? "rounded-full" : undefined}
                         aria-label={
                           voice.status === "recording"
-                            ? "结束语音输入"
+                            ? t("coding.main.voice.stopInput")
                             : voice.status === "idle"
-                              ? "语音输入"
-                              : "取消语音处理"
+                              ? t("coding.main.voice.startInput")
+                              : t("coding.main.voice.cancelProcessing")
                         }
                         title={
                           voice.status === "recording"
-                            ? "结束语音输入"
+                            ? t("coding.main.voice.stopInput")
                             : voice.status === "idle"
-                              ? "语音输入（中英混合，停顿自动转写并去口水词）"
-                              : "正在处理语音，点击取消"
+                              ? t("coding.main.voice.startTitle")
+                              : t("coding.main.voice.processingTitle")
                         }
                         aria-pressed={voice.status !== "idle"}
                         disabled={Boolean(loading) || Boolean(loadError)}
@@ -1692,10 +1744,12 @@ function CodingMainContent({
                   side="top"
                   align="start"
                   sideOffset={8}
-                  aria-label="添加附件"
+                  aria-label={t("coding.main.addAttachment")}
                   className="w-(--radix-popover-trigger-width) gap-0 border border-border p-1 ring-0"
                 >
-                  <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">添加</div>
+                  <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                    {t("coding.main.addHeading")}
+                  </div>
                   <Button
                     type="button"
                     variant="ghost"
@@ -1703,7 +1757,7 @@ function CodingMainContent({
                     onClick={() => void pickAttachments()}
                   >
                     <Paperclip aria-hidden="true" />
-                    文件和文件夹
+                    {t("coding.main.filesAndFolders")}
                   </Button>
                 </PopoverContent>
               </Popover>
@@ -1722,10 +1776,17 @@ function CodingMainContent({
                         disabled={settingsDisabled || Boolean(syncing)}
                         title={
                           sessionId
-                            ? `当前会话使用 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}（新建聊天时可切换）`
-                            : "切换或管理 Agent"
+                            ? t("coding.main.agentSessionTitle", {
+                                name:
+                                  agentOptions.find((a) => a.id === selectedAgentId)?.name ??
+                                  agentName,
+                              })
+                            : t("coding.main.agentSwitchTitle")
                         }
-                        aria-label={`Agent，当前 ${agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}`}
+                        aria-label={t("coding.main.agentAria", {
+                          name:
+                            agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName,
+                        })}
                       >
                         <AgentIcon presetId={selectedAgentId} />
                         <span className="max-w-32 truncate">
@@ -1758,7 +1819,7 @@ function CodingMainContent({
                           <DropdownMenuSeparator />
                           <DropdownMenuItem onSelect={onManageAgents}>
                             <Settings aria-hidden="true" />
-                            管理 Agent
+                            {t("coding.main.manageAgents")}
                           </DropdownMenuItem>
                         </>
                       )}
@@ -1779,7 +1840,16 @@ function CodingMainContent({
                         disabled={
                           settingsDisabled || Boolean(syncing) || (!sessionId && !canCreateDraft)
                         }
-                        aria-label={`模型和思考等级，${currentModelOption?.name ?? "模型"}${currentThoughtOption ? `，${formatThoughtLevelLabel(currentThoughtOption)}` : ""}`}
+                        aria-label={
+                          currentThoughtOption
+                            ? t("coding.main.modelWithThoughtAria", {
+                                model: currentModelOption?.name ?? t("coding.main.model"),
+                                thought: formatThoughtLevelLabel(currentThoughtOption),
+                              })
+                            : t("coding.main.modelAria", {
+                                model: currentModelOption?.name ?? t("coding.main.model"),
+                              })
+                        }
                       >
                         {model && (
                           <ModelIcon
@@ -1789,7 +1859,7 @@ function CodingMainContent({
                           />
                         )}
                         <span className="max-w-44 truncate">
-                          {currentModelOption?.name ?? model?.name ?? "模型"}
+                          {currentModelOption?.name ?? model?.name ?? t("coding.main.model")}
                         </span>
                         {currentThoughtOption && (
                           <span className="text-muted-foreground">
@@ -1890,7 +1960,9 @@ function CodingMainContent({
                       {thoughtLevel && thoughtStops.length > 0 && (
                         <div className="flex flex-col gap-2.5 px-2.5 py-2">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-muted-foreground">思考强度</span>
+                            <span className="text-muted-foreground">
+                              {t("coding.main.thoughtLevel")}
+                            </span>
                             {displayedThoughtOption && (
                               <span
                                 className={`font-medium transition-colors duration-200 ${activeThoughtTheme.text}`}
@@ -1902,7 +1974,7 @@ function CodingMainContent({
                           {thoughtStops.length > 1 && (
                             <div className="relative flex items-center">
                               <Slider
-                                aria-label="思考强度"
+                                aria-label={t("coding.main.thoughtLevel")}
                                 min={0}
                                 max={thoughtStops.length - 1}
                                 step={1}
@@ -2006,7 +2078,9 @@ function CodingMainContent({
                         disabled={
                           settingsDisabled || Boolean(syncing) || (!sessionId && !canCreateDraft)
                         }
-                        aria-label={`模式，${currentModeFormatted?.label ?? mode.currentValue}`}
+                        aria-label={t("coding.main.modeAria", {
+                          mode: currentModeFormatted?.label ?? mode.currentValue,
+                        })}
                       >
                         {currentModeFormatted?.label ?? mode.currentValue}
                       </Button>
@@ -2017,7 +2091,7 @@ function CodingMainContent({
                       className="w-72 min-w-0 max-w-(--radix-dropdown-menu-content-available-width) p-1.5"
                     >
                       <DropdownMenuLabel className="px-2 text-muted-foreground">
-                        执行与审批模式
+                        {t("coding.main.modeMenuLabel")}
                       </DropdownMenuLabel>
                       <DropdownMenuRadioGroup
                         value={mode.currentValue}
@@ -2085,17 +2159,19 @@ function CodingMainContent({
                   <PopoverContent
                     side="top"
                     align="end"
-                    aria-label="上下文用量"
+                    aria-label={t("coding.main.contextPopoverAria")}
                     className="w-72 p-3.5"
                   >
                     <div className="flex flex-col gap-3 text-sm">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="m-0 font-medium">上下文用量</p>
+                        <p className="m-0 font-medium">{t("coding.main.contextPopoverAria")}</p>
                         {contextDetails && (
                           <span
                             className={`font-mono text-xs font-medium tabular-nums ${usageTextTone(contextDetails.percent)}`}
                           >
-                            已用 {contextDetails.percent}%
+                            {t("coding.main.contextUsedPercent", {
+                              percent: contextDetails.percent,
+                            })}
                           </span>
                         )}
                       </div>
@@ -2115,14 +2191,16 @@ function CodingMainContent({
                               {formatTokens(contextDetails.size)}
                             </span>
                             <span className="text-muted-foreground">
-                              剩余 {formatTokens(contextDetails.remaining)}（
-                              {contextDetails.remainingPercent}%）
+                              {t("coding.main.contextRemaining", {
+                                remaining: formatTokens(contextDetails.remaining),
+                                percent: contextDetails.remainingPercent,
+                              })}
                             </span>
                           </div>
                         </div>
                       ) : (
                         <p className="m-0 text-xs text-muted-foreground">
-                          发送消息后显示当前会话的上下文占用。
+                          {t("coding.main.contextEmptyHint")}
                         </p>
                       )}
                     </div>
@@ -2135,23 +2213,30 @@ function CodingMainContent({
                 onOpenChange={setStatusOpen}
                 rows={[
                   ["Agent", agentName],
-                  ["项目", project ?? "无项目"],
-                  ...(currentBranch ? ([["分支", currentBranch]] as [string, string][]) : []),
-                  ["模型", currentModelOption?.name ?? "—"],
+                  [t("coding.main.status.project"), project ?? t("coding.main.noProject")],
+                  ...(currentBranch
+                    ? ([[t("coding.main.status.branch"), currentBranch]] as [string, string][])
+                    : []),
+                  [t("coding.main.model"), currentModelOption?.name ?? "—"],
                   [
-                    "思考强度",
+                    t("coding.main.thoughtLevel"),
                     currentThoughtOption ? formatThoughtLevelLabel(currentThoughtOption) : "—",
                   ],
-                  ["模式", currentModeFormatted?.label ?? "—"],
+                  [t("coding.main.status.mode"), currentModeFormatted?.label ?? "—"],
                   [
-                    "上下文",
+                    t("coding.main.status.context"),
                     usage
-                      ? `${usage.used.toLocaleString()} / ${usage.size.toLocaleString()} tokens`
-                      : "暂无数据",
+                      ? `${usage.used.toLocaleString(intlLocale)} / ${usage.size.toLocaleString(intlLocale)} tokens`
+                      : t("coding.main.status.noData"),
                   ],
                   ...resolvedLocalMcps.map((mcp): [string, string] => [
                     `${mcp.label} MCP`,
-                    `${mcp.server}（${mcp.running ? "已连接" : "未启动"}）`,
+                    t("coding.main.status.mcpState", {
+                      server: mcp.server,
+                      state: mcp.running
+                        ? t("coding.sessionPanel.mcpConnected")
+                        : t("coding.sessionPanel.mcpNotStarted"),
+                    }),
                   ]),
                 ]}
               />

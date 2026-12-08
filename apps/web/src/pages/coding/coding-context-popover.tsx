@@ -7,6 +7,7 @@ import type {
   ContextWindowBreakdown,
   ContextWindowCategory,
 } from "../../lib/coding/context-usage.ts";
+import { formatLocaleNumber, type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { formatTokens } from "../../lib/usage-format.ts";
 import { cn } from "../../lib/utils.ts";
 
@@ -21,11 +22,11 @@ const CATEGORY_SWATCH: Record<ContextCategoryId, string> = {
   remaining: "border border-border bg-muted/70",
 };
 
-const CATEGORY_TITLE: Record<Exclude<ContextPopoverView, "overview">, string> = {
-  messages: "消息明细",
-  rules: "规则与记忆",
-  skills: "技能索引",
-  mcp: "MCP 工具",
+const CATEGORY_TITLE_KEY: Record<Exclude<ContextPopoverView, "overview">, MessageKey> = {
+  messages: "plugins.context.popover.viewMessages",
+  rules: "plugins.context.cat.rules",
+  skills: "plugins.context.popover.viewSkills",
+  mcp: "plugins.context.cat.mcp",
 };
 
 function usageTextTone(percent: number): string {
@@ -61,14 +62,15 @@ export function CodingContextPopoverCard({
   onRetryBudget,
   onOpenContextBudget,
 }: CodingContextPopoverCardProps) {
+  const { t } = useT();
   const [view, setView] = useState<ContextPopoverView>(initialView);
   const [hoveredCategory, setHoveredCategory] = useState<ContextCategoryId | null>(null);
 
   if (!breakdown) {
     return (
       <div className="flex flex-col gap-2 text-sm">
-        {showTitle && <p className="m-0 font-medium">上下文窗口</p>}
-        <p className="m-0 text-xs text-muted-foreground">发送消息后显示当前会话的上下文占用。</p>
+        {showTitle && <p className="m-0 font-medium">{t("plugins.context.popover.title")}</p>}
+        <p className="m-0 text-xs text-muted-foreground">{t("plugins.context.popover.empty")}</p>
       </div>
     );
   }
@@ -83,8 +85,8 @@ export function CodingContextPopoverCard({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="返回总览"
-              title="返回总览"
+              aria-label={t("plugins.context.popover.backOverview")}
+              title={t("plugins.context.popover.backOverview")}
               onClick={() => setView("overview")}
             >
               <ArrowLeft aria-hidden="true" />
@@ -93,13 +95,13 @@ export function CodingContextPopoverCard({
               aria-hidden="true"
               className={cn("size-2.5 shrink-0 rounded-[3px]", CATEGORY_SWATCH[view])}
             />
-            <span className="truncate font-medium">{CATEGORY_TITLE[view]}</span>
+            <span className="truncate font-medium">{t(CATEGORY_TITLE_KEY[view])}</span>
           </div>
           {activeCategory && (
             <div className="flex shrink-0 items-baseline gap-2 font-mono text-xs tabular-nums">
               <span
                 className="text-muted-foreground"
-                title={`${activeCategory.tokens.toLocaleString()} tokens`}
+                title={`${formatLocaleNumber(activeCategory.tokens)} tokens`}
               >
                 {formatCategoryTokens(activeCategory)}
               </span>
@@ -126,7 +128,7 @@ export function CodingContextPopoverCard({
               className="h-7 w-full justify-between px-2 text-xs text-muted-foreground hover:text-foreground"
               onClick={onOpenContextBudget}
             >
-              <span>在插件页管理上下文占用</span>
+              <span>{t("plugins.context.popover.manageInPlugins")}</span>
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </Button>
           </div>
@@ -144,10 +146,12 @@ export function CodingContextPopoverCard({
       <div className="flex flex-col gap-1.5">
         {showTitle && (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">上下文窗口</span>
+            <span className="text-xs font-medium text-muted-foreground">
+              {t("plugins.context.popover.title")}
+            </span>
             {breakdown.compactionCount > 0 && (
               <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
-                已压缩 {breakdown.compactionCount} 次
+                {t("plugins.context.popover.compactedCount", { count: breakdown.compactionCount })}
               </span>
             )}
           </div>
@@ -161,24 +165,26 @@ export function CodingContextPopoverCard({
                 usageTextTone(breakdown.percentExact),
               )}
             >
-              已使用 {breakdown.percentExact.toFixed(1)}%
+              {t("plugins.context.popover.usedPercent", {
+                percent: breakdown.percentExact.toFixed(1),
+              })}
             </span>
             {!showTitle && breakdown.compactionCount > 0 && (
               <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
-                已压缩 {breakdown.compactionCount} 次
+                {t("plugins.context.popover.compactedCount", { count: breakdown.compactionCount })}
               </span>
             )}
           </div>
           <span
             className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-            title={`${breakdown.used.toLocaleString()} / ${breakdown.size.toLocaleString()} tokens`}
+            title={`${formatLocaleNumber(breakdown.used)} / ${formatLocaleNumber(breakdown.size)} tokens`}
           >
             {formatTokens(breakdown.used)} / {formatTokens(breakdown.size)}
           </span>
         </div>
 
         <ul
-          aria-label="上下文分类占用比例"
+          aria-label={t("plugins.context.popover.barAria")}
           className="flex h-2 w-full items-stretch overflow-hidden rounded-full bg-muted"
         >
           {usedCategories.map((category) => {
@@ -187,7 +193,11 @@ export function CodingContextPopoverCard({
                 ? Math.min(100, Math.max(0.4, (category.tokens / breakdown.size) * 100))
                 : 0;
             const dimmed = hoveredCategory !== null && hoveredCategory !== category.id;
-            const label = `${category.label}：${formatCategoryTokens(category)}（${category.percent.toFixed(1)}%）`;
+            const label = t("plugins.context.popover.categoryTooltip", {
+              label: category.label,
+              tokens: formatCategoryTokens(category),
+              percent: category.percent.toFixed(1),
+            });
             return (
               <li
                 key={category.id}
@@ -246,7 +256,7 @@ export function CodingContextPopoverCard({
               </span>
               <span
                 className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-                title={`${category.tokens.toLocaleString()} tokens`}
+                title={`${formatLocaleNumber(category.tokens)} tokens`}
               >
                 {formatCategoryTokens(category)}
               </span>
@@ -288,9 +298,7 @@ export function CodingContextPopoverCard({
             <li
               key={category.id}
               title={
-                category.id === "system"
-                  ? "合并估算 CLI 系统提示词、内置工具及内部扩展定义（首轮自动校准）"
-                  : undefined
+                category.id === "system" ? t("plugins.context.popover.systemTooltip") : undefined
               }
               className={cn(
                 "flex h-7 items-center gap-2 rounded-md px-1.5 transition-colors",
@@ -309,12 +317,12 @@ export function CodingContextPopoverCard({
         {budgetLoading && !budgetError ? (
           <span className="flex items-center gap-1.5">
             <Spinner aria-hidden="true" className="size-3" />
-            正在刷新规则与 MCP…
+            {t("plugins.context.popover.refreshingBudget")}
           </span>
         ) : budgetError ? (
           <>
             <span className="truncate text-amber-600 dark:text-amber-400" title={budgetError}>
-              规则与 MCP 统计读取失败
+              {t("plugins.context.popover.budgetFailed")}
             </span>
             {onRetryBudget && (
               <button
@@ -323,12 +331,12 @@ export function CodingContextPopoverCard({
                 onClick={onRetryBudget}
               >
                 <RefreshCw aria-hidden="true" className="size-3" />
-                重试
+                {t("common.retry")}
               </button>
             )}
           </>
         ) : (
-          <span>总量由 Agent 上报，分项为本地估算</span>
+          <span>{t("plugins.context.popover.footnote")}</span>
         )}
       </div>
     </div>
@@ -336,19 +344,29 @@ export function CodingContextPopoverCard({
 }
 
 function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
+  const { t } = useT();
   const { messagesDetail } = breakdown;
   const rows = [
-    { label: "用户输入", tokens: messagesDetail.userTokens },
-    { label: "助手回复与思考", tokens: messagesDetail.assistantTokens },
-    { label: "工具调用与输出", tokens: messagesDetail.toolTokens },
+    { label: t("plugins.context.popover.msgUser"), tokens: messagesDetail.userTokens },
+    { label: t("plugins.context.popover.msgAssistant"), tokens: messagesDetail.assistantTokens },
+    { label: t("plugins.context.popover.msgTool"), tokens: messagesDetail.toolTokens },
     ...(messagesDetail.compactedSummaryTokens > 0
-      ? [{ label: "早期压缩摘要", tokens: messagesDetail.compactedSummaryTokens }]
+      ? [
+          {
+            label: t("plugins.context.popover.msgCompacted"),
+            tokens: messagesDetail.compactedSummaryTokens,
+          },
+        ]
       : []),
   ];
 
   const total = rows.reduce((sum, row) => sum + row.tokens, 0);
   if (total === 0 && messagesDetail.topTools.length === 0) {
-    return <p className="m-0 py-2 text-muted-foreground">当前没有活跃消息。</p>;
+    return (
+      <p className="m-0 py-2 text-muted-foreground">
+        {t("plugins.context.popover.noActiveMessages")}
+      </p>
+    );
   }
 
   return (
@@ -359,7 +377,7 @@ function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }
             <span className="text-muted-foreground">{row.label}</span>
             <span
               className="font-mono text-foreground tabular-nums"
-              title={`${row.tokens.toLocaleString()} tokens`}
+              title={`${formatLocaleNumber(row.tokens)} tokens`}
             >
               {row.tokens > 0 ? `~${formatTokens(row.tokens)}` : "0"}
             </span>
@@ -370,7 +388,7 @@ function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }
       {messagesDetail.topTools.length > 0 && (
         <div className="flex flex-col gap-1">
           <div className="text-[11px] font-medium text-muted-foreground">
-            占用最多的工具调用（当前活跃区间）
+            {t("plugins.context.popover.topToolsHeading")}
           </div>
           <ul className="flex flex-col gap-1">
             {messagesDetail.topTools.map((tool) => (
@@ -383,7 +401,7 @@ function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }
                 </span>
                 <span
                   className="shrink-0 font-mono text-muted-foreground tabular-nums"
-                  title={`${tool.tokens.toLocaleString()} tokens`}
+                  title={`${formatLocaleNumber(tool.tokens)} tokens`}
                 >
                   ~{formatTokens(tool.tokens)}
                 </span>
@@ -397,9 +415,10 @@ function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }
 }
 
 function RulesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
+  const { t } = useT();
   const { rulesDetail } = breakdown;
   if (rulesDetail.length === 0) {
-    return <p className="m-0 py-2 text-muted-foreground">当前 Agent 未命中规则或常驻记忆。</p>;
+    return <p className="m-0 py-2 text-muted-foreground">{t("plugins.context.popover.noRules")}</p>;
   }
 
   return (
@@ -419,9 +438,13 @@ function RulesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
           </div>
           <span
             className="shrink-0 font-mono text-muted-foreground tabular-nums"
-            title={`${item.tokens.toLocaleString()} tokens`}
+            title={`${formatLocaleNumber(item.tokens)} tokens`}
           >
-            {item.enabled ? (item.tokens > 0 ? `~${formatTokens(item.tokens)}` : "0") : "已暂停"}
+            {item.enabled
+              ? item.tokens > 0
+                ? `~${formatTokens(item.tokens)}`
+                : "0"
+              : t("plugins.context.popover.paused")}
           </span>
         </li>
       ))}
@@ -430,32 +453,40 @@ function RulesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
 }
 
 function SkillsDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
+  const { t } = useT();
   const { skillsDetail } = breakdown;
   if (skillsDetail.items.length === 0) {
-    return <p className="m-0 py-2 text-muted-foreground">暂无本地技能。</p>;
+    return (
+      <p className="m-0 py-2 text-muted-foreground">{t("plugins.context.popover.noSkills")}</p>
+    );
   }
 
   return (
     <>
       <p className="m-0 text-[11px] text-muted-foreground tabular-nums">
-        已注入 {skillsDetail.includedCount} / {skillsDetail.enabledCount} 个已启用技能
+        {t("plugins.context.popover.skillsInjectedSummary", {
+          included: skillsDetail.includedCount,
+          enabled: skillsDetail.enabledCount,
+        })}
         {skillsDetail.truncatedCount > 0 && (
           <span className="text-amber-600 dark:text-amber-400">
-            （{skillsDetail.truncatedCount} 个超出 20K 扩展上限被略过）
+            {t("plugins.context.popover.skillsTruncatedSuffix", {
+              count: skillsDetail.truncatedCount,
+            })}
           </span>
         )}
       </p>
       <ul className="flex flex-col gap-1">
         {skillsDetail.items.map((skill) => {
           const status = !skill.enabled
-            ? "已停用"
+            ? t("common.disabled")
             : skill.deduplicated
-              ? "同名略过"
+              ? t("plugins.context.popover.skillDeduplicated")
               : skill.truncated
-                ? "超限略过"
+                ? t("plugins.context.popover.skillTruncated")
                 : skill.included
-                  ? "已注入"
-                  : "未注入";
+                  ? t("plugins.context.popover.skillIncluded")
+                  : t("plugins.context.popover.skillNotIncluded");
           return (
             <li
               key={skill.id}
@@ -471,7 +502,10 @@ function SkillsDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) 
               </div>
               <span
                 className="shrink-0 font-mono text-muted-foreground tabular-nums"
-                title={`索引 ~${skill.indexTokens.toLocaleString()} tokens · 全文 ~${skill.fullTokens.toLocaleString()} tokens`}
+                title={t("plugins.skills.tokensTitleWithFull", {
+                  index: formatLocaleNumber(skill.indexTokens),
+                  full: formatLocaleNumber(skill.fullTokens),
+                })}
               >
                 {skill.included && skill.indexTokens > 0
                   ? `~${formatTokens(skill.indexTokens)}`
@@ -486,28 +520,36 @@ function SkillsDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) 
 }
 
 function McpDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
+  const { t } = useT();
   const { mcpDetail } = breakdown;
   if (mcpDetail.servers.length === 0) {
-    return <p className="m-0 py-2 text-muted-foreground">暂无 MCP 服务。</p>;
+    return <p className="m-0 py-2 text-muted-foreground">{t("plugins.context.popover.noMcp")}</p>;
   }
 
   return (
     <>
       <p className="m-0 text-[11px] text-muted-foreground tabular-nums">
-        已启用 {mcpDetail.enabledServerCount} 个服务 · {mcpDetail.totalToolCount} 个工具
+        {t("plugins.context.popover.mcpSummary", {
+          servers: mcpDetail.enabledServerCount,
+          tools: mcpDetail.totalToolCount,
+        })}
         {mcpDetail.unprobedEnabledServerCount > 0 && (
-          <span>（{mcpDetail.unprobedEnabledServerCount} 个未探测）</span>
+          <span>
+            {t("plugins.context.popover.mcpUnprobedSuffix", {
+              count: mcpDetail.unprobedEnabledServerCount,
+            })}
+          </span>
         )}
       </p>
       <ul className="flex flex-col gap-1">
         {mcpDetail.servers.map((server) => {
           const subtitle = !server.enabled
-            ? "已停用"
+            ? t("common.disabled")
             : server.probed
-              ? `${server.toolCount} 个工具`
+              ? t("plugins.context.popover.serverToolsCount", { count: server.toolCount })
               : server.error
-                ? "探测失败"
-                : "未探测";
+                ? t("plugins.context.popover.serverProbeFailed")
+                : t("plugins.context.popover.serverUnprobed");
           return (
             <li
               key={server.key}
@@ -522,7 +564,7 @@ function McpDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
               </div>
               <span
                 className="shrink-0 font-mono text-muted-foreground tabular-nums"
-                title={`${server.tokens.toLocaleString()} tokens`}
+                title={`${formatLocaleNumber(server.tokens)} tokens`}
               >
                 {server.enabled && server.probed && server.tokens > 0
                   ? `~${formatTokens(server.tokens)}`

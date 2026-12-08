@@ -25,6 +25,7 @@ import {
 } from "../../lib/coding/diff.ts";
 import { UNCOMMITTED_COMMIT_SHA } from "../../lib/coding/git-graph.ts";
 import { gitFileDiff } from "../../lib/desktop.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { GitChangedFilesPane } from "./coding-git-detail.tsx";
@@ -71,6 +72,7 @@ export function CodingGitFileDiff({
   onDiscardFile?: (file: GitChangedFile) => void;
   defaultSidebarOpen?: boolean;
 }) {
+  const { t } = useT();
   const [sidebarOpen, setSidebarOpen] = useState(defaultSidebarOpen);
   const isUncommitted = commitSha === UNCOMMITTED_COMMIT_SHA;
   const busy = Boolean(busyAction);
@@ -164,28 +166,31 @@ export function CodingGitFileDiff({
     : activeFile.path;
 
   return (
-    <section aria-label="单文件 Diff 视图" className="flex h-full min-h-0 flex-col bg-background">
+    <section
+      aria-label={t("git.fileDiff.aria")}
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2">
         <Button
           type="button"
           size="sm"
           variant="ghost"
           onClick={onBack}
-          aria-label="返回提交列表"
-          title="返回提交记录 (Esc)"
+          aria-label={t("git.fileDiff.backAria")}
+          title={t("git.fileDiff.backTitle")}
           className="shrink-0"
         >
           <ArrowLeft aria-hidden="true" />
-          <span>返回</span>
+          <span>{t("common.back")}</span>
         </Button>
 
         <span className="shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
           {isUncommitted
             ? diffScope === "staged"
-              ? "已暂存"
+              ? t("git.fileDiff.scopeStaged")
               : diffScope === "unstaged"
-                ? "未暂存"
-                : "未提交"
+                ? t("git.fileDiff.scopeUnstaged")
+                : t("git.fileDiff.scopeUncommitted")
             : (shortSha ?? commitSha.slice(0, 7))}
         </span>
 
@@ -219,10 +224,10 @@ export function CodingGitFileDiff({
               disabled={busy}
               onClick={() => onStageFile(activeFile)}
               className="mr-0.5"
-              title="暂存此文件"
+              title={t("git.fileDiff.stageFileTitle")}
             >
               <Plus aria-hidden="true" />
-              <span>暂存</span>
+              <span>{t("git.working.stage")}</span>
             </Button>
           )}
           {isUncommitted &&
@@ -235,10 +240,10 @@ export function CodingGitFileDiff({
                 disabled={busy}
                 onClick={() => onUnstageFile(activeFile)}
                 className="mr-0.5"
-                title="取消暂存此文件"
+                title={t("git.fileDiff.unstageFileTitle")}
               >
                 <Minus aria-hidden="true" />
-                <span>取消暂存</span>
+                <span>{t("git.working.unstage")}</span>
               </Button>
             )}
           {isUncommitted && diffScope !== "staged" && onDiscardFile && (
@@ -249,10 +254,10 @@ export function CodingGitFileDiff({
               disabled={busy}
               onClick={() => onDiscardFile(activeFile)}
               className="mr-0.5 text-destructive hover:text-destructive"
-              title="丢弃此文件未暂存改动…"
+              title={t("git.fileDiff.discardFileTitle")}
             >
               <RotateCcw aria-hidden="true" />
-              <span>丢弃</span>
+              <span>{t("git.fileDiff.discard")}</span>
             </Button>
           )}
           {files.length > 1 && (
@@ -263,8 +268,8 @@ export function CodingGitFileDiff({
                 variant="ghost"
                 disabled={!prevFile}
                 onClick={() => prevFile && onSelectFile(prevFile)}
-                aria-label="上一个文件"
-                title="上一个文件"
+                aria-label={t("git.fileDiff.prevFile")}
+                title={t("git.fileDiff.prevFile")}
               >
                 <ChevronLeft aria-hidden="true" />
               </Button>
@@ -277,8 +282,8 @@ export function CodingGitFileDiff({
                 variant="ghost"
                 disabled={!nextFile}
                 onClick={() => nextFile && onSelectFile(nextFile)}
-                aria-label="下一个文件"
-                title="下一个文件"
+                aria-label={t("git.fileDiff.nextFile")}
+                title={t("git.fileDiff.nextFile")}
               >
                 <ChevronRight aria-hidden="true" />
               </Button>
@@ -289,9 +294,9 @@ export function CodingGitFileDiff({
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="并排对比"
+            aria-label={t("git.fileDiff.sideBySide")}
             aria-pressed={viewOptions.sideBySide}
-            title="并排对比"
+            title={t("git.fileDiff.sideBySide")}
             className={cn(viewOptions.sideBySide && "bg-accent")}
             onClick={onToggleSideBySide}
           >
@@ -301,9 +306,9 @@ export function CodingGitFileDiff({
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="自动换行"
+            aria-label={t("git.fileDiff.wrap")}
             aria-pressed={viewOptions.wrap}
-            title="自动换行"
+            title={t("git.fileDiff.wrap")}
             className={cn(viewOptions.wrap && "bg-accent")}
             onClick={onToggleWrap}
           >
@@ -313,9 +318,9 @@ export function CodingGitFileDiff({
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="提交文件列表"
+            aria-label={t("git.fileDiff.fileListAria")}
             aria-pressed={sidebarOpen}
-            title="显示或隐藏文件列表"
+            title={t("git.fileDiff.fileListTitle")}
             className={cn(sidebarOpen && "bg-accent")}
             onClick={() => setSidebarOpen((open) => !open)}
           >
@@ -325,8 +330,8 @@ export function CodingGitFileDiff({
             <CodeBlockCopyButton
               value={diffQuery.data.patch}
               size="icon-sm"
-              aria-label="复制文件差异"
-              title="复制差异"
+              aria-label={t("git.fileDiff.copyDiffAria")}
+              title={t("diff.copyPatch")}
             />
           )}
         </div>
@@ -335,7 +340,7 @@ export function CodingGitFileDiff({
       <div className="@container relative flex min-h-0 flex-1">
         {sidebarOpen && (
           <aside
-            aria-label="当前提交改动文件"
+            aria-label={t("git.fileDiff.sidebarAria")}
             className="absolute inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-border bg-background @2xl:static"
           >
             <GitChangedFilesPane
@@ -355,20 +360,20 @@ export function CodingGitFileDiff({
               className="flex items-center gap-2 px-4 py-4 text-xs text-muted-foreground"
             >
               <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-              正在读取文件差异…
+              {t("git.fileDiff.loading")}
             </p>
           ) : diffQuery.isError ? (
             <p role="alert" className="px-4 py-4 text-xs text-destructive">
-              {diffQuery.error instanceof Error ? diffQuery.error.message : "无法读取文件改动。"}
+              {diffQuery.error instanceof Error
+                ? diffQuery.error.message
+                : t("git.fileDiff.loadError")}
             </p>
           ) : parsedView?.tooLarge ? (
-            <p className="px-4 py-4 text-xs text-muted-foreground">
-              该文件改动内容过大，暂不在面板内直接渲染，以免卡顿。
-            </p>
+            <p className="px-4 py-4 text-xs text-muted-foreground">{t("git.fileDiff.tooLarge")}</p>
           ) : parsedView ? (
             <DiffBody file={parsedView.file} diff={parsedView.diff} options={viewOptions} />
           ) : (
-            <p className="px-4 py-4 text-xs text-muted-foreground">没有可显示的改动内容。</p>
+            <p className="px-4 py-4 text-xs text-muted-foreground">{t("git.fileDiff.empty")}</p>
           )}
         </div>
       </div>

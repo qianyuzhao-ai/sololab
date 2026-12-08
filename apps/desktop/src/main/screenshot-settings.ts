@@ -6,6 +6,7 @@ import {
   isValidScreenshotAccelerator,
   type ScreenshotSettingsInput,
 } from "../shared/screenshot.ts";
+import { mt } from "./i18n/index.ts";
 
 const settingsSchema = z.object({
   enabled: z.boolean(),
@@ -14,7 +15,7 @@ const settingsSchema = z.object({
     .trim()
     .min(1)
     .max(64)
-    .refine(isValidScreenshotAccelerator, "截屏快捷键格式不正确，需包含修饰键和主键"),
+    .refine(isValidScreenshotAccelerator, { message: mt("screenshot.settings.invalidShortcut") }),
   saveDir: z.string().trim().min(1).max(1024).optional(),
 });
 
@@ -42,12 +43,12 @@ export class ScreenshotSettingsStore {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return { ...DEFAULTS };
       }
-      throw new Error("截屏配置无法读取，请重新保存设置");
+      throw new Error(mt("screenshot.settings.readFailed"));
     }
   }
 
   async save(input: unknown): Promise<StoredScreenshotSettings> {
-    if (this.#saving) throw new Error("截屏设置正在保存，请稍后再试");
+    if (this.#saving) throw new Error(mt("screenshot.settings.saving"));
     const current = await this.load().catch(() => ({ ...DEFAULTS }));
     const candidate =
       typeof input === "object" && input !== null && !Array.isArray(input)
@@ -58,7 +59,7 @@ export class ScreenshotSettingsStore {
         : input;
     const parsed = settingsSchema.safeParse(candidate);
     if (!parsed.success) {
-      throw new Error("截屏快捷键格式不正确，请重新录制（需至少包含一个修饰键）");
+      throw new Error(mt("screenshot.settings.recordInvalid"));
     }
 
     this.#saving = true;

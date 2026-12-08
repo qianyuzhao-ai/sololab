@@ -28,6 +28,7 @@ import type {
   ScreenshotStartResult,
 } from "../shared/screenshot.ts";
 import type { AISettingsStore } from "./ai-settings.ts";
+import { mt } from "./i18n/index.ts";
 import type { ScreenshotSettingsStore } from "./screenshot-settings.ts";
 
 const execFileAsync = promisify(execFile);
@@ -287,16 +288,15 @@ export class ScreenshotManager {
   ): Promise<ScreenshotStartResult> {
     if (this.#activeSession) {
       this.#focusCursorDisplay();
-      return { ok: false, reason: "busy", message: "截屏已在进行中" };
+      return { ok: false, reason: "busy", message: mt("screenshot.busy") };
     }
     if (this.#capturing) {
-      return { ok: false, reason: "busy", message: "正在准备截屏，请稍候" };
+      return { ok: false, reason: "busy", message: mt("screenshot.preparing") };
     }
 
     const permission = this.permissionStatus();
     if (permission === "denied" || permission === "restricted") {
-      const message =
-        "未获得屏幕录制权限，请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 SoloLab。";
+      const message = mt("screenshot.permissionDenied");
       if (options.trigger === "shortcut" || options.trigger === "tray") {
         void this.#promptPermissionDialog(message);
       }
@@ -312,7 +312,7 @@ export class ScreenshotManager {
 
       const allDisplays = screen.getAllDisplays();
       if (allDisplays.length === 0) {
-        return { ok: false, reason: "failed", message: "未检测到可用显示器" };
+        return { ok: false, reason: "failed", message: mt("screenshot.noDisplay") };
       }
       const cursorPoint = screen.getCursorScreenPoint();
       const cursorDisplay = screen.getDisplayNearestPoint(cursorPoint);
@@ -331,14 +331,13 @@ export class ScreenshotManager {
       if (capturedMap.size === 0) {
         const afterPermission = this.permissionStatus();
         if (afterPermission === "denied" || afterPermission === "restricted") {
-          const message =
-            "未获得屏幕录制权限，请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 SoloLab。";
+          const message = mt("screenshot.permissionDenied");
           if (options.trigger === "shortcut" || options.trigger === "tray") {
             void this.#promptPermissionDialog(message);
           }
           return { ok: false, reason: "permission-denied", message };
         }
-        return { ok: false, reason: "failed", message: "采集屏幕画面失败，请检查录屏权限" };
+        return { ok: false, reason: "failed", message: mt("screenshot.captureFailed") };
       }
 
       const aiSettings = await this.#options.aiSettingsStore.load().catch(() => null);
@@ -443,7 +442,7 @@ export class ScreenshotManager {
 
       if (session.displays.size === 0) {
         this.#closeSession(captureId);
-        return { ok: false, reason: "failed", message: "创建截屏覆盖窗口失败" };
+        return { ok: false, reason: "failed", message: mt("screenshot.overlayFailed") };
       }
 
       return { ok: true };
@@ -451,7 +450,7 @@ export class ScreenshotManager {
       return {
         ok: false,
         reason: "failed",
-        message: error instanceof Error ? error.message : "启动截屏失败",
+        message: error instanceof Error ? error.message : mt("screenshot.startFailed"),
       };
     } finally {
       this.#capturing = false;
@@ -461,7 +460,7 @@ export class ScreenshotManager {
   getSession(captureId: string, displayId: string): ScreenshotCapturePayload {
     const session = this.#requireSession(captureId);
     const entry = session.displays.get(displayId);
-    if (!entry) throw new Error("找不到对应屏幕的截屏数据");
+    if (!entry) throw new Error(mt("screenshot.missingDisplayData"));
     return {
       captureId: session.captureId,
       displayId: entry.displayId,
@@ -510,7 +509,7 @@ export class ScreenshotManager {
     const buffer = this.#validatePngBytes(pngBytes);
     const image = nativeImage.createFromBuffer(buffer);
     if (image.isEmpty()) {
-      throw new Error("截屏图片数据无效，无法写入剪贴板");
+      throw new Error(mt("screenshot.invalidClipboardImage"));
     }
     const item = new ClipboardItem({
       "image/png": new Blob([new Uint8Array(buffer)], { type: "image/png" }),
@@ -538,11 +537,11 @@ export class ScreenshotManager {
       }
       const stored = await this.#options.settingsStore.load().catch(() => null);
       const defaultDir = stored?.saveDir || app.getPath("desktop");
-      const fileName = `SoloLab-截屏-${formatTimestampForFilename(new Date())}.png`;
+      const fileName = `${mt("screenshot.filePrefix")}${formatTimestampForFilename(new Date())}.png`;
       const result = await dialog.showSaveDialog({
-        title: "保存截屏图片",
+        title: mt("screenshot.saveDialogTitle"),
         defaultPath: join(defaultDir, fileName),
-        filters: [{ name: "PNG 图片", extensions: ["png"] }],
+        filters: [{ name: mt("screenshot.pngFilterName"), extensions: ["png"] }],
       });
 
       if (result.canceled || !result.filePath) {
@@ -631,10 +630,10 @@ export class ScreenshotManager {
         this.#registeredShortcut = shortcut;
         this.#shortcutRegistered = true;
       } else {
-        this.#shortcutConflict = `快捷键「${shortcut}」已被系统或其他应用占用，请在截屏设置中换一个组合键`;
+        this.#shortcutConflict = mt("screenshot.shortcutOccupied", { shortcut });
       }
     } catch {
-      this.#shortcutConflict = `快捷键「${shortcut}」注册失败，请换一个组合键`;
+      this.#shortcutConflict = mt("screenshot.shortcutRegisterFailed", { shortcut });
     }
   }
 
@@ -698,17 +697,17 @@ export class ScreenshotManager {
       this.#activeSession.captureId !== captureId ||
       this.#activeSession.closing
     ) {
-      throw new Error("截屏会话已失效，请重新发起截屏");
+      throw new Error(mt("screenshot.sessionExpired"));
     }
     return this.#activeSession;
   }
 
   #validatePngBytes(pngBytes: Uint8Array): Buffer {
     if (!(pngBytes instanceof Uint8Array) || pngBytes.byteLength === 0) {
-      throw new Error("截屏图片数据为空");
+      throw new Error(mt("screenshot.emptyImage"));
     }
     if (pngBytes.byteLength > MAX_EXPORT_BYTES) {
-      throw new Error("截屏图片超过 50 MB 限制");
+      throw new Error(mt("screenshot.imageTooLarge"));
     }
     return Buffer.from(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
   }
@@ -719,10 +718,10 @@ export class ScreenshotManager {
     }
     const res = await dialog.showMessageBox({
       type: "warning",
-      title: "需要屏幕录制权限",
-      message: "SoloLab 无法录制屏幕画面",
+      title: mt("screenshot.permDialog.title"),
+      message: mt("screenshot.permDialog.message"),
       detail: message,
-      buttons: ["打开系统设置", "取消"],
+      buttons: [mt("screenshot.permDialog.openSettings"), mt("screenshot.permDialog.cancel")],
       defaultId: 0,
       cancelId: 1,
     });

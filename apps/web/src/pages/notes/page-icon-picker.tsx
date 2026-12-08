@@ -3,36 +3,37 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "./page-icon.tsx";
 
-const commonIcons = [
-  ["📝", "笔记"],
-  ["📚", "书籍"],
-  ["📌", "图钉"],
-  ["📁", "文件夹"],
-  ["💡", "想法"],
-  ["🎯", "目标"],
-  ["✅", "完成"],
-  ["📅", "日历"],
-  ["📊", "统计"],
-  ["🔍", "搜索"],
-  ["💻", "电脑"],
-  ["🛠️", "工具"],
-  ["🧠", "思考"],
-  ["🤖", "机器人"],
-  ["🎨", "设计"],
-  ["📷", "摄影"],
-  ["🎬", "视频"],
-  ["🎵", "音乐"],
-  ["🌱", "成长"],
-  ["🏠", "家"],
-  ["✈️", "旅行"],
-  ["☕", "咖啡"],
-  ["⭐", "星星"],
-  ["❤️", "喜欢"],
-] as const;
+const commonIcons: readonly (readonly [string, MessageKey])[] = [
+  ["📝", "notes.icon.item.note"],
+  ["📚", "notes.icon.item.book"],
+  ["📌", "notes.icon.item.pin"],
+  ["📁", "notes.icon.item.folder"],
+  ["💡", "notes.icon.item.idea"],
+  ["🎯", "notes.icon.item.target"],
+  ["✅", "notes.icon.item.done"],
+  ["📅", "notes.icon.item.calendar"],
+  ["📊", "notes.icon.item.stats"],
+  ["🔍", "notes.icon.item.search"],
+  ["💻", "notes.icon.item.computer"],
+  ["🛠️", "notes.icon.item.tools"],
+  ["🧠", "notes.icon.item.thinking"],
+  ["🤖", "notes.icon.item.robot"],
+  ["🎨", "notes.icon.item.design"],
+  ["📷", "notes.icon.item.photo"],
+  ["🎬", "notes.icon.item.video"],
+  ["🎵", "notes.icon.item.music"],
+  ["🌱", "notes.icon.item.growth"],
+  ["🏠", "notes.icon.item.home"],
+  ["✈️", "notes.icon.item.travel"],
+  ["☕", "notes.icon.item.coffee"],
+  ["⭐", "notes.icon.item.star"],
+  ["❤️", "notes.icon.item.like"],
+];
 
 export function PageIconPicker({
   icon,
@@ -44,6 +45,7 @@ export function PageIconPicker({
   /** 由外层 group/note-title 的标题与留白区域控制添加入口。 */
   hideAddUntilHover?: boolean;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const openNow = useRef(open);
   openNow.current = open;
@@ -66,7 +68,9 @@ export function PageIconPicker({
     } catch (error) {
       nativeButton.current?.focus();
       toast.error(
-        `无法打开系统表情面板：${error instanceof Error ? error.message : String(error)}`,
+        t("notes.icon.panelError", {
+          message: error instanceof Error ? error.message : String(error),
+        }),
       );
     }
   }
@@ -79,7 +83,11 @@ export function PageIconPicker({
       setOpen(false);
       setCustom("");
     } catch (error) {
-      toast.error(`图标未保存：${error instanceof Error ? error.message : String(error)}`);
+      toast.error(
+        t("notes.icon.saveError", {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
     } finally {
       running.current = false;
       setBusy(false);
@@ -103,8 +111,8 @@ export function PageIconPicker({
             variant="ghost"
             className="size-18 p-2"
             disabled={busy}
-            aria-label="更换页面图标"
-            title="更换或移除图标"
+            aria-label={t("notes.icon.changeAria")}
+            title={t("notes.icon.changeTitle")}
           >
             <PageIcon icon={icon} className="size-14 text-5xl" />
           </Button>
@@ -119,16 +127,16 @@ export function PageIconPicker({
               hideAddUntilHover &&
                 "opacity-0 group-hover/note-title:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
             )}
-            aria-label="添加页面图标"
+            aria-label={t("notes.icon.addAria")}
           >
-            <PageIcon /> 添加图标
+            <PageIcon /> {t("notes.icon.add")}
           </Button>
         )}
       </PopoverTrigger>
       <PopoverContent
         align="start"
         className="w-72 p-3"
-        aria-label="选择页面图标"
+        aria-label={t("notes.icon.pickerAria")}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           firstIcon.current?.focus();
@@ -140,7 +148,7 @@ export function PageIconPicker({
         }}
       >
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-medium">页面图标</span>
+          <span className="text-sm font-medium">{t("notes.icon.title")}</span>
           <Button
             type="button"
             variant="ghost"
@@ -148,35 +156,40 @@ export function PageIconPicker({
             disabled={busy || !icon}
             onClick={() => void choose(null)}
           >
-            移除图标
+            {t("notes.icon.remove")}
           </Button>
         </div>
-        <fieldset aria-label="常用图标" className="grid grid-cols-6 gap-1">
-          <legend className="mb-2 text-xs text-muted-foreground">常用图标</legend>
-          {commonIcons.map(([emoji, label], index) => (
-            <Button
-              key={emoji}
-              ref={index === 0 ? firstIcon : undefined}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={busy}
-              aria-label={label}
-              aria-pressed={icon === emoji}
-              title={label}
-              className={icon === emoji ? "bg-accent" : undefined}
-              onClick={() => void choose(emoji)}
-            >
-              <PageIcon icon={emoji} className="size-6 text-2xl" />
-            </Button>
-          ))}
+        <fieldset aria-label={t("notes.icon.commonLegend")} className="grid grid-cols-6 gap-1">
+          <legend className="mb-2 text-xs text-muted-foreground">
+            {t("notes.icon.commonLegend")}
+          </legend>
+          {commonIcons.map(([emoji, labelKey], index) => {
+            const label = t(labelKey);
+            return (
+              <Button
+                key={emoji}
+                ref={index === 0 ? firstIcon : undefined}
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                aria-label={label}
+                aria-pressed={icon === emoji}
+                title={label}
+                className={icon === emoji ? "bg-accent" : undefined}
+                onClick={() => void choose(emoji)}
+              >
+                <PageIcon icon={emoji} className="size-6 text-2xl" />
+              </Button>
+            );
+          })}
         </fieldset>
         {/* 系统面板通过当前输入焦点插入字符；只在主动打开系统面板时聚焦。 */}
         <input
           ref={input}
           className="sr-only"
           tabIndex={-1}
-          aria-label="页面图标 Emoji"
+          aria-label={t("notes.icon.emojiInputAria")}
           value={custom}
           readOnly={busy}
           autoComplete="off"
@@ -210,7 +223,7 @@ export function PageIconPicker({
             disabled={busy}
             onClick={() => void openPanel()}
           >
-            打开系统表情面板
+            {t("notes.icon.openSystemPanel")}
           </Button>
         )}
       </PopoverContent>

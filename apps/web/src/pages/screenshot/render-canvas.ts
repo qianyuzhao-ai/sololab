@@ -1,4 +1,5 @@
 import type { ScreenshotTranslateBlock } from "@sololab/desktop/api";
+import { t } from "../../lib/i18n/index.ts";
 import { fitTextInBox, type SampledBlockColors, sampleBlockColors } from "./translation-layout.ts";
 import type { AnnotationItem, Point, Rect } from "./types.ts";
 
@@ -364,7 +365,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((result) => {
       if (result) resolve(result);
-      else reject(new Error("生成 PNG 图片失败"));
+      else reject(new Error(t("screenshot.error.pngFailed")));
     }, "image/png");
   });
   return new Uint8Array(await blob.arrayBuffer());
@@ -380,7 +381,7 @@ export async function exportRawCropPng(
   const pixelH = Math.max(1, Math.round(cropRect.height * scaleFactor));
   const canvas = createOffscreenCanvas(pixelW, pixelH);
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("无法创建离屏画布");
+  if (!ctx) throw new Error(t("screenshot.error.offscreenCanvas"));
   ctx.drawImage(
     sourceImage,
     cropRect.x * scaleFactor,
@@ -422,7 +423,7 @@ export async function exportCroppedPng(options: {
   const pixelH = Math.max(1, Math.round(cropRect.height * scaleFactor));
   const canvas = createOffscreenCanvas(pixelW, pixelH);
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("无法创建导出画布");
+  if (!ctx) throw new Error(t("screenshot.error.exportCanvas"));
 
   ctx.drawImage(
     sourceImage,

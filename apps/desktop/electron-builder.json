@@ -16,6 +16,14 @@
     {
       "from": "../web/dist",
       "to": "renderer"
+    },
+    {
+      "from": "resources/en.lproj",
+      "to": "en.lproj"
+    },
+    {
+      "from": "resources/zh_CN.lproj",
+      "to": "zh_CN.lproj"
     }
   ],
   "asarUnpack": ["node_modules/node-pty/**"],

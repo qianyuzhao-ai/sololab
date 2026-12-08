@@ -32,6 +32,7 @@ import {
   SidebarProvider,
 } from "../../components/ui/sidebar.tsx";
 import { TooltipProvider } from "../../components/ui/tooltip.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 
 export type SettingsRoutePath =
   | "/settings/general"
@@ -58,16 +59,15 @@ const SettingsGuardContext = createContext<((state: UnsavedGuardState | null) =>
  * 注册当前设置页的未保存改动守卫。
  * 只要 dirty 为 true，点击关闭弹窗或切去左侧其他设置页时都会先弹确认框，防止手滑丢改动。
  */
-export function useSettingsUnsavedGuard(
-  dirty: boolean,
-  message = "当前页面有未保存的改动，确定放弃并离开吗？",
-) {
+export function useSettingsUnsavedGuard(dirty: boolean, message?: string) {
   const setGuard = useContext(SettingsGuardContext);
+  const { t } = useT();
+  const effectiveMessage = message ?? t("settings.layout.unsaved.defaultMessage");
   useEffect(() => {
     if (!setGuard) return;
-    setGuard(dirty ? { dirty: true, message } : null);
+    setGuard(dirty ? { dirty: true, message: effectiveMessage } : null);
     return () => setGuard(null);
-  }, [dirty, message, setGuard]);
+  }, [dirty, effectiveMessage, setGuard]);
 }
 
 /** 只接受站内路径，避免把外部地址当成返回位置。 */
@@ -79,6 +79,7 @@ function safeReturnTo(value: string | undefined): string {
 
 /** 设置弹窗：左边 8 项导航，右边内容独立滚动。关掉时回到打开设置前的页面。 */
 export function SettingsLayout() {
+  const { t } = useT();
   const navigate = useNavigate();
   // 切换设置页用的是 replace，不带 state，所以第一次打开时就把返回位置记下来。
   const opener = useLocation({ select: (location) => location.state.settingsReturnTo });
@@ -135,15 +136,15 @@ export function SettingsLayout() {
         <Dialog
           open
           size="l"
-          title="偏好设置"
-          description="管理个人偏好和 Coding 工作台设置。"
+          title={t("settings.layout.title")}
+          description={t("settings.layout.description")}
           closeControl={
             <DialogClose asChild>
               <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
-                aria-label="关闭偏好设置"
+                aria-label={t("settings.layout.closeAria")}
                 className="group absolute top-2 left-2 z-10 rounded-full hover:bg-transparent"
               >
                 <span className="grid size-3.5 place-items-center rounded-full bg-destructive text-white">
@@ -159,39 +160,41 @@ export function SettingsLayout() {
           sidebar={
             <SidebarProvider className="contents">
               <nav
-                aria-label="偏好设置"
+                aria-label={t("settings.layout.title")}
                 data-surface="sidebar"
                 className="flex shrink-0 flex-col gap-1 bg-sidebar px-3 pt-10 pb-3 sm:w-56"
               >
-                <h2 className="m-0 px-0 pb-3 text-2xl font-semibold">偏好设置</h2>
+                <h2 className="m-0 px-0 pb-3 text-2xl font-semibold">
+                  {t("settings.layout.title")}
+                </h2>
                 <div className="flex gap-4 overflow-auto sm:flex-col sm:gap-6">
-                  <NavGroup title="个人">
+                  <NavGroup title={t("settings.layout.group.personal")}>
                     <NavItem to="/settings/general" onAttemptLeave={handleNavAttempt}>
-                      外观与使用
+                      {t("settings.layout.nav.general")}
                     </NavItem>
                     <NavItem to="/settings/screenshot" onAttemptLeave={handleNavAttempt}>
-                      截屏
+                      {t("settings.layout.nav.screenshot")}
                     </NavItem>
                     <NavItem to="/settings/ai" onAttemptLeave={handleNavAttempt}>
-                      AI 模型
+                      {t("settings.layout.nav.ai")}
                     </NavItem>
                     <NavItem to="/settings/memory" onAttemptLeave={handleNavAttempt}>
-                      记忆
+                      {t("settings.layout.nav.memory")}
                     </NavItem>
                   </NavGroup>
                   <div aria-hidden="true" className="my-1 w-px shrink-0 bg-border sm:hidden" />
-                  <NavGroup title="Coding">
+                  <NavGroup title={t("settings.layout.group.coding")}>
                     <NavItem to="/settings/coding/general" onAttemptLeave={handleNavAttempt}>
-                      通用偏好
+                      {t("settings.layout.nav.codingGeneral")}
                     </NavItem>
                     <NavItem to="/settings/coding/editor" onAttemptLeave={handleNavAttempt}>
-                      ACP Agent
+                      {t("settings.layout.nav.codingAgent")}
                     </NavItem>
                     <NavItem to="/settings/coding/usage" onAttemptLeave={handleNavAttempt}>
-                      用量
+                      {t("settings.layout.nav.codingUsage")}
                     </NavItem>
                     <NavItem to="/settings/coding/archived" onAttemptLeave={handleNavAttempt}>
-                      已归档对话
+                      {t("settings.layout.nav.codingArchived")}
                     </NavItem>
                   </NavGroup>
                 </div>
@@ -217,15 +220,15 @@ export function SettingsLayout() {
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>放弃未保存的改动？</AlertDialogTitle>
+              <AlertDialogTitle>{t("settings.layout.unsaved.title")}</AlertDialogTitle>
               <AlertDialogDescription>
-                {guard?.message ?? "当前页面有未保存的改动，离开后这些更改将会丢失。"}
+                {guard?.message ?? t("settings.layout.unsaved.fallbackDescription")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>继续编辑</AlertDialogCancel>
+              <AlertDialogCancel>{t("settings.layout.unsaved.keepEditing")}</AlertDialogCancel>
               <AlertDialogAction variant="destructive" onClick={handleConfirmDiscard}>
-                放弃并离开
+                {t("settings.layout.unsaved.discard")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

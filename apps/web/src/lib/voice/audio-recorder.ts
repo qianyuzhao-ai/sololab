@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 const TARGET_SAMPLE_RATE = 16_000;
 const PCM_STREAM_CHUNK_SAMPLES = 1600; // 100ms @ 16kHz
 const WORKLET_PROCESSOR_NAME = "voice-pcm-processor";
@@ -61,7 +63,7 @@ export class VoiceRecorder {
   async start(options: VoiceRecorderStartOptions): Promise<void> {
     this.cleanup();
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("当前环境不支持麦克风录音");
+      throw new Error(t("voice.error.unsupportedEnv"));
     }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {

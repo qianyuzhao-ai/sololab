@@ -1,4 +1,5 @@
 import type { GitRepoOverview } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 
 export const UNCOMMITTED_COMMIT_SHA = "__uncommitted__";
 export const GRAPH_PALETTE_SIZE = 8;
@@ -289,15 +290,17 @@ export function formatCommitTime(timestampSec: number, nowMs = Date.now()): stri
   const now = new Date(nowMs);
   const diffSec = Math.floor((nowMs - date.getTime()) / 1000);
 
-  if (diffSec >= 0 && diffSec < 60) return "刚刚";
-  if (diffSec >= 60 && diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  if (diffSec >= 0 && diffSec < 60) return t("git.time.justNow");
+  if (diffSec >= 60 && diffSec < 3600) {
+    return t("git.time.minutesAgo", { count: Math.floor(diffSec / 60) });
+  }
 
   const sameDay =
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
   const timePart = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-  if (sameDay) return `今天 ${timePart}`;
+  if (sameDay) return t("git.time.today", { time: timePart });
 
   if (date.getFullYear() === now.getFullYear()) {
     return `${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ${timePart}`;

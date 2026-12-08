@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 /**
  * Coding 输入框的占位文本（2026-11-08 定）：
  * - 模型回复中：提示 Enter 和 ⌘Enter 分别做什么，跟着「后续消息处理方式」偏好变；
@@ -17,7 +19,11 @@ export function composerPlaceholder({
   followUp: "steer" | "queue";
 }) {
   if (running) {
-    return followUp === "queue" ? "按 ↩ 加入排队，按 ⌘↩ 插话" : "按 ↩ 插话，按 ⌘↩ 加入排队";
+    return followUp === "queue"
+      ? t("coding.composer.placeholder.runningQueue")
+      : t("coding.composer.placeholder.runningSteer");
   }
-  return hasConversation ? "输入 / 以使用命令，@ 调用笔记或记忆" : "描述任务或提出问题";
+  return hasConversation
+    ? t("coding.composer.placeholder.conversation")
+    : t("coding.composer.placeholder.new");
 }

@@ -1,4 +1,5 @@
 import type { AvailableCommand, SkillEntry } from "@sololab/desktop/api";
+import { type MessageKey, t } from "../i18n/index.ts";
 
 export type LocalSlashCommandId = "new" | "diff" | "status" | "init";
 
@@ -13,37 +14,58 @@ export type LocalSlashCommand = {
 };
 
 export const LOCAL_SLASH_COMMANDS: LocalSlashCommand[] = [
-  { id: "new", name: "new", description: "在当前项目开一个新会话" },
-  { id: "diff", name: "diff", description: "打开 Git 面板查看改动与提交", needsProject: true },
-  { id: "status", name: "status", description: "查看当前会话的设置和用量" },
+  {
+    id: "new",
+    name: "new",
+    get description() {
+      return t("coding.slash.local.new");
+    },
+  },
+  {
+    id: "diff",
+    name: "diff",
+    get description() {
+      return t("coding.slash.local.diff");
+    },
+    needsProject: true,
+  },
+  {
+    id: "status",
+    name: "status",
+    get description() {
+      return t("coding.slash.local.status");
+    },
+  },
   {
     id: "init",
     name: "init",
-    description: "生成 AGENTS.md，写下这个项目的约定",
+    get description() {
+      return t("coding.slash.local.init");
+    },
     idleOnly: true,
     needsProject: true,
   },
 ];
 
-const AGENT_COMMAND_NOTES: Record<string, string> = {
-  swarm: "启动蜂群多 Agent 并行协作",
-  plan: "先分析制定计划，再动手修改",
-  goal: "持续推进直到目标彻底完成",
-  compact: "压缩对话历史，释放上下文空间",
-  teamwork: "多 Agent 团队协作推进大型任务",
-  boost: "深度思考、多视角规划与严格验证",
-  browser: "调用浏览器 Agent 执行网页任务",
-  "grill-me": "通过交互式提问对齐设计方案",
-  learn: "沉淀对话中的规则或可复用技能",
-  schedule: "设置定时循环或延时执行任务",
-  "deep-research": "并行调研并输出带引用的研究报告",
-  workflow: "启动或管理已保存的工作流",
-  context: "查看当前上下文窗口与会话统计",
-  "session-info": "查看当前会话详情与用量",
-  "always-approve": "开关自动批准全部工具执行",
+const AGENT_COMMAND_NOTE_KEYS: Record<string, MessageKey> = {
+  swarm: "coding.slash.agent.swarm",
+  plan: "coding.slash.agent.plan",
+  goal: "coding.slash.agent.goal",
+  compact: "coding.slash.agent.compact",
+  teamwork: "coding.slash.agent.teamwork",
+  boost: "coding.slash.agent.boost",
+  browser: "coding.slash.agent.browser",
+  "grill-me": "coding.slash.agent.grillMe",
+  learn: "coding.slash.agent.learn",
+  schedule: "coding.slash.agent.schedule",
+  "deep-research": "coding.slash.agent.deepResearch",
+  workflow: "coding.slash.agent.workflow",
+  context: "coding.slash.agent.context",
+  "session-info": "coding.slash.agent.sessionInfo",
+  "always-approve": "coding.slash.agent.alwaysApprove",
 };
 
-const CORE_AGENT_COMMANDS = new Set(Object.keys(AGENT_COMMAND_NOTES));
+const CORE_AGENT_COMMANDS = new Set(Object.keys(AGENT_COMMAND_NOTE_KEYS));
 
 export const AGENT_INIT_PROMPT = `请在当前目录生成一份 AGENTS.md，作为这个项目给 AI 编程助手看的协作说明。
 先检查当前目录是否已经有 AGENTS.md；如果有，不要覆盖或修改，直接告诉我。
@@ -55,9 +77,10 @@ export function isCoreAgentCommand(command: AvailableCommand): boolean {
   return CORE_AGENT_COMMANDS.has(command.name.toLowerCase()) || Boolean(command.input?.hint);
 }
 
-/** 核心命令优先展示简短中文一行注释，Skill 保留原有描述。 */
+/** 核心命令优先展示简短一行注释，Skill 保留原有描述。 */
 export function formatAgentCommandDescription(command: AvailableCommand): string {
-  return AGENT_COMMAND_NOTES[command.name.toLowerCase()] ?? command.description;
+  const key = AGENT_COMMAND_NOTE_KEYS[command.name.toLowerCase()];
+  return (key ? t(key) : undefined) ?? command.description;
 }
 
 export type ActiveSlashQuery = {
@@ -278,8 +301,8 @@ export function localSlashUnavailable(
   command: LocalSlashCommand,
   state: { running: boolean; hasProject: boolean; hasSession: boolean },
 ): string | undefined {
-  if (command.needsSession && !state.hasSession) return "发出第一条消息后可用";
-  if (command.needsProject && !state.hasProject) return "需要先选项目";
-  if (command.idleOnly && state.running) return "回复结束后可用";
+  if (command.needsSession && !state.hasSession) return t("coding.slash.unavailable.needsSession");
+  if (command.needsProject && !state.hasProject) return t("coding.slash.unavailable.needsProject");
+  if (command.idleOnly && state.running) return t("coding.slash.unavailable.idleOnly");
   return undefined;
 }

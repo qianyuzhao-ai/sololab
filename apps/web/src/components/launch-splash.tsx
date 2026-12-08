@@ -1,3 +1,4 @@
+import { useT } from "../lib/i18n/index.ts";
 import { type LaunchSplashStage, launchSplashStageLabel } from "../lib/launch-splash.ts";
 import { cn } from "../lib/utils.ts";
 import { SoloLabMascot } from "./sololab-mascot.tsx";
@@ -26,7 +27,8 @@ export function LaunchSplash({
   onSkip,
   className,
 }: LaunchSplashProps) {
-  const statusText = launchSplashStageLabel(stage);
+  const { t, locale } = useT();
+  const statusText = launchSplashStageLabel(stage, locale);
 
   return (
     <div
@@ -82,7 +84,7 @@ export function LaunchSplash({
               className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
               onClick={onSkip}
             >
-              先进入页面
+              {t("splash.skipAction")}
             </Button>
           )}
         </div>

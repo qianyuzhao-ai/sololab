@@ -9,6 +9,7 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { Separator } from "../../components/ui/separator.tsx";
 import { SidebarHeader } from "../../components/ui/sidebar.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 
 export type CodingPanelControls = {
   expanded: boolean;
@@ -20,7 +21,7 @@ export type CodingPanelControls = {
 export function CodingPanelHeader({
   title,
   titlebar,
-  closeLabel = `关闭${title}`,
+  closeLabel,
   tabs,
   actions,
   menu,
@@ -35,8 +36,12 @@ export function CodingPanelHeader({
   actions?: ReactNode;
   menu?: ReactNode;
 }) {
+  const { t } = useT();
+  const resolvedCloseLabel = closeLabel ?? t("coding.panelHeader.close", { title });
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
-  const expandLabel = expanded ? "退出全屏" : "全屏";
+  const expandLabel = expanded
+    ? t("coding.panelHeader.exitFullscreen")
+    : t("coding.panelHeader.fullscreen");
   const header = (
     <>
       <SidebarHeader
@@ -55,8 +60,8 @@ export function CodingPanelHeader({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label={`${title}更多操作`}
-                  title="更多"
+                  aria-label={t("coding.panelHeader.moreAria", { title })}
+                  title={t("coding.panelHeader.more")}
                 >
                   <Ellipsis aria-hidden="true" />
                 </Button>
@@ -80,8 +85,8 @@ export function CodingPanelHeader({
             type="button"
             size="icon"
             variant="ghost"
-            aria-label={closeLabel}
-            title={closeLabel}
+            aria-label={resolvedCloseLabel}
+            title={resolvedCloseLabel}
             onClick={onClose}
           >
             <X aria-hidden="true" />

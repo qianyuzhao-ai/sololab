@@ -9,6 +9,7 @@ import { RefreshCw, Scissors, Settings2, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import {
   formatRemainingPercent,
@@ -20,6 +21,7 @@ import {
 } from "../../lib/usage-format.ts";
 
 function QuotaRow({ bucket, nowMs }: { bucket: QuotaBucket; nowMs: number }) {
+  const { t, locale } = useT();
   const remainingPct = formatRemainingPercent(bucket.remainingFraction);
   const timeRatio = remainingTimeRatio(bucket.window, bucket.resetTime, nowMs);
   const burningFast =
@@ -42,9 +44,11 @@ function QuotaRow({ bucket, nowMs }: { bucket: QuotaBucket; nowMs: number }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between text-xs">
-        <span className="font-medium text-foreground">{quotaWindowLabel(bucket.window)}</span>
+        <span className="font-medium text-foreground">
+          {quotaWindowLabel(bucket.window, locale)}
+        </span>
         <span className={`font-mono font-medium tabular-nums ${toneText}`}>
-          剩余 {remainingPct}%
+          {t("tray.remaining", { pct: remainingPct })}
         </span>
       </div>
       <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/15">
@@ -55,20 +59,21 @@ function QuotaRow({ bucket, nowMs }: { bucket: QuotaBucket; nowMs: number }) {
         {timeRatio !== null && (
           <div
             aria-hidden="true"
-            title="周期剩余时间刻度"
+            title={t("tray.timeTickTitle")}
             className="absolute top-0 h-full w-0.5 bg-foreground/80"
             style={{ left: `calc(${Math.round(timeRatio * 100)}% - 1px)` }}
           />
         )}
       </div>
       <p className="m-0 text-[11px] text-muted-foreground">
-        {formatResetCountdown(bucket.resetTime, nowMs)}
+        {formatResetCountdown(bucket.resetTime, nowMs, locale)}
       </p>
     </div>
   );
 }
 
 export function TrayUsagePage() {
+  const { t, locale } = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
   const [settings, setSettings] = useState<UsageSettings | null>(null);
@@ -100,14 +105,14 @@ export function TrayUsagePage() {
       })
       .catch((error: unknown) => {
         const message =
-          error instanceof Error && error.message ? error.message : "刷新配额失败，请稍后重试";
+          error instanceof Error && error.message ? error.message : t("tray.refreshFailed");
         setQuota((prev) =>
           prev
             ? { ...prev, syncing: false, error: message }
             : { groups: [], fetchedAt: 0, syncing: false, error: message },
         );
       });
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -181,10 +186,12 @@ export function TrayUsagePage() {
         <header className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
-            <h1 className="m-0 text-sm font-semibold tracking-tight">Coding 用量</h1>
+            <h1 className="m-0 text-sm font-semibold tracking-tight">{t("tray.title")}</h1>
           </div>
           <div className="flex items-center gap-1.5">
-            {syncing && <span className="text-[11px] text-muted-foreground">正在同步…</span>}
+            {syncing && (
+              <span className="text-[11px] text-muted-foreground">{t("tray.syncing")}</span>
+            )}
             {tier && (
               <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-medium">
                 {tier}
@@ -195,7 +202,7 @@ export function TrayUsagePage() {
 
         {!isDesktop ? (
           <p className="m-0 py-6 text-center text-xs text-muted-foreground">
-            请在 macOS 客户端中查看菜单栏配额。
+            {t("tray.desktopOnly")}
           </p>
         ) : quota?.unavailableReason ? (
           <p className="m-0 rounded-md border border-border bg-muted/50 p-2.5 text-xs text-muted-foreground">
@@ -207,7 +214,7 @@ export function TrayUsagePage() {
           </p>
         ) : !quota?.groups.length ? (
           <p className="m-0 py-4 text-center text-xs text-muted-foreground">
-            {loadingInitial || syncing ? "正在获取配额信息…" : "暂无 Antigravity 配额数据"}
+            {loadingInitial || syncing ? t("tray.loadingQuota") : t("tray.emptyQuota")}
           </p>
         ) : (
           <div className="flex flex-col gap-3">
@@ -216,13 +223,13 @@ export function TrayUsagePage() {
                 role="status"
                 className="m-0 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-600 dark:text-amber-400"
               >
-                刷新失败，当前显示上次缓存：{quota.error}
+                {t("tray.refreshFailedCached", { error: quota.error })}
               </p>
             )}
             {quota.groups.map((group) => (
               <section key={group.name} className="flex flex-col gap-2">
                 <h2 className="m-0 text-[11px] font-medium text-muted-foreground">
-                  {quotaGroupTitle(group.name)}
+                  {quotaGroupTitle(group.name, locale)}
                 </h2>
                 <div className="flex flex-col gap-2">
                   {group.buckets.map((bucket) => (
@@ -245,7 +252,7 @@ export function TrayUsagePage() {
             onClick={() => void desktop().usage.openDetails()}
           >
             <Settings2 aria-hidden="true" className="size-3.5" />
-            用量详情
+            {t("tray.details")}
           </Button>
           <Button
             type="button"
@@ -256,7 +263,7 @@ export function TrayUsagePage() {
             onClick={() => void desktop().screenshot.start({ hideTray: true })}
           >
             <Scissors aria-hidden="true" className="size-3.5" />
-            截屏
+            {t("tray.screenshot")}
           </Button>
         </div>
         <Button
@@ -268,7 +275,7 @@ export function TrayUsagePage() {
           onClick={handleRefresh}
         >
           <RefreshCw aria-hidden="true" className={`size-3.5 ${syncing ? "animate-spin" : ""}`} />
-          立即刷新
+          {t("tray.refresh")}
         </Button>
       </footer>
     </div>

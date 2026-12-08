@@ -1,7 +1,8 @@
 import type { PageTreeNode } from "@sololab/desktop/api";
+import { t } from "../../lib/i18n/index.ts";
 
 /** 标题可以是空的，界面上显示成「未命名」。 */
-export const pageTitle = (title: string) => title.trim() || "未命名";
+export const pageTitle = (title: string) => title.trim() || t("common.untitled");
 
 /** 按搜索词把文字拆成普通段和命中段，供侧栏搜索和库筛选共用。 */
 export function splitHighlightParts(

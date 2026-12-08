@@ -1,6 +1,7 @@
 import { ChevronRight, Folder, FolderOpen } from "lucide-react";
 import type { ComponentProps } from "react";
 import type { GitMark } from "../lib/coding/project-files.ts";
+import { type MessageKey, useT } from "../lib/i18n/index.ts";
 import { cn } from "../lib/utils.ts";
 import { FileIcon } from "./file-icon.tsx";
 
@@ -13,13 +14,13 @@ const markTone: Record<GitMark, string> = {
   C: "text-destructive",
 };
 
-const markLabel: Record<GitMark, string> = {
-  M: "已修改",
-  R: "已改名",
-  A: "已添加",
-  U: "未跟踪",
-  D: "已删除",
-  C: "有冲突",
+const markLabelKey: Record<GitMark, MessageKey> = {
+  M: "fileTree.mark.M",
+  R: "fileTree.mark.R",
+  A: "fileTree.mark.A",
+  U: "fileTree.mark.U",
+  D: "fileTree.mark.D",
+  C: "fileTree.mark.C",
 };
 
 /**
@@ -53,6 +54,7 @@ export function FileTreeRow({
   /** 被 git 忽略的，显示成灰色。 */
   ignored?: boolean;
 } & Omit<ComponentProps<"button">, "children">) {
+  const { t } = useT();
   const tone = mark ? markTone[mark] : changed ? "text-amber-600 dark:text-amber-400" : undefined;
   return (
     <button
@@ -93,14 +95,17 @@ export function FileTreeRow({
         {name}
       </span>
       {mark ? (
-        <span className={cn("shrink-0 font-mono text-xs", markTone[mark])} title={markLabel[mark]}>
+        <span
+          className={cn("shrink-0 font-mono text-xs", markTone[mark])}
+          title={t(markLabelKey[mark])}
+        >
           {mark}
-          <span className="sr-only">{markLabel[mark]}</span>
+          <span className="sr-only">{t(markLabelKey[mark])}</span>
         </span>
       ) : (
         changed && (
           <span className="size-1.5 shrink-0 rounded-full bg-amber-500">
-            <span className="sr-only">有改动</span>
+            <span className="sr-only">{t("fileTree.changed")}</span>
           </span>
         )
       )}

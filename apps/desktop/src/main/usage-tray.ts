@@ -8,6 +8,7 @@
  */
 import { join } from "node:path";
 import { BrowserWindow, nativeImage, screen, Tray } from "electron";
+import type { AppLocale } from "../shared/locale.ts";
 
 const POPOVER_WIDTH = 308;
 const INITIAL_POPOVER_HEIGHT = 420;
@@ -34,7 +35,13 @@ export type UsageTrayOptions = {
   getUrl: () => string;
   /** 点击打开 Popover 时触发（用于按需刷新配额）。 */
   onOpen?: () => void;
+  /** 初始界面语言（用于菜单栏图标悬停提示）。 */
+  locale?: AppLocale;
 };
+
+function trayTooltip(locale: AppLocale): string {
+  return locale === "en" ? "SoloLab · Coding Usage" : "SoloLab · Coding 用量";
+}
 
 export class UsageTrayController {
   readonly #options: UsageTrayOptions;
@@ -42,9 +49,18 @@ export class UsageTrayController {
   #window: BrowserWindow | undefined;
   #contentHeight = INITIAL_POPOVER_HEIGHT;
   #lastBlurAt = 0;
+  #locale: AppLocale;
 
   constructor(options: UsageTrayOptions) {
     this.#options = options;
+    this.#locale = options.locale ?? "zh-CN";
+  }
+
+  setLocale(locale: AppLocale): void {
+    this.#locale = locale;
+    if (this.#tray && !this.#tray.isDestroyed()) {
+      this.#tray.setToolTip(trayTooltip(locale));
+    }
   }
 
   get webContents() {
@@ -97,7 +113,7 @@ export class UsageTrayController {
 
   #createTray(): void {
     const tray = new Tray(createTrayTemplateIcon());
-    tray.setToolTip("SoloLab · Coding 用量");
+    tray.setToolTip(trayTooltip(this.#locale));
     tray.setIgnoreDoubleClickEvents(true);
     tray.on("click", () => this.#togglePopover());
     this.#tray = tray;

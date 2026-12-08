@@ -9,6 +9,7 @@ import {
   type SkillEntry,
   wrapSkillInvokeBlock,
 } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 import { type CodingMention, formatMentionsPromptBlock, mentionKey } from "./agent-mentions.ts";
 import {
   LOCAL_SLASH_COMMANDS,
@@ -83,9 +84,9 @@ export function composerTokenLabel(token: ComposerTokenPayload): string {
       return `@${normalizeSingleLine(token.mention.label)}`;
     }
     if (token.mention.kind === "canvas") {
-      return `@${normalizeSingleLine(token.mention.title) || "未命名画布"}`;
+      return `@${normalizeSingleLine(token.mention.title) || t("coding.token.untitledCanvas")}`;
     }
-    return `@${normalizeSingleLine(token.mention.title) || "未命名"}`;
+    return `@${normalizeSingleLine(token.mention.title) || t("coding.token.untitledNote")}`;
   }
   if (token.slash.kind === "localSkill") {
     return `/${normalizeSingleLine(token.slash.nativeCommandName ?? token.slash.skill.name)}`;
@@ -97,14 +98,20 @@ export function composerTokenLabel(token: ComposerTokenPayload): string {
 export function composerTokenTooltip(token: ComposerTokenPayload): string {
   if (token.kind === "mention") {
     if (token.mention.kind === "mcp") {
-      return `主动调用 ${token.mention.server}（${token.mention.label}）`;
+      return t("coding.token.tooltip.mcp", {
+        server: token.mention.server,
+        label: token.mention.label,
+      });
     }
     if (token.mention.kind === "canvas") {
-      return `SoloLab 画布：${token.mention.title}`;
+      return t("coding.token.tooltip.canvas", { title: token.mention.title });
     }
     return token.mention.trail
-      ? `SoloLab 笔记：${token.mention.trail} / ${token.mention.title}`
-      : `SoloLab 笔记：${token.mention.title}`;
+      ? t("coding.token.tooltip.noteWithTrail", {
+          trail: token.mention.trail,
+          title: token.mention.title,
+        })
+      : t("coding.token.tooltip.note", { title: token.mention.title });
   }
   if (token.slash.kind === "localSkill") {
     return token.slash.skill.description || token.slash.skill.skillFilePath;
@@ -457,6 +464,6 @@ export function resolveComposerSubmit(input: {
     }
   }
 
-  const label = trimmed || input.attachments[0]?.name || "附件";
+  const label = trimmed || input.attachments[0]?.name || t("coding.token.attachmentFallback");
   return { kind: "prompt", blocks, label };
 }

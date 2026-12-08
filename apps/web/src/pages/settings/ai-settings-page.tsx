@@ -27,18 +27,22 @@ import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 import { useSettingsUnsavedGuard } from "./settings-layout.tsx";
 
-const DASHSCOPE_REGIONS = {
-  beijing: { label: "阿里云百炼 · 中国北京（默认）", url: DASHSCOPE_REGION_URLS.beijing },
-  singapore: { label: "阿里云百炼 · 新加坡", url: DASHSCOPE_REGION_URLS.singapore },
-  custom: { label: "自定义地址", url: "" },
+const DASHSCOPE_REGION_OPTIONS = {
+  beijing: { labelKey: "settings.ai.region.beijing" as const, url: DASHSCOPE_REGION_URLS.beijing },
+  singapore: {
+    labelKey: "settings.ai.region.singapore" as const,
+    url: DASHSCOPE_REGION_URLS.singapore,
+  },
+  custom: { labelKey: "settings.ai.region.custom" as const, url: "" },
 } as const;
 
-type DashScopeRegionKey = keyof typeof DASHSCOPE_REGIONS;
+type DashScopeRegionKey = keyof typeof DASHSCOPE_REGION_OPTIONS;
 
 type FeatureSaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -50,8 +54,8 @@ type TestResult = {
 
 function inferDashScopeRegion(baseURL: string): DashScopeRegionKey {
   const normalized = baseURL.trim().replace(/\/+$/, "");
-  if (normalized === DASHSCOPE_REGIONS.beijing.url) return "beijing";
-  if (normalized === DASHSCOPE_REGIONS.singapore.url) return "singapore";
+  if (normalized === DASHSCOPE_REGION_OPTIONS.beijing.url) return "beijing";
+  if (normalized === DASHSCOPE_REGION_OPTIONS.singapore.url) return "singapore";
   return "custom";
 }
 
@@ -59,20 +63,13 @@ function normalizeUrl(url: string): string {
   return url.trim().replace(/\/+$/, "");
 }
 
-const TARGET_LANGUAGES: Array<{ value: ScreenshotTargetLanguage; label: string }> = [
-  { value: "auto", label: "自动（中英互译 / 外译中）" },
-  { value: "zh-CN", label: "简体中文" },
-  { value: "en", label: "English" },
-  { value: "ja", label: "日本語" },
-  { value: "ko", label: "한국어" },
-];
-
 function FeatureSaveIndicator({ status }: { status: FeatureSaveStatus }) {
+  const { t } = useT();
   if (status === "saving") {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
         <LoaderCircle aria-hidden="true" className="size-3 animate-spin" />
-        保存中…
+        {t("settings.ai.autoSave.saving")}
       </span>
     );
   }
@@ -80,19 +77,31 @@ function FeatureSaveIndicator({ status }: { status: FeatureSaveStatus }) {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-destructive">
         <TriangleAlert aria-hidden="true" className="size-3" />
-        保存失败
+        {t("settings.ai.autoSave.error")}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
       <Check aria-hidden="true" className="size-3" />
-      已自动保存
+      {t("settings.ai.autoSave.saved")}
     </span>
   );
 }
 
 export function AISettingsPage() {
+  const { t } = useT();
+  const providerLabel = useCallback(
+    (id: AIProviderId) => t(`settings.aiProvider.${id}` as MessageKey),
+    [t],
+  );
+  const targetLanguages: Array<{ value: ScreenshotTargetLanguage; label: string }> = [
+    { value: "auto", label: t("settings.ai.targetLang.auto") },
+    { value: "zh-CN", label: "简体中文" },
+    { value: "en", label: "English" },
+    { value: "ja", label: "日本語" },
+    { value: "ko", label: "한국어" },
+  ];
   const [settings, setSettings] = useState<AISettings>();
   const [savedSnapshot, setSavedSnapshot] = useState<AISettings>();
   const [loadError, setLoadError] = useState("");
@@ -151,14 +160,14 @@ export function AISettingsPage() {
         },
         () => {
           if (active) {
-            setLoadError("无法读取 AI 模型设置，请检查钥匙串授权后重新打开设置。");
+            setLoadError(t("settings.ai.loadError"));
           }
         },
       );
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   // 从「截屏 → 前往截屏翻译设置」跳进来时，平滑滚到对应卡片。
   useEffect(() => {
@@ -196,10 +205,7 @@ export function AISettingsPage() {
       (normalizedInputUrl !== currentProviderCfg.baseURL || providerApiKey.trim().length > 0),
   );
 
-  useSettingsUnsavedGuard(
-    providerDirty,
-    "当前「服务商与密钥」的连接配置尚未保存，确定放弃修改并离开吗？",
-  );
+  useSettingsUnsavedGuard(providerDirty, t("settings.ai.unsavedGuard"));
 
   const handleSelectProviderPill = (id: AIProviderId) => {
     if (id === selectedProvider) return;
@@ -238,9 +244,12 @@ export function AISettingsPage() {
           inferDashScopeRegion(saved.providers[selectedProvider].baseURL) === "custom",
       );
       setProviderApiKey("");
-      toast.success(`已保存「${AI_PROVIDER_DEFAULTS[selectedProvider].label}」密钥配置`);
+      toast.success(
+        t("settings.ai.provider.savedToast", { name: providerLabel(selectedProvider) }),
+      );
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "保存失败，请重试";
+      const message =
+        reason instanceof Error ? reason.message : t("settings.ai.provider.saveFailed");
       setProviderError(message);
       toast.error(message);
     } finally {
@@ -262,9 +271,12 @@ export function AISettingsPage() {
       });
       setProviderApiKey("");
       setConfirmClearKeyOpen(false);
-      toast.success(`已清除「${AI_PROVIDER_DEFAULTS[selectedProvider].label}」的密钥`);
+      toast.success(
+        t("settings.ai.provider.clearedToast", { name: providerLabel(selectedProvider) }),
+      );
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "清除密钥失败";
+      const message =
+        reason instanceof Error ? reason.message : t("settings.ai.provider.clearFailed");
       setProviderError(message);
       toast.error(message);
     } finally {
@@ -290,11 +302,11 @@ export function AISettingsPage() {
         return saved;
       } catch (reason) {
         setFeatureSaveState((prev) => ({ ...prev, [feature]: "error" }));
-        toast.error(reason instanceof Error ? reason.message : "保存模型设置失败");
+        toast.error(reason instanceof Error ? reason.message : t("settings.ai.feature.saveFailed"));
         return null;
       }
     },
-    [enqueueTask],
+    [enqueueTask, t],
   );
 
   const commitNotesModel = useCallback(async () => {
@@ -305,7 +317,7 @@ export function AISettingsPage() {
       setSettings((prev) =>
         prev ? { ...prev, notes: { ...prev.notes, model: savedNotes.model } } : prev,
       );
-      toast.error("笔记 AI 模型 ID 不能为空");
+      toast.error(t("settings.ai.notes.modelEmpty"));
       return false;
     }
     if (trimmed === savedNotes.model && settings.notes.provider === savedNotes.provider) {
@@ -315,7 +327,7 @@ export function AISettingsPage() {
       notes: { provider: settings.notes.provider, model: trimmed },
     });
     return Boolean(saved);
-  }, [saveFeaturePatch, settings]);
+  }, [saveFeaturePatch, settings, t]);
 
   const commitTranslateModel = useCallback(async () => {
     if (!settings || !savedSnapshotRef.current) return true;
@@ -330,7 +342,7 @@ export function AISettingsPage() {
             }
           : prev,
       );
-      toast.error("截屏翻译模型 ID 不能为空");
+      toast.error(t("settings.ai.translate.modelEmpty"));
       return false;
     }
     if (
@@ -347,7 +359,7 @@ export function AISettingsPage() {
       },
     });
     return Boolean(saved);
-  }, [saveFeaturePatch, settings]);
+  }, [saveFeaturePatch, settings, t]);
 
   const handleTest = async (feature: AITestFeature) => {
     if (!settings || testingFeatures[feature]) return;
@@ -365,9 +377,9 @@ export function AISettingsPage() {
       await desktop().ai.testConnection(feature);
       const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
       const okMessages: Record<AITestFeature, string> = {
-        notes: "连接正常，流式输出与工具调用可用",
-        voice: "连接正常，语音识别与去水词接口可用",
-        screenshotTranslate: "连接正常，截屏翻译返回正常",
+        notes: t("settings.ai.test.okNotes"),
+        voice: t("settings.ai.test.okVoice"),
+        screenshotTranslate: t("settings.ai.test.okTranslate"),
       };
       setTestResults((prev) => ({
         ...prev,
@@ -378,7 +390,7 @@ export function AISettingsPage() {
         ...prev,
         [feature]: {
           ok: false,
-          message: reason instanceof Error ? reason.message : "连接测试失败",
+          message: reason instanceof Error ? reason.message : t("settings.ai.test.failed"),
         },
       }));
     } finally {
@@ -390,12 +402,12 @@ export function AISettingsPage() {
     return (
       <div className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">AI 模型</h1>
+          <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
           <p className="m-0 text-sm text-muted-foreground">
-            统一管理笔记 AI、语音输入与截屏翻译的模型服务商和密钥。
+            {t("settings.ai.desktopOnlySubtitle")}
           </p>
         </header>
-        <p className="text-sm text-muted-foreground">请在 Mac App 中配置 AI 模型与密钥。</p>
+        <p className="text-sm text-muted-foreground">{t("settings.ai.desktopOnlyHint")}</p>
       </div>
     );
   }
@@ -404,10 +416,10 @@ export function AISettingsPage() {
     return (
       <div className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">AI 模型</h1>
+          <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
         </header>
         <p role="status" className="text-sm text-muted-foreground">
-          {loadError || "正在读取设置…"}
+          {loadError || t("settings.ai.loading")}
         </p>
       </div>
     );
@@ -427,7 +439,7 @@ export function AISettingsPage() {
       const hasKey = savedSnapshot.providers[id].hasKey;
       return (
         <NativeSelectOption key={id} value={id}>
-          {`${AI_PROVIDER_DEFAULTS[id].label}${hasKey ? "（已配置）" : "（未配置）"}`}
+          {`${providerLabel(id)}${hasKey ? t("settings.ai.provider.configuredSuffix") : t("settings.ai.provider.unconfiguredSuffix")}`}
         </NativeSelectOption>
       );
     });
@@ -448,7 +460,7 @@ export function AISettingsPage() {
       );
     }
     if (!hasKey) {
-      return "请先在上方为该服务商保存 API Key，再测试连接。";
+      return t("settings.ai.test.needKey");
     }
     return fallback;
   };
@@ -456,15 +468,12 @@ export function AISettingsPage() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">AI 模型</h1>
-        <p className="m-0 text-sm text-muted-foreground">
-          统一配置各家服务商密钥，并为「笔记
-          AI」「语音输入」「截屏翻译」分别指定模型。下方各功能模块修改后即刻自动保存。
-        </p>
+        <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.ai.subtitle")}</p>
       </header>
 
       <form className="flex flex-col gap-3" onSubmit={handleSaveProvider}>
-        <SettingsGroup title="服务商与密钥">
+        <SettingsGroup title={t("settings.ai.group.providers")}>
           <div className="flex flex-wrap gap-1.5 py-3">
             {AI_PROVIDER_IDS.map((id) => {
               const active = selectedProvider === id;
@@ -484,16 +493,19 @@ export function AISettingsPage() {
                       configured ? "bg-green-600 dark:bg-green-400" : "bg-muted-foreground/40"
                     }`}
                   />
-                  {AI_PROVIDER_DEFAULTS[id].label}
+                  {providerLabel(id)}
                 </Button>
               );
             })}
           </div>
 
           {selectedProvider === "dashscope" && (
-            <SettingRow title="接入地域" description="切换地域后需填写对应地域的 API Key。">
+            <SettingRow
+              title={t("settings.ai.region.title")}
+              description={t("settings.ai.region.description")}
+            >
               <NativeSelect
-                aria-label="接入地域"
+                aria-label={t("settings.ai.region.title")}
                 value={dashScopeRegion}
                 onChange={(event) => {
                   const nextRegion = event.target.value as DashScopeRegionKey;
@@ -504,12 +516,12 @@ export function AISettingsPage() {
                     return;
                   }
                   setDashScopeCustomMode(false);
-                  setProviderBaseURL(DASHSCOPE_REGIONS[nextRegion].url);
+                  setProviderBaseURL(DASHSCOPE_REGION_OPTIONS[nextRegion].url);
                 }}
               >
-                {Object.entries(DASHSCOPE_REGIONS).map(([key, item]) => (
+                {Object.entries(DASHSCOPE_REGION_OPTIONS).map(([key, item]) => (
                   <NativeSelectOption key={key} value={key}>
-                    {item.label}
+                    {t(item.labelKey)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
@@ -517,12 +529,12 @@ export function AISettingsPage() {
           )}
 
           <SettingRow
-            title="API 地址"
-            description="必须使用 HTTPS 地址；修改地址不会清空当前输入中的密钥。"
+            title={t("settings.ai.baseUrl.title")}
+            description={t("settings.ai.baseUrl.description")}
           >
             <Input
               ref={providerUrlInputRef}
-              aria-label="服务商 API 地址"
+              aria-label={t("settings.ai.baseUrl.aria")}
               type="url"
               required
               value={providerBaseURL}
@@ -546,24 +558,26 @@ export function AISettingsPage() {
                 <span>API Key</span>
                 {isKeySavedForCurrentUrl && (
                   <Badge variant="secondary" className="text-green-600 dark:text-green-400">
-                    已存于钥匙串
+                    {t("settings.ai.apiKey.savedBadge")}
                   </Badge>
                 )}
               </span>
             }
             description={
               isKeySavedForCurrentUrl
-                ? "当前地址已保存密钥；留空保持原密钥，或输入新密钥覆盖。"
-                : "仅保存在本机 macOS 钥匙串，不回显。"
+                ? t("settings.ai.apiKey.savedDesc")
+                : t("settings.ai.apiKey.unsavedDesc")
             }
           >
             <div className="flex items-center gap-2">
               <Input
-                aria-label="服务商 API Key"
+                aria-label={t("settings.ai.apiKey.aria")}
                 type="password"
                 required={!isKeySavedForCurrentUrl}
                 value={providerApiKey}
-                placeholder={isKeySavedForCurrentUrl ? "输入新密钥以替换…" : "sk-..."}
+                placeholder={
+                  isKeySavedForCurrentUrl ? t("settings.ai.apiKey.replacePlaceholder") : "sk-..."
+                }
                 spellCheck={false}
                 autoComplete="off"
                 className="w-60"
@@ -581,7 +595,7 @@ export function AISettingsPage() {
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => setConfirmClearKeyOpen(true)}
                 >
-                  清除密钥
+                  {t("settings.ai.apiKey.clear")}
                 </Button>
               )}
             </div>
@@ -595,7 +609,7 @@ export function AISettingsPage() {
                 {providerError}
               </p>
             ) : (
-              <span>密钥仅保存在本机 macOS 钥匙串</span>
+              <span>{t("settings.ai.apiKey.keychainHint")}</span>
             )}
           </div>
           <Button
@@ -603,18 +617,25 @@ export function AISettingsPage() {
             size="sm"
             disabled={savingProvider || clearingKey || !providerDirty}
           >
-            {savingProvider ? "保存中…" : providerDirty ? "保存密钥" : "已保存"}
+            {savingProvider
+              ? t("common.saving")
+              : providerDirty
+                ? t("settings.ai.apiKey.save")
+                : t("settings.ai.apiKey.saved")}
           </Button>
         </div>
       </form>
 
       <SettingsGroup
-        title="笔记 AI"
+        title={t("settings.ai.group.notes")}
         action={<FeatureSaveIndicator status={featureSaveState.notes} />}
       >
-        <SettingRow title="服务商" description="用于笔记改写、润色、总结与文档块编辑。">
+        <SettingRow
+          title={t("settings.ai.provider.label")}
+          description={t("settings.ai.notes.providerDesc")}
+        >
           <NativeSelect
-            aria-label="笔记 AI 服务商"
+            aria-label={t("settings.ai.notes.providerAria")}
             value={settings.notes.provider}
             onChange={(event) => {
               const nextProvider = event.target.value as AIProviderId;
@@ -635,9 +656,12 @@ export function AISettingsPage() {
           </NativeSelect>
         </SettingRow>
 
-        <SettingRow title="模型 ID" description="建议使用支持工具调用的模型，失焦或回车自动保存。">
+        <SettingRow
+          title={t("settings.ai.notes.modelTitle")}
+          description={t("settings.ai.notes.modelDesc")}
+        >
           <Input
-            aria-label="笔记 AI 模型 ID"
+            aria-label={t("settings.ai.notes.modelAria")}
             required
             value={settings.notes.model}
             spellCheck={false}
@@ -660,10 +684,10 @@ export function AISettingsPage() {
         </SettingRow>
 
         <SettingRow
-          title="连接测试"
+          title={t("settings.ai.test.title")}
           description={renderTestDescription(
             "notes",
-            "发送一条短测试验证流式输出与工具调用。",
+            t("settings.ai.notes.testFallback"),
             notesHasKey,
           )}
         >
@@ -674,18 +698,21 @@ export function AISettingsPage() {
             disabled={!notesHasKey || Boolean(testingFeatures.notes)}
             onClick={() => void handleTest("notes")}
           >
-            {testingFeatures.notes ? "测试中…" : "测试连接"}
+            {testingFeatures.notes ? t("settings.ai.test.testing") : t("settings.ai.test.action")}
           </Button>
         </SettingRow>
       </SettingsGroup>
 
       <SettingsGroup
-        title="语音输入"
+        title={t("settings.ai.group.voice")}
         action={<FeatureSaveIndicator status={featureSaveState.voice} />}
       >
         <SettingRow
-          title="内置语音方案"
-          description={`固定使用阿里云百炼纯语音识别（${VOICE_BUILTIN_MODELS.asrModel}，只转写不回答）与轻量去水词（${VOICE_BUILTIN_MODELS.polishModel}），共用上方「阿里云百炼」密钥与地域。`}
+          title={t("settings.ai.voice.builtinTitle")}
+          description={t("settings.ai.voice.builtinDesc", {
+            asrModel: VOICE_BUILTIN_MODELS.asrModel,
+            polishModel: VOICE_BUILTIN_MODELS.polishModel,
+          })}
         >
           <span
             className={`text-xs ${
@@ -694,16 +721,18 @@ export function AISettingsPage() {
                 : "text-amber-600 dark:text-amber-400"
             }`}
           >
-            {voiceHasKey ? "已配置百炼密钥" : "需先配置阿里云百炼密钥"}
+            {voiceHasKey ? t("settings.ai.voice.keyConfigured") : t("settings.ai.voice.keyMissing")}
           </span>
         </SettingRow>
 
         <SettingRow
-          title="去掉口水词并理顺表达"
-          description={`开启后由内置轻量模型（${VOICE_BUILTIN_MODELS.polishModel}）清理“嗯/那个/就是”等口水词，保留中英术语。`}
+          title={t("settings.ai.voice.polishTitle")}
+          description={t("settings.ai.voice.polishDesc", {
+            polishModel: VOICE_BUILTIN_MODELS.polishModel,
+          })}
         >
           <Switch
-            aria-label="去掉口水词并理顺表达"
+            aria-label={t("settings.ai.voice.polishTitle")}
             checked={settings.voice.polishEnabled}
             onCheckedChange={(checked) => {
               const nextVoice = { polishEnabled: checked };
@@ -714,10 +743,10 @@ export function AISettingsPage() {
         </SettingRow>
 
         <SettingRow
-          title="连接测试"
+          title={t("settings.ai.test.title")}
           description={renderTestDescription(
             "voice",
-            "验证阿里云百炼密钥、纯语音识别与去水词接口可用。",
+            t("settings.ai.voice.testFallback"),
             voiceHasKey,
           )}
         >
@@ -728,22 +757,22 @@ export function AISettingsPage() {
             disabled={!voiceHasKey || Boolean(testingFeatures.voice)}
             onClick={() => void handleTest("voice")}
           >
-            {testingFeatures.voice ? "测试中…" : "测试连接"}
+            {testingFeatures.voice ? t("settings.ai.test.testing") : t("settings.ai.test.action")}
           </Button>
         </SettingRow>
       </SettingsGroup>
 
       <SettingsGroup
         id="screenshot-translate"
-        title="截屏翻译"
+        title={t("settings.ai.group.translate")}
         action={<FeatureSaveIndicator status={featureSaveState.screenshotTranslate} />}
       >
         <SettingRow
-          title="服务商"
-          description="macOS 优先本地高精度识图后再翻译，任意快速文本或多模态模型均可用。"
+          title={t("settings.ai.provider.label")}
+          description={t("settings.ai.translate.providerDesc")}
         >
           <NativeSelect
-            aria-label="截屏翻译服务商"
+            aria-label={t("settings.ai.translate.providerAria")}
             value={settings.screenshotTranslate.provider}
             onChange={(event) => {
               const nextProvider = event.target.value as AIProviderId;
@@ -773,11 +802,11 @@ export function AISettingsPage() {
         </SettingRow>
 
         <SettingRow
-          title="翻译模型 ID"
-          description="推荐 qwen-flash、deepseek-chat、gpt-4o-mini 等响应速度快的模型，失焦或回车自动保存。"
+          title={t("settings.ai.translate.modelTitle")}
+          description={t("settings.ai.translate.modelDesc")}
         >
           <Input
-            aria-label="截屏翻译模型 ID"
+            aria-label={t("settings.ai.translate.modelAria")}
             required
             value={settings.screenshotTranslate.model}
             spellCheck={false}
@@ -807,9 +836,12 @@ export function AISettingsPage() {
           />
         </SettingRow>
 
-        <SettingRow title="默认目标语言" description="截屏翻译时默认使用的目标语言。">
+        <SettingRow
+          title={t("settings.ai.translate.targetLangTitle")}
+          description={t("settings.ai.translate.targetLangDesc")}
+        >
           <NativeSelect
-            aria-label="默认目标语言"
+            aria-label={t("settings.ai.translate.targetLangTitle")}
             value={settings.screenshotTranslate.targetLanguage}
             onChange={(event) => {
               const nextTranslate = {
@@ -822,7 +854,7 @@ export function AISettingsPage() {
               void saveFeaturePatch("screenshotTranslate", { screenshotTranslate: nextTranslate });
             }}
           >
-            {TARGET_LANGUAGES.map((opt) => (
+            {targetLanguages.map((opt) => (
               <NativeSelectOption key={opt.value} value={opt.value}>
                 {opt.label}
               </NativeSelectOption>
@@ -831,10 +863,10 @@ export function AISettingsPage() {
         </SettingRow>
 
         <SettingRow
-          title="连接测试"
+          title={t("settings.ai.test.title")}
           description={renderTestDescription(
             "screenshotTranslate",
-            "发送一条短句翻译验证截屏翻译可用。",
+            t("settings.ai.translate.testFallback"),
             translateHasKey,
           )}
         >
@@ -845,7 +877,9 @@ export function AISettingsPage() {
             disabled={!translateHasKey || Boolean(testingFeatures.screenshotTranslate)}
             onClick={() => void handleTest("screenshotTranslate")}
           >
-            {testingFeatures.screenshotTranslate ? "测试中…" : "测试连接"}
+            {testingFeatures.screenshotTranslate
+              ? t("settings.ai.test.testing")
+              : t("settings.ai.test.action")}
           </Button>
         </SettingRow>
       </SettingsGroup>
@@ -854,17 +888,16 @@ export function AISettingsPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              清除「{AI_PROVIDER_DEFAULTS[selectedProvider].label}」的密钥？
+              {t("settings.ai.clearDialog.title", { name: providerLabel(selectedProvider) })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              清除后将从本机 macOS 钥匙串移除该服务商当前地址对应的 API
-              Key，使用该服务商的功能将暂停直到重新填写。
+              {t("settings.ai.clearDialog.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => void handleClearProviderKey()}>
-              确认清除
+              {t("settings.ai.clearDialog.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -878,14 +911,15 @@ export function AISettingsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>放弃当前服务商草稿？</AlertDialogTitle>
+            <AlertDialogTitle>{t("settings.ai.switchDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              你修改了「{AI_PROVIDER_DEFAULTS[selectedProvider].label}
-              」的连接配置但尚未保存，切换服务商将丢弃这些未保存内容。
+              {t("settings.ai.switchDialog.description", {
+                name: providerLabel(selectedProvider),
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>继续编辑</AlertDialogCancel>
+            <AlertDialogCancel>{t("settings.layout.unsaved.keepEditing")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -894,7 +928,7 @@ export function AISettingsPage() {
                 if (target) applyProviderSelection(target);
               }}
             >
-              放弃并切换
+              {t("settings.ai.switchDialog.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

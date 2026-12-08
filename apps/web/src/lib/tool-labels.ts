@@ -2,57 +2,71 @@
  * 工具在界面上叫什么、摘要怎么写。纯函数，单独测试。
  * 不认识的工具（以后的远程 MCP）直接显示原名。
  */
+import { type MessageKey, t } from "./i18n/index.ts";
 
-const NAMES: Record<string, string> = {
-  current_time: "查时间",
-  list_agents: "查看工作 agent",
-  remember: "保存记忆",
-  recall: "查找记忆",
-  forget: "删除记忆",
-  load_skill: "加载 Skill",
-  notes_list: "列出笔记",
-  notes_search: "搜索笔记",
-  notes_read: "读取笔记",
-  notes_create: "新建笔记",
-  notes_append: "追加笔记内容",
-  notes_replace_block: "修改笔记块",
-  notes_delete_block: "删除笔记块",
-  notes_edit_blocks: "批量修改笔记",
-  notes_rename: "重命名笔记",
-  notes_move: "移动笔记",
-  canvas_list: "列出画布",
-  canvas_read: "读取画布",
-  canvas_create: "新建画布",
-  canvas_set_elements: "覆盖画布元素",
-  canvas_add_elements: "追加画布元素",
-  canvas_update_elements: "局部修改画布元素",
-  canvas_delete_elements: "删除画布元素",
-  canvas_rename: "重命名画布",
-  browser_list_tabs: "列出浏览器标签页",
-  browser_open: "打开网页",
-  browser_select_tab: "切换标签页",
-  browser_close_tab: "关闭标签页",
-  browser_navigate: "页面导航",
-  browser_snapshot: "读取页面快照",
-  browser_screenshot: "截取页面画面",
-  browser_click: "点击页面元素",
-  browser_type: "输入页面内容",
-  browser_press_key: "发送键盘按键",
-  browser_scroll: "滚动页面",
-  browser_wait: "等待页面状态",
-  browser_console: "读取控制台日志",
-  browser_evaluate: "执行页面脚本",
-  ask_question: "向你提问",
-  AskUserQuestion: "向你提问",
-  ask_user_question: "向你提问",
-  request_user_input: "向你提问",
-  request_user_input_async: "向你提问",
-  update_steps: "更新执行计划",
-  update_plan: "更新执行计划",
-  TodoWrite: "更新任务清单",
-  todo_write: "更新任务清单",
-  write_todos: "更新任务清单",
-  update_todos: "更新任务清单",
+const NAME_KEYS: Record<string, MessageKey> = {
+  current_time: "coding.tool.name.currentTime",
+  list_agents: "coding.tool.name.listAgents",
+  remember: "coding.tool.name.remember",
+  recall: "coding.tool.name.recall",
+  forget: "coding.tool.name.forget",
+  load_skill: "coding.tool.name.loadSkill",
+  notes_list: "coding.tool.name.notesList",
+  notes_search: "coding.tool.name.notesSearch",
+  notes_read: "coding.tool.name.notesRead",
+  notes_create: "coding.tool.name.notesCreate",
+  notes_append: "coding.tool.name.notesAppend",
+  notes_replace_block: "coding.tool.name.notesReplaceBlock",
+  notes_delete_block: "coding.tool.name.notesDeleteBlock",
+  notes_edit_blocks: "coding.tool.name.notesEditBlocks",
+  notes_rename: "coding.tool.name.notesRename",
+  notes_move: "coding.tool.name.notesMove",
+  canvas_list: "coding.tool.name.canvasList",
+  canvas_read: "coding.tool.name.canvasRead",
+  canvas_create: "coding.tool.name.canvasCreate",
+  canvas_set_elements: "coding.tool.name.canvasSetElements",
+  canvas_add_elements: "coding.tool.name.canvasAddElements",
+  canvas_update_elements: "coding.tool.name.canvasUpdateElements",
+  canvas_delete_elements: "coding.tool.name.canvasDeleteElements",
+  canvas_rename: "coding.tool.name.canvasRename",
+  browser_list_tabs: "coding.tool.name.browserListTabs",
+  browser_open: "coding.tool.name.browserOpen",
+  browser_select_tab: "coding.tool.name.browserSelectTab",
+  browser_close_tab: "coding.tool.name.browserCloseTab",
+  browser_navigate: "coding.tool.name.browserNavigate",
+  browser_snapshot: "coding.tool.name.browserSnapshot",
+  browser_screenshot: "coding.tool.name.browserScreenshot",
+  browser_click: "coding.tool.name.browserClick",
+  browser_type: "coding.tool.name.browserType",
+  browser_press_key: "coding.tool.name.browserPressKey",
+  browser_scroll: "coding.tool.name.browserScroll",
+  browser_wait: "coding.tool.name.browserWait",
+  browser_console: "coding.tool.name.browserConsole",
+  browser_evaluate: "coding.tool.name.browserEvaluate",
+  ask_question: "coding.tool.name.askQuestion",
+  AskUserQuestion: "coding.tool.name.askQuestion",
+  ask_user_question: "coding.tool.name.askQuestion",
+  request_user_input: "coding.tool.name.askQuestion",
+  request_user_input_async: "coding.tool.name.askQuestion",
+  update_steps: "coding.tool.name.updatePlan",
+  update_plan: "coding.tool.name.updatePlan",
+  TodoWrite: "coding.tool.name.updateTodos",
+  todo_write: "coding.tool.name.updateTodos",
+  write_todos: "coding.tool.name.updateTodos",
+  update_todos: "coding.tool.name.updateTodos",
+  invoke_subagent: "coding.tool.name.spawnSubagent",
+  define_subagent: "coding.tool.name.defineSubagent",
+  manage_subagents: "coding.tool.name.manageSubagents",
+  send_message: "coding.tool.name.messageSubagent",
+  spawn_agent: "coding.tool.name.spawnSubagent",
+  launch_subagent: "coding.tool.name.spawnSubagent",
+  create_subagent: "coding.tool.name.spawnSubagent",
+  dispatch_agent: "coding.tool.name.spawnSubagent",
+  wait_agent: "coding.tool.name.waitSubagent",
+  send_input: "coding.tool.name.messageSubagent",
+  close_agent: "coding.tool.name.closeSubagent",
+  Agent: "coding.tool.name.spawnSubagent",
+  Task: "coding.tool.name.spawnSubagent",
 };
 
 const MEMORY_MCP_TOOL_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
@@ -63,36 +77,41 @@ const CANVAS_MCP_TOOL_RE =
 const BROWSER_MCP_TOOL_RE =
   /^(?:mcp__?)?sololab_browser(?:__|[_:/.])(browser_(?:list_tabs|open|select_tab|close_tab|navigate|snapshot|screenshot|click|type|press_key|scroll|wait|console|evaluate))$/i;
 
+function resolveLabel(name: string, fallback: string): string {
+  const key = NAME_KEYS[name];
+  return key ? t(key) : fallback;
+}
+
 export function toolLabel(toolName: string): string {
-  const direct = NAMES[toolName];
-  if (direct) return direct;
+  const direct = NAME_KEYS[toolName];
+  if (direct) return t(direct);
   const memoryMatch = MEMORY_MCP_TOOL_RE.exec(toolName);
   if (memoryMatch?.[1]) {
-    return NAMES[memoryMatch[1].toLowerCase()] ?? toolName;
+    return resolveLabel(memoryMatch[1].toLowerCase(), toolName);
   }
   const notesMatch = NOTES_MCP_TOOL_RE.exec(toolName);
   if (notesMatch?.[1]) {
-    return NAMES[notesMatch[1].toLowerCase()] ?? toolName;
+    return resolveLabel(notesMatch[1].toLowerCase(), toolName);
   }
   const canvasMatch = CANVAS_MCP_TOOL_RE.exec(toolName);
   if (canvasMatch?.[1]) {
-    return NAMES[canvasMatch[1].toLowerCase()] ?? toolName;
+    return resolveLabel(canvasMatch[1].toLowerCase(), toolName);
   }
   const browserMatch = BROWSER_MCP_TOOL_RE.exec(toolName);
   if (browserMatch?.[1]) {
-    return NAMES[browserMatch[1].toLowerCase()] ?? toolName;
+    return resolveLabel(browserMatch[1].toLowerCase(), toolName);
   }
   return toolName;
 }
 
-/** 摘要：参数里的字符串和数字，用「、」连起来，最多 40 个字。没有就是空。 */
+/** 摘要：参数里的字符串和数字，用语言分隔符连起来，最多 40 个字。没有就是空。 */
 export function toolSummary(input: unknown): string {
   if (!input || typeof input !== "object") return "";
   const values = Object.values(input as Record<string, unknown>)
     .filter((v) => typeof v === "string" || typeof v === "number")
     .map(String)
     .filter((v) => v.trim());
-  const text = values.join("、");
+  const text = values.join(t("coding.tool.summarySeparator"));
   return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 
@@ -103,7 +122,10 @@ export function formatDuration(ms: number): string {
   if (s < 10) return `${s.toFixed(1)}s`;
   if (s < 60) return `${Math.min(59, Math.round(s))}s`;
   const seconds = Math.floor(s);
-  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+  return t("coding.tool.durationMinSec", {
+    minutes: Math.floor(seconds / 60),
+    seconds: seconds % 60,
+  });
 }
 
 /** 参数、结果显示成缩进的 JSON；字符串原样显示。 */

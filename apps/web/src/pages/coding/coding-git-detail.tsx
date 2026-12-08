@@ -36,6 +36,7 @@ import {
   type ChangedFileTreeNode,
   collectDirectoryPaths,
 } from "../../lib/coding/git-tree.ts";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { CodingGitWorkingTree } from "./coding-git-working-tree.tsx";
 
@@ -49,14 +50,14 @@ const STATUS_TONE: Record<GitChangedFileStatus, string> = {
   D: "text-red-600 dark:text-red-400",
 };
 
-const STATUS_LABEL: Record<GitChangedFileStatus, string> = {
-  A: "新增",
-  U: "未跟踪",
-  M: "修改",
-  R: "重命名",
-  C: "复制",
-  T: "类型变更",
-  D: "删除",
+const STATUS_LABEL_KEY: Record<GitChangedFileStatus, MessageKey> = {
+  A: "git.status.A",
+  U: "git.status.U",
+  M: "git.status.M",
+  R: "git.status.R",
+  C: "git.status.C",
+  T: "git.status.T",
+  D: "git.status.D",
 };
 
 /** 改动文件清单：同时被详情面板和单文件 Diff 的左侧文件列表复用。 */
@@ -64,7 +65,7 @@ export function GitChangedFilesPane({
   files,
   loading = false,
   error,
-  emptyText = "这次提交没有文件改动。",
+  emptyText,
   treeMode,
   onTreeModeChange,
   activePath,
@@ -87,6 +88,8 @@ export function GitChangedFilesPane({
   onToggleCollapsed?: () => void;
   className?: string;
 }) {
+  const { t } = useT();
+  const resolvedEmptyText = emptyText ?? t("git.detail.emptyFiles");
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
 
   const treeNodes = useMemo(() => buildChangedFileTree(files), [files]);
@@ -134,8 +137,8 @@ export function GitChangedFilesPane({
           <button
             type="button"
             aria-expanded={!collapsed}
-            aria-label={collapsed ? "展开改动文件列表" : "折叠改动文件列表"}
-            title={collapsed ? "展开改动文件列表" : "折叠改动文件列表"}
+            aria-label={collapsed ? t("git.detail.expandFiles") : t("git.detail.collapseFiles")}
+            title={collapsed ? t("git.detail.expandFiles") : t("git.detail.collapseFiles")}
             onClick={onToggleCollapsed}
             className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
           >
@@ -147,7 +150,7 @@ export function GitChangedFilesPane({
               )}
             />
             <span className="text-xs font-medium text-foreground tabular-nums">
-              {files.length} 个文件
+              {t("git.fileCount", { count: files.length })}
             </span>
             {(totalAdditions > 0 || totalDeletions > 0) && (
               <DiffStat additions={totalAdditions} deletions={totalDeletions} />
@@ -156,7 +159,7 @@ export function GitChangedFilesPane({
         ) : (
           <>
             <span className="text-xs font-medium text-foreground tabular-nums">
-              {files.length} 个文件
+              {t("git.fileCount", { count: files.length })}
             </span>
             {(totalAdditions > 0 || totalDeletions > 0) && (
               <DiffStat additions={totalAdditions} deletions={totalDeletions} />
@@ -170,8 +173,12 @@ export function GitChangedFilesPane({
                 type="button"
                 size="icon-sm"
                 variant="ghost"
-                aria-label={allCollapsed ? "全部展开目录" : "全部折叠目录"}
-                title={allCollapsed ? "全部展开目录" : "全部折叠目录"}
+                aria-label={
+                  allCollapsed ? t("git.detail.expandAllDirs") : t("git.detail.collapseAllDirs")
+                }
+                title={
+                  allCollapsed ? t("git.detail.expandAllDirs") : t("git.detail.collapseAllDirs")
+                }
                 onClick={toggleAllDirs}
               >
                 {allCollapsed ? (
@@ -185,9 +192,13 @@ export function GitChangedFilesPane({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
+              aria-label={
+                treeMode ? t("git.detail.switchToFlatAria") : t("git.detail.switchToTreeAria")
+              }
               aria-pressed={treeMode}
-              title={treeMode ? "切为平铺列表" : "切为目录树"}
+              title={
+                treeMode ? t("git.detail.switchToFlatTitle") : t("git.detail.switchToTreeTitle")
+              }
               onClick={() => onTreeModeChange(!treeMode)}
             >
               {treeMode ? <List aria-hidden="true" /> : <FolderTree aria-hidden="true" />}
@@ -204,14 +215,14 @@ export function GitChangedFilesPane({
               className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"
             >
               <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-              正在读取改动文件…
+              {t("git.detail.loadingFiles")}
             </p>
           ) : error ? (
             <p role="alert" className="px-3 py-3 text-xs text-destructive">
               {error}
             </p>
           ) : files.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground">{emptyText}</p>
+            <p className="px-3 py-3 text-xs text-muted-foreground">{resolvedEmptyText}</p>
           ) : treeMode ? (
             <ChangedFileTreeNodes
               nodes={treeNodes}
@@ -222,7 +233,7 @@ export function GitChangedFilesPane({
               onSelectFile={onSelectFile}
             />
           ) : (
-            <ul aria-label="改动文件列表" className="flex flex-col">
+            <ul aria-label={t("git.detail.filesListAria")} className="flex flex-col">
               {files.map((file) => (
                 <li key={file.path}>
                   <ChangedFileRow
@@ -257,6 +268,7 @@ function ChangedFileTreeNodes({
   onToggleDir: (path: string) => void;
   onSelectFile: (file: GitChangedFile) => void;
 }) {
+  const { t } = useT();
   return (
     <ul className="flex flex-col">
       {nodes.map((node) => {
@@ -289,7 +301,7 @@ function ChangedFileTreeNodes({
                 )}
                 <span className="min-w-0 truncate text-foreground">{node.name}</span>
                 <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-                  {node.fileCount} 个文件
+                  {t("git.fileCount", { count: node.fileCount })}
                 </span>
               </button>
               {expanded && (
@@ -335,10 +347,12 @@ function ChangedFileRow({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { t } = useT();
   const { name, dir } = splitPath(file.path);
+  const statusLabel = t(STATUS_LABEL_KEY[file.status]);
   const titleText = file.oldPath
-    ? `${file.oldPath} → ${file.path}（${STATUS_LABEL[file.status]}）`
-    : `${file.path}（${STATUS_LABEL[file.status]}）`;
+    ? `${file.oldPath} → ${file.path} (${statusLabel})`
+    : `${file.path} (${statusLabel})`;
 
   return (
     <button
@@ -378,16 +392,16 @@ function ChangedFileRow({
         </span>
       )}
       {file.binary && file.additions === 0 && file.deletions === 0 ? (
-        <span className="shrink-0 text-[11px] text-muted-foreground">二进制</span>
+        <span className="shrink-0 text-[11px] text-muted-foreground">{t("git.status.binary")}</span>
       ) : (
         <DiffStat additions={file.additions} deletions={file.deletions} />
       )}
       <span
         className={cn("w-3 shrink-0 text-right font-mono text-[11px]", STATUS_TONE[file.status])}
-        title={STATUS_LABEL[file.status]}
+        title={statusLabel}
       >
         {file.status}
-        <span className="sr-only">{STATUS_LABEL[file.status]}</span>
+        <span className="sr-only">{statusLabel}</span>
       </span>
     </button>
   );
@@ -461,20 +475,19 @@ export function CodingGitDetail({
   actions?: GitDetailActions;
   className?: string;
 }) {
+  const { t } = useT();
   if (!selectedSha) {
     return (
       <section
-        aria-label="提交详情"
+        aria-label={t("git.detail.sectionAria")}
         className={cn(
           "flex h-full min-h-0 flex-col items-center justify-center gap-2 bg-background p-6 text-center",
           className,
         )}
       >
         <GitCommitHorizontal aria-hidden="true" className="size-6 text-muted-foreground" />
-        <p className="text-xs font-medium text-foreground">在左侧或上方选择一条提交记录</p>
-        <p className="text-xs text-muted-foreground">
-          点击任意提交可查看改动文件列表并查看单文件 Diff。
-        </p>
+        <p className="text-xs font-medium text-foreground">{t("git.detail.emptyTitle")}</p>
+        <p className="text-xs text-muted-foreground">{t("git.detail.emptyDescription")}</p>
       </section>
     );
   }
@@ -483,7 +496,7 @@ export function CodingGitDetail({
   if (isUncommitted) {
     return (
       <section
-        aria-label="工作区改动与提交"
+        aria-label={t("git.detail.workingTreeAria")}
         className={cn("flex h-full min-h-0 flex-col bg-background", className)}
       >
         <CodingGitWorkingTree
@@ -532,7 +545,7 @@ export function CodingGitDetail({
       files={files}
       loading={detailLoading}
       error={detailError}
-      emptyText="这次提交没有改动任何文件。"
+      emptyText={t("git.detail.emptyCommitFiles")}
       treeMode={treeMode}
       onTreeModeChange={onTreeModeChange}
       activePath={activeFilePath}
@@ -549,8 +562,8 @@ export function CodingGitDetail({
         <button
           type="button"
           aria-expanded={infoOpen}
-          aria-label={infoOpen ? "折叠提交描述" : "展开提交描述"}
-          title={infoOpen ? "折叠提交描述" : "展开提交描述"}
+          aria-label={infoOpen ? t("git.detail.collapseInfo") : t("git.detail.expandInfo")}
+          title={infoOpen ? t("git.detail.collapseInfo") : t("git.detail.expandInfo")}
           onClick={() => onInfoOpenChange(!infoOpen)}
           className={cn(
             "flex h-8 w-full shrink-0 items-center gap-1.5 px-2.5 text-left text-xs outline-none hover:bg-accent/60 focus-visible:bg-accent",
@@ -565,7 +578,9 @@ export function CodingGitDetail({
               infoOpen && "rotate-90",
             )}
           />
-          <span className="shrink-0 font-medium text-foreground">提交描述</span>
+          <span className="shrink-0 font-medium text-foreground">
+            {t("git.detail.infoHeading")}
+          </span>
           {!infoOpen && commitDetail && (
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
               {commitDetail.shortSha} · {commitDetail.subject}
@@ -578,7 +593,7 @@ export function CodingGitDetail({
           {detailLoading && !commitDetail ? (
             <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
               <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-              正在读取提交详情…
+              {t("git.detail.loadingDetail")}
             </p>
           ) : detailError ? (
             <p role="alert" className="text-xs text-destructive">
@@ -597,20 +612,20 @@ export function CodingGitDetail({
                   {commitDetail.shortSha}
                   <CodeBlockCopyButton
                     value={commitDetail.sha}
-                    aria-label="复制完整提交哈希"
-                    title="复制完整提交哈希"
+                    aria-label={t("git.detail.copyFullHash")}
+                    title={t("git.detail.copyFullHash")}
                     className="size-5"
                   />
                 </span>
                 <span>
-                  作者 {commitDetail.authorName}
+                  {t("git.detail.author", { name: commitDetail.authorName })}
                   {commitDetail.authorEmail ? ` <${commitDetail.authorEmail}>` : ""}
                 </span>
                 <span className="tabular-nums">{formatCommitDateTime(commitDetail.timestamp)}</span>
               </div>
               {commitDetail.parents.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                  <span>父提交：</span>
+                  <span>{t("git.detail.parentsLabel")}</span>
                   {commitDetail.parents.map((parentSha) => (
                     <Button
                       key={parentSha}
@@ -618,7 +633,7 @@ export function CodingGitDetail({
                       variant="secondary"
                       size="xs"
                       onClick={() => onSelectCommit(parentSha)}
-                      title={`跳转到父提交 ${parentSha}`}
+                      title={t("git.detail.jumpToParent", { sha: parentSha })}
                       className="h-5 px-1.5 font-mono text-[11px]"
                     >
                       {parentSha.slice(0, 7)}
@@ -628,7 +643,10 @@ export function CodingGitDetail({
               )}
               {commitDetail.branches.length > 0 && (
                 <p className="leading-relaxed text-muted-foreground">
-                  在 {commitDetail.branches.length} 个分支中：{commitDetail.branches.join("、")}
+                  {t("git.detail.inBranches", {
+                    count: commitDetail.branches.length,
+                    branches: commitDetail.branches.join(t("git.detail.branchListSep")),
+                  })}
                 </p>
               )}
               {hasCommitActions && (
@@ -642,7 +660,7 @@ export function CodingGitDetail({
                       onClick={() => actions.onCreateBranchFromCommit?.(commitDetail)}
                     >
                       <GitBranch aria-hidden="true" />
-                      建分支
+                      {t("git.detail.btnBranch")}
                     </Button>
                   )}
                   {actions.onCreateTagFromCommit && (
@@ -654,7 +672,7 @@ export function CodingGitDetail({
                       onClick={() => actions.onCreateTagFromCommit?.(commitDetail)}
                     >
                       <Tag aria-hidden="true" />
-                      打标签
+                      {t("git.detail.btnTag")}
                     </Button>
                   )}
                   {actions.onCheckoutCommit && (
@@ -666,7 +684,7 @@ export function CodingGitDetail({
                       onClick={() => actions.onCheckoutCommit?.(commitDetail)}
                     >
                       <GitCommitHorizontal aria-hidden="true" />
-                      检出
+                      {t("git.detail.btnCheckout")}
                     </Button>
                   )}
                   {actions.onCherryPickCommit && (
@@ -677,7 +695,7 @@ export function CodingGitDetail({
                       disabled={busy}
                       onClick={() => actions.onCherryPickCommit?.(commitDetail)}
                     >
-                      拣选
+                      {t("git.detail.btnCherryPick")}
                     </Button>
                   )}
                   {actions.onRevertCommit && (
@@ -689,7 +707,7 @@ export function CodingGitDetail({
                       onClick={() => actions.onRevertCommit?.(commitDetail)}
                     >
                       <Undo2 aria-hidden="true" />
-                      撤销
+                      {t("git.detail.btnRevert")}
                     </Button>
                   )}
                   {actions.onResetCommit && (
@@ -702,7 +720,7 @@ export function CodingGitDetail({
                       className="text-destructive hover:text-destructive"
                     >
                       <History aria-hidden="true" />
-                      重置
+                      {t("git.detail.btnReset")}
                     </Button>
                   )}
                 </div>
@@ -716,7 +734,7 @@ export function CodingGitDetail({
 
   return (
     <section
-      aria-label="提交详情与改动文件"
+      aria-label={t("git.detail.panelAria")}
       className={cn("flex h-full min-h-0 flex-col bg-background", className)}
     >
       {filesOpen && infoOpen ? (
@@ -724,7 +742,7 @@ export function CodingGitDetail({
           <ResizablePanel defaultSize="64" minSize="25">
             {filesPaneNode}
           </ResizablePanel>
-          <ResizableHandle aria-label="调整文件列表与提交说明比例" className="hover:bg-ring" />
+          <ResizableHandle aria-label={t("git.detail.resizeRatioAria")} className="hover:bg-ring" />
           <ResizablePanel defaultSize="36" minSize="18">
             {infoPaneNode}
           </ResizablePanel>

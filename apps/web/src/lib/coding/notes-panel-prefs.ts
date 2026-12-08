@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 export type NotesListPosition = "auto" | "left" | "right";
 
 export type NotesPanelPrefs = {
@@ -13,9 +15,15 @@ export const DEFAULT_NOTES_PANEL_PREFS: NotesPanelPrefs = {
 };
 
 export const NOTES_LIST_POSITION_LABEL: Record<NotesListPosition, string> = {
-  auto: "自动",
-  left: "左侧",
-  right: "右侧",
+  get auto() {
+    return t("coding.panelPosition.auto");
+  },
+  get left() {
+    return t("coding.panelPosition.left");
+  },
+  get right() {
+    return t("coding.panelPosition.right");
+  },
 };
 
 function isValidPosition(value: unknown): value is NotesListPosition {

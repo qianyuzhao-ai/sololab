@@ -1,4 +1,5 @@
 import { ASSET_PREFIX, NOTE_LINK_TYPE, type NoteBlock } from "@sololab/desktop/api";
+import { t } from "../../lib/i18n/index.ts";
 
 /** 导出时把应用专有内容换成通用块，只改副本。表格和嵌套内容也走同一遍。 */
 export async function prepareNoteExport(
@@ -15,7 +16,7 @@ export async function prepareNoteExport(
     if (item.type === NOTE_LINK_TYPE) {
       return {
         type: "text",
-        text: labelOf(String(props?.id ?? "")) ?? "已删除的笔记",
+        text: labelOf(String(props?.id ?? "")) ?? t("notes.link.deleted"),
         styles: {},
       };
     }

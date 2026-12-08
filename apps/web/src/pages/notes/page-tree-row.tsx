@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { PageIcon } from "./page-icon.tsx";
 import { splitHighlightParts } from "./page-tree.ts";
@@ -49,6 +50,7 @@ export function PageTreeRow({
   /** 放在最右边，鼠标移上来或者键盘焦点在里面时才显示。 */
   action?: ReactNode;
 } & Omit<ComponentProps<"div">, "children" | "title">) {
+  const { t } = useT();
   const canToggle = hasChildren && Boolean(onToggle);
   return (
     <div
@@ -65,7 +67,7 @@ export function PageTreeRow({
         <button
           type="button"
           disabled={disabled}
-          aria-label={expanded ? "收起子页面" : "展开子页面"}
+          aria-label={expanded ? t("notes.tree.collapseSubpages") : t("notes.tree.expandSubpages")}
           aria-expanded={expanded}
           className="relative flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/10 focus-visible:bg-foreground/10"
           onClick={onToggle}
