@@ -1,5 +1,6 @@
 import type { VoiceStreamEvent } from "@sololab/desktop/api";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "../i18n/index.ts";
 import { desktop, isDesktop } from "../platform.ts";
 import { VoiceRecorder } from "./audio-recorder.ts";
 
@@ -315,7 +316,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     setRestoreSnapshot(null);
 
     if (!isDesktop) {
-      setError("请在 Mac App 中使用语音输入");
+      setError(t("voice.error.desktopOnly"));
       return;
     }
 
@@ -340,7 +341,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       if (!settings.hasKey) {
         disposeSession(session);
         setNeedsSetup(true);
-        setError("尚未配置阿里云百炼 API Key");
+        setError(t("voice.error.missingKey"));
         return;
       }
 
@@ -348,7 +349,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
       if (session.disposed || sessionRef.current !== session) return;
       if (!granted) {
         disposeSession(session);
-        setError("未获得麦克风权限，请在「系统设置 → 隐私与安全性 → 麦克风」中允许 SoloLab。");
+        setError(t("voice.error.micDenied"));
         return;
       }
 
@@ -375,7 +376,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     } catch (reason) {
       disposeSession(session);
       setStatus("idle");
-      setError(reason instanceof Error ? reason.message : "无法启动麦克风录音");
+      setError(reason instanceof Error ? reason.message : t("voice.error.startFailed"));
     }
   }, [disposeSession, handleStreamEvent]);
 
@@ -400,7 +401,7 @@ export function useVoiceInput({ getDraftSnapshot, applyDraft }: UseVoiceInputOpt
     try {
       await desktop().voice.finishStream(session.streamId);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "结束实时转写失败";
+      const message = reason instanceof Error ? reason.message : t("voice.error.finishFailed");
       abortWithError(session, message);
     }
   }, [abortWithError, disposeSession]);

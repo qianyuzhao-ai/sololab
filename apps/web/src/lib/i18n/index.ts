@@ -10,17 +10,26 @@ import { type AppLocale, resolveAppLocale } from "@sololab/desktop/api";
 import { useCallback } from "react";
 import { getPreferences, usePreferences } from "../preferences.ts";
 import { commonEn, commonZhCN } from "./locales/common.ts";
+import { screenshotEn, screenshotZhCN } from "./locales/screenshot.ts";
+import { settingsEn, settingsZhCN } from "./locales/settings.ts";
+import { trayEn, trayZhCN } from "./locales/tray.ts";
 
 export type { AppLocale };
 
 export const MESSAGES_ZH_CN = {
   ...commonZhCN,
+  ...settingsZhCN,
+  ...screenshotZhCN,
+  ...trayZhCN,
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES_ZH_CN;
 
 export const MESSAGES_EN: Record<MessageKey, string> = {
   ...commonEn,
+  ...settingsEn,
+  ...screenshotEn,
+  ...trayEn,
 } satisfies Record<MessageKey, string>;
 
 export const MESSAGES: Record<AppLocale, Record<MessageKey, string>> = {

@@ -140,7 +140,9 @@ function read(): Preferences {
 let current = read();
 const listeners = new Set<() => void>();
 const darkQuery =
-  typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : undefined;
 
 /** 照 shadcn 的做法，深色就给 <html> 加 .dark。「跟随系统」看系统当前的深浅色。 */
 export function isDarkTheme(theme: Preferences["theme"], systemDark: boolean): boolean {
