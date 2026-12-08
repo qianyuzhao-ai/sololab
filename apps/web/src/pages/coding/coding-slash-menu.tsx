@@ -12,6 +12,7 @@ import {
   formatAgentCommandDescription,
   type LocalSlashCommand,
 } from "../../lib/coding/agent-slash.ts";
+import { useT } from "../../lib/i18n/index.ts";
 
 // shadcn 的 CommandItem 选中时用 bg-muted，深色模式下比弹层底色还暗，看不出来。
 // 跟下拉菜单一样用 accent（悬停、选中时的浅底）。
@@ -109,6 +110,7 @@ export function CodingSlashMenu({
   onSelect: (key: string) => void;
   onPick: (entry: SlashEntry) => void;
 }) {
+  const { t } = useT();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!selected) return;
@@ -137,18 +139,20 @@ export function CodingSlashMenu({
       value={selected ?? ""}
       onValueChange={onSelect}
       className="h-auto border border-border shadow-md"
-      aria-label="命令"
+      aria-label={t("coding.slashMenu.aria")}
     >
       <CommandList ref={list} className="max-h-72">
-        <CommandEmpty>没有匹配的命令，按 ↩ 会当成普通消息发送</CommandEmpty>
+        <CommandEmpty>{t("coding.slashMenu.empty")}</CommandEmpty>
         {core.length > 0 && (
-          <CommandGroup heading={`${agentName ?? "Agent"} 命令`}>
+          <CommandGroup
+            heading={t("coding.slashMenu.agentCommands", { name: agentName ?? "Agent" })}
+          >
             {core.map((entry) => renderAgentItem(entry, onPick))}
           </CommandGroup>
         )}
         {core.length > 0 && local.length > 0 && <CommandSeparator />}
         {local.length > 0 && (
-          <CommandGroup heading="工作台">
+          <CommandGroup heading={t("coding.slashMenu.workbench")}>
             {local.map((entry) => (
               <CommandItem
                 key={entry.key}
@@ -194,8 +198,8 @@ export function CodingSlashMenu({
         {hiddenSkillCount > 0 && (
           <p className="px-3 py-1.5 text-xs text-muted-foreground">
             {hasAnySkills
-              ? `继续输入关键词搜索其余 ${hiddenSkillCount} 个 Skill`
-              : `继续输入关键词搜索 ${hiddenSkillCount} 个 Skill`}
+              ? t("coding.slashMenu.moreSkillsWithVisible", { count: hiddenSkillCount })
+              : t("coding.slashMenu.moreSkills", { count: hiddenSkillCount })}
           </p>
         )}
       </CommandList>

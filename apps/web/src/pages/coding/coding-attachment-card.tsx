@@ -24,6 +24,7 @@ import {
 } from "../../components/ui/attachment.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { type AttachmentFormatType, attachmentFormat } from "../../lib/coding/attachment-format.ts";
+import { useT } from "../../lib/i18n/index.ts";
 
 const styles: Record<AttachmentFormatType, { icon: LucideIcon; color: string }> = {
   pdf: { icon: FileText, color: "text-red-600 dark:text-red-400 bg-red-500/10" },
@@ -63,6 +64,7 @@ export function CodingAttachmentCard({
   disabled?: boolean;
   onRemove?: () => void;
 }) {
+  const { t } = useT();
   const format = attachmentFormat(name, kind);
   const { icon: Icon, color } = styles[format.type];
   return (
@@ -86,7 +88,7 @@ export function CodingAttachmentCard({
           variant="secondary"
           size="icon-xs"
           className="absolute right-1 top-1 z-20 rounded-full shadow-sm"
-          aria-label={`移除 ${name}`}
+          aria-label={t("coding.attachment.remove", { name })}
           disabled={disabled}
           onClick={(event) => {
             event.stopPropagation();

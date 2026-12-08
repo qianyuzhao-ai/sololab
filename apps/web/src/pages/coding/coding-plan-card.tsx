@@ -8,20 +8,21 @@ import {
   XCircle,
 } from "lucide-react";
 import { type CodingPlan, type CodingPlanStep, summarizePlan } from "../../lib/coding/plan.ts";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
-function stepStatusLabel(status: CodingPlanStep["status"], isRunning: boolean): string {
+function stepStatusLabelKey(status: CodingPlanStep["status"], isRunning: boolean): MessageKey {
   switch (status) {
     case "completed":
-      return "已完成";
+      return "coding.plan.status.completed";
     case "in_progress":
-      return isRunning ? "进行中" : "未完成";
+      return isRunning ? "coding.plan.status.inProgress" : "coding.plan.status.interrupted";
     case "skipped":
-      return "已跳过";
+      return "coding.plan.status.skipped";
     case "failed":
-      return "失败";
+      return "coding.plan.status.failed";
     default:
-      return "待执行";
+      return "coding.plan.status.pending";
   }
 }
 
@@ -76,18 +77,19 @@ export function CodingPlanCard({
   isRunning?: boolean;
   className?: string;
 }) {
+  const { t } = useT();
   const summary = summarizePlan(plan);
   if (summary.total === 0) return null;
 
   const progressPercent = Math.round(((summary.completed + summary.skipped) / summary.total) * 100);
 
   const headerStatusText = (() => {
-    if (summary.allDone) return "已完成";
+    if (summary.allDone) return t("coding.plan.status.completed");
     if (summary.failed > 0 && (!isRunning || summary.inProgress === 0)) {
-      return `${summary.failed} 项失败`;
+      return t("coding.plan.header.failedCount", { count: summary.failed });
     }
     if (!isRunning && (summary.pending > 0 || summary.inProgress > 0)) {
-      return "未全部完成";
+      return t("coding.plan.header.incomplete");
     }
     return undefined;
   })();
@@ -117,7 +119,7 @@ export function CodingPlanCard({
 
   return (
     <section
-      aria-label="执行计划"
+      aria-label={t("coding.plan.title")}
       data-slot="coding-plan-card"
       className={cn(
         "overflow-hidden rounded-xl border border-border bg-card text-card-foreground",
@@ -127,11 +129,13 @@ export function CodingPlanCard({
       <div className="flex items-center gap-2 px-3.5 py-2 text-xs">
         {headerIcon}
         <span className="min-w-0 flex-1 truncate">
-          <span className="font-medium text-foreground">执行计划</span>
+          <span className="font-medium text-foreground">{t("coding.plan.title")}</span>
           {headerStatusText && <span className="text-muted-foreground"> · {headerStatusText}</span>}
         </span>
         {summary.skipped > 0 && (
-          <span className="shrink-0 text-muted-foreground/80">跳过 {summary.skipped}</span>
+          <span className="shrink-0 text-muted-foreground/80">
+            {t("coding.plan.header.skippedCount", { count: summary.skipped })}
+          </span>
         )}
         <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
           {summary.completed}/{summary.total}
@@ -149,7 +153,7 @@ export function CodingPlanCard({
         {plan.explanation && (
           <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{plan.explanation}</p>
         )}
-        <ol aria-label="执行步骤" className="flex flex-col gap-2 text-sm">
+        <ol aria-label={t("coding.plan.stepsAria")} className="flex flex-col gap-2 text-sm">
           {plan.steps.map((step, index) => {
             const isDone = step.status === "completed";
             const isSkipped = step.status === "skipped";
@@ -159,13 +163,13 @@ export function CodingPlanCard({
               step.status === "in_progress" && isRunning && step.activeTitle
                 ? step.activeTitle
                 : step.title;
-            const statusLabel = stepStatusLabel(step.status, isRunning);
+            const statusLabel = t(stepStatusLabelKey(step.status, isRunning));
             const visibleBadge = isSkipped
-              ? "已跳过"
+              ? t("coding.plan.status.skipped")
               : isFailed
-                ? "失败"
+                ? t("coding.plan.status.failed")
                 : isInterrupted
-                  ? "未完成"
+                  ? t("coding.plan.status.interrupted")
                   : undefined;
 
             return (
@@ -175,7 +179,9 @@ export function CodingPlanCard({
                 className="flex items-start gap-2 leading-snug"
               >
                 <StepIcon status={step.status} isRunning={isRunning} />
-                <span className="sr-only">{statusLabel}：</span>
+                <span className="sr-only">
+                  {t("coding.plan.srStatus", { status: statusLabel })}
+                </span>
                 <span className="mt-0.5 w-4 shrink-0 text-right font-mono text-xs text-muted-foreground/70 tabular-nums">
                   {index + 1}.
                 </span>

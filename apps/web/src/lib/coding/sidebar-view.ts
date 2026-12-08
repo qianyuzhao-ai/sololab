@@ -13,6 +13,7 @@ import type {
   AgentSessionMeta,
   ArchivedAgentSession,
 } from "@sololab/desktop/api";
+import { type MessageKey, t } from "../i18n/index.ts";
 import {
   canonicalProjectPath,
   isDiscoverableProjectCwd,
@@ -213,7 +214,7 @@ export function formatRelativeTime(
   if (!Number.isFinite(ts) || ts <= 0) return "";
   const diffMs = Math.max(0, nowMs - ts);
   const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 60) return "刚刚";
+  if (seconds < 60) return t("coding.sidebar.relativeTime.justNow");
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
@@ -288,20 +289,20 @@ export type SidebarViewInput = {
   nowMs?: number;
 };
 
-const GROUP_HEADER_TITLES: Record<SidebarGroupBy, string> = {
-  project: "项目",
-  repo: "Git 仓库",
-  agent: "Agent",
-  status: "状态",
-  none: "对话",
+const GROUP_HEADER_TITLE_KEYS: Record<SidebarGroupBy, MessageKey> = {
+  project: "coding.sidebar.header.project",
+  repo: "coding.sidebar.header.repo",
+  agent: "coding.sidebar.header.agent",
+  status: "coding.sidebar.header.status",
+  none: "coding.sidebar.header.none",
 };
 
-const STATUS_LABELS: Record<SidebarStatusKey, string> = {
-  approval: "等待审批",
-  running: "正在回复",
-  unread: "未读",
-  pinned: "已置顶",
-  other: "其他对话",
+const STATUS_LABEL_KEYS: Record<SidebarStatusKey, MessageKey> = {
+  approval: "coding.sidebar.status.approval",
+  running: "coding.sidebar.status.running",
+  unread: "coding.sidebar.status.unread",
+  pinned: "coding.sidebar.status.pinned",
+  other: "coding.sidebar.status.other",
 };
 
 const STATUS_ORDER: SidebarStatusKey[] = ["approval", "running", "unread", "pinned", "other"];
@@ -580,7 +581,7 @@ export function buildSidebarViewModel(input: SidebarViewInput): SidebarViewModel
   }
 
   const hasFilterActive = hasActiveSidebarFilters(prefs);
-  const headerTitle = GROUP_HEADER_TITLES[prefs.groupBy];
+  const headerTitle = t(GROUP_HEADER_TITLE_KEYS[prefs.groupBy]);
 
   // 5 种分组投影。
   if (prefs.groupBy === "none") {
@@ -595,7 +596,7 @@ export function buildSidebarViewModel(input: SidebarViewInput): SidebarViewModel
               {
                 id: "flat",
                 kind: "flat",
-                label: "全部对话",
+                label: t("coding.sidebar.group.allChats"),
                 pinned: false,
                 autoPinned: false,
                 sessions: flatSessions,
@@ -628,7 +629,7 @@ export function buildSidebarViewModel(input: SidebarViewInput): SidebarViewModel
       groups.push({
         id: `status:${statusKey}`,
         kind: "status",
-        label: STATUS_LABELS[statusKey],
+        label: t(STATUS_LABEL_KEYS[statusKey]),
         statusKey,
         pinned: statusKey === "pinned",
         autoPinned: false,
@@ -653,7 +654,9 @@ export function buildSidebarViewModel(input: SidebarViewInput): SidebarViewModel
     const groups: SidebarGroup[] = [...byAgent.entries()].map(([id, bucket]) => {
       sortItems(bucket.sessions);
       const label =
-        (bucket.presetId && agentLabels[bucket.presetId]) || bucket.presetId || "默认 Agent";
+        (bucket.presetId && agentLabels[bucket.presetId]) ||
+        bucket.presetId ||
+        t("coding.sidebar.group.defaultAgent");
       return {
         id: `agent:${id}`,
         kind: "agent",
@@ -740,7 +743,7 @@ export function buildSidebarViewModel(input: SidebarViewInput): SidebarViewModel
       repoGroups.push({
         id: "projectless",
         kind: "projectless",
-        label: "无项目对话",
+        label: t("coding.sidebar.group.projectless"),
         pinned: false,
         autoPinned: false,
         sessions: projectlessSessions,
@@ -803,7 +806,7 @@ export function buildSidebarViewModel(input: SidebarViewInput): SidebarViewModel
     projectGroups.push({
       id: "projectless",
       kind: "projectless",
-      label: "无项目对话",
+      label: t("coding.sidebar.group.projectless"),
       pinned: false,
       autoPinned: false,
       sessions: projectlessSessions,

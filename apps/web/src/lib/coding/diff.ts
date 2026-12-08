@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 /** kind 在新建、删除文件且 patch 为全文（非 unified diff）时使用。 */
 export type DiffFile = { path: string; patch: string; kind?: "add" | "delete" };
 
@@ -29,7 +31,7 @@ export function splitUnifiedDiff(diff: string): DiffFile[] {
       /^\+\+\+ "?b\/([^\t\r\n]+?)(?:"?)(?:\t.*)?\r?$/m.exec(header)?.[1] ??
       /^--- "?a\/([^\t\r\n]+?)(?:"?)(?:\t.*)?\r?$/m.exec(header)?.[1] ??
       /^diff --git .* "?b\/(.+?)"?\r?$/m.exec(header)?.[1] ??
-      "改动详情";
+      t("coding.diff.fallbackPath");
     const previous = files.get(path);
     files.set(path, previous ? `${previous}\n${patch}` : patch);
   }

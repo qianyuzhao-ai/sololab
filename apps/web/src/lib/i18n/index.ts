@@ -10,6 +10,7 @@ import { type AppLocale, resolveAppLocale } from "@sololab/desktop/api";
 import { useCallback } from "react";
 import { getPreferences, usePreferences } from "../preferences.ts";
 import { canvasEn, canvasZhCN } from "./locales/canvas.ts";
+import { codingEn, codingZhCN } from "./locales/coding.ts";
 import { codingGitEn, codingGitZhCN } from "./locales/coding-git.ts";
 import { codingPluginsEn, codingPluginsZhCN } from "./locales/coding-plugins.ts";
 import { commonEn, commonZhCN } from "./locales/common.ts";
@@ -27,6 +28,7 @@ export const MESSAGES_ZH_CN = {
   ...trayZhCN,
   ...canvasZhCN,
   ...notesZhCN,
+  ...codingZhCN,
   ...codingGitZhCN,
   ...codingPluginsZhCN,
 } as const;
@@ -40,6 +42,7 @@ export const MESSAGES_EN: Record<MessageKey, string> = {
   ...trayEn,
   ...canvasEn,
   ...notesEn,
+  ...codingEn,
   ...codingGitEn,
   ...codingPluginsEn,
 } satisfies Record<MessageKey, string>;

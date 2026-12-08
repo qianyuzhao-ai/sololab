@@ -10,6 +10,7 @@ import {
   stripInjectedSkillsText,
   type ToolKind,
 } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 import { stripInjectedMentionsText } from "./agent-mentions.ts";
 import { stripLocalAttachmentsText } from "./local-attachments.ts";
 import { extractQuestionsFromToolCall, findOpenQuestionId } from "./question.ts";
@@ -58,9 +59,11 @@ export function summarizeMarkdownForNotification(text: string, maxLength = 100):
     stripInjectedMentionsText(stripInjectedSkillsText(stripInjectedMemoryText(text))),
   );
   cleaned = cleaned
-    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " [代码] ")
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ` ${t("coding.notify.codePlaceholder")} `)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match, alt: string) =>
-      alt.trim() ? `[图片：${alt.trim()}]` : "[图片]",
+      alt.trim()
+        ? t("coding.notify.imageWithAlt", { alt: alt.trim() })
+        : t("coding.notify.imagePlaceholder"),
     )
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
@@ -76,18 +79,18 @@ export function summarizeMarkdownForNotification(text: string, maxLength = 100):
 function permissionTitle(kind: ToolKind | null | undefined): string {
   switch (kind) {
     case "execute":
-      return "需要允许运行命令";
+      return t("coding.notify.permission.execute");
     case "edit":
     case "delete":
     case "move":
-      return "需要允许修改文件";
+      return t("coding.notify.permission.edit");
     case "fetch":
-      return "需要允许访问网络";
+      return t("coding.notify.permission.fetch");
     case "read":
     case "search":
-      return "需要允许读取内容";
+      return t("coding.notify.permission.read");
     default:
-      return "需要权限审批";
+      return t("coding.notify.permission.default");
   }
 }
 
@@ -130,7 +133,7 @@ export function buildPermissionNotification(input: {
 }): DesktopNotificationInput {
   const { permission } = input;
   const { toolCall } = permission;
-  const subtitle = input.sessionTitle.trim() || "Coding 对话";
+  const subtitle = input.sessionTitle.trim() || t("coding.notify.defaultSubtitle");
   const toolTitle = toolCall.title?.trim() || toolCall.name?.trim() || "";
   const inputPreview = extractPermissionInputPreview(toolCall.rawInput, toolCall._meta);
   const firstLocation = toolCall.locations?.[0];
@@ -143,9 +146,9 @@ export function buildPermissionNotification(input: {
 
   let rawBody = "";
   if (detail && toolTitle && toolTitle !== detail && !detail.includes(toolTitle)) {
-    rawBody = `${toolTitle}：${detail}`;
+    rawBody = t("coding.notify.pair", { title: toolTitle, detail });
   } else {
-    rawBody = detail || toolTitle || "Agent 请求执行操作，点击前往确认。";
+    rawBody = detail || toolTitle || t("coding.notify.permission.fallbackBody");
   }
 
   return {
@@ -173,7 +176,7 @@ export function buildTurnNotification(input: {
 }): DesktopNotificationInput | null {
   if (input.turn.status === "cancelled") return null;
 
-  const subtitle = input.sessionTitle.trim() || "Coding 对话";
+  const subtitle = input.sessionTitle.trim() || t("coding.notify.defaultSubtitle");
   const tag = `session:${input.sessionId}`;
 
   if (input.outcome === "completed") {
@@ -186,16 +189,21 @@ export function buildTurnNotification(input: {
         questionItem?.type === "toolCall" ? extractQuestionsFromToolCall(questionItem) : undefined;
       const first = questions?.[0];
       if (questions && first) {
-        const base = first.header ? `${first.header}：${first.question}` : first.question;
-        const body = questions.length > 1 ? `${base}（共 ${questions.length} 题）` : base;
+        const base = first.header
+          ? t("coding.notify.pair", { title: first.header, detail: first.question })
+          : first.question;
+        const body =
+          questions.length > 1
+            ? t("coding.notify.decision.multi", { base, count: questions.length })
+            : base;
         return {
           kind: "decision",
           tag,
-          title: "需要你的决策",
+          title: t("coding.notify.decision.title"),
           subtitle,
           body:
             truncateText(body.replace(/\s+/g, " ").trim(), MAX_NOTIFICATION_BODY_CHARS) ||
-            "Agent 正在等待你的选择，点击查看。",
+            t("coding.notify.decision.fallbackBody"),
           sessionId: input.sessionId,
           isSessionActiveInUi: input.isSessionActiveInUi,
           silent: input.silent,
@@ -209,9 +217,13 @@ export function buildTurnNotification(input: {
     return {
       kind: "failed",
       tag,
-      title: input.isAuthRequired ? "Agent 需要重新登录" : "Agent 任务执行出错",
+      title: input.isAuthRequired
+        ? t("coding.notify.failed.authTitle")
+        : t("coding.notify.failed.title"),
       subtitle,
-      body: truncateText(rawError, MAX_NOTIFICATION_BODY_CHARS) || "请返回对话查看错误详情。",
+      body:
+        truncateText(rawError, MAX_NOTIFICATION_BODY_CHARS) ||
+        t("coding.notify.failed.fallbackBody"),
       sessionId: input.sessionId,
       isSessionActiveInUi: input.isSessionActiveInUi,
       silent: input.silent,
@@ -229,9 +241,9 @@ export function buildTurnNotification(input: {
   return {
     kind: "completed",
     tag,
-    title: "Agent 已完成任务",
+    title: t("coding.notify.completed.title"),
     subtitle,
-    body: summary || "已完成回复，点击查看详情。",
+    body: summary || t("coding.notify.completed.fallbackBody"),
     sessionId: input.sessionId,
     isSessionActiveInUi: input.isSessionActiveInUi,
     silent: input.silent,

@@ -19,20 +19,31 @@ import {
   terminalStop,
   terminalWrite,
 } from "../../lib/desktop.ts";
+import { formatLocaleNumber, type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 const terminalSettingsKey = "sololab.coding.terminalSettings";
-const cursorStyles = { block: "方块", underline: "下划线", bar: "竖线" };
+const cursorStyleLabelKeys = {
+  block: "coding.terminal.cursor.block",
+  underline: "coding.terminal.cursor.underline",
+  bar: "coding.terminal.cursor.bar",
+} as const satisfies Record<string, MessageKey>;
 const cursorStyleOptions = ["block", "underline", "bar"] as const;
 const scrollbackOptions = [1000, 5000, 10000, 50000];
-const formatRows = new Intl.NumberFormat("zh-CN");
 
 type TerminalSettings = {
-  cursorStyle: keyof typeof cursorStyles;
+  cursorStyle: keyof typeof cursorStyleLabelKeys;
   cursorBlink: boolean;
   copyOnSelect: boolean;
   scrollback: number;
 };
+
+type TerminalStatus =
+  | { kind: "starting" }
+  | { kind: "exited"; code?: number | null }
+  | { kind: "writeError" }
+  | { kind: "startError" }
+  | null;
 
 const defaultSettings: TerminalSettings = {
   cursorStyle: "block",
@@ -99,22 +110,23 @@ export default function CodingTerminal({
   showHeader?: boolean;
   headerTabs?: ReactNode;
 } & CodingPanelControls) {
+  const { t, locale } = useT();
   const [attempt, setAttempt] = useState(0);
   const [settings, setSettings] = useTerminalSettings();
 
   const header = showHeader ? (
     <CodingPanelHeader
-      title="终端"
-      closeLabel="收起右边栏"
+      title={t("coding.terminal.title")}
+      closeLabel={t("coding.panelHeader.collapseRight")}
       {...controls}
       tabs={headerTabs}
       menu={
         <>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="gap-4">
-              光标样式
+              {t("coding.terminal.cursorStyle")}
               <span className="ml-auto text-muted-foreground">
-                {cursorStyles[settings.cursorStyle]}
+                {t(cursorStyleLabelKeys[settings.cursorStyle])}
               </span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-max">
@@ -125,7 +137,7 @@ export default function CodingTerminal({
                     value={value}
                     onSelect={() => setSettings((current) => ({ ...current, cursorStyle: value }))}
                   >
-                    {cursorStyles[value]}
+                    {t(cursorStyleLabelKeys[value])}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -137,7 +149,7 @@ export default function CodingTerminal({
               setSettings((current) => ({ ...current, cursorBlink }))
             }
           >
-            光标闪烁
+            {t("coding.terminal.cursorBlink")}
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem
             checked={settings.copyOnSelect}
@@ -145,13 +157,15 @@ export default function CodingTerminal({
               setSettings((current) => ({ ...current, copyOnSelect }))
             }
           >
-            选中即复制
+            {t("coding.terminal.copyOnSelect")}
           </DropdownMenuCheckboxItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="gap-4">
-              回滚缓冲区
+              {t("coding.terminal.scrollback")}
               <span className="ml-auto text-muted-foreground">
-                {formatRows.format(settings.scrollback)} 行
+                {t("coding.terminal.scrollbackRows", {
+                  rows: formatLocaleNumber(settings.scrollback, undefined, locale),
+                })}
               </span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-max">
@@ -162,7 +176,9 @@ export default function CodingTerminal({
                     value={String(scrollback)}
                     onSelect={() => setSettings((current) => ({ ...current, scrollback }))}
                   >
-                    {formatRows.format(scrollback)} 行
+                    {t("coding.terminal.scrollbackRows", {
+                      rows: formatLocaleNumber(scrollback, undefined, locale),
+                    })}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -170,7 +186,7 @@ export default function CodingTerminal({
           </DropdownMenuSub>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setAttempt((n) => n + 1)}>
-            重新启动当前终端
+            {t("coding.terminal.restart")}
           </DropdownMenuItem>
         </>
       }
@@ -208,10 +224,11 @@ function TerminalSession({
   active: boolean;
   settings: TerminalSettings;
 }) {
+  const { t } = useT();
   const host = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal>(null);
   const [copyFailed, setCopyFailed] = useState(false);
-  const [status, setStatus] = useState("正在启动终端…");
+  const [status, setStatus] = useState<TerminalStatus>({ kind: "starting" });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 命令只在终端启动时跑一次，之后变了也不重跑。
   useEffect(() => {
@@ -251,7 +268,7 @@ function TerminalSession({
       } else {
         exited = true;
         ready = false;
-        setStatus(event.code == null ? "终端已退出" : `终端已退出 · ${event.code}`);
+        setStatus({ kind: "exited", code: event.code });
       }
     };
 
@@ -264,7 +281,7 @@ function TerminalSession({
         .catch(() => {
           if (disposed || exited) return;
           ready = false;
-          setStatus("无法写入终端");
+          setStatus({ kind: "writeError" });
         });
     };
     terminal.onData((data) => send(data));
@@ -288,13 +305,13 @@ function TerminalSession({
         }
         if (exited) return;
         ready = true;
-        setStatus("");
+        setStatus(null);
         void terminalResize(id, terminal.cols, terminal.rows).catch(() => {});
         if (command) send(`${command}\r`);
       })
       .catch(() => {
         if (disposed) return;
-        setStatus("无法启动终端，请确认项目目录可用。");
+        setStatus({ kind: "startError" });
       });
     return () => {
       disposed = true;
@@ -339,11 +356,23 @@ function TerminalSession({
     if (active) terminalRef.current?.focus();
   }, [active]);
 
+  const statusText = status
+    ? status.kind === "starting"
+      ? t("coding.terminal.starting")
+      : status.kind === "exited"
+        ? status.code == null
+          ? t("coding.terminal.exited")
+          : t("coding.terminal.exitedWithCode", { code: status.code })
+        : status.kind === "writeError"
+          ? t("coding.terminal.writeError")
+          : t("coding.terminal.startError")
+    : "";
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {(status || (settings.copyOnSelect && copyFailed)) && (
+      {(statusText || (settings.copyOnSelect && copyFailed)) && (
         <p role="status" className="px-3 pt-2 text-xs text-muted-foreground">
-          {status || "无法复制选中的终端文本。"}
+          {statusText || t("coding.terminal.copyError")}
         </p>
       )}
       <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />

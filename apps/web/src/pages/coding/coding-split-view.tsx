@@ -34,6 +34,7 @@ import {
   type SplitLayoutNode,
   type SplitWorkspaceState,
 } from "../../lib/coding/split-layout.ts";
+import { type MessageKey, type MessageParams, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
 /** 自定义拖拽 MIME：避免写 text/plain 或 Files，以免干扰输入框或文件附件拖放。 */
@@ -113,26 +114,41 @@ function dropZoneHint(
   zone: DropZone,
   payload: ChatDragPayload,
   canSplit: boolean,
+  t: (key: MessageKey, params?: MessageParams) => string,
 ): { icon: ReactNode; label: string } {
   switch (zone) {
     case "top":
-      return { icon: <ArrowUp aria-hidden="true" className="size-3.5" />, label: "上方分屏" };
+      return {
+        icon: <ArrowUp aria-hidden="true" className="size-3.5" />,
+        label: t("coding.split.zone.top"),
+      };
     case "bottom":
-      return { icon: <ArrowDown aria-hidden="true" className="size-3.5" />, label: "下方分屏" };
+      return {
+        icon: <ArrowDown aria-hidden="true" className="size-3.5" />,
+        label: t("coding.split.zone.bottom"),
+      };
     case "left":
-      return { icon: <ArrowLeft aria-hidden="true" className="size-3.5" />, label: "左侧分屏" };
+      return {
+        icon: <ArrowLeft aria-hidden="true" className="size-3.5" />,
+        label: t("coding.split.zone.left"),
+      };
     case "right":
-      return { icon: <ArrowRight aria-hidden="true" className="size-3.5" />, label: "右侧分屏" };
+      return {
+        icon: <ArrowRight aria-hidden="true" className="size-3.5" />,
+        label: t("coding.split.zone.right"),
+      };
     case "center":
       if (payload.kind === "pane") {
         return {
           icon: <ArrowLeftRight aria-hidden="true" className="size-3.5" />,
-          label: "互换位置",
+          label: t("coding.split.zone.swap"),
         };
       }
       return {
         icon: <ArrowLeftRight aria-hidden="true" className="size-3.5" />,
-        label: canSplit ? "替换此窗格" : `已达 ${MAX_SPLIT_PANES} 屏上限 · 替换此窗格`,
+        label: canSplit
+          ? t("coding.split.zone.replace")
+          : t("coding.split.zone.replaceMax", { max: MAX_SPLIT_PANES }),
       };
   }
 }
@@ -150,6 +166,7 @@ function DropZoneOverlay({
   onEndDrag: () => void;
   ariaLabel: string;
 }) {
+  const { t } = useT();
   const [activeZone, setActiveZone] = useState<DropZone | null>(null);
 
   const computeZone = (event: DragEvent<HTMLElement>): DropZone => {
@@ -165,7 +182,7 @@ function DropZoneOverlay({
     });
   };
 
-  const hint = activeZone ? dropZoneHint(activeZone, draggingPayload, canSplitDrag) : null;
+  const hint = activeZone ? dropZoneHint(activeZone, draggingPayload, canSplitDrag, t) : null;
 
   return (
     <section
@@ -233,6 +250,7 @@ export function PluginsDropOverlay({
   onDrop: (zone: DropZone) => void;
   onEndDrag: () => void;
 }) {
+  const { t } = useT();
   if (!draggingPayload || draggingPayload.kind === "pane") return null;
   return (
     <DropZoneOverlay
@@ -240,7 +258,7 @@ export function PluginsDropOverlay({
       canSplitDrag={canSplitDrag}
       onDropZone={onDrop}
       onEndDrag={onEndDrag}
-      ariaLabel="拖放会话到此处"
+      ariaLabel={t("coding.split.pluginsDropAria")}
     />
   );
 }
@@ -252,12 +270,13 @@ function PaneStatusDot({
   indicator?: SessionIndicator;
   isFocused: boolean;
 }) {
+  const { t } = useT();
   if (indicator === "approval") {
     return (
       <span
         role="img"
-        aria-label="等待权限审批"
-        title="等待权限审批"
+        aria-label={t("coding.sidebar.indicator.approval")}
+        title={t("coding.sidebar.indicator.approval")}
         className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
       />
     );
@@ -266,8 +285,8 @@ function PaneStatusDot({
     return (
       <span
         role="img"
-        aria-label="正在回复"
-        title="正在回复"
+        aria-label={t("coding.sidebar.indicator.running")}
+        title={t("coding.sidebar.indicator.running")}
         className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
       />
     );
@@ -276,8 +295,8 @@ function PaneStatusDot({
     return (
       <span
         role="img"
-        aria-label="回复完成，未读"
-        title="回复完成（未读）"
+        aria-label={t("coding.sidebar.indicator.unreadAria")}
+        title={t("coding.sidebar.indicator.unreadTitle")}
         className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
       />
     );
@@ -312,6 +331,7 @@ function ChatPaneHeader({
   onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
   onEndDrag: () => void;
 }) {
+  const { t } = useT();
   return (
     <header
       data-pane-header
@@ -327,7 +347,7 @@ function ChatPaneHeader({
         draggable
         onDragStart={(event) => onStartPaneDrag(pane, event)}
         onDragEnd={onEndDrag}
-        aria-label={`拖动或聚焦窗格：${meta.title}`}
+        aria-label={t("coding.split.dragOrFocusAria", { title: meta.title })}
         className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 text-left outline-none focus-visible:underline active:cursor-grabbing"
       >
         <PaneStatusDot indicator={meta.indicator} isFocused={isFocused} />
@@ -352,8 +372,8 @@ function ChatPaneHeader({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="分屏操作"
-                title="分屏操作"
+                aria-label={t("coding.split.actions")}
+                title={t("coding.split.actions")}
               >
                 <Columns2 aria-hidden="true" className="size-3.5" />
               </Button>
@@ -361,11 +381,11 @@ function ChatPaneHeader({
             <DropdownMenuContent align="end" className="w-max whitespace-nowrap">
               <DropdownMenuItem onSelect={() => onSplitNewDraft(pane.id, "right")}>
                 <Columns2 aria-hidden="true" />
-                向右分屏新建
+                {t("coding.split.newRight")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onSplitNewDraft(pane.id, "bottom")}>
                 <Rows2 aria-hidden="true" />
-                向下分屏新建
+                {t("coding.split.newBottom")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -374,8 +394,8 @@ function ChatPaneHeader({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label="关闭此分屏"
-          title="关闭此分屏"
+          aria-label={t("coding.split.closePane")}
+          title={t("coding.split.closePane")}
           onClick={() => onClosePane(pane.id)}
         >
           <X aria-hidden="true" className="size-3.5" />
@@ -416,6 +436,7 @@ function PaneSlot({
   onEndDrag: () => void;
   onDropOnPane: (targetPaneId: string, zone: DropZone) => void;
 }) {
+  const { t } = useT();
   const isSameSessionPane =
     draggingPayload?.kind === "sidebar-session" &&
     pane.content.kind === "session" &&
@@ -461,7 +482,7 @@ function PaneSlot({
           canSplitDrag={canSplitDrag}
           onDropZone={(zone) => onDropOnPane(pane.id, zone)}
           onEndDrag={onEndDrag}
-          ariaLabel={`放置到 ${meta.title}`}
+          ariaLabel={t("coding.split.dropOnPaneAria", { title: meta.title })}
         />
       )}
     </div>
@@ -578,6 +599,7 @@ function SplitBranch({
   onEndDrag: () => void;
   onDropOnPane: (targetPaneId: string, zone: DropZone) => void;
 }) {
+  const { t } = useT();
   const firstId = childPanelId(branch.children[0]);
   const secondId = childPanelId(branch.children[1]);
 
@@ -628,7 +650,11 @@ function SplitBranch({
       </ResizablePanel>
 
       <ResizableHandle
-        aria-label={branch.direction === "horizontal" ? "调整左右分屏比例" : "调整上下分屏比例"}
+        aria-label={
+          branch.direction === "horizontal"
+            ? t("coding.split.resizeHorizontal")
+            : t("coding.split.resizeVertical")
+        }
         className="hover:bg-ring data-[separator=active]:bg-ring"
       />
 

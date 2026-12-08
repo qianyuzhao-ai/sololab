@@ -23,6 +23,7 @@ import type {
   SidebarViewModel,
   SidebarViewPrefs,
 } from "../../lib/coding/sidebar-view.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { CodingSidebarViewMenu } from "./coding-sidebar-view-menu.tsx";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
@@ -95,6 +96,7 @@ export function CodingSidebarList({
   onMarkAllRead: () => void;
   onRefresh: () => void;
 }) {
+  const { t } = useT();
   const [expandedMoreGroups, setExpandedMoreGroups] = useState<Set<string>>(() => new Set());
   const [projectDropTarget, setProjectDropTarget] = useState<{
     path: string;
@@ -129,9 +131,9 @@ export function CodingSidebarList({
               type="button"
               onClick={() => onChangePrefs((prev) => ({ ...prev, archivedOnly: false }))}
               className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-foreground/15 hover:text-foreground"
-              title="点击退出仅看已归档模式"
+              title={t("coding.sidebar.archivedBadgeTitle")}
             >
-              已归档
+              {t("coding.sidebar.archivedBadge")}
               <X className="size-3" />
             </button>
           )}
@@ -141,8 +143,8 @@ export function CodingSidebarList({
             variant="ghost"
             size="icon-xs"
             className="hover:bg-foreground/20!"
-            aria-label="添加项目目录"
-            title="添加项目目录"
+            aria-label={t("coding.sidebar.addProject")}
+            title={t("coding.sidebar.addProject")}
             disabled={disabled}
             onClick={onPickProject}
           >
@@ -162,32 +164,32 @@ export function CodingSidebarList({
 
       {loadingProjects && viewModel.groups.length === 0 && (
         <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-          正在读取本机项目…
+          {t("coding.sidebar.loadingProjects")}
         </p>
       )}
       {!loadingProjects && loadingSessions && viewModel.groups.length === 0 && (
         <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-          正在读取会话…
+          {t("coding.sidebar.loadingSessions")}
         </p>
       )}
       {sessionsError && viewModel.totalSessionCount === 0 && (
         <div className="flex flex-col items-start gap-1 px-2.5 py-1">
           <p role="alert" className="text-sm text-destructive">
-            无法读取会话。
+            {t("coding.sidebar.loadError")}
           </p>
           <Button size="sm" variant="outline" onClick={onRetrySessions}>
-            重试
+            {t("common.retry")}
           </Button>
         </div>
       )}
       {!loadingProjects && !loadingSessions && !sessionsError && viewModel.groups.length === 0 && (
         <p className="px-2.5 py-1 text-sm text-muted-foreground">
-          {prefs.archivedOnly ? "没有符合条件的已归档对话" : "还没有项目或对话"}
+          {prefs.archivedOnly ? t("coding.sidebar.emptyArchived") : t("coding.sidebar.emptyAll")}
         </p>
       )}
 
       {viewModel.groups.length > 0 && (
-        <ul aria-label="侧栏分组列表" className="flex min-w-0 flex-col gap-1">
+        <ul aria-label={t("coding.sidebar.groupsAria")} className="flex min-w-0 flex-col gap-1">
           {viewModel.groups.map((group) => {
             const isFlat = group.kind === "flat";
             const isExpanded = isFlat || expandedGroups.has(group.id);
@@ -291,11 +293,11 @@ export function CodingSidebarList({
                   <div className="flex min-w-0 flex-col gap-0.5">
                     {group.sessions.length === 0 ? (
                       <p className="px-2.5 py-1 pl-8 text-xs text-muted-foreground">
-                        此项目还没有对话
+                        {t("coding.sidebar.emptyProject")}
                       </p>
                     ) : (
                       <ul
-                        aria-label={`${group.label}对话列表`}
+                        aria-label={t("coding.sidebar.groupSessionsAria", { label: group.label })}
                         className="flex min-w-0 flex-col gap-0.5"
                       >
                         {visibleSessions.map((item) => {
@@ -381,7 +383,7 @@ export function CodingSidebarList({
                         onClick={() => toggleShowMore(group.id)}
                         className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                       >
-                        显示更多（还有 {hiddenCount} 条）
+                        {t("coding.sidebar.showMore", { count: hiddenCount })}
                       </button>
                     )}
                     {isShowingAll &&
@@ -392,7 +394,7 @@ export function CodingSidebarList({
                           onClick={() => toggleShowMore(group.id)}
                           className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                         >
-                          收起
+                          {t("coding.sidebar.collapse")}
                         </button>
                       )}
                   </div>
@@ -482,6 +484,7 @@ function GroupHeaderRow({
   onDragStart?: (event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
 }) {
+  const { t } = useT();
   const row = (
     <div
       className={`group/project flex min-w-0 items-center rounded-lg hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20 ${
@@ -506,7 +509,10 @@ function GroupHeaderRow({
         <GroupLeadingIcon group={group} expanded={expanded} />
         <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
         {group.pinned && (
-          <Pin aria-label="已置顶" className="size-3 shrink-0 text-muted-foreground/80" />
+          <Pin
+            aria-label={t("coding.sidebar.pinnedAria")}
+            className="size-3 shrink-0 text-muted-foreground/80"
+          />
         )}
       </Button>
       {(actions.length > 0 || onNewChat) && (
@@ -514,7 +520,7 @@ function GroupHeaderRow({
           {actions.length > 0 && (
             <RowMenuButton
               actions={actions}
-              label={`${group.label}的项目选项`}
+              label={t("coding.sidebar.projectOptionsAria", { label: group.label })}
               disabled={disabled}
               icon={EllipsisVertical}
             />
@@ -524,8 +530,8 @@ function GroupHeaderRow({
               variant="ghost"
               size="icon-xs"
               className="hover:bg-foreground/20!"
-              aria-label={`在 ${group.label} 新建聊天`}
-              title="新建聊天（可拖入右侧分屏）"
+              aria-label={t("coding.sidebar.newChatInGroup", { label: group.label })}
+              title={t("coding.sidebar.newChatDragTitle")}
               disabled={disabled}
               draggable={!disabled && Boolean(onNewChatDragStart)}
               onDragStart={onNewChatDragStart}
@@ -587,6 +593,7 @@ function SidebarSessionRow({
   onDragLeave?: () => void;
   onDrop?: (event: DragEvent<HTMLElement>) => void;
 }) {
+  const { t } = useT();
   const indicator = item.indicator;
   return (
     <li
@@ -627,28 +634,31 @@ function SidebarSessionRow({
             {indicator === "approval" ? (
               <span
                 role="img"
-                aria-label="等待权限审批"
-                title="等待权限审批"
+                aria-label={t("coding.sidebar.indicator.approval")}
+                title={t("coding.sidebar.indicator.approval")}
                 className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
               />
             ) : indicator === "running" ? (
               <span
                 role="img"
-                aria-label="正在回复"
-                title="正在回复"
+                aria-label={t("coding.sidebar.indicator.running")}
+                title={t("coding.sidebar.indicator.running")}
                 className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
               />
             ) : indicator === "unread" ? (
               <span
                 role="img"
-                aria-label="回复完成，未读"
-                title="回复完成（未读）"
+                aria-label={t("coding.sidebar.indicator.unreadAria")}
+                title={t("coding.sidebar.indicator.unreadTitle")}
                 className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
               />
             ) : null}
 
             {item.pinned && (
-              <Pin aria-label="已置顶对话" className="size-3 shrink-0 text-muted-foreground/80" />
+              <Pin
+                aria-label={t("coding.sidebar.pinnedChatAria")}
+                className="size-3 shrink-0 text-muted-foreground/80"
+              />
             )}
 
             <span className="flex min-w-0 flex-1 flex-col text-left">
@@ -675,7 +685,7 @@ function SidebarSessionRow({
               )}
               {openInSplit && !active && (
                 <Columns2
-                  aria-label="已在分屏中打开"
+                  aria-label={t("coding.sidebar.openInSplitAria")}
                   className="size-3 shrink-0 text-muted-foreground/75"
                 />
               )}
@@ -691,8 +701,16 @@ function SidebarSessionRow({
                 variant="ghost"
                 size="icon-xs"
                 className="hover:bg-foreground/20!"
-                aria-label={item.archived ? `恢复 ${title}` : `归档 ${title}`}
-                title={item.archived ? "恢复对话" : "归档"}
+                aria-label={
+                  item.archived
+                    ? t("coding.sidebar.restoreSessionAria", { title })
+                    : t("coding.sidebar.archiveSessionAria", { title })
+                }
+                title={
+                  item.archived
+                    ? t("coding.sidebar.restoreSessionTitle")
+                    : t("coding.sidebar.archiveSessionTitle")
+                }
                 disabled={disabled}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -705,7 +723,7 @@ function SidebarSessionRow({
               {actions.length > 0 && (
                 <RowMenuButton
                   actions={actions}
-                  label={`${title}的操作`}
+                  label={t("coding.sidebar.sessionActionsAria", { title })}
                   disabled={disabled}
                   icon={EllipsisVertical}
                 />

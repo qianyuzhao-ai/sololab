@@ -21,6 +21,7 @@ import {
   QuestionnaireTitle,
 } from "../../components/ui/questionnaire.tsx";
 import type { CodingQuestion } from "../../lib/coding/question.ts";
+import { useT } from "../../lib/i18n/index.ts";
 
 export function CodingQuestionnaire({
   questions,
@@ -31,6 +32,7 @@ export function CodingQuestionnaire({
   onSubmit: (answers: Record<string, string[]>) => boolean | Promise<boolean>;
   disabled?: boolean;
 }) {
+  const { t } = useT();
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [activeItemId, setActiveItemId] = useState(() => questions[0]?.id ?? "");
@@ -52,7 +54,7 @@ export function CodingQuestionnaire({
   }
 
   return (
-    <Card size="sm" aria-label="交互提问">
+    <Card size="sm" aria-label={t("coding.question.cardAria")}>
       <CardContent>
         <Questionnaire
           item={currentItemId}
@@ -90,13 +92,16 @@ export function CodingQuestionnaire({
                   className="min-w-0"
                   render={(props, state) => (
                     <div {...props}>
-                      {`第 ${state.total ? state.current : activeIndex + 1} / ${state.total || questions.length} 题`}
+                      {t("coding.question.progress", {
+                        current: state.total ? state.current : activeIndex + 1,
+                        total: state.total || questions.length,
+                      })}
                     </div>
                   )}
                 />
                 {answeredCount > 0 && (
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    · 已选 {answeredCount} 题
+                    {t("coding.question.answeredCount", { count: answeredCount })}
                   </span>
                 )}
               </div>
@@ -105,8 +110,8 @@ export function CodingQuestionnaire({
                   type="button"
                   variant="outline"
                   size="icon-xs"
-                  aria-label="上一题预览"
-                  title="上一题"
+                  aria-label={t("coding.question.prevPreview")}
+                  title={t("coding.question.prev")}
                   disabled={!canGoPrevious || submitting}
                   onClick={() => goToIndex(activeIndex - 1)}
                 >
@@ -116,8 +121,8 @@ export function CodingQuestionnaire({
                   type="button"
                   variant="outline"
                   size="icon-xs"
-                  aria-label="下一题预览"
-                  title="下一题"
+                  aria-label={t("coding.question.nextPreview")}
+                  title={t("coding.question.next")}
                   disabled={!canGoNext || submitting}
                   onClick={() => goToIndex(activeIndex + 1)}
                 >
@@ -129,10 +134,10 @@ export function CodingQuestionnaire({
           {questions.map((question) => {
             const description = question.header
               ? question.multiple
-                ? `${question.question}（可多选）`
+                ? t("coding.question.multiWithText", { question: question.question })
                 : question.question
               : question.multiple
-                ? "可多选"
+                ? t("coding.question.multiOnly")
                 : undefined;
             return (
               <QuestionnaireItem
@@ -162,7 +167,7 @@ export function CodingQuestionnaire({
                           <span>{option.label}</span>
                           {option.recommended && (
                             <Badge variant="secondary" className="h-4 px-1.5 text-[11px]">
-                              推荐
+                              {t("coding.question.recommended")}
                             </Badge>
                           )}
                         </span>
@@ -179,16 +184,26 @@ export function CodingQuestionnaire({
                   <QuestionnaireInput
                     type={question.isSecret ? "password" : "text"}
                     disabled={disabled || submitting}
-                    placeholder={question.options.length ? "其他答案（可选）" : "输入你的答案"}
-                    aria-label={question.options.length ? "其他答案" : "答案"}
+                    placeholder={
+                      question.options.length
+                        ? t("coding.question.otherPlaceholder")
+                        : t("coding.question.answerPlaceholder")
+                    }
+                    aria-label={
+                      question.options.length
+                        ? t("coding.question.otherAria")
+                        : t("coding.question.answerAria")
+                    }
                   />
                 )}
-                <QuestionnaireError>请选择或输入答案后再继续。</QuestionnaireError>
+                <QuestionnaireError>{t("coding.question.errorRequired")}</QuestionnaireError>
               </QuestionnaireItem>
             );
           })}
           <QuestionnaireActions>
-            <QuestionnairePrevious disabled={submitting}>上一题</QuestionnairePrevious>
+            <QuestionnairePrevious disabled={submitting}>
+              {t("coding.question.prev")}
+            </QuestionnairePrevious>
             <QuestionnaireNext
               disabled={submitting}
               onClick={(event) => {
@@ -196,9 +211,11 @@ export function CodingQuestionnaire({
                 goToIndex(activeIndex + 1);
               }}
             >
-              下一题
+              {t("coding.question.next")}
             </QuestionnaireNext>
-            <QuestionnaireSubmit disabled={disabled || submitting}>提交答案</QuestionnaireSubmit>
+            <QuestionnaireSubmit disabled={disabled || submitting}>
+              {t("coding.question.submit")}
+            </QuestionnaireSubmit>
           </QuestionnaireActions>
         </Questionnaire>
       </CardContent>
@@ -208,6 +225,7 @@ export function CodingQuestionnaire({
 
 /** 历史轮次中已提问的只读摘要，避免旧消息仍展示可提交表单。 */
 export function CodingQuestionSummary({ questions }: { questions: readonly CodingQuestion[] }) {
+  const { t } = useT();
   return (
     <div
       data-selectable
@@ -215,13 +233,15 @@ export function CodingQuestionSummary({ questions }: { questions: readonly Codin
     >
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <HelpCircle className="size-3.5 shrink-0" aria-hidden="true" />
-        <span>已向你提问（{questions.length} 题）</span>
+        <span>{t("coding.question.summaryTitle", { count: questions.length })}</span>
       </div>
       <ol className="flex flex-col gap-1 text-muted-foreground">
         {questions.map((question, index) => (
           <li key={question.id} className="leading-snug">
             {questions.length > 1 ? `${index + 1}. ` : ""}
-            {question.header ? `${question.header}：${question.question}` : question.question}
+            {question.header
+              ? t("coding.notify.pair", { title: question.header, detail: question.question })
+              : question.question}
           </li>
         ))}
       </ol>

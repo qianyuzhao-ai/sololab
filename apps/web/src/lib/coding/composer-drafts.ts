@@ -5,6 +5,7 @@
  * 3. 格式化 session/load 的真实报错原因，不再吞掉服务端返回的具体错误。
  */
 import type { AttachmentKind } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 import type { CodingMention } from "./agent-mentions.ts";
 import type { ComposerInlineToken } from "./composer-tokens.ts";
 import type { AgentSessionState } from "./session-reducer.ts";
@@ -108,6 +109,6 @@ export function shouldLoadSessionFromServer(
 export function formatSessionLoadError(error: unknown): string {
   const detail =
     error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
-  if (!detail) return "无法加载该会话历史，请重试或从左侧重新打开。";
-  return `无法加载该会话历史：${detail}`;
+  if (!detail) return t("coding.sessionLoad.failed");
+  return t("coding.sessionLoad.failedWithDetail", { detail });
 }

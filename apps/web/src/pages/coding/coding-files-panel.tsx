@@ -83,6 +83,7 @@ import {
   watchWorkspaceFiles,
   writeWorkspaceFile,
 } from "../../lib/desktop.ts";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
@@ -107,7 +108,11 @@ const DEFAULT_PREFS: FilesPrefs = {
   autoSave: true,
   markdownView: "source",
 };
-const POSITION_LABEL: Record<TreePosition, string> = { auto: "自动", left: "左侧", right: "右侧" };
+const POSITION_LABEL_KEYS: Record<TreePosition, MessageKey> = {
+  auto: "coding.panelPosition.auto",
+  left: "coding.panelPosition.left",
+  right: "coding.panelPosition.right",
+};
 const AUTO_SAVE_DELAY = 800;
 const SEARCH_DELAY = 150;
 const FS_REFRESH_DELAY = 300;
@@ -145,6 +150,7 @@ export function CodingFilesPanel({
   showHeader?: boolean;
   headerTabs?: ReactNode;
 } & CodingPanelControls) {
+  const { t } = useT();
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
   const setPref = <K extends keyof FilesPrefs>(key: K, value: FilesPrefs[K]) => {
@@ -350,14 +356,14 @@ export function CodingFilesPanel({
   return (
     <aside
       id={showHeader ? "coding-files" : undefined}
-      aria-label="文件"
+      aria-label={t("coding.files.title")}
       className="h-full min-h-0 bg-background"
     >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
-            title="文件"
-            closeLabel="收起右边栏"
+            title={t("coding.files.title")}
+            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={headerTabs}
             actions={
@@ -366,8 +372,8 @@ export function CodingFilesPanel({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label="折叠所有文件夹"
-                  title="折叠所有文件夹"
+                  aria-label={t("coding.files.collapseAll")}
+                  title={t("coding.files.collapseAll")}
                   disabled={!expanded.size}
                   onClick={() => setExpanded(new Set())}
                 >
@@ -377,9 +383,9 @@ export function CodingFilesPanel({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label="文件树"
+                  aria-label={t("coding.files.fileTree")}
                   aria-pressed={prefs.treeOpen}
-                  title="文件树"
+                  title={t("coding.files.fileTree")}
                   className={cn(prefs.treeOpen && "bg-accent")}
                   onClick={() => setPref("treeOpen", !prefs.treeOpen)}
                 >
@@ -389,19 +395,21 @@ export function CodingFilesPanel({
             }
             menu={
               <>
-                <DropdownMenuItem onSelect={focusFilter}>转到文件或搜索</DropdownMenuItem>
+                <DropdownMenuItem onSelect={focusFilter}>
+                  {t("coding.files.goToFile")}
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                   checked={prefs.treeOpen}
                   onCheckedChange={(checked) => setPref("treeOpen", checked === true)}
                 >
-                  显示文件树
+                  {t("coding.files.showTree")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    文件树位置
+                    {t("coding.files.treePosition")}
                     <span className="flex-1 pl-4 text-right text-muted-foreground">
-                      {POSITION_LABEL[prefs.treePosition]}
+                      {t(POSITION_LABEL_KEYS[prefs.treePosition])}
                     </span>
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
@@ -416,7 +424,7 @@ export function CodingFilesPanel({
                     >
                       {(["auto", "left", "right"] as const).map((position) => (
                         <DropdownMenuRadioItem key={position} value={position}>
-                          {POSITION_LABEL[position]}
+                          {t(POSITION_LABEL_KEYS[position])}
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
@@ -424,55 +432,55 @@ export function CodingFilesPanel({
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem disabled={!expanded.size} onSelect={() => setExpanded(new Set())}>
-                  折叠所有文件夹
+                  {t("coding.files.collapseAll")}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                   checked={prefs.previewTabs}
                   onCheckedChange={(checked) => setPref("previewTabs", checked === true)}
                 >
-                  预览标签页
+                  {t("coding.files.previewTabs")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.autoSave}
                   onCheckedChange={(checked) => setPref("autoSave", checked === true)}
                 >
-                  自动保存
+                  {t("coding.files.autoSave")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.tabIndents}
                   onCheckedChange={(checked) => setPref("tabIndents", checked === true)}
                 >
-                  按 Tab 键缩进
+                  {t("coding.files.tabIndents")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                   checked={prefs.wrap}
                   onCheckedChange={(checked) => setPref("wrap", checked === true)}
                 >
-                  自动换行
+                  {t("coding.files.wordWrap")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.indentGuides}
                   onCheckedChange={(checked) => setPref("indentGuides", checked === true)}
                 >
-                  缩进参考线
+                  {t("coding.files.indentGuides")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.showWhitespace}
                   onCheckedChange={(checked) => setPref("showWhitespace", checked === true)}
                 >
-                  显示空白字符
+                  {t("coding.files.showWhitespace")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.scrollPastEnd}
                   onCheckedChange={(checked) => setPref("scrollPastEnd", checked === true)}
                 >
-                  滚动超出末尾
+                  {t("coding.files.scrollPastEnd")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    制表符宽度
+                    {t("coding.files.tabSize")}
                     <span className="flex-1 pl-4 text-right text-muted-foreground">
                       {prefs.tabSize}
                     </span>
@@ -502,7 +510,7 @@ export function CodingFilesPanel({
               <>
                 <div
                   role="tablist"
-                  aria-label="打开的文件"
+                  aria-label={t("coding.files.openTabsAria")}
                   className="flex h-9 shrink-0 overflow-x-auto border-b border-border"
                 >
                   {tabs.map((tab) => (
@@ -540,14 +548,14 @@ export function CodingFilesPanel({
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
                 <Folder aria-hidden="true" className="size-6 text-muted-foreground" />
-                <p className="text-sm font-medium">打开的文件显示在这里</p>
-                <p className="text-sm text-muted-foreground">在文件树里选择一个文件。</p>
+                <p className="text-sm font-medium">{t("coding.files.emptyTitle")}</p>
+                <p className="text-sm text-muted-foreground">{t("coding.files.emptyDesc")}</p>
               </div>
             )}
           </div>
           {prefs.treeOpen && (
             <nav
-              aria-label="项目文件"
+              aria-label={t("coding.files.treeAria")}
               className={cn(
                 "absolute inset-y-0 z-20 flex w-64 flex-col border-border bg-background @2xl:static",
                 treeLeft ? "left-0 order-first border-r" : "right-0 order-last border-l",
@@ -565,8 +573,8 @@ export function CodingFilesPanel({
                     onKeyDown={(event) => {
                       if (event.key === "Escape") setFilter("");
                     }}
-                    placeholder="筛选，或输入 ? 搜索内容"
-                    aria-label="筛选文件，或输入问号加关键词搜索内容"
+                    placeholder={t("coding.files.filterPlaceholder")}
+                    aria-label={t("coding.files.filterAria")}
                   />
                 </InputGroup>
               </div>
@@ -612,19 +620,19 @@ export function CodingFilesPanel({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              保存对「{closing ? baseName(closing) : ""}」的修改？
+              {t("coding.files.unsavedTitle", { name: closing ? baseName(closing) : "" })}
             </AlertDialogTitle>
-            <AlertDialogDescription>不保存的话，这次的修改会丢掉。</AlertDialogDescription>
+            <AlertDialogDescription>{t("coding.files.unsavedDesc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="outline"
               onClick={() => {
                 if (closing) removeTab(closing);
               }}
             >
-              不保存
+              {t("coding.files.dontSave")}
             </AlertDialogAction>
             <AlertDialogAction
               onClick={() => {
@@ -636,7 +644,7 @@ export function CodingFilesPanel({
                   .catch(() => {});
               }}
             >
-              保存
+              {t("common.save")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -660,6 +668,7 @@ function FileTabButton({
   onPin: () => void;
   onClose: () => void;
 }) {
+  const { t } = useT();
   return (
     <div
       className={cn(
@@ -687,14 +696,14 @@ function FileTabButton({
       <span className="relative flex size-5 items-center justify-center">
         {dirty && (
           <span className="size-2 rounded-full bg-foreground group-hover/tab:invisible">
-            <span className="sr-only">未保存</span>
+            <span className="sr-only">{t("coding.files.unsavedSr")}</span>
           </span>
         )}
         <Button
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label={`关闭 ${baseName(tab.path)}`}
+          aria-label={t("coding.files.closeTabAria", { name: baseName(tab.path) })}
           className={cn(
             "absolute inset-0 size-5",
             !active && "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
@@ -735,6 +744,7 @@ function FileEditor({
   onDirtyChange: (path: string, dirty: boolean) => void;
   registerSave: (save: (() => Promise<void>) | undefined) => void;
 }) {
+  const { t } = useT();
   const file = useQuery({
     queryKey: ["workspace", "fs-file", project, path],
     enabled: isDesktop,
@@ -863,12 +873,12 @@ function FileEditor({
           role="alert"
           className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-sm"
         >
-          <span className="min-w-0 flex-1">这个文件在磁盘上被改过了，跟你没保存的修改冲突。</span>
+          <span className="min-w-0 flex-1">{t("coding.files.conflictMessage")}</span>
           <Button type="button" size="sm" variant="outline" onClick={reload}>
-            用磁盘上的
+            {t("coding.files.useDisk")}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setConflict(false)}>
-            保留我的
+            {t("coding.files.keepMine")}
           </Button>
         </div>
       )}
@@ -877,7 +887,7 @@ function FileEditor({
           role="alert"
           className="shrink-0 border-b border-border px-3 py-1.5 text-sm text-destructive"
         >
-          保存失败。修改还在，可以按 ⌘S 再试一次。
+          {t("coding.files.saveFailed")}
         </p>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -888,7 +898,7 @@ function FileEditor({
               size="sm"
               spacing={0}
               variant="outline"
-              aria-label="Markdown 显示模式"
+              aria-label={t("coding.files.markdownModeAria")}
               value={viewMode}
               onValueChange={(value) => {
                 if (value === "source" || value === "preview") switchViewMode(value);
@@ -897,34 +907,34 @@ function FileEditor({
             >
               <ToggleGroupItem
                 value="source"
-                title="源码模式"
+                title={t("coding.files.markdownSourceTitle")}
                 className="h-7 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
               >
                 <Code2 aria-hidden="true" className="size-3.5" />
-                源码
+                {t("coding.files.markdownSource")}
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="preview"
-                title="预览模式"
+                title={t("coding.files.markdownPreviewTitle")}
                 className="h-7 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
               >
                 <Eye aria-hidden="true" className="size-3.5" />
-                预览
+                {t("coding.files.markdownPreview")}
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
         )}
         {file.isLoading ? (
-          <PanelNote role="status">正在读取…</PanelNote>
+          <PanelNote role="status">{t("coding.files.reading")}</PanelNote>
         ) : file.isError ? (
           <PanelNote role="alert" className="text-destructive">
-            无法读取这个文件。
+            {t("coding.files.readError")}
           </PanelNote>
         ) : file.data?.kind === "binary" ? (
-          <PanelNote>二进制文件，不能在这里编辑。</PanelNote>
+          <PanelNote>{t("coding.files.binary")}</PanelNote>
         ) : file.data?.kind === "tooLarge" ? (
           <PanelNote>
-            文件太大（{Math.round(file.data.bytes / 1024 / 1024)} MB），不在这里打开。
+            {t("coding.files.tooLarge", { mb: Math.round(file.data.bytes / 1024 / 1024) })}
           </PanelNote>
         ) : initial !== undefined ? (
           <>
@@ -959,6 +969,7 @@ function FileEditor({
 
 /** Markdown 文件的阅读视图：把 YAML frontmatter 折叠在顶部，正文按 GFM 渲染。 */
 function MarkdownFilePreview({ text }: { text: string }) {
+  const { t } = useT();
   const { frontmatter, body } = useMemo(() => splitMarkdownFrontmatter(text), [text]);
   const hasBody = body.trim().length > 0;
 
@@ -973,7 +984,7 @@ function MarkdownFilePreview({ text }: { text: string }) {
           <Markdown text={body} />
         ) : (
           !frontmatter && (
-            <p className="text-sm text-muted-foreground">这个 Markdown 文件目前是空的。</p>
+            <p className="text-sm text-muted-foreground">{t("coding.files.markdownEmpty")}</p>
           )
         )}
       </div>
@@ -982,6 +993,7 @@ function MarkdownFilePreview({ text }: { text: string }) {
 }
 
 function MarkdownFrontmatterBlock({ yaml, defaultOpen }: { yaml: string; defaultOpen: boolean }) {
+  const { t } = useT();
   const [open, setOpen] = useState(defaultOpen);
   const lineCount = yaml ? yaml.split(/\r?\n/).length : 0;
 
@@ -1001,7 +1013,9 @@ function MarkdownFrontmatterBlock({ yaml, defaultOpen }: { yaml: string; default
             className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
           />
           <span className="font-medium text-foreground">Frontmatter</span>
-          <span className="tabular-nums">· {lineCount} 行</span>
+          <span className="tabular-nums">
+            {t("coding.files.frontmatterLines", { count: lineCount })}
+          </span>
         </button>
       </CollapsibleTrigger>
       <CollapsibleContent>
@@ -1041,6 +1055,7 @@ type DirectoryProps = {
 
 /** 一层目录的内容。展开的子目录递归渲染，每层各自读取。 */
 function DirectoryChildren(props: DirectoryProps) {
+  const { t } = useT();
   const { project, dir, depth, expanded, status, selected, onToggle, onOpen } = props;
   const listing = useQuery({
     queryKey: ["workspace", "fs-dir", project, dir],
@@ -1057,11 +1072,11 @@ function DirectoryChildren(props: DirectoryProps) {
     },
   });
   if (listing.isLoading)
-    return depth === 0 ? <PanelNote role="status">正在读取文件…</PanelNote> : null;
+    return depth === 0 ? <PanelNote role="status">{t("coding.files.loadingDir")}</PanelNote> : null;
   if (listing.isError)
     return (
       <PanelNote role="alert" className="text-destructive">
-        无法读取这个目录。
+        {t("coding.files.readDirError")}
       </PanelNote>
     );
   return (
@@ -1123,6 +1138,7 @@ function FileContextMenu({
   onOpenInTerminal?: (dir: string) => void;
   children: React.ReactNode;
 }) {
+  const { t } = useT();
   const absolute = joinPath(project, path);
   const apps = useQuery({
     queryKey: ["desktop", "open-with-apps"],
@@ -1136,7 +1152,9 @@ function FileContextMenu({
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-52">
-        {!isDirectory && <ContextMenuItem onSelect={onOpen}>打开</ContextMenuItem>}
+        {!isDirectory && (
+          <ContextMenuItem onSelect={onOpen}>{t("coding.files.ctx.open")}</ContextMenuItem>
+        )}
         <ContextMenuItem
           onSelect={() =>
             attachmentRequests.send({
@@ -1146,21 +1164,31 @@ function FileContextMenu({
             })
           }
         >
-          作为上下文附加
+          {t("coding.files.ctx.attach")}
         </ContextMenuItem>
         <ContextMenuSub>
-          <ContextMenuSubTrigger>复制</ContextMenuSubTrigger>
+          <ContextMenuSubTrigger>{t("coding.files.ctx.copy")}</ContextMenuSubTrigger>
           <ContextMenuSubContent>
-            <ContextMenuItem onSelect={() => copy(absolute)}>复制路径</ContextMenuItem>
-            <ContextMenuItem onSelect={() => copy(path)}>复制相对路径</ContextMenuItem>
-            <ContextMenuItem onSelect={() => copy(baseName(path))}>复制名称</ContextMenuItem>
+            <ContextMenuItem onSelect={() => copy(absolute)}>
+              {t("coding.files.ctx.copyPath")}
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => copy(path)}>
+              {t("coding.files.ctx.copyRelativePath")}
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => copy(baseName(path))}>
+              {t("coding.files.ctx.copyName")}
+            </ContextMenuItem>
           </ContextMenuSubContent>
         </ContextMenuSub>
         <ContextMenuSeparator />
         <ContextMenuSub>
-          <ContextMenuSubTrigger disabled={!isDesktop}>打开方式</ContextMenuSubTrigger>
+          <ContextMenuSubTrigger disabled={!isDesktop}>
+            {t("coding.files.ctx.openWith")}
+          </ContextMenuSubTrigger>
           <ContextMenuSubContent>
-            <ContextMenuItem onSelect={() => openWith()}>默认应用</ContextMenuItem>
+            <ContextMenuItem onSelect={() => openWith()}>
+              {t("coding.files.ctx.defaultApp")}
+            </ContextMenuItem>
             {Boolean(apps.data?.length) && <ContextMenuSeparator />}
             {apps.data?.map((app) => (
               <ContextMenuItem key={app} onSelect={() => openWith(app)}>
@@ -1173,7 +1201,7 @@ function FileContextMenu({
           disabled={!isDesktop}
           onSelect={() => void fileReveal(absolute).catch(() => {})}
         >
-          在 Finder 中显示
+          {t("coding.files.ctx.revealInFinder")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem
@@ -1182,7 +1210,7 @@ function FileContextMenu({
             onOpenInTerminal?.(isDirectory ? absolute : joinPath(project, parentPath(path)))
           }
         >
-          在终端中打开
+          {t("coding.files.ctx.openInTerminal")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -1201,23 +1229,25 @@ function NameSearch({
   status?: GitStatus;
   onOpen: (path: string, pin: boolean) => void;
 }) {
+  const { t } = useT();
   const result = useQuery({
     queryKey: ["workspace", "fs-fuzzy", project, query],
     enabled: isDesktop,
     retry: false,
     queryFn: () => searchWorkspaceFiles(project, query),
   });
-  if (result.isLoading) return <PanelNote role="status">正在查找…</PanelNote>;
+  if (result.isLoading)
+    return <PanelNote role="status">{t("coding.files.search.finding")}</PanelNote>;
   if (result.isError)
     return (
       <PanelNote role="alert" className="text-destructive">
-        文件搜索失败。
+        {t("coding.files.search.nameError")}
       </PanelNote>
     );
   const files = result.data ?? [];
-  if (!files.length) return <PanelNote>没有匹配的文件。</PanelNote>;
+  if (!files.length) return <PanelNote>{t("coding.files.search.noMatches")}</PanelNote>;
   return (
-    <ul aria-label="匹配的文件">
+    <ul aria-label={t("coding.files.search.matchedAria")}>
       {files.slice(0, 100).map((file) => {
         const dir = parentPath(file.path);
         return (
@@ -1259,6 +1289,7 @@ function ContentSearch({
   git: (args: string[]) => Promise<GitExecResult>;
   onOpen: (path: string, line: number) => void;
 }) {
+  const { t } = useT();
   const result = useQuery({
     queryKey: ["workspace", "fs-grep", project, query],
     enabled: isDesktop && Boolean(query),
@@ -1278,20 +1309,21 @@ function ContentSearch({
         "--",
       ]);
       // 1 表示没找到，不算出错。
-      if (out.exitCode > 1) throw new Error("搜索失败");
+      if (out.exitCode > 1) throw new Error(t("coding.files.search.contentError"));
       return parseGrep(out.stdout);
     },
   });
-  if (!query) return <PanelNote>在问号后面输入要搜索的内容。</PanelNote>;
-  if (result.isLoading) return <PanelNote role="status">正在搜索…</PanelNote>;
+  if (!query) return <PanelNote>{t("coding.files.search.contentPrompt")}</PanelNote>;
+  if (result.isLoading)
+    return <PanelNote role="status">{t("coding.files.search.searching")}</PanelNote>;
   if (result.isError)
     return (
       <PanelNote role="alert" className="text-destructive">
-        搜索失败。内容搜索需要项目是 Git 仓库。
+        {t("coding.files.search.contentError")}
       </PanelNote>
     );
   const matches = result.data ?? [];
-  if (!matches.length) return <PanelNote>没有找到。</PanelNote>;
+  if (!matches.length) return <PanelNote>{t("coding.files.search.notFound")}</PanelNote>;
   const groups = new Map<string, typeof matches>();
   for (const match of matches) groups.set(match.path, [...(groups.get(match.path) ?? []), match]);
   return (
@@ -1321,7 +1353,7 @@ function ContentSearch({
           </ul>
         </section>
       ))}
-      {matches.length >= 200 && <PanelNote>只显示前 200 条结果。</PanelNote>}
+      {matches.length >= 200 && <PanelNote>{t("coding.files.search.limitReached")}</PanelNote>}
     </div>
   );
 }

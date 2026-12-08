@@ -6,6 +6,7 @@ import {
   stripLocalAttachmentsText,
 } from "../../lib/coding/local-attachments.ts";
 import type { AgentTurn } from "../../lib/coding/session-reducer.ts";
+import { t as translate, useT } from "../../lib/i18n/index.ts";
 
 export interface TurnNavItem {
   id: string;
@@ -78,7 +79,11 @@ export function extractTurnNavItems(turns: AgentTurn[]): TurnNavItem[] {
 
     const prompt =
       textParts.join(" ").replace(/\s+/g, " ").trim() ||
-      (hasImage ? "发送了图片" : hasAttachment ? "发送了附件" : "空消息");
+      (hasImage
+        ? translate("coding.turnNav.sentImage")
+        : hasAttachment
+          ? translate("coding.turnNav.sentAttachment")
+          : translate("coding.turnNav.emptyMessage"));
 
     const replyParts = turn.items
       .filter((item) => item.type === "agentMessage" && item.text.trim())
@@ -87,11 +92,11 @@ export function extractTurnNavItems(turns: AgentTurn[]): TurnNavItem[] {
     const reply =
       stripMarkdownForPreview(rawReply) ||
       (turn.status === "inProgress"
-        ? "模型回复中…"
+        ? translate("coding.turnNav.replying")
         : turn.status === "cancelled"
-          ? "已停止"
+          ? translate("coding.turnNav.stopped")
           : turn.status === "failed"
-            ? (turn.error ?? "回复失败")
+            ? (turn.error ?? translate("coding.turnNav.failed"))
             : "");
 
     result.push({
@@ -125,6 +130,7 @@ export function CodingTurnNav({
   defaultHoveredId = null,
   onSelect,
 }: CodingTurnNavProps) {
+  const { t } = useT();
   const [trackedActiveId, setTrackedActiveId] = useState<string | undefined>(
     () => items.at(-1)?.id,
   );
@@ -209,7 +215,7 @@ export function CodingTurnNav({
 
   return (
     <nav
-      aria-label="消息轮次导航"
+      aria-label={t("coding.turnNav.aria")}
       className="pointer-events-none absolute inset-y-0 left-2 z-20 flex items-center pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]"
     >
       <div
@@ -228,7 +234,10 @@ export function CodingTurnNav({
                   else dotRefs.current.delete(item.id);
                 }}
                 type="button"
-                aria-label={`跳转到第 ${index + 1} 轮：${item.prompt}`}
+                aria-label={t("coding.turnNav.jumpAria", {
+                  index: index + 1,
+                  prompt: item.prompt,
+                })}
                 aria-current={isActive ? "location" : undefined}
                 className="group flex h-4 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
                 onMouseEnter={() => setHoveredId(item.id)}

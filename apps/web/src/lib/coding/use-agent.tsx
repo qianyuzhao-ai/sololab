@@ -1,5 +1,6 @@
 import type { AgentApi, AgentConnectResult, AgentStatus } from "@sololab/desktop/api";
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
+import { t } from "../i18n/index.ts";
 import { desktop, isDesktop } from "../platform.ts";
 
 export type AgentViewState =
@@ -75,7 +76,7 @@ function ensureEventWatch() {
               } else {
                 publish({
                   status: "closed",
-                  message: event.reason ?? "Agent 进程已退出。",
+                  message: event.reason ?? t("coding.agent.processExited"),
                   agentStatus,
                 });
               }
@@ -83,7 +84,7 @@ function ensureEventWatch() {
             .catch(() => {
               publish({
                 status: "closed",
-                message: event.reason ?? "Agent 进程已退出。",
+                message: event.reason ?? t("coding.agent.processExited"),
                 agentStatus: prevReady.agentStatus,
               });
             });
@@ -102,7 +103,7 @@ export function connectAgent({
   restart = false,
   forceReconnect = false,
 } = {}): Promise<AgentConnectResult> {
-  if (!isDesktop) return Promise.reject(new Error("Coding 工作台只在 Mac App 里可用"));
+  if (!isDesktop) return Promise.reject(new Error(t("coding.agent.macOnly")));
   if (!restart && !forceReconnect && state.status === "ready") {
     return Promise.resolve(state.connectResult);
   }

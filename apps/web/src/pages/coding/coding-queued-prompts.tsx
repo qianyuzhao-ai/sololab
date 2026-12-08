@@ -12,6 +12,7 @@ import {
   formatLocalAttachmentsPromptBlock,
   stripLocalAttachmentsText,
 } from "../../lib/coding/local-attachments.ts";
+import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 
 /** 提取排队消息可供二次编辑的纯文本内容（优先还原草稿快照）。 */
@@ -104,7 +105,9 @@ export function buildUpdatedQueuedPrompt(
     (block): block is { type: "localImage"; path: string } => block.type === "localImage",
   );
   const fallbackLabel =
-    localAttachments[0]?.name || firstLocalImage?.path.split("/").pop() || "附件";
+    localAttachments[0]?.name ||
+    firstLocalImage?.path.split("/").pop() ||
+    translate("coding.token.attachmentFallback");
   return {
     label: trimmed || fallbackLabel,
     prompt,
@@ -129,10 +132,11 @@ export interface CodingQueuedPromptsProps {
 }
 
 function StatusBadge({ entry, isEditing }: { entry: QueuedPrompt; isEditing: boolean }) {
+  const { t } = useT();
   if (isEditing) {
     return (
       <span className="inline-flex shrink-0 items-center rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
-        编辑中
+        {t("coding.queue.badge.editing")}
       </span>
     );
   }
@@ -140,27 +144,27 @@ function StatusBadge({ entry, isEditing }: { entry: QueuedPrompt; isEditing: boo
     return (
       <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground">
         <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
-        发送中
+        {t("coding.queue.badge.sending")}
       </span>
     );
   }
   if (entry.status === "failed") {
     return (
       <span className="inline-flex shrink-0 items-center rounded-md bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
-        发送失败
+        {t("coding.queue.badge.failed")}
       </span>
     );
   }
   if (entry.priority === "steer") {
     return (
       <span className="inline-flex shrink-0 items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-        插话中
+        {t("coding.queue.badge.steering")}
       </span>
     );
   }
   return (
     <span className="inline-flex shrink-0 items-center rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-      排队中
+      {t("coding.queue.badge.waiting")}
     </span>
   );
 }
@@ -178,6 +182,7 @@ export function CodingQueuedPrompts({
   onRemove,
   onRetry,
 }: CodingQueuedPromptsProps) {
+  const { t } = useT();
   const [editing, setEditing] = useState<LocalEditState | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const editingIdRef = useRef<string | null>(null);
@@ -290,11 +295,14 @@ export function CodingQueuedPrompts({
 
   return (
     <section
-      aria-label="待发送队列"
+      aria-label={t("coding.queue.sectionAria")}
       data-slot="coding-queued-prompts"
       className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
     >
-      <ul aria-label="排队消息" className="max-h-56 divide-y divide-border/60 overflow-y-auto">
+      <ul
+        aria-label={t("coding.queue.listAria")}
+        className="max-h-56 divide-y divide-border/60 overflow-y-auto"
+      >
         {entries.map((entry) => {
           const isEditing =
             editing?.id === entry.id &&
@@ -317,20 +325,20 @@ export function CodingQueuedPrompts({
                     {attachmentCount > 0 && (
                       <span
                         className="inline-flex shrink-0 items-center gap-1 text-muted-foreground"
-                        title={`保留 ${attachmentCount} 个附件`}
+                        title={t("coding.queue.keepAttachmentsTitle", { count: attachmentCount })}
                       >
-                        <Paperclip aria-hidden="true" className="size-3" />含 {attachmentCount}{" "}
-                        个附件
+                        <Paperclip aria-hidden="true" className="size-3" />
+                        {t("coding.queue.withAttachments", { count: attachmentCount })}
                       </span>
                     )}
                   </div>
                   <span className="truncate text-[11px] text-muted-foreground">
-                    Enter 保存 · Shift+Enter 换行 · Esc 取消
+                    {t("coding.queue.editHint")}
                   </span>
                 </div>
                 <Textarea
                   ref={textareaRef}
-                  aria-label="编辑排队消息"
+                  aria-label={t("coding.queue.editAria")}
                   rows={2}
                   value={editing.text}
                   onChange={(event) =>
@@ -342,7 +350,9 @@ export function CodingQueuedPrompts({
                   }
                   onKeyDown={(event) => handleEditKeyDown(event, entry)}
                   placeholder={
-                    attachmentCount > 0 ? "可补充说明文字，直接保存将保留附件…" : "输入消息内容"
+                    attachmentCount > 0
+                      ? t("coding.queue.editPlaceholderAttachments")
+                      : t("coding.queue.editPlaceholder")
                   }
                   className="min-h-14 max-h-36 bg-background text-sm leading-relaxed"
                 />
@@ -353,7 +363,7 @@ export function CodingQueuedPrompts({
                     variant="ghost"
                     onClick={() => cancelLocalEdit(entry.id)}
                   >
-                    取消
+                    {t("common.cancel")}
                   </Button>
                   {entry.priority !== "steer" && (
                     <Button
@@ -364,7 +374,7 @@ export function CodingQueuedPrompts({
                       onClick={() => handleSaveAndSteer(entry)}
                     >
                       <CornerDownLeft aria-hidden="true" />
-                      保存并插话
+                      {t("coding.queue.saveAndSteer")}
                     </Button>
                   )}
                   <Button
@@ -374,7 +384,7 @@ export function CodingQueuedPrompts({
                     disabled={!editedPatch}
                     onClick={() => handleSave(entry)}
                   >
-                    保存
+                    {t("common.save")}
                   </Button>
                 </div>
               </li>
@@ -393,7 +403,7 @@ export function CodingQueuedPrompts({
               {attachmentCount > 0 && (
                 <span
                   className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
-                  title={`包含 ${attachmentCount} 个附件`}
+                  title={t("coding.queue.includesAttachments", { count: attachmentCount })}
                 >
                   <Paperclip aria-hidden="true" className="size-3" />
                   {attachmentCount}
@@ -405,12 +415,12 @@ export function CodingQueuedPrompts({
                     type="button"
                     size="xs"
                     variant="ghost"
-                    aria-label="重试发送"
-                    title="重试发送"
+                    aria-label={t("coding.queue.retryAria")}
+                    title={t("coding.queue.retryAria")}
                     onClick={() => onRetry(entry.id)}
                   >
                     <RotateCcw aria-hidden="true" />
-                    重试
+                    {t("common.retry")}
                   </Button>
                 )}
                 {canSteer && (
@@ -418,12 +428,12 @@ export function CodingQueuedPrompts({
                     type="button"
                     size="xs"
                     variant="ghost"
-                    aria-label="插话发送"
-                    title="立即打断当前回复并优先发送"
+                    aria-label={t("coding.queue.steerAria")}
+                    title={t("coding.queue.steerTitle")}
                     onClick={() => void onSteer(entry.id)}
                   >
                     <CornerDownLeft aria-hidden="true" />
-                    插话
+                    {t("coding.queue.steer")}
                   </Button>
                 )}
                 {canEdit && (
@@ -431,25 +441,25 @@ export function CodingQueuedPrompts({
                     type="button"
                     size="xs"
                     variant="ghost"
-                    aria-label="编辑排队消息"
-                    title="二次编辑这条消息"
+                    aria-label={t("coding.queue.editAria")}
+                    title={t("coding.queue.editTitle")}
                     onClick={() => beginEdit(entry)}
                   >
                     <Pencil aria-hidden="true" />
-                    编辑
+                    {t("coding.queue.edit")}
                   </Button>
                 )}
                 <Button
                   type="button"
                   size="xs"
                   variant="ghost"
-                  aria-label="取消排队"
-                  title="取消排队"
+                  aria-label={t("coding.queue.cancelQueue")}
+                  title={t("coding.queue.cancelQueue")}
                   disabled={isSending}
                   onClick={() => handleRemove(entry.id)}
                 >
                   <X aria-hidden="true" />
-                  取消
+                  {t("common.cancel")}
                 </Button>
               </div>
             </li>

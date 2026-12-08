@@ -70,6 +70,7 @@ import {
   readWorkspaceFile,
   writeWorkspaceFile,
 } from "../../lib/desktop.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
@@ -105,6 +106,7 @@ export function CodingBrowserPanel({
   /** 同步当前标签的网址、标题、加载状态给外层标签栏。 */
   onMetaChange?: (meta: { url: string; title: string; loading: boolean }) => void;
 } & CodingPanelControls) {
+  const { t } = useT();
   const [prefs, setPrefs] = useState(readBrowserPrefs);
   useEffect(() => {
     try {
@@ -144,7 +146,7 @@ export function CodingBrowserPanel({
     setLoading(true);
     setErrors([]);
     if (created.current) {
-      void browserNavigate(tabId, nextUrl).catch(() => setError("无法打开这个网址。"));
+      void browserNavigate(tabId, nextUrl).catch(() => setError(t("coding.browser.openFailed")));
     }
   };
   const openUrlRef = useRef(openUrl);
@@ -192,7 +194,7 @@ export function CodingBrowserPanel({
       })
       .catch(() => {
         opening.current = false;
-        if (mountedRef.current) setError("无法打开这个网址。");
+        if (mountedRef.current) setError(t("coding.browser.openFailed"));
       });
   };
 
@@ -245,7 +247,7 @@ export function CodingBrowserPanel({
   const navigate = (input: string) => {
     const nextUrl = normalizeAddress(input);
     if (!nextUrl) {
-      setError("请输入网址，比如 localhost:5173。");
+      setError(t("coding.browser.invalidUrl"));
       return;
     }
     setError(undefined);
@@ -255,7 +257,7 @@ export function CodingBrowserPanel({
     if (!created.current) setTitle("");
     setAddress(nextUrl);
     if (created.current) {
-      void browserNavigate(tabId, nextUrl).catch(() => setError("无法打开这个网址。"));
+      void browserNavigate(tabId, nextUrl).catch(() => setError(t("coding.browser.openFailed")));
     }
   };
 
@@ -316,18 +318,22 @@ export function CodingBrowserPanel({
     }
     setStarting(undefined);
     setError(
-      `「${server.name}」${SERVER_WAIT_MS / 1000} 秒内没有在端口 ${server.port} 上启动，看看终端里的输出。`,
+      t("coding.browser.startTimeout", {
+        name: server.name,
+        seconds: SERVER_WAIT_MS / 1000,
+        port: server.port,
+      }),
     );
   };
 
   const saveServer = async (server: LaunchServer) => {
-    if (!project) throw new Error("请先选择项目");
+    if (!project) throw new Error(t("coding.browser.selectProjectFirst"));
     const path = joinPath(project, LAUNCH_CONFIG_PATH);
     // 先读原文件，在它上面改，别把别处写的东西冲掉。
     const current = await readWorkspaceFile(path)
       .then((result) => decodeFile(result.dataBase64))
       .catch(() => undefined);
-    if (current && current.kind !== "text") throw new Error("配置文件不是文本");
+    if (current && current.kind !== "text") throw new Error(t("coding.browser.configNotText"));
     await createWorkspaceDirectory(joinPath(project, LAUNCH_CONFIG_DIR));
     await writeWorkspaceFile(path, encodeText(upsertLaunchServer(current?.text, server)));
     await servers.refetch();
@@ -343,14 +349,14 @@ export function CodingBrowserPanel({
     <aside
       id={showHeader ? "coding-browser" : undefined}
       data-coding-browser=""
-      aria-label="浏览器"
+      aria-label={t("coding.browser.title")}
       className="h-full min-h-0 bg-background"
     >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
-            title="浏览器"
-            closeLabel="收起右边栏"
+            title={t("coding.browser.title")}
+            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={headerTabs}
             actions={
@@ -366,14 +372,14 @@ export function CodingBrowserPanel({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    aria-label="本机服务"
-                    title="本机服务"
+                    aria-label={t("coding.browser.localServers")}
+                    title={t("coding.browser.localServers")}
                   >
                     <Server aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
-                  <DropdownMenuLabel>服务器</DropdownMenuLabel>
+                  <DropdownMenuLabel>{t("coding.browser.serversLabel")}</DropdownMenuLabel>
                   {servers.data?.length ? (
                     servers.data.map((server) => {
                       const up = running.data?.has(server.port);
@@ -387,9 +393,9 @@ export function CodingBrowserPanel({
                           <span className="min-w-0 flex-1 truncate">{server.name}</span>
                           <span className="text-xs text-muted-foreground">
                             {starting === server.name
-                              ? "启动中…"
+                              ? t("coding.browser.starting")
                               : up
-                                ? "运行中"
+                                ? t("coding.browser.running")
                                 : `:${server.port}`}
                           </span>
                           {starting === server.name ? (
@@ -404,12 +410,14 @@ export function CodingBrowserPanel({
                     })
                   ) : (
                     <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                      {project ? "还没有配置服务。" : "请先选择项目再配置本机服务。"}
+                      {project
+                        ? t("coding.browser.noServers")
+                        : t("coding.browser.noProjectForServers")}
                     </p>
                   )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem disabled={!project} onSelect={() => setAdding(true)}>
-                    添加服务器
+                    {t("coding.browser.addServer")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -419,23 +427,28 @@ export function CodingBrowserPanel({
                 <DropdownMenuItem
                   disabled={!url}
                   onSelect={() => {
-                    if (url) void run(() => openInChrome(url), "无法在外部浏览器中打开。");
+                    if (url)
+                      void run(() => openInChrome(url), t("coding.browser.openInChromeFailed"));
                   }}
                 >
-                  在 Google Chrome 中打开
+                  {t("coding.browser.openInChrome")}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={!url}
                   onSelect={() => {
-                    if (url) void run(() => navigator.clipboard.writeText(url), "复制失败。");
+                    if (url)
+                      void run(
+                        () => navigator.clipboard.writeText(url),
+                        t("coding.browser.copyFailed"),
+                      );
                   }}
                 >
-                  复制 URL
+                  {t("coding.browser.copyUrl")}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    视口
+                    {t("coding.browser.viewport")}
                     <span className="flex-1 pl-4 text-right text-muted-foreground">
                       {VIEWPORTS.find((item) => item.value === prefs.viewport)?.label}
                     </span>
@@ -469,7 +482,7 @@ export function CodingBrowserPanel({
                     setPrefs((previous) => ({ ...previous, openLinksInBrowser: checked === true }))
                   }
                 >
-                  在内置浏览器中打开链接
+                  {t("coding.browser.openLinksInBrowser")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -486,12 +499,12 @@ export function CodingBrowserPanel({
                           setError(
                             reason instanceof Error || typeof reason === "string"
                               ? String(reason instanceof Error ? reason.message : reason)
-                              : "清除浏览数据失败。",
+                              : t("coding.browser.clearDataFailed"),
                           ),
                         );
                   }}
                 >
-                  清除浏览数据
+                  {t("coding.browser.clearData")}
                 </DropdownMenuItem>
               </>
             }
@@ -508,7 +521,7 @@ export function CodingBrowserPanel({
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="后退"
+            aria-label={t("coding.browser.back")}
             disabled={!url}
             onClick={() => void browserGo(tabId, -1)}
           >
@@ -518,7 +531,7 @@ export function CodingBrowserPanel({
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="前进"
+            aria-label={t("coding.browser.forward")}
             disabled={!url}
             onClick={() => void browserGo(tabId, 1)}
           >
@@ -528,7 +541,7 @@ export function CodingBrowserPanel({
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="重新加载"
+            aria-label={t("coding.browser.reload")}
             disabled={!url}
             onClick={() => void browserReload(tabId)}
           >
@@ -538,8 +551,8 @@ export function CodingBrowserPanel({
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => event.currentTarget.select()}
-            placeholder="输入 URL"
-            aria-label="网址"
+            placeholder={t("coding.browser.urlPlaceholder")}
+            aria-label={t("coding.browser.urlAria")}
             spellCheck={false}
             className="h-7 min-w-0 flex-1 rounded-md bg-muted px-3 text-center text-sm outline-none focus:text-left focus-visible:ring-2 focus-visible:ring-ring"
           />
@@ -566,7 +579,7 @@ export function CodingBrowserPanel({
         )}
         <div ref={placeholder} className="relative min-h-0 flex-1 bg-muted/40">
           {!isDesktop ? (
-            <BrowserNote>内置浏览器只在 Mac App 里可用。</BrowserNote>
+            <BrowserNote>{t("coding.browser.macOnly")}</BrowserNote>
           ) : !url ? (
             <NewTabPage
               hasProject={Boolean(project)}
@@ -602,6 +615,7 @@ function ConsoleErrors({
   onSend: (errors: ConsoleError[]) => void;
   onClear: () => void;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const send = (selected: ConsoleError[]) => {
     onSend(selected);
@@ -614,7 +628,7 @@ function ConsoleErrors({
           type="button"
           size="sm"
           variant="ghost"
-          aria-label={`页面有 ${errors.length} 个报错`}
+          aria-label={t("coding.browser.errorsAria", { count: errors.length })}
           className="shrink-0 gap-1 text-destructive hover:text-destructive"
         >
           <CircleAlert aria-hidden="true" />
@@ -623,15 +637,18 @@ function ConsoleErrors({
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-96 flex-col gap-2 p-2">
         <div className="flex items-center gap-2 px-1">
-          <h2 className="m-0 flex-1 text-sm font-medium">页面报错</h2>
+          <h2 className="m-0 flex-1 text-sm font-medium">{t("coding.browser.errorsTitle")}</h2>
           <Button type="button" size="sm" variant="ghost" onClick={onClear}>
-            清空
+            {t("coding.browser.clearErrors")}
           </Button>
           <Button type="button" size="sm" onClick={() => send(errors)}>
-            全部发给 AI
+            {t("coding.browser.sendAllToAi")}
           </Button>
         </div>
-        <ul aria-label="页面报错" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+        <ul
+          aria-label={t("coding.browser.errorsTitle")}
+          className="flex max-h-80 flex-col gap-1 overflow-y-auto"
+        >
           {errors.map((error, index) => {
             const location = errorLocation(error);
             return (
@@ -655,7 +672,7 @@ function ConsoleErrors({
                   className="shrink-0"
                   onClick={() => send([error])}
                 >
-                  发给 AI
+                  {t("coding.browser.sendToAi")}
                 </Button>
               </li>
             );
@@ -682,17 +699,18 @@ function NewTabPage({
   onStart: (server: LaunchServer) => void;
   onAdd: () => void;
 }) {
+  const { t } = useT();
   return (
     <div className="flex h-full flex-col items-center px-6">
       <div className="flex w-full flex-1 items-center justify-center py-6">
         {!hasProject ? (
           <div className="flex flex-col items-center gap-3 text-center">
             <Globe aria-hidden="true" className="size-6 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">在上方地址栏输入 URL 即可访问网页。</p>
+            <p className="text-sm text-muted-foreground">{t("coding.browser.enterUrlHint")}</p>
           </div>
         ) : servers.length ? (
           <ul
-            aria-label="本机服务"
+            aria-label={t("coding.browser.localServers")}
             className="w-full max-w-md overflow-hidden rounded-lg border border-border bg-background"
           >
             {servers.map((server) => {
@@ -708,14 +726,24 @@ function NewTabPage({
                     {server.name}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                    {isStarting ? "启动中…" : isRunning ? "运行中" : `:${server.port}`}
+                    {isStarting
+                      ? t("coding.browser.starting")
+                      : isRunning
+                        ? t("coding.browser.running")
+                        : `:${server.port}`}
                   </span>
                   <Button
                     type="button"
                     size="icon-sm"
                     variant="secondary"
-                    aria-label={isRunning ? `打开 ${server.name}` : `启动 ${server.name}`}
-                    title={isRunning ? "打开" : "启动"}
+                    aria-label={
+                      isRunning
+                        ? t("coding.browser.openServerAria", { name: server.name })
+                        : t("coding.browser.startServerAria", { name: server.name })
+                    }
+                    title={
+                      isRunning ? t("coding.browser.openAction") : t("coding.browser.startAction")
+                    }
                     disabled={isStarting}
                     onClick={() => onStart(server)}
                   >
@@ -734,18 +762,21 @@ function NewTabPage({
         ) : (
           <div className="flex flex-col items-center gap-3 text-center">
             <Server aria-hidden="true" className="size-6 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">这个项目还没有配置本机服务。</p>
+            <p className="text-sm text-muted-foreground">{t("coding.browser.noProjectServers")}</p>
             <Button type="button" size="sm" variant="outline" onClick={onAdd}>
               <Plus aria-hidden="true" />
-              添加服务器
+              {t("coding.browser.addServer")}
             </Button>
           </div>
         )}
       </div>
       {hasProject && (
         <p className="shrink-0 pb-6 text-center text-sm text-muted-foreground">
-          运行服务器以预览你的应用，或输入 URL。
-          <br />在 <code className="font-mono">{LAUNCH_CONFIG_PATH}</code> 中编辑此列表。
+          {t("coding.browser.newTabFooterLine1")}
+          <br />
+          {t("coding.browser.newTabFooterPrefix")}
+          <code className="font-mono">{LAUNCH_CONFIG_PATH}</code>
+          {t("coding.browser.newTabFooterSuffix")}
         </p>
       )}
     </div>
@@ -782,6 +813,7 @@ function AddServerDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (server: LaunchServer) => Promise<void>;
 }) {
+  const { t } = useT();
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
   const [port, setPort] = useState("");
@@ -798,16 +830,16 @@ function AddServerDialog({
   const submit = async () => {
     const [runtimeExecutable, ...runtimeArgs] = splitCommandLine(command);
     const portNumber = Number(port);
-    if (!name.trim()) return setError("写一个名字。");
-    if (!runtimeExecutable) return setError("写启动命令，比如 pnpm dev。");
+    if (!name.trim()) return setError(t("coding.browser.addServer.nameRequired"));
+    if (!runtimeExecutable) return setError(t("coding.browser.addServer.commandRequired"));
     if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535)
-      return setError("端口要是 1 到 65535 之间的整数。");
+      return setError(t("coding.browser.addServer.portInvalid"));
     setSaving(true);
     try {
       await onSave({ name: name.trim(), runtimeExecutable, runtimeArgs, port: portNumber });
       onOpenChange(false);
     } catch {
-      setError(`保存失败，写不进 ${LAUNCH_CONFIG_PATH}。`);
+      setError(t("coding.browser.addServer.saveFailed", { path: LAUNCH_CONFIG_PATH }));
     } finally {
       setSaving(false);
     }
@@ -817,15 +849,15 @@ function AddServerDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="添加服务器"
-      description={`保存在项目的 ${LAUNCH_CONFIG_PATH} 里。启动时在终端面板新开一个标签跑这条命令。`}
+      title={t("coding.browser.addServer")}
+      description={t("coding.browser.addServer.description", { path: LAUNCH_CONFIG_PATH })}
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="add-server" disabled={saving}>
-            保存
+            {t("common.save")}
           </Button>
         </>
       }
@@ -839,21 +871,21 @@ function AddServerDialog({
         }}
       >
         <TextField
-          label="名字"
+          label={t("coding.browser.addServer.nameLabel")}
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="dev"
         />
         <TextField
-          label="启动命令"
+          label={t("coding.browser.addServer.commandLabel")}
           value={command}
           onChange={(event) => setCommand(event.target.value)}
           placeholder="pnpm dev"
-          helper="在项目根目录执行。"
+          helper={t("coding.browser.addServer.commandHelper")}
           spellCheck={false}
         />
         <TextField
-          label="端口"
+          label={t("coding.browser.addServer.portLabel")}
           value={port}
           onChange={(event) => setPort(event.target.value)}
           placeholder="5173"

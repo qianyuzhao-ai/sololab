@@ -4,6 +4,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
 import { mentionRequests } from "../../lib/coding/panel-requests.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useActiveModule } from "../app-shell.tsx";
@@ -38,6 +39,7 @@ export function CodingCanvasPanel({
   avoidCanvasIds?: readonly string[];
   onCanvasChange?: (canvas?: SelectedCanvasInfo) => void;
 }) {
+  const { t } = useT();
   const module = useActiveModule();
   const navigate = useNavigate();
   // 右边栏空间比较窄，默认先把画布列表收起来让 Excalidraw 占满画面，需要时再点顶栏按钮展开；多开第 2+ 个画布时默认展开方便挑画布。
@@ -49,14 +51,14 @@ export function CodingCanvasPanel({
   return (
     <aside
       id={showHeader ? "coding-canvas" : undefined}
-      aria-label="画布"
+      aria-label={t("coding.canvasPanel.title")}
       className="h-full min-h-0 bg-background"
     >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
-            title="画布"
-            closeLabel="收起右边栏"
+            title={t("coding.canvasPanel.title")}
+            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={
               headerTabs ??
@@ -73,8 +75,8 @@ export function CodingCanvasPanel({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label="把这张画布引用到对话"
-                  title="引用到对话"
+                  aria-label={t("coding.canvasPanel.mentionAria")}
+                  title={t("coding.canvasPanel.mentionTitle")}
                   disabled={!isDesktop || !current}
                   onClick={() => {
                     // 把当前画布作为 @ 内联标签插入到输入框正文，发送时自动带上画布 id 让 Agent 走画布 MCP 读写。
@@ -93,9 +95,9 @@ export function CodingCanvasPanel({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label="画布列表"
+                  aria-label={t("coding.canvasPanel.list")}
                   aria-pressed={listOpen}
-                  title="画布列表"
+                  title={t("coding.canvasPanel.list")}
                   className={cn(listOpen && "bg-accent")}
                   onClick={() => setListOpen((open) => !open)}
                 >
@@ -110,7 +112,7 @@ export function CodingCanvasPanel({
                   void navigate({ to: "/canvas" });
                 }}
               >
-                在画布页里打开
+                {t("coding.canvasPanel.openInPage")}
               </DropdownMenuItem>
             }
           />

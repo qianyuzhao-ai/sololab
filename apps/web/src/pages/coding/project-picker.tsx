@@ -2,6 +2,7 @@ import { Folder, FolderOpen, SquarePen } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { projectDisplayName } from "../../lib/coding/project-grouping.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
 export { projectDisplayName as projectName };
@@ -28,8 +29,9 @@ export function ProjectPicker({
   actions: (path: string) => RowAction[];
   renderThreads: (path: string) => ReactNode;
 }) {
+  const { t } = useT();
   return (
-    <ul aria-label="项目目录" className="flex min-w-0 flex-col gap-1">
+    <ul aria-label={t("coding.sidebar.projectsAria")} className="flex min-w-0 flex-col gap-1">
       {projects.map((path) => (
         <li key={path} className="min-w-0">
           <RowContextMenu actions={actions(path)} disabled={disabled}>
@@ -50,15 +52,19 @@ export function ProjectPicker({
               <div className="flex shrink-0 items-center pr-1 opacity-0 group-hover/project:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
                 <RowMenuButton
                   actions={actions(path)}
-                  label={`${projectDisplayName(path)}的项目选项`}
+                  label={t("coding.sidebar.projectOptionsAria", {
+                    label: projectDisplayName(path),
+                  })}
                   disabled={disabled}
                 />
                 <Button
                   variant="ghost"
                   size="icon-xs"
                   className="hover:bg-foreground/20!"
-                  aria-label={`在 ${projectDisplayName(path)} 新建聊天`}
-                  title="从项目新建聊天（可拖入右侧分屏）"
+                  aria-label={t("coding.sidebar.newChatInGroup", {
+                    label: projectDisplayName(path),
+                  })}
+                  title={t("coding.sidebar.newChatFromProjectTitle")}
                   disabled={disabled}
                   draggable={!disabled && Boolean(onNewThreadDragStart)}
                   onDragStart={

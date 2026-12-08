@@ -10,6 +10,7 @@ import {
 } from "../../components/ui/command.tsx";
 import type { LocalMcpServerId, MentionMenuEntry } from "../../lib/coding/agent-mentions.ts";
 import { findLocalMcp, type LocalMcpIconName } from "../../lib/coding/local-mcps.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 
 // shadcn 的 CommandItem 选中时用 bg-muted，深色模式下看不出选中态；
@@ -52,6 +53,7 @@ export function CodingMentionMenu({
   onSelect: (key: string) => void;
   onPick: (entry: MentionMenuEntry) => void;
 }) {
+  const { t } = useT();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!selected) return;
@@ -64,12 +66,12 @@ export function CodingMentionMenu({
       value={selected ?? ""}
       onValueChange={onSelect}
       className="h-auto border border-border shadow-md"
-      aria-label="调用本地 MCP 或引用笔记"
+      aria-label={t("coding.mention.menuAria")}
     >
       <CommandList ref={list} className="max-h-72">
-        <CommandEmpty>没有匹配的本地 MCP 或笔记页面</CommandEmpty>
+        <CommandEmpty>{t("coding.mention.menuEmpty")}</CommandEmpty>
         {mcps.length > 0 && (
-          <CommandGroup heading="本地 MCP">
+          <CommandGroup heading={t("coding.mention.localMcp")}>
             {mcps.map((entry) => (
               <CommandItem
                 key={entry.key}
@@ -89,7 +91,7 @@ export function CodingMentionMenu({
         )}
         {mcps.length > 0 && notes.length > 0 && <CommandSeparator />}
         {notes.length > 0 && (
-          <CommandGroup heading="笔记页面">
+          <CommandGroup heading={t("coding.mention.menuNotesGroup")}>
             {notes.map((entry) => {
               const hint = entry.unavailable || entry.note.trail || entry.note.snippet;
               return (
