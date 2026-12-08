@@ -20,6 +20,13 @@ import {
   splitPath,
   type WordRanges,
 } from "../lib/coding/diff.ts";
+import {
+  formatLocaleNumber,
+  type MessageKey,
+  t as translate,
+  useLocale,
+  useT,
+} from "../lib/i18n/index.ts";
 import { cn } from "../lib/utils.ts";
 import { FileIcon } from "./file-icon.tsx";
 import { CodeBlockCopyButton } from "./ui/code-block.tsx";
@@ -35,19 +42,20 @@ export function DiffStat({
   deletions: number;
   className?: string;
 }) {
+  const { t, locale } = useT();
   return (
     <span className={cn("flex shrink-0 gap-1 font-mono text-xs tabular-nums", className)}>
       {additions > 0 && (
         <span aria-hidden="true" className="text-green-600 dark:text-green-400">
-          +{additions.toLocaleString()}
+          +{formatLocaleNumber(additions, undefined, locale)}
         </span>
       )}
       {deletions > 0 && (
         <span aria-hidden="true" className="text-red-600 dark:text-red-400">
-          −{deletions.toLocaleString()}
+          −{formatLocaleNumber(deletions, undefined, locale)}
         </span>
       )}
-      <span className="sr-only">{`新增 ${additions} 行，删除 ${deletions} 行`}</span>
+      <span className="sr-only">{t("diff.statSrOnly", { additions, deletions })}</span>
     </span>
   );
 }
@@ -90,6 +98,7 @@ export function DiffFileSection({
   onOpenChange: (open: boolean) => void;
   options?: DiffViewOptions;
 } & Omit<ComponentProps<"section">, "children">) {
+  const { t } = useT();
   return (
     <Collapsible asChild open={open} onOpenChange={onOpenChange}>
       <section className={cn("border-b border-border", className)} {...props}>
@@ -103,7 +112,11 @@ export function DiffFileSection({
             <DiffPath path={file.path} />
           </CollapsibleTrigger>
           <DiffStat additions={diff.additions} deletions={diff.deletions} />
-          <CodeBlockCopyButton value={file.patch} aria-label="复制差异" title="复制差异" />
+          <CodeBlockCopyButton
+            value={file.patch}
+            aria-label={t("diff.copyPatch")}
+            title={t("diff.copyPatch")}
+          />
         </div>
         <CollapsibleContent>
           <DiffBody file={file} diff={diff} options={options} />
@@ -205,6 +218,7 @@ export function DiffBody({
   diff: ParsedDiff;
   options: DiffViewOptions;
 }) {
+  const { t } = useT();
   const lines = diff.hunks.flatMap((hunk) => hunk.lines);
   const highlighted = useHighlightedCode(
     lines.map((line) => line.text).join("\n"),
@@ -230,8 +244,8 @@ export function DiffBody({
     [lines, options.wrap],
   );
 
-  if (diff.binary) return <DiffNote>二进制文件，不显示内容。</DiffNote>;
-  if (!lines.length) return <DiffNote>没有可显示的行改动（可能只是改名或改了权限）。</DiffNote>;
+  if (diff.binary) return <DiffNote>{t("diff.binaryFile")}</DiffNote>;
+  if (!lines.length) return <DiffNote>{t("diff.noLineChanges")}</DiffNote>;
 
   // 行号栏宽度按这个文件里最大的行号算，每行各自排版，不用跨行对齐（grid/subgrid 会让整份 diff 一起重排）。
   const digits = String(
@@ -267,7 +281,7 @@ export function DiffBody({
             {hunk.skippedBefore > 0 && (
               <div className="flex items-center gap-1.5 bg-muted/50 px-3 py-1.5 font-sans text-muted-foreground select-none">
                 <ChevronsUpDown aria-hidden="true" className="size-3.5" />
-                {hunk.skippedBefore} 行未修改
+                {t("diff.skippedLines", { count: hunk.skippedBefore })}
               </div>
             )}
             {options.sideBySide
@@ -352,11 +366,11 @@ export type DiffListOptions = {
 };
 
 const CATEGORY_ORDER: FileCategory[] = ["source", "test", "build", "generated"];
-const CATEGORY_LABEL: Record<FileCategory, string> = {
-  source: "源文件",
-  test: "测试文件",
-  build: "构建文件",
-  generated: "生成的文件",
+const CATEGORY_LABEL_KEY: Record<FileCategory, MessageKey> = {
+  source: "diff.category.source",
+  test: "diff.category.test",
+  build: "diff.category.build",
+  generated: "diff.category.generated",
 };
 
 type ListFile = { path: string; additions: number; deletions: number };
@@ -372,7 +386,7 @@ export function groupDiffFiles<T extends { path: string }>(
 ): { label?: string; folders: { dir?: string; files: T[] }[] }[] {
   const byCategory = separateKinds
     ? CATEGORY_ORDER.map((category) => ({
-        label: CATEGORY_LABEL[category],
+        label: translate(CATEGORY_LABEL_KEY[category]),
         files: files.filter((file) => fileCategory(file.path) === category),
       })).filter((section) => section.files.length)
     : [{ label: undefined, files }];
@@ -390,7 +404,10 @@ export function groupDiffFiles<T extends { path: string }>(
       label: single ? undefined : label,
       folders: [...folders]
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([dir, folderFiles]) => ({ dir: dir || "（根目录）", files: folderFiles })),
+        .map(([dir, folderFiles]) => ({
+          dir: dir || translate("diff.rootDir"),
+          files: folderFiles,
+        })),
     };
   });
 }
@@ -405,6 +422,7 @@ export function DiffFileList({
   onSelect: (path: string) => void;
   options?: DiffListOptions;
 }) {
+  useLocale();
   const sections = groupDiffFiles(files, options);
   return (
     <div className="flex flex-col py-1">

@@ -2,6 +2,7 @@ import type { AgentApi } from "./agent.ts";
 import type { AIProviderId, AISettings, AISettingsInput, AITestFeature } from "./ai.ts";
 import type { CanvasDocument, CanvasEvent, CanvasSaveInput, CanvasSummary } from "./canvas.ts";
 import type { ContextBudgetSnapshot } from "./context-budget.ts";
+import type { LocalePreference } from "./locale.ts";
 import type {
   BuiltinMcpId,
   ExternalMcpImportResult,
@@ -191,6 +192,14 @@ export {
   type RuleSourceKind,
   TOTAL_CONTEXT_BUDGET_TOKENS,
 } from "./context-budget.ts";
+export type { AppLocale, LocalePreference } from "./locale.ts";
+export {
+  APP_LOCALES,
+  isAppLocale,
+  isLocalePreference,
+  LOCALE_PREFERENCES,
+  resolveAppLocale,
+} from "./locale.ts";
 export {
   BUILTIN_MCP_IDS,
   type BuiltinMcpId,
@@ -372,6 +381,8 @@ export type ConsoleError = {
 /** 内置浏览器推给界面的事件。 */
 export type BrowserEvent =
   | { type: "load"; url: string; loading: boolean }
+  /** 主框架加载失败（例如本地服务尚未就绪或连接被断开），界面据此展示失败提示与重试按钮。 */
+  | { type: "loadFailed"; url: string; code: number; description: string; message: string }
   | { type: "title"; title: string }
   /** 网页要开新窗口（target=_blank、window.open），交给界面开成新标签。 */
   | { type: "newTab"; url: string }
@@ -997,6 +1008,8 @@ export interface DesktopApi {
     openExternal(url: string): Promise<void>;
     /** 让窗口外观（红绿灯等）跟界面的深浅色一致。 */
     setTheme(theme: ThemeSource): Promise<void>;
+    /** 同步界面语言偏好，刷新原生顶部菜单栏、托盘提示与系统对话框语言。 */
+    setLocale(locale: LocalePreference): Promise<void>;
     /** 主进程请求主窗口跳转到指定站内路径（例如菜单栏点击打开用量详情）。 */
     onNavigate(listener: (path: string) => void): () => void;
   };
@@ -1224,6 +1237,7 @@ export const channels = {
   appOpenExternal: "app:open-external",
   appShowEmojiPanel: "app:show-emoji-panel",
   appSetTheme: "app:set-theme",
+  appSetLocale: "app:set-locale",
   appNavigate: "app:navigate",
   notificationsShow: "notifications:show",
   notificationsDismiss: "notifications:dismiss",

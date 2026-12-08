@@ -15,6 +15,7 @@ import {
 } from "../../components/ui/select.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { validateNewBranchName } from "../../lib/coding/git-branch.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
 export type GitDialogState =
@@ -163,6 +164,7 @@ export function CodingGitDialogs({
   onResetCommit: (input: { sha: string; mode: "soft" | "mixed" | "hard" }) => Promise<void>;
   onMergeBranch: (input: { ref: string; noFf: boolean }) => Promise<void>;
 }) {
+  const { t } = useT();
   const formId = useId();
   const selectId = useId();
   const check1Id = useId();
@@ -272,8 +274,8 @@ export function CodingGitDialogs({
       {
         value: CURRENT_HEAD_OPTION,
         label: overview?.currentBranch
-          ? `当前分支（${overview.currentBranch}）`
-          : `当前提交（${overview?.headShort ?? "HEAD"}）`,
+          ? t("git.dialog.startCurrentBranch", { branch: overview.currentBranch })
+          : t("git.dialog.startCurrentCommit", { sha: overview?.headShort ?? "HEAD" }),
       },
       ...(overview?.localBranches ?? [])
         .filter(
@@ -301,7 +303,7 @@ export function CodingGitDialogs({
         });
         onClose();
       } catch (e) {
-        setError(errorText(e, "新建分支失败，请重试。"));
+        setError(errorText(e, t("git.dialog.createBranch.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -312,19 +314,23 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="新建分支"
+        title={t("git.dialog.createBranch.title")}
         description={
           overview?.unborn
-            ? "当前仓库还没有任何提交，创建后将切换分支名。"
-            : "基于指定分支、标签或提交创建新的本地分支。"
+            ? t("git.dialog.createBranch.unbornDesc")
+            : t("git.dialog.createBranch.desc")
         }
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={submitting}>
-              {submitting ? "正在创建…" : checkoutAfterCreate ? "创建并切换" : "仅创建分支"}
+              {submitting
+                ? t("git.dialog.createBranch.creating")
+                : checkoutAfterCreate
+                  ? t("git.dialog.createBranch.createAndSwitch")
+                  : t("git.dialog.createBranch.createOnly")}
             </Button>
           </>
         }
@@ -338,7 +344,7 @@ export function CodingGitDialogs({
           }}
         >
           <TextField
-            label="分支名称"
+            label={t("git.dialog.createBranch.nameLabel")}
             value={nameInput}
             onChange={(e) => {
               setNameInput(e.target.value);
@@ -353,7 +359,9 @@ export function CodingGitDialogs({
           />
           {!overview?.unborn && (
             <Field>
-              <FieldLabel htmlFor={selectId}>基于起点</FieldLabel>
+              <FieldLabel htmlFor={selectId}>
+                {t("git.dialog.createBranch.startPointLabel")}
+              </FieldLabel>
               <Select value={startPoint} onValueChange={setStartPoint} disabled={submitting}>
                 <SelectTrigger id={selectId} className="w-full">
                   <SelectValue />
@@ -379,7 +387,7 @@ export function CodingGitDialogs({
               htmlFor={check1Id}
               className="cursor-pointer select-none text-xs text-foreground"
             >
-              创建后立即切换到新分支
+              {t("git.dialog.createBranch.checkoutAfter")}
             </label>
           </div>
         </form>
@@ -403,8 +411,8 @@ export function CodingGitDialogs({
       {
         value: CURRENT_HEAD_OPTION,
         label: overview?.currentBranch
-          ? `当前分支（${overview.currentBranch}）`
-          : `当前提交（${overview?.headShort ?? "HEAD"}）`,
+          ? t("git.dialog.startCurrentBranch", { branch: overview.currentBranch })
+          : t("git.dialog.startCurrentCommit", { sha: overview?.headShort ?? "HEAD" }),
       },
       ...(overview?.localBranches ?? [])
         .filter(
@@ -431,7 +439,7 @@ export function CodingGitDialogs({
       if (submitting || !onCreateWorktree) return;
       const trimmedPath = wtPath.trim();
       if (!trimmedPath.startsWith("/")) {
-        setError("工作树目录必须是绝对路径。");
+        setError(t("git.dialog.createWorktree.pathNotAbsolute"));
         return;
       }
       let targetBranch = "";
@@ -444,7 +452,7 @@ export function CodingGitDialogs({
         targetBranch = nameInput.trim();
       } else {
         if (!wtExistingBranch) {
-          setError("请选择一个未检出的本地分支。");
+          setError(t("git.dialog.createWorktree.pickExistingError"));
           return;
         }
         targetBranch = wtExistingBranch;
@@ -462,7 +470,7 @@ export function CodingGitDialogs({
         });
         onClose();
       } catch (e) {
-        setError(errorText(e, "创建工作树失败，请重试。"));
+        setError(errorText(e, t("git.dialog.createWorktree.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -473,15 +481,17 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="新建工作树"
-        description="在独立目录创建并行工作区，无需切换当前分支即可并行开发。"
+        title={t("git.dialog.createWorktree.title")}
+        description={t("git.dialog.createWorktree.desc")}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={submitting || !onCreateWorktree}>
-              {submitting ? "正在创建…" : "创建工作树"}
+              {submitting
+                ? t("git.dialog.createBranch.creating")
+                : t("git.dialog.createWorktree.submit")}
             </Button>
           </>
         }
@@ -508,7 +518,7 @@ export function CodingGitDialogs({
                 if (error) setError(undefined);
               }}
             >
-              新建分支
+              {t("git.dialog.createWorktree.modeNew")}
             </Button>
             <Button
               type="button"
@@ -517,8 +527,8 @@ export function CodingGitDialogs({
               disabled={submitting || reusableBranches.length === 0}
               title={
                 reusableBranches.length === 0
-                  ? "当前没有未检出的本地分支可复用"
-                  : "检出已有但未在任何工作区打开的本地分支"
+                  ? t("git.dialog.createWorktree.noReusableTitle")
+                  : t("git.dialog.createWorktree.reusableTitle")
               }
               onClick={() => {
                 setWtCreateBranch(false);
@@ -530,14 +540,14 @@ export function CodingGitDialogs({
                 if (error) setError(undefined);
               }}
             >
-              已有本地分支
+              {t("git.dialog.createWorktree.modeExisting")}
             </Button>
           </div>
 
           {wtCreateBranch ? (
             <>
               <TextField
-                label="新分支名称"
+                label={t("git.dialog.createWorktree.newBranchLabel")}
                 value={nameInput}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -555,7 +565,9 @@ export function CodingGitDialogs({
               />
               {!overview?.unborn && (
                 <Field>
-                  <FieldLabel htmlFor={selectId}>基于起点</FieldLabel>
+                  <FieldLabel htmlFor={selectId}>
+                    {t("git.dialog.createBranch.startPointLabel")}
+                  </FieldLabel>
                   <Select value={startPoint} onValueChange={setStartPoint} disabled={submitting}>
                     <SelectTrigger id={selectId} className="w-full">
                       <SelectValue />
@@ -573,7 +585,9 @@ export function CodingGitDialogs({
             </>
           ) : (
             <Field>
-              <FieldLabel htmlFor={selectId}>选择本地分支</FieldLabel>
+              <FieldLabel htmlFor={selectId}>
+                {t("git.dialog.createWorktree.selectBranchLabel")}
+              </FieldLabel>
               <Select
                 value={wtExistingBranch}
                 onValueChange={(val) => {
@@ -601,7 +615,7 @@ export function CodingGitDialogs({
 
           <div className="flex items-end gap-1.5">
             <TextField
-              label="工作树目录"
+              label={t("git.dialog.createWorktree.dirLabel")}
               value={wtPath}
               onChange={(e) => {
                 setWtPath(e.target.value);
@@ -621,8 +635,8 @@ export function CodingGitDialogs({
                 size="sm"
                 disabled={submitting}
                 onClick={() => void handlePickParentDir()}
-                title="选择工作树所在上级目录"
-                aria-label="选择目录"
+                title={t("git.pickWorktreeParentTitle")}
+                aria-label={t("git.dialog.createWorktree.pickDirAria")}
                 className="h-9 shrink-0"
               >
                 <FolderOpen aria-hidden="true" />
@@ -642,7 +656,7 @@ export function CodingGitDialogs({
                 htmlFor={check1Id}
                 className="cursor-pointer select-none text-xs text-foreground"
               >
-                创建后切换到该工作树目录
+                {t("git.dialog.createWorktree.openAfter")}
               </label>
             </div>
           )}
@@ -662,7 +676,7 @@ export function CodingGitDialogs({
       if (submitting) return;
       const trimmed = nameInput.trim();
       if (trimmed === state.branchName) {
-        setError("新分支名称与原名称相同。");
+        setError(t("git.dialog.renameBranch.sameName"));
         return;
       }
       const err = validateNewBranchName(
@@ -679,7 +693,7 @@ export function CodingGitDialogs({
         await onRenameBranch({ oldName: state.branchName, newName: trimmed });
         onClose();
       } catch (e) {
-        setError(errorText(e, "重命名分支失败，请重试。"));
+        setError(errorText(e, t("git.dialog.renameBranch.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -690,15 +704,17 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="重命名分支"
-        description={`将本地分支「${state.branchName}」修改为新的名称。`}
+        title={t("git.dialog.renameBranch.title")}
+        description={t("git.dialog.renameBranch.desc", { branch: state.branchName })}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={submitting}>
-              {submitting ? "正在重命名…" : "确认重命名"}
+              {submitting
+                ? t("git.dialog.renameBranch.submitting")
+                : t("git.dialog.renameBranch.submit")}
             </Button>
           </>
         }
@@ -712,7 +728,7 @@ export function CodingGitDialogs({
           }}
         >
           <TextField
-            label="新分支名称"
+            label={t("git.dialog.createWorktree.newBranchLabel")}
             value={nameInput}
             onChange={(e) => {
               setNameInput(e.target.value);
@@ -743,7 +759,7 @@ export function CodingGitDialogs({
         });
         onClose();
       } catch (e) {
-        const msg = errorText(e, "删除分支失败。");
+        const msg = errorText(e, t("git.dialog.deleteBranch.failed"));
         setError(msg);
         if (!isRemote && (msg.includes("尚未合并") || msg.includes("not fully merged"))) {
           setForceDelete(true);
@@ -758,16 +774,20 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title={isRemote ? "删除远端分支" : "删除本地分支"}
+        title={
+          isRemote
+            ? t("git.dialog.deleteBranch.remoteTitle")
+            : t("git.dialog.deleteBranch.localTitle")
+        }
         description={
           isRemote
-            ? `确定要永久删除远端分支「${state.branchName}」吗？此操作会影响协作者且无法撤销。`
-            : `确定要删除本地分支「${state.branchName}」吗？`
+            ? t("git.dialog.deleteBranch.remoteDesc", { branch: state.branchName })
+            : t("git.dialog.deleteBranch.localDesc", { branch: state.branchName })
         }
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               type="button"
@@ -776,12 +796,12 @@ export function CodingGitDialogs({
               className="bg-destructive text-white hover:bg-destructive/90"
             >
               {submitting
-                ? "正在删除…"
+                ? t("git.dialog.deleteBranch.deleting")
                 : isRemote
-                  ? "删除远端分支"
+                  ? t("git.dialog.deleteBranch.remoteTitle")
                   : forceDelete
-                    ? "强制删除分支"
-                    : "删除分支"}
+                    ? t("git.dialog.deleteBranch.forceSubmit")
+                    : t("git.dialog.deleteBranch.submit")}
             </Button>
           </>
         }
@@ -800,7 +820,7 @@ export function CodingGitDialogs({
                   htmlFor={check1Id}
                   className="cursor-pointer select-none text-xs text-foreground"
                 >
-                  强制删除未合并的改动（-D）
+                  {t("git.dialog.deleteBranch.forceCheckbox")}
                 </label>
               </div>
               {state.upstream && !state.upstreamGone && (
@@ -815,7 +835,7 @@ export function CodingGitDialogs({
                     htmlFor={check2Id}
                     className="cursor-pointer select-none text-xs text-foreground"
                   >
-                    同时删除远端分支（{state.upstream}）
+                    {t("git.dialog.deleteBranch.alsoRemoteCheckbox", { upstream: state.upstream })}
                   </label>
                 </div>
               )}
@@ -836,7 +856,7 @@ export function CodingGitDialogs({
       if (submitting) return;
       const trimmed = nameInput.trim();
       if (!trimmed) {
-        setError("请输入标签名称。");
+        setError(t("git.dialog.createTag.emptyName"));
         return;
       }
       setSubmitting(true);
@@ -850,7 +870,7 @@ export function CodingGitDialogs({
         });
         onClose();
       } catch (e) {
-        setError(errorText(e, "创建标签失败，请重试。"));
+        setError(errorText(e, t("git.dialog.createTag.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -861,19 +881,21 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="新建标签"
+        title={t("git.dialog.createTag.title")}
         description={
           state.targetLabel
-            ? `将在「${state.targetLabel}」上创建 Git 标签。`
-            : "在当前提交上创建新的 Git 标签。"
+            ? t("git.dialog.createTag.targetDesc", { target: state.targetLabel })
+            : t("git.dialog.createTag.headDesc")
         }
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={submitting}>
-              {submitting ? "正在创建…" : "创建标签"}
+              {submitting
+                ? t("git.dialog.createBranch.creating")
+                : t("git.dialog.createTag.submit")}
             </Button>
           </>
         }
@@ -887,7 +909,7 @@ export function CodingGitDialogs({
           }}
         >
           <TextField
-            label="标签名称"
+            label={t("git.dialog.createTag.nameLabel")}
             value={nameInput}
             onChange={(e) => {
               setNameInput(e.target.value);
@@ -901,12 +923,12 @@ export function CodingGitDialogs({
             disabled={submitting}
           />
           <Field>
-            <FieldLabel htmlFor={noteId}>附注说明（可选）</FieldLabel>
+            <FieldLabel htmlFor={noteId}>{t("git.dialog.createTag.messageLabel")}</FieldLabel>
             <Textarea
               id={noteId}
               value={tagMessage}
               onChange={(e) => setTagMessage(e.target.value)}
-              placeholder="留空则创建轻量标签；填写则创建附注标签"
+              placeholder={t("git.dialog.createTag.messagePlaceholder")}
               rows={2}
               className="min-h-14 text-xs"
               disabled={submitting}
@@ -924,7 +946,7 @@ export function CodingGitDialogs({
                 htmlFor={check1Id}
                 className="cursor-pointer select-none text-xs text-foreground"
               >
-                创建后立即推送到远程仓库
+                {t("git.dialog.createTag.pushAfter")}
               </label>
             </div>
           )}
@@ -942,7 +964,7 @@ export function CodingGitDialogs({
         await onDeleteTag({ name: state.tagName, deleteRemote: deleteRemoteAlso });
         onClose();
       } catch (e) {
-        setError(errorText(e, "删除标签失败。"));
+        setError(errorText(e, t("git.dialog.deleteTag.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -953,12 +975,12 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="删除标签"
-        description={`确定要删除本地标签「${state.tagName}」吗？`}
+        title={t("git.dialog.deleteTag.title")}
+        description={t("git.dialog.deleteTag.desc", { tag: state.tagName })}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               type="button"
@@ -966,7 +988,7 @@ export function CodingGitDialogs({
               onClick={() => void submitDeleteTag()}
               className="bg-destructive text-white hover:bg-destructive/90"
             >
-              {submitting ? "正在删除…" : "删除标签"}
+              {submitting ? t("git.dialog.deleteBranch.deleting") : t("git.dialog.deleteTag.title")}
             </Button>
           </>
         }
@@ -984,7 +1006,7 @@ export function CodingGitDialogs({
                 htmlFor={check1Id}
                 className="cursor-pointer select-none text-xs text-foreground"
               >
-                同时删除远端标签（{state.tagName}）
+                {t("git.dialog.deleteTag.alsoRemoteCheckbox", { tag: state.tagName })}
               </label>
             </div>
           )}
@@ -1010,7 +1032,7 @@ export function CodingGitDialogs({
         });
         onClose();
       } catch (e) {
-        setError(errorText(e, "储藏改动失败。"));
+        setError(errorText(e, t("git.dialog.stashSave.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -1021,15 +1043,15 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="储藏工作区改动"
-        description="将当前未提交改动暂存到 Stash 堆栈并还原工作区。"
+        title={t("git.dialog.stashSave.title")}
+        description={t("git.dialog.stashSave.desc")}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={submitting}>
-              {submitting ? "正在储藏…" : "保存储藏"}
+              {submitting ? t("git.dialog.stashSave.submitting") : t("git.dialog.stashSave.submit")}
             </Button>
           </>
         }
@@ -1043,13 +1065,13 @@ export function CodingGitDialogs({
           }}
         >
           <TextField
-            label="储藏备注（可选）"
+            label={t("git.dialog.stashSave.noteLabel")}
             value={nameInput}
             onChange={(e) => {
               setNameInput(e.target.value);
               if (error) setError(undefined);
             }}
-            placeholder="wip: 临时保存当前调试改动"
+            placeholder={t("git.dialog.stashSave.notePlaceholder")}
             error={error}
             autoFocus
             disabled={submitting}
@@ -1065,7 +1087,7 @@ export function CodingGitDialogs({
               htmlFor={check1Id}
               className="cursor-pointer select-none text-xs text-foreground"
             >
-              包含未跟踪的新建文件（-u）
+              {t("git.dialog.stashSave.includeUntracked")}
             </label>
           </div>
         </form>
@@ -1087,7 +1109,7 @@ export function CodingGitDialogs({
         await onBranchFromStash({ ref: state.stashRef, branchName: nameInput.trim() });
         onClose();
       } catch (e) {
-        setError(errorText(e, "从储藏创建分支失败。"));
+        setError(errorText(e, t("git.dialog.stashBranch.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -1098,15 +1120,20 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="基于储藏创建分支"
-        description={`从 ${state.stashRef}（${state.stashMessage ?? "储藏记录"}）创建并切换新分支，成功后会自动移除该储藏。`}
+        title={t("git.dialog.stashBranch.title")}
+        description={t("git.dialog.stashBranch.desc", {
+          ref: state.stashRef,
+          message: state.stashMessage ?? t("git.dialog.stashBranch.fallbackStashName"),
+        })}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="submit" form={formId} disabled={submitting}>
-              {submitting ? "正在创建…" : "创建并应用"}
+              {submitting
+                ? t("git.dialog.createBranch.creating")
+                : t("git.dialog.stashBranch.submit")}
             </Button>
           </>
         }
@@ -1120,7 +1147,7 @@ export function CodingGitDialogs({
           }}
         >
           <TextField
-            label="新分支名称"
+            label={t("git.dialog.createWorktree.newBranchLabel")}
             value={nameInput}
             onChange={(e) => {
               setNameInput(e.target.value);
@@ -1147,18 +1174,18 @@ export function CodingGitDialogs({
     }[] = [
       {
         value: "soft",
-        title: "Soft（保留全部改动在暂存区）",
-        hint: "仅移动分支指针，原提交改动会留在暂存区等待重新提交。",
+        title: t("git.dialog.reset.softTitle"),
+        hint: t("git.dialog.reset.softHint"),
       },
       {
         value: "mixed",
-        title: "Mixed（保留改动到未暂存工作区）",
-        hint: "移动分支指针并重置暂存区，工作区文件改动会全部保留。",
+        title: t("git.dialog.reset.mixedTitle"),
+        hint: t("git.dialog.reset.mixedHint"),
       },
       {
         value: "hard",
-        title: "Hard（彻底丢弃后续改动）",
-        hint: "危险：丢弃目标提交之后所有已跟踪文件的提交与工作区修改，无法恢复。",
+        title: t("git.dialog.reset.hardTitle"),
+        hint: t("git.dialog.reset.hardHint"),
         danger: true,
       },
     ];
@@ -1171,7 +1198,7 @@ export function CodingGitDialogs({
         await onResetCommit({ sha: state.sha, mode: resetMode });
         onClose();
       } catch (e) {
-        setError(errorText(e, "重置分支失败。"));
+        setError(errorText(e, t("git.dialog.reset.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -1182,12 +1209,15 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="重置当前分支到此提交"
-        description={`目标提交：${state.shortSha} · ${state.subject}`}
+        title={t("git.dialog.reset.title")}
+        description={t("git.dialog.reset.desc", {
+          shortSha: state.shortSha,
+          subject: state.subject,
+        })}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               type="button"
@@ -1199,12 +1229,20 @@ export function CodingGitDialogs({
                   : undefined
               }
             >
-              {submitting ? "正在重置…" : resetMode === "hard" ? "强制重置（Hard）" : "执行重置"}
+              {submitting
+                ? t("git.dialog.reset.submitting")
+                : resetMode === "hard"
+                  ? t("git.dialog.reset.hardSubmit")
+                  : t("git.dialog.reset.submit")}
             </Button>
           </>
         }
       >
-        <div className="flex flex-col gap-2" role="radiogroup" aria-label="重置模式">
+        <div
+          className="flex flex-col gap-2"
+          role="radiogroup"
+          aria-label={t("git.dialog.reset.modeAria")}
+        >
           {modes.map((item) => {
             const selected = resetMode === item.value;
             return (
@@ -1263,7 +1301,7 @@ export function CodingGitDialogs({
         await onMergeBranch({ ref: state.refName, noFf: mergeNoFf });
         onClose();
       } catch (e) {
-        setError(errorText(e, "合并分支失败。"));
+        setError(errorText(e, t("git.dialog.merge.failed")));
       } finally {
         setSubmitting(false);
       }
@@ -1274,15 +1312,18 @@ export function CodingGitDialogs({
         open
         onOpenChange={closeIfIdle}
         size="s"
-        title="合并分支"
-        description={`将「${state.displayName}」合并到当前分支「${overview?.currentBranch ?? "HEAD"}」。`}
+        title={t("git.dialog.merge.title")}
+        description={t("git.dialog.merge.desc", {
+          source: state.displayName,
+          target: overview?.currentBranch ?? "HEAD",
+        })}
         footer={
           <>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button type="button" disabled={submitting} onClick={() => void submitMerge()}>
-              {submitting ? "正在合并…" : "开始合并"}
+              {submitting ? t("git.dialog.merge.submitting") : t("git.dialog.merge.submit")}
             </Button>
           </>
         }
@@ -1299,7 +1340,7 @@ export function CodingGitDialogs({
               htmlFor={check1Id}
               className="cursor-pointer select-none text-xs text-foreground"
             >
-              始终创建合并提交（--no-ff）
+              {t("git.dialog.merge.noFf")}
             </label>
           </div>
           {error && (
@@ -1321,7 +1362,7 @@ export function CodingGitDialogs({
       await state.onConfirm({ includeUntracked });
       onClose();
     } catch (e) {
-      setError(errorText(e, "操作失败，请重试。"));
+      setError(errorText(e, t("git.dialog.confirm.failed")));
     } finally {
       setSubmitting(false);
     }
@@ -1337,7 +1378,7 @@ export function CodingGitDialogs({
       footer={
         <>
           <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-            取消
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"
@@ -1347,7 +1388,7 @@ export function CodingGitDialogs({
               state.destructive ? "bg-destructive text-white hover:bg-destructive/90" : undefined
             }
           >
-            {submitting ? "执行中…" : state.confirmLabel}
+            {submitting ? t("git.dialog.confirm.submitting") : state.confirmLabel}
           </Button>
         </>
       }
@@ -1366,7 +1407,7 @@ export function CodingGitDialogs({
                 htmlFor={check1Id}
                 className="cursor-pointer select-none text-xs text-foreground"
               >
-                {state.untrackedOptionLabel ?? "同时删除未跟踪的新建文件"}
+                {state.untrackedOptionLabel ?? t("git.dialog.discardAll.untrackedLabel")}
               </label>
             </div>
           )}

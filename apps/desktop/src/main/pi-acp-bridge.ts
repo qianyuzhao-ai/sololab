@@ -31,6 +31,7 @@ import {
   type ToolCallUpdate,
 } from "@sololab/agent-protocol";
 import { AGENT_STDERR_LINES, type AgentLaunch, type AgentProcessBridge } from "./agent-bridge.ts";
+import { mt } from "./i18n/index.ts";
 import { ensurePiBridgeExtension } from "./pi-bridge-extension.ts";
 import { PiRpcProcess } from "./pi-rpc-process.ts";
 import {
@@ -65,10 +66,34 @@ const THINKING_LEVEL_LABELS: Record<string, string> = {
 export const PI_PERMISSION_MODES: SessionModeState = {
   currentModeId: "default",
   availableModes: [
-    { id: "default", name: "default", description: "修改文件与运行命令前逐次确认" },
-    { id: "accept-edits", name: "accept-edits", description: "自动写文件，运行命令前仍需确认" },
-    { id: "auto", name: "auto", description: "自动执行工具调用，不再逐次确认" },
-    { id: "plan", name: "plan", description: "只读分析与规划，禁止修改文件或运行命令" },
+    {
+      id: "default",
+      name: "default",
+      get description() {
+        return mt("pi.mode.default");
+      },
+    },
+    {
+      id: "accept-edits",
+      name: "accept-edits",
+      get description() {
+        return mt("pi.mode.acceptEdits");
+      },
+    },
+    {
+      id: "auto",
+      name: "auto",
+      get description() {
+        return mt("pi.mode.auto");
+      },
+    },
+    {
+      id: "plan",
+      name: "plan",
+      get description() {
+        return mt("pi.mode.plan");
+      },
+    },
   ],
 };
 
@@ -267,8 +292,8 @@ function filterPiCommands(rawCommands: unknown, home = homedir()): AvailableComm
   if (!seen.has("compact")) {
     result.push({
       name: "compact",
-      description: "压缩当前对话上下文并保留摘要",
-      input: { hint: "可选保留说明" },
+      description: mt("pi.cmd.compactDesc"),
+      input: { hint: mt("pi.cmd.compactHint") },
     });
   }
 
@@ -768,8 +793,8 @@ export class PiAcpBridge implements AgentProcessBridge {
       authMethods: [
         {
           id: "pi-auth",
-          name: "Pi CLI 登录",
-          description: "在终端运行 pi auth login 登录模型服务商，或设置 API Key 环境变量",
+          name: mt("pi.auth.name"),
+          description: mt("pi.auth.desc"),
         },
       ],
       _meta: {
@@ -1655,7 +1680,7 @@ export class PiAcpBridge implements AgentProcessBridge {
 
     if (type === "extension_error") {
       const extPath = typeof event.extensionPath === "string" ? event.extensionPath : "";
-      const errMsg = typeof event.error === "string" ? event.error : "未知扩展错误";
+      const errMsg = typeof event.error === "string" ? event.error : mt("pi.ext.unknownError");
       this.#pushStderr(
         extPath ? `[extension_error] ${extPath}: ${errMsg}` : `[extension_error] ${errMsg}`,
       );
@@ -1687,7 +1712,7 @@ export class PiAcpBridge implements AgentProcessBridge {
         this.#emitSessionUpdate(session.sessionId, {
           sessionUpdate: "notice",
           severity: notifyType,
-          title: "Pi 提示",
+          title: mt("pi.ext.notifyTitle"),
           description: message,
         });
       }
@@ -1720,7 +1745,7 @@ export class PiAcpBridge implements AgentProcessBridge {
       }));
       const toolCall: ToolCallUpdate = {
         toolCallId: `ext-select-${id}`,
-        title: title || "扩展请求选择",
+        title: title || mt("pi.ext.selectTitle"),
         kind: "other",
         status: "pending",
       };
@@ -1734,11 +1759,11 @@ export class PiAcpBridge implements AgentProcessBridge {
     }
 
     if (method === "confirm") {
-      const title = typeof request.title === "string" ? request.title : "确认操作";
+      const title = typeof request.title === "string" ? request.title : mt("pi.ext.confirmTitle");
       const message = typeof request.message === "string" ? request.message : undefined;
       const options: PermissionOption[] = [
-        { optionId: "confirm_yes", name: "确认", kind: "allow_once" },
-        { optionId: "confirm_no", name: "拒绝", kind: "reject_once" },
+        { optionId: "confirm_yes", name: mt("pi.ext.confirmYes"), kind: "allow_once" },
+        { optionId: "confirm_no", name: mt("pi.ext.confirmNo"), kind: "reject_once" },
       ];
       const toolCall: ToolCallUpdate = {
         toolCallId: `ext-confirm-${id}`,

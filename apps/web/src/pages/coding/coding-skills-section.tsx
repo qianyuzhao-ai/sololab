@@ -31,6 +31,7 @@ import {
 } from "../../components/ui/select.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { type RowAction, RowMenuButton } from "./row-actions.tsx";
 
 export type SkillStatusFilter = "all" | "enabled" | "disabled";
@@ -63,6 +64,7 @@ export function CodingSkillsToolbar({
   onKeywordChange: (keyword: string) => void;
   onRevealDir?: (dirPath: string) => void;
 }) {
+  const { t } = useT();
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -75,11 +77,15 @@ export function CodingSkillsToolbar({
             variant="ghost"
             size="xs"
             disabled={!globalDirExists}
-            title={globalDirExists ? `在 Finder 中打开 ${globalDir}` : "目录尚未创建"}
+            title={
+              globalDirExists
+                ? t("plugins.skills.openDirTitle", { dir: globalDir })
+                : t("plugins.skills.dirNotCreated")
+            }
             onClick={() => onRevealDir(globalDir)}
             className="shrink-0 text-muted-foreground hover:text-foreground"
           >
-            <FolderOpen aria-hidden="true" /> 打开目录
+            <FolderOpen aria-hidden="true" /> {t("plugins.skills.openDir")}
           </Button>
         )}
       </div>
@@ -89,18 +95,22 @@ export function CodingSkillsToolbar({
           value={statusFilter}
           onValueChange={(value) => onStatusFilterChange(value as SkillStatusFilter)}
         >
-          <SelectTrigger size="sm" aria-label="筛选 Skill 状态" className="h-8 w-28 text-xs">
+          <SelectTrigger
+            size="sm"
+            aria-label={t("plugins.skills.filterStatusAria")}
+            className="h-8 w-28 text-xs"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="end">
             <SelectItem value="all" className="text-xs">
-              全部 ({totalCount})
+              {t("plugins.skills.filterAll", { count: totalCount })}
             </SelectItem>
             <SelectItem value="enabled" className="text-xs">
-              已启用 ({enabledCount})
+              {t("plugins.skills.filterEnabled", { count: enabledCount })}
             </SelectItem>
             <SelectItem value="disabled" className="text-xs">
-              已停用 ({disabledCount})
+              {t("plugins.skills.filterDisabled", { count: disabledCount })}
             </SelectItem>
           </SelectContent>
         </Select>
@@ -111,8 +121,8 @@ export function CodingSkillsToolbar({
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <Input
-            aria-label="搜索 Skill"
-            placeholder="搜索 Skill 名称或描述…"
+            aria-label={t("plugins.skills.searchAria")}
+            placeholder={t("plugins.skills.searchPlaceholder")}
             value={keyword}
             onChange={(event) => onKeywordChange(event.target.value)}
             className="h-8 pl-8 text-sm"
@@ -157,6 +167,7 @@ export function CodingSkillsSection({
   onOpenCreate?: () => void;
   onOpenImport?: () => void;
 }) {
+  const { t } = useT();
   const skills = snapshot?.skills ?? [];
   const normalizedQuery = keyword.trim().toLowerCase();
 
@@ -173,7 +184,7 @@ export function CodingSkillsSection({
   }, [normalizedQuery, skills, statusFilter]);
 
   return (
-    <section aria-label="全局 Skills" className="flex flex-col gap-3">
+    <section aria-label={t("plugins.skills.sectionAria")} className="flex flex-col gap-3">
       {error && (
         <p role="alert" className="m-0 text-sm text-destructive">
           {error}
@@ -182,7 +193,7 @@ export function CodingSkillsSection({
 
       {loading ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner aria-hidden="true" /> 正在扫描 ~/.agents/skills/ 目录…
+          <Spinner aria-hidden="true" /> {t("plugins.skills.scanning")}
         </p>
       ) : skills.length === 0 ? (
         <Card className="border-dashed border-border bg-muted/20 py-0 ring-0">
@@ -192,15 +203,13 @@ export function CodingSkillsSection({
                 <EmptyMedia variant="icon">
                   <Sparkles aria-hidden="true" />
                 </EmptyMedia>
-                <EmptyTitle>~/.agents/skills/ 中还没有全局 Skill</EmptyTitle>
-                <EmptyDescription>
-                  新建标准 SKILL.md 或导入本地文件夹后，所有项目与兼容 ACP Agent 都能共用。
-                </EmptyDescription>
+                <EmptyTitle>{t("plugins.skills.emptyTitle")}</EmptyTitle>
+                <EmptyDescription>{t("plugins.skills.emptyDesc")}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent className="flex-row justify-center">
                 {onOpenCreate && (
                   <Button type="button" size="sm" disabled={!canMutate} onClick={onOpenCreate}>
-                    <Plus aria-hidden="true" /> 新建 Skill
+                    <Plus aria-hidden="true" /> {t("plugins.page.newSkill")}
                   </Button>
                 )}
                 {onOpenImport && (
@@ -211,7 +220,7 @@ export function CodingSkillsSection({
                     disabled={!canMutate}
                     onClick={onOpenImport}
                   >
-                    <Upload aria-hidden="true" /> 导入文件夹
+                    <Upload aria-hidden="true" /> {t("plugins.page.importFolder")}
                   </Button>
                 )}
               </EmptyContent>
@@ -219,7 +228,7 @@ export function CodingSkillsSection({
           </CardContent>
         </Card>
       ) : filteredSkills.length === 0 ? (
-        <p className="py-4 text-sm text-muted-foreground">没有匹配的全局 Skill。</p>
+        <p className="py-4 text-sm text-muted-foreground">{t("plugins.skills.noMatches")}</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
           {filteredSkills.map((skill) => {
@@ -229,7 +238,7 @@ export function CodingSkillsSection({
                 ? [
                     {
                       key: "detail",
-                      label: "查看详情",
+                      label: t("plugins.skills.actionDetail"),
                       icon: Eye,
                       onSelect: () => onOpenDetail(skill),
                     },
@@ -239,7 +248,7 @@ export function CodingSkillsSection({
                 ? [
                     {
                       key: "reveal",
-                      label: "在 Finder 中显示",
+                      label: t("plugins.skills.actionReveal"),
                       icon: FolderOpen,
                       onSelect: () => onRevealPath(skill.dirPath),
                     },
@@ -249,7 +258,7 @@ export function CodingSkillsSection({
                 ? [
                     {
                       key: "copy-cmd",
-                      label: "复制 /命令",
+                      label: t("plugins.skills.actionCopyCmd"),
                       icon: Copy,
                       onSelect: () => onCopyCommand(skill),
                     },
@@ -259,7 +268,7 @@ export function CodingSkillsSection({
                 ? [
                     {
                       key: "copy-path",
-                      label: "复制路径",
+                      label: t("plugins.skills.actionCopyPath"),
                       icon: Copy,
                       onSelect: () => onCopyPath(skill),
                     },
@@ -269,7 +278,9 @@ export function CodingSkillsSection({
                 ? [
                     {
                       key: "remove",
-                      label: skill.isSymlink ? "移除软链" : "删除",
+                      label: skill.isSymlink
+                        ? t("plugins.skills.actionRemoveSymlink")
+                        : t("common.delete"),
                       icon: Trash2,
                       destructive: true,
                       separatorBefore: true,
@@ -296,17 +307,17 @@ export function CodingSkillsSection({
                   </span>
                   {skill.isSymlink && (
                     <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      软链
+                      {t("plugins.skills.badgeSymlink")}
                     </span>
                   )}
                   {!skill.enabled && (
                     <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      已停用
+                      {t("common.disabled")}
                     </span>
                   )}
                   {skill.extraFileCount > 0 && (
                     <span
-                      title={`含 ${skill.extraFileCount} 个附属文件`}
+                      title={t("plugins.skills.extraFilesTitle", { count: skill.extraFileCount })}
                       className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground/80"
                     >
                       <FileText aria-hidden="true" className="size-3.5" />
@@ -323,8 +334,11 @@ export function CodingSkillsSection({
                     <span
                       title={
                         skill.fullTokens !== undefined
-                          ? `索引约 ${skill.indexTokens} tokens · 完整 SKILL.md 约 ${skill.fullTokens} tokens`
-                          : `索引约 ${skill.indexTokens} tokens`
+                          ? t("plugins.skills.tokensTitleWithFull", {
+                              index: skill.indexTokens,
+                              full: skill.fullTokens,
+                            })
+                          : t("plugins.skills.tokensTitleIndexOnly", { index: skill.indexTokens })
                       }
                       className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
                     >
@@ -332,12 +346,15 @@ export function CodingSkillsSection({
                     </span>
                   )}
                   <Switch
-                    aria-label={`启用 Skill ${skill.name}`}
+                    aria-label={t("plugins.skills.enableAria", { name: skill.name })}
                     checked={skill.enabled}
                     disabled={busy || !onToggleEnabled}
                     onCheckedChange={(checked) => onToggleEnabled?.(skill, checked)}
                   />
-                  <RowMenuButton actions={actions} label={`${skill.name} 的操作`} />
+                  <RowMenuButton
+                    actions={actions}
+                    label={t("plugins.page.itemActionsAria", { name: skill.name })}
+                  />
                 </div>
               </li>
             );

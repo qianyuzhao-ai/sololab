@@ -19,6 +19,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../../components/ui/tooltip.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { RowContextMenu } from "../coding/row-actions.tsx";
 import { PageIcon } from "./page-icon.tsx";
@@ -90,6 +91,7 @@ export function NotesSidebar({
   trashOpen?: boolean;
   onOpenTrash: () => void;
 }) {
+  const { t } = useT();
   const [expanded, setExpanded] = useState(readExpanded);
   const updateExpanded = (change: (ids: Set<string>) => void) =>
     setExpanded((previous) => {
@@ -131,7 +133,7 @@ export function NotesSidebar({
   }, []);
   const parentIds = collectParentIds(tree);
   const allExpanded = parentIds.length > 0 && parentIds.every((id) => expanded.has(id));
-  const expandLabel = allExpanded ? "全部折叠" : "全部展开";
+  const expandLabel = allExpanded ? t("notes.sidebar.collapseAll") : t("notes.sidebar.expandAll");
   const endDrag = () => {
     setDragging(undefined);
     setDrop(undefined);
@@ -184,7 +186,7 @@ export function NotesSidebar({
                 ? [
                     {
                       key: "open-in-new-tab",
-                      label: "在新标签页打开",
+                      label: t("notes.sidebar.openInNewTab"),
                       icon: ExternalLink,
                       onSelect: () => onOpenInNewTab(node.id),
                     },
@@ -192,7 +194,7 @@ export function NotesSidebar({
                 : []),
               {
                 key: "create",
-                label: "新建子页面",
+                label: t("notes.sidebar.newSubpage"),
                 icon: SquarePen,
                 separatorBefore: Boolean(onOpenInNewTab),
                 onSelect: () => {
@@ -202,13 +204,13 @@ export function NotesSidebar({
               },
               {
                 key: "move",
-                label: "移到…",
+                label: t("notes.sidebar.moveTo"),
                 icon: FolderInput,
                 onSelect: () => onRequestMove(node.id),
               },
               {
                 key: "remove",
-                label: "移到废纸篓",
+                label: t("notes.sidebar.moveToTrash"),
                 icon: Trash2,
                 destructive: true,
                 separatorBefore: true,
@@ -242,8 +244,8 @@ export function NotesSidebar({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`在「${title}」里新建子页面`}
-                  title="新建子页面"
+                  aria-label={t("notes.sidebar.newSubpageInAria", { title })}
+                  title={t("notes.sidebar.newSubpage")}
                   className="hover:bg-foreground/10!"
                   onClick={() => {
                     updateExpanded((ids) => ids.add(node.id));
@@ -264,7 +266,7 @@ export function NotesSidebar({
   return (
     <aside
       data-surface="sidebar"
-      aria-label="笔记列表"
+      aria-label={t("notes.sidebar.aria")}
       className={cn("flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar", className)}
     >
       <div className="flex shrink-0 flex-col gap-3 px-3 pt-3 pb-4">
@@ -272,8 +274,8 @@ export function NotesSidebar({
           <InputGroupInput
             ref={searchInput}
             type="search"
-            placeholder="搜索页面"
-            aria-label="搜索页面"
+            placeholder={t("notes.sidebar.searchPlaceholder")}
+            aria-label={t("notes.sidebar.searchAria")}
             aria-keyshortcuts="Meta+K Control+K"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
@@ -291,15 +293,15 @@ export function NotesSidebar({
         <div className="flex flex-col gap-0.5">
           <Button
             variant="ghost"
-            aria-label="新页面"
+            aria-label={t("notes.newPage")}
             className="h-9 w-full justify-start gap-2 px-1.5 font-normal"
             onClick={() => onCreate()}
           >
-            <SquarePen className="size-4" /> 新页面
+            <SquarePen className="size-4" /> {t("notes.newPage")}
           </Button>
           <Button
             variant="ghost"
-            aria-label="库"
+            aria-label={t("notes.sidebar.library")}
             aria-current={libraryOpen || undefined}
             className={cn(
               "h-9 w-full justify-start gap-2 px-1.5 font-normal",
@@ -307,12 +309,14 @@ export function NotesSidebar({
             )}
             onClick={onOpenLibrary}
           >
-            <Library className="size-4" /> 库
+            <Library className="size-4" /> {t("notes.sidebar.library")}
           </Button>
         </div>
       </div>
       <div className="group/pages flex h-8 shrink-0 items-center justify-between px-4.5 pb-1">
-        <h2 className="text-xs font-medium text-muted-foreground">页面</h2>
+        <h2 className="text-xs font-medium text-muted-foreground">
+          {t("notes.sidebar.pagesHeading")}
+        </h2>
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -340,7 +344,10 @@ export function NotesSidebar({
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-3 pb-4">
         {results ? (
-          <section aria-label="搜索结果" className="flex flex-col gap-1">
+          <section
+            aria-label={t("notes.sidebar.searchResultsAria")}
+            className="flex flex-col gap-1"
+          >
             {results.length ? (
               results.map((hit) => (
                 <RowContextMenu
@@ -350,7 +357,7 @@ export function NotesSidebar({
                       ? [
                           {
                             key: "open-in-new-tab",
-                            label: "在新标签页打开",
+                            label: t("notes.sidebar.openInNewTab"),
                             icon: ExternalLink,
                             onSelect: () => onOpenInNewTab(hit.id),
                           },
@@ -382,13 +389,15 @@ export function NotesSidebar({
                 </RowContextMenu>
               ))
             ) : (
-              <p className="px-2 py-1 text-sm text-muted-foreground">没搜到</p>
+              <p className="px-2 py-1 text-sm text-muted-foreground">
+                {t("notes.sidebar.noSearchResults")}
+              </p>
             )}
           </section>
         ) : (
           // 拖到树的空白处，就是挪到最外层的最后。
           <section
-            aria-label="页面树"
+            aria-label={t("notes.sidebar.treeAria")}
             className={cn(
               "flex min-h-24 flex-1 flex-col gap-0.5 rounded-sm",
               drop?.id === null && "ring-1 ring-ring ring-inset",
@@ -410,7 +419,7 @@ export function NotesSidebar({
             {tree.length ? (
               rows(tree, 0)
             ) : (
-              <p className="px-2 py-1 text-sm text-muted-foreground">还没有页面</p>
+              <p className="px-2 py-1 text-sm text-muted-foreground">{t("notes.sidebar.empty")}</p>
             )}
           </section>
         )}
@@ -423,7 +432,7 @@ export function NotesSidebar({
           onClick={onOpenTrash}
         >
           <Trash2 />
-          废纸篓
+          {t("notes.sidebar.trash")}
         </Button>
       </div>
     </aside>

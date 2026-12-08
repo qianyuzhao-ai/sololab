@@ -49,6 +49,7 @@ import {
   parseMcpJsonImport,
   validateExternalMcpDraft,
 } from "../../lib/coding/mcp-plugins.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
@@ -99,6 +100,7 @@ export function ExposeMcpDialog({
   builtins: readonly BuiltinMcpInfo[];
   initialSelectedIds?: readonly BuiltinMcpId[];
 }) {
+  const { t } = useT();
   const [selectedIds, setSelectedIds] = useState<BuiltinMcpId[]>([]);
   const [target, setTarget] = useState<ExternalAppTargetId>("generic");
   const { copiedKey, copy } = useCopyState();
@@ -143,12 +145,12 @@ export function ExposeMcpDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="m"
-      title="接入其他应用"
-      description="SoloLab 运行期间会在本机 127.0.0.1 提供标准 Streamable HTTP MCP，可直接粘贴到其他 AI 应用使用。"
+      title={t("plugins.expose.title")}
+      description={t("plugins.expose.desc")}
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("common.close")}
           </Button>
           <Button
             type="button"
@@ -157,11 +159,11 @@ export function ExposeMcpDialog({
           >
             {copiedKey === "config" ? (
               <>
-                <Check aria-hidden="true" /> 已复制配置
+                <Check aria-hidden="true" /> {t("plugins.expose.copiedConfig")}
               </>
             ) : (
               <>
-                <Copy aria-hidden="true" /> 复制配置
+                <Copy aria-hidden="true" /> {t("plugins.expose.copyConfig")}
               </>
             )}
           </Button>
@@ -170,7 +172,9 @@ export function ExposeMcpDialog({
     >
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-muted-foreground">选择要暴露的内置服务</span>
+          <span className="text-xs font-medium text-muted-foreground">
+            {t("plugins.expose.selectServices")}
+          </span>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {builtins.map((item) => {
               const descriptor = findLocalMcp(item.id);
@@ -196,7 +200,7 @@ export function ExposeMcpDialog({
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{descriptor?.label ?? item.id}</div>
                     <div className="truncate font-mono text-[11px] text-muted-foreground">
-                      {item.url ?? "未启动"}
+                      {item.url ?? t("plugins.expose.notStarted")}
                     </div>
                   </div>
                 </label>
@@ -207,7 +211,7 @@ export function ExposeMcpDialog({
 
         <div className="flex flex-col gap-2">
           <label htmlFor={targetSelectId} className="text-xs font-medium text-muted-foreground">
-            接入配置
+            {t("plugins.expose.configHeading")}
           </label>
           <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-muted/40">
             <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/60 px-2.5 py-1.5">
@@ -219,7 +223,7 @@ export function ExposeMcpDialog({
                   <SelectTrigger
                     id={targetSelectId}
                     size="sm"
-                    aria-label="目标应用"
+                    aria-label={t("plugins.expose.targetAppAria")}
                     className="h-7 bg-background text-xs font-medium shadow-none dark:bg-background/60 dark:hover:bg-background/80"
                   >
                     <SelectValue />
@@ -243,8 +247,16 @@ export function ExposeMcpDialog({
                 variant="ghost"
                 size="icon-xs"
                 disabled={!generatedConfig}
-                aria-label={copiedKey === "config" ? "已复制配置" : "复制配置"}
-                title={copiedKey === "config" ? "已复制配置" : "复制配置"}
+                aria-label={
+                  copiedKey === "config"
+                    ? t("plugins.expose.copiedConfig")
+                    : t("plugins.expose.copyConfig")
+                }
+                title={
+                  copiedKey === "config"
+                    ? t("plugins.expose.copiedConfig")
+                    : t("plugins.expose.copyConfig")
+                }
                 onClick={() => copy("config", generatedConfig)}
               >
                 {copiedKey === "config" ? (
@@ -263,17 +275,14 @@ export function ExposeMcpDialog({
               </pre>
             ) : (
               <p className="m-0 px-3 py-5 text-center text-xs text-muted-foreground">
-                请先启用并勾选至少一个正在运行的内置 MCP 服务。
+                {t("plugins.expose.emptyHint")}
               </p>
             )}
           </div>
           {targetInfo && <p className="m-0 text-xs text-muted-foreground">{targetInfo.hint}</p>}
         </div>
 
-        <p className="m-0 text-xs text-muted-foreground">
-          提示：SoloLab
-          仅监听本机回环地址（127.0.0.1），拒绝浏览器网页跨域访问，端口在正式版与开发版间已自动隔离。
-        </p>
+        <p className="m-0 text-xs text-muted-foreground">{t("plugins.expose.securityTip")}</p>
       </div>
     </Dialog>
   );
@@ -286,8 +295,8 @@ function KeyValueEditor({
   helper,
   namePlaceholder,
   valuePlaceholder,
-  nameColumnLabel = "名称",
-  valueColumnLabel = "值",
+  nameColumnLabel,
+  valueColumnLabel,
   pasteSeparator,
   items,
   onChange,
@@ -304,7 +313,10 @@ function KeyValueEditor({
   onChange: (next: KeyValueDraftItem[]) => void;
   secretValues?: boolean;
 }) {
+  const { t } = useT();
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const resolvedNameCol = nameColumnLabel ?? t("plugins.kv.defaultNameCol");
+  const resolvedValueCol = valueColumnLabel ?? t("plugins.kv.defaultValueCol");
   return (
     <Field>
       <div className="flex items-center justify-between gap-2">
@@ -315,14 +327,14 @@ function KeyValueEditor({
           variant="ghost"
           onClick={() => onChange([...items, { key: crypto.randomUUID(), name: "", value: "" }])}
         >
-          <Plus aria-hidden="true" className="size-3.5" /> 添加一项
+          <Plus aria-hidden="true" className="size-3.5" /> {t("plugins.kv.addItem")}
         </Button>
       </div>
       {items.length > 0 && (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2 text-xs text-muted-foreground">
-            <span>{nameColumnLabel}</span>
-            <span>{valueColumnLabel}</span>
+            <span>{resolvedNameCol}</span>
+            <span>{resolvedValueCol}</span>
             <span aria-hidden="true" className="w-6" />
           </div>
           {items.map((pair, index) => {
@@ -333,7 +345,7 @@ function KeyValueEditor({
                 className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2"
               >
                 <Input
-                  aria-label={`${label}名称 ${index + 1}`}
+                  aria-label={t("plugins.kv.nameInputAria", { label, index: index + 1 })}
                   placeholder={namePlaceholder}
                   value={pair.name}
                   spellCheck={false}
@@ -361,7 +373,7 @@ function KeyValueEditor({
                 />
                 <div className="relative flex min-w-0 items-center">
                   <Input
-                    aria-label={`${label}值 ${index + 1}`}
+                    aria-label={t("plugins.kv.valueInputAria", { label, index: index + 1 })}
                     type={visible ? "text" : "password"}
                     placeholder={valuePlaceholder}
                     value={pair.value}
@@ -380,7 +392,7 @@ function KeyValueEditor({
                       size="icon-xs"
                       variant="ghost"
                       className="absolute right-1"
-                      aria-label={visible ? "隐藏值" : "显示值"}
+                      aria-label={visible ? t("plugins.kv.hideValue") : t("plugins.kv.showValue")}
                       onClick={() =>
                         setRevealed((prev) => ({ ...prev, [pair.key]: !prev[pair.key] }))
                       }
@@ -397,7 +409,7 @@ function KeyValueEditor({
                   type="button"
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={`删除第 ${index + 1} 项`}
+                  aria-label={t("plugins.kv.removeItemAria", { index: index + 1 })}
                   onClick={() => onChange(items.filter((_, i) => i !== index))}
                 >
                   <Trash2 aria-hidden="true" className="size-3.5" />
@@ -440,6 +452,7 @@ export function ExternalMcpFormDialog({
     inputs: ExternalMcpServerInput[],
   ) => Promise<{ addedCount: number; skippedCount: number }>;
 }) {
+  const { t } = useT();
   const formId = useId();
   const [mode, setMode] = useState<"form" | "import">(initialMode);
   const [draft, setDraft] = useState<ExternalMcpFormDraft>(emptyExternalMcpDraft);
@@ -503,7 +516,7 @@ export function ExternalMcpFormDialog({
       return;
     }
     if (!isDesktop) {
-      setError("测试外部 MCP 连接仅在 Mac App 中可用");
+      setError(t("plugins.extDialog.desktopOnlyProbe"));
       return;
     }
     setError(undefined);
@@ -514,7 +527,7 @@ export function ExternalMcpFormDialog({
       const result = await desktop().mcp.probeInput(input);
       setProbeResult(result);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "测试连接失败");
+      setError(reason instanceof Error ? reason.message : t("plugins.page.errTestConnect"));
     } finally {
       setProbing(false);
     }
@@ -528,7 +541,7 @@ export function ExternalMcpFormDialog({
       return;
     }
     if (!isDesktop) {
-      setError("浏览器 OAuth 授权仅在 Mac App 中可用");
+      setError(t("plugins.extDialog.desktopOnlyOAuth"));
       return;
     }
     setError(undefined);
@@ -546,7 +559,7 @@ export function ExternalMcpFormDialog({
         setOauthAuthorized(true);
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "浏览器授权失败");
+      setError(reason instanceof Error ? reason.message : t("plugins.extDialog.errAuthorize"));
     } finally {
       setAuthorizing(false);
     }
@@ -570,7 +583,7 @@ export function ExternalMcpFormDialog({
       setOauthAuthorized(false);
       setProbeResult(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "清除授权失败");
+      setError(reason instanceof Error ? reason.message : t("plugins.page.errRevokeAuth"));
     } finally {
       setRevokingAuth(false);
     }
@@ -591,7 +604,7 @@ export function ExternalMcpFormDialog({
       await onSave(input, editing?.id);
       onOpenChange(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "保存失败，请重试");
+      setError(reason instanceof Error ? reason.message : t("plugins.extDialog.errSave"));
     } finally {
       setSaving(false);
     }
@@ -605,7 +618,7 @@ export function ExternalMcpFormDialog({
       await onImport(parsedImport.items);
       onOpenChange(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "批量导入失败");
+      setError(reason instanceof Error ? reason.message : t("plugins.extDialog.errImport"));
     } finally {
       setSaving(false);
     }
@@ -618,11 +631,11 @@ export function ExternalMcpFormDialog({
       onSubmit={(e) => void handleSubmitForm(e)}
     >
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">连接方式</span>
+        <span className="text-sm font-medium">{t("plugins.extDialog.transportLabel")}</span>
         <ToggleGroup
           type="single"
           variant="outline"
-          aria-label="MCP 连接方式"
+          aria-label={t("plugins.extDialog.transportAria")}
           value={draft.transport}
           onValueChange={(value) => {
             if (!value) return;
@@ -631,15 +644,15 @@ export function ExternalMcpFormDialog({
             setDraft((prev) => ({ ...prev, transport: value as ExternalMcpTransport }));
           }}
         >
-          <ToggleGroupItem value="stdio">本机命令 (stdio)</ToggleGroupItem>
-          <ToggleGroupItem value="http">远程 HTTP</ToggleGroupItem>
-          <ToggleGroupItem value="sse">远程 SSE</ToggleGroupItem>
+          <ToggleGroupItem value="stdio">{t("plugins.extDialog.transportStdio")}</ToggleGroupItem>
+          <ToggleGroupItem value="http">{t("plugins.extDialog.transportHttp")}</ToggleGroupItem>
+          <ToggleGroupItem value="sse">{t("plugins.extDialog.transportSse")}</ToggleGroupItem>
         </ToggleGroup>
       </div>
 
       <TextField
-        label="名称"
-        helper="用于标识该服务和 @ 调用，仅支持字母、数字、点、下划线和连字符。"
+        label={t("plugins.extDialog.nameLabel")}
+        helper={t("plugins.extDialog.nameHelper")}
         placeholder="github"
         value={draft.name}
         autoFocus={mode === "form"}
@@ -649,9 +662,9 @@ export function ExternalMcpFormDialog({
       />
 
       <TextField
-        label="说明（可选）"
-        helper="简要描述用途，会显示在插件卡片与 @ 菜单中。"
-        placeholder="读写 GitHub Issues 与 Pull Requests"
+        label={t("plugins.extDialog.descLabel")}
+        helper={t("plugins.extDialog.descHelper")}
+        placeholder={t("plugins.extDialog.descPlaceholder")}
         value={draft.description}
         onChange={(event) => setDraft((prev) => ({ ...prev, description: event.target.value }))}
       />
@@ -659,8 +672,8 @@ export function ExternalMcpFormDialog({
       {draft.transport === "stdio" ? (
         <>
           <TextField
-            label="启动命令"
-            helper="可执行文件及参数；含空格的参数请用引号包起来。"
+            label={t("plugins.extDialog.commandLabel")}
+            helper={t("plugins.extDialog.commandHelper")}
             placeholder="npx -y @modelcontextprotocol/server-github"
             className="font-mono text-xs"
             value={draft.commandLine}
@@ -669,10 +682,10 @@ export function ExternalMcpFormDialog({
             onChange={(event) => setDraft((prev) => ({ ...prev, commandLine: event.target.value }))}
           />
           <KeyValueEditor
-            label="环境变量（可选）"
-            helper="启动本机 MCP 子进程时注入的环境变量。"
-            nameColumnLabel="变量名"
-            valueColumnLabel="变量值"
+            label={t("plugins.extDialog.envLabel")}
+            helper={t("plugins.extDialog.envHelper")}
+            nameColumnLabel={t("plugins.extDialog.envNameCol")}
+            valueColumnLabel={t("plugins.extDialog.envValueCol")}
             pasteSeparator="="
             namePlaceholder="GITHUB_PERSONAL_ACCESS_TOKEN"
             valuePlaceholder="ghp_..."
@@ -686,11 +699,11 @@ export function ExternalMcpFormDialog({
       ) : (
         <>
           <TextField
-            label="服务地址"
+            label={t("plugins.extDialog.urlLabel")}
             helper={
               draft.transport === "sse"
-                ? "传统 SSE MCP 端点（例如 https://example.com/sse）。"
-                : "Streamable HTTP MCP 端点（例如 https://example.com/mcp）。"
+                ? t("plugins.extDialog.urlHelperSse")
+                : t("plugins.extDialog.urlHelperHttp")
             }
             placeholder={
               draft.transport === "sse" ? "https://example.com/sse" : "https://example.com/mcp"
@@ -702,10 +715,10 @@ export function ExternalMcpFormDialog({
             onChange={(event) => setDraft((prev) => ({ ...prev, url: event.target.value }))}
           />
           <KeyValueEditor
-            label="HTTP 请求头（可选）"
-            helper="例如 Authorization: Bearer <token>；支持 OAuth 2.1 的远程服务可留空，测试连接后会引导用系统浏览器授权。"
-            nameColumnLabel="请求头名称"
-            valueColumnLabel="请求头值"
+            label={t("plugins.extDialog.headersLabel")}
+            helper={t("plugins.extDialog.headersHelper")}
+            nameColumnLabel={t("plugins.extDialog.headerNameCol")}
+            valueColumnLabel={t("plugins.extDialog.headerValueCol")}
             pasteSeparator=":"
             namePlaceholder="Authorization"
             valuePlaceholder="Bearer ..."
@@ -717,7 +730,7 @@ export function ExternalMcpFormDialog({
           />
           {oauthAuthorized && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-400/35 dark:text-emerald-300">
-              <span>已通过浏览器完成 OAuth 授权，连接时会自动携带令牌。</span>
+              <span>{t("plugins.extDialog.oauthBanner")}</span>
               <div className="flex items-center gap-1.5">
                 <Button
                   type="button"
@@ -726,7 +739,11 @@ export function ExternalMcpFormDialog({
                   disabled={authorizing || revokingAuth || probing}
                   onClick={() => void handleAuthorizeRemote()}
                 >
-                  {authorizing ? <Spinner aria-hidden="true" className="size-3" /> : "重新授权"}
+                  {authorizing ? (
+                    <Spinner aria-hidden="true" className="size-3" />
+                  ) : (
+                    t("plugins.extDialog.reauthorize")
+                  )}
                 </Button>
                 <Button
                   type="button"
@@ -735,7 +752,9 @@ export function ExternalMcpFormDialog({
                   disabled={authorizing || revokingAuth || probing}
                   onClick={() => void handleRevokeRemoteAuth()}
                 >
-                  {revokingAuth ? "清除中…" : "清除授权"}
+                  {revokingAuth
+                    ? t("plugins.extDialog.revoking")
+                    : t("plugins.page.actionRevokeAuth")}
                 </Button>
               </div>
             </div>
@@ -756,7 +775,10 @@ export function ExternalMcpFormDialog({
           {probeResult.ok ? (
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="font-medium">
-                连接成功 · 发现 {probeResult.tools.length} 个工具 · {probeResult.latencyMs}ms
+                {t("plugins.extDialog.probeOk", {
+                  count: probeResult.tools.length,
+                  ms: probeResult.latencyMs,
+                })}
               </div>
               {probeResult.tools.length > 0 && (
                 <ul className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
@@ -779,13 +801,13 @@ export function ExternalMcpFormDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 flex-1">
                 {authorizing
-                  ? "已打开系统默认浏览器，请在页面中登录并点击允许访问…"
-                  : probeResult.error || "该远程 MCP 需要通过系统默认浏览器完成 OAuth 授权登录"}
+                  ? t("plugins.extDialog.authorizingPrompt")
+                  : probeResult.error || t("plugins.extDialog.authRequiredFallback")}
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
                 {authorizing ? (
                   <Button type="button" size="xs" variant="outline" onClick={handleCancelAuthorize}>
-                    取消等待
+                    {t("plugins.extDialog.cancelWait")}
                   </Button>
                 ) : (
                   <Button
@@ -796,14 +818,14 @@ export function ExternalMcpFormDialog({
                     onClick={() => void handleAuthorizeRemote()}
                   >
                     <ExternalLink aria-hidden="true" className="size-3" />
-                    前往浏览器授权
+                    {t("plugins.page.goAuthorize")}
                   </Button>
                 )}
               </div>
             </div>
           ) : (
             <pre data-selectable className="m-0 font-mono text-xs whitespace-pre-wrap break-all">
-              {probeResult.error || "连接失败"}
+              {probeResult.error || t("plugins.extDialog.connectFailed")}
             </pre>
           )}
         </div>
@@ -816,7 +838,7 @@ export function ExternalMcpFormDialog({
   const importContent = (
     <div className="flex min-w-0 flex-col gap-3">
       <Field>
-        <FieldLabel>粘贴 MCP JSON 配置</FieldLabel>
+        <FieldLabel>{t("plugins.extDialog.pasteJsonLabel")}</FieldLabel>
         <Textarea
           rows={9}
           value={jsonText}
@@ -828,16 +850,16 @@ export function ExternalMcpFormDialog({
             setJsonText(event.target.value);
           }}
         />
-        <FieldDescription>
-          支持 Cursor、Claude Desktop、Antigravity（mcpServers）和 VS Code（servers）格式的 JSON。
-        </FieldDescription>
+        <FieldDescription>{t("plugins.extDialog.pasteJsonHelper")}</FieldDescription>
       </Field>
 
       {parsedImport.error && <FieldError>{parsedImport.error}</FieldError>}
 
       {parsedImport.items.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3">
-          <div className="text-xs font-medium">将导入 {parsedImport.items.length} 个外部 MCP：</div>
+          <div className="text-xs font-medium">
+            {t("plugins.extDialog.willImportCount", { count: parsedImport.items.length })}
+          </div>
           <ul className="flex flex-col gap-1.5">
             {parsedImport.items.map((item) => (
               <li key={item.name} className="flex items-center gap-2 text-xs">
@@ -876,8 +898,12 @@ export function ExternalMcpFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="m"
-      title={editing ? `编辑外部 MCP · ${editing.name}` : "添加外部 MCP"}
-      description="配置后可在启用的 ACP Agent 会话中自动挂载使用，并支持随时启停与测试连接。"
+      title={
+        editing
+          ? t("plugins.extDialog.editTitle", { name: editing.name })
+          : t("plugins.extDialog.addTitle")
+      }
+      description={t("plugins.extDialog.desc")}
       footer={
         mode === "form" ? (
           <div className="flex w-full items-center justify-between gap-2">
@@ -889,32 +915,38 @@ export function ExternalMcpFormDialog({
             >
               {probing ? (
                 <>
-                  <Spinner aria-hidden="true" /> 测试中…
+                  <Spinner aria-hidden="true" /> {t("plugins.extDialog.testing")}
                 </>
               ) : (
-                "测试连接"
+                t("plugins.page.actionProbe")
               )}
             </Button>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                取消
+                {t("common.cancel")}
               </Button>
               <Button type="submit" form={formId} disabled={saving}>
-                {saving ? "保存中…" : editing ? "保存修改" : "添加"}
+                {saving
+                  ? t("common.saving")
+                  : editing
+                    ? t("plugins.extDialog.saveChanges")
+                    : t("common.add")}
               </Button>
             </div>
           </div>
         ) : (
           <>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               type="button"
               disabled={saving || parsedImport.items.length === 0}
               onClick={() => void handleConfirmImport()}
             >
-              {saving ? "导入中…" : `导入 ${parsedImport.items.length} 个`}
+              {saving
+                ? t("plugins.extDialog.importing")
+                : t("plugins.extDialog.importCount", { count: parsedImport.items.length })}
             </Button>
           </>
         )
@@ -929,8 +961,8 @@ export function ExternalMcpFormDialog({
           className="min-w-0"
         >
           <TabsList className="mb-3 grid w-full grid-cols-2">
-            <TabsTrigger value="form">表单配置</TabsTrigger>
-            <TabsTrigger value="import">从 JSON 导入</TabsTrigger>
+            <TabsTrigger value="form">{t("plugins.extDialog.tabForm")}</TabsTrigger>
+            <TabsTrigger value="import">{t("plugins.extDialog.tabImport")}</TabsTrigger>
           </TabsList>
           <TabsContent value="form" className="min-w-0">
             {formContent}
@@ -954,23 +986,23 @@ export function RemoveExternalMcpDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (server: ExternalMcpServer) => void;
 }) {
+  const { t } = useT();
   return (
     <AlertDialog open={Boolean(target)} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>删除外部 MCP 服务？</AlertDialogTitle>
+          <AlertDialogTitle>{t("plugins.removeExt.title")}</AlertDialogTitle>
           <AlertDialogDescription>
-            「{target?.name}」会从 SoloLab 外部 MCP 列表中移除，新建或重新加载的 Coding
-            会话将不再挂载它。
+            {t("plugins.removeExt.desc", { name: target?.name ?? "" })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
           <AlertDialogAction
             className="bg-destructive text-white hover:bg-destructive/90"
             onClick={() => target && onConfirm(target)}
           >
-            删除
+            {t("common.delete")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

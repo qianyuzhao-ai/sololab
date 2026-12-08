@@ -22,6 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../components/ui/tooltip.tsx";
+import { useT } from "../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../lib/platform.ts";
 import { matchAppShortcut } from "../lib/shortcuts.ts";
 import { useAppUpdater } from "../lib/use-app-updater.ts";
@@ -183,6 +184,7 @@ function TitleBar({
   onToggleSidebar: () => void;
   onCodingTitlebar: (node: HTMLDivElement | null) => void;
 }) {
+  const { t } = useT();
   return (
     <header
       data-window-chrome
@@ -191,7 +193,7 @@ function TitleBar({
       className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-20" : "pl-2"}`}
     >
       <ShellButton
-        label={sidebarOpen ? "收起左栏" : "展开左栏"}
+        label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
         shortcut="["
         onClick={onToggleSidebar}
       >
@@ -209,6 +211,7 @@ function TitleBar({
 
 /** 左边一列：上面是功能入口，下面是截屏与设置。 */
 function Rail({ module }: { module: AppModule }) {
+  const { t } = useT();
   const href = useLocation({ select: (location) => location.href });
   const navigate = useNavigate();
   const { state: updater } = useAppUpdater();
@@ -232,8 +235,8 @@ function Rail({ module }: { module: AppModule }) {
 
   const hasReadyUpdate = updater.phase === "downloaded";
   const settingsTooltip = hasReadyUpdate
-    ? `偏好设置（新版本 v${updater.availableVersion ?? ""} 可更新）`
-    : "偏好设置";
+    ? t("shell.nav.settingsWithUpdate", { version: updater.availableVersion ?? "" })
+    : t("shell.nav.settings");
   const shortcutGlyphs =
     screenshotSettings?.enabled !== false
       ? formatShortcutForDisplay(screenshotSettings?.shortcut ?? DEFAULT_SCREENSHOT_SHORTCUT)
@@ -243,17 +246,22 @@ function Rail({ module }: { module: AppModule }) {
     <nav
       data-window-chrome
       data-surface="sidebar"
-      aria-label="功能"
+      aria-label={t("shell.navAria")}
       data-drag-region
       className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
     >
-      <RailLink label="Coding 工作台" to="/" shortcut="1" active={module === "coding"}>
+      <RailLink label={t("shell.nav.coding")} to="/" shortcut="1" active={module === "coding"}>
         <CodeXml />
       </RailLink>
-      <RailLink label="笔记" to="/notes" shortcut="2" active={module === "notes"}>
+      <RailLink label={t("shell.nav.notes")} to="/notes" shortcut="2" active={module === "notes"}>
         <NotebookText />
       </RailLink>
-      <RailLink label="画布" to="/canvas" shortcut="3" active={module === "canvas"}>
+      <RailLink
+        label={t("shell.nav.canvas")}
+        to="/canvas"
+        shortcut="3"
+        active={module === "canvas"}
+      >
         <PenTool />
       </RailLink>
 
@@ -265,7 +273,7 @@ function Rail({ module }: { module: AppModule }) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="截屏"
+                aria-label={t("shell.nav.screenshot")}
                 className="hover:bg-foreground/20!"
                 onClick={async () => {
                   const res = await desktop()
@@ -283,7 +291,7 @@ function Rail({ module }: { module: AppModule }) {
               </Button>
             </TooltipTrigger>
             <TooltipContent side="right">
-              截屏
+              {t("shell.nav.screenshot")}
               {shortcutGlyphs.length > 0 && (
                 <KbdGroup>
                   {shortcutGlyphs.map((key) => (
@@ -302,7 +310,11 @@ function Rail({ module }: { module: AppModule }) {
               className="relative hover:bg-foreground/20!"
               asChild
             >
-              <Link to="/settings/general" state={{ settingsReturnTo: href }} aria-label="偏好设置">
+              <Link
+                to="/settings/general"
+                state={{ settingsReturnTo: href }}
+                aria-label={t("shell.nav.settings")}
+              >
                 <Settings />
                 {hasReadyUpdate && (
                   <span

@@ -9,6 +9,7 @@
  */
 import type { AgentMcpStatus, PageSearchHit } from "@sololab/desktop/api";
 import { matchNoteLinkTargets, type NoteLinkTarget } from "../../pages/notes/note-link.tsx";
+import { t } from "../i18n/index.ts";
 import {
   buildLocalMcpInstruction,
   LOCAL_MCP_REGISTRY,
@@ -166,7 +167,7 @@ export function filterMentionEntries(input: {
         key: `mcp:${mcp.server}`,
         mcp,
         unavailable: !desktopAvailable
-          ? "只在 Mac App 里可用"
+          ? t("coding.mentions.macOnly")
           : mcp.running === false
             ? mcp.unavailableLabel
             : undefined,
@@ -200,7 +201,7 @@ export function filterMentionEntries(input: {
       const existing = byId.get(hit.id);
       orderedNotes.push({
         id: hit.id,
-        title: existing?.title ?? (hit.title.trim() || "未命名"),
+        title: existing?.title ?? (hit.title.trim() || t("coding.token.untitledNote")),
         icon: existing?.icon ?? hit.icon,
         trail: existing?.trail ?? "",
         snippet: hit.snippet || undefined,
@@ -305,7 +306,7 @@ function parseSingleMention(raw: unknown): CodingMention | null {
     return {
       kind: "note",
       id: record.id.trim(),
-      title: record.title.trim() || "未命名",
+      title: record.title.trim() || t("coding.token.untitledNote"),
       ...(typeof record.icon === "string" ? { icon: record.icon } : {}),
       ...(typeof record.trail === "string" && record.trail.trim()
         ? { trail: record.trail.trim() }
@@ -321,7 +322,7 @@ function parseSingleMention(raw: unknown): CodingMention | null {
     return {
       kind: "canvas",
       id: record.id.trim(),
-      title: record.title.trim() || "未命名画布",
+      title: record.title.trim() || t("coding.token.untitledCanvas"),
     };
   }
   return null;

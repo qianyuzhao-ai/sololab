@@ -17,6 +17,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../../components/ui/tooltip.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { noteCodeLanguages } from "./note-code-languages.ts";
 
 const officialCodeBlock = createCodeBlockSpec();
@@ -55,6 +56,7 @@ function NoteCodeBlock({
   editor,
   contentRef,
 }: ReactCustomBlockRenderProps<typeof officialCodeBlock.config>) {
+  const { t } = useT();
   const [wrap, setWrap] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readCodeCollapsed(block.id));
   const [copied, setCopied] = useState(false);
@@ -98,7 +100,7 @@ function NoteCodeBlock({
       clearTimeout(resetCopied.current);
       resetCopied.current = setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("复制失败，请重试。");
+      toast.error(t("notes.code.copyError"));
     }
   };
 
@@ -125,7 +127,7 @@ function NoteCodeBlock({
             <SelectTrigger
               size="sm"
               className="h-7 max-w-48 border-0 bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:text-foreground"
-              aria-label="代码语言"
+              aria-label={t("notes.code.languageAria")}
             >
               <SelectValue />
             </SelectTrigger>
@@ -135,7 +137,7 @@ function NoteCodeBlock({
               )}
               {Object.entries(noteCodeLanguages).map(([language, label]) => (
                 <SelectItem key={language} value={language}>
-                  {label}
+                  {language === "text" ? t("notes.code.plainText") : label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -143,11 +145,13 @@ function NoteCodeBlock({
           {collapsed && (
             <button
               type="button"
-              title="点击展开代码"
+              title={t("notes.code.clickExpand")}
               className="rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground/80 tabular-nums transition-colors hover:bg-accent hover:text-foreground"
               onClick={() => updateCollapsed(false)}
             >
-              {lineCount > 0 ? `${lineCount} 行` : "空代码"}
+              {lineCount > 0
+                ? t("notes.code.lineCount", { count: lineCount })
+                : t("notes.code.empty")}
             </button>
           )}
         </div>
@@ -164,7 +168,7 @@ function NoteCodeBlock({
                         ? "bg-accent text-foreground"
                         : "text-muted-foreground hover:text-foreground"
                     }
-                    aria-label="自动换行"
+                    aria-label={t("notes.code.wrapAria")}
                     aria-pressed={wrap}
                     onClick={() => setWrap(!wrap)}
                   >
@@ -172,7 +176,7 @@ function NoteCodeBlock({
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent className="whitespace-nowrap">
-                  {wrap ? "关闭自动换行" : "开启自动换行"}
+                  {wrap ? t("notes.code.wrapOff") : t("notes.code.wrapOn")}
                 </TooltipContent>
               </Tooltip>
             )}
@@ -182,14 +186,14 @@ function NoteCodeBlock({
                   variant="ghost"
                   size="icon-sm"
                   className="text-muted-foreground hover:text-foreground"
-                  aria-label={copied ? "已复制" : "复制代码"}
+                  aria-label={copied ? t("common.copied") : t("notes.code.copy")}
                   onClick={() => void copyCode()}
                 >
                   {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="whitespace-nowrap">
-                {copied ? "已复制" : "复制代码"}
+                {copied ? t("common.copied") : t("notes.code.copy")}
               </TooltipContent>
             </Tooltip>
             <Tooltip>
@@ -198,7 +202,7 @@ function NoteCodeBlock({
                   variant="ghost"
                   size="icon-sm"
                   className="text-muted-foreground hover:text-foreground"
-                  aria-label={collapsed ? "展开代码" : "收起代码"}
+                  aria-label={collapsed ? t("notes.code.expand") : t("notes.code.collapse")}
                   aria-expanded={!collapsed}
                   onClick={() => updateCollapsed(!collapsed)}
                 >
@@ -210,7 +214,7 @@ function NoteCodeBlock({
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="whitespace-nowrap">
-                {collapsed ? "展开代码" : "收起代码"}
+                {collapsed ? t("notes.code.expand") : t("notes.code.collapse")}
               </TooltipContent>
             </Tooltip>
           </div>

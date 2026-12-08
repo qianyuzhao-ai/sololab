@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 // renderer-protocol.ts 引用了 electron；这里只测不碰 electron 的两个函数。
@@ -53,6 +54,7 @@ describe("登录 shell 的 PATH", () => {
 
 type ReleaseConfigResult = {
   appId: string;
+  extraResources: Array<{ from: string; to: string }>;
   asarUnpack: string[];
   mac: {
     entitlements: string;
@@ -83,6 +85,24 @@ describe("正式发布打包配置 electron-builder.release.mjs", () => {
 
     const cfg = mod.buildReleaseConfig({});
     expect(cfg.appId).toBe("app.sololab.desktop");
+    expect(cfg.extraResources).toEqual(
+      expect.arrayContaining([
+        { from: "resources/en.lproj", to: "en.lproj" },
+        { from: "resources/zh_CN.lproj", to: "zh_CN.lproj" },
+      ]),
+    );
+    const enStrings = readFileSync(
+      new URL("../resources/en.lproj/InfoPlist.strings", import.meta.url),
+      "utf8",
+    );
+    const zhStrings = readFileSync(
+      new URL("../resources/zh_CN.lproj/InfoPlist.strings", import.meta.url),
+      "utf8",
+    );
+    expect(enStrings).toContain("NSMicrophoneUsageDescription");
+    expect(enStrings).toContain("NSScreenCaptureUsageDescription");
+    expect(zhStrings).toContain("NSMicrophoneUsageDescription");
+    expect(zhStrings).toContain("NSScreenCaptureUsageDescription");
     expect(cfg.asarUnpack).toContain("node_modules/node-pty/**");
     expect(cfg.mac.entitlements).toBe("resources/entitlements.mac.plist");
     expect(cfg.mac.target).toEqual([

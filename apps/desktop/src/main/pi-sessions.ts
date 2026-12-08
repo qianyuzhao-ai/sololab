@@ -19,6 +19,7 @@ import type {
 } from "@sololab/agent-protocol";
 import { stripInjectedMemoryText } from "../shared/memory.ts";
 import { stripInjectedSkillsText } from "../shared/skills.ts";
+import { mt } from "./i18n/index.ts";
 
 export type PiSessionSummary = {
   sessionId: string;
@@ -270,26 +271,26 @@ export function formatPiToolTitle(toolName: string, input: unknown): string {
 
   switch (toolName.trim()) {
     case "read":
-      return fileLabel ? `读取 ${fileLabel}` : "读取文件";
+      return fileLabel ? mt("pi.tool.read", { target: fileLabel }) : mt("pi.tool.readDefault");
     case "edit":
-      return fileLabel ? `编辑 ${fileLabel}` : "编辑文件";
+      return fileLabel ? mt("pi.tool.edit", { target: fileLabel }) : mt("pi.tool.editDefault");
     case "write":
-      return fileLabel ? `写入 ${fileLabel}` : "写入文件";
+      return fileLabel ? mt("pi.tool.write", { target: fileLabel }) : mt("pi.tool.writeDefault");
     case "bash":
     case "powershell": {
       const cmd = typeof record?.command === "string" ? shortCommandPreview(record.command) : "";
-      return cmd ? `运行 ${cmd}` : "运行命令";
+      return cmd ? mt("pi.tool.run", { target: cmd }) : mt("pi.tool.runDefault");
     }
     case "grep": {
       const pattern = typeof record?.pattern === "string" ? record.pattern.trim() : "";
-      return pattern ? `搜索 ${pattern}` : "搜索内容";
+      return pattern ? mt("pi.tool.search", { target: pattern }) : mt("pi.tool.searchDefault");
     }
     case "find": {
       const pattern = typeof record?.pattern === "string" ? record.pattern.trim() : "";
-      return pattern ? `查找 ${pattern}` : "查找文件";
+      return pattern ? mt("pi.tool.find", { target: pattern }) : mt("pi.tool.findDefault");
     }
     case "ls":
-      return fileLabel ? `列出 ${fileLabel}` : "列出目录";
+      return fileLabel ? mt("pi.tool.list", { target: fileLabel }) : mt("pi.tool.listDefault");
     default:
       return toolName;
   }

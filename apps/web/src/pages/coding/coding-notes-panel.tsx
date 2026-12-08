@@ -20,6 +20,7 @@ import {
   writeNotesPanelPrefs,
 } from "../../lib/coding/notes-panel-prefs.ts";
 import { mentionRequests } from "../../lib/coding/panel-requests.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { useActiveModule } from "../app-shell.tsx";
@@ -54,6 +55,7 @@ export function CodingNotesPanel({
   onOpenInNewTab?: (id: string) => void;
   onNoteChange?: (note?: { id: string; title: string; icon?: string | null }) => void;
 }) {
+  const { t } = useT();
   const module = useActiveModule();
   const navigate = useNavigate();
   const [listOpen, setListOpen] = useState(() => initialListOpen ?? readNotesPanelPrefs().listOpen);
@@ -88,14 +90,14 @@ export function CodingNotesPanel({
   return (
     <aside
       id={showHeader ? "coding-notes" : undefined}
-      aria-label="笔记"
+      aria-label={t("coding.notesPanel.title")}
       className="h-full min-h-0 bg-background"
     >
       <div className="flex h-full min-h-0 flex-col">
         {showHeader && (
           <CodingPanelHeader
-            title="笔记"
-            closeLabel="收起右边栏"
+            title={t("coding.notesPanel.title")}
+            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={
               headerTabs ??
@@ -112,8 +114,8 @@ export function CodingNotesPanel({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label="把这篇笔记引用到对话"
-                  title="引用到对话"
+                  aria-label={t("coding.notesPanel.mentionAria")}
+                  title={t("coding.notesPanel.mentionTitle")}
                   disabled={!current}
                   onClick={() => {
                     // 把当前笔记作为 @ 内联标签插入到输入框正文，发送时自动带上页面 id 让 Agent 走笔记 MCP 读写。
@@ -133,9 +135,9 @@ export function CodingNotesPanel({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  aria-label="笔记列表"
+                  aria-label={t("coding.notesPanel.list")}
                   aria-pressed={listOpen}
-                  title="笔记列表"
+                  title={t("coding.notesPanel.list")}
                   className={cn(listOpen && "bg-accent")}
                   onClick={() => updateListOpen(!listOpen)}
                 >
@@ -149,11 +151,11 @@ export function CodingNotesPanel({
                   checked={listOpen}
                   onCheckedChange={(checked) => updateListOpen(checked === true)}
                 >
-                  显示笔记列表
+                  {t("coding.notesPanel.showList")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    笔记列表位置
+                    {t("coding.notesPanel.listPosition")}
                     <span className="flex-1 pl-4 text-right text-muted-foreground">
                       {NOTES_LIST_POSITION_LABEL[listPosition]}
                     </span>
@@ -180,14 +182,14 @@ export function CodingNotesPanel({
                     void navigate({ to: "/notes" });
                   }}
                 >
-                  在笔记页里打开
+                  {t("coding.notesPanel.openInPage")}
                 </DropdownMenuItem>
               </>
             }
           />
         )}
         {!isDesktop ? (
-          <p className="p-3 text-sm text-muted-foreground">笔记只在 Mac App 里可用</p>
+          <p className="p-3 text-sm text-muted-foreground">{t("coding.notesPanel.macOnly")}</p>
         ) : (
           // 切到笔记页时这里不渲染：Coding 页只是藏起来、没卸载，
           // 两个编辑器同时开着同一篇会各存各的、互相盖掉。切回来时按本标签记住的页面重读最新内容。

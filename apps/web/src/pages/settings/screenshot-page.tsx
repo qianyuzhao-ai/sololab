@@ -13,6 +13,7 @@ import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
@@ -89,29 +90,30 @@ function isPureModifierKey(event: KeyboardEvent): boolean {
   );
 }
 
-function permissionBadge(status: ScreenshotPermissionStatus) {
+function permissionBadge(status: ScreenshotPermissionStatus, t: (key: MessageKey) => string) {
   switch (status) {
     case "granted":
       return (
         <Badge variant="secondary" className="text-green-600 dark:text-green-400">
-          已授权
+          {t("settings.screenshot.permission.granted")}
         </Badge>
       );
     case "denied":
     case "restricted":
       return (
         <Badge variant="secondary" className="text-red-600 dark:text-red-400">
-          未授权
+          {t("settings.screenshot.permission.denied")}
         </Badge>
       );
     case "not-determined":
-      return <Badge variant="secondary">待系统授权</Badge>;
+      return <Badge variant="secondary">{t("settings.screenshot.permission.notDetermined")}</Badge>;
     default:
-      return <Badge variant="secondary">未知</Badge>;
+      return <Badge variant="secondary">{t("common.unknown")}</Badge>;
   }
 }
 
 export function ScreenshotPage() {
+  const { t } = useT();
   const [settings, setSettings] = useState<ScreenshotSettings>();
   const [permission, setPermission] = useState<ScreenshotPermissionStatus>("unknown");
   const [recording, setRecording] = useState(false);
@@ -121,26 +123,30 @@ export function ScreenshotPage() {
   const [loadError, setLoadError] = useState("");
   const recordButtonRef = useRef<HTMLButtonElement>(null);
 
-  const refreshState = useCallback(async (notify = false) => {
-    if (!isDesktop) return;
-    setRefreshing(true);
-    try {
-      const [s, p] = await Promise.all([
-        desktop().screenshot.settings(),
-        desktop().screenshot.permissionStatus(),
-      ]);
-      setSettings(s);
-      setPermission(p);
-      setLoadError("");
-      if (notify) toast.success("已刷新屏幕录制权限状态");
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "读取截屏设置失败";
-      if (notify) toast.error(message);
-      else setLoadError(message);
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+  const refreshState = useCallback(
+    async (notify = false) => {
+      if (!isDesktop) return;
+      setRefreshing(true);
+      try {
+        const [s, p] = await Promise.all([
+          desktop().screenshot.settings(),
+          desktop().screenshot.permissionStatus(),
+        ]);
+        setSettings(s);
+        setPermission(p);
+        setLoadError("");
+        if (notify) toast.success(t("settings.screenshot.refreshedToast"));
+      } catch (reason) {
+        const message =
+          reason instanceof Error ? reason.message : t("settings.screenshot.loadFailed");
+        if (notify) toast.error(message);
+        else setLoadError(message);
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     void refreshState(false);
@@ -148,21 +154,24 @@ export function ScreenshotPage() {
     return desktop().screenshot.onSettingsChanged((next) => setSettings(next));
   }, [refreshState]);
 
-  const updateSettings = useCallback(async (next: { enabled: boolean; shortcut: string }) => {
-    if (!isDesktop) return;
-    setSaving(true);
-    try {
-      const saved = await desktop().screenshot.saveSettings(next);
-      setSettings(saved);
-      if (!saved.shortcutConflict) {
-        toast.success("截屏设置已更新");
+  const updateSettings = useCallback(
+    async (next: { enabled: boolean; shortcut: string }) => {
+      if (!isDesktop) return;
+      setSaving(true);
+      try {
+        const saved = await desktop().screenshot.saveSettings(next);
+        setSettings(saved);
+        if (!saved.shortcutConflict) {
+          toast.success(t("settings.screenshot.savedToast"));
+        }
+      } catch (reason) {
+        toast.error(reason instanceof Error ? reason.message : t("settings.screenshot.saveFailed"));
+      } finally {
+        setSaving(false);
       }
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "保存截屏设置失败");
-    } finally {
-      setSaving(false);
-    }
-  }, []);
+    },
+    [t],
+  );
 
   useEffect(() => {
     if (!recording || !settings) return;
@@ -183,7 +192,7 @@ export function ScreenshotPage() {
       if (isPureModifierKey(event)) return;
       const accelerator = eventToAccelerator(event);
       if (!accelerator) {
-        setRecordingHint("组合键需包含 ⌘ / ⌥ / ⌃ 修饰键（例如 ⌘⇧A），按 Esc 取消。");
+        setRecordingHint(t("settings.screenshot.shortcut.invalidHint"));
         return;
       }
       cancelRecording();
@@ -205,18 +214,18 @@ export function ScreenshotPage() {
       window.removeEventListener("pointerdown", onPointerDown, { capture: true });
       window.removeEventListener("blur", onBlur);
     };
-  }, [recording, settings, updateSettings]);
+  }, [recording, settings, t, updateSettings]);
 
   if (!isDesktop) {
     return (
       <div className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">截屏</h1>
+          <h1 className="m-0 text-2xl font-semibold">{t("settings.screenshot.title")}</h1>
           <p className="m-0 text-sm text-muted-foreground">
-            设置全局截屏快捷键、系统录屏权限与图内文字翻译模型。
+            {t("settings.screenshot.desktopOnlySubtitle")}
           </p>
         </header>
-        <p className="text-sm text-muted-foreground">请在 Mac App 中使用截屏与快捷键设置。</p>
+        <p className="text-sm text-muted-foreground">{t("settings.screenshot.desktopOnlyHint")}</p>
       </div>
     );
   }
@@ -224,25 +233,23 @@ export function ScreenshotPage() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">截屏</h1>
-        <p className="m-0 text-sm text-muted-foreground">
-          支持在任意界面通过快捷键截屏，添加形状与标注、原位翻译图中文字、下载保存或确认直接写入剪贴板。
-        </p>
+        <h1 className="m-0 text-2xl font-semibold">{t("settings.screenshot.title")}</h1>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.screenshot.subtitle")}</p>
       </header>
 
       {!settings ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {loadError || "正在读取设置…"}
+          {loadError || t("settings.screenshot.loading")}
         </p>
       ) : (
         <>
-          <SettingsGroup title="全局快捷键">
+          <SettingsGroup title={t("settings.screenshot.group.shortcut")}>
             <SettingRow
-              title="启用全局截屏快捷键"
-              description="开启后，即使 SoloLab 在后台或隐藏状态，也能直接唤起截屏。"
+              title={t("settings.screenshot.enable.title")}
+              description={t("settings.screenshot.enable.description")}
             >
               <Switch
-                aria-label="启用全局截屏快捷键"
+                aria-label={t("settings.screenshot.enable.title")}
                 disabled={saving}
                 checked={settings.enabled}
                 onCheckedChange={(checked) => {
@@ -256,11 +263,11 @@ export function ScreenshotPage() {
             </SettingRow>
 
             <SettingRow
-              title="截屏快捷键"
+              title={t("settings.screenshot.shortcut.title")}
               description={
                 recording ? (
                   <span className="flex flex-col gap-1">
-                    <span>请直接按下含 ⌘ / ⌥ / ⌃ 的组合键，点击空白处或按 Esc 取消。</span>
+                    <span>{t("settings.screenshot.shortcut.recordingDesc")}</span>
                     {recordingHint && (
                       <span className="text-xs text-amber-600 dark:text-amber-400">
                         {recordingHint}
@@ -268,7 +275,7 @@ export function ScreenshotPage() {
                     )}
                   </span>
                 ) : (
-                  "点击按钮后按下含 ⌘ / ⌥ / ⌃ 的组合键，点击空白处或按 Esc 取消。"
+                  t("settings.screenshot.shortcut.idleDesc")
                 )
               }
             >
@@ -285,7 +292,7 @@ export function ScreenshotPage() {
                   }}
                 >
                   {recording ? (
-                    "请按下组合键…"
+                    t("settings.screenshot.shortcut.recordingBtn")
                   ) : (
                     <KbdGroup>
                       {formatShortcutForDisplay(settings.shortcut).map((key) => (
@@ -309,7 +316,7 @@ export function ScreenshotPage() {
                       });
                     }}
                   >
-                    恢复默认
+                    {t("settings.screenshot.shortcut.resetDefault")}
                   </Button>
                 )}
               </div>
@@ -322,15 +329,15 @@ export function ScreenshotPage() {
             )}
           </SettingsGroup>
 
-          <SettingsGroup title="权限与测试">
+          <SettingsGroup title={t("settings.screenshot.group.permissionTest")}>
             <SettingRow
               title={
                 <span className="inline-flex items-center gap-2">
-                  屏幕录制权限
-                  {permissionBadge(permission)}
+                  {t("settings.screenshot.permission.title")}
+                  {permissionBadge(permission, t)}
                 </span>
               }
-              description="macOS 需要授权「录屏与系统录音」才能采集其他应用窗口画面；授权后若仍无法采集，重开一次 SoloLab 即可生效。"
+              description={t("settings.screenshot.permission.description")}
             >
               <div className="flex items-center gap-2">
                 <Button
@@ -344,7 +351,7 @@ export function ScreenshotPage() {
                     aria-hidden="true"
                     className={refreshing ? "animate-spin" : undefined}
                   />
-                  刷新状态
+                  {t("settings.screenshot.permission.refresh")}
                 </Button>
                 <Button
                   type="button"
@@ -352,14 +359,14 @@ export function ScreenshotPage() {
                   variant="outline"
                   onClick={() => void desktop().screenshot.openPermissionSettings()}
                 >
-                  打开系统设置
+                  {t("settings.screenshot.permission.openSettings")}
                 </Button>
               </div>
             </SettingRow>
 
             <SettingRow
-              title="立即截屏"
-              description="马上发起一次全屏框选截图，测试当前环境与标注工具。"
+              title={t("settings.screenshot.captureNow.title")}
+              description={t("settings.screenshot.captureNow.description")}
             >
               <Button
                 type="button"
@@ -371,17 +378,17 @@ export function ScreenshotPage() {
                   }
                 }}
               >
-                开始截屏
+                {t("settings.screenshot.captureNow.action")}
               </Button>
             </SettingRow>
 
             <SettingRow
-              title="图内文字翻译模型"
-              description="截屏翻译的 API 密钥、模型与默认目标语言已统一并入「AI 模型」设置。"
+              title={t("settings.screenshot.translateModel.title")}
+              description={t("settings.screenshot.translateModel.description")}
             >
               <Button type="button" size="sm" variant="outline" asChild>
                 <Link to="/settings/ai" hash="screenshot-translate" replace>
-                  前往截屏翻译设置 ↗
+                  {t("settings.screenshot.translateModel.action")}
                 </Link>
               </Button>
             </SettingRow>

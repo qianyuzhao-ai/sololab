@@ -20,26 +20,30 @@ import {
   type SidebarSortBy,
   type SidebarViewPrefs,
 } from "../../lib/coding/sidebar-view.ts";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 
-const GROUP_BY_OPTIONS: ReadonlyArray<{ value: SidebarGroupBy; label: string }> = [
-  { value: "project", label: "项目" },
-  { value: "repo", label: "Git 仓库" },
-  { value: "agent", label: "Agent" },
-  { value: "status", label: "状态" },
-  { value: "none", label: "不分组" },
+const GROUP_BY_OPTIONS: ReadonlyArray<{ value: SidebarGroupBy; labelKey: MessageKey }> = [
+  { value: "project", labelKey: "coding.sidebar.header.project" },
+  { value: "repo", labelKey: "coding.sidebar.header.repo" },
+  { value: "agent", labelKey: "coding.sidebar.header.agent" },
+  { value: "status", labelKey: "coding.sidebar.header.status" },
+  { value: "none", labelKey: "coding.sidebar.view.groupBy.none" },
 ];
 
-const SORT_BY_OPTIONS: ReadonlyArray<{ value: SidebarSortBy; label: string }> = [
-  { value: "lastUpdated", label: "最近更新" },
-  { value: "lastPrompt", label: "最后提问" },
-  { value: "manual", label: "手动排序" },
+const SORT_BY_OPTIONS: ReadonlyArray<{ value: SidebarSortBy; labelKey: MessageKey }> = [
+  { value: "lastUpdated", labelKey: "coding.sidebar.view.sortBy.lastUpdated" },
+  { value: "lastPrompt", labelKey: "coding.sidebar.view.sortBy.lastPrompt" },
+  { value: "manual", labelKey: "coding.sidebar.view.sortBy.manual" },
 ];
 
-const LAST_ACTIVITY_OPTIONS: ReadonlyArray<{ value: SidebarLastActivityFilter; label: string }> = [
-  { value: "any", label: "不限时间" },
-  { value: "today", label: "今天" },
-  { value: "7d", label: "近 7 天" },
-  { value: "30d", label: "近 30 天" },
+const LAST_ACTIVITY_OPTIONS: ReadonlyArray<{
+  value: SidebarLastActivityFilter;
+  labelKey: MessageKey;
+}> = [
+  { value: "any", labelKey: "coding.sidebar.view.activity.any" },
+  { value: "today", labelKey: "coding.sidebar.view.activity.today" },
+  { value: "7d", labelKey: "coding.sidebar.view.activity.7d" },
+  { value: "30d", labelKey: "coding.sidebar.view.activity.30d" },
 ];
 
 function MenuSwitchRow({
@@ -53,6 +57,7 @@ function MenuSwitchRow({
   onCheckedChange: (checked: boolean) => void;
   tooltip?: string;
 }) {
+  const { t } = useT();
   return (
     <DropdownMenuItem
       className="justify-between gap-4"
@@ -68,7 +73,7 @@ function MenuSwitchRow({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label="查看自动置顶说明"
+                aria-label={t("coding.sidebar.view.autoPinInfoAria")}
                 className="inline-flex text-muted-foreground hover:text-foreground"
                 onClick={(event) => event.stopPropagation()}
               >
@@ -109,15 +114,18 @@ export function CodingSidebarViewMenu({
   onMarkAllRead: () => void;
   onRefresh: () => void;
 }) {
-  const groupLabel = GROUP_BY_OPTIONS.find((item) => item.value === prefs.groupBy)?.label ?? "项目";
-  const sortLabel =
-    SORT_BY_OPTIONS.find((item) => item.value === prefs.sortBy)?.label ?? "最近更新";
-  const lastActivityLabel =
-    LAST_ACTIVITY_OPTIONS.find((item) => item.value === prefs.filters.lastActivity)?.label ??
-    "不限时间";
+  const { t } = useT();
+  const groupOption = GROUP_BY_OPTIONS.find((item) => item.value === prefs.groupBy);
+  const groupLabel = t(groupOption?.labelKey ?? "coding.sidebar.header.project");
+  const sortOption = SORT_BY_OPTIONS.find((item) => item.value === prefs.sortBy);
+  const sortLabel = t(sortOption?.labelKey ?? "coding.sidebar.view.sortBy.lastUpdated");
+  const lastActivityOption = LAST_ACTIVITY_OPTIONS.find(
+    (item) => item.value === prefs.filters.lastActivity,
+  );
+  const lastActivityLabel = t(lastActivityOption?.labelKey ?? "coding.sidebar.view.activity.any");
   const agentFilterLabel =
     prefs.filters.agent === "all"
-      ? "全部"
+      ? t("coding.sidebar.view.all")
       : (availableAgents.find((a) => a.id === prefs.filters.agent)?.label ?? prefs.filters.agent);
   const filterActive = hasActiveSidebarFilters(prefs);
 
@@ -128,8 +136,8 @@ export function CodingSidebarViewMenu({
           variant="ghost"
           size="icon-xs"
           className="relative hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
-          aria-label="视图与排序选项"
-          title="视图与筛选选项"
+          aria-label={t("coding.sidebar.view.triggerAria")}
+          title={t("coding.sidebar.view.triggerTitle")}
           disabled={disabled}
         >
           <SlidersHorizontal />
@@ -144,7 +152,7 @@ export function CodingSidebarViewMenu({
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
-            <span className="flex-1">分组方式</span>
+            <span className="flex-1">{t("coding.sidebar.view.groupBy")}</span>
             <span className="text-xs text-muted-foreground">{groupLabel}</span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-44">
@@ -153,7 +161,7 @@ export function CodingSidebarViewMenu({
                 key={option.value}
                 onSelect={() => onChange((prev) => ({ ...prev, groupBy: option.value }))}
               >
-                <span className="flex-1">{option.label}</span>
+                <span className="flex-1">{t(option.labelKey)}</span>
                 {prefs.groupBy === option.value && <Check className="size-3.5" />}
               </DropdownMenuItem>
             ))}
@@ -162,7 +170,7 @@ export function CodingSidebarViewMenu({
 
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
-            <span className="flex-1">排序方式</span>
+            <span className="flex-1">{t("coding.sidebar.view.sortBy")}</span>
             <span className="text-xs text-muted-foreground">{sortLabel}</span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-44">
@@ -171,7 +179,7 @@ export function CodingSidebarViewMenu({
                 key={option.value}
                 onSelect={() => onChange((prev) => ({ ...prev, sortBy: option.value }))}
               >
-                <span className="flex-1">{option.label}</span>
+                <span className="flex-1">{t(option.labelKey)}</span>
                 {prefs.sortBy === option.value && <Check className="size-3.5" />}
               </DropdownMenuItem>
             ))}
@@ -179,7 +187,7 @@ export function CodingSidebarViewMenu({
         </DropdownMenuSub>
 
         <MenuSwitchRow
-          label="仅看已归档"
+          label={t("coding.sidebar.view.archivedOnly")}
           checked={prefs.archivedOnly}
           onCheckedChange={(archivedOnly) => onChange((prev) => ({ ...prev, archivedOnly }))}
         />
@@ -193,7 +201,7 @@ export function CodingSidebarViewMenu({
             onChange((prev) => ({ ...prev, advancedOpen: !prev.advancedOpen }));
           }}
         >
-          <span>高级选项</span>
+          <span>{t("coding.sidebar.view.advanced")}</span>
           {prefs.advancedOpen ? (
             <ChevronUp className="size-3.5" />
           ) : (
@@ -206,12 +214,12 @@ export function CodingSidebarViewMenu({
             <DropdownMenuSeparator />
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <span className="flex-1">筛选</span>
+                <span className="flex-1">{t("coding.sidebar.view.filter")}</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-56">
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
-                    <span className="flex-1">最近活跃</span>
+                    <span className="flex-1">{t("coding.sidebar.view.lastActivity")}</span>
                     <span className="text-xs text-muted-foreground">{lastActivityLabel}</span>
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-40">
@@ -225,7 +233,7 @@ export function CodingSidebarViewMenu({
                           }))
                         }
                       >
-                        <span className="flex-1">{option.label}</span>
+                        <span className="flex-1">{t(option.labelKey)}</span>
                         {prefs.filters.lastActivity === option.value && (
                           <Check className="size-3.5" />
                         )}
@@ -248,7 +256,7 @@ export function CodingSidebarViewMenu({
                         }))
                       }
                     >
-                      <span className="flex-1">全部</span>
+                      <span className="flex-1">{t("coding.sidebar.view.all")}</span>
                       {prefs.filters.agent === "all" && <Check className="size-3.5" />}
                     </DropdownMenuItem>
                     {availableAgents.map((agent) => (
@@ -269,7 +277,7 @@ export function CodingSidebarViewMenu({
                 </DropdownMenuSub>
 
                 <MenuSwitchRow
-                  label="显示插件入口"
+                  label={t("coding.sidebar.view.showPlugins")}
                   checked={prefs.filters.showPlugins}
                   onCheckedChange={(showPlugins) =>
                     onChange((prev) => ({
@@ -283,11 +291,11 @@ export function CodingSidebarViewMenu({
 
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <span className="flex-1">副标题</span>
+                <span className="flex-1">{t("coding.sidebar.view.subtitle")}</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-48">
                 <MenuSwitchRow
-                  label="分支 / Worktree"
+                  label={t("coding.sidebar.view.subtitleWorktree")}
                   checked={prefs.subtitle.worktree}
                   onCheckedChange={(worktree) =>
                     onChange((prev) => ({
@@ -297,7 +305,7 @@ export function CodingSidebarViewMenu({
                   }
                 />
                 <MenuSwitchRow
-                  label="所属 Agent"
+                  label={t("coding.sidebar.view.subtitleAgent")}
                   checked={prefs.subtitle.agent}
                   onCheckedChange={(agent) =>
                     onChange((prev) => ({
@@ -311,11 +319,11 @@ export function CodingSidebarViewMenu({
 
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <span className="flex-1">装饰信息</span>
+                <span className="flex-1">{t("coding.sidebar.view.decorations")}</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-48">
                 <MenuSwitchRow
-                  label="相对时间"
+                  label={t("coding.sidebar.view.relativeTime")}
                   checked={prefs.decorations.relativeTime}
                   onCheckedChange={(relativeTime) =>
                     onChange((prev) => ({
@@ -325,7 +333,7 @@ export function CodingSidebarViewMenu({
                   }
                 />
                 <MenuSwitchRow
-                  label="Agent 图标"
+                  label={t("coding.sidebar.view.agentBadge")}
                   checked={prefs.decorations.agentBadge}
                   onCheckedChange={(agentBadge) =>
                     onChange((prev) => ({
@@ -338,21 +346,21 @@ export function CodingSidebarViewMenu({
             </DropdownMenuSub>
 
             <MenuSwitchRow
-              label="自动置顶"
+              label={t("coding.sidebar.view.autoPin")}
               checked={prefs.autoPin}
-              tooltip="开启后，等待审批、正在回复或有未读回复的对话与项目会自动置顶到最上方。"
+              tooltip={t("coding.sidebar.view.autoPinTooltip")}
               onCheckedChange={(autoPin) => onChange((prev) => ({ ...prev, autoPin }))}
             />
 
             <DropdownMenuItem disabled={unreadCount === 0} onSelect={onMarkAllRead}>
-              全部标为已读
+              {t("coding.sidebar.view.markAllRead")}
             </DropdownMenuItem>
           </>
         )}
 
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onRefresh}>
-          <RefreshCw /> 刷新本机项目与会话
+          <RefreshCw /> {t("coding.sidebar.view.refresh")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

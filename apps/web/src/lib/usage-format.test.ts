@@ -22,8 +22,13 @@ describe("usage-format", () => {
     expect(formatResetCountdown("2026-12-04T07:58:00Z", now)).toBe("周期已重置，待刷新");
     expect(formatResetCountdown("2026-12-04T07:59:15Z", now)).toBe("即将重置");
     expect(formatResetCountdown("2026-12-04T08:00:30Z", now)).toBe("即将重置");
-    expect(formatResetCountdown("2026-12-04T10:13:00Z", now)).toBe("重置倒计时 2小时 13分");
-    expect(formatResetCountdown("2026-12-07T10:00:00Z", now)).toBe("重置倒计时 3天 2小时");
+    expect(formatResetCountdown("2026-12-04T10:13:00Z", now, "zh-CN")).toBe(
+      "重置倒计时 2小时 13分",
+    );
+    expect(formatResetCountdown("2026-12-07T10:00:00Z", now, "zh-CN")).toBe("重置倒计时 3天 2小时");
+    expect(formatResetCountdown(null, now, "en")).toBe("Unused this cycle");
+    expect(formatResetCountdown("2026-12-04T10:13:00Z", now, "en")).toBe("Resets in 2h 13m");
+    expect(formatResetCountdown("2026-12-07T10:00:00Z", now, "en")).toBe("Resets in 3d 2h");
 
     expect(remainingTimeRatio("5h", "2026-12-04T10:30:00Z", now)).toBeCloseTo(0.5, 4);
     expect(remainingTimeRatio("5h", null, now)).toBeNull();

@@ -1,4 +1,5 @@
 import type { VoiceSettings } from "../shared/voice.ts";
+import { mt } from "./i18n/index.ts";
 
 export type VoiceCredentials = Omit<VoiceSettings, "hasKey"> & { apiKey: string };
 
@@ -86,7 +87,7 @@ function isEnableThinkingUnsupportedError(status: number, rawText: string): bool
 
 function formatApiError(statusCode: number, text: string): string {
   const status = `HTTP ${statusCode}`;
-  if (!text.trim()) return `语音服务请求失败（${status}）`;
+  if (!text.trim()) return mt("voice.apiFailed", { status });
   try {
     const parsed = JSON.parse(text) as {
       error?: { code?: string; message?: string };
@@ -97,13 +98,13 @@ function formatApiError(statusCode: number, text: string): string {
     const message = parsed.error?.message || parsed.message;
     if (message) {
       return code
-        ? `语音服务错误（${status} / ${code}）：${message}`
-        : `语音服务错误（${status}）：${message}`;
+        ? mt("voice.apiErrorWithCode", { status, code, message })
+        : mt("voice.apiError", { status, message });
     }
   } catch {
     // 不是 JSON，直接截断原文
   }
-  return `语音服务请求失败（${status}）：${text.slice(0, 200)}`;
+  return mt("voice.apiFailedWithText", { status, text: text.slice(0, 200) });
 }
 
 async function readApiError(response: Response): Promise<string> {
@@ -111,7 +112,7 @@ async function readApiError(response: Response): Promise<string> {
     const text = await response.text();
     return formatApiError(response.status, text);
   } catch {
-    return `语音服务请求失败（HTTP ${response.status}）`;
+    return mt("voice.apiFailed", { status: `HTTP ${response.status}` });
   }
 }
 
@@ -139,11 +140,14 @@ function throwIfStreamError(chunk: {
   choices?: unknown[];
 }): void {
   if (chunk.error?.message) {
-    const label = chunk.error.code ? `（${chunk.error.code}）` : "";
-    throw new Error(`语音服务错误${label}：${chunk.error.message}`);
+    throw new Error(
+      chunk.error.code
+        ? mt("voice.streamErrorWithCode", { code: chunk.error.code, message: chunk.error.message })
+        : mt("voice.streamError", { message: chunk.error.message }),
+    );
   }
   if (chunk.code && chunk.message && !chunk.output && !chunk.choices?.length) {
-    throw new Error(`语音服务错误（${chunk.code}）：${chunk.message}`);
+    throw new Error(mt("voice.streamErrorWithCode", { code: chunk.code, message: chunk.message }));
   }
 }
 
@@ -166,7 +170,7 @@ async function readSseEvents(
 
   try {
     while (true) {
-      if (signal.aborted) throw new Error("已取消语音整理");
+      if (signal.aborted) throw new Error(mt("voice.polishCancelled"));
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });

@@ -1,4 +1,5 @@
 import type { GitBranchEntry, GitBranchesInfo, GitRemoteBranchEntry } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 
 const MAX_BRANCH_NAME_LENGTH = 255;
 
@@ -17,47 +18,47 @@ function hasControlOrForbiddenChars(value: string): boolean {
   return false;
 }
 
-/** 前端即时校验新建分支名，返回中文错误提示；合法时返回 undefined。 */
+/** 前端即时校验新建分支名，返回错误提示；合法时返回 undefined。 */
 export function validateNewBranchName(
   raw: string,
   existingLocalNames: readonly string[],
 ): string | undefined {
   const name = raw.trim();
-  if (!name) return "请输入分支名称。";
+  if (!name) return t("git.branch.validate.empty");
   if (name.length > MAX_BRANCH_NAME_LENGTH) {
-    return "分支名称过长，请控制在 255 个字符以内。";
+    return t("git.branch.validate.tooLong");
   }
   if (name.startsWith("-")) {
-    return "分支名称不能以「-」开头。";
+    return t("git.branch.validate.leadingDash");
   }
   if (name === "HEAD" || name === "@") {
-    return "不能使用保留名称作为分支名。";
+    return t("git.branch.validate.reserved");
   }
   if (name.startsWith("/") || name.endsWith("/")) {
-    return "分支名称不能以「/」开头或结尾。";
+    return t("git.branch.validate.edgeSlash");
   }
   if (name.startsWith(".") || name.endsWith(".")) {
-    return "分支名称不能以「.」开头或结尾。";
+    return t("git.branch.validate.edgeDot");
   }
   if (name.includes("//")) {
-    return "分支名称不能包含连续的「/」。";
+    return t("git.branch.validate.doubleSlash");
   }
   if (name.includes("..")) {
-    return "分支名称不能包含「..」。";
+    return t("git.branch.validate.doubleDot");
   }
   if (name.includes("@{")) {
-    return "分支名称不能包含「@{」。";
+    return t("git.branch.validate.atBrace");
   }
   if (hasControlOrForbiddenChars(name)) {
-    return "分支名称不能包含空格或 ~ ^ : ? * [ \\ 等特殊字符。";
+    return t("git.branch.validate.forbiddenChars");
   }
   for (const segment of name.split("/")) {
     if (!segment || segment.startsWith(".") || segment.endsWith(".lock")) {
-      return "分支名称的路径分段不能以「.」开头或以「.lock」结尾。";
+      return t("git.branch.validate.badSegment");
     }
   }
   if (existingLocalNames.includes(name)) {
-    return `分支「${name}」已存在，请换一个名称。`;
+    return t("git.branch.validate.exists", { name });
   }
   return undefined;
 }

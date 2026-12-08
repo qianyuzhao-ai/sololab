@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { BrowserWindow, dialog, net } from "electron";
 import type { NoteExportFormat } from "../shared/notes.ts";
+import { mt } from "./i18n/index.ts";
 
 const formats = { md: "Markdown", pdf: "PDF", html: "HTML", docx: "Word" } as const;
 
@@ -11,7 +12,7 @@ export function exportFileName(title: string, format: NoteExportFormat): string 
     .replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, "_")
     .trim()
     .replace(/^\.+|[. ]+$/g, "");
-  return `${Array.from(name || "未命名")
+  return `${Array.from(name || mt("notes.untitled"))
     .slice(0, 60)
     .join("")}.${format}`;
 }
@@ -20,14 +21,18 @@ export function exportFileName(title: string, format: NoteExportFormat): string 
 export async function readNoteExportImage(
   url: unknown,
 ): Promise<{ bytes: Uint8Array; type: string }> {
-  if (typeof url !== "string") throw new Error("图片地址不正确");
+  if (typeof url !== "string") throw new Error(mt("notes.export.invalidImageUrl"));
   const parsed = new URL(url);
-  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("不支持这个图片地址");
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    throw new Error(mt("notes.export.unsupportedImageProtocol"));
+  }
   const response = await net.fetch(parsed.href, {
     credentials: "omit",
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok || !response.body) throw new Error(`外链图片读取失败：${response.status}`);
+  if (!response.ok || !response.body) {
+    throw new Error(mt("notes.export.imageFetchFailed", { status: response.status }));
+  }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -36,7 +41,7 @@ export async function readNoteExportImage(
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 30 * 1024 * 1024) throw new Error("单张图片不能超过 30 MB");
+      if (size > 30 * 1024 * 1024) throw new Error(mt("notes.export.imageTooLarge"));
       chunks.push(value);
     }
   } finally {
@@ -84,14 +89,14 @@ export async function saveNoteExport(
   assets: unknown = [],
 ): Promise<string | null> {
   if (typeof title !== "string" || typeof format !== "string" || !Object.hasOwn(formats, format)) {
-    throw new Error("导出格式不支持");
+    throw new Error(mt("notes.export.unsupportedFormat"));
   }
   const selected = format as NoteExportFormat;
   if (selected === "docx" ? !(content instanceof Uint8Array) : typeof content !== "string") {
-    throw new Error("导出内容格式不正确");
+    throw new Error(mt("notes.export.invalidContent"));
   }
   if (!Array.isArray(assets) || (selected !== "md" && assets.length)) {
-    throw new Error("导出附件格式不正确");
+    throw new Error(mt("notes.export.invalidAssets"));
   }
   let assetSize = 0;
   for (const asset of assets) {
@@ -108,7 +113,7 @@ export async function saveNoteExport(
       !content.includes(asset.marker) ||
       !(asset.bytes instanceof Uint8Array)
     )
-      throw new Error("导出附件格式不正确");
+      throw new Error(mt("notes.export.invalidAssets"));
     assetSize += asset.bytes.byteLength;
   }
   if (
@@ -118,10 +123,10 @@ export async function saveNoteExport(
       assetSize >
     100 * 1024 * 1024
   ) {
-    throw new Error("导出内容超过 100 MB，请减少附件后重试");
+    throw new Error(mt("notes.export.tooLarge"));
   }
   const { canceled, filePath } = await dialog.showSaveDialog(owner, {
-    title: "导出笔记",
+    title: mt("notes.export.dialogTitle"),
     defaultPath: exportFileName(title, selected),
     filters: [{ name: formats[selected], extensions: [selected] }],
   });

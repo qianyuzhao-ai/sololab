@@ -7,6 +7,7 @@
  * - 用户点击「重启更新」时，先执行 prepareForInstall() 停掉子进程与数据库并隐藏窗口，再调 quitAndInstall。
  */
 import type { UpdatePhase, UpdateState } from "../shared/updater.ts";
+import { mt } from "./i18n/index.ts";
 
 const DEFAULT_INITIAL_DELAY_MS = 10_000;
 const DEFAULT_POLL_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -38,7 +39,7 @@ export type AutoUpdaterLike = {
 export type AppUpdaterOptions = {
   enabled: boolean;
   currentVersion: string;
-  disabledReason?: string;
+  disabledReason?: string | (() => string);
   initialDelayMs?: number;
   pollIntervalMs?: number;
   /** 默认延迟导入 electron-updater（CJS 兼容默认导出）。 */
@@ -65,7 +66,7 @@ function formatReleaseNotes(notes: UpdaterInfoEvent["releaseNotes"]): string | u
 function errorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   const firstLine = raw.split("\n")[0]?.trim();
-  return firstLine || "检查更新失败，请稍后重试";
+  return firstLine || mt("updater.checkFailed");
 }
 
 async function defaultLoadUpdater(): Promise<AutoUpdaterLike> {
@@ -75,13 +76,14 @@ async function defaultLoadUpdater(): Promise<AutoUpdaterLike> {
   };
   const updater = mod.default?.autoUpdater ?? mod.autoUpdater;
   if (!updater) {
-    throw new Error("electron-updater 缺少 autoUpdater 导出");
+    throw new Error(mt("updater.missingExport"));
   }
   return updater;
 }
 
 export class AppUpdater {
   readonly #enabled: boolean;
+  readonly #disabledReason: string | (() => string) | undefined;
   readonly #initialDelayMs: number;
   readonly #pollIntervalMs: number;
   readonly #loadUpdater: () => Promise<AutoUpdaterLike>;
@@ -97,6 +99,7 @@ export class AppUpdater {
 
   constructor(options: AppUpdaterOptions) {
     this.#enabled = options.enabled;
+    this.#disabledReason = options.disabledReason;
     this.#initialDelayMs = options.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
     this.#pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     this.#loadUpdater = options.loadUpdater ?? defaultLoadUpdater;
@@ -104,12 +107,20 @@ export class AppUpdater {
     this.#state = {
       phase: options.enabled ? "idle" : "disabled",
       currentVersion: options.currentVersion,
-      ...(options.enabled ? {} : { message: options.disabledReason ?? "当前构建未启用自动更新" }),
+      ...(options.enabled ? {} : { message: this.#resolveDisabledReason() }),
     };
   }
 
   getState(): UpdateState {
+    if (this.#state.phase === "disabled") {
+      return { ...this.#state, message: this.#resolveDisabledReason() };
+    }
     return { ...this.#state };
+  }
+
+  #resolveDisabledReason(): string {
+    if (typeof this.#disabledReason === "function") return this.#disabledReason();
+    return this.#disabledReason ?? mt("updater.disabledDefault");
   }
 
   subscribe(listener: (state: UpdateState) => void): () => void {
@@ -182,7 +193,7 @@ export class AppUpdater {
 
   async quitAndInstall(): Promise<void> {
     if (!this.#enabled || this.#state.phase !== "downloaded") {
-      throw new Error("还没有已下载完成的新版本");
+      throw new Error(mt("updater.notDownloaded"));
     }
     if (this.#installing) return;
     this.#installing = true;

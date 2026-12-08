@@ -22,6 +22,7 @@ import type { BuiltinMcpId } from "../shared/mcp.ts";
 import { inspectPinnedMemoryPrompt } from "../shared/memory.ts";
 import { inspectSkillsPrompt } from "../shared/skills.ts";
 import { estimateTokens } from "../shared/token-estimate.ts";
+import { type MainMessageKey, mainIntlLocale, mt } from "./i18n/index.ts";
 import type { McpManager } from "./mcp-manager.ts";
 import type { MemoryStore } from "./memory-store.ts";
 import type { SkillManager } from "./skill-manager.ts";
@@ -39,11 +40,11 @@ const MAX_RULES_PER_DIR = 50;
 const MAX_RULE_WALK_DEPTH = 3;
 const IGNORED_DIR_NAMES = new Set([".git", "node_modules", ".DS_Store"]);
 
-const BUILTIN_LABELS: Record<BuiltinMcpId, string> = {
-  sololab_notes: "笔记",
-  sololab_memory: "个人记忆",
-  sololab_canvas: "白板画布",
-  sololab_browser: "内置浏览器",
+const BUILTIN_LABEL_KEYS: Record<BuiltinMcpId, MainMessageKey> = {
+  sololab_notes: "context.mcp.notes",
+  sololab_memory: "context.mcp.memory",
+  sololab_canvas: "context.mcp.canvas",
+  sololab_browser: "context.mcp.browser",
 };
 
 type RuleFileTarget = {
@@ -204,7 +205,7 @@ export class ContextBudgetService {
         return {
           key: builtin.id,
           id: builtin.id,
-          name: BUILTIN_LABELS[builtin.id],
+          name: mt(BUILTIN_LABEL_KEYS[builtin.id]),
           source: "builtin",
           builtinId: builtin.id,
           transport: "http",
@@ -250,7 +251,7 @@ export class ContextBudgetService {
       if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
       if (a.probed !== b.probed) return a.probed ? -1 : 1;
       if (b.tokens !== a.tokens) return b.tokens - a.tokens;
-      return a.name.localeCompare(b.name, "zh-CN");
+      return a.name.localeCompare(b.name, mainIntlLocale());
     });
 
     const enabledServers = mcpServers.filter((item) => item.enabled);
@@ -342,13 +343,16 @@ export class ContextBudgetService {
     if (memoryInspection.pinnedCount > 0) {
       items.push({
         id: "sololab:memory",
-        name: "SoloLab 全局常驻记忆",
+        name: mt("context.memory.name"),
         kind: "sololab-memory",
-        sourceLabel: "SoloLab 记忆",
+        sourceLabel: mt("context.memory.source"),
         enabled: memorySettings.enabled,
         summary: memorySettings.enabled
-          ? `已启用 ${memoryInspection.includedCount}/${memoryInspection.pinnedCount} 条常驻记忆，自动注入会话上下文`
-          : `已在偏好设置中暂停（共有 ${memoryInspection.pinnedCount} 条常驻记忆）`,
+          ? mt("context.memory.enabledSummary", {
+              included: memoryInspection.includedCount,
+              pinned: memoryInspection.pinnedCount,
+            })
+          : mt("context.memory.pausedSummary", { pinned: memoryInspection.pinnedCount }),
         chars: memoryInspection.chars,
         maxChars: memoryInspection.maxChars,
         maxTokens: memoryInspection.maxTokens,
@@ -360,13 +364,14 @@ export class ContextBudgetService {
 
     const targets: RuleFileTarget[] = [];
     if (projectPath) {
+      const currentProjectLabel = mt("context.rule.currentProject");
       const projectFiles: Array<[string, string]> = [
-        ["AGENTS.md", "当前项目"],
-        ["AGENTS.override.md", "当前项目"],
-        ["CLAUDE.md", "当前项目"],
-        ["CLAUDE.local.md", "当前项目"],
-        ["GEMINI.md", "当前项目"],
-        [".cursorrules", "当前项目"],
+        ["AGENTS.md", currentProjectLabel],
+        ["AGENTS.override.md", currentProjectLabel],
+        ["CLAUDE.md", currentProjectLabel],
+        ["CLAUDE.local.md", currentProjectLabel],
+        ["GEMINI.md", currentProjectLabel],
+        [".cursorrules", currentProjectLabel],
       ];
       for (const [relPath, sourceLabel] of projectFiles) {
         targets.push({
@@ -376,11 +381,26 @@ export class ContextBudgetService {
         });
       }
       const projectRuleDirs: Array<[string, string]> = [
-        [join(projectPath, ".claude", "rules"), "当前项目 · Claude"],
-        [join(projectPath, ".gemini", "rules"), "当前项目 · Gemini"],
-        [join(projectPath, ".agents", "rules"), "当前项目 · Agents"],
-        [join(projectPath, ".agent", "rules"), "当前项目 · Agent"],
-        [join(projectPath, ".cursor", "rules"), "当前项目 · Cursor"],
+        [
+          join(projectPath, ".claude", "rules"),
+          mt("context.rule.currentProjectTool", { tool: "Claude" }),
+        ],
+        [
+          join(projectPath, ".gemini", "rules"),
+          mt("context.rule.currentProjectTool", { tool: "Gemini" }),
+        ],
+        [
+          join(projectPath, ".agents", "rules"),
+          mt("context.rule.currentProjectTool", { tool: "Agents" }),
+        ],
+        [
+          join(projectPath, ".agent", "rules"),
+          mt("context.rule.currentProjectTool", { tool: "Agent" }),
+        ],
+        [
+          join(projectPath, ".cursor", "rules"),
+          mt("context.rule.currentProjectTool", { tool: "Cursor" }),
+        ],
       ];
       for (const [dirPath, sourceLabel] of projectRuleDirs) {
         const files = await collectRuleFilesInDir(dirPath);
@@ -391,22 +411,43 @@ export class ContextBudgetService {
     }
 
     const globalFiles: Array<[string, string]> = [
-      [join(this.#homeDir, ".agents", "AGENTS.md"), "全局 · Agents"],
-      [join(this.#homeDir, ".claude", "CLAUDE.md"), "全局 · Claude"],
-      [join(this.#homeDir, ".codex", "AGENTS.md"), "全局 · Codex"],
-      [join(this.#homeDir, ".codex", "AGENTS.override.md"), "全局 · Codex"],
-      [join(this.#homeDir, ".gemini", "GEMINI.md"), "全局 · Gemini"],
-      [join(this.#homeDir, ".pi", "agent", "AGENTS.md"), "全局 · Pi"],
+      [
+        join(this.#homeDir, ".agents", "AGENTS.md"),
+        mt("context.rule.globalTool", { tool: "Agents" }),
+      ],
+      [
+        join(this.#homeDir, ".claude", "CLAUDE.md"),
+        mt("context.rule.globalTool", { tool: "Claude" }),
+      ],
+      [
+        join(this.#homeDir, ".codex", "AGENTS.md"),
+        mt("context.rule.globalTool", { tool: "Codex" }),
+      ],
+      [
+        join(this.#homeDir, ".codex", "AGENTS.override.md"),
+        mt("context.rule.globalTool", { tool: "Codex" }),
+      ],
+      [
+        join(this.#homeDir, ".gemini", "GEMINI.md"),
+        mt("context.rule.globalTool", { tool: "Gemini" }),
+      ],
+      [
+        join(this.#homeDir, ".pi", "agent", "AGENTS.md"),
+        mt("context.rule.globalTool", { tool: "Pi" }),
+      ],
     ];
     for (const [filePath, sourceLabel] of globalFiles) {
       targets.push({ path: filePath, kind: "global-rule", sourceLabel });
     }
 
     const globalRuleDirs: Array<[string, string]> = [
-      [join(this.#homeDir, ".claude", "rules"), "全局 · Claude"],
-      [join(this.#homeDir, ".gemini", "rules"), "全局 · Gemini"],
-      [join(this.#homeDir, ".gemini", "antigravity", "rules"), "全局 · Antigravity"],
-      [join(this.#homeDir, ".agents", "rules"), "全局 · Agents"],
+      [join(this.#homeDir, ".claude", "rules"), mt("context.rule.globalTool", { tool: "Claude" })],
+      [join(this.#homeDir, ".gemini", "rules"), mt("context.rule.globalTool", { tool: "Gemini" })],
+      [
+        join(this.#homeDir, ".gemini", "antigravity", "rules"),
+        mt("context.rule.globalTool", { tool: "Antigravity" }),
+      ],
+      [join(this.#homeDir, ".agents", "rules"), mt("context.rule.globalTool", { tool: "Agents" })],
     ];
     for (const [dirPath, sourceLabel] of globalRuleDirs) {
       const files = await collectRuleFilesInDir(dirPath);
@@ -460,7 +501,7 @@ export class ContextBudgetService {
         if (aIsProj !== bIsProj) return aIsProj ? -1 : 1;
       }
       if (b.tokens !== a.tokens) return b.tokens - a.tokens;
-      return a.name.localeCompare(b.name, "zh-CN");
+      return a.name.localeCompare(b.name, mainIntlLocale());
     });
 
     const enabledItems = items.filter((item) => item.enabled);

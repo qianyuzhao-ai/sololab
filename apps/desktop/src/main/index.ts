@@ -37,6 +37,7 @@ import {
   channels,
   type DesktopNotificationInput,
   type DesktopNotificationKind,
+  isLocalePreference,
   type NoteBlock,
   type RequestPermissionOutcome,
   type ScreenshotSettings,
@@ -97,6 +98,8 @@ import {
   gitUnstage,
   gitUpdateBranch,
 } from "./git-operations.ts";
+import { mt } from "./i18n/index.ts";
+import { MainLocaleStore, registerMainLocaleStore } from "./locale.ts";
 import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
 import {
@@ -148,6 +151,11 @@ import {
 
 // 先定名字和数据目录（开发版叫 SoloLab Dev），下面用到 userData 的地方才拿到对的路径。
 setAppIdentity();
+const mainLocale = new MainLocaleStore({
+  filePath: join(app.getPath("userData"), "locale.json"),
+  getSystemLocale: () => app.getLocale(),
+});
+registerMainLocaleStore(mainLocale);
 const aiSettings = new AISettingsStore(
   join(app.getPath("userData"), "ai-settings.json"),
   new NotesAIKeychain(`${app.getName()}.ai`),
@@ -243,6 +251,7 @@ const usageQuota = new UsageQuotaService({
 });
 const usageTray = new UsageTrayController({
   getUrl: () => new URL("tray/usage", rendererUrl ?? APP_URL).toString(),
+  locale: mainLocale.getLocale(),
   onOpen: () => {
     void usageQuota.refreshIfStale();
   },
@@ -613,7 +622,7 @@ function registerIpc() {
     const window = mainWindow;
     if (!window) return null;
     const result = await dialog.showOpenDialog(window, {
-      title: "选择 Coding 项目目录",
+      title: mt("dialog.pickProject"),
       properties: ["openDirectory", "createDirectory"],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
@@ -1588,6 +1597,10 @@ function registerIpc() {
     if (theme !== "system" && theme !== "light" && theme !== "dark") throw new Error("未知主题");
     nativeTheme.themeSource = theme satisfies ThemeSource;
   });
+  handle(channels.appSetLocale, (_event, locale: unknown) => {
+    if (!isLocalePreference(locale)) throw new Error("未知语言偏好");
+    mainLocale.setPreference(locale);
+  });
   handle(channels.notificationsShow, (_event, input: unknown) =>
     desktopNotifications.show(notificationInput(input)),
   );
@@ -1656,7 +1669,7 @@ function registerIpc() {
     return skillManager.setEnabled(string(id), enabled);
   });
   handle(channels.skillsCreate, (_event, input: unknown) => skillManager.create(input));
-  handle(channels.skillsPickImportSource, () => pickFolderDialog("选择要导入的 Skill 文件夹"));
+  handle(channels.skillsPickImportSource, () => pickFolderDialog(mt("dialog.pickSkillFolder")));
   handle(channels.skillsInspectImportSource, (_event, sourcePath: unknown) =>
     skillManager.inspectImportSource(string(sourcePath)),
   );
@@ -1823,15 +1836,24 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(async () => {
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        buildAppMenuTemplate({
-          appName: app.name,
-          isMac: process.platform === "darwin",
-          onOpenSettings: () => openMainRoute("/settings/general"),
-        }),
-      ),
-    );
+    const refreshAppMenu = () => {
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate(
+          buildAppMenuTemplate({
+            appName: app.name,
+            isMac: process.platform === "darwin",
+            locale: mainLocale.getLocale(),
+            onOpenSettings: () => openMainRoute("/settings/general"),
+          }),
+        ),
+      );
+    };
+    refreshAppMenu();
+    usageTray.setLocale(mainLocale.getLocale());
+    mainLocale.subscribe((nextLocale) => {
+      refreshAppMenu();
+      usageTray.setLocale(nextLocale);
+    });
     if (!rendererUrl) handleAppProtocol(rendererRoot);
     // 从 Finder 打开时没有 Homebrew 这些 PATH，先从登录 shell 读一次，Codex 和终端才找得到命令。
     if (app.isPackaged) await loadShellPath();
@@ -1914,9 +1936,8 @@ if (!app.requestSingleInstanceLock()) {
 const appUpdater = new AppUpdater({
   enabled: app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")),
   currentVersion: app.getVersion(),
-  disabledReason: app.isPackaged
-    ? "本机打包版本未配置更新源，请使用 GitHub Releases 安装包"
-    : "开发模式不检查自动更新",
+  disabledReason: () =>
+    app.isPackaged ? mt("updater.disabledLocalBuild") : mt("updater.disabledDev"),
   prepareForInstall: async () => {
     await prepareForQuit();
   },

@@ -1,5 +1,6 @@
 import { RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "../lib/i18n/index.ts";
 import { Button } from "./ui/button.tsx";
 import {
   Dialog,
@@ -28,12 +29,9 @@ export interface ImagePreviewDialogProps {
  * - 基于 shadcn Dialog，支持 Esc 或点击遮罩关闭；
  * - 支持工具栏缩放、快捷键（+/- 缩放、0 还原）以及双击图片在适配窗口与 200% 之间切换。
  */
-export function ImagePreviewDialog({
-  open,
-  onOpenChange,
-  src,
-  alt = "图片",
-}: ImagePreviewDialogProps) {
+export function ImagePreviewDialog({ open, onOpenChange, src, alt }: ImagePreviewDialogProps) {
+  const { t } = useT();
+  const effectiveAlt = alt ?? t("imagePreview.defaultAlt");
   const [scale, setScale] = useState<number>(DEFAULT_SCALE);
   const [fitWidth, setFitWidth] = useState<number>();
   const imgRef = useRef<HTMLImageElement>(null);
@@ -118,19 +116,19 @@ export function ImagePreviewDialog({
         className="flex max-h-[92vh] w-fit max-w-[92vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-[92vw]"
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>{alt}</DialogTitle>
-          <DialogDescription>图片大图预览，支持缩放、双击放大与按 Esc 关闭。</DialogDescription>
+          <DialogTitle>{effectiveAlt}</DialogTitle>
+          <DialogDescription>{t("imagePreview.description")}</DialogDescription>
         </DialogHeader>
 
         <div className="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-3 py-2">
-          <span className="truncate text-xs font-medium text-muted-foreground">{alt}</span>
+          <span className="truncate text-xs font-medium text-muted-foreground">{effectiveAlt}</span>
           <div className="flex shrink-0 items-center gap-1">
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="缩小图片"
-              title="缩小（-）"
+              aria-label={t("imagePreview.zoomOutAria")}
+              title={t("imagePreview.zoomOutTitle")}
               disabled={scale <= MIN_SCALE}
               onClick={zoomOut}
             >
@@ -140,8 +138,8 @@ export function ImagePreviewDialog({
               type="button"
               variant="ghost"
               size="xs"
-              aria-label="重置缩放"
-              title="恢复适配窗口（0）"
+              aria-label={t("imagePreview.resetZoomAria")}
+              title={t("imagePreview.resetZoomTitle")}
               className="min-w-12 px-1.5 font-mono text-xs tabular-nums"
               onClick={resetZoom}
             >
@@ -151,8 +149,8 @@ export function ImagePreviewDialog({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="放大图片"
-              title="放大（+）"
+              aria-label={t("imagePreview.zoomInAria")}
+              title={t("imagePreview.zoomInTitle")}
               disabled={scale >= MAX_SCALE}
               onClick={zoomIn}
             >
@@ -163,8 +161,8 @@ export function ImagePreviewDialog({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="恢复默认大小"
-                title="恢复适配窗口（0）"
+                aria-label={t("imagePreview.restoreDefaultAria")}
+                title={t("imagePreview.resetZoomTitle")}
                 onClick={resetZoom}
               >
                 <RotateCcw />
@@ -175,8 +173,8 @@ export function ImagePreviewDialog({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="关闭预览"
-                title="关闭（Esc）"
+                aria-label={t("imagePreview.closeAria")}
+                title={t("imagePreview.closeTitle")}
               >
                 <X />
               </Button>
@@ -188,12 +186,12 @@ export function ImagePreviewDialog({
           <img
             ref={imgRef}
             src={src}
-            alt={alt}
+            alt={effectiveAlt}
             onLoad={() => {
               if (scale === DEFAULT_SCALE) captureFitWidth();
             }}
             onDoubleClick={toggleDoubleClickZoom}
-            title={zoomed ? "双击恢复适配窗口" : "双击放大查看"}
+            title={zoomed ? t("imagePreview.doubleClickFit") : t("imagePreview.doubleClickZoom")}
             style={
               zoomed
                 ? {

@@ -17,6 +17,7 @@ import { Switch } from "../../components/ui/switch.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { splitCommandLine } from "../../lib/coding/launch-config.ts";
 import { connectAgent, refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { useSettingsUnsavedGuard } from "./settings-layout.tsx";
 
@@ -98,6 +99,7 @@ export function buildAgentConfigInput(input: {
 }
 
 export function CodingEditorSettingsPage() {
+  const { t } = useT();
   const [snapshot, setSnapshot] = useState<AgentConfigSnapshot | undefined>(() => cachedSnapshot);
   const [presetId, setPresetId] = useState<AgentPresetId>(
     () =>
@@ -127,38 +129,41 @@ export function CodingEditorSettingsPage() {
       .writeText(value)
       .then(() => {
         setCopiedId(key);
-        toast.success("已复制命令到剪贴板");
+        toast.success(t("settings.agent.copiedToast"));
         setTimeout(() => {
           setCopiedId((current) => (current === key ? null : current));
         }, 1500);
       })
       .catch(() => {
-        toast.error("复制命令失败，请检查剪贴板权限");
+        toast.error(t("settings.agent.copyFailed"));
       });
   };
 
-  const probeAll = useCallback(async (presetIds: readonly AgentPresetId[], notify = false) => {
-    if (!isDesktop) return {};
-    setProbing(true);
-    try {
-      const results = await Promise.allSettled(
-        presetIds.map((id) => desktop().agent.probeAgent(id)),
-      );
-      const next: Partial<Record<AgentPresetId, AgentProbeResult>> = {};
-      results.forEach((outcome, index) => {
-        const id = presetIds[index];
-        if (id && outcome.status === "fulfilled") {
-          next[id] = outcome.value;
-        }
-      });
-      cachedProbes = { ...cachedProbes, ...next };
-      setProbes((prev) => ({ ...prev, ...next }));
-      if (notify) toast.success("已完成本机 CLI 检测");
-      return next;
-    } finally {
-      setProbing(false);
-    }
-  }, []);
+  const probeAll = useCallback(
+    async (presetIds: readonly AgentPresetId[], notify = false) => {
+      if (!isDesktop) return {};
+      setProbing(true);
+      try {
+        const results = await Promise.allSettled(
+          presetIds.map((id) => desktop().agent.probeAgent(id)),
+        );
+        const next: Partial<Record<AgentPresetId, AgentProbeResult>> = {};
+        results.forEach((outcome, index) => {
+          const id = presetIds[index];
+          if (id && outcome.status === "fulfilled") {
+            next[id] = outcome.value;
+          }
+        });
+        cachedProbes = { ...cachedProbes, ...next };
+        setProbes((prev) => ({ ...prev, ...next }));
+        if (notify) toast.success(t("settings.agent.probeDoneToast"));
+        return next;
+      } finally {
+        setProbing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -186,13 +191,13 @@ export function CodingEditorSettingsPage() {
         setPresetId(normalized.activePresetId);
         setEnabledPresetIds(normalized.enabledPresetIds);
       } catch {
-        if (active) setLoadError("无法读取 ACP Agent 配置。");
+        if (active) setLoadError(t("settings.agent.loadError"));
       }
     })();
     return () => {
       active = false;
     };
-  }, [probeAll]);
+  }, [probeAll, t]);
 
   const savedSelection = useMemo(
     () =>
@@ -221,10 +226,7 @@ export function CodingEditorSettingsPage() {
     return count;
   }, [enabledPresetIds, presetId, savedSelection, snapshot, visiblePresets]);
 
-  useSettingsUnsavedGuard(
-    pendingChangeCount > 0,
-    "ACP Agent 变更尚未应用，离开后改动将丢失，确定放弃吗？",
-  );
+  useSettingsUnsavedGuard(pendingChangeCount > 0, t("settings.agent.unsavedGuard"));
 
   const togglePreset = (targetId: AgentPresetId, checked: boolean) => {
     setEnabledPresetIds((prev) => {
@@ -278,12 +280,14 @@ export function CodingEditorSettingsPage() {
           await probeAll(savedVisibleIds);
           await connectAgent({ forceReconnect: true }).catch(() => {});
           await refreshAgentStatus().catch(() => {});
-          const names = saved.enabledPresets.map((item) => item.name).join("、");
-          toast.success(`已应用 ACP Agent 配置（默认：${saved.activePreset.name}）`, {
-            description: `已启用：${names}`,
+          const names = saved.enabledPresets
+            .map((item) => item.name)
+            .join(t("settings.agent.listSeparator"));
+          toast.success(t("settings.agent.appliedToast", { name: saved.activePreset.name }), {
+            description: t("settings.agent.appliedDesc", { names }),
           });
         } catch (reason) {
-          toast.error(reason instanceof Error ? reason.message : "保存配置失败，请重试。");
+          toast.error(reason instanceof Error ? reason.message : t("settings.agent.saveFailed"));
         } finally {
           busy.current = false;
           setSaving(false);
@@ -292,16 +296,16 @@ export function CodingEditorSettingsPage() {
     >
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">ACP Agent</h1>
-          <p className="m-0 text-sm text-muted-foreground">
-            管理受支持的本机官方 ACP CLI，启用后可在 Coding 工作台汇总会话并随时切换。SoloLab
-            只拉起本机命令，不触碰任何登录凭据。
-          </p>
+          <h1 className="m-0 text-2xl font-semibold">{t("settings.agent.title")}</h1>
+          <p className="m-0 text-sm text-muted-foreground">{t("settings.agent.subtitle")}</p>
         </div>
         {isDesktop && snapshot && (
           <div className="flex shrink-0 items-center gap-2">
             <span className="text-xs text-muted-foreground">
-              已启用 {enabledPresetIds.length} · 已安装 {installedCount}
+              {t("settings.agent.counts", {
+                enabled: enabledPresetIds.length,
+                installed: installedCount,
+              })}
             </span>
             <Button
               type="button"
@@ -316,17 +320,17 @@ export function CodingEditorSettingsPage() {
               }
             >
               <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
-              重新检测
+              {t("settings.agent.reprobe")}
             </Button>
           </div>
         )}
       </header>
 
       {!isDesktop ? (
-        <p className="text-sm text-muted-foreground">请在 Mac App 中配置 ACP Agent。</p>
+        <p className="text-sm text-muted-foreground">{t("settings.agent.desktopOnly")}</p>
       ) : !snapshot ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {loadError || "正在读取设置…"}
+          {loadError || t("settings.agent.loading")}
         </p>
       ) : (
         <fieldset disabled={saving} className="flex min-w-0 flex-col gap-5">
@@ -345,33 +349,33 @@ export function CodingEditorSettingsPage() {
               const installCmd = INSTALL_COMMANDS[entry.id];
               const formattedVersion = formatProbeVersion(probe?.version);
               const versionLabel = !hasProbe
-                ? "检测中…"
+                ? t("settings.agent.version.probing")
                 : installed
-                  ? (formattedVersion ?? "已安装")
-                  : "未安装";
+                  ? (formattedVersion ?? t("settings.agent.version.installed"))
+                  : t("settings.agent.version.notInstalled");
 
               const pendingReason =
                 !wasEnabled && enabled
-                  ? "待应用 · 将启用"
+                  ? t("settings.agent.pending.enable")
                   : wasEnabled && !enabled
-                    ? "待应用 · 将停用"
+                    ? t("settings.agent.pending.disable")
                     : !wasDefault && isDefault
-                      ? "待应用 · 将设为默认"
+                      ? t("settings.agent.pending.default")
                       : null;
 
               const statusText =
                 pendingReason ??
                 (!hasProbe
                   ? enabled
-                    ? "已启用"
-                    : "检测中…"
+                    ? t("settings.agent.status.enabled")
+                    : t("settings.agent.status.probing")
                   : enabled
                     ? installed
-                      ? "已启用"
-                      : "已启用 · 未安装"
+                      ? t("settings.agent.status.enabled")
+                      : t("settings.agent.status.enabledNotInstalled")
                     : installed
-                      ? "已安装 · 未启用"
-                      : "未安装");
+                      ? t("settings.agent.status.installedDisabled")
+                      : t("settings.agent.status.notInstalled"));
 
               const statusTextClass = pendingReason
                 ? "text-amber-600 dark:text-amber-400"
@@ -385,7 +389,7 @@ export function CodingEditorSettingsPage() {
 
               const switchControl = (
                 <Switch
-                  aria-label={`启用 ${entry.name}`}
+                  aria-label={t("settings.agent.enableAria", { name: entry.name })}
                   checked={enabled}
                   disabled={isOnlyEnabled}
                   onCheckedChange={(checked) => togglePreset(entry.id, checked)}
@@ -409,7 +413,7 @@ export function CodingEditorSettingsPage() {
                       <span className="truncate text-sm font-medium">{entry.name}</span>
                       {isDefault && (
                         <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
-                          默认
+                          {t("settings.agent.defaultBadge")}
                         </Badge>
                       )}
                       {enabled && !isDefault && (
@@ -421,7 +425,7 @@ export function CodingEditorSettingsPage() {
                           onClick={() => setPresetId(entry.id)}
                         >
                           <Star aria-hidden="true" className="size-3" />
-                          设为默认
+                          {t("settings.agent.setDefault")}
                         </Button>
                       )}
                     </div>
@@ -430,7 +434,7 @@ export function CodingEditorSettingsPage() {
                         <TooltipTrigger asChild>
                           <span className="inline-flex">{switchControl}</span>
                         </TooltipTrigger>
-                        <TooltipContent>至少保留 1 个已启用的 ACP Agent</TooltipContent>
+                        <TooltipContent>{t("settings.agent.keepOneTooltip")}</TooltipContent>
                       </Tooltip>
                     ) : (
                       switchControl
@@ -490,7 +494,7 @@ export function CodingEditorSettingsPage() {
                               type="button"
                               size="icon-xs"
                               variant="ghost"
-                              aria-label={`${entry.name} 更多操作`}
+                              aria-label={t("settings.agent.moreActionsAria", { name: entry.name })}
                             >
                               <EllipsisVertical className="size-3.5" />
                             </Button>
@@ -499,7 +503,7 @@ export function CodingEditorSettingsPage() {
                             {enabled && !isDefault && (
                               <DropdownMenuItem onSelect={() => setPresetId(entry.id)}>
                                 <Star aria-hidden="true" />
-                                设为新建聊天默认
+                                {t("settings.agent.setDefaultForNewChat")}
                               </DropdownMenuItem>
                             )}
                             {loginCmd && (
@@ -507,7 +511,7 @@ export function CodingEditorSettingsPage() {
                                 onSelect={() => copyCommand(`login-${entry.id}`, loginCmd)}
                               >
                                 <Terminal aria-hidden="true" />
-                                复制登录命令
+                                {t("settings.agent.copyLoginCmd")}
                               </DropdownMenuItem>
                             )}
                             {cmdText && (
@@ -515,13 +519,13 @@ export function CodingEditorSettingsPage() {
                                 onSelect={() => copyCommand(`cmd-${entry.id}`, cmdText)}
                               >
                                 <Copy aria-hidden="true" />
-                                复制启动命令
+                                {t("settings.agent.copyStartCmd")}
                               </DropdownMenuItem>
                             )}
                             {(enabled || loginCmd || cmdText) && <DropdownMenuSeparator />}
                             <DropdownMenuItem onSelect={() => void probeAll([entry.id], true)}>
                               <RefreshCw aria-hidden="true" />
-                              重新检测该 CLI
+                              {t("settings.agent.reprobeSingle")}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -533,10 +537,12 @@ export function CodingEditorSettingsPage() {
                           size="xs"
                           variant="outline"
                           className="w-full border-green-600/60 text-green-600 hover:bg-green-600/10 dark:border-green-400/50 dark:text-green-400"
-                          title={`复制安装命令：${installCmd}`}
+                          title={t("settings.agent.copyInstallCmdTitle", { cmd: installCmd })}
                           onClick={() => copyCommand(`install-${entry.id}`, installCmd)}
                         >
-                          {copiedId === `install-${entry.id}` ? "已复制安装命令" : "复制安装命令"}
+                          {copiedId === `install-${entry.id}`
+                            ? t("settings.agent.copiedInstallCmd")
+                            : t("settings.agent.copyInstallCmd")}
                         </Button>
                       )}
                     </div>
@@ -549,7 +555,7 @@ export function CodingEditorSettingsPage() {
                           size="xs"
                           variant="ghost"
                           className="h-6 max-w-44 gap-1 px-1.5 text-muted-foreground hover:text-foreground"
-                          title={`复制登录命令：${loginCmd}`}
+                          title={t("settings.agent.copyLoginCmdTitle", { cmd: loginCmd })}
                           onClick={() => copyCommand(`login-${entry.id}`, loginCmd)}
                         >
                           {copiedId === `login-${entry.id}` ? (
@@ -571,9 +577,7 @@ export function CodingEditorSettingsPage() {
             })}
           </div>
 
-          <p className="m-0 text-xs text-muted-foreground">
-            至少保留 1 个已启用的 ACP Agent；仅剩 1 项时不可关闭。
-          </p>
+          <p className="m-0 text-xs text-muted-foreground">{t("settings.agent.keepOneHint")}</p>
 
           {pendingChangeCount > 0 && (
             <div className="sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover/95 px-4 py-3 shadow-md backdrop-blur-xs">
@@ -583,15 +587,17 @@ export function CodingEditorSettingsPage() {
                   className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
                 />
                 <span className="truncate text-foreground">
-                  有 {pendingChangeCount} 项未应用改动 · 应用后将重新连接 ACP Agent
+                  {t("settings.agent.pendingBanner", { count: pendingChangeCount })}
                 </span>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={resetDraft}>
-                  放弃改动
+                  {t("settings.agent.discardChanges")}
                 </Button>
                 <Button type="submit" size="sm">
-                  {saving ? "保存并应用中…" : "保存并应用"}
+                  {saving
+                    ? t("settings.agent.savingAndApplying")
+                    : t("settings.agent.saveAndApply")}
                 </Button>
               </div>
             </div>

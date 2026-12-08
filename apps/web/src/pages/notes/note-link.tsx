@@ -2,6 +2,7 @@ import { createReactInlineContentSpec } from "@blocknote/react";
 import { NOTE_LINK_TYPE, type PageTreeNode } from "@sololab/desktop/api";
 import { FileText } from "lucide-react";
 import { createContext, useContext } from "react";
+import { useT } from "../../lib/i18n/index.ts";
 import { PageIcon } from "./page-icon.tsx";
 import { flattenPages } from "./page-tree.ts";
 
@@ -37,13 +38,14 @@ export const NoteLinksContext = createContext<{
 } | null>(null);
 
 function NoteLink({ id }: { id: string }) {
+  const { t } = useT();
   const links = useContext(NoteLinksContext);
   const target = links?.find(id);
   if (!links || !target) {
     return (
       <span className="inline-flex items-center gap-1 text-muted-foreground">
         <FileText aria-hidden="true" className="size-[1em] shrink-0" />
-        {links ? "已删除的笔记" : "笔记链接"}
+        {links ? t("notes.link.deleted") : t("notes.link.fallback")}
       </span>
     );
   }

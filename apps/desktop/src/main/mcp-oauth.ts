@@ -26,6 +26,8 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { z } from "zod";
 import type { McpKeyValue, McpOAuthStatus } from "../shared/mcp.ts";
+import { mt } from "./i18n/index.ts";
+import { getMainLocale } from "./locale.ts";
 
 const DEFAULT_AUTH_TIMEOUT_MS = 180_000;
 const TOKEN_REFRESH_BUFFER_MS = 60_000;
@@ -103,9 +105,10 @@ function escapeHtml(text: string): string {
 
 function renderCallbackHtml(options: { title: string; message: string; ok: boolean }): string {
   const accent = options.ok ? "#10b981" : "#ef4444";
-  const badge = options.ok ? "授权成功" : "授权未完成";
+  const badge = options.ok ? mt("oauth.badge.ok") : mt("oauth.badge.fail");
+  const lang = getMainLocale();
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${lang}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -432,7 +435,7 @@ export class McpOAuthManager {
     const client = new Client({ name: "sololab-oauth", version: "1.0.0" });
 
     let cancelled = false;
-    let cancelReason = "已取消浏览器授权";
+    let cancelReason = mt("oauth.cancelled");
     const cancelEntry: PendingAuthorization = {
       cancel: (reason?: string) => {
         cancelled = true;
@@ -450,11 +453,12 @@ export class McpOAuthManager {
       } catch (error) {
         if (browserOpenError) {
           throw new Error(
-            `无法打开系统默认浏览器进行授权：${
-              browserOpenError instanceof Error
-                ? browserOpenError.message
-                : String(browserOpenError)
-            }`,
+            mt("oauth.openBrowserFailed", {
+              detail:
+                browserOpenError instanceof Error
+                  ? browserOpenError.message
+                  : String(browserOpenError),
+            }),
           );
         }
         if (!(error instanceof UnauthorizedError) || !openedBrowser) {
@@ -490,13 +494,13 @@ export class McpOAuthManager {
       const entry = this.#pending.get(key);
       if (entry) {
         this.#pending.delete(key);
-        entry.cancel("已取消浏览器授权");
+        entry.cancel(mt("oauth.cancelled"));
       }
       return;
     }
     for (const [key, entry] of this.#pending) {
       this.#pending.delete(key);
-      entry.cancel("已取消浏览器授权");
+      entry.cancel(mt("oauth.cancelled"));
     }
   }
 
@@ -644,12 +648,12 @@ export class McpOAuthManager {
         res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           renderCallbackHtml({
-            title: "授权已被拒绝或失败",
-            message: `${description}。你可以关闭此页面并返回 SoloLab 重试。`,
+            title: mt("oauth.deniedTitle"),
+            message: mt("oauth.deniedBody", { description }),
             ok: false,
           }),
         );
-        finishError(new Error(`OAuth 授权失败：${description}`));
+        finishError(new Error(mt("oauth.deniedError", { description })));
         return;
       }
 
@@ -660,12 +664,12 @@ export class McpOAuthManager {
         res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           renderCallbackHtml({
-            title: "缺少授权码",
-            message: "回调地址中未包含授权码（code），请返回 SoloLab 重试。",
+            title: mt("oauth.missingCodeTitle"),
+            message: mt("oauth.missingCodeBody"),
             ok: false,
           }),
         );
-        finishError(new Error("OAuth 回调缺少授权码（code）"));
+        finishError(new Error(mt("oauth.missingCodeError")));
         return;
       }
 
@@ -673,20 +677,20 @@ export class McpOAuthManager {
         res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           renderCallbackHtml({
-            title: "授权校验失败",
-            message: "回调 state 参数不匹配，请关闭此页面并在 SoloLab 中重新发起授权。",
+            title: mt("oauth.stateMismatchTitle"),
+            message: mt("oauth.stateMismatchBody"),
             ok: false,
           }),
         );
-        finishError(new Error("OAuth 回调 state 校验失败"));
+        finishError(new Error(mt("oauth.stateMismatchError")));
         return;
       }
 
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(
         renderCallbackHtml({
-          title: "MCP 授权已完成",
-          message: "SoloLab 已收到授权凭证，你可以关闭此标签页并返回 SoloLab。",
+          title: mt("oauth.successTitle"),
+          message: mt("oauth.successBody"),
           ok: true,
         }),
       );
@@ -711,7 +715,7 @@ export class McpOAuthManager {
         expectedStateRef = expectedState;
         if (!settled) {
           timer = setTimeout(() => {
-            finishError(new Error("等待浏览器 OAuth 授权超时，请重新点击授权并在浏览器中完成确认"));
+            finishError(new Error(mt("oauth.timeout")));
           }, timeoutMs);
         }
         return codePromise;

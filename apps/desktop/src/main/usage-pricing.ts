@@ -6,6 +6,7 @@
  */
 
 import type { UsagePriceItem } from "../shared/usage.ts";
+import { mt } from "./i18n/index.ts";
 
 export type ModelPrice = {
   /** 非缓存输入单价（USD / 1M tokens）。 */
@@ -109,7 +110,7 @@ export function listModelPrices(): UsagePriceItem[] {
       ...rule.price,
     })),
     {
-      label: "其他模型（默认兜底）",
+      label: mt("usage.pricing.fallback"),
       pattern: "*",
       ...FALLBACK_PRICE,
     },

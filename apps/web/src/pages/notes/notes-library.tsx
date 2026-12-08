@@ -29,43 +29,35 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "../../components/ui/input-group.tsx";
+import { type AppLocale, formatLocaleDate, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 import { RowContextMenu, RowMenuButton } from "../coding/row-actions.tsx";
 import { PageIcon } from "./page-icon.tsx";
 import { buildLibraryRows, collectParentIds, countPages } from "./page-tree.ts";
 import { HighlightedText } from "./page-tree-row.tsx";
 
-const sameYearDate = new Intl.DateTimeFormat("zh-CN", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const otherYearDate = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
-
-const fullDate = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function formatUpdatedAt(iso?: string): { short: string; full: string } | undefined {
+function formatUpdatedAt(
+  iso: string | undefined,
+  locale: AppLocale,
+): { short: string; full: string } | undefined {
   if (!iso) return undefined;
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return undefined;
   const date = new Date(ts);
   const short =
     date.getFullYear() === new Date().getFullYear()
-      ? sameYearDate.format(date)
-      : otherYearDate.format(date);
-  return { short, full: fullDate.format(date) };
+      ? formatLocaleDate(
+          date,
+          { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+          locale,
+        )
+      : formatLocaleDate(date, { year: "numeric", month: "numeric", day: "numeric" }, locale);
+  const full = formatLocaleDate(
+    date,
+    { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+    locale,
+  );
+  return { short, full };
 }
 
 function hasAnyUpdatedAt(nodes: PageTreeNode[]): boolean {
@@ -91,6 +83,7 @@ export function NotesLibraryPage({
   onRequestMove: (id: string) => void;
   onRemove: (id: string) => void;
 }) {
+  const { t, locale } = useT();
   const [query, setQuery] = useState("");
   // 默认全部展开，只记被用户手动收起来的父页面 id。
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -101,9 +94,10 @@ export function NotesLibraryPage({
 
   const terms = useMemo(() => query.trim().split(/\s+/).filter(Boolean), [query]);
   const filtering = terms.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换界面语言时刷新无标题页面的兜底文案。
   const rows = useMemo(
     () => buildLibraryRows(tree, { collapsed, query }),
-    [tree, collapsed, query],
+    [tree, collapsed, query, locale],
   );
   const matchedCount = useMemo(
     () => (filtering ? rows.filter((row) => row.matched).length : rows.length),
@@ -127,15 +121,17 @@ export function NotesLibraryPage({
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="text-sm font-medium">库</h1>
-          <span className="text-xs text-muted-foreground tabular-nums">共 {totalCount} 页</span>
+          <h1 className="text-sm font-medium">{t("notes.library.title")}</h1>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {t("notes.library.totalCount", { count: totalCount })}
+          </span>
         </div>
         <Button variant="outline" size="sm" onClick={() => onCreate()}>
           <SquarePen aria-hidden="true" className="size-3.5" />
-          新页面
+          {t("notes.newPage")}
         </Button>
       </header>
-      <ScrollShadow className="flex-1" aria-label="页面库">
+      <ScrollShadow className="flex-1" aria-label={t("notes.library.scrollAria")}>
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-6 pt-6 pb-10">
           {tree.length === 0 ? (
             <Empty>
@@ -143,12 +139,12 @@ export function NotesLibraryPage({
                 <EmptyMedia variant="icon">
                   <Library />
                 </EmptyMedia>
-                <EmptyTitle>还没有页面</EmptyTitle>
-                <EmptyDescription>新建的页面和子页面都会在这里按层级列出来。</EmptyDescription>
+                <EmptyTitle>{t("notes.library.emptyTitle")}</EmptyTitle>
+                <EmptyDescription>{t("notes.library.emptyDescription")}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button variant="outline" onClick={() => onCreate()}>
-                  新页面
+                  {t("notes.newPage")}
                 </Button>
               </EmptyContent>
             </Empty>
@@ -160,8 +156,8 @@ export function NotesLibraryPage({
                     <Search aria-hidden="true" />
                   </InputGroupAddon>
                   <InputGroupInput
-                    aria-label="筛选页面"
-                    placeholder="筛选页面名称或路径"
+                    aria-label={t("notes.library.filterAria")}
+                    placeholder={t("notes.library.filterPlaceholder")}
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={(event) => {
@@ -175,7 +171,7 @@ export function NotesLibraryPage({
                     <InputGroupAddon align="inline-end">
                       <InputGroupButton
                         size="icon-xs"
-                        aria-label="清空筛选"
+                        aria-label={t("notes.library.clearFilter")}
                         onClick={() => setQuery("")}
                       >
                         <X aria-hidden="true" />
@@ -185,7 +181,7 @@ export function NotesLibraryPage({
                 </InputGroup>
                 {filtering ? (
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    找到 {matchedCount} 页
+                    {t("notes.library.matchedCount", { count: matchedCount })}
                   </span>
                 ) : (
                   parentIds.length > 0 && (
@@ -198,12 +194,12 @@ export function NotesLibraryPage({
                       {allCollapsed ? (
                         <>
                           <ChevronsUpDown aria-hidden="true" className="size-3.5" />
-                          全部展开
+                          {t("notes.sidebar.expandAll")}
                         </>
                       ) : (
                         <>
                           <ChevronsDownUp aria-hidden="true" className="size-3.5" />
-                          全部折叠
+                          {t("notes.sidebar.collapseAll")}
                         </>
                       )}
                     </Button>
@@ -213,32 +209,36 @@ export function NotesLibraryPage({
 
               <div className="overflow-hidden rounded-lg border border-border/70 bg-background">
                 <div className="flex h-9 items-center gap-3 border-b border-border/70 bg-muted/30 px-3 text-xs font-medium text-muted-foreground">
-                  <div className="min-w-0 flex-1 pl-1">页面</div>
-                  <div className="hidden w-44 shrink-0 @[540px]:block @[760px]:w-56">所属页面</div>
+                  <div className="min-w-0 flex-1 pl-1">{t("notes.library.colPage")}</div>
+                  <div className="hidden w-44 shrink-0 @[540px]:block @[760px]:w-56">
+                    {t("notes.library.colParent")}
+                  </div>
                   {showUpdatedAt && (
-                    <div className="hidden w-28 shrink-0 text-right @[720px]:block">更新时间</div>
+                    <div className="hidden w-28 shrink-0 text-right @[720px]:block">
+                      {t("notes.library.colUpdated")}
+                    </div>
                   )}
                   <div className="w-14 shrink-0" />
                 </div>
 
                 {rows.length === 0 ? (
                   <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                    <p className="text-sm text-muted-foreground">没有找到匹配的页面</p>
+                    <p className="text-sm text-muted-foreground">{t("notes.library.noMatches")}</p>
                     <Button variant="ghost" size="sm" onClick={() => setQuery("")}>
-                      清空筛选
+                      {t("notes.library.clearFilter")}
                     </Button>
                   </div>
                 ) : (
-                  <ul aria-label="全部页面">
+                  <ul aria-label={t("notes.library.allPagesAria")}>
                     {rows.map((row) => {
-                      const updated = formatUpdatedAt(row.updatedAt);
+                      const updated = formatUpdatedAt(row.updatedAt, locale);
                       let guideLevel = 0;
                       const actions = [
                         ...(onOpenInNewTab
                           ? [
                               {
                                 key: "open-in-new-tab",
-                                label: "在新标签页打开",
+                                label: t("notes.sidebar.openInNewTab"),
                                 icon: ExternalLink,
                                 onSelect: () => onOpenInNewTab(row.id),
                               },
@@ -246,20 +246,20 @@ export function NotesLibraryPage({
                           : []),
                         {
                           key: "create",
-                          label: "新建子页面",
+                          label: t("notes.sidebar.newSubpage"),
                           icon: SquarePen,
                           separatorBefore: Boolean(onOpenInNewTab),
                           onSelect: () => onCreate(row.id),
                         },
                         {
                           key: "move",
-                          label: "移到…",
+                          label: t("notes.sidebar.moveTo"),
                           icon: FolderInput,
                           onSelect: () => onRequestMove(row.id),
                         },
                         {
                           key: "remove",
-                          label: "移到废纸篓",
+                          label: t("notes.sidebar.moveToTrash"),
                           icon: Trash2,
                           destructive: true,
                           separatorBefore: true,
@@ -304,8 +304,12 @@ export function NotesLibraryPage({
                                         type="button"
                                         aria-label={
                                           row.showingChildren
-                                            ? `收起「${row.title}」子页面`
-                                            : `展开「${row.title}」子页面`
+                                            ? t("notes.library.collapseChildrenAria", {
+                                                title: row.title,
+                                              })
+                                            : t("notes.library.expandChildrenAria", {
+                                                title: row.title,
+                                              })
                                         }
                                         aria-expanded={row.showingChildren}
                                         className="relative z-10 flex size-5 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:bg-foreground/10 focus-visible:ring-1 focus-visible:ring-ring"
@@ -366,7 +370,9 @@ export function NotesLibraryPage({
                                   </span>
                                   {row.descendantCount > 0 && (
                                     <span
-                                      title={`含 ${row.descendantCount} 个子页面`}
+                                      title={t("notes.library.descendantCount", {
+                                        count: row.descendantCount,
+                                      })}
                                       className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums"
                                     >
                                       {row.descendantCount}
@@ -397,8 +403,10 @@ export function NotesLibraryPage({
                               <Button
                                 variant="ghost"
                                 size="icon-xs"
-                                aria-label={`在「${row.title}」里新建子页面`}
-                                title="新建子页面"
+                                aria-label={t("notes.sidebar.newSubpageInAria", {
+                                  title: row.title,
+                                })}
+                                title={t("notes.sidebar.newSubpage")}
                                 className="hover:bg-foreground/10!"
                                 onClick={() => onCreate(row.id)}
                               >
@@ -406,7 +414,7 @@ export function NotesLibraryPage({
                               </Button>
                               <RowMenuButton
                                 actions={actions}
-                                label={`「${row.title}」的更多操作`}
+                                label={t("notes.library.moreActionsAria", { title: row.title })}
                               />
                             </div>
                           </li>

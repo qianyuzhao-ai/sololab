@@ -3,6 +3,7 @@ import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useEffect, use
 import { extractPastedImageFiles, isClipboardDataEmpty } from "../lib/coding/clipboard-images.ts";
 import type { ComposerInlineToken } from "../lib/coding/composer-tokens.ts";
 import { useFileDrop } from "../lib/coding/use-file-drop.ts";
+import { useT } from "../lib/i18n/index.ts";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
 import {
   type ComposerKeyEvent,
@@ -68,7 +69,7 @@ export function Composer({
   sendLabel,
   sendPending = false,
   disabled = false,
-  placeholder = "发消息",
+  placeholder,
   variant = "default",
   leadingAction,
   trailingAction,
@@ -83,6 +84,8 @@ export function Composer({
   onEmptyPaste,
   pendingRange,
 }: ComposerProps) {
+  const { t } = useT();
+  const effectivePlaceholder = placeholder ?? t("composer.placeholder");
   const coding = variant === "coding";
   const usingTokenInput = tokens !== undefined;
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -166,7 +169,7 @@ export function Composer({
 
   return (
     <InputGroup
-      aria-label="消息输入"
+      aria-label={t("composer.inputAria")}
       data-dragging-files={draggingFiles || undefined}
       {...dropHandlers}
       className={`relative h-auto flex-col items-stretch gap-2 border border-border bg-muted py-1.5 pr-1.5 data-[dragging-files=true]:ring-2 data-[dragging-files=true]:ring-ring ${
@@ -177,7 +180,7 @@ export function Composer({
     >
       {draggingFiles && (
         <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[inherit] bg-background/95 text-sm text-foreground">
-          松开以添加图片、文件或文件夹
+          {t("composer.dropHint")}
         </span>
       )}
       {attachments && <div className="w-full px-2 pt-1.5">{attachments}</div>}
@@ -204,7 +207,7 @@ export function Composer({
               onAlternateSend={onAlternateSend}
               canSend={canSend}
               disabled={disabled}
-              placeholder={placeholder}
+              placeholder={effectivePlaceholder}
               variant={variant}
               focusKey={focusKey}
               cursorOffset={cursorOffset}
@@ -231,8 +234,8 @@ export function Composer({
                 rows={1}
                 value={value}
                 disabled={disabled}
-                placeholder={placeholder}
-                aria-label="消息"
+                placeholder={effectivePlaceholder}
+                aria-label={t("composer.messageAria")}
                 onChange={(e) => onChange(e.target.value, e.target.selectionStart)}
                 onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart)}
                 onScroll={(e) => {
@@ -252,8 +255,8 @@ export function Composer({
         {generating && (
           <InputGroupButton
             variant="destructive"
-            aria-label="停止"
-            title="停止"
+            aria-label={t("composer.stop")}
+            title={t("composer.stop")}
             onClick={onStop}
             disabled={disabled}
             size="icon-sm"
@@ -275,8 +278,8 @@ export function Composer({
           ) : (
             <InputGroupButton
               variant={coding ? "ghost" : "default"}
-              aria-label={sendLabel ?? (generating ? "插话" : "发送")}
-              title={sendLabel ?? (generating ? "插话" : "发送")}
+              aria-label={sendLabel ?? (generating ? t("composer.steer") : t("composer.send"))}
+              title={sendLabel ?? (generating ? t("composer.steer") : t("composer.send"))}
               onClick={() => {
                 onSend();
                 focusInput();

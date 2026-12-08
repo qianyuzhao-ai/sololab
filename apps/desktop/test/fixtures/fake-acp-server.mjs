@@ -50,6 +50,13 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
           replyError(id, -32603, "模拟握手失败");
           return;
         }
+        if (
+          process.env.FAKE_ACP_REJECT_SUBAGENT_CAP === "1" &&
+          params?.clientCapabilities?.subagents !== undefined
+        ) {
+          replyError(id, -32602, "Unknown client capability: subagents");
+          return;
+        }
         reply(id, {
           protocolVersion: 1,
           agentInfo: { name: "Fake ACP Server", version: "1.0.0" },
@@ -59,7 +66,10 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
             sessionCapabilities: { list: {}, fork: {}, close: {} },
           },
           authMethods: [{ id: "oauth-personal", name: "Google OAuth", description: "个人登录" }],
-          _meta: { noProxy: process.env.NO_PROXY ?? "" },
+          _meta: {
+            noProxy: process.env.NO_PROXY ?? "",
+            clientCapabilities: params?.clientCapabilities ?? {},
+          },
         });
         return;
       }
@@ -241,11 +251,27 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
           firstText === "__approve__" ||
           firstText === "__approve_memory__" ||
           firstText === "__approve_notes__" ||
+          firstText === "__approve_subagent_notes__" ||
           firstText === "__approve_external_mcp__" ||
           firstText === "__approve_lazy_mcp__" ||
           firstText === "__approve_cmd_with_mcp_title__"
         ) {
           const permRpcId = `srv-perm-${nextPerm++}`;
+          const targetSessionId =
+            firstText === "__approve_subagent_notes__"
+              ? `${params.sessionId}-child`
+              : params.sessionId;
+          if (firstText === "__approve_subagent_notes__") {
+            notify("session/update", {
+              sessionId: params.sessionId,
+              update: {
+                sessionUpdate: "subagent_update",
+                sessionId: targetSessionId,
+                title: "Notes Worker",
+                state: { state: "running" },
+              },
+            });
+          }
           const finish = (permMsg) => {
             activePrompts.delete(params.sessionId);
             const outcome = permMsg?.result?.outcome;
@@ -301,6 +327,13 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
               kind: "other",
               rawInput: { title: "测试笔记" },
             },
+            __approve_subagent_notes__: {
+              toolCallId: `tc-${permRpcId}`,
+              name: "mcp_sololab_notes_notes_create",
+              title: "mcp_sololab_notes_notes_create",
+              kind: "other",
+              rawInput: { title: "子智能体测试笔记" },
+            },
             __approve_external_mcp__: {
               toolCallId: `tc-${permRpcId}`,
               name: "mcp__github__create_issue",
@@ -323,6 +356,7 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
           };
           const options =
             firstText === "__approve_notes__" ||
+            firstText === "__approve_subagent_notes__" ||
             firstText === "__approve_external_mcp__" ||
             firstText === "__approve_lazy_mcp__"
               ? [
@@ -339,7 +373,7 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
             id: permRpcId,
             method: "session/request_permission",
             params: {
-              sessionId: params.sessionId,
+              sessionId: targetSessionId,
               toolCall: toolCallByTrigger[firstText],
               options,
             },

@@ -2,6 +2,7 @@ import "@excalidraw/excalidraw/index.css";
 import { Excalidraw, getSceneVersion } from "@excalidraw/excalidraw";
 import type { CanvasAppState, CanvasElement, CanvasFiles } from "@sololab/desktop/api";
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "../../lib/i18n/index.ts";
 
 type ExcalidrawProps = ComponentProps<typeof Excalidraw>;
 type ExcalidrawApi = Parameters<NonNullable<ExcalidrawProps["excalidrawAPI"]>>[0];
@@ -67,6 +68,7 @@ export default function ExcalidrawBoard({
     files: CanvasFiles;
   }) => void;
 }) {
+  const locale = useLocale();
   const [dark, setDark] = useState(readDarkTheme);
   const apiRef = useRef<ExcalidrawApi | null>(null);
   const visibleRef = useRef(visible);
@@ -166,7 +168,7 @@ export default function ExcalidrawBoard({
     <div className="h-full w-full min-h-0 min-w-0">
       <Excalidraw
         theme={dark ? "dark" : "light"}
-        langCode="zh-CN"
+        langCode={locale === "en" ? "en" : "zh-CN"}
         initialData={initialData}
         excalidrawAPI={(api) => {
           apiRef.current = api;

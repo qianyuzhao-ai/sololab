@@ -367,6 +367,7 @@ const api: DesktopApi = {
     showEmojiPanel: () => invoke(channels.appShowEmojiPanel),
     openExternal: (url) => invoke(channels.appOpenExternal, url),
     setTheme: (theme) => invoke(channels.appSetTheme, theme),
+    setLocale: (locale) => invoke(channels.appSetLocale, locale),
     onNavigate: (listener) => on<string>(channels.appNavigate, listener),
   },
   notifications: {

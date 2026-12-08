@@ -1,5 +1,15 @@
 import type { AgentMcpStatus, AgentPresetId, ContextBudgetSnapshot } from "@sololab/desktop/api";
-import { ChevronRight, Folder, Laptop, LoaderCircle, Puzzle, Square, X } from "lucide-react";
+import {
+  Bot,
+  ChevronRight,
+  CircleDot,
+  Folder,
+  Laptop,
+  LoaderCircle,
+  Puzzle,
+  Square,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -29,6 +39,11 @@ import type {
   AgentToolCallItem,
   AgentTurn,
 } from "../../lib/coding/session-reducer.ts";
+import {
+  extractSessionActiveSubagents,
+  isSubagentSpawnToolCall,
+} from "../../lib/coding/subagent.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
@@ -51,13 +66,15 @@ export type ActiveToolEntry = {
   item: AgentToolCallItem;
 };
 
-/** 正在运行中或待审批的工具调用（附带它是否属于当前活跃轮次）。 */
+/** 正在运行中或待审批的工具调用（附带它是否属于当前活跃轮次；排除已由子智能体分区展示的派发工具）。 */
 export function activeToolEntries(turns: AgentTurn[]): ActiveToolEntry[] {
   return turns.flatMap((turn) =>
     turn.items
       .filter(
         (item): item is AgentToolCallItem =>
-          item.type === "toolCall" && (item.status === "in_progress" || item.status === "pending"),
+          item.type === "toolCall" &&
+          (item.status === "in_progress" || item.status === "pending") &&
+          !isSubagentSpawnToolCall(item),
       )
       .map((item) => ({
         turnId: turn.id,
@@ -104,6 +121,7 @@ export function CodingSessionPanel({
   sessionId,
   presetId,
   sessionState,
+  childSessions,
   localMcps,
   agentName,
   onOpenPlugins,
@@ -111,6 +129,7 @@ export function CodingSessionPanel({
   onOpenGitCommit,
   onOpenWorktreeProject,
   onCancelTurn,
+  onCancelSubagent,
   onAskAgentStopTool,
   onDismissTool,
   className,
@@ -119,6 +138,8 @@ export function CodingSessionPanel({
   sessionId?: string;
   presetId?: AgentPresetId;
   sessionState?: AgentSessionState;
+  /** 关联子智能体会话状态，用于侧栏同步展示进行中的子智能体。 */
+  childSessions?: Readonly<Record<string, AgentSessionState>>;
   localMcps?: readonly AgentMcpStatus[];
   agentName?: string;
   onOpenPlugins?: () => void;
@@ -127,12 +148,15 @@ export function CodingSessionPanel({
   onOpenWorktreeProject?: (path: string) => void;
   /** 停止当前活跃轮次中正在执行的工具（发送 ACP session/cancel）。 */
   onCancelTurn?: () => Promise<void> | void;
+  /** 停止支持取消的 ACP 原生子智能体会话。 */
+  onCancelSubagent?: (subagentSessionId: string) => Promise<void> | void;
   /** 通知 Agent 停止历史轮遗留的后台常驻任务。 */
   onAskAgentStopTool?: (item: AgentToolCallItem) => Promise<void> | void;
   /** 仅在前端把卡住的工具标为已结束并移出列表，不终止后台进程。 */
   onDismissTool?: (toolCallId: string) => void;
   className?: string;
 }) {
+  const { t } = useT();
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchError, setBranchError] = useState<string>();
   const [contextOpen, setContextOpen] = useState(false);
@@ -168,7 +192,9 @@ export function CodingSessionPanel({
       .catch((reason) => {
         if (cancelled) return;
         setBudgetLoading(false);
-        setBudgetError(reason instanceof Error ? reason.message : "读取上下文预算失败");
+        setBudgetError(
+          reason instanceof Error ? reason.message : t("coding.sessionPanel.budgetError"),
+        );
       });
     return () => {
       cancelled = true;
@@ -184,6 +210,10 @@ export function CodingSessionPanel({
 
   const turns = sessionState?.turns ?? [];
   const tasks = useMemo(() => activeToolEntries(turns), [turns]);
+  const activeSubagents = useMemo(
+    () => extractSessionActiveSubagents(sessionState, childSessions),
+    [sessionState, childSessions],
+  );
   const usage = sessionState?.usage;
   const { model } = useMemo(
     () =>
@@ -225,13 +255,20 @@ export function CodingSessionPanel({
   return (
     <aside
       id="coding-session"
-      aria-label="会话"
+      aria-label={t("coding.sessionPanel.aria")}
       data-selectable
       className={cn("min-h-0 overflow-auto overscroll-contain bg-background px-4", className)}
     >
-      <section aria-label="环境" className="border-b border-border py-3">
-        <h3 className="mb-1 text-sm font-medium">环境</h3>
-        <Row icon={<Laptop />}>{agentName ? `本机 · ${agentName}` : "本机"}</Row>
+      <section
+        aria-label={t("coding.sessionPanel.envTitle")}
+        className="border-b border-border py-3"
+      >
+        <h3 className="mb-1 text-sm font-medium">{t("coding.sessionPanel.envTitle")}</h3>
+        <Row icon={<Laptop />}>
+          {agentName
+            ? t("coding.sessionPanel.localWithAgent", { agent: agentName })
+            : t("coding.sessionPanel.local")}
+        </Row>
         <Row icon={<Folder />} title={project}>
           {project ? (
             <>
@@ -239,7 +276,7 @@ export function CodingSessionPanel({
               <span className="text-muted-foreground"> · {projectParent}</span>
             </>
           ) : (
-            <span className="text-muted-foreground">没有项目</span>
+            <span className="text-muted-foreground">{t("coding.sessionPanel.noProject")}</span>
           )}
         </Row>
         {isDesktop && project && (
@@ -263,14 +300,14 @@ export function CodingSessionPanel({
       </section>
 
       <Expandable
-        title="上下文"
+        title={t("coding.sessionPanel.contextTitle")}
         open={contextOpen}
         onOpenChange={setContextOpen}
         summary={
           contextPercent === undefined ? (
             <span className="text-muted-foreground">—</span>
           ) : (
-            <Meter percent={contextPercent} label="上下文用量" />
+            <Meter percent={contextPercent} label={t("coding.sessionPanel.contextUsageAria")} />
           )
         }
       >
@@ -288,25 +325,27 @@ export function CodingSessionPanel({
           </div>
         ) : (
           <Detail>
-            {sessionId ? "这个会话还没有用量数据，发一条消息后显示。" : "打开会话后显示。"}
+            {sessionId
+              ? t("coding.sessionPanel.contextEmptySession")
+              : t("coding.sessionPanel.contextEmptyNoSession")}
           </Detail>
         )}
       </Expandable>
 
       <Expandable
-        title="连接器"
+        title={t("coding.sessionPanel.connectorsTitle")}
         summary={
           <span className="text-muted-foreground">
             {mcps.length === 0
               ? "—"
               : connectedMcpCount > 0
-                ? `${connectedMcpCount} 个已连接`
-                : "未运行"}
+                ? t("coding.sessionPanel.connectorsConnectedCount", { count: connectedMcpCount })
+                : t("coding.sessionPanel.connectorsStopped")}
           </span>
         }
       >
         {mcps.length === 0 ? (
-          <Detail>SoloLab 会话会自动挂载本机笔记、个人记忆、画布与内置浏览器 MCP 服务。</Detail>
+          <Detail>{t("coding.sessionPanel.connectorsHint")}</Detail>
         ) : (
           <div className="pb-2">
             <ul>
@@ -321,11 +360,11 @@ export function CodingSessionPanel({
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {mcp.source === "external"
                       ? mcp.running
-                        ? "已挂载"
-                        : "未启用"
+                        ? t("coding.sessionPanel.mcpMounted")
+                        : t("coding.sessionPanel.mcpDisabled")
                       : mcp.running
-                        ? "已连接"
-                        : "未启动"}
+                        ? t("coding.sessionPanel.mcpConnected")
+                        : t("coding.sessionPanel.mcpNotStarted")}
                   </span>
                 </li>
               ))}
@@ -339,16 +378,149 @@ export function CodingSessionPanel({
                 onClick={onOpenPlugins}
               >
                 <Puzzle aria-hidden="true" className="size-3.5" />
-                管理插件与 MCP
+                {t("coding.sessionPanel.managePlugins")}
               </Button>
             )}
           </div>
         )}
       </Expandable>
 
-      <section aria-label="进行中的工具" className="py-3">
+      {activeSubagents.length > 0 && (
+        <section
+          aria-label={t("coding.sessionPanel.subagentsAria")}
+          className="border-b border-border py-3"
+        >
+          <h3 className="mb-1 flex items-center gap-1.5 text-sm font-medium">
+            <Bot aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            {t("coding.sessionPanel.subagentsTitle")}
+            <span className="ml-auto text-sm font-normal text-muted-foreground tabular-nums">
+              {activeSubagents.length}
+            </span>
+          </h3>
+          <TooltipProvider>
+            <ul>
+              {activeSubagents.map(({ subagent, inActiveTurn, toolItem }) => {
+                const stopping = stoppingId === subagent.id;
+                const canDirectCancel = Boolean(
+                  subagent.sessionId && subagent.childActivity?.canCancel && onCancelSubagent,
+                );
+                const handleStopSubagent = async () => {
+                  if (cancelling || stopping) return;
+                  if (canDirectCancel && subagent.sessionId && onCancelSubagent) {
+                    setStoppingId(subagent.id);
+                    setToolError(undefined);
+                    try {
+                      await onCancelSubagent(subagent.sessionId);
+                    } catch {
+                      setToolError(t("coding.sessionPanel.stopSubagentError"));
+                    } finally {
+                      setStoppingId(undefined);
+                    }
+                    return;
+                  }
+                  if (inActiveTurn && onCancelTurn) {
+                    setCancelling(true);
+                    setToolError(undefined);
+                    try {
+                      await onCancelTurn();
+                    } catch {
+                      setToolError(t("coding.sessionPanel.stopTurnError"));
+                    } finally {
+                      setCancelling(false);
+                    }
+                    return;
+                  }
+                  if (!inActiveTurn && toolItem && onAskAgentStopTool && !busy) {
+                    setStoppingId(subagent.id);
+                    setToolError(undefined);
+                    try {
+                      await onAskAgentStopTool(toolItem);
+                    } catch {
+                      setToolError(t("coding.sessionPanel.askStopError"));
+                    } finally {
+                      setStoppingId(undefined);
+                    }
+                  }
+                };
+                const metaBadge = [subagent.typeName, subagent.model].filter(Boolean).join(" · ");
+                const previewText =
+                  subagent.childActivity?.activeLabel ||
+                  subagent.prompt ||
+                  t("coding.sessionPanel.subagentRunningFallback");
+                return (
+                  <li key={subagent.id}>
+                    <Collapsible>
+                      <div className="flex h-8 min-w-0 items-center gap-1">
+                        <CollapsibleTrigger
+                          title={subagent.role}
+                          className="group/subtask flex h-8 min-w-0 flex-1 items-center gap-2 text-left text-sm outline-none focus-visible:underline"
+                        >
+                          {subagent.status === "waiting" ? (
+                            <CircleDot
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                            />
+                          ) : (
+                            <LoaderCircle
+                              aria-hidden="true"
+                              className="size-4 shrink-0 animate-spin text-foreground motion-reduce:animate-none"
+                            />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                            {subagent.role}
+                          </span>
+                          {metaBadge && (
+                            <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                              {metaBadge}
+                            </span>
+                          )}
+                          <ChevronRight
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/subtask:rotate-90"
+                          />
+                        </CollapsibleTrigger>
+                        {(canDirectCancel || (inActiveTurn && onCancelTurn)) && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={cancelling || stopping}
+                                aria-label={t("coding.subagent.stopAria", { role: subagent.role })}
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleStopSubagent()}
+                              >
+                                <Square aria-hidden="true" className="size-3 fill-current" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              {canDirectCancel
+                                ? t("coding.sessionPanel.stopSubagentTooltip")
+                                : t("coding.sessionPanel.stopTurnTooltip")}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </div>
+                      <CollapsibleContent>
+                        <div className="mb-2 flex flex-col gap-1.5">
+                          <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+                            {previewText}
+                          </pre>
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </li>
+                );
+              })}
+            </ul>
+          </TooltipProvider>
+        </section>
+      )}
+
+      <section aria-label={t("coding.sessionPanel.activeToolsTitle")} className="py-3">
         <h3 className="mb-1 flex items-center text-sm font-medium">
-          进行中的工具
+          {t("coding.sessionPanel.activeToolsTitle")}
           {tasks.length > 0 && (
             <span className="ml-auto text-sm font-normal text-muted-foreground tabular-nums">
               {tasks.length}
@@ -373,7 +545,7 @@ export function CodingSessionPanel({
                   try {
                     await onCancelTurn();
                   } catch {
-                    setToolError("无法停止当前执行，请重试。");
+                    setToolError(t("coding.sessionPanel.stopTurnError"));
                   } finally {
                     setCancelling(false);
                   }
@@ -385,7 +557,7 @@ export function CodingSessionPanel({
                   try {
                     await onAskAgentStopTool(task);
                   } catch {
-                    setToolError("通知 Agent 停止任务失败，请重试。");
+                    setToolError(t("coding.sessionPanel.askStopError"));
                   } finally {
                     setStoppingId(undefined);
                   }
@@ -418,7 +590,9 @@ export function CodingSessionPanel({
                                 variant="ghost"
                                 size="icon-xs"
                                 disabled={cancelling}
-                                aria-label={`停止 ${task.title}`}
+                                aria-label={t("coding.sessionPanel.stopToolAria", {
+                                  title: task.title,
+                                })}
                                 className="shrink-0 text-muted-foreground hover:text-destructive"
                                 onClick={() => void handleCancel()}
                               >
@@ -426,7 +600,7 @@ export function CodingSessionPanel({
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent className="whitespace-nowrap">
-                              停止当前执行
+                              {t("coding.sessionPanel.stopTurnTooltip")}
                             </TooltipContent>
                           </Tooltip>
                         )}
@@ -438,7 +612,9 @@ export function CodingSessionPanel({
                                 variant="ghost"
                                 size="icon-xs"
                                 disabled={busy || stopping}
-                                aria-label={`让 Agent 停止 ${task.title}`}
+                                aria-label={t("coding.sessionPanel.askStopToolAria", {
+                                  title: task.title,
+                                })}
                                 className="shrink-0 text-muted-foreground hover:text-destructive"
                                 onClick={() => void handleAskStop()}
                               >
@@ -446,7 +622,9 @@ export function CodingSessionPanel({
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent className="whitespace-nowrap">
-                              {busy ? "当前回复进行中，请稍后再通知 Agent 停止" : "让 Agent 停止"}
+                              {busy
+                                ? t("coding.sessionPanel.askStopBusy")
+                                : t("coding.sessionPanel.askStop")}
                             </TooltipContent>
                           </Tooltip>
                         )}
@@ -457,7 +635,9 @@ export function CodingSessionPanel({
                                 type="button"
                                 variant="ghost"
                                 size="icon-xs"
-                                aria-label={`标为已结束 ${task.title}`}
+                                aria-label={t("coding.sessionPanel.dismissToolAria", {
+                                  title: task.title,
+                                })}
                                 className="shrink-0 text-muted-foreground hover:text-foreground"
                                 onClick={() => onDismissTool(task.toolCallId)}
                               >
@@ -465,7 +645,7 @@ export function CodingSessionPanel({
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent className="whitespace-nowrap">
-                              标为已结束（仅移除显示，不终止后台进程）
+                              {t("coding.sessionPanel.dismissToolTooltip")}
                             </TooltipContent>
                           </Tooltip>
                         )}
@@ -473,7 +653,7 @@ export function CodingSessionPanel({
                       <CollapsibleContent>
                         <div className="mb-2 flex flex-col gap-1.5">
                           <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-                            {preview || "正在执行…"}
+                            {preview || t("coding.sessionPanel.runningFallback")}
                           </pre>
                           {inActiveTurn && onCancelTurn && (
                             <div className="flex items-center justify-end gap-1.5">
@@ -486,7 +666,9 @@ export function CodingSessionPanel({
                                 onClick={() => void handleCancel()}
                               >
                                 <Square aria-hidden="true" className="size-2.5 fill-current" />
-                                {cancelling ? "正在停止…" : "停止当前执行"}
+                                {cancelling
+                                  ? t("coding.sessionPanel.stopping")
+                                  : t("coding.sessionPanel.stopTurnTooltip")}
                               </Button>
                             </div>
                           )}
@@ -500,14 +682,16 @@ export function CodingSessionPanel({
                                   disabled={busy || stopping}
                                   title={
                                     busy
-                                      ? "当前回复进行中，请稍后再通知 Agent 停止"
-                                      : "向 Agent 发送指令终止该后台任务"
+                                      ? t("coding.sessionPanel.askStopBusy")
+                                      : t("coding.sessionPanel.askStopTitle")
                                   }
                                   className="gap-1 text-xs"
                                   onClick={() => void handleAskStop()}
                                 >
                                   <Square aria-hidden="true" className="size-2.5 fill-current" />
-                                  {stopping ? "正在通知…" : "让 Agent 停止"}
+                                  {stopping
+                                    ? t("coding.sessionPanel.notifying")
+                                    : t("coding.sessionPanel.askStop")}
                                 </Button>
                               )}
                               {onDismissTool && (
@@ -515,11 +699,11 @@ export function CodingSessionPanel({
                                   type="button"
                                   variant="ghost"
                                   size="xs"
-                                  title="仅从列表移除，不会终止后台进程"
+                                  title={t("coding.sessionPanel.dismissToolTitle")}
                                   className="text-xs text-muted-foreground"
                                   onClick={() => onDismissTool(task.toolCallId)}
                                 >
-                                  标为结束
+                                  {t("coding.sessionPanel.dismissToolShort")}
                                 </Button>
                               )}
                             </div>
@@ -534,7 +718,9 @@ export function CodingSessionPanel({
           </TooltipProvider>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {sessionId ? "没有正在执行的工具调用。" : "打开会话后显示。"}
+            {sessionId
+              ? t("coding.sessionPanel.noActiveTools")
+              : t("coding.sessionPanel.contextEmptyNoSession")}
           </p>
         )}
       </section>

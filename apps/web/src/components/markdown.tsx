@@ -20,6 +20,7 @@ export function transformMarkdownUrl(url: string, key = "href"): string {
 }
 
 import { useHighlightedCode } from "../hooks/use-highlighted-code.ts";
+import { useT } from "../lib/i18n/index.ts";
 import { cn } from "../lib/utils.ts";
 import {
   CodeBlock,
@@ -34,13 +35,19 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
 
 function MarkdownCodeBlock({ lang, code }: { lang: string; code: string }) {
+  const { t } = useT();
   const lines = useHighlightedCode(code, lang);
   return (
     <CodeBlock className="my-3.5 bg-accent">
       <CodeBlockHeader>
-        <CodeBlockTitle>{lang || "代码"}</CodeBlockTitle>
+        <CodeBlockTitle>{lang || t("markdown.codeFallbackTitle")}</CodeBlockTitle>
         <CodeBlockActions>
-          <CodeBlockCopyButton value={code} type="button" aria-label="复制代码" title="复制代码" />
+          <CodeBlockCopyButton
+            value={code}
+            type="button"
+            aria-label={t("markdown.copyCode")}
+            title={t("markdown.copyCode")}
+          />
         </CodeBlockActions>
       </CodeBlockHeader>
       <CodeBlockContent className="m-0 text-sm">

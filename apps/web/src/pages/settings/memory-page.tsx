@@ -38,25 +38,27 @@ import {
 import { Switch } from "../../components/ui/switch.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
+import { formatLocaleDate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
 type FilterMode = "all" | "pinned" | "unpinned";
 
-const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function formatUpdatedAt(iso: string): string {
-  const ts = Date.parse(iso);
-  return Number.isFinite(ts) ? dateFormatter.format(new Date(ts)) : iso;
-}
-
 export function MemoryPage() {
+  const { t, locale } = useT();
+  const formatUpdatedAt = useCallback(
+    (iso: string): string => {
+      const ts = Date.parse(iso);
+      if (!Number.isFinite(ts)) return iso;
+      return formatLocaleDate(
+        ts,
+        { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" },
+        locale,
+      );
+    },
+    [locale],
+  );
   const [items, setItems] = useState<MemoryItem[]>([]);
   const [settings, setSettings] = useState<MemorySettings>({ enabled: true });
   const [loading, setLoading] = useState(isDesktop);
@@ -87,7 +89,8 @@ export function MemoryPage() {
     let active = true;
     void reload()
       .catch((reason) => {
-        if (active) setLoadError(reason instanceof Error ? reason.message : "无法读取个人记忆");
+        if (active)
+          setLoadError(reason instanceof Error ? reason.message : t("settings.memory.loadError"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -99,7 +102,7 @@ export function MemoryPage() {
       active = false;
       unsubscribe();
     };
-  }, [reload]);
+  }, [reload, t]);
 
   const pinnedCount = useMemo(() => items.filter((item) => item.pinned).length, [items]);
   const pinnedLimitReached = pinnedCount >= MAX_PINNED_MEMORIES;
@@ -120,9 +123,9 @@ export function MemoryPage() {
     try {
       const saved = await desktop().memories.saveSettings({ enabled });
       setSettings(saved);
-      toast.success(enabled ? "已启用个人记忆" : "已暂停个人记忆");
+      toast.success(enabled ? t("settings.memory.enabledToast") : t("settings.memory.pausedToast"));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "保存记忆开关失败");
+      toast.error(reason instanceof Error ? reason.message : t("settings.memory.toggleError"));
     }
   }
 
@@ -138,9 +141,9 @@ export function MemoryPage() {
       });
       setDraft("");
       await reload();
-      toast.success("已添加个人记忆");
+      toast.success(t("settings.memory.addedToast"));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "添加记忆失败");
+      toast.error(reason instanceof Error ? reason.message : t("settings.memory.addError"));
     } finally {
       setSubmitting(false);
     }
@@ -148,14 +151,14 @@ export function MemoryPage() {
 
   async function handleTogglePinned(item: MemoryItem) {
     if (!item.pinned && pinnedLimitReached) {
-      toast.error(`常驻记忆最多 ${MAX_PINNED_MEMORIES} 条，请先取消一条。`);
+      toast.error(t("settings.memory.pinnedLimitError", { max: MAX_PINNED_MEMORIES }));
       return;
     }
     try {
       await desktop().memories.update(item.id, { pinned: !item.pinned });
       await reload();
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "切换常驻状态失败");
+      toast.error(reason instanceof Error ? reason.message : t("settings.memory.pinToggleError"));
     }
   }
 
@@ -167,9 +170,9 @@ export function MemoryPage() {
       setEditingId(null);
       setEditingText("");
       await reload();
-      toast.success("记忆已更新");
+      toast.success(t("settings.memory.updatedToast"));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "更新记忆失败");
+      toast.error(reason instanceof Error ? reason.message : t("settings.memory.updateError"));
     }
   }
 
@@ -181,7 +184,7 @@ export function MemoryPage() {
     try {
       await desktop().memories.create(backup);
       await reload();
-      toast.success("已恢复该条记忆");
+      toast.success(t("settings.memory.restoredToast"));
     } catch {
       if (backup.pinned) {
         try {
@@ -191,14 +194,16 @@ export function MemoryPage() {
             source: backup.source,
           });
           await reload();
-          toast.info("常驻记忆已满，已按「按需检索」恢复该条记忆");
+          toast.info(t("settings.memory.restoredUnpinnedToast"));
           return;
         } catch (fallbackErr) {
-          toast.error(fallbackErr instanceof Error ? fallbackErr.message : "恢复记忆失败");
+          toast.error(
+            fallbackErr instanceof Error ? fallbackErr.message : t("settings.memory.restoreError"),
+          );
           return;
         }
       }
-      toast.error("恢复记忆失败，请手动重新添加");
+      toast.error(t("settings.memory.restoreManualError"));
     }
   }
 
@@ -215,15 +220,15 @@ export function MemoryPage() {
         setEditingText("");
       }
       await reload();
-      toast("已删除 1 条记忆", {
+      toast(t("settings.memory.deletedToast"), {
         duration: 6000,
         action: {
-          label: "撤销",
+          label: t("settings.memory.undo"),
           onClick: () => void restoreDeletedMemory(backup),
         },
       });
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "删除记忆失败");
+      toast.error(reason instanceof Error ? reason.message : t("settings.memory.deleteError"));
     }
   }
 
@@ -234,26 +239,24 @@ export function MemoryPage() {
       setEditingId(null);
       setEditingText("");
       await reload();
-      toast.success("已清空全部个人记忆");
+      toast.success(t("settings.memory.clearedToast"));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "清空记忆失败");
+      toast.error(reason instanceof Error ? reason.message : t("settings.memory.clearError"));
     }
   }
 
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">记忆</h1>
-        <p className="m-0 text-sm text-muted-foreground">
-          跨所有项目、对话和 ACP Agent 共享你的使用习惯与个人偏好。
-        </p>
+        <h1 className="m-0 text-2xl font-semibold">{t("settings.memory.title")}</h1>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.memory.subtitle")}</p>
       </header>
 
       {!isDesktop ? (
-        <p className="m-0 text-sm text-muted-foreground">请在 Mac App 中管理个人记忆。</p>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.memory.desktopOnly")}</p>
       ) : loading ? (
         <p role="status" className="m-0 text-sm text-muted-foreground">
-          正在读取个人记忆…
+          {t("settings.memory.loading")}
         </p>
       ) : loadError && items.length === 0 ? (
         <p role="alert" className="m-0 text-sm text-destructive">
@@ -261,34 +264,34 @@ export function MemoryPage() {
         </p>
       ) : (
         <>
-          <SettingsGroup title="工作方式">
+          <SettingsGroup title={t("settings.memory.group.behavior")}>
             <SettingRow
-              title="启用个人记忆"
-              description="开启后，常驻记忆会自动带入新对话，Agent 也能通过 sololab_memory 记录与检索你的偏好。"
+              title={t("settings.memory.enable.title")}
+              description={t("settings.memory.enable.description")}
             >
               <Switch
-                aria-label="启用个人记忆"
+                aria-label={t("settings.memory.enable.title")}
                 checked={settings.enabled}
                 onCheckedChange={(checked) => void handleToggleEnabled(checked)}
               />
             </SettingRow>
             {!settings.enabled && (
               <div className="py-2.5 text-xs text-amber-600 dark:text-amber-400">
-                个人记忆已暂停：以下条目仍保留在本机，重新开启后将恢复自动注入与检索。
+                {t("settings.memory.pausedNotice")}
               </div>
             )}
           </SettingsGroup>
 
           <section
-            aria-label="添加记忆"
+            aria-label={t("settings.memory.addSection")}
             className={`flex flex-col gap-4 transition-opacity ${settings.enabled ? "" : "opacity-65"}`}
           >
-            <h2 className="m-0 text-base font-medium">添加记忆</h2>
+            <h2 className="m-0 text-base font-medium">{t("settings.memory.addSection")}</h2>
             <Card className="gap-0 border border-border bg-muted py-0 ring-0">
               <CardContent className="flex flex-col gap-3 py-4">
                 <Textarea
-                  aria-label="记忆内容"
-                  placeholder="例如：回答尽量简短直接，代码注释用中文；包管理优先用 pnpm；修改前先说明影响范围。"
+                  aria-label={t("settings.memory.contentAria")}
+                  placeholder={t("settings.memory.placeholder")}
                   rows={3}
                   maxLength={MAX_MEMORY_CONTENT_LENGTH}
                   value={draft}
@@ -310,15 +313,21 @@ export function MemoryPage() {
                   >
                     <Switch
                       id="memory-draft-pinned"
-                      aria-label="设为常驻记忆"
+                      aria-label={t("settings.memory.pinDraftAria")}
                       disabled={pinnedLimitReached}
                       checked={effectiveDraftPinned}
                       onCheckedChange={setDraftPinned}
                     />
                     <span>
                       {pinnedLimitReached
-                        ? `常驻记忆已满（${pinnedCount}/${MAX_PINNED_MEMORIES}），新增将设为按需检索`
-                        : `设为常驻记忆（每次新对话自动带入，当前 ${pinnedCount}/${MAX_PINNED_MEMORIES}）`}
+                        ? t("settings.memory.pinDraftFull", {
+                            count: pinnedCount,
+                            max: MAX_PINNED_MEMORIES,
+                          })
+                        : t("settings.memory.pinDraftNormal", {
+                            count: pinnedCount,
+                            max: MAX_PINNED_MEMORIES,
+                          })}
                     </span>
                   </label>
                   <div className="ml-auto flex items-center gap-3">
@@ -331,7 +340,7 @@ export function MemoryPage() {
                       disabled={submitting || !draft.trim()}
                       onClick={() => void handleAdd()}
                     >
-                      {submitting ? "保存中…" : "添加记忆 ⌘↵"}
+                      {submitting ? t("common.saving") : t("settings.memory.addButton")}
                     </Button>
                   </div>
                 </div>
@@ -340,14 +349,14 @@ export function MemoryPage() {
           </section>
 
           <section
-            aria-label="已保存的记忆"
+            aria-label={t("settings.memory.savedSection")}
             className={`flex flex-col gap-4 transition-opacity ${settings.enabled ? "" : "opacity-65"}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="m-0 text-base font-medium">
-                已保存的记忆
+                {t("settings.memory.savedSection")}
                 <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">
-                  {items.length} 条
+                  {t("settings.memory.countLabel", { count: items.length })}
                 </span>
               </h2>
               {items.length > 0 && (
@@ -357,7 +366,7 @@ export function MemoryPage() {
                   size="sm"
                   onClick={() => setConfirmClearOpen(true)}
                 >
-                  清空全部
+                  {t("settings.memory.clearAll")}
                 </Button>
               )}
             </div>
@@ -369,8 +378,8 @@ export function MemoryPage() {
                   className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
                 />
                 <Input
-                  aria-label="搜索记忆"
-                  placeholder="搜索已保存的记忆…"
+                  aria-label={t("settings.memory.searchAria")}
+                  placeholder={t("settings.memory.searchPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   className="pl-8"
@@ -379,15 +388,19 @@ export function MemoryPage() {
               <ToggleGroup
                 type="single"
                 variant="outline"
-                aria-label="筛选记忆"
+                aria-label={t("settings.memory.filterAria")}
                 value={filter}
                 onValueChange={(next) => {
                   if (next) setFilter(next as FilterMode);
                 }}
               >
-                <ToggleGroupItem value="all">全部</ToggleGroupItem>
-                <ToggleGroupItem value="pinned">常驻</ToggleGroupItem>
-                <ToggleGroupItem value="unpinned">按需检索</ToggleGroupItem>
+                <ToggleGroupItem value="all">{t("settings.memory.filter.all")}</ToggleGroupItem>
+                <ToggleGroupItem value="pinned">
+                  {t("settings.memory.filter.pinned")}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="unpinned">
+                  {t("settings.memory.filter.unpinned")}
+                </ToggleGroupItem>
               </ToggleGroup>
             </div>
 
@@ -400,12 +413,14 @@ export function MemoryPage() {
                         <Brain aria-hidden="true" />
                       </EmptyMedia>
                       <EmptyTitle>
-                        {items.length === 0 ? "还没有个人记忆" : "没有匹配的记忆"}
+                        {items.length === 0
+                          ? t("settings.memory.emptyTitle")
+                          : t("settings.memory.noMatchTitle")}
                       </EmptyTitle>
                       <EmptyDescription>
                         {items.length === 0
-                          ? "你可以在上方手动添加习惯，或在聊天里直接告诉 Agent「记住……」"
-                          : "试试换个关键词，或切换筛选条件。"}
+                          ? t("settings.memory.emptyDesc")
+                          : t("settings.memory.noMatchDesc")}
                       </EmptyDescription>
                     </EmptyHeader>
                   </Empty>
@@ -424,7 +439,7 @@ export function MemoryPage() {
                           {isEditing ? (
                             <div className="flex flex-col gap-2">
                               <Textarea
-                                aria-label="编辑记忆内容"
+                                aria-label={t("settings.memory.editAria")}
                                 rows={3}
                                 maxLength={MAX_MEMORY_CONTENT_LENGTH}
                                 value={editingText}
@@ -445,8 +460,10 @@ export function MemoryPage() {
                               />
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-xs text-muted-foreground tabular-nums">
-                                  {editingText.length}/{MAX_MEMORY_CONTENT_LENGTH} · ⌘↵ 保存 · Esc
-                                  取消编辑
+                                  {t("settings.memory.editShortcutHint", {
+                                    len: editingText.length,
+                                    max: MAX_MEMORY_CONTENT_LENGTH,
+                                  })}
                                 </span>
                                 <div className="flex items-center gap-2">
                                   <Button
@@ -459,7 +476,7 @@ export function MemoryPage() {
                                     }}
                                   >
                                     <X aria-hidden="true" className="size-3.5" />
-                                    取消
+                                    {t("common.cancel")}
                                   </Button>
                                   <Button
                                     type="button"
@@ -468,7 +485,7 @@ export function MemoryPage() {
                                     onClick={() => void handleSaveEdit(item)}
                                   >
                                     <Check aria-hidden="true" className="size-3.5" />
-                                    保存
+                                    {t("common.save")}
                                   </Button>
                                 </div>
                               </div>
@@ -483,11 +500,21 @@ export function MemoryPage() {
                           )}
                           <ItemDescription className="flex flex-wrap items-center gap-2 text-xs">
                             <Badge variant={item.pinned ? "secondary" : "outline"}>
-                              {item.pinned ? "常驻" : "按需检索"}
+                              {item.pinned
+                                ? t("settings.memory.filter.pinned")
+                                : t("settings.memory.filter.unpinned")}
                             </Badge>
-                            <span>{item.source === "agent" ? "Agent 记录" : "手动添加"}</span>
+                            <span>
+                              {item.source === "agent"
+                                ? t("settings.memory.source.agent")
+                                : t("settings.memory.source.user")}
+                            </span>
                             <span>·</span>
-                            <span>更新于 {formatUpdatedAt(item.updatedAt)}</span>
+                            <span>
+                              {t("settings.memory.updatedAt", {
+                                time: formatUpdatedAt(item.updatedAt),
+                              })}
+                            </span>
                           </ItemDescription>
                         </ItemContent>
                         {!isEditing && (
@@ -497,13 +524,19 @@ export function MemoryPage() {
                               variant="ghost"
                               size="icon-xs"
                               disabled={pinDisabled}
-                              aria-label={item.pinned ? "取消常驻" : "设为常驻"}
+                              aria-label={
+                                item.pinned
+                                  ? t("settings.memory.unpinAria")
+                                  : t("settings.memory.pinAria")
+                              }
                               title={
                                 pinDisabled
-                                  ? `常驻记忆已达上限（${MAX_PINNED_MEMORIES} 条），请先取消一条`
+                                  ? t("settings.memory.pinLimitTitle", {
+                                      max: MAX_PINNED_MEMORIES,
+                                    })
                                   : item.pinned
-                                    ? "取消常驻（改为按需检索）"
-                                    : "设为常驻"
+                                    ? t("settings.memory.unpinTitle")
+                                    : t("settings.memory.pinAria")
                               }
                               onClick={() => void handleTogglePinned(item)}
                             >
@@ -517,8 +550,8 @@ export function MemoryPage() {
                               type="button"
                               variant="ghost"
                               size="icon-xs"
-                              aria-label="编辑记忆"
-                              title="编辑"
+                              aria-label={t("settings.memory.editBtnAria")}
+                              title={t("common.edit")}
                               onClick={() => {
                                 setEditingId(item.id);
                                 setEditingText(item.content);
@@ -531,8 +564,8 @@ export function MemoryPage() {
                               variant="ghost"
                               size="icon-xs"
                               className="text-muted-foreground hover:text-destructive"
-                              aria-label="删除记忆"
-                              title="删除"
+                              aria-label={t("settings.memory.deleteBtnAria")}
+                              title={t("common.delete")}
                               onClick={() => void handleRemove(item)}
                             >
                               <Trash2 aria-hidden="true" className="size-3.5" />
@@ -552,18 +585,18 @@ export function MemoryPage() {
       <AlertDialog open={confirmClearOpen} onOpenChange={setConfirmClearOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>清空全部个人记忆？</AlertDialogTitle>
+            <AlertDialogTitle>{t("settings.memory.clearDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              将永久删除已保存的 {items.length} 条记忆，清空后无法恢复。
+              {t("settings.memory.clearDialog.description", { count: items.length })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
               onClick={() => void handleClearAll()}
             >
-              清空全部
+              {t("settings.memory.clearAll")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

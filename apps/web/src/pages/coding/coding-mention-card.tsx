@@ -8,6 +8,7 @@ import {
 } from "../../components/ui/attachment.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import type { CodingMention } from "../../lib/coding/agent-mentions.ts";
+import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { PageIcon } from "../notes/page-icon.tsx";
 import { McpMentionIcon } from "./coding-mention-menu.tsx";
 
@@ -19,24 +20,32 @@ export function mentionDisplayMeta(mention: CodingMention): {
   if (mention.kind === "mcp") {
     return {
       title: `@${mention.label}`,
-      description: "本地 MCP",
-      tooltip: `主动调用 ${mention.server}（${mention.label}）`,
+      description: translate("coding.mention.localMcp"),
+      tooltip: translate("coding.token.tooltip.mcp", {
+        server: mention.server,
+        label: mention.label,
+      }),
     };
   }
   if (mention.kind === "canvas") {
     return {
       title: mention.title,
-      description: "SoloLab 画布",
-      tooltip: `SoloLab 画布：${mention.title}`,
+      description: translate("coding.mention.canvasDesc"),
+      tooltip: translate("coding.token.tooltip.canvas", { title: mention.title }),
     };
   }
-  const description = mention.trail ? `笔记 · ${mention.trail}` : "SoloLab 笔记";
+  const description = mention.trail
+    ? translate("coding.mention.noteWithTrail", { trail: mention.trail })
+    : translate("coding.mention.noteDesc");
   return {
     title: mention.title,
     description,
     tooltip: mention.trail
-      ? `SoloLab 笔记：${mention.trail} / ${mention.title}`
-      : `SoloLab 笔记：${mention.title}`,
+      ? translate("coding.token.tooltip.noteWithTrail", {
+          trail: mention.trail,
+          title: mention.title,
+        })
+      : translate("coding.token.tooltip.note", { title: mention.title }),
   };
 }
 
@@ -63,6 +72,7 @@ export function CodingMentionCard({
   disabled?: boolean;
   onRemove: () => void;
 }) {
+  const { t } = useT();
   const { title, description, tooltip } = mentionDisplayMeta(mention);
   return (
     <div className="relative w-fit max-w-full shrink-0" title={tooltip}>
@@ -80,7 +90,7 @@ export function CodingMentionCard({
         variant="secondary"
         size="icon-xs"
         className="absolute right-1 top-1 rounded-full shadow-sm"
-        aria-label={`移除 ${title}`}
+        aria-label={t("coding.mention.remove", { title })}
         disabled={disabled}
         onClick={onRemove}
       >

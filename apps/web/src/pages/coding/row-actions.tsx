@@ -21,6 +21,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
 /** 左栏一行的一个操作。同一份列表既用在「…」菜单，也用在右键菜单，两边永远一致。 */
@@ -157,6 +158,7 @@ export function RowMenuButton({
   className?: string;
   icon?: LucideIcon;
 }) {
+  const { t } = useT();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -165,7 +167,7 @@ export function RowMenuButton({
           size="icon-xs"
           className={cn("hover:bg-foreground/20! aria-expanded:bg-foreground/20!", className)}
           aria-label={label}
-          title="更多"
+          title={t("coding.panelHeader.more")}
           disabled={disabled || !actions.length}
           onClick={(event) => event.stopPropagation()}
         >

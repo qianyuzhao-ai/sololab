@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import type { NoteHeading } from "./note-outline.ts";
 
 export function NoteOutlineNav({
@@ -12,11 +13,12 @@ export function NoteOutlineNav({
   headings: NoteHeading[];
   onNavigate: (id: string) => void;
 }) {
+  const { t } = useT();
   return (
-    <ScrollShadow className="min-h-0 flex-1" aria-label="目录滚动区域">
-      <nav aria-label="笔记标题目录">
+    <ScrollShadow className="min-h-0 flex-1" aria-label={t("notes.outline.scrollAria")}>
+      <nav aria-label={t("notes.outline.navAria")}>
         {headings.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">添加标题后显示目录。</p>
+          <p className="px-2 py-3 text-sm text-muted-foreground">{t("notes.outline.empty")}</p>
         ) : (
           <ul className="flex flex-col gap-0.5">
             {headings.map((heading) => (
@@ -54,16 +56,17 @@ export function NoteOutlineButton({
   onExpandedChange: (expanded: boolean) => void;
   panelId: string;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label={expanded ? "收起标题目录" : "展开标题目录"}
+        aria-label={expanded ? t("notes.outline.collapse") : t("notes.outline.expand")}
         aria-expanded={expanded}
         aria-controls={panelId}
-        title={expanded ? "收起标题目录" : "展开标题目录"}
+        title={expanded ? t("notes.outline.collapse") : t("notes.outline.expand")}
         className="hidden @[900px]:inline-flex"
         onClick={() => onExpandedChange(!expanded)}
       >
@@ -72,7 +75,12 @@ export function NoteOutlineButton({
       <div className="@[900px]:hidden">
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="打开标题目录" title="标题目录">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("notes.outline.open")}
+              title={t("notes.outline.title")}
+            >
               <ListTree aria-hidden="true" />
             </Button>
           </PopoverTrigger>
@@ -80,7 +88,7 @@ export function NoteOutlineButton({
             align="end"
             className="flex max-h-[70dvh] w-64 flex-col p-2 [--scroll-shadow-color:var(--popover)]"
           >
-            <p className="px-2 py-1 text-xs text-muted-foreground">目录</p>
+            <p className="px-2 py-1 text-xs text-muted-foreground">{t("notes.outline.heading")}</p>
             <NoteOutlineNav
               headings={headings}
               onNavigate={(id) => {

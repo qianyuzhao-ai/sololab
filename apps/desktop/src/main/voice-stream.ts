@@ -4,6 +4,7 @@ import {
   type VoiceAsrProtocol,
   type VoiceStreamEvent,
 } from "../shared/voice.ts";
+import { mt } from "./i18n/index.ts";
 import {
   dashScopeWsInferenceUrl,
   dashScopeWsRealtimeUrl,
@@ -229,7 +230,7 @@ class VoiceStreamSession {
 
     this.ws.addEventListener("error", (event) => {
       if (this.closed) return;
-      this.fail(event.message || "实时语音连接出现异常");
+      this.fail(event.message || mt("voice.wsError"));
     });
 
     this.ws.addEventListener("close", (event) => {
@@ -238,8 +239,11 @@ class VoiceStreamSession {
         void this.completeSession();
         return;
       }
-      const detail = event.reason ? `（${event.reason}）` : "";
-      this.fail(`实时语音连接已断开${detail}`);
+      this.fail(
+        event.reason
+          ? mt("voice.wsDisconnectedReason", { reason: event.reason })
+          : mt("voice.wsDisconnected"),
+      );
     });
   }
 
@@ -276,7 +280,7 @@ class VoiceStreamSession {
         msg.header?.error_message ||
         msg.header?.message ||
         msg.payload?.message ||
-        "实时语音识别失败";
+        mt("voice.asrFailed");
       this.fail(reason);
     }
   }
@@ -323,7 +327,7 @@ class VoiceStreamSession {
         void this.completeSession();
         break;
       case "error": {
-        const reason = msg.error?.message || msg.message || "实时语音识别出错";
+        const reason = msg.error?.message || msg.message || mt("voice.asrError");
         this.fail(reason);
         break;
       }
@@ -514,7 +518,7 @@ export function probeVoiceAsrStream(
     });
 
     const timer = setTimeout(() => {
-      finishError("连接超时，请检查网络和阿里云百炼接入地域");
+      finishError(mt("voice.probeTimeout"));
     }, timeoutMs);
 
     const cleanup = () => {
@@ -587,7 +591,7 @@ export function probeVoiceAsrStream(
             msg.header?.error_message ||
               msg.header?.message ||
               msg.payload?.message ||
-              "语音识别任务启动失败",
+              mt("voice.probeTaskFailed"),
           );
         }
         return;
@@ -606,18 +610,21 @@ export function probeVoiceAsrStream(
         return;
       }
       if (msg.type === "error") {
-        finishError(msg.error?.message || msg.message || "语音识别会话初始化失败");
+        finishError(msg.error?.message || msg.message || mt("voice.probeInitFailed"));
       }
     });
 
     ws.addEventListener("error", (event) => {
-      finishError(event.message || "无法连接到实时语音识别服务");
+      finishError(event.message || mt("voice.probeConnectFailed"));
     });
 
     ws.addEventListener("close", (event) => {
       if (!settled) {
-        const detail = event.reason ? `（${event.reason}）` : "";
-        finishError(`实时语音连接被服务端关闭${detail}`);
+        finishError(
+          event.reason
+            ? mt("voice.probeClosedReason", { reason: event.reason })
+            : mt("voice.probeClosed"),
+        );
       }
     });
   });
@@ -633,14 +640,14 @@ export async function testVoiceConnection(
   protocol: VoiceAsrProtocol = VOICE_BUILTIN_MODELS.asrProtocol,
 ): Promise<void> {
   const asrCheck = probeVoiceAsrStream(credentials, createWebSocket, protocol).catch((error) => {
-    const detail = error instanceof Error ? error.message : "未知错误";
-    throw new Error(`纯语音识别连接失败：${detail}`);
+    const detail = error instanceof Error ? error.message : mt("quota.unknownError");
+    throw new Error(mt("voice.testAsrFailed", { detail }));
   });
 
   const polishCheck = credentials.polishEnabled
     ? testVoicePolishConnection(credentials, fetchImpl).catch((error) => {
-        const detail = error instanceof Error ? error.message : "未知错误";
-        throw new Error(`去水词模型连接失败：${detail}`);
+        const detail = error instanceof Error ? error.message : mt("quota.unknownError");
+        throw new Error(mt("voice.testPolishFailed", { detail }));
       })
     : Promise.resolve();
 

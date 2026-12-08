@@ -11,6 +11,7 @@ import {
   validateUIMessages,
 } from "ai";
 import { z } from "zod";
+import { mt } from "./i18n/index.ts";
 
 const schema = z.object({
   messages: z.array(z.unknown()).min(1),
@@ -34,7 +35,7 @@ export async function streamNotesAI(
   signal.throwIfAborted();
   const request = schema.parse(input);
   if (Object.keys(request.toolDefinitions).length === 0) {
-    throw new Error("缺少笔记 AI 编辑工具定义");
+    throw new Error(mt("notesAi.missingTools"));
   }
   const tools = toolDefinitionsToToolSet(request.toolDefinitions);
   const messages = await validateUIMessages({ messages: request.messages });
@@ -51,5 +52,5 @@ export async function streamNotesAI(
     onFinish: ({ totalUsage }) => options.onUsage?.(totalUsage),
   });
   // Provider 错误可能带请求地址和正文，避免把原始错误直接回传界面或写日志。
-  return result.toUIMessageStream({ onError: () => "模型请求失败，请检查连接配置和额度" });
+  return result.toUIMessageStream({ onError: () => mt("notesAi.streamFailed") });
 }

@@ -48,4 +48,44 @@ describe("buildAppMenuTemplate", () => {
     settingsItem?.click?.(undefined as never, undefined as never, undefined as never);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
+
+  it("英文模式下生成完整的英文顶部菜单栏并保留设置入口", () => {
+    const onOpenSettings = vi.fn();
+    const template = buildAppMenuTemplate({
+      appName: "SoloLab",
+      isMac: true,
+      locale: "en",
+      onOpenSettings,
+    });
+
+    expect(template.map((item) => item.label)).toEqual([
+      "SoloLab",
+      "File",
+      "Edit",
+      "View",
+      "Window",
+    ]);
+
+    const labels = collectLabels(template);
+    expect(labels).toContain("About SoloLab");
+    expect(labels).toContain("Settings…");
+    expect(labels).toContain("Quit SoloLab");
+    expect(labels).toContain("Close Window");
+    expect(labels).toContain("Paste and Match Style");
+    expect(labels).toContain("Toggle Developer Tools");
+    expect(labels).toContain("Bring All to Front");
+
+    // 确认英文菜单不包含任何中文字符
+    for (const label of labels) {
+      expect(label).not.toMatch(/[\u4e00-\u9fff]/);
+    }
+
+    const appSubmenu = template[0]?.submenu;
+    const settingsItem = Array.isArray(appSubmenu)
+      ? appSubmenu.find((item) => item.label === "Settings…")
+      : undefined;
+    expect(settingsItem?.click).toBeTypeOf("function");
+    settingsItem?.click?.(undefined as never, undefined as never, undefined as never);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
 });

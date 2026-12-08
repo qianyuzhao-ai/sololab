@@ -84,4 +84,29 @@ describe("进行中的工具调用", () => {
     expect(prompt).toContain("pnpm storybook");
     expect(prompt).toContain("call-123");
   });
+
+  it("activeToolEntries 自动排除 invoke_subagent 派发工具，避免与子智能体分区重复展示", () => {
+    const turns: AgentTurn[] = [
+      {
+        id: "t-sub",
+        status: "inProgress",
+        items: [
+          {
+            type: "toolCall",
+            id: "tool-sub",
+            toolCallId: "sub-1",
+            name: "invoke_subagent",
+            title: "Run invoke_subagent",
+            kind: "other",
+            status: "in_progress",
+            rawInput: { Role: "Surveyor", TypeName: "research", Prompt: "scan" },
+            content: [],
+            locations: [],
+          },
+          tool("vitest", "in_progress"),
+        ],
+      },
+    ];
+    expect(activeToolCalls(turns).map((item) => item.toolCallId)).toEqual(["vitest"]);
+  });
 });

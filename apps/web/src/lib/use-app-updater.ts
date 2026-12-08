@@ -1,10 +1,11 @@
 import type { UpdateState } from "@sololab/desktop/api";
 import { useSyncExternalStore } from "react";
+import { useT } from "./i18n/index.ts";
 import { desktop, isDesktop } from "./platform.ts";
 
 let currentState: UpdateState = isDesktop
   ? { phase: "idle", currentVersion: __APP_VERSION__ }
-  : { phase: "disabled", currentVersion: __APP_VERSION__, message: "仅 Mac 桌面版支持自动更新" };
+  : { phase: "disabled", currentVersion: __APP_VERSION__ };
 
 let initialized = false;
 const listeners = new Set<() => void>();
@@ -61,7 +62,12 @@ export async function quitAndInstallAppUpdate(): Promise<void> {
 
 /** 订阅 Mac App 自动更新状态（模块级单条 IPC 订阅，避免多个页面重复绑定）。 */
 export function useAppUpdater() {
-  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const { t } = useT();
+  const rawState = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const state: UpdateState =
+    !isDesktop && rawState.phase === "disabled" && !rawState.message
+      ? { ...rawState, message: t("updater.desktopOnly") }
+      : rawState;
   return {
     state,
     checkForUpdates: checkForAppUpdates,

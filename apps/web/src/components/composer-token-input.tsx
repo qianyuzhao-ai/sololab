@@ -36,6 +36,7 @@ import {
   sanitizeComposerTokens,
 } from "../lib/coding/composer-tokens.ts";
 import { findLocalMcp, type LocalMcpIconName } from "../lib/coding/local-mcps.ts";
+import { t as translate, useT } from "../lib/i18n/index.ts";
 import { isImeKey, shouldSendOnEnter } from "../lib/preferences.ts";
 import { cn } from "../lib/utils.ts";
 
@@ -330,7 +331,10 @@ class InlineTokenWidget extends WidgetType {
     const removeButton = document.createElement("button");
     removeButton.type = "button";
     removeButton.tabIndex = -1;
-    removeButton.setAttribute("aria-label", `移除 ${this.label}`);
+    removeButton.setAttribute(
+      "aria-label",
+      translate("composer.removeTokenAria", { label: this.label }),
+    );
     removeButton.className =
       "ml-0.5 inline-flex size-3.5 shrink-0 items-center justify-center rounded-sm text-current/60 transition-colors hover:bg-foreground/10 hover:text-current group-data-[disabled=true]/token-editor:hidden";
     removeButton.appendChild(createSvgIcon("x", "size-2.5"));
@@ -455,19 +459,22 @@ export function ComposerTokenInput({
   onAlternateSend,
   canSend,
   disabled = false,
-  placeholder = "发消息",
+  placeholder,
   variant = "default",
   focusKey,
   cursorOffset,
   pendingRange,
   className,
 }: ComposerTokenInputProps) {
+  const { t, locale } = useT();
+  const effectivePlaceholder = placeholder ?? t("composer.placeholder");
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const suppressEmitRef = useRef(false);
   const compartmentsRef = useRef({
     editable: new Compartment(),
     placeholder: new Compartment(),
+    contentAttrs: new Compartment(),
   });
 
   const onChangeRef = useRef(onChange);
@@ -503,7 +510,11 @@ export function ComposerTokenInput({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const { editable: editableSlot, placeholder: placeholderSlot } = compartmentsRef.current;
+    const {
+      editable: editableSlot,
+      placeholder: placeholderSlot,
+      contentAttrs: contentAttrsSlot,
+    } = compartmentsRef.current;
     const initialTokens = sanitizeComposerTokens(value, tokens);
 
     const view = new EditorView({
@@ -525,15 +536,17 @@ export function ComposerTokenInput({
           drawSelection(),
           EditorView.lineWrapping,
           composerTheme,
-          EditorView.contentAttributes.of({
-            "aria-label": "消息",
-            "data-slot": "input-group-control",
-            role: "textbox",
-            "aria-multiline": "true",
-            spellcheck: "false",
-          }),
+          contentAttrsSlot.of(
+            EditorView.contentAttributes.of({
+              "aria-label": t("composer.messageAria"),
+              "data-slot": "input-group-control",
+              role: "textbox",
+              "aria-multiline": "true",
+              spellcheck: "false",
+            }),
+          ),
           editableSlot.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
-          placeholderSlot.of(placeholderExtension(placeholder)),
+          placeholderSlot.of(placeholderExtension(effectivePlaceholder)),
           Prec.highest(
             EditorView.domEventHandlers({
               keydown(event, editorView) {
@@ -690,9 +703,28 @@ export function ComposerTokenInput({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: compartmentsRef.current.placeholder.reconfigure(placeholderExtension(placeholder)),
+      effects: compartmentsRef.current.placeholder.reconfigure(
+        placeholderExtension(effectivePlaceholder),
+      ),
     });
-  }, [placeholder]);
+  }, [effectivePlaceholder]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换界面语言时刷新编辑器无障碍标签。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: compartmentsRef.current.contentAttrs.reconfigure(
+        EditorView.contentAttributes.of({
+          "aria-label": t("composer.messageAria"),
+          "data-slot": "input-group-control",
+          role: "textbox",
+          "aria-multiline": "true",
+          spellcheck: "false",
+        }),
+      ),
+    });
+  }, [locale, t]);
 
   return (
     <div

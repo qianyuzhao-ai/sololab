@@ -44,6 +44,7 @@ import type {
   GitTagActionInput,
   GitUnstageInput,
   GitUpdateBranchInput,
+  LocalePreference,
   TerminalEvent,
 } from "@sololab/desktop/api";
 import { desktop } from "./platform.ts";
@@ -85,7 +86,12 @@ export function openExternal(url: string): Promise<void> {
 
 /** 让窗口外观（红绿灯、标题栏）跟界面的深浅色一致。 */
 export function syncWindowTheme(theme: Preferences["theme"]): Promise<void> {
-  return desktop().app.setTheme(theme);
+  return desktop().app?.setTheme?.(theme) ?? Promise.resolve();
+}
+
+/** 把语言偏好同步给主进程，用于刷新原生顶部菜单栏、托盘提示与系统弹窗。 */
+export function syncWindowLocale(locale: LocalePreference): Promise<void> {
+  return desktop().app?.setLocale?.(locale) ?? Promise.resolve();
 }
 
 /** 请求主进程发起原生桌面通知。 */

@@ -1,4 +1,5 @@
-import type { UsageDailyPoint } from "@sololab/desktop/api";
+import type { AppLocale, UsageDailyPoint } from "@sololab/desktop/api";
+import { getLocale, type MessageKey, tFor } from "./i18n/index.ts";
 
 export type HeatmapLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -39,7 +40,6 @@ export const HEATMAP_TOKENS_SCALE_FLOOR = 1_000_000;
 /** 相对上限的分级阈值比例（对应等级 1/2/3 的上限比例，超过最后一个比例为等级 4）。 */
 export const HEATMAP_LEVEL_RATIOS = [0.15, 0.4, 0.7] as const;
 
-const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] as const;
 const DEFAULT_WEEKS = 53;
 
 function formatLocalDate(date: Date): string {
@@ -63,8 +63,9 @@ function computeLevel(value: number, scaleMax: number): HeatmapLevel {
  */
 export function buildUsageHeatmap(
   daily: readonly UsageDailyPoint[],
-  options: { weeks?: number; nowMs?: number } = {},
+  options: { weeks?: number; nowMs?: number; locale?: AppLocale } = {},
 ): HeatmapGrid {
+  const locale = options.locale ?? getLocale();
   const totalWeeks = Math.max(1, Math.floor(options.weeks ?? DEFAULT_WEEKS));
   const now = new Date(options.nowMs ?? Date.now());
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -117,16 +118,16 @@ export function buildUsageHeatmap(
 
       if (!isFuture) {
         if (cellDate.getDate() === 1) {
-          monthCandidate = `${cellDate.getMonth() + 1}月`;
+          monthCandidate = tFor(locale, `usage.month.${cellDate.getMonth() + 1}` as MessageKey);
         } else if (weekIndex === 0 && weekday === 0) {
-          monthCandidate = `${cellDate.getMonth() + 1}月`;
+          monthCandidate = tFor(locale, `usage.month.${cellDate.getMonth() + 1}` as MessageKey);
         }
       }
 
       column.push({
         date: dateKey,
         weekday,
-        weekdayLabel: WEEKDAY_LABELS[weekday] ?? "",
+        weekdayLabel: tFor(locale, `usage.weekday.${weekday}` as MessageKey),
         isFuture,
         isToday: dateKey === todayKey,
         value,

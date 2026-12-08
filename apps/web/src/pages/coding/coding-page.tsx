@@ -9,6 +9,7 @@ import {
   writePersistedSplitLayout,
 } from "../../lib/coding/split-layout.ts";
 import { useAgent } from "../../lib/coding/use-agent.tsx";
+import { useT } from "../../lib/i18n/index.ts";
 import type { LaunchSplashStage } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences } from "../../lib/preferences.ts";
@@ -52,6 +53,7 @@ function StatusFrame({ children }: { children: ReactNode }) {
 }
 
 function CommandSnippet({ command }: { command: string }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
@@ -63,8 +65,8 @@ function CommandSnippet({ command }: { command: string }) {
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="复制命令"
-        title={copied ? "已复制" : "复制命令"}
+        aria-label={t("coding.page.copyCommand")}
+        title={copied ? t("coding.page.copied") : t("coding.page.copyCommand")}
         onClick={() => {
           void navigator.clipboard
             .writeText(command)
@@ -82,6 +84,7 @@ function CommandSnippet({ command }: { command: string }) {
 }
 
 function StderrDetails() {
+  const { t } = useT();
   const [lines, setLines] = useState<string[]>();
   if (!isDesktop) return null;
   return (
@@ -95,16 +98,18 @@ function StderrDetails() {
         }
       }}
     >
-      <summary className="cursor-pointer px-3 py-2 text-muted-foreground">查看诊断日志</summary>
+      <summary className="cursor-pointer px-3 py-2 text-muted-foreground">
+        {t("coding.page.stderrSummary")}
+      </summary>
       <pre
         data-selectable
         className="max-h-40 overflow-auto border-t border-border px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all text-muted-foreground"
       >
         {lines === undefined
-          ? "读取中…"
+          ? t("coding.page.stderrLoading")
           : lines.length
             ? lines.slice(-30).join("\n")
-            : "暂无 stderr 输出。"}
+            : t("coding.page.stderrEmpty")}
       </pre>
     </details>
   );
@@ -117,6 +122,7 @@ export function CodingPage({
   onLaunchStageChange?: (stage: LaunchSplashStage) => void;
   onInitialLoadReady?: (options?: { immediate?: boolean }) => void;
 } = {}) {
+  const { t } = useT();
   const navigate = useNavigate();
   const { state, connect, restart, markAuthRequired } = useAgent();
   const [selection, setSelection] = useState(readSelection);
@@ -181,7 +187,9 @@ export function CodingPage({
       ) : (
         <StatusFrame>
           {state.status === "unavailable" && (
-            <p className="text-center text-sm text-muted-foreground">只在 Mac App 里可用</p>
+            <p className="text-center text-sm text-muted-foreground">
+              {t("coding.mentions.macOnly")}
+            </p>
           )}
 
           {(state.status === "idle" || state.status === "connecting") && (
@@ -190,7 +198,7 @@ export function CodingPage({
               className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
             >
               <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
-              正在连接 ACP Agent…
+              {t("coding.page.connecting")}
             </p>
           )}
 
@@ -198,14 +206,14 @@ export function CodingPage({
             <>
               <div className="flex flex-col items-center gap-1.5 text-center">
                 <h1 className="text-lg font-semibold">
-                  未检测到 {state.agentStatus.activePreset.name} CLI
+                  {t("coding.page.cliMissingTitle", { name: state.agentStatus.activePreset.name })}
                 </h1>
                 <p className="text-sm text-muted-foreground">
-                  当前配置的命令{" "}
+                  {t("coding.page.cliMissingDescPrefix")}
                   <code className="font-mono text-foreground">
                     {state.agentStatus.activePreset.command}
-                  </code>{" "}
-                  未在本机找到。请先安装官方 CLI，或在设置中切换其他 ACP Agent。
+                  </code>
+                  {t("coding.page.cliMissingDescSuffix")}
                 </p>
               </div>
               <div className="flex w-full gap-2">
@@ -216,14 +224,14 @@ export function CodingPage({
                   onClick={openAgentSettings}
                 >
                   <Settings aria-hidden="true" />
-                  切换 Agent
+                  {t("coding.page.switchAgent")}
                 </Button>
                 <Button
                   type="button"
                   className="flex-1"
                   onClick={() => void connect().catch(() => {})}
                 >
-                  重新检测
+                  {t("coding.page.recheck")}
                 </Button>
               </div>
             </>
@@ -233,12 +241,11 @@ export function CodingPage({
             <>
               <div className="flex flex-col items-center gap-1.5 text-center">
                 <h1 className="text-lg font-semibold">
-                  需要先登录 {state.agentStatus.activePreset.name}
+                  {t("coding.page.authRequiredTitle", {
+                    name: state.agentStatus.activePreset.name,
+                  })}
                 </h1>
-                <p className="text-sm text-muted-foreground">
-                  SoloLab 直接复用本机官方 CLI
-                  的登录状态。请在系统终端运行以下命令完成登录后再重新连接：
-                </p>
+                <p className="text-sm text-muted-foreground">{t("coding.page.authRequiredDesc")}</p>
               </div>
               {state.agentStatus.activePreset.loginCommand && (
                 <CommandSnippet command={state.agentStatus.activePreset.loginCommand} />
@@ -256,14 +263,14 @@ export function CodingPage({
                   onClick={openAgentSettings}
                 >
                   <Settings aria-hidden="true" />
-                  切换 Agent
+                  {t("coding.page.switchAgent")}
                 </Button>
                 <Button
                   type="button"
                   className="flex-1"
                   onClick={() => void restart().catch(() => {})}
                 >
-                  已登录，重新连接
+                  {t("coding.page.signedInReconnect")}
                 </Button>
               </div>
             </>
@@ -274,8 +281,8 @@ export function CodingPage({
               <div className="flex flex-col items-center gap-1.5 text-center">
                 <p role="alert" className="text-sm font-medium text-destructive">
                   {state.status === "closed"
-                    ? "ACP Agent 已停止。"
-                    : "无法连接 ACP Agent，请重试。"}
+                    ? t("coding.page.agentStopped")
+                    : t("coding.page.agentConnectError")}
                 </p>
                 <p className="text-xs text-muted-foreground wrap-break-word">{state.message}</p>
               </div>
@@ -288,14 +295,14 @@ export function CodingPage({
                   onClick={openAgentSettings}
                 >
                   <Settings aria-hidden="true" />
-                  设置
+                  {t("coding.page.settings")}
                 </Button>
                 <Button
                   type="button"
                   className="flex-1"
                   onClick={() => void restart().catch(() => {})}
                 >
-                  重新连接
+                  {t("coding.page.reconnect")}
                 </Button>
               </div>
             </>
