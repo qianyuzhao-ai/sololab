@@ -381,6 +381,8 @@ export type ConsoleError = {
 /** 内置浏览器推给界面的事件。 */
 export type BrowserEvent =
   | { type: "load"; url: string; loading: boolean }
+  /** 主框架加载失败（例如本地服务尚未就绪或连接被断开），界面据此展示失败提示与重试按钮。 */
+  | { type: "loadFailed"; url: string; code: number; description: string; message: string }
   | { type: "title"; title: string }
   /** 网页要开新窗口（target=_blank、window.open），交给界面开成新标签。 */
   | { type: "newTab"; url: string }

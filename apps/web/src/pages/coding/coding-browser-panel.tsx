@@ -122,12 +122,19 @@ export function CodingBrowserPanel({
   const [errors, setErrors] = useState<ConsoleError[]>([]);
   const [address, setAddress] = useState(initialUrl ?? "");
   const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<{
+    url: string;
+    code: number;
+    description: string;
+    message: string;
+  }>();
   const [starting, setStarting] = useState<string>();
   const [adding, setAdding] = useState(false);
   const placeholder = useRef<HTMLDivElement>(null);
   const created = useRef(false);
   const opening = useRef(false);
   const mountedRef = useRef(true);
+  const startSeqRef = useRef(0);
   const sent = useRef<string>(undefined);
   const onOpenUrlRef = useRef(onOpenUrl);
   onOpenUrlRef.current = onOpenUrl;
@@ -140,6 +147,7 @@ export function CodingBrowserPanel({
 
   const openUrl = (nextUrl: string) => {
     setError(undefined);
+    setLoadError(undefined);
     setAddress(nextUrl);
     setUrl(nextUrl);
     setTitle("");
@@ -151,6 +159,16 @@ export function CodingBrowserPanel({
   };
   const openUrlRef = useRef(openUrl);
   openUrlRef.current = openUrl;
+
+  const reloadPage = () => {
+    if (!url) return;
+    setError(undefined);
+    setLoadError(undefined);
+    setLoading(true);
+    if (created.current) {
+      void browserReload(tabId).catch(() => setError(t("coding.browser.openFailed")));
+    }
+  };
 
   const lastInitialUrl = useRef(initialUrl);
   useEffect(() => {
@@ -165,6 +183,15 @@ export function CodingBrowserPanel({
       setUrl(event.url);
       setLoading(event.loading);
       setAddress(event.url);
+      if (event.loading) setLoadError(undefined);
+    } else if (event.type === "loadFailed") {
+      setLoading(false);
+      setLoadError({
+        url: event.url,
+        code: event.code,
+        description: event.description,
+        message: event.message,
+      });
     } else if (event.type === "title") {
       setTitle(event.title || "");
     } else if (event.type === "consoleError") {
@@ -220,7 +247,7 @@ export function CodingBrowserPanel({
       const targetRect =
         rect && rect.width > 0 && rect.height > 0 ? viewportRect(rect, prefs.viewport) : undefined;
       const blocked = Boolean(targetRect && isRectBlockedByOverlays(targetRect));
-      const show = Boolean(visible && targetRect && !blocked);
+      const show = Boolean(visible && targetRect && !blocked && !loadError);
       if (!created.current) {
         if (show && url && targetRect) {
           openNativeRef.current?.(targetRect);
@@ -242,7 +269,7 @@ export function CodingBrowserPanel({
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [tabId, visible, url, prefs.viewport]);
+  }, [tabId, visible, url, prefs.viewport, loadError]);
 
   const navigate = (input: string) => {
     const nextUrl = normalizeAddress(input);
@@ -251,6 +278,7 @@ export function CodingBrowserPanel({
       return;
     }
     setError(undefined);
+    setLoadError(undefined);
     setUrl(nextUrl);
     setLoading(true);
     setErrors([]);
@@ -303,19 +331,28 @@ export function CodingBrowserPanel({
   });
 
   const startServer = async (server: LaunchServer) => {
+    const seq = ++startSeqRef.current;
     const targetUrl = serverUrl(server);
     const up = () => portOpen(server.port);
-    if (await up()) return openUrl(targetUrl);
+    if (await up()) {
+      if (mountedRef.current && startSeqRef.current === seq) openUrlRef.current(targetUrl);
+      return;
+    }
+    if (!mountedRef.current || startSeqRef.current !== seq) return;
+    setError(undefined);
     setStarting(server.name);
     onRunCommand?.(server.name, serverCommand(server));
     const deadline = Date.now() + SERVER_WAIT_MS;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, PORT_POLL_MS));
+      if (!mountedRef.current || startSeqRef.current !== seq) return;
       if (await up()) {
+        if (!mountedRef.current || startSeqRef.current !== seq) return;
         setStarting(undefined);
-        return openUrl(targetUrl);
+        return openUrlRef.current(targetUrl);
       }
     }
+    if (!mountedRef.current || startSeqRef.current !== seq) return;
     setStarting(undefined);
     setError(
       t("coding.browser.startTimeout", {
@@ -492,8 +529,7 @@ export function CodingBrowserPanel({
                     if (url)
                       void browserClearData()
                         .then(() => {
-                          setError(undefined);
-                          void browserReload(tabId);
+                          reloadPage();
                         })
                         .catch((reason: unknown) =>
                           setError(
@@ -523,7 +559,10 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label={t("coding.browser.back")}
             disabled={!url}
-            onClick={() => void browserGo(tabId, -1)}
+            onClick={() => {
+              setLoadError(undefined);
+              void browserGo(tabId, -1);
+            }}
           >
             <ArrowLeft aria-hidden="true" />
           </Button>
@@ -533,7 +572,10 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label={t("coding.browser.forward")}
             disabled={!url}
-            onClick={() => void browserGo(tabId, 1)}
+            onClick={() => {
+              setLoadError(undefined);
+              void browserGo(tabId, 1);
+            }}
           >
             <ArrowRight aria-hidden="true" />
           </Button>
@@ -543,7 +585,7 @@ export function CodingBrowserPanel({
             variant="ghost"
             aria-label={t("coding.browser.reload")}
             disabled={!url}
-            onClick={() => void browserReload(tabId)}
+            onClick={reloadPage}
           >
             <RotateCw aria-hidden="true" />
           </Button>
@@ -588,6 +630,16 @@ export function CodingBrowserPanel({
               starting={starting}
               onStart={(server) => void startServer(server)}
               onAdd={() => setAdding(true)}
+            />
+          ) : loadError ? (
+            <LoadErrorPage
+              url={loadError.url}
+              description={loadError.description}
+              code={loadError.code}
+              onReload={reloadPage}
+              onOpenInChrome={() =>
+                void run(() => openInChrome(loadError.url), t("coding.browser.openInChromeFailed"))
+              }
             />
           ) : null}
         </div>
@@ -801,6 +853,52 @@ function BrowserNote({ children }: { children: string }) {
     <p className="flex h-full items-center justify-center px-6 text-sm text-muted-foreground">
       {children}
     </p>
+  );
+}
+
+/** Electron 原生视图在主框架加载失败时没有内置错误页，这里盖一层清晰的失败说明与重试入口。 */
+function LoadErrorPage({
+  url,
+  description,
+  code,
+  onReload,
+  onOpenInChrome,
+}: {
+  url: string;
+  description: string;
+  code: number;
+  onReload: () => void;
+  onOpenInChrome: () => void;
+}) {
+  const { t } = useT();
+  return (
+    <div className="flex h-full flex-col items-center justify-center px-6">
+      <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-lg border border-border bg-background p-6 text-center">
+        <CircleAlert aria-hidden="true" className="size-6 text-destructive" />
+        <div className="flex flex-col gap-1">
+          <h2 className="m-0 text-sm font-medium text-foreground">
+            {t("coding.browser.loadFailedTitle")}
+          </h2>
+          <p data-selectable className="m-0 break-all font-mono text-xs text-muted-foreground">
+            {url}
+          </p>
+          <p data-selectable className="m-0 font-mono text-xs text-muted-foreground">
+            {description} ({code})
+          </p>
+        </div>
+        <p className="m-0 text-xs text-muted-foreground">{t("coding.browser.loadFailedHint")}</p>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <Button type="button" size="sm" onClick={onReload}>
+            <RotateCw aria-hidden="true" />
+            {t("coding.browser.reload")}
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={onOpenInChrome}>
+            <Globe aria-hidden="true" />
+            {t("coding.browser.openInChrome")}
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

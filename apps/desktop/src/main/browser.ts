@@ -44,6 +44,61 @@ const NAVIGABLE = new Set(["http:", "https:", "about:", "blob:", "data:"]);
 const MAX_CONSOLE_MESSAGES = 200;
 const DEFAULT_VIEW_BOUNDS: BrowserRect = { x: 0, y: 0, width: 1280, height: 800 };
 const UI_OPEN_HANDOFF_MS = 500;
+/**
+ * 本地开发服务（如 Next.js / Vite）刚监听端口时，常在初始化或热重启 worker 期间断开首批连接。
+ * 命中这类瞬时网络错误时自动退避重试，避免内置浏览器直接停在白屏。
+ */
+const LOOPBACK_RETRY_DELAYS_MS = [400, 800, 1200, 1600] as const;
+const TRANSIENT_LOOPBACK_ERROR_CODES = new Set([
+  -100, // ERR_CONNECTION_CLOSED
+  -101, // ERR_CONNECTION_RESET
+  -103, // ERR_CONNECTION_ABORTED
+  -324, // ERR_EMPTY_RESPONSE
+]);
+const CONNECTION_REFUSED_ERROR_CODE = -102; // ERR_CONNECTION_REFUSED
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/** 判断网址是不是本机回环地址（localhost / 127.0.0.1 / [::1]）。 */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return LOOPBACK_HOSTS.has(hostname) || hostname.endsWith(".localhost");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 判断主框架加载失败后是否值得自动重试：
+ * - 只对本机回环地址生效，不拖慢外网报错；
+ * - 首次失败只重试「连上但被服务中途断开」的错误（如 ERR_EMPTY_RESPONSE / ERR_CONNECTION_RESET）；
+ * - 已经进入重试阶段后，如果服务重启瞬间出现 ERR_CONNECTION_REFUSED，也允许继续重连。
+ */
+export function shouldRetryLoopbackLoad(url: string, errorCode: number, attempt: number): boolean {
+  if (attempt < 0 || attempt >= LOOPBACK_RETRY_DELAYS_MS.length) return false;
+  if (!isLoopbackUrl(url)) return false;
+  if (TRANSIENT_LOOPBACK_ERROR_CODES.has(errorCode)) return true;
+  return attempt > 0 && errorCode === CONNECTION_REFUSED_ERROR_CODE;
+}
+
+/** 计算下一次本地服务自动重试前的等待毫秒数；超出上限返回 undefined。 */
+export function loopbackRetryDelayMs(attempt: number): number | undefined {
+  return LOOPBACK_RETRY_DELAYS_MS[attempt];
+}
+
+/** 判断页面是否处于未提交或 Chromium 内置错误页状态，决定刷新时应走 loadURL 还是 reload。 */
+export function shouldReloadViaLoadUrl(currentUrl: string, hadLoadError: boolean): boolean {
+  if (hadLoadError) return true;
+  const trimmed = currentUrl.trim();
+  return !trimmed || trimmed === "about:blank" || trimmed.startsWith("chrome-error://");
+}
+
+function currentPageUrl(contents: WebContentsView["webContents"], fallback: string): string {
+  if (contents.isDestroyed()) return fallback;
+  const raw = contents.getURL();
+  if (!raw || raw.startsWith("chrome-error://")) return fallback;
+  return raw;
+}
 
 /** 只开 http、https。别的协议（file、javascript、自定义协议）一律拒绝。 */
 export function parseUrl(url: string): string {
@@ -105,6 +160,13 @@ type LoadSignal =
   | { type: "error"; error: string }
   | { type: "closed" };
 
+type BrowserLoadFailure = {
+  url: string;
+  code: number;
+  description: string;
+  message: string;
+};
+
 type BrowserTabEntry = {
   id: string;
   view: WebContentsView;
@@ -113,6 +175,9 @@ type BrowserTabEntry = {
   loading: boolean;
   domReady: boolean;
   lastLoadError?: string;
+  lastLoadFailure?: BrowserLoadFailure;
+  loopbackRetryCount: number;
+  retryTimer?: NodeJS.Timeout;
   visible: boolean;
   bounds: BrowserRect;
   lastActiveAt: number;
@@ -224,8 +289,9 @@ export class Browsers implements BrowserMcpController {
   reload(id: string): void {
     const entry = this.#entry(id);
     const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
+    const hadLoadError = Boolean(entry.lastLoadError);
     this.#prepareNavigation(entry);
-    entry.view.webContents.reload();
+    this.#reloadContents(entry, hadLoadError);
     if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
   }
 
@@ -233,6 +299,7 @@ export class Browsers implements BrowserMcpController {
     const entry = this.#views.get(id);
     this.#resolvePendingOpen(id);
     if (!entry) return;
+    this.#clearRetryTimer(entry);
     entry.disposeFocusGuard?.();
     this.#views.delete(id);
     this.#notifyLoadWaiters(entry, { type: "closed" });
@@ -352,8 +419,9 @@ export class Browsers implements BrowserMcpController {
       this.#prepareNavigation(entry);
       history.goForward();
     } else {
+      const hadLoadError = Boolean(entry.lastLoadError);
       this.#prepareNavigation(entry);
-      entry.view.webContents.reload();
+      this.#reloadContents(entry, hadLoadError);
     }
     if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
 
@@ -742,6 +810,7 @@ export class Browsers implements BrowserMcpController {
       title: "",
       loading: true,
       domReady: false,
+      loopbackRetryCount: 0,
       visible: !createdByMcp,
       bounds: { ...rect },
       lastActiveAt: Date.now(),
@@ -755,7 +824,7 @@ export class Browsers implements BrowserMcpController {
     const contents = view.webContents;
     entry.disposeFocusGuard = this.#focusGuard.trackTab(id, contents);
     const emitLoad = (loading: boolean) => {
-      const currentUrl = contents.getURL() || entry.url;
+      const currentUrl = currentPageUrl(contents, entry.url);
       entry.url = currentUrl;
       entry.onEvent?.({ type: "load", url: currentUrl, loading });
     };
@@ -764,16 +833,23 @@ export class Browsers implements BrowserMcpController {
       entry.loading = true;
       entry.domReady = false;
       entry.lastLoadError = undefined;
+      entry.lastLoadFailure = undefined;
       emitLoad(true);
     });
     contents.on("dom-ready", () => {
+      this.#clearRetryTimer(entry);
+      entry.loopbackRetryCount = 0;
       entry.domReady = true;
-      entry.url = contents.getURL() || entry.url;
+      entry.url = currentPageUrl(contents, entry.url);
       this.#notifyLoadWaiters(entry, { type: "dom" });
     });
     contents.on("did-stop-loading", () => {
+      if (entry.retryTimer) return;
+      if (!entry.lastLoadError) {
+        entry.loopbackRetryCount = 0;
+      }
       entry.loading = false;
-      entry.url = contents.getURL() || entry.url;
+      entry.url = currentPageUrl(contents, entry.url);
       emitLoad(false);
       this.#notifyLoadWaiters(entry, { type: "load" });
     });
@@ -790,7 +866,7 @@ export class Browsers implements BrowserMcpController {
     });
     // 记录全部级别的控制台输出，供 Agent 排障；error 级别同时同步到页面报错角标。
     contents.on("console-message", (details) => {
-      const pageUrl = contents.getURL() || entry.url;
+      const pageUrl = currentPageUrl(contents, entry.url);
       const msg: BrowserConsoleMessage = {
         level: details.level,
         message: details.message,
@@ -816,33 +892,69 @@ export class Browsers implements BrowserMcpController {
     contents.on("did-fail-load", (_event, code, description, failedUrl, isMainFrame) => {
       // -3 是「已取消」：用户点了停止、或者又跳到别的地址，不算报错。
       if (code === -3) return;
+      const targetUrl =
+        failedUrl && !failedUrl.startsWith("chrome-error://") ? failedUrl : entry.url;
+      if (isMainFrame && shouldRetryLoopbackLoad(targetUrl, code, entry.loopbackRetryCount)) {
+        const delay = loopbackRetryDelayMs(entry.loopbackRetryCount);
+        if (delay !== undefined) {
+          entry.loopbackRetryCount += 1;
+          entry.loading = true;
+          this.#clearRetryTimer(entry);
+          entry.retryTimer = setTimeout(() => {
+            entry.retryTimer = undefined;
+            if (this.#views.get(id) !== entry || contents.isDestroyed()) return;
+            void contents.loadURL(targetUrl).catch(() => {});
+          }, delay);
+          return;
+        }
+      }
       const message = `${isMainFrame ? "页面" : "页面里的子框架"}加载失败：${description}（${code}）`;
       const at = Date.now();
       this.#pushConsole(entry, {
         level: "error",
         message,
-        pageUrl: failedUrl,
+        pageUrl: targetUrl,
         at,
       });
       entry.onEvent?.({
         type: "consoleError",
         error: {
           message,
-          pageUrl: failedUrl,
+          pageUrl: targetUrl,
           at,
         },
       });
       if (isMainFrame) {
+        this.#clearRetryTimer(entry);
+        entry.loopbackRetryCount = 0;
         entry.loading = false;
         entry.lastLoadError = message;
+        entry.lastLoadFailure = {
+          url: targetUrl,
+          code,
+          description,
+          message,
+        };
+        entry.onEvent?.({
+          type: "loadFailed",
+          url: targetUrl,
+          code,
+          description,
+          message,
+        });
         this.#notifyLoadWaiters(entry, { type: "error", error: message });
       }
     });
     contents.on("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
+        if (entry.retryTimer) {
+          this.#clearRetryTimer(entry);
+          entry.loopbackRetryCount = 0;
+        }
         entry.consoleMessages = [];
         entry.domReady = false;
         entry.lastLoadError = undefined;
+        entry.lastLoadFailure = undefined;
         entry.onEvent?.({ type: "consoleCleared" });
       }
     });
@@ -869,10 +981,14 @@ export class Browsers implements BrowserMcpController {
   }
 
   #replayToUi(entry: BrowserTabEntry, onEvent: (event: BrowserEvent) => void): void {
-    const currentUrl = entry.view.webContents.isDestroyed()
-      ? entry.url
-      : entry.view.webContents.getURL() || entry.url;
+    const currentUrl = currentPageUrl(entry.view.webContents, entry.url);
     onEvent({ type: "load", url: currentUrl, loading: entry.loading });
+    if (entry.lastLoadFailure) {
+      onEvent({
+        type: "loadFailed",
+        ...entry.lastLoadFailure,
+      });
+    }
     const title =
       entry.title ||
       (entry.view.webContents.isDestroyed() ? "" : entry.view.webContents.getTitle());
@@ -892,12 +1008,32 @@ export class Browsers implements BrowserMcpController {
     }
   }
 
+  #clearRetryTimer(entry: BrowserTabEntry): void {
+    if (!entry.retryTimer) return;
+    clearTimeout(entry.retryTimer);
+    entry.retryTimer = undefined;
+  }
+
+  #reloadContents(entry: BrowserTabEntry, hadLoadError: boolean): void {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const rawUrl = contents.getURL();
+    if (shouldReloadViaLoadUrl(rawUrl, hadLoadError) && entry.url) {
+      void contents.loadURL(entry.url).catch(() => {});
+      return;
+    }
+    contents.reload();
+  }
+
   #prepareNavigation(entry: BrowserTabEntry, nextUrl?: string): void {
+    this.#clearRetryTimer(entry);
+    entry.loopbackRetryCount = 0;
     if (nextUrl) entry.url = nextUrl;
     entry.lastActiveAt = Date.now();
     entry.loading = true;
     entry.domReady = false;
     entry.lastLoadError = undefined;
+    entry.lastLoadFailure = undefined;
   }
 
   #notifyLoadWaiters(entry: BrowserTabEntry, signal: LoadSignal): void {
@@ -1002,7 +1138,7 @@ export class Browsers implements BrowserMcpController {
 
   #tabInfo(entry: BrowserTabEntry, active: boolean): BrowserTabInfo {
     const contents = entry.view.webContents;
-    const url = contents.isDestroyed() ? entry.url : contents.getURL() || entry.url;
+    const url = currentPageUrl(contents, entry.url);
     const title = entry.title || (contents.isDestroyed() ? "" : contents.getTitle());
     const errorCount = entry.consoleMessages.filter((item) => item.level === "error").length;
     return {
@@ -1038,11 +1174,9 @@ export class Browsers implements BrowserMcpController {
   }
 }
 
-/** 本机这个端口有没有服务在听。启动服务后用它等端口就绪。 */
-export function portOpen(port: number): Promise<boolean> {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return Promise.resolve(false);
+function probeTcp(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const socket = connect({ host: "127.0.0.1", port });
+    const socket = connect({ host, port });
     const done = (open: boolean) => {
       socket.destroy();
       resolve(open);
@@ -1050,6 +1184,33 @@ export function portOpen(port: number): Promise<boolean> {
     socket.setTimeout(300, () => done(false));
     socket.once("connect", () => done(true));
     socket.once("error", () => done(false));
+  });
+}
+
+/**
+ * 本机这个端口有没有服务在听。启动服务后用它等端口就绪。
+ * 同时探测 IPv4（127.0.0.1）和 IPv6（::1），避免只监听 IPv6 回环的开发服务（如 Vite / Node localhost）漏判。
+ */
+export function portOpen(port: number): Promise<boolean> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    let remaining = 2;
+    const finish = (open: boolean) => {
+      if (settled) return;
+      if (open) {
+        settled = true;
+        resolve(true);
+        return;
+      }
+      remaining -= 1;
+      if (remaining === 0) {
+        settled = true;
+        resolve(false);
+      }
+    };
+    void probeTcp("127.0.0.1", port).then(finish);
+    void probeTcp("::1", port).then(finish);
   });
 }
 

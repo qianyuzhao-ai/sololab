@@ -407,6 +407,8 @@ export const codingZhCN = {
   "coding.browser.viewport.phone": "手机",
   "coding.browser.viewport.tablet": "平板电脑",
   "coding.browser.openFailed": "无法打开这个网址。",
+  "coding.browser.loadFailedTitle": "页面无法打开",
+  "coding.browser.loadFailedHint": "如果是刚启动的本地开发服务，稍等片刻后点击重新加载试试。",
   "coding.browser.invalidUrl": "请输入网址，比如 localhost:5173。",
   "coding.browser.startTimeout":
     "「{name}」{seconds} 秒内没有在端口 {port} 上启动，看看终端里的输出。",
@@ -1235,6 +1237,9 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.browser.viewport.phone": "Phone",
   "coding.browser.viewport.tablet": "Tablet",
   "coding.browser.openFailed": "Could not open this URL.",
+  "coding.browser.loadFailedTitle": "Page could not be loaded",
+  "coding.browser.loadFailedHint":
+    "If you just started a local dev server, wait a moment and try reloading.",
   "coding.browser.invalidUrl": "Enter a URL, such as localhost:5173.",
   "coding.browser.startTimeout":
     '"{name}" did not start on port {port} within {seconds}s. Check the terminal output.',
