@@ -29,13 +29,14 @@ import {
 } from "../../components/ui/collapsible.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
+import { formatLocaleNumber, useT } from "../../lib/i18n/index.ts";
 
 function shortenHome(targetPath: string): string {
   return targetPath.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
 }
 
 function formatNumber(value: number): string {
-  return Math.max(0, Math.round(value)).toLocaleString("en-US");
+  return formatLocaleNumber(Math.max(0, Math.round(value)));
 }
 
 function formatApproxTokens(tokens: number): string {
@@ -101,6 +102,7 @@ export function CodingContextBudgetSection({
   onOpenMemorySettings,
   onClearProject,
 }: CodingContextBudgetSectionProps) {
+  const { t } = useT();
   const [rulesExpanded, setRulesExpanded] = useState(false);
   const [skillsExpanded, setSkillsExpanded] = useState(false);
   const [mcpExpanded, setMcpExpanded] = useState(true);
@@ -110,7 +112,7 @@ export function CodingContextBudgetSection({
   if (loading && !snapshot) {
     return (
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner aria-hidden="true" /> 正在统计上下文 Token 占用…
+        <Spinner aria-hidden="true" /> {t("plugins.budget.loading")}
       </p>
     );
   }
@@ -124,7 +126,7 @@ export function CodingContextBudgetSection({
         {onRefresh && (
           <div>
             <Button type="button" size="sm" variant="outline" onClick={onRefresh}>
-              重试统计
+              {t("plugins.budget.retry")}
             </Button>
           </div>
         )}
@@ -133,7 +135,7 @@ export function CodingContextBudgetSection({
   }
 
   if (!snapshot) {
-    return <p className="text-sm text-muted-foreground">暂无上下文占用数据，请稍后刷新重试。</p>;
+    return <p className="text-sm text-muted-foreground">{t("plugins.budget.empty")}</p>;
   }
 
   const rulesBudget = snapshot.rulesBudgetTokens || 10_000;
@@ -161,28 +163,39 @@ export function CodingContextBudgetSection({
   const warningReasons: string[] = [];
   if (isTotalOver) {
     warningReasons.push(
-      `总估算占用已超出 ${formatNumber(totalBudget)} tokens 上限（${formatPercent(snapshot.totalEstimatedTokens, totalBudget)}）`,
+      t("plugins.budget.warnTotalOver", {
+        budget: formatNumber(totalBudget),
+        percent: formatPercent(snapshot.totalEstimatedTokens, totalBudget),
+      }),
     );
   } else if (totalRatio >= 0.8) {
     warningReasons.push(
-      `总估算占用已达 ${formatNumber(totalBudget)} tokens 上限的 ${formatPercent(snapshot.totalEstimatedTokens, totalBudget)}`,
+      t("plugins.budget.warnTotalHigh", {
+        budget: formatNumber(totalBudget),
+        percent: formatPercent(snapshot.totalEstimatedTokens, totalBudget),
+      }),
     );
   }
   if (isRulesOver) {
-    warningReasons.push(`规则与常驻记忆已超出 ${formatNumber(rulesBudget)} tokens 上限`);
+    warningReasons.push(t("plugins.budget.warnRulesOver", { budget: formatNumber(rulesBudget) }));
   } else if (rulesRatio >= 0.85) {
-    warningReasons.push(`规则与常驻记忆接近 ${formatNumber(rulesBudget)} tokens 上限`);
+    warningReasons.push(t("plugins.budget.warnRulesHigh", { budget: formatNumber(rulesBudget) }));
   }
   if (isExtensionsOver) {
     warningReasons.push(
-      `Skills 与 MCP 工具合计已超出 ${formatNumber(extensionsBudget)} tokens 上限`,
+      t("plugins.budget.warnExtOver", { budget: formatNumber(extensionsBudget) }),
     );
   } else if (extensionsRatio >= 0.85) {
-    warningReasons.push(`Skills 与 MCP 工具接近 ${formatNumber(extensionsBudget)} tokens 上限`);
+    warningReasons.push(
+      t("plugins.budget.warnExtHigh", { budget: formatNumber(extensionsBudget) }),
+    );
   }
   if (snapshot.skills.truncatedCount > 0) {
     warningReasons.push(
-      `已自动略过靠后的 ${snapshot.skills.truncatedCount} 个 Skill（防止超出 ${formatNumber(extensionsBudget)} tokens 共享预算）`,
+      t("plugins.budget.warnSkillsTruncated", {
+        count: snapshot.skills.truncatedCount,
+        budget: formatNumber(extensionsBudget),
+      }),
     );
   }
 
@@ -226,7 +239,7 @@ export function CodingContextBudgetSection({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="m-0 text-base font-semibold">上下文定制项 Token 估算</h2>
+              <h2 className="m-0 text-base font-semibold">{t("plugins.budget.heading")}</h2>
               {snapshot.projectPath ? (
                 <>
                   <Badge
@@ -234,7 +247,9 @@ export function CodingContextBudgetSection({
                     title={snapshot.projectPath}
                     className="border-blue-500/40 bg-blue-500/5 font-normal text-blue-600 dark:border-blue-400/40 dark:text-blue-400"
                   >
-                    项目：{projectBasename(snapshot.projectPath)}
+                    {t("plugins.budget.projectBadge", {
+                      name: projectBasename(snapshot.projectPath),
+                    })}
                   </Badge>
                   {onClearProject && (
                     <Button
@@ -244,20 +259,20 @@ export function CodingContextBudgetSection({
                       onClick={onClearProject}
                       className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
                     >
-                      切回全局
+                      {t("plugins.budget.switchGlobal")}
                     </Button>
                   )}
                 </>
               ) : (
                 <Badge variant="outline" className="font-normal">
-                  全局配置（不含项目规则）
+                  {t("plugins.budget.globalBadge")}
                 </Badge>
               )}
             </div>
             <p className="m-0 text-xs text-muted-foreground">
               {snapshot.projectPath
-                ? `已叠加「${projectBasename(snapshot.projectPath)}」项目内的 AGENTS.md / CLAUDE.md 等规则；支持按需懒加载工具的 Agent 实际单轮注入开销会更低。`
-                : "仅统计全局规则、常驻记忆、Skills 索引与 MCP 工具；要查看单个项目 AGENTS.md 的叠加占用，请在左侧项目列表菜单点击「查看上下文占用」。"}
+                ? t("plugins.budget.projectDesc", { name: projectBasename(snapshot.projectPath) })
+                : t("plugins.budget.globalDesc")}
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end">
@@ -274,7 +289,9 @@ export function CodingContextBudgetSection({
               tokens
             </span>
             <span className="text-[11px] text-muted-foreground">
-              已占总预算 {formatPercent(snapshot.totalEstimatedTokens, totalBudget)}
+              {t("plugins.budget.totalBudgetPercent", {
+                percent: formatPercent(snapshot.totalEstimatedTokens, totalBudget),
+              })}
             </span>
           </div>
         </div>
@@ -292,11 +309,14 @@ export function CodingContextBudgetSection({
               <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="font-medium">
-                  {isAnyOver ? "上下文定制项占用已超限" : "上下文定制项占用偏高"}
+                  {isAnyOver
+                    ? t("plugins.budget.alertOverTitle")
+                    : t("plugins.budget.alertHighTitle")}
                 </span>
                 <span>
-                  {warningReasons.join("；")}。建议精简规则正文，或停用低频 MCP 服务与 Skill
-                  以保留更多对话上下文。
+                  {t("plugins.budget.alertAdvice", {
+                    reasons: warningReasons.join(t("plugins.budget.warnJoiner")),
+                  })}
                 </span>
               </div>
             </div>
@@ -306,20 +326,22 @@ export function CodingContextBudgetSection({
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-foreground">规则与常驻记忆</span>
+                <span className="font-medium text-foreground">
+                  {t("plugins.budget.rulesHeading")}
+                </span>
                 {rulesRatio >= 1 ? (
                   <Badge
                     variant="outline"
                     className="border-destructive/50 px-1.5 py-0 text-[10px] text-destructive"
                   >
-                    已超 10K 上限
+                    {t("plugins.budget.over10k")}
                   </Badge>
                 ) : rulesRatio >= 0.85 ? (
                   <Badge
                     variant="outline"
                     className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
                   >
-                    接近 10K 上限
+                    {t("plugins.budget.near10k")}
                   </Badge>
                 ) : null}
               </div>
@@ -330,7 +352,7 @@ export function CodingContextBudgetSection({
             </div>
             <div
               role="progressbar"
-              aria-label="规则与常驻记忆估算占用"
+              aria-label={t("plugins.budget.rulesProgressAria")}
               aria-valuemin={0}
               aria-valuemax={rulesBudget}
               aria-valuenow={rulesTokens}
@@ -345,11 +367,17 @@ export function CodingContextBudgetSection({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                 <span>
                   {snapshot.rules.projectTokens > 0
-                    ? `本项目规则 ${formatApproxTokens(snapshot.rules.projectTokens)} tokens`
-                    : "当前项目未检测到规则文件"}
+                    ? t("plugins.budget.projectRulesTokens", {
+                        tokens: formatApproxTokens(snapshot.rules.projectTokens),
+                      })
+                    : t("plugins.budget.noProjectRules")}
                 </span>
                 <span>·</span>
-                <span>全局规则与记忆 {formatApproxTokens(snapshot.rules.globalTokens)} tokens</span>
+                <span>
+                  {t("plugins.budget.globalRulesTokens", {
+                    tokens: formatApproxTokens(snapshot.rules.globalTokens),
+                  })}
+                </span>
               </div>
             )}
           </div>
@@ -358,20 +386,22 @@ export function CodingContextBudgetSection({
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-foreground">Skills 与 MCP 工具</span>
+                <span className="font-medium text-foreground">
+                  {t("plugins.budget.extHeading")}
+                </span>
                 {extensionsRatio >= 1 ? (
                   <Badge
                     variant="outline"
                     className="border-destructive/50 px-1.5 py-0 text-[10px] text-destructive"
                   >
-                    已超 20K 上限
+                    {t("plugins.budget.over20k")}
                   </Badge>
                 ) : extensionsRatio >= 0.85 ? (
                   <Badge
                     variant="outline"
                     className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
                   >
-                    接近 20K 上限
+                    {t("plugins.budget.near20k")}
                   </Badge>
                 ) : null}
               </div>
@@ -382,7 +412,7 @@ export function CodingContextBudgetSection({
             </div>
             <div
               role="progressbar"
-              aria-label="Skills 与 MCP 工具估算占用"
+              aria-label={t("plugins.budget.extProgressAria")}
               aria-valuemin={0}
               aria-valuemax={extensionsBudget}
               aria-valuenow={combinedExtensionsTokens}
@@ -408,8 +438,9 @@ export function CodingContextBudgetSection({
               <div className="flex min-w-0 items-center gap-2 text-amber-700 dark:text-amber-300">
                 <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
                 <span>
-                  还有 {snapshot.mcp.unprobedEnabledServerCount} 个已启用的 MCP
-                  尚未检测工具定义，暂未计入上方 MCP 占用。
+                  {t("plugins.budget.unprobedBanner", {
+                    count: snapshot.mcp.unprobedEnabledServerCount,
+                  })}
                 </span>
               </div>
               {onProbeAllEnabledMcps && (
@@ -422,11 +453,13 @@ export function CodingContextBudgetSection({
                 >
                   {probingAllMcps ? (
                     <>
-                      <Spinner aria-hidden="true" className="size-3" /> 检测中…
+                      <Spinner aria-hidden="true" className="size-3" />{" "}
+                      {t("plugins.budget.probing")}
                     </>
                   ) : (
                     <>
-                      <Wrench aria-hidden="true" className="size-3" /> 检测全部已启用 MCP
+                      <Wrench aria-hidden="true" className="size-3" />{" "}
+                      {t("plugins.page.probeAllEnabled")}
                     </>
                   )}
                 </Button>
@@ -438,23 +471,28 @@ export function CodingContextBudgetSection({
             {/* 分类 1：规则与常驻记忆 */}
             <BreakdownSection
               dotClass="bg-blue-500 dark:bg-blue-400"
-              title="规则与常驻记忆"
+              title={t("plugins.budget.rulesHeading")}
               tokens={rulesTokens}
               budget={rulesBudget}
               extraNote={
                 snapshot.projectPath
-                  ? `本项目 ~${formatNumber(snapshot.rules.projectTokens)} · 全局 ~${formatNumber(snapshot.rules.globalTokens)} tokens`
+                  ? t("plugins.budget.rulesExtraNote", {
+                      project: formatNumber(snapshot.rules.projectTokens),
+                      global: formatNumber(snapshot.rules.globalTokens),
+                    })
                   : undefined
               }
               toggleLabel={
-                rulesExpanded ? "收起明细" : `展开 ${snapshot.rules.items.length} 项明细`
+                rulesExpanded
+                  ? t("plugins.budget.collapseDetails")
+                  : t("plugins.budget.expandDetails", { count: snapshot.rules.items.length })
               }
               expanded={rulesExpanded}
               onExpandedChange={setRulesExpanded}
             >
               {snapshot.rules.items.length === 0 ? (
                 <p className="m-0 py-2 text-xs text-muted-foreground">
-                  暂未检测到常驻记忆或项目 / 本机全局规则文件。
+                  {t("plugins.budget.rulesEmpty")}
                 </p>
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -473,36 +511,49 @@ export function CodingContextBudgetSection({
             {/* 分类 2：Skills 渐进式索引 */}
             <BreakdownSection
               dotClass="bg-emerald-600 dark:bg-emerald-400"
-              title="Skills 渐进式索引"
+              title={t("plugins.budget.skillsHeading")}
               tokens={skillsTokens}
               budget={extensionsBudget}
               extraNote={
                 snapshot.skills.truncatedCount > 0
-                  ? `${snapshot.skills.includedCount}/${snapshot.skills.enabledCount} 纳入索引 · ${snapshot.skills.truncatedCount} 个超出 20K 共享预算已略过`
-                  : `${snapshot.skills.includedCount} 个已启用 · 触发后读取全文共约 ${formatNumber(snapshot.skills.enabledFullTokens)} tokens`
+                  ? t("plugins.budget.skillsExtraTruncated", {
+                      included: snapshot.skills.includedCount,
+                      enabled: snapshot.skills.enabledCount,
+                      truncated: snapshot.skills.truncatedCount,
+                    })
+                  : t("plugins.budget.skillsExtraNormal", {
+                      included: snapshot.skills.includedCount,
+                      full: formatNumber(snapshot.skills.enabledFullTokens),
+                    })
               }
               toggleLabel={
                 skillsExpanded
-                  ? "收起明细"
-                  : `展开 ${snapshot.skills.enabledCount || snapshot.skills.totalCount} 项明细`
+                  ? t("plugins.budget.collapseDetails")
+                  : t("plugins.budget.expandDetails", {
+                      count: snapshot.skills.enabledCount || snapshot.skills.totalCount,
+                    })
               }
               expanded={skillsExpanded}
               onExpandedChange={setSkillsExpanded}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
                 <span>
-                  Skill 可用额度：{formatApproxTokens(snapshot.skills.totalTokens)} /{" "}
-                  {formatApproxTokens(snapshot.skills.budgetTokens)} tokens（与 MCP 共用{" "}
-                  {formatNumber(extensionsBudget)} tokens 上限；超出时自动略过靠后的 Skill）
+                  {t("plugins.budget.skillsQuotaNote", {
+                    used: formatApproxTokens(snapshot.skills.totalTokens),
+                    budget: formatApproxTokens(snapshot.skills.budgetTokens),
+                    extBudget: formatNumber(extensionsBudget),
+                  })}
                 </span>
                 <span className="font-mono tabular-nums">
-                  全文参考 {formatApproxTokens(snapshot.skills.enabledFullTokens)} tokens
+                  {t("plugins.budget.skillsFullRef", {
+                    tokens: formatApproxTokens(snapshot.skills.enabledFullTokens),
+                  })}
                 </span>
               </div>
 
               {visibleSkills.length === 0 ? (
                 <p className="m-0 py-2 text-xs text-muted-foreground">
-                  还没有安装任何全局 Skill（~/.agents/skills/）。
+                  {t("plugins.budget.skillsEmpty")}
                 </p>
               ) : (
                 <>
@@ -520,8 +571,9 @@ export function CodingContextBudgetSection({
                   {hasEnabledSkills &&
                     snapshot.skills.totalCount > snapshot.skills.enabledCount && (
                       <p className="m-0 pt-1 text-xs text-muted-foreground">
-                        另有 {snapshot.skills.totalCount - snapshot.skills.enabledCount} 个已停用
-                        Skill 未计入
+                        {t("plugins.budget.skillsDisabledNote", {
+                          count: snapshot.skills.totalCount - snapshot.skills.enabledCount,
+                        })}
                       </p>
                     )}
                 </>
@@ -531,11 +583,19 @@ export function CodingContextBudgetSection({
             {/* 分类 3：MCP 工具 */}
             <BreakdownSection
               dotClass="bg-amber-500 dark:bg-amber-400"
-              title="MCP 工具"
+              title={t("plugins.context.cat.mcp")}
               tokens={mcpTokens}
               budget={extensionsBudget}
-              extraNote={`${snapshot.mcp.probedEnabledServerCount}/${snapshot.mcp.enabledServerCount} 服务已检测 · 共 ${snapshot.mcp.totalToolCount} 个工具`}
-              toggleLabel={mcpExpanded ? "收起明细" : `展开 ${enabledServers.length} 项明细`}
+              extraNote={t("plugins.budget.mcpExtraNote", {
+                probed: snapshot.mcp.probedEnabledServerCount,
+                enabled: snapshot.mcp.enabledServerCount,
+                tools: snapshot.mcp.totalToolCount,
+              })}
+              toggleLabel={
+                mcpExpanded
+                  ? t("plugins.budget.collapseDetails")
+                  : t("plugins.budget.expandDetails", { count: enabledServers.length })
+              }
               expanded={mcpExpanded}
               onExpandedChange={setMcpExpanded}
               headerAction={
@@ -553,13 +613,15 @@ export function CodingContextBudgetSection({
                     ) : (
                       <RefreshCw aria-hidden="true" className="size-3" />
                     )}
-                    检测全部
+                    {t("plugins.budget.probeAllShort")}
                   </Button>
                 ) : undefined
               }
             >
               {enabledServers.length === 0 ? (
-                <p className="m-0 py-2 text-xs text-muted-foreground">当前没有启用的 MCP 服务。</p>
+                <p className="m-0 py-2 text-xs text-muted-foreground">
+                  {t("plugins.budget.mcpEmpty")}
+                </p>
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                   {enabledServers.map((server) => (
@@ -604,7 +666,9 @@ export function CodingContextBudgetSection({
                       aria-hidden="true"
                       className={`size-3.5 transition-transform ${disabledMcpExpanded ? "rotate-90" : ""}`}
                     />
-                    <span>查看 {disabledServers.length} 个已停用的 MCP 服务（不计入占用）</span>
+                    <span>
+                      {t("plugins.budget.disabledMcpTrigger", { count: disabledServers.length })}
+                    </span>
                   </CollapsibleTrigger>
                   <CollapsibleContent className="pt-1.5">
                     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -712,6 +776,7 @@ function RuleRow({
   onRevealPath?: (targetPath: string) => void;
   onOpenMemorySettings?: () => void;
 }) {
+  const { t } = useT();
   const rulePath = rule.path;
   return (
     <li className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
@@ -740,7 +805,7 @@ function RuleRow({
           </Badge>
           {!rule.enabled && (
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
-              已暂停
+              {t("plugins.context.popover.paused")}
             </Badge>
           )}
           {rule.truncated && (
@@ -748,7 +813,9 @@ function RuleRow({
               variant="outline"
               className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
             >
-              超 {formatNumber(rule.maxTokens ?? 10_000)} tokens 已截断
+              {t("plugins.budget.ruleTruncatedBadge", {
+                max: formatNumber(rule.maxTokens ?? 10_000),
+              })}
             </Badge>
           )}
         </div>
@@ -776,9 +843,10 @@ function RuleRow({
             size="xs"
             variant="ghost"
             onClick={onOpenMemorySettings}
-            title="前往设置管理个人记忆"
+            title={t("plugins.budget.manageMemoryTitle")}
           >
-            <ExternalLink aria-hidden="true" className="size-3" /> 管理记忆
+            <ExternalLink aria-hidden="true" className="size-3" />{" "}
+            {t("plugins.budget.manageMemory")}
           </Button>
         )}
         {rulePath && onRevealPath && (
@@ -786,8 +854,8 @@ function RuleRow({
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label={`在 Finder 中显示 ${rule.name}`}
-            title={`在 Finder 中显示 ${rulePath}`}
+            aria-label={t("plugins.skillDialog.revealFileAria", { path: rule.name })}
+            title={t("plugins.skillDialog.revealFileAria", { path: rulePath })}
             onClick={() => onRevealPath(rulePath)}
           >
             <FolderOpen aria-hidden="true" className="size-3.5" />
@@ -809,6 +877,7 @@ function SkillRow({
   onToggleSkill?: (id: string, enabled: boolean) => void;
   onOpenDetail?: (id: string) => void;
 }) {
+  const { t } = useT();
   return (
     <li className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted/50">
       <button
@@ -828,12 +897,12 @@ function SkillRow({
             variant="outline"
             className="shrink-0 border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
           >
-            超限已略过
+            {t("plugins.budget.skillTruncatedBadge")}
           </Badge>
         )}
         {skill.deduplicated && (
           <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
-            同名已去重
+            {t("plugins.budget.skillDeduplicatedBadge")}
           </Badge>
         )}
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -844,16 +913,23 @@ function SkillRow({
       <div className="flex shrink-0 items-center gap-2.5">
         <div
           className="flex items-center gap-1.5 font-mono text-xs tabular-nums"
-          title={`索引占用约 ${skill.indexTokens} tokens · 触发后读取 SKILL.md 全文约 ${skill.fullTokens} tokens`}
+          title={t("plugins.skills.tokensTitleWithFull", {
+            index: skill.indexTokens,
+            full: skill.fullTokens,
+          })}
         >
-          <span className="text-foreground">索引 {formatApproxTokens(skill.indexTokens)}</span>
+          <span className="text-foreground">
+            {t("plugins.budget.skillIndexTokens", {
+              tokens: formatApproxTokens(skill.indexTokens),
+            })}
+          </span>
           <span className="text-muted-foreground">
-            / 全文 {formatApproxTokens(skill.fullTokens)}
+            {t("plugins.budget.skillFullTokens", { tokens: formatApproxTokens(skill.fullTokens) })}
           </span>
         </div>
         {onToggleSkill && (
           <Switch
-            aria-label={`启用 Skill ${skill.name}`}
+            aria-label={t("plugins.skills.enableAria", { name: skill.name })}
             checked={skill.enabled}
             disabled={busy}
             onCheckedChange={(checked) => onToggleSkill(skill.id, checked)}
@@ -881,6 +957,7 @@ function McpServerRow({
   onProbe?: () => void;
   onToggleEnabled?: (enabled: boolean) => void;
 }) {
+  const { t } = useT();
   const canExpand = server.probed && server.tools.length > 0;
   return (
     <li
@@ -907,17 +984,27 @@ function McpServerRow({
           )}
           <span className="truncate text-sm font-medium text-foreground">{server.name}</span>
           <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
-            {server.source === "builtin" ? "内置" : "外部"}
+            {server.source === "builtin"
+              ? t("plugins.budget.sourceBuiltin")
+              : t("plugins.budget.sourceExternal")}
           </Badge>
           <span className="truncate text-xs text-muted-foreground">
-            {server.probed ? `${server.toolCount} 个工具` : server.enabled ? "待检测" : "未检测"}
+            {server.probed
+              ? t("plugins.context.popover.serverToolsCount", { count: server.toolCount })
+              : server.enabled
+                ? t("plugins.budget.serverPendingProbe")
+                : t("plugins.budget.serverNotProbed")}
           </span>
         </button>
 
         <div className="flex shrink-0 items-center gap-2">
           {!server.probed && server.enabled && onProbe && (
             <Button type="button" size="xs" variant="outline" disabled={probing} onClick={onProbe}>
-              {probing ? <Spinner aria-hidden="true" className="size-3" /> : "检测"}
+              {probing ? (
+                <Spinner aria-hidden="true" className="size-3" />
+              ) : (
+                t("plugins.budget.probeBtn")
+              )}
             </Button>
           )}
           {server.probed && onProbe && (
@@ -925,8 +1012,8 @@ function McpServerRow({
               type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label={`重新检测 ${server.name}`}
-              title="重新检测工具与 Token"
+              aria-label={t("plugins.budget.reprobeAria", { name: server.name })}
+              title={t("plugins.budget.reprobeTitle")}
               disabled={probing}
               onClick={onProbe}
             >
@@ -942,7 +1029,7 @@ function McpServerRow({
           </span>
           {onToggleEnabled && (
             <Switch
-              aria-label={`启用 MCP ${server.name}`}
+              aria-label={t("plugins.budget.enableMcpAria", { name: server.name })}
               checked={server.enabled}
               disabled={busy}
               onCheckedChange={onToggleEnabled}

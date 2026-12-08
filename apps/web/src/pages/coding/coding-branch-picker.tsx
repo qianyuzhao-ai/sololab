@@ -66,6 +66,7 @@ import {
   gitUpdateBranch,
   pickFolder,
 } from "../../lib/desktop.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { CodingGitDialogs, type GitDialogState } from "./coding-git-dialogs.tsx";
@@ -158,6 +159,7 @@ export function CodingBranchPicker({
   onOpenGitCommit?: () => void;
   onOpenWorktreeProject?: (path: string) => void;
 }) {
+  const { t } = useT();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -330,7 +332,7 @@ export function CodingBranchPicker({
         }
         return res;
       } catch (err) {
-        const message = errorMessageOf(err, "Git 操作失败，请重试。");
+        const message = errorMessageOf(err, t("git.error.actionFailed"));
         if (options?.rethrow) {
           throw err;
         }
@@ -341,7 +343,7 @@ export function CodingBranchPicker({
         setBusyAction(null);
       }
     },
-    [busyAction, onError, onOpenChange, onOpenGitCommit, project, queryClient],
+    [busyAction, onError, onOpenChange, onOpenGitCommit, project, queryClient, t],
   );
 
   const handleSwitchBranch = useCallback(
@@ -362,9 +364,9 @@ export function CodingBranchPicker({
         );
         onOpenChange(false);
         await invalidateProjectGitQueries(queryClient, project);
-        toast.success(`已切换到分支「${result.branch}」`);
+        toast.success(t("git.switchedToBranch", { branch: result.branch }));
       } catch (err) {
-        const msg = errorMessageOf(err, "切换分支失败，请重试。");
+        const msg = errorMessageOf(err, t("git.error.switchFailed"));
         onOpenChange(false);
         onError?.(msg);
         toast.error(msg);
@@ -372,7 +374,7 @@ export function CodingBranchPicker({
         setBusyAction(null);
       }
     },
-    [busyAction, onError, onOpenChange, project, queryClient],
+    [busyAction, onError, onOpenChange, project, queryClient, t],
   );
 
   if (!info?.isGitRepo || !displayBranch) return null;
@@ -409,10 +411,10 @@ export function CodingBranchPicker({
   };
 
   const buttonTitle = activeTurnRunning
-    ? "模型回复中，暂不可切换分支"
+    ? t("git.picker.runningDisabledTitle")
     : info.detached
-      ? `游离 HEAD：${displayBranch}（点击切换或操作分支）`
-      : `当前分支：${displayBranch}（点击切换或操作分支）`;
+      ? t("git.picker.detachedTitle", { branch: displayBranch })
+      : t("git.picker.branchTitle", { branch: displayBranch });
 
   return (
     <>
@@ -436,7 +438,7 @@ export function CodingBranchPicker({
             }
             disabled={disabled || busy}
             title={buttonTitle}
-            aria-label={`Git 分支，当前 ${displayBranch}`}
+            aria-label={t("git.picker.triggerAria", { branch: displayBranch })}
           >
             {busy ? (
               <Loader2
@@ -466,7 +468,7 @@ export function CodingBranchPicker({
           side={isPanel ? "bottom" : "top"}
           align="start"
           sideOffset={isPanel ? 4 : 6}
-          aria-label="Git 分支操作台"
+          aria-label={t("git.picker.popoverAria")}
           className="w-72 gap-0 overflow-hidden p-0"
           onPointerDownOutside={(event) => {
             const target = event.target;
@@ -491,7 +493,7 @@ export function CodingBranchPicker({
           <div className="flex flex-col p-1">
             <ActionMenuButton
               icon={<ArrowDownLeft aria-hidden="true" className="size-3.5 shrink-0" />}
-              label="更新项目…"
+              label={t("git.picker.updateProject")}
               disabled={!canUpdateProject}
               badge={
                 behind > 0 ? (
@@ -503,15 +505,15 @@ export function CodingBranchPicker({
               title={
                 hasRemotes
                   ? hasUpstream
-                    ? "从远端拉取并更新当前分支（Pull）"
-                    : "获取远端最新引用（Fetch）"
-                  : "未配置远程仓库"
+                    ? t("git.picker.updateProjectPullTitle")
+                    : t("git.picker.updateProjectFetchTitle")
+                  : t("git.picker.noRemote")
               }
               onClick={handleUpdateProject}
             />
             <ActionMenuButton
               icon={<GitCommitHorizontal aria-hidden="true" className="size-3.5 shrink-0" />}
-              label="提交…"
+              label={t("git.picker.commit")}
               disabled={busy || !onOpenGitCommit}
               badge={
                 uncommittedCount > 0 ? (
@@ -520,12 +522,12 @@ export function CodingBranchPicker({
                   </span>
                 ) : undefined
               }
-              title="打开工作区改动与提交面板"
+              title={t("git.picker.commitTitle")}
               onClick={handleCommitOpen}
             />
             <ActionMenuButton
               icon={<ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />}
-              label="推送…"
+              label={t("git.picker.push")}
               disabled={!canPushProject}
               badge={
                 ahead > 0 ? (
@@ -536,12 +538,12 @@ export function CodingBranchPicker({
               }
               title={
                 !hasRemotes
-                  ? "未配置远程仓库"
+                  ? t("git.picker.noRemote")
                   : info.detached
-                    ? "游离 HEAD 无法推送"
+                    ? t("git.picker.pushDetachedTitle")
                     : info.unborn
-                      ? "还没有任何提交"
-                      : "推送当前分支到远端"
+                      ? t("git.picker.pushUnbornTitle")
+                      : t("git.picker.pushTitle")
               }
               onClick={handlePushProject}
             />
@@ -550,7 +552,7 @@ export function CodingBranchPicker({
           <div className="border-t border-border p-1">
             <ActionMenuButton
               icon={<Plus aria-hidden="true" className="size-3.5 shrink-0" />}
-              label="新建分支…"
+              label={t("git.picker.newBranchEllipsis")}
               disabled={busy}
               onClick={() =>
                 openDialogFromPopover({
@@ -561,9 +563,11 @@ export function CodingBranchPicker({
             />
             <ActionMenuButton
               icon={<GitFork aria-hidden="true" className="size-3.5 shrink-0" />}
-              label="新建工作树…"
+              label={t("git.picker.newWorktreeEllipsis")}
               disabled={busy || info.unborn}
-              title={info.unborn ? "请先完成首次提交后再创建工作树" : "在独立目录创建并行工作树"}
+              title={
+                info.unborn ? t("git.picker.worktreeUnbornTitle") : t("git.picker.worktreeTitle")
+              }
               onClick={() => openDialogFromPopover({ kind: "create-worktree" })}
             />
           </div>
@@ -591,8 +595,8 @@ export function CodingBranchPicker({
                     });
                   }
                 }}
-                placeholder="搜索分支…"
-                aria-label="搜索分支"
+                placeholder={t("git.picker.searchPlaceholder")}
+                aria-label={t("git.picker.searchAria")}
                 disabled={busy}
                 className="text-xs"
               />
@@ -602,7 +606,7 @@ export function CodingBranchPicker({
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    aria-label="清空搜索"
+                    aria-label={t("git.picker.clearSearch")}
                     onClick={() => setQuery("")}
                     className="size-5"
                   >
@@ -617,19 +621,19 @@ export function CodingBranchPicker({
           <div className="max-h-72 overflow-auto overscroll-contain border-t border-border px-1 py-1">
             {info.detached && (
               <div className="px-2 py-1 text-[11px] text-muted-foreground">
-                当前处于游离 HEAD（{info.detachedCommit ?? "HEAD"}）
+                {t("git.picker.detachedBanner", { sha: info.detachedCommit ?? "HEAD" })}
               </div>
             )}
 
             {!hasMatches ? (
               <div className="px-2 py-3 text-center text-xs text-muted-foreground">
-                没有匹配的分支
+                {t("git.picker.noMatches")}
               </div>
             ) : (
               <>
                 {filteredLocal.length > 0 && (
                   <BranchGroupSection
-                    label="本地"
+                    label={t("git.branches.local")}
                     open={searchLower ? true : localOpen}
                     onOpenChange={setLocalOpen}
                   >
@@ -673,9 +677,12 @@ export function CodingBranchPicker({
                         const onto = entry.kind === "remote" ? entry.fullRef : entry.name;
                         openDialogFromPopover({
                           kind: "confirm-action",
-                          title: "变基当前分支",
-                          description: `将当前分支「${overview?.currentBranch ?? "HEAD"}」的提交按顺序变基（Rebase）到「${entry.name}」之上。`,
-                          confirmLabel: "开始变基",
+                          title: t("git.dialog.rebase.title"),
+                          description: t("git.dialog.rebase.description", {
+                            current: overview?.currentBranch ?? "HEAD",
+                            target: entry.name,
+                          }),
+                          confirmLabel: t("git.dialog.rebase.confirm"),
                           onConfirm: async () => {
                             await runAction("rebase", () => gitRebase(project, { onto }), {
                               rethrow: true,
@@ -704,7 +711,7 @@ export function CodingBranchPicker({
 
                 {filteredRemote.length > 0 && (
                   <BranchGroupSection
-                    label="远程"
+                    label={t("git.branches.remote")}
                     open={searchLower ? true : remoteOpen}
                     onOpenChange={setRemoteOpen}
                   >
@@ -735,9 +742,12 @@ export function CodingBranchPicker({
                       onRebaseBranch={(entry) =>
                         openDialogFromPopover({
                           kind: "confirm-action",
-                          title: "变基当前分支",
-                          description: `将当前分支「${overview?.currentBranch ?? "HEAD"}」的提交按顺序变基（Rebase）到「${entry.name}」之上。`,
-                          confirmLabel: "开始变基",
+                          title: t("git.dialog.rebase.title"),
+                          description: t("git.dialog.rebase.description", {
+                            current: overview?.currentBranch ?? "HEAD",
+                            target: entry.name,
+                          }),
+                          confirmLabel: t("git.dialog.rebase.confirm"),
                           onConfirm: async () => {
                             await runAction(
                               "rebase",
@@ -768,7 +778,7 @@ export function CodingBranchPicker({
         overview={overview}
         projectPath={project}
         canOpenWorktree={canOpenWorktree}
-        onPickWorktreeParentDir={() => pickFolder("选择工作树所在上级目录")}
+        onPickWorktreeParentDir={() => pickFolder(t("git.pickWorktreeParentTitle"))}
         onClose={() => setDialogState(null)}
         onCreateBranch={async (input) => {
           await runAction(
@@ -777,8 +787,8 @@ export function CodingBranchPicker({
               const created = await gitCreateBranch(project, input);
               return {
                 message: input.checkout
-                  ? `已创建并切换到分支「${created.branch}」`
-                  : `已创建分支「${created.branch}」`,
+                  ? t("git.createdAndSwitched", { branch: created.branch })
+                  : t("git.createdBranch", { branch: created.branch }),
                 branch: created.branch,
               };
             },
@@ -918,6 +928,7 @@ function PickerBranchTreeNodes({
   onRenameBranch?: (entry: GitRefEntry) => void;
   onDeleteBranch: (entry: GitRefEntry) => void;
 }) {
+  const { t } = useT();
   return (
     <ul className={cn("flex flex-col", depth > 0 && "ml-3 border-l border-border/60 pl-1")}>
       {nodes.map((node) => {
@@ -988,7 +999,7 @@ function PickerBranchTreeNodes({
                   disabled={busy}
                   title={
                     refEntry.checkedOutElsewhere
-                      ? `分支「${refEntry.name}」已在其他 worktree 打开`
+                      ? t("git.picker.checkedOutElsewhereTitle", { name: refEntry.name })
                       : refEntry.upstream
                         ? `${refEntry.name} → ${refEntry.upstream}`
                         : refEntry.name
@@ -1027,7 +1038,7 @@ function PickerBranchTreeNodes({
                   )}
                   {refEntry.checkedOutElsewhere && (
                     <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
-                      工作树
+                      {t("git.picker.worktreeBadge")}
                     </span>
                   )}
                   <ChevronRight
@@ -1050,21 +1061,23 @@ function PickerBranchTreeNodes({
                     onSelect={() => onSwitchBranch(refEntry)}
                   >
                     <GitBranch aria-hidden="true" />
-                    {isRemote ? "检出并跟踪到本地" : "切换到此分支"}
+                    {isRemote
+                      ? t("git.branches.checkoutTrackRemote")
+                      : t("git.branches.switchToBranch")}
                   </DropdownMenuItem>
                 )}
 
                 {isLocal && onUpdateBranch && hasRemotes && !isUnborn && (
                   <DropdownMenuItem disabled={busy} onSelect={() => onUpdateBranch(refEntry)}>
                     <ArrowDownToLine aria-hidden="true" />
-                    更新此分支
+                    {t("git.branches.updateBranch")}
                   </DropdownMenuItem>
                 )}
 
                 {isLocal && onPushBranch && hasRemotes && !isUnborn && (
                   <DropdownMenuItem disabled={busy} onSelect={() => onPushBranch(refEntry)}>
                     <ArrowUpFromLine aria-hidden="true" />
-                    推送到远端
+                    {t("git.branches.pushToRemote")}
                   </DropdownMenuItem>
                 )}
 
@@ -1073,7 +1086,9 @@ function PickerBranchTreeNodes({
                     {(!isCurrent || (isLocal && hasRemotes)) && <DropdownMenuSeparator />}
                     <DropdownMenuItem disabled={busy} onSelect={() => onCreateBranchFrom(refEntry)}>
                       <Plus aria-hidden="true" />
-                      {isRemote ? "基于此分支新建本地分支…" : "基于此分支新建分支…"}
+                      {isRemote
+                        ? t("git.picker.newLocalFromBranch")
+                        : t("git.branches.newBranchFromBranch")}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -1081,14 +1096,14 @@ function PickerBranchTreeNodes({
                 {!isCurrent && !isUnborn && (
                   <DropdownMenuItem disabled={busy} onSelect={() => onMergeBranch(refEntry)}>
                     <GitMerge aria-hidden="true" />
-                    合并到当前分支…
+                    {t("git.branches.mergeIntoCurrent")}
                   </DropdownMenuItem>
                 )}
 
                 {!isCurrent && !isUnborn && !isDetached && (
                   <DropdownMenuItem disabled={busy} onSelect={() => onRebaseBranch(refEntry)}>
                     <GitBranch aria-hidden="true" />
-                    将当前分支变基到此…
+                    {t("git.branches.rebaseCurrentOnto")}
                   </DropdownMenuItem>
                 )}
 
@@ -1100,7 +1115,7 @@ function PickerBranchTreeNodes({
                     onSelect={() => onRenameBranch(refEntry)}
                   >
                     <Pencil aria-hidden="true" />
-                    重命名分支…
+                    {t("git.branches.renameBranch")}
                   </DropdownMenuItem>
                 )}
 
@@ -1111,7 +1126,7 @@ function PickerBranchTreeNodes({
                     onSelect={() => onDeleteBranch(refEntry)}
                   >
                     <Trash2 aria-hidden="true" />
-                    删除分支…
+                    {t("git.branches.deleteBranch")}
                   </DropdownMenuItem>
                 )}
 
@@ -1124,7 +1139,7 @@ function PickerBranchTreeNodes({
                       onSelect={() => onDeleteBranch(refEntry)}
                     >
                       <Trash2 aria-hidden="true" />
-                      删除远端分支…
+                      {t("git.branches.deleteRemoteBranch")}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -1132,7 +1147,7 @@ function PickerBranchTreeNodes({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => copyText(refEntry.name)}>
                   <Copy aria-hidden="true" />
-                  复制分支名
+                  {t("git.branches.copyBranchName")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

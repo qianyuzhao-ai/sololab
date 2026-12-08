@@ -41,6 +41,7 @@ import {
   buildBranchTree,
   collectBranchFolderIds,
 } from "../../lib/coding/git-tree.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
 function copyText(text: string) {
@@ -88,6 +89,7 @@ export function CodingGitBranches({
   actions?: GitBranchNavigationActions;
   className?: string;
 }) {
+  const { t } = useT();
   const [filter, setFilter] = useState("");
   const [localOpen, setLocalOpen] = useState(true);
   const [remoteOpen, setRemoteOpen] = useState(true);
@@ -180,8 +182,8 @@ export function CodingGitBranches({
   const headSummary = overview?.currentBranch
     ? overview.currentBranch
     : overview?.headShort
-      ? `游离 ${overview.headShort}`
-      : "当前分支";
+      ? t("git.detachedShort", { sha: overview.headShort })
+      : t("git.currentBranchFallback");
 
   const hasAnyMatches =
     filteredLocal.length > 0 ||
@@ -191,7 +193,7 @@ export function CodingGitBranches({
 
   return (
     <nav
-      aria-label="分支与标签"
+      aria-label={t("git.branches.navAria")}
       className={cn("flex h-full min-h-0 flex-col bg-background", className)}
     >
       <div className="shrink-0 p-2">
@@ -205,8 +207,8 @@ export function CodingGitBranches({
             onKeyDown={(event) => {
               if (event.key === "Escape") setFilter("");
             }}
-            placeholder="筛选分支或标签…"
-            aria-label="筛选分支或标签"
+            placeholder={t("git.branches.filterPlaceholder")}
+            aria-label={t("git.branches.filterAria")}
             className="text-xs"
           />
           {filter && (
@@ -215,7 +217,7 @@ export function CodingGitBranches({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="清空分支筛选"
+                aria-label={t("git.branches.clearFilter")}
                 onClick={() => setFilter("")}
                 className="size-5"
               >
@@ -239,7 +241,7 @@ export function CodingGitBranches({
               )}
             >
               <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">全部分支</span>
+              <span className="min-w-0 flex-1 truncate">{t("git.branches.all")}</span>
             </button>
             <button
               type="button"
@@ -259,12 +261,12 @@ export function CodingGitBranches({
         )}
 
         {query && !hasAnyMatches && (
-          <p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的分支或标签</p>
+          <p className="px-2 py-3 text-xs text-muted-foreground">{t("git.branches.noMatches")}</p>
         )}
 
         {filteredLocal.length > 0 && (
           <BranchSection
-            label="本地"
+            label={t("git.branches.local")}
             count={filteredLocal.length}
             open={query ? true : localOpen}
             onOpenChange={setLocalOpen}
@@ -275,8 +277,8 @@ export function CodingGitBranches({
                   size="icon-xs"
                   variant="ghost"
                   disabled={isBusy}
-                  aria-label="新建分支"
-                  title="新建分支"
+                  aria-label={t("git.toolbar.newBranch")}
+                  title={t("git.toolbar.newBranch")}
                   onClick={() => actions.onCreateBranch?.()}
                   className="size-5"
                 >
@@ -304,7 +306,7 @@ export function CodingGitBranches({
 
         {filteredRemote.length > 0 && (
           <BranchSection
-            label="远程"
+            label={t("git.branches.remote")}
             count={filteredRemote.length}
             open={query ? true : remoteOpen}
             onOpenChange={setRemoteOpen}
@@ -328,7 +330,7 @@ export function CodingGitBranches({
 
         {(filteredTags.length > 0 || (!query && !isUnborn && Boolean(actions.onCreateTag))) && (
           <BranchSection
-            label="标签"
+            label={t("git.branches.tags")}
             count={filteredTags.length}
             open={query ? true : tagsOpen}
             onOpenChange={setTagsOpen}
@@ -339,8 +341,8 @@ export function CodingGitBranches({
                   size="icon-xs"
                   variant="ghost"
                   disabled={isBusy}
-                  aria-label="新建标签"
-                  title="新建标签"
+                  aria-label={t("git.branches.newTag")}
+                  title={t("git.branches.newTag")}
                   onClick={actions.onCreateTag}
                   className="size-5"
                 >
@@ -350,9 +352,11 @@ export function CodingGitBranches({
             }
           >
             {filteredTags.length === 0 ? (
-              <p className="py-1 pr-2 pl-6 text-[11px] text-muted-foreground">暂无标签</p>
+              <p className="py-1 pr-2 pl-6 text-[11px] text-muted-foreground">
+                {t("git.branches.noTags")}
+              </p>
             ) : (
-              <ul aria-label="标签" className="flex flex-col">
+              <ul aria-label={t("git.branches.tags")} className="flex flex-col">
                 {filteredTags.map((tag) => {
                   const selected = selectedRef === tag.fullRef;
                   return (
@@ -379,7 +383,7 @@ export function CodingGitBranches({
                         <ContextMenuContent>
                           <ContextMenuItem onSelect={() => onSelectRef(tag.fullRef)}>
                             <Eye aria-hidden="true" />
-                            仅查看此标签
+                            {t("git.branches.viewTagOnly")}
                           </ContextMenuItem>
                           {actions.onCreateBranchFromTag && (
                             <ContextMenuItem
@@ -387,7 +391,7 @@ export function CodingGitBranches({
                               onSelect={() => actions.onCreateBranchFromTag?.(tag)}
                             >
                               <GitBranch aria-hidden="true" />
-                              基于此标签新建分支…
+                              {t("git.branches.newBranchFromTag")}
                             </ContextMenuItem>
                           )}
                           {actions.onPushTag && hasRemotes && (
@@ -396,7 +400,7 @@ export function CodingGitBranches({
                               onSelect={() => actions.onPushTag?.(tag)}
                             >
                               <Upload aria-hidden="true" />
-                              推送标签到远端
+                              {t("git.branches.pushTag")}
                             </ContextMenuItem>
                           )}
                           {actions.onDeleteTag && (
@@ -406,13 +410,13 @@ export function CodingGitBranches({
                               className="text-destructive focus:text-destructive"
                             >
                               <Trash2 aria-hidden="true" />
-                              删除标签…
+                              {t("git.branches.deleteTag")}
                             </ContextMenuItem>
                           )}
                           <ContextMenuSeparator />
                           <ContextMenuItem onSelect={() => copyText(tag.name)}>
                             <Copy aria-hidden="true" />
-                            复制标签名
+                            {t("git.branches.copyTagName")}
                           </ContextMenuItem>
                         </ContextMenuContent>
                       </ContextMenu>
@@ -426,7 +430,7 @@ export function CodingGitBranches({
 
         {(filteredStashes.length > 0 || (!query && !isUnborn && Boolean(actions.onSaveStash))) && (
           <BranchSection
-            label="储藏"
+            label={t("git.branches.stashes")}
             count={filteredStashes.length}
             open={query ? true : stashesOpen}
             onOpenChange={setStashesOpen}
@@ -437,8 +441,8 @@ export function CodingGitBranches({
                   size="icon-xs"
                   variant="ghost"
                   disabled={isBusy || (overview?.uncommittedCount ?? 0) === 0}
-                  aria-label="储藏工作区改动"
-                  title="储藏当前工作区改动"
+                  aria-label={t("git.branches.stashChangesAria")}
+                  title={t("git.branches.stashChangesTitle")}
                   onClick={actions.onSaveStash}
                   className="size-5"
                 >
@@ -448,9 +452,11 @@ export function CodingGitBranches({
             }
           >
             {filteredStashes.length === 0 ? (
-              <p className="py-1 pr-2 pl-6 text-[11px] text-muted-foreground">暂无储藏记录</p>
+              <p className="py-1 pr-2 pl-6 text-[11px] text-muted-foreground">
+                {t("git.branches.noStashes")}
+              </p>
             ) : (
-              <ul aria-label="储藏列表" className="flex flex-col">
+              <ul aria-label={t("git.branches.stashListAria")} className="flex flex-col">
                 {filteredStashes.map((stash) => {
                   const selected = selectedSha === stash.sha;
                   return (
@@ -478,7 +484,7 @@ export function CodingGitBranches({
                           {actions.onSelectStash && (
                             <ContextMenuItem onSelect={() => actions.onSelectStash?.(stash)}>
                               <Eye aria-hidden="true" />
-                              查看储藏改动
+                              {t("git.branches.viewStash")}
                             </ContextMenuItem>
                           )}
                           {actions.onApplyStash && (
@@ -487,7 +493,7 @@ export function CodingGitBranches({
                               onSelect={() => actions.onApplyStash?.(stash)}
                             >
                               <ArchiveRestore aria-hidden="true" />
-                              应用储藏（保留记录）
+                              {t("git.branches.applyStash")}
                             </ContextMenuItem>
                           )}
                           {actions.onPopStash && (
@@ -496,7 +502,7 @@ export function CodingGitBranches({
                               onSelect={() => actions.onPopStash?.(stash)}
                             >
                               <ArchiveRestore aria-hidden="true" />
-                              弹出储藏（应用并移除）
+                              {t("git.branches.popStash")}
                             </ContextMenuItem>
                           )}
                           {actions.onBranchFromStash && (
@@ -505,7 +511,7 @@ export function CodingGitBranches({
                               onSelect={() => actions.onBranchFromStash?.(stash)}
                             >
                               <GitBranch aria-hidden="true" />
-                              基于此储藏创建分支…
+                              {t("git.branches.branchFromStash")}
                             </ContextMenuItem>
                           )}
                           {actions.onDropStash && (
@@ -517,7 +523,7 @@ export function CodingGitBranches({
                                 className="text-destructive focus:text-destructive"
                               >
                                 <Trash2 aria-hidden="true" />
-                                删除储藏…
+                                {t("git.branches.dropStash")}
                               </ContextMenuItem>
                             </>
                           )}
@@ -598,6 +604,7 @@ function BranchTreeNodes({
   isDetached: boolean;
   actions: GitBranchNavigationActions;
 }) {
+  const { t } = useT();
   // 同层有目录或已在子目录内时，叶子节点留出折叠箭头槽位，让同级图标垂直对齐、父子每层稳定缩进 16px。
   const hasSiblingFolders = nodes.some((node) => node.type === "folder");
   const alignLeafWithFolder = depth > 0 || hasSiblingFolders;
@@ -707,7 +714,7 @@ function BranchTreeNodes({
                   {isLocal && ahead > 0 && (
                     <span
                       className="shrink-0 text-[10px] text-sky-600 tabular-nums dark:text-sky-400"
-                      title={`领先远端 ${ahead}`}
+                      title={t("git.branches.aheadShort", { count: ahead })}
                     >
                       ↑{ahead}
                     </span>
@@ -715,7 +722,7 @@ function BranchTreeNodes({
                   {isLocal && behind > 0 && (
                     <span
                       className="shrink-0 text-[10px] text-amber-600 tabular-nums dark:text-amber-400"
-                      title={`落后远端 ${behind}`}
+                      title={t("git.branches.behindShort", { count: behind })}
                     >
                       ↓{behind}
                     </span>
@@ -723,15 +730,15 @@ function BranchTreeNodes({
                   {isLocal && refEntry.upstreamGone && (
                     <span
                       className="shrink-0 text-[10px] text-muted-foreground"
-                      title="上游分支已删除"
+                      title={t("git.branches.upstreamDeletedTitle")}
                     >
-                      已删
+                      {t("git.branches.upstreamDeletedShort")}
                     </span>
                   )}
                   {isCurrent && (
                     <span
                       className="size-1.5 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
-                      title="当前检出分支"
+                      title={t("git.branches.currentBranchTitle")}
                     />
                   )}
                 </button>
@@ -739,7 +746,7 @@ function BranchTreeNodes({
               <ContextMenuContent>
                 <ContextMenuItem onSelect={() => onSelectRef(refEntry.fullRef)}>
                   <Eye aria-hidden="true" />
-                  仅查看此分支
+                  {t("git.branches.viewBranchOnly")}
                 </ContextMenuItem>
                 {onSwitchBranch && !isCurrent && (
                   <ContextMenuItem
@@ -747,7 +754,9 @@ function BranchTreeNodes({
                     onSelect={() => onSwitchBranch(refEntry)}
                   >
                     <GitBranch aria-hidden="true" />
-                    {isRemote ? "检出并跟踪到本地" : "切换到此分支"}
+                    {isRemote
+                      ? t("git.branches.checkoutTrackRemote")
+                      : t("git.branches.switchToBranch")}
                   </ContextMenuItem>
                 )}
 
@@ -757,7 +766,7 @@ function BranchTreeNodes({
                     onSelect={() => actions.onUpdateBranch?.(refEntry)}
                   >
                     <ArrowDownToLine aria-hidden="true" />
-                    更新此分支
+                    {t("git.branches.updateBranch")}
                   </ContextMenuItem>
                 )}
                 {isLocal && actions.onPushBranch && hasRemotes && !isUnborn && (
@@ -766,7 +775,7 @@ function BranchTreeNodes({
                     onSelect={() => actions.onPushBranch?.(refEntry)}
                   >
                     <ArrowUpFromLine aria-hidden="true" />
-                    推送到远端
+                    {t("git.branches.pushToRemote")}
                   </ContextMenuItem>
                 )}
 
@@ -778,7 +787,7 @@ function BranchTreeNodes({
                       onSelect={() => actions.onCreateBranch?.(refEntry)}
                     >
                       <Plus aria-hidden="true" />
-                      基于此分支新建分支…
+                      {t("git.branches.newBranchFromBranch")}
                     </ContextMenuItem>
                   </>
                 )}
@@ -789,7 +798,7 @@ function BranchTreeNodes({
                     onSelect={() => actions.onMergeBranch?.(refEntry)}
                   >
                     <GitMerge aria-hidden="true" />
-                    合并到当前分支…
+                    {t("git.branches.mergeIntoCurrent")}
                   </ContextMenuItem>
                 )}
                 {!isCurrent && !isUnborn && !isDetached && actions.onRebaseBranch && (
@@ -798,7 +807,7 @@ function BranchTreeNodes({
                     onSelect={() => actions.onRebaseBranch?.(refEntry)}
                   >
                     <GitBranch aria-hidden="true" />
-                    将当前分支变基到此…
+                    {t("git.branches.rebaseCurrentOnto")}
                   </ContextMenuItem>
                 )}
 
@@ -811,7 +820,7 @@ function BranchTreeNodes({
                         onSelect={() => actions.onRenameBranch?.(refEntry)}
                       >
                         <Pencil aria-hidden="true" />
-                        重命名分支…
+                        {t("git.branches.renameBranch")}
                       </ContextMenuItem>
                     )}
                     {actions.onDeleteBranch && (
@@ -821,7 +830,7 @@ function BranchTreeNodes({
                         className="text-destructive focus:text-destructive"
                       >
                         <Trash2 aria-hidden="true" />
-                        删除分支…
+                        {t("git.branches.deleteBranch")}
                       </ContextMenuItem>
                     )}
                   </>
@@ -836,7 +845,7 @@ function BranchTreeNodes({
                       className="text-destructive focus:text-destructive"
                     >
                       <Trash2 aria-hidden="true" />
-                      删除远端分支…
+                      {t("git.branches.deleteRemoteBranch")}
                     </ContextMenuItem>
                   </>
                 )}
@@ -844,7 +853,7 @@ function BranchTreeNodes({
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => copyText(refEntry.name)}>
                   <Copy aria-hidden="true" />
-                  复制分支名
+                  {t("git.branches.copyBranchName")}
                 </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>

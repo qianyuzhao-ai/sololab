@@ -7,6 +7,7 @@ import {
   estimateTokens,
   type PromptResponse,
 } from "@sololab/desktop/api";
+import { t as translate } from "../i18n/index.ts";
 import {
   type AgentSessionState,
   type AgentTimelineItem,
@@ -417,12 +418,13 @@ function matchesRuleForPreset(item: ContextRuleItem, presetId: AgentPresetId): b
   const fileName = item.name.toLowerCase();
 
   if (item.kind === "project-rule") {
+    const isPlainProject = source === "当前项目" || source === "Current project";
     if (presetId === "agy") {
       return (
-        source === "当前项目 · Gemini" ||
-        source === "当前项目 · Agents" ||
-        source === "当前项目 · Agent" ||
-        (source === "当前项目" &&
+        source.includes("Gemini") ||
+        source.includes("Agents") ||
+        source.includes("Agent") ||
+        (isPlainProject &&
           (fileName === "agents.md" ||
             fileName === "agents.override.md" ||
             fileName === "gemini.md"))
@@ -430,14 +432,14 @@ function matchesRuleForPreset(item: ContextRuleItem, presetId: AgentPresetId): b
     }
     if (presetId === "grok" || presetId === "pi" || presetId === "codex") {
       return (
-        source === "当前项目 · Agents" ||
-        (source === "当前项目" && (fileName === "agents.md" || fileName === "agents.override.md"))
+        source.includes("Agents") ||
+        (isPlainProject && (fileName === "agents.md" || fileName === "agents.override.md"))
       );
     }
     if (presetId === "claude") {
       return (
-        source === "当前项目 · Claude" ||
-        (source === "当前项目" && (fileName === "claude.md" || fileName === "claude.local.md"))
+        source.includes("Claude") ||
+        (isPlainProject && (fileName === "claude.md" || fileName === "claude.local.md"))
       );
     }
     return true;
@@ -611,10 +613,11 @@ export function estimateActiveMessages(
           const tokens = estimateToolCallTokens(item);
           toolTokens += tokens;
           if (tokens > 0) {
+            const fallbackLabel = translate("plugins.context.toolCallFallback");
             tools.push({
               toolCallId: item.toolCallId,
-              name: item.name || item.title || "工具调用",
-              title: item.title || item.name || "工具调用",
+              name: item.name || item.title || fallbackLabel,
+              title: item.title || item.name || fallbackLabel,
               tokens,
             });
           }
@@ -802,7 +805,7 @@ export function buildContextWindowBreakdown({
   const categories: ContextWindowCategory[] = [
     {
       id: "messages",
-      label: "消息",
+      label: translate("plugins.context.cat.messages"),
       tokens: messagesTokens,
       percent: pct(messagesTokens),
       estimated: true,
@@ -810,7 +813,7 @@ export function buildContextWindowBreakdown({
     },
     {
       id: "system",
-      label: "系统与内置工具",
+      label: translate("plugins.context.cat.system"),
       tokens: systemTokens,
       percent: pct(systemTokens),
       estimated: true,
@@ -818,7 +821,7 @@ export function buildContextWindowBreakdown({
     },
     {
       id: "rules",
-      label: "规则与记忆",
+      label: translate("plugins.context.cat.rules"),
       tokens: rulesTokens,
       percent: pct(rulesTokens),
       estimated: true,
@@ -826,7 +829,7 @@ export function buildContextWindowBreakdown({
     },
     {
       id: "skills",
-      label: "技能",
+      label: translate("plugins.context.cat.skills"),
       tokens: skillsTokens,
       percent: pct(skillsTokens),
       estimated: true,
@@ -834,7 +837,7 @@ export function buildContextWindowBreakdown({
     },
     {
       id: "mcp",
-      label: "MCP 工具",
+      label: translate("plugins.context.cat.mcp"),
       tokens: mcpTokens,
       percent: pct(mcpTokens),
       estimated: true,
@@ -842,7 +845,7 @@ export function buildContextWindowBreakdown({
     },
     {
       id: "remaining",
-      label: "剩余空间",
+      label: translate("plugins.context.cat.remaining"),
       tokens: remaining,
       percent: remainingPercentExact,
       estimated: false,

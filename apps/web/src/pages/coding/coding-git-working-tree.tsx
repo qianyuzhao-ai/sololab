@@ -40,6 +40,7 @@ import {
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { splitPath } from "../../lib/coding/diff.ts";
 import { buildChangedFileTree, type ChangedFileTreeNode } from "../../lib/coding/git-tree.ts";
+import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { cn } from "../../lib/utils.ts";
 
 const STATUS_TONE: Record<GitChangedFileStatus, string> = {
@@ -52,14 +53,14 @@ const STATUS_TONE: Record<GitChangedFileStatus, string> = {
   D: "text-red-600 dark:text-red-400",
 };
 
-const STATUS_LABEL: Record<GitChangedFileStatus, string> = {
-  A: "新增",
-  U: "未跟踪",
-  M: "修改",
-  R: "重命名",
-  C: "复制",
-  T: "类型变更",
-  D: "删除",
+const STATUS_LABEL_KEY: Record<GitChangedFileStatus, MessageKey> = {
+  A: "git.status.A",
+  U: "git.status.U",
+  M: "git.status.M",
+  R: "git.status.R",
+  C: "git.status.C",
+  T: "git.status.T",
+  D: "git.status.D",
 };
 
 function copyText(text: string) {
@@ -157,6 +158,7 @@ export function CodingGitWorkingTree({
   }) => Promise<boolean>;
   onSaveStash: () => void;
 }) {
+  const { t } = useT();
   const [conflictsOpen, setConflictsOpen] = useState(true);
   const [stagedOpen, setStagedOpen] = useState(true);
   const [unstagedOpen, setUnstagedOpen] = useState(true);
@@ -209,11 +211,11 @@ export function CodingGitWorkingTree({
   const submitCommit = async (push: boolean) => {
     if (busy) return;
     if (conflictFiles.length > 0) {
-      setFormError("还有未解决的冲突文件，请先处理并暂存后再提交。");
+      setFormError(t("git.working.conflictsBeforeCommit"));
       return;
     }
     if (!commitMessage.trim()) {
-      setFormError("请输入提交说明。");
+      setFormError(t("git.working.enterMessage"));
       return;
     }
     setFormError(undefined);
@@ -241,8 +243,8 @@ export function CodingGitWorkingTree({
           <button
             type="button"
             aria-expanded={filesOpen}
-            aria-label={filesOpen ? "折叠未提交文件列表" : "展开未提交文件列表"}
-            title={filesOpen ? "折叠未提交文件列表" : "展开未提交文件列表"}
+            aria-label={filesOpen ? t("git.working.collapseFiles") : t("git.working.expandFiles")}
+            title={filesOpen ? t("git.working.collapseFiles") : t("git.working.expandFiles")}
             onClick={() => onFilesOpenChange(!filesOpen)}
             className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
           >
@@ -254,14 +256,24 @@ export function CodingGitWorkingTree({
               )}
             />
             <span className="min-w-0 truncate text-xs font-medium text-foreground tabular-nums">
-              {conflictFiles.length > 0 ? `${conflictFiles.length} 冲突 · ` : ""}
-              已暂存 {stagedFiles.length} / 未暂存 {unstagedFiles.length}
+              {conflictFiles.length > 0
+                ? t("git.working.conflictPrefix", { count: conflictFiles.length })
+                : ""}
+              {t("git.working.countsSummary", {
+                staged: stagedFiles.length,
+                unstaged: unstagedFiles.length,
+              })}
             </span>
           </button>
         ) : (
           <span className="min-w-0 truncate text-xs font-medium text-foreground tabular-nums">
-            {conflictFiles.length > 0 ? `${conflictFiles.length} 冲突 · ` : ""}
-            已暂存 {stagedFiles.length} / 未暂存 {unstagedFiles.length}
+            {conflictFiles.length > 0
+              ? t("git.working.conflictPrefix", { count: conflictFiles.length })
+              : ""}
+            {t("git.working.countsSummary", {
+              staged: stagedFiles.length,
+              unstaged: unstagedFiles.length,
+            })}
           </span>
         )}
         {filesOpen && (
@@ -273,8 +285,8 @@ export function CodingGitWorkingTree({
                 variant="ghost"
                 disabled={busy}
                 onClick={onStageAll}
-                aria-label="全部暂存"
-                title="全部暂存"
+                aria-label={t("git.working.stageAll")}
+                title={t("git.working.stageAll")}
               >
                 <Plus aria-hidden="true" />
               </Button>
@@ -286,8 +298,8 @@ export function CodingGitWorkingTree({
                 variant="ghost"
                 disabled={busy}
                 onClick={onUnstageAll}
-                aria-label="全部取消暂存"
-                title="全部取消暂存"
+                aria-label={t("git.working.unstageAll")}
+                title={t("git.working.unstageAll")}
               >
                 <Minus aria-hidden="true" />
               </Button>
@@ -299,8 +311,8 @@ export function CodingGitWorkingTree({
                 variant="ghost"
                 disabled={busy}
                 onClick={onSaveStash}
-                aria-label="储藏工作区改动"
-                title="储藏改动"
+                aria-label={t("git.branches.stashChangesAria")}
+                title={t("git.working.stashChangesTitle")}
               >
                 <Archive aria-hidden="true" />
               </Button>
@@ -309,9 +321,13 @@ export function CodingGitWorkingTree({
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={treeMode ? "切为平铺文件列表" : "切为目录树视图"}
+              aria-label={
+                treeMode ? t("git.detail.switchToFlatAria") : t("git.detail.switchToTreeAria")
+              }
               aria-pressed={treeMode}
-              title={treeMode ? "切为平铺列表" : "切为目录树"}
+              title={
+                treeMode ? t("git.detail.switchToFlatTitle") : t("git.detail.switchToTreeTitle")
+              }
               onClick={() => onTreeModeChange(!treeMode)}
             >
               {treeMode ? <List aria-hidden="true" /> : <FolderTree aria-hidden="true" />}
@@ -328,19 +344,19 @@ export function CodingGitWorkingTree({
               className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"
             >
               <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-              正在读取工作区改动…
+              {t("git.working.loading")}
             </p>
           ) : error ? (
             <p role="alert" className="px-3 py-3 text-xs text-destructive">
               {error}
             </p>
           ) : files.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground">当前工作区没有未提交的改动。</p>
+            <p className="px-3 py-3 text-xs text-muted-foreground">{t("git.working.clean")}</p>
           ) : (
             <div className="flex flex-col gap-1">
               {conflictFiles.length > 0 && (
                 <WorkingSection
-                  title="合并冲突"
+                  title={t("git.working.sectionConflicts")}
                   count={conflictFiles.length}
                   open={conflictsOpen}
                   onOpenChange={setConflictsOpen}
@@ -353,7 +369,7 @@ export function CodingGitWorkingTree({
                   busy={busy}
                   onOpenFile={(file) => onOpenFile(file, "unstaged")}
                   onPrimaryAction={(file) => onStageFiles([file.path])}
-                  primaryActionLabel="标记已解决（暂存）"
+                  primaryActionLabel={t("git.working.markResolved")}
                   primaryIcon="resolve"
                   onDiscardFile={(file) => onDiscardFiles([file.path])}
                 />
@@ -361,7 +377,7 @@ export function CodingGitWorkingTree({
 
               {stagedFiles.length > 0 && (
                 <WorkingSection
-                  title="已暂存的改动"
+                  title={t("git.working.sectionStaged")}
                   count={stagedFiles.length}
                   open={stagedOpen}
                   onOpenChange={setStagedOpen}
@@ -372,8 +388,8 @@ export function CodingGitWorkingTree({
                       variant="ghost"
                       disabled={busy}
                       onClick={onUnstageAll}
-                      aria-label="取消暂存全部"
-                      title="全部取消暂存"
+                      aria-label={t("git.working.unstageAllAria")}
+                      title={t("git.working.unstageAll")}
                       className="size-5"
                     >
                       <Minus aria-hidden="true" />
@@ -387,14 +403,14 @@ export function CodingGitWorkingTree({
                   busy={busy}
                   onOpenFile={(file) => onOpenFile(file, "staged")}
                   onPrimaryAction={(file) => onUnstageFiles([file.path])}
-                  primaryActionLabel="取消暂存"
+                  primaryActionLabel={t("git.working.unstage")}
                   primaryIcon="unstage"
                 />
               )}
 
               {unstagedFiles.length > 0 && (
                 <WorkingSection
-                  title="未暂存的改动"
+                  title={t("git.working.sectionUnstaged")}
                   count={unstagedFiles.length}
                   open={unstagedOpen}
                   onOpenChange={setUnstagedOpen}
@@ -406,8 +422,8 @@ export function CodingGitWorkingTree({
                         variant="ghost"
                         disabled={busy}
                         onClick={onStageAll}
-                        aria-label="暂存全部未暂存文件"
-                        title="全部暂存"
+                        aria-label={t("git.working.stageAllUnstagedAria")}
+                        title={t("git.working.stageAll")}
                         className="size-5"
                       >
                         <Plus aria-hidden="true" />
@@ -418,8 +434,8 @@ export function CodingGitWorkingTree({
                         variant="ghost"
                         disabled={busy}
                         onClick={() => onDiscardAll(hasUntracked)}
-                        aria-label="丢弃全部未暂存改动"
-                        title="丢弃全部未暂存改动…"
+                        aria-label={t("git.working.discardAllAria")}
+                        title={t("git.working.discardAllTitle")}
                         className="size-5 text-destructive hover:text-destructive"
                       >
                         <RotateCcw aria-hidden="true" />
@@ -434,7 +450,7 @@ export function CodingGitWorkingTree({
                   busy={busy}
                   onOpenFile={(file) => onOpenFile(file, "unstaged")}
                   onPrimaryAction={(file) => onStageFiles([file.path])}
-                  primaryActionLabel="暂存"
+                  primaryActionLabel={t("git.working.stage")}
                   primaryIcon="stage"
                   onDiscardFile={(file) => onDiscardFiles([file.path])}
                 />
@@ -452,8 +468,8 @@ export function CodingGitWorkingTree({
         <button
           type="button"
           aria-expanded={infoOpen}
-          aria-label={infoOpen ? "折叠提交表单" : "展开提交表单"}
-          title={infoOpen ? "折叠提交表单" : "展开提交表单"}
+          aria-label={infoOpen ? t("git.working.collapseForm") : t("git.working.expandForm")}
+          title={infoOpen ? t("git.working.collapseForm") : t("git.working.expandForm")}
           onClick={() => onInfoOpenChange(!infoOpen)}
           className={cn(
             "flex h-8 w-full shrink-0 items-center gap-1.5 px-2.5 text-left text-xs outline-none hover:bg-accent/60 focus-visible:bg-accent",
@@ -468,7 +484,9 @@ export function CodingGitWorkingTree({
               infoOpen && "rotate-90",
             )}
           />
-          <span className="shrink-0 font-medium text-foreground">提交说明</span>
+          <span className="shrink-0 font-medium text-foreground">
+            {t("git.working.commitMessageHeading")}
+          </span>
           {!infoOpen && commitMessage.trim() && (
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
               {commitMessage.trim()}
@@ -496,8 +514,8 @@ export function CodingGitWorkingTree({
                 void submitCommit(false);
               }
             }}
-            placeholder="输入提交说明（Cmd/Ctrl + Enter 提交）…"
-            aria-label="提交说明"
+            placeholder={t("git.working.commitMessagePlaceholder")}
+            aria-label={t("git.working.commitMessageHeading")}
             rows={3}
             disabled={busy}
             className="min-h-16 flex-1 resize-none text-xs md:text-xs"
@@ -520,9 +538,9 @@ export function CodingGitWorkingTree({
               <label
                 htmlFor={amendCheckId}
                 className="cursor-pointer select-none text-[11px] text-muted-foreground"
-                title="将改动并入并修订最近一次提交"
+                title={t("git.working.amendTitle")}
               >
-                修订上次（Amend）
+                {t("git.working.amendLabel")}
               </label>
             </div>
 
@@ -534,9 +552,9 @@ export function CodingGitWorkingTree({
                   variant="outline"
                   disabled={!canSubmit}
                   onClick={() => void submitCommit(true)}
-                  title="提交并立即推送到远端"
+                  title={t("git.working.commitAndPushTitle")}
                 >
-                  提交并推送
+                  {t("git.working.commitAndPush")}
                 </Button>
               )}
               <Button
@@ -545,21 +563,21 @@ export function CodingGitWorkingTree({
                 disabled={!canSubmit}
                 title={
                   needsAutoStageAll
-                    ? "当前暂存区为空，点击将自动暂存全部工作区改动后提交"
-                    : "提交已暂存的改动"
+                    ? t("git.working.autoStageTitle")
+                    : t("git.working.commitStagedTitle")
                 }
               >
                 {busyAction === "commit" ? (
                   <>
                     <LoaderCircle aria-hidden="true" className="animate-spin" />
-                    <span>提交中…</span>
+                    <span>{t("git.working.committing")}</span>
                   </>
                 ) : amend ? (
-                  <span>修订上次提交</span>
+                  <span>{t("git.working.amendSubmit")}</span>
                 ) : canCommitWithoutStageAll ? (
-                  <span>提交（{stagedFiles.length}）</span>
+                  <span>{t("git.working.commitCount", { count: stagedFiles.length })}</span>
                 ) : (
-                  <span>全部暂存并提交</span>
+                  <span>{t("git.working.stageAllAndCommit")}</span>
                 )}
               </Button>
             </div>
@@ -576,7 +594,7 @@ export function CodingGitWorkingTree({
           {filesSection}
         </ResizablePanel>
 
-        <ResizableHandle aria-label="调整工作区文件与提交表单比例" className="hover:bg-ring" />
+        <ResizableHandle aria-label={t("git.working.resizeAria")} className="hover:bg-ring" />
 
         <ResizablePanel defaultSize="38" minSize="24">
           {commitSection}
@@ -727,6 +745,7 @@ function WorkingTreeNodes({
   primaryIcon: "stage" | "unstage" | "resolve";
   onDiscardFile?: (file: GitChangedFile) => void;
 }) {
+  const { t } = useT();
   return (
     <ul className="flex flex-col">
       {nodes.map((node) => {
@@ -759,7 +778,7 @@ function WorkingTreeNodes({
                 )}
                 <span className="min-w-0 truncate text-foreground">{node.name}</span>
                 <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-                  {node.fileCount} 个文件
+                  {t("git.fileCount", { count: node.fileCount })}
                 </span>
               </button>
               {expanded && (
@@ -825,10 +844,12 @@ function WorkingFileRow({
   primaryIcon: "stage" | "unstage" | "resolve";
   onDiscardFile?: (file: GitChangedFile) => void;
 }) {
+  const { t } = useT();
   const { name, dir } = splitPath(file.path);
+  const statusLabel = t(STATUS_LABEL_KEY[file.status]);
   const titleText = file.oldPath
-    ? `${file.oldPath} → ${file.path}（${STATUS_LABEL[file.status]}）`
-    : `${file.path}（${STATUS_LABEL[file.status]}）`;
+    ? `${file.oldPath} → ${file.path} (${statusLabel})`
+    : `${file.path} (${statusLabel})`;
 
   const actionIconEl =
     primaryIcon === "unstage" ? (
@@ -884,7 +905,9 @@ function WorkingFileRow({
               </span>
             )}
             {file.binary && file.additions === 0 && file.deletions === 0 ? (
-              <span className="shrink-0 text-[11px] text-muted-foreground">二进制</span>
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                {t("git.status.binary")}
+              </span>
             ) : (
               <DiffStat additions={file.additions} deletions={file.deletions} />
             )}
@@ -893,11 +916,11 @@ function WorkingFileRow({
                 "w-3 shrink-0 text-right font-mono text-[11px]",
                 file.conflicted ? "text-destructive font-semibold" : STATUS_TONE[file.status],
               )}
-              title={file.conflicted ? "合并冲突" : STATUS_LABEL[file.status]}
+              title={file.conflicted ? t("git.status.conflict") : statusLabel}
             >
               {file.conflicted ? "!" : file.status}
               <span className="sr-only">
-                {file.conflicted ? "合并冲突" : STATUS_LABEL[file.status]}
+                {file.conflicted ? t("git.status.conflict") : statusLabel}
               </span>
             </span>
           </button>
@@ -922,8 +945,8 @@ function WorkingFileRow({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => onDiscardFile(file)}
-                aria-label={`丢弃 ${name} 的改动`}
-                title="丢弃改动…"
+                aria-label={t("git.working.discardFileAria", { name })}
+                title={t("git.working.discardEllipsis")}
                 className="size-5 text-destructive hover:text-destructive"
               >
                 <RotateCcw aria-hidden="true" />
@@ -935,7 +958,7 @@ function WorkingFileRow({
       <ContextMenuContent>
         <ContextMenuItem onSelect={() => onOpenFile(file)}>
           <Eye aria-hidden="true" />
-          查看 Diff
+          {t("git.working.viewDiff")}
         </ContextMenuItem>
         <ContextMenuItem disabled={busy} onSelect={() => onPrimaryAction(file)}>
           {actionIconEl}
@@ -948,13 +971,13 @@ function WorkingFileRow({
             className="text-destructive focus:text-destructive"
           >
             <RotateCcw aria-hidden="true" />
-            丢弃改动…
+            {t("git.working.discardEllipsis")}
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => copyText(file.path)}>
           <Copy aria-hidden="true" />
-          复制文件路径
+          {t("git.working.copyFilePath")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

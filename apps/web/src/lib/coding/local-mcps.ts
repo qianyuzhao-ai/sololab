@@ -5,6 +5,7 @@
  * 全部共享这一份列表。后续新增本地 MCP 时，只需往 `LOCAL_MCP_REGISTRY` 追加一项即可。
  */
 import type { AgentMcpStatus, AgentStatus } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 
 export type LocalMcpIconName = "notes" | "memory" | "canvas" | "browser" | "plug";
 
@@ -40,38 +41,60 @@ export type ResolvedLocalMcp = LocalMcpDescriptor & {
 export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
   {
     server: "sololab_notes",
-    label: "笔记",
-    description: "调用 SoloLab 笔记 MCP 搜索、读取、新建或按块修改笔记",
+    get label() {
+      return t("plugins.mcp.builtin.notes.label");
+    },
+    get description() {
+      return t("plugins.mcp.builtin.notes.shortDesc");
+    },
     keywords: ["笔记", "biji", "notes", "note", "sololab_notes", "mcp"],
-    unavailableLabel: "笔记 MCP 未运行",
+    get unavailableLabel() {
+      return t("plugins.mcp.builtin.notes.unavailable");
+    },
     promptInstruction:
       "- 本地 MCP「sololab_notes」（SoloLab 笔记）：请主动调用 `sololab_notes` 的工具（`notes_list`、`notes_search`、`notes_read`、`notes_create`、`notes_append`、`notes_replace_block`、`notes_delete_block`、`notes_edit_blocks`、`notes_rename`、`notes_move`）来搜索、读取、新建或按块修改用户的 SoloLab 笔记；修改已有页面时按 `<!-- block:ID -->` 局部修改，不要整页重写；同一页有多处修改时优先用 `notes_edit_blocks` 一次批量提交。",
     icon: "notes",
   },
   {
     server: "sololab_memory",
-    label: "个人记忆",
-    description: "调用个人记忆 MCP 检索、保存或删除跨项目偏好",
+    get label() {
+      return t("plugins.mcp.builtin.memory.label");
+    },
+    get description() {
+      return t("plugins.mcp.builtin.memory.shortDesc");
+    },
     keywords: ["个人记忆", "记忆", "jiyi", "memory", "memories", "sololab_memory", "mcp"],
-    unavailableLabel: "记忆 MCP 未运行",
+    get unavailableLabel() {
+      return t("plugins.mcp.builtin.memory.unavailable");
+    },
     promptInstruction:
       "- 本地 MCP「sololab_memory」（SoloLab 个人记忆）：请主动调用 `sololab_memory` 的工具（`recall`、`remember`、`forget`）来检索、记录或删除跨项目共享的个人习惯与偏好。",
     icon: "memory",
   },
   {
     server: "sololab_canvas",
-    label: "画布",
-    description: "调用 SoloLab 画布 MCP 查看、新建或编辑 Excalidraw 图形与连线",
+    get label() {
+      return t("plugins.mcp.builtin.canvas.label");
+    },
+    get description() {
+      return t("plugins.mcp.builtin.canvas.shortDesc");
+    },
     keywords: ["画布", "huabu", "canvas", "excalidraw", "白板", "流程图", "sololab_canvas", "mcp"],
-    unavailableLabel: "画布 MCP 未运行",
+    get unavailableLabel() {
+      return t("plugins.mcp.builtin.canvas.unavailable");
+    },
     promptInstruction:
       "- 本地 MCP「sololab_canvas」（SoloLab 画布 / Excalidraw）：请主动调用 `sololab_canvas` 的工具（`canvas_list`、`canvas_read`、`canvas_create`、`canvas_set_elements`、`canvas_add_elements`、`canvas_update_elements`、`canvas_delete_elements`、`canvas_rename`）来查看、新建或编辑用户的 Excalidraw 画布。",
     icon: "canvas",
   },
   {
     server: "sololab_browser",
-    label: "浏览器",
-    description: "调用右侧栏内置浏览器打开网页、查看页面内容、截图、点击或读取报错",
+    get label() {
+      return t("plugins.mcp.builtin.browser.label");
+    },
+    get description() {
+      return t("plugins.mcp.builtin.browser.shortDesc");
+    },
     keywords: [
       "浏览器",
       "liulanqi",
@@ -83,7 +106,9 @@ export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
       "sololab_browser",
       "mcp",
     ],
-    unavailableLabel: "浏览器 MCP 未运行",
+    get unavailableLabel() {
+      return t("plugins.mcp.builtin.browser.unavailable");
+    },
     promptInstruction:
       "- 本地 MCP「sololab_browser」（SoloLab 内置浏览器）：请主动调用 `sololab_browser` 的工具（`browser_list_tabs`、`browser_open`、`browser_select_tab`、`browser_close_tab`、`browser_navigate`、`browser_snapshot`、`browser_screenshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`、`browser_console`、`browser_evaluate`）查看或操作用户右侧栏里的内置浏览器（保留当前登录态）；查看页面内容优先用 `browser_snapshot`，需要确认排版或视觉效果再调用 `browser_screenshot`。",
     icon: "browser",
@@ -120,14 +145,18 @@ function fallbackDescriptor(status: AgentMcpStatus): LocalMcpDescriptor {
     label: status.name,
     description:
       status.description?.trim() ||
-      (isExternal ? "已连接的外部 MCP 服务" : `调用本地 MCP 服务 ${status.name}`),
+      (isExternal
+        ? t("plugins.mcp.fallback.externalDesc")
+        : t("plugins.mcp.fallback.localDesc", { name: status.name })),
     keywords: [
       status.name,
       "mcp",
       ...transportKeywords,
       ...(isExternal ? ["external", "外部"] : []),
     ],
-    unavailableLabel: isExternal ? `${status.name} 未启用` : `${status.name} 未运行`,
+    unavailableLabel: isExternal
+      ? t("plugins.mcp.fallback.externalUnavailable", { name: status.name })
+      : t("plugins.mcp.fallback.localUnavailable", { name: status.name }),
     promptInstruction: isExternal
       ? `- 外部 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`
       : `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,

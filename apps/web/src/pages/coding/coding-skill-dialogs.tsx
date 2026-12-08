@@ -37,15 +37,7 @@ import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
-
-const DEFAULT_SKILL_BODY_TEMPLATE = `## 适用场景
-
-当需要处理这类任务时使用本 Skill。
-
-## 执行步骤
-
-1. 先检查上下文与相关文件。
-2. 按约定执行并验证结果。`;
+import { t as translateGlobal, useT } from "../../lib/i18n/index.ts";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -90,6 +82,7 @@ export function SkillDetailDialog({
   error?: string;
   onRevealPath?: (targetPath: string) => void;
 }) {
+  const { t } = useT();
   const [viewMode, setViewMode] = useState<"rendered" | "raw">("rendered");
   const { copiedKey, copy } = useCopyText();
 
@@ -108,10 +101,10 @@ export function SkillDetailDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader className="pr-8">
           <DialogTitle className="flex flex-wrap items-center gap-2">
-            <span>{detail?.name ?? "Skill 详情"}</span>
+            <span>{detail?.name ?? t("plugins.skillDialog.detailTitleFallback")}</span>
             {detail?.isSymlink && (
               <Badge variant="outline" className="gap-1 px-1.5 py-0 text-[10px] font-normal">
-                <Link2 aria-hidden="true" className="size-3" /> 软链
+                <Link2 aria-hidden="true" className="size-3" /> {t("plugins.skills.badgeSymlink")}
               </Badge>
             )}
             {detail && (detail.indexTokens !== undefined || detail.fullTokens !== undefined) && (
@@ -119,18 +112,21 @@ export function SkillDetailDialog({
                 variant="secondary"
                 className="px-1.5 py-0 font-mono text-[10px] font-normal text-muted-foreground"
               >
-                索引 ~{detail.indexTokens ?? 0} · 全文 ~{detail.fullTokens ?? 0} tokens
+                {t("plugins.skillDialog.detailTokensBadge", {
+                  index: detail.indexTokens ?? 0,
+                  full: detail.fullTokens ?? 0,
+                })}
               </Badge>
             )}
           </DialogTitle>
           <DialogDescription className={detail?.description ? undefined : "sr-only"}>
-            {detail?.description || "查看 Skill 的说明文档与附属文件（只读）"}
+            {detail?.description || t("plugins.skillDialog.detailDescFallback")}
           </DialogDescription>
         </DialogHeader>
 
         {loading ? (
           <p role="status" className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-            <Spinner aria-hidden="true" /> 正在读取 SKILL.md…
+            <Spinner aria-hidden="true" /> {t("plugins.skillDialog.loadingFile")}
           </p>
         ) : error ? (
           <p role="alert" className="m-0 py-4 text-sm text-destructive">
@@ -151,8 +147,8 @@ export function SkillDetailDialog({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                aria-label="复制 SKILL.md 路径"
-                title="复制路径"
+                aria-label={t("plugins.skillDialog.copySkillPathAria")}
+                title={t("plugins.skills.actionCopyPath")}
                 onClick={() => copy("path", detail.skillFilePath)}
               >
                 {copiedKey === "path" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
@@ -187,8 +183,10 @@ export function SkillDetailDialog({
               <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/25 p-3">
                 <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
                   <span>
-                    附属文件（{detail.extraFiles.length}
-                    {detail.extraFilesTruncated ? "+" : ""}）
+                    {t("plugins.skillDialog.extraFilesHeading", {
+                      count: detail.extraFiles.length,
+                      plus: detail.extraFilesTruncated ? "+" : "",
+                    })}
                   </span>
                   {onRevealPath && (
                     <Button
@@ -197,7 +195,7 @@ export function SkillDetailDialog({
                       size="xs"
                       onClick={() => onRevealPath(detail.dirPath)}
                     >
-                      打开目录
+                      {t("plugins.skills.openDir")}
                     </Button>
                   )}
                 </div>
@@ -220,8 +218,10 @@ export function SkillDetailDialog({
                             type="button"
                             variant="ghost"
                             size="icon-xs"
-                            aria-label={`在 Finder 中显示 ${file.relativePath}`}
-                            title="在 Finder 中显示"
+                            aria-label={t("plugins.skillDialog.revealFileAria", {
+                              path: file.relativePath,
+                            })}
+                            title={t("plugins.skills.actionReveal")}
                             onClick={() => onRevealPath(fullPath)}
                           >
                             <FolderOpen aria-hidden="true" />
@@ -233,7 +233,9 @@ export function SkillDetailDialog({
                 </ul>
                 {detail.extraFilesTruncated && (
                   <p className="m-0 text-[11px] text-muted-foreground">
-                    目录文件较多，仅展示前 {detail.extraFiles.length} 项；请在 Finder 中查看全部。
+                    {t("plugins.skillDialog.extraFilesTruncated", {
+                      count: detail.extraFiles.length,
+                    })}
                   </p>
                 )}
               </div>
@@ -250,8 +252,10 @@ export function SkillDetailDialog({
                     if (value === "rendered" || value === "raw") setViewMode(value);
                   }}
                 >
-                  <ToggleGroupItem value="rendered">渲染预览</ToggleGroupItem>
-                  <ToggleGroupItem value="raw">SKILL.md 原文</ToggleGroupItem>
+                  <ToggleGroupItem value="rendered">
+                    {t("plugins.skillDialog.viewRendered")}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="raw">{t("plugins.skillDialog.viewRaw")}</ToggleGroupItem>
                 </ToggleGroup>
                 <Button
                   type="button"
@@ -261,11 +265,11 @@ export function SkillDetailDialog({
                 >
                   {copiedKey === "raw" ? (
                     <>
-                      <Check aria-hidden="true" /> 已复制原文
+                      <Check aria-hidden="true" /> {t("plugins.skillDialog.copiedRaw")}
                     </>
                   ) : (
                     <>
-                      <Copy aria-hidden="true" /> 复制原文
+                      <Copy aria-hidden="true" /> {t("plugins.skillDialog.copyRaw")}
                     </>
                   )}
                 </Button>
@@ -276,7 +280,9 @@ export function SkillDetailDialog({
                   {detail.body.trim() ? (
                     <Markdown text={detail.body} />
                   ) : (
-                    <p className="m-0 text-xs text-muted-foreground">该 SKILL.md 暂无正文内容。</p>
+                    <p className="m-0 text-xs text-muted-foreground">
+                      {t("plugins.skillDialog.emptyBody")}
+                    </p>
                   )}
                 </div>
               ) : (
@@ -294,11 +300,11 @@ export function SkillDetailDialog({
         <DialogFooter>
           {detail && onRevealPath && (
             <Button type="button" variant="outline" onClick={() => onRevealPath(detail.dirPath)}>
-              <FolderOpen aria-hidden="true" /> 在 Finder 中打开
+              <FolderOpen aria-hidden="true" /> {t("plugins.skillDialog.openInFinder")}
             </Button>
           )}
           <Button type="button" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("common.close")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -316,12 +322,13 @@ export function CreateSkillDialog({
   onOpenChange: (open: boolean) => void;
   onCreate: (input: SkillCreateInput) => Promise<void>;
 }) {
+  const { t } = useT();
   const formId = useId();
   const bodyId = useId();
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [body, setBody] = useState(DEFAULT_SKILL_BODY_TEMPLATE);
+  const [body, setBody] = useState(() => translateGlobal("plugins.skillDialog.defaultBody"));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -330,7 +337,7 @@ export function CreateSkillDialog({
     setSlug("");
     setName("");
     setDescription("");
-    setBody(DEFAULT_SKILL_BODY_TEMPLATE);
+    setBody(translateGlobal("plugins.skillDialog.defaultBody"));
     setSubmitting(false);
     setError("");
   }, [open]);
@@ -341,15 +348,15 @@ export function CreateSkillDialog({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isValidSkillSlug(trimmedSlug)) {
-      setError("目录名须以小写字母或数字开头，仅支持小写字母、数字、- 和 _");
+      setError(t("plugins.skillDialog.slugErr"));
       return;
     }
     if (!description.trim()) {
-      setError("请填写一句触发说明（description）");
+      setError(t("plugins.skillDialog.descErr"));
       return;
     }
     if (!body.trim()) {
-      setError("请填写 Skill 指令正文");
+      setError(t("plugins.skillDialog.bodyErr"));
       return;
     }
 
@@ -364,7 +371,7 @@ export function CreateSkillDialog({
       });
       onOpenChange(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "新建 Skill 失败");
+      setError(reason instanceof Error ? reason.message : t("plugins.skillDialog.createFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -375,30 +382,26 @@ export function CreateSkillDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="m"
-      title="新建全局 Skill"
-      description="按 Agent Skills 标准保存到 ~/.agents/skills/，跨项目与兼容 CLI 均可共享使用。"
+      title={t("plugins.skillDialog.createTitle")}
+      description={t("plugins.skillDialog.createDesc")}
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form={formId} disabled={submitting}>
-            {submitting ? "创建中…" : "创建 Skill"}
+            {submitting ? t("plugins.skillDialog.creating") : t("plugins.skillDialog.createSubmit")}
           </Button>
         </>
       }
     >
       <form id={formId} className="flex flex-col gap-3.5" onSubmit={handleSubmit}>
         <TextField
-          label="目录名（slug）"
+          label={t("plugins.skillDialog.slugLabel")}
           required
-          placeholder="如 code-review-checklist"
-          helper={`将保存为 ~/.agents/skills/${trimmedSlug || "<dir-name>"}/SKILL.md`}
-          error={
-            slugInvalid
-              ? "仅支持小写字母、数字、连字符 - 与下划线 _，且须以字母或数字开头"
-              : undefined
-          }
+          placeholder={t("plugins.skillDialog.slugPlaceholder")}
+          helper={t("plugins.skillDialog.slugHelper", { slug: trimmedSlug || "<dir-name>" })}
+          error={slugInvalid ? t("plugins.skillDialog.slugInvalid") : undefined}
           value={slug}
           onChange={(event) => {
             setSlug(event.target.value);
@@ -407,8 +410,8 @@ export function CreateSkillDialog({
         />
 
         <TextField
-          label="显示名称（可选）"
-          placeholder="默认与目录名一致"
+          label={t("plugins.skillDialog.nameLabel")}
+          placeholder={t("plugins.skillDialog.namePlaceholder")}
           value={name}
           onChange={(event) => {
             setName(event.target.value);
@@ -417,9 +420,9 @@ export function CreateSkillDialog({
         />
 
         <TextField
-          label="触发说明（description）"
+          label={t("plugins.skillDialog.descLabel")}
           required
-          placeholder="简短说明什么时候使用该 Skill，Agent 会根据这段摘要决定是否按需加载"
+          placeholder={t("plugins.skillDialog.descPlaceholder")}
           value={description}
           onChange={(event) => {
             setDescription(event.target.value);
@@ -428,7 +431,7 @@ export function CreateSkillDialog({
         />
 
         <Field>
-          <FieldLabel htmlFor={bodyId}>指令正文（Markdown）</FieldLabel>
+          <FieldLabel htmlFor={bodyId}>{t("plugins.skillDialog.bodyLabel")}</FieldLabel>
           <Textarea
             id={bodyId}
             rows={8}
@@ -439,9 +442,7 @@ export function CreateSkillDialog({
               setError("");
             }}
           />
-          <FieldDescription>
-            创建后可在详情弹窗预览效果，或直接用外部编辑器打开修改。
-          </FieldDescription>
+          <FieldDescription>{t("plugins.skillDialog.bodyHelper")}</FieldDescription>
         </Field>
 
         {error && <FieldError>{error}</FieldError>}
@@ -464,6 +465,7 @@ export function ImportSkillDialog({
   onInspectSource?: (sourcePath: string) => Promise<SkillImportInspectResult>;
   onImport: (input: SkillImportInput) => Promise<void>;
 }) {
+  const { t } = useT();
   const pathInputId = useId();
   const overwriteId = useId();
   const [sourcePath, setSourcePath] = useState("");
@@ -505,7 +507,7 @@ export function ImportSkillDialog({
     } catch (reason) {
       setInspectResult({
         valid: false,
-        error: reason instanceof Error ? reason.message : "检查源路径失败",
+        error: reason instanceof Error ? reason.message : t("plugins.skillDialog.inspectFailed"),
       });
     } finally {
       setInspecting(false);
@@ -536,7 +538,7 @@ export function ImportSkillDialog({
   const handleImport = async () => {
     const trimmedSource = sourcePath.trim();
     if (!trimmedSource) {
-      setError("请先选择包含 SKILL.md 的本地文件夹");
+      setError(t("plugins.skillDialog.pickSourceErr"));
       return;
     }
     if (inspectResult && !inspectResult.valid) {
@@ -544,7 +546,7 @@ export function ImportSkillDialog({
       return;
     }
     if (!isValidSkillSlug(trimmedSlug)) {
-      setError("目标目录名须以小写字母或数字开头，仅支持小写字母、数字、- 和 _");
+      setError(t("plugins.skillDialog.targetSlugErr"));
       return;
     }
 
@@ -558,7 +560,7 @@ export function ImportSkillDialog({
       });
       onOpenChange(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "导入 Skill 失败");
+      setError(reason instanceof Error ? reason.message : t("plugins.skillDialog.importFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -569,30 +571,30 @@ export function ImportSkillDialog({
       open={open}
       onOpenChange={onOpenChange}
       size="m"
-      title="导入全局 Skill"
-      description="从本地文件夹导入到 ~/.agents/skills/（会一并复制其中的脚本与参考文件）。"
+      title={t("plugins.skillDialog.importTitle")}
+      description={t("plugins.skillDialog.importDesc")}
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"
             disabled={submitting || inspecting || !inspectResult?.valid}
             onClick={() => void handleImport()}
           >
-            {submitting ? "导入中…" : "确认导入"}
+            {submitting ? t("plugins.extDialog.importing") : t("plugins.skillDialog.confirmImport")}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <Field>
-          <FieldLabel htmlFor={pathInputId}>源文件夹路径</FieldLabel>
+          <FieldLabel htmlFor={pathInputId}>{t("plugins.skillDialog.sourcePathLabel")}</FieldLabel>
           <div className="flex items-center gap-2">
             <Input
               id={pathInputId}
-              placeholder="点击右侧选择文件夹，或粘贴绝对路径…"
+              placeholder={t("plugins.skillDialog.sourcePathPlaceholder")}
               className="font-mono text-xs"
               value={sourcePath}
               onChange={(event) => {
@@ -609,14 +611,14 @@ export function ImportSkillDialog({
               disabled={!onPickSource}
               onClick={() => void handlePickFolder()}
             >
-              <FolderOpen aria-hidden="true" /> 选择文件夹
+              <FolderOpen aria-hidden="true" /> {t("plugins.skillDialog.pickFolder")}
             </Button>
           </div>
         </Field>
 
         {inspecting && (
           <p role="status" className="m-0 flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner aria-hidden="true" /> 正在解析 SKILL.md…
+            <Spinner aria-hidden="true" /> {t("plugins.skillDialog.inspecting")}
           </p>
         )}
 
@@ -627,7 +629,7 @@ export function ImportSkillDialog({
                 <span className="font-medium text-foreground">{inspectResult.name}</span>
                 {inspectResult.extraFileCount > 0 && (
                   <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
-                    含 {inspectResult.extraFileCount} 个附属文件
+                    {t("plugins.skills.extraFilesTitle", { count: inspectResult.extraFileCount })}
                   </Badge>
                 )}
               </div>
@@ -644,14 +646,10 @@ export function ImportSkillDialog({
           ))}
 
         <TextField
-          label="目标目录名（slug）"
-          placeholder="如 imported-skill"
-          helper={`将复制到 ~/.agents/skills/${trimmedSlug || "<dir-name>"}/`}
-          error={
-            slugInvalid
-              ? "仅支持小写字母、数字、连字符 - 与下划线 _，且须以字母或数字开头"
-              : undefined
-          }
+          label={t("plugins.skillDialog.targetSlugLabel")}
+          placeholder={t("plugins.skillDialog.targetSlugPlaceholder")}
+          helper={t("plugins.skillDialog.targetSlugHelper", { slug: trimmedSlug || "<dir-name>" })}
+          error={slugInvalid ? t("plugins.skillDialog.slugInvalid") : undefined}
           value={slug}
           onChange={(event) => {
             setSlug(event.target.value);
@@ -665,7 +663,7 @@ export function ImportSkillDialog({
             checked={overwrite}
             onCheckedChange={(checked) => setOverwrite(checked === true)}
           />
-          <span>若存在同名 Skill 目录则覆盖</span>
+          <span>{t("plugins.skillDialog.overwrite")}</span>
         </label>
 
         {error && <FieldError>{error}</FieldError>}
@@ -684,36 +682,39 @@ export function RemoveSkillDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (skill: SkillEntry) => void;
 }) {
+  const { t } = useT();
   return (
     <AlertDialog open={Boolean(target)} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {target?.isSymlink ? "移除 Skill 软链接？" : "删除 Skill？"}
+            {target?.isSymlink
+              ? t("plugins.skillDialog.removeSymlinkTitle")
+              : t("plugins.skillDialog.removeTitle")}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {target?.isSymlink ? (
               <>
-                将会移除「{target.name}」的符号链接（
+                {t("plugins.skillDialog.removeSymlinkDescPrefix", { name: target.name })}
                 <span className="font-mono">{target.dirPath}</span>
-                ），不会删除原目标目录中的文件。
+                {t("plugins.skillDialog.removeSymlinkDescSuffix")}
               </>
             ) : (
               <>
-                将会永久删除「{target?.name}」所在目录（
-                <span className="font-mono">{target?.dirPath}</span>）及其中的 SKILL.md
-                与所有附属文件，此操作无法撤销。
+                {t("plugins.skillDialog.removeDirDescPrefix", { name: target?.name ?? "" })}
+                <span className="font-mono">{target?.dirPath}</span>
+                {t("plugins.skillDialog.removeDirDescSuffix")}
               </>
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
           <AlertDialogAction
             className="bg-destructive text-white hover:bg-destructive/90"
             onClick={() => target && onConfirm(target)}
           >
-            {target?.isSymlink ? "移除软链" : "删除"}
+            {target?.isSymlink ? t("plugins.skills.actionRemoveSymlink") : t("common.delete")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

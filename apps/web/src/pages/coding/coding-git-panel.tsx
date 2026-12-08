@@ -59,6 +59,7 @@ import {
   unwatchWorkspaceFiles,
   watchWorkspaceFiles,
 } from "../../lib/desktop.ts";
+import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { invalidateProjectGitQueries } from "./coding-branch-picker.tsx";
@@ -142,6 +143,7 @@ export function CodingGitPanel({
   showHeader?: boolean;
   headerTabs?: ReactNode;
 } & CodingPanelControls) {
+  const { t } = useT();
   const queryClient = useQueryClient();
   const [prefs, setPrefs] = useState(readPrefs);
   const setPref = useCallback(<K extends keyof GitPanelPrefs>(key: K, value: GitPanelPrefs[K]) => {
@@ -379,7 +381,7 @@ export function CodingGitPanel({
         }
         return result;
       } catch (err) {
-        const message = errorMessageOf(err, "Git 操作失败，请稍后重试。");
+        const message = errorMessageOf(err, t("git.error.actionFailedLater"));
         if (options?.rethrow) {
           throw err;
         }
@@ -390,7 +392,7 @@ export function CodingGitPanel({
         setBusyAction(null);
       }
     },
-    [busyAction, project, queryClient, setPref],
+    [busyAction, project, queryClient, setPref, t],
   );
 
   const handleRefreshAll = useCallback(() => {
@@ -442,16 +444,16 @@ export function CodingGitPanel({
         setSelectedSha(null);
         setDrawerOpen(false);
         await invalidateProjectGitQueries(queryClient, project);
-        toast.success(`已切换到分支「${result.branch}」`);
+        toast.success(t("git.switchedToBranch", { branch: result.branch }));
       } catch (err) {
-        const msg = errorMessageOf(err, "切换分支失败，请重试。");
+        const msg = errorMessageOf(err, t("git.error.switchFailed"));
         setActionError(msg);
         toast.error(msg);
       } finally {
         setBusyAction(null);
       }
     },
-    [busyAction, project, queryClient],
+    [busyAction, project, queryClient, t],
   );
 
   // ---- 工具栏 & 进行中操作回调 ----
@@ -481,9 +483,9 @@ export function CodingGitPanel({
     const branch = overview.currentBranch;
     setDialogState({
       kind: "confirm-action",
-      title: "安全强推到远端",
-      description: `确认要以 --force-with-lease 强推当前分支「${branch}」吗？仅在明确重写提交历史时使用。`,
-      confirmLabel: "安全强推",
+      title: t("git.dialog.forcePush.title"),
+      description: t("git.dialog.forcePush.description", { branch }),
+      confirmLabel: t("git.dialog.forcePush.confirm"),
       destructive: true,
       onConfirm: async () => {
         await runGitMutation("push", () => gitPush(project, { branch, forceWithLease: true }), {
@@ -491,7 +493,7 @@ export function CodingGitPanel({
         });
       },
     });
-  }, [overview?.currentBranch, project, runGitMutation]);
+  }, [overview?.currentBranch, project, runGitMutation, t]);
 
   // ---- 工作区暂存/取消暂存/丢弃/提交回调 ----
   const handleStageFiles = useCallback(
@@ -527,12 +529,15 @@ export function CodingGitPanel({
   const confirmDiscardFiles = useCallback(
     (paths: string[], clearDiffAfter = false) => {
       if (!project || paths.length === 0) return;
-      const label = paths.length === 1 ? `文件「${paths[0]}」` : `${paths.length} 个文件`;
+      const target =
+        paths.length === 1
+          ? t("git.dialog.discardFiles.single", { path: paths[0] ?? "" })
+          : t("git.dialog.discardFiles.multiple", { count: paths.length });
       setDialogState({
         kind: "confirm-action",
-        title: "丢弃未暂存改动",
-        description: `确定要丢弃${label}的未暂存改动吗？（若是未跟踪的新建文件将被直接删除，且无法恢复）`,
-        confirmLabel: "丢弃改动",
+        title: t("git.dialog.discardFiles.title"),
+        description: t("git.dialog.discardFiles.description", { target }),
+        confirmLabel: t("git.dialog.discardFiles.confirm"),
         destructive: true,
         onConfirm: async () => {
           await runGitMutation("discard", () => gitDiscard(project, { paths }), {
@@ -544,7 +549,7 @@ export function CodingGitPanel({
         },
       });
     },
-    [project, runGitMutation],
+    [project, runGitMutation, t],
   );
 
   const confirmDiscardAll = useCallback(
@@ -552,14 +557,13 @@ export function CodingGitPanel({
       if (!project) return;
       setDialogState({
         kind: "confirm-action",
-        title: "丢弃全部未暂存改动",
-        description:
-          "确定要将工作区所有未暂存的已跟踪文件恢复到上次暂存或提交的状态吗？此操作无法撤销。",
-        confirmLabel: "全部丢弃",
+        title: t("git.dialog.discardAll.title"),
+        description: t("git.dialog.discardAll.description"),
+        confirmLabel: t("git.dialog.discardAll.confirm"),
         destructive: true,
         allowUntrackedOption: hasUntracked,
         defaultIncludeUntracked: false,
-        untrackedOptionLabel: "同时删除未跟踪的新建文件",
+        untrackedOptionLabel: t("git.dialog.discardAll.untrackedLabel"),
         onConfirm: async ({ includeUntracked }) => {
           await runGitMutation(
             "discard",
@@ -572,7 +576,7 @@ export function CodingGitPanel({
         },
       });
     },
-    [project, runGitMutation],
+    [project, runGitMutation, t],
   );
 
   const handleCommit = useCallback(
@@ -637,9 +641,12 @@ export function CodingGitPanel({
         const onto = refEntry.kind === "remote" ? refEntry.fullRef : refEntry.name;
         setDialogState({
           kind: "confirm-action",
-          title: "变基当前分支",
-          description: `将当前分支「${overview?.currentBranch ?? "HEAD"}」的提交按顺序变基（Rebase）到「${refEntry.name}」之上。`,
-          confirmLabel: "开始变基",
+          title: t("git.dialog.rebase.title"),
+          description: t("git.dialog.rebase.description", {
+            current: overview?.currentBranch ?? "HEAD",
+            target: refEntry.name,
+          }),
+          confirmLabel: t("git.dialog.rebase.confirm"),
           onConfirm: async () => {
             await runGitMutation("rebase", () => gitRebase(project, { onto }), {
               rethrow: true,
@@ -655,7 +662,7 @@ export function CodingGitPanel({
         setDialogState({
           kind: "create-branch",
           defaultStartPoint: tag.fullRef,
-          startPointLabel: `标签 ${tag.name}`,
+          startPointLabel: t("git.panel.tagStartLabel", { name: tag.name }),
         });
       },
       onPushTag: (tag) => {
@@ -696,9 +703,12 @@ export function CodingGitPanel({
         if (!project) return;
         setDialogState({
           kind: "confirm-action",
-          title: "删除储藏记录",
-          description: `确定要永久删除 ${stash.ref}（${stash.message}）吗？删除后其中的暂存改动无法找回。`,
-          confirmLabel: "删除储藏",
+          title: t("git.dialog.dropStash.title"),
+          description: t("git.dialog.dropStash.description", {
+            ref: stash.ref,
+            message: stash.message,
+          }),
+          confirmLabel: t("git.dialog.dropStash.confirm"),
           destructive: true,
           onConfirm: async () => {
             await runGitMutation(
@@ -724,6 +734,7 @@ export function CodingGitPanel({
       runGitMutation,
       selectedSha,
       setPref,
+      t,
     ],
   );
 
@@ -732,9 +743,9 @@ export function CodingGitPanel({
       if (!project) return;
       setDialogState({
         kind: "confirm-action",
-        title: "检出历史提交（游离 HEAD）",
-        description: `确定要将工作区切换到提交 ${shortSha}（${subject}）吗？检出后将处于游离 HEAD 状态。`,
-        confirmLabel: "检出提交",
+        title: t("git.dialog.checkoutCommit.title"),
+        description: t("git.dialog.checkoutCommit.description", { shortSha, subject }),
+        confirmLabel: t("git.dialog.checkoutCommit.confirm"),
         onConfirm: async () => {
           await runGitMutation(
             "commit-action",
@@ -747,7 +758,7 @@ export function CodingGitPanel({
         },
       });
     },
-    [project, runGitMutation],
+    [project, runGitMutation, t],
   );
 
   const openRevertCommitDialog = useCallback(
@@ -755,9 +766,9 @@ export function CodingGitPanel({
       if (!project) return;
       setDialogState({
         kind: "confirm-action",
-        title: "撤销提交（Revert）",
-        description: `将在当前分支创建一个新提交，用以抵消 ${shortSha}（${subject}）引入的改动。`,
-        confirmLabel: "撤销此提交",
+        title: t("git.dialog.revertCommit.title"),
+        description: t("git.dialog.revertCommit.description", { shortSha, subject }),
+        confirmLabel: t("git.dialog.revertCommit.confirm"),
         onConfirm: async () => {
           await runGitMutation(
             "commit-action",
@@ -770,7 +781,7 @@ export function CodingGitPanel({
         },
       });
     },
-    [project, runGitMutation],
+    [project, runGitMutation, t],
   );
 
   const graphActions: GitGraphActions = useMemo(
@@ -944,7 +955,7 @@ export function CodingGitPanel({
         logQuery.isError
           ? logQuery.error instanceof Error
             ? logQuery.error.message
-            : "读取提交记录失败。"
+            : t("git.panel.logError")
           : undefined
       }
       selectedSha={selectedSha}
@@ -971,7 +982,7 @@ export function CodingGitPanel({
         commitDetailQuery.isError
           ? commitDetailQuery.error instanceof Error
             ? commitDetailQuery.error.message
-            : "读取提交详情失败。"
+            : t("git.panel.detailError")
           : undefined
       }
       uncommittedFiles={uncommittedFilesQuery.data}
@@ -980,7 +991,7 @@ export function CodingGitPanel({
         uncommittedFilesQuery.isError
           ? uncommittedFilesQuery.error instanceof Error
             ? uncommittedFilesQuery.error.message
-            : "读取未提交文件失败。"
+            : t("git.panel.uncommittedError")
           : undefined
       }
       treeMode={prefs.fileTreeMode}
@@ -1007,7 +1018,7 @@ export function CodingGitPanel({
         {showHeader && (
           <CodingPanelHeader
             title="Git"
-            closeLabel="收起右边栏"
+            closeLabel={t("git.panel.closeRightPanel")}
             {...controls}
             tabs={
               headerTabs ??
@@ -1021,9 +1032,9 @@ export function CodingGitPanel({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      aria-label="分支与标签栏"
+                      aria-label={t("git.panel.toggleBranchesAria")}
                       aria-pressed={branchesToggleActive}
-                      title="显示或隐藏分支栏"
+                      title={t("git.panel.toggleBranchesTitle")}
                       className={cn(branchesToggleActive && "bg-accent")}
                       onClick={toggleBranches}
                     >
@@ -1033,9 +1044,13 @@ export function CodingGitPanel({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      aria-label="改动文件与提交详情栏"
+                      aria-label={t("git.panel.toggleDetailAria")}
                       aria-pressed={prefs.detailOpen}
-                      title={prefs.detailOpen ? "隐藏改动文件与提交详情" : "显示改动文件与提交详情"}
+                      title={
+                        prefs.detailOpen
+                          ? t("git.panel.hideDetailTitle")
+                          : t("git.panel.showDetailTitle")
+                      }
                       className={cn(prefs.detailOpen && "bg-accent")}
                       onClick={() => setPref("detailOpen", !prefs.detailOpen)}
                     >
@@ -1052,8 +1067,8 @@ export function CodingGitPanel({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    aria-label="刷新 Git 状态"
-                    title="刷新"
+                    aria-label={t("git.panel.refreshAria")}
+                    title={t("common.refresh")}
                     disabled={isRefreshing}
                     onClick={handleRefreshAll}
                   >
@@ -1068,48 +1083,48 @@ export function CodingGitPanel({
                   checked={prefs.branchesOpen}
                   onCheckedChange={(checked) => setPref("branchesOpen", checked === true)}
                 >
-                  宽屏显示分支栏
+                  {t("git.panel.menuShowBranches")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.detailOpen}
                   onCheckedChange={(checked) => setPref("detailOpen", checked === true)}
                 >
-                  显示改动文件与提交详情
+                  {t("git.panel.menuShowDetail")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.fileTreeMode}
                   onCheckedChange={(checked) => setPref("fileTreeMode", checked === true)}
                 >
-                  改动文件以目录树显示
+                  {t("git.panel.menuFileTree")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                   checked={prefs.sideBySide}
                   onCheckedChange={(checked) => setPref("sideBySide", checked === true)}
                 >
-                  Diff 并排对比
+                  {t("git.panel.menuSideBySide")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.wrap}
                   onCheckedChange={(checked) => setPref("wrap", checked === true)}
                 >
-                  Diff 自动换行
+                  {t("git.panel.menuWrap")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.wordDiff}
                   onCheckedChange={(checked) => setPref("wordDiff", checked === true)}
                 >
-                  突出显示更改的字词
+                  {t("git.panel.menuWordDiff")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
                   checked={prefs.ignoreWhitespace}
                   onCheckedChange={(checked) => setPref("ignoreWhitespace", checked === true)}
                 >
-                  隐藏空白字符更改
+                  {t("git.panel.menuIgnoreWhitespace")}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem disabled={!project || isRefreshing} onSelect={handleRefreshAll}>
-                  刷新
+                  {t("common.refresh")}
                 </DropdownMenuItem>
               </>
             }
@@ -1139,10 +1154,9 @@ export function CodingGitPanel({
               if (!project) return;
               setDialogState({
                 kind: "confirm-action",
-                title: "中止当前 Git 操作",
-                description:
-                  "确定要中止当前正在进行的合并/变基/拣选/撤销操作，并恢复到操作前状态吗？",
-                confirmLabel: "中止操作",
+                title: t("git.dialog.abortOp.title"),
+                description: t("git.dialog.abortOp.description"),
+                confirmLabel: t("git.dialog.abortOp.confirm"),
                 destructive: true,
                 onConfirm: async () => {
                   await runGitMutation("op", () => gitOperation(project, { action: "abort" }), {
@@ -1164,7 +1178,7 @@ export function CodingGitPanel({
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="关闭错误提示"
+              aria-label={t("git.panel.closeErrorAria")}
               onClick={() => setActionError(undefined)}
             >
               <X aria-hidden="true" />
@@ -1174,25 +1188,25 @@ export function CodingGitPanel({
 
         <div ref={bodyRef} className="relative flex min-h-0 flex-1 flex-col">
           {!isDesktop ? (
-            <PanelNote>Git 面板仅在 Mac 桌面版中可用。</PanelNote>
+            <PanelNote>{t("git.panel.desktopOnly")}</PanelNote>
           ) : !project ? (
-            <PanelNote>打开一个项目后可查看分支、提交记录树与文件改动。</PanelNote>
+            <PanelNote>{t("git.panel.noProject")}</PanelNote>
           ) : overviewQuery.isPending ? (
             <p
               role="status"
               className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground"
             >
               <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-              正在读取 Git 仓库信息…
+              {t("git.panel.loadingOverview")}
             </p>
           ) : overviewQuery.isError ? (
             <PanelNote className="text-destructive" role="alert">
               {overviewQuery.error instanceof Error
                 ? overviewQuery.error.message
-                : "无法读取 Git 仓库信息。"}
+                : t("git.panel.overviewError")}
             </PanelNote>
           ) : !overview?.isGitRepo ? (
-            <PanelNote>当前项目目录不是 Git 仓库。</PanelNote>
+            <PanelNote>{t("git.panel.notGitRepo")}</PanelNote>
           ) : (
             <>
               {activeDiff && selectedSha && (
@@ -1257,7 +1271,10 @@ export function CodingGitPanel({
                         <ResizablePanel defaultSize="18" minSize="12" maxSize="32">
                           {branchNavNode}
                         </ResizablePanel>
-                        <ResizableHandle aria-label="调整分支栏宽度" className="hover:bg-ring" />
+                        <ResizableHandle
+                          aria-label={t("git.panel.resizeBranchesAria")}
+                          className="hover:bg-ring"
+                        />
                       </>
                     )}
                     <ResizablePanel
@@ -1276,7 +1293,10 @@ export function CodingGitPanel({
                     </ResizablePanel>
                     {prefs.detailOpen && (
                       <>
-                        <ResizableHandle aria-label="调整提交详情宽度" className="hover:bg-ring" />
+                        <ResizableHandle
+                          aria-label={t("git.panel.resizeDetailAria")}
+                          className="hover:bg-ring"
+                        />
                         <ResizablePanel defaultSize={prefs.branchesOpen ? "34" : "40"} minSize="22">
                           {detailNode}
                         </ResizablePanel>
@@ -1290,7 +1310,10 @@ export function CodingGitPanel({
                     </ResizablePanel>
                     {prefs.detailOpen && (
                       <>
-                        <ResizableHandle aria-label="调整提交详情宽度" className="hover:bg-ring" />
+                        <ResizableHandle
+                          aria-label={t("git.panel.resizeDetailAria")}
+                          className="hover:bg-ring"
+                        />
                         <ResizablePanel defaultSize="42" minSize="26">
                           {detailNode}
                         </ResizablePanel>
@@ -1305,7 +1328,7 @@ export function CodingGitPanel({
                     {prefs.detailOpen && (
                       <>
                         <ResizableHandle
-                          aria-label="调整提交树与详情高度"
+                          aria-label={t("git.panel.resizeVerticalAria")}
                           className="hover:bg-ring"
                         />
                         <ResizablePanel defaultSize="48" minSize="25">
@@ -1333,8 +1356,8 @@ export function CodingGitPanel({
                 const created = await gitCreateBranch(project, input);
                 return {
                   message: input.checkout
-                    ? `已创建并切换到分支「${created.branch}」`
-                    : `已创建分支「${created.branch}」`,
+                    ? t("git.createdAndSwitched", { branch: created.branch })
+                    : t("git.createdBranch", { branch: created.branch }),
                   branch: created.branch,
                 };
               },
@@ -1448,10 +1471,11 @@ export function CodingGitPanel({
 }
 
 function GitHeaderLabel({ overview }: { overview: GitRepoOverview }) {
+  const { t } = useT();
   const label = overview.currentBranch
     ? overview.currentBranch
     : overview.headShort
-      ? `游离 ${overview.headShort}`
+      ? t("git.detachedShort", { sha: overview.headShort })
       : "Git";
   return (
     <h2 className="flex min-w-0 items-center gap-1.5 text-xs font-medium" title={label}>
