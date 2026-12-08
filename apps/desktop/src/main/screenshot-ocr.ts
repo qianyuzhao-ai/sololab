@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ScreenshotOcrBox } from "../shared/screenshot.ts";
+import { mt } from "./i18n/index.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -216,7 +217,7 @@ export async function recognizeImageTextMacOS(
   signal?: AbortSignal,
 ): Promise<RawOcrLine[]> {
   if (process.platform !== "darwin") {
-    throw new Error("当前系统不支持 macOS Vision 本地文字识别");
+    throw new Error(mt("screenshot.ocr.unsupportedOs"));
   }
   if (pngBytes.byteLength === 0) return [];
   signal?.throwIfAborted();
@@ -247,7 +248,7 @@ export async function recognizeImageTextMacOS(
       }>;
     };
     if (!parsed.ok) {
-      throw new Error(parsed.error || "macOS Vision 文字识别失败");
+      throw new Error(parsed.error || mt("screenshot.ocr.failed"));
     }
     const rawLines = Array.isArray(parsed.lines) ? parsed.lines : [];
     const result: RawOcrLine[] = [];

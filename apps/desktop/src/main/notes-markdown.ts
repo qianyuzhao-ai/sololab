@@ -16,6 +16,7 @@
 import { ServerBlockNoteEditor } from "@blocknote/server-util";
 import { getDocument } from "@blocknote/server-util/dom";
 import { NOTE_LINK_TYPE, type NoteBlock } from "../shared/notes.ts";
+import { mt } from "./i18n/index.ts";
 
 /** 自己加的块：块的类型名（也是代码块的名字）→ 正文存在哪个属性里。加新块时在这里登记。 */
 const FENCED_BLOCKS: Record<string, string> = {
@@ -135,7 +136,7 @@ export async function blocksToMarkdown(
         const id = (item.props as { id?: unknown } | undefined)?.id;
         const label = typeof id === "string" ? labelOf?.(id) : undefined;
         const text =
-          label === undefined ? "（已删除的笔记）" : `\uE000${labels.push(label) - 1}\uE001`;
+          label === undefined ? mt("notes.deletedLink") : `\uE000${labels.push(label) - 1}\uE001`;
         return [{ type: "text", text, styles: {} }];
       });
       return { ...normalized, content };

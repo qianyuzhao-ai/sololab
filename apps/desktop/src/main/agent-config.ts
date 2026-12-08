@@ -21,11 +21,14 @@ import type {
   AgentPresetId,
   AgentProbeResult,
 } from "../shared/agent.ts";
+import { mt } from "./i18n/index.ts";
 
 export const DEFAULT_AGY_PRESET: AgentPreset = {
   id: "agy",
   name: "Antigravity CLI",
-  description: "本机官方 Antigravity CLI（默认，使用 Google AI Ultra 订阅）",
+  get description() {
+    return mt("agent.preset.agy.desc");
+  },
   command: "agy",
   args: ["acp"],
   loginCommand: "agy acp --login",
@@ -37,7 +40,9 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   {
     id: "grok",
     name: "Grok Build",
-    description: "xAI 官方 Grok Build CLI（使用 X / SuperGrok 订阅）",
+    get description() {
+      return mt("agent.preset.grok.desc");
+    },
     command: "grok",
     args: ["agent", "stdio"],
     loginCommand: "grok login",
@@ -46,7 +51,9 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   {
     id: "codex",
     name: "Codex ACP",
-    description: "OpenAI Codex 官方 ACP 适配器",
+    get description() {
+      return mt("agent.preset.codex.desc");
+    },
     command: "codex-acp",
     args: [],
     loginCommand: "codex login",
@@ -55,7 +62,9 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   {
     id: "claude",
     name: "Claude Code ACP",
-    description: "Anthropic Claude Code ACP 适配器",
+    get description() {
+      return mt("agent.preset.claude.desc");
+    },
     command: "claude-code-acp",
     args: [],
     loginCommand: "claude login",
@@ -64,7 +73,9 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   {
     id: "pi",
     name: "Pi Coding Agent",
-    description: "本机官方 Pi CLI（内置 RPC 桥接，支持多服务商与原生 MCP）",
+    get description() {
+      return mt("agent.preset.pi.desc");
+    },
     command: "pi",
     args: [],
     loginCommand: "pi auth login",
@@ -72,8 +83,12 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   },
   {
     id: "custom",
-    name: "自定义 ACP Agent",
-    description: "任意支持标准 ACP stdio 协议的本机命令",
+    get name() {
+      return mt("agent.preset.custom.name");
+    },
+    get description() {
+      return mt("agent.preset.custom.desc");
+    },
     command: "",
     args: [],
     loginCommand: "",
@@ -273,14 +288,14 @@ export class AgentConfigStore {
       };
       const parsed = configSchema.safeParse(merged);
       if (!parsed.success) {
-        throw new Error("ACP Agent 配置格式不对，请检查命令和参数");
+        throw new Error(mt("agent.config.invalidFormat"));
       }
       const normalizedEnabled = normalizeEnabledPresetIds(
         parsed.data.activePresetId,
         parsed.data.enabledPresetIds,
       );
       if (normalizedEnabled.includes("custom") && !parsed.data.custom.command.trim()) {
-        throw new Error("使用自定义 ACP Agent 时必须填写命令");
+        throw new Error(mt("agent.config.customCommandRequired"));
       }
       saved = {
         ...parsed.data,
@@ -317,8 +332,8 @@ export class AgentConfigStore {
         version: null,
         loginCommand: preset.loginCommand,
         error: preset.command
-          ? `本机未找到命令 ${preset.command}`
-          : "尚未配置自定义 ACP Agent 命令",
+          ? mt("agent.probe.notFound", { command: preset.command })
+          : mt("agent.probe.customNotConfigured"),
       };
     }
 
@@ -342,7 +357,7 @@ export class AgentConfigStore {
       ? (snapshot.presets.find((item) => item.id === presetId) ?? snapshot.activePreset)
       : snapshot.activePreset;
     if (!preset.command.trim()) {
-      throw new Error("尚未配置 ACP Agent 启动命令，请在设置里选择预设或填写命令");
+      throw new Error(mt("agent.launch.commandMissing"));
     }
     const baseEnv = this.#env();
     const augmentedPath = buildAugmentedPath(
@@ -356,7 +371,7 @@ export class AgentConfigStore {
     });
     if (!resolvedPath) {
       throw new Error(
-        `找不到 ${preset.name}（${preset.command}）。请确认已安装并在 PATH 或 ~/.local/bin 中可用`,
+        mt("agent.launch.binaryNotFound", { name: preset.name, command: preset.command }),
       );
     }
     const extraEnv = preset.id === "custom" ? snapshot.config.custom.env : undefined;

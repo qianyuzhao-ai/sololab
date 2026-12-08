@@ -98,6 +98,7 @@ import {
   gitUnstage,
   gitUpdateBranch,
 } from "./git-operations.ts";
+import { mt } from "./i18n/index.ts";
 import { MainLocaleStore, registerMainLocaleStore } from "./locale.ts";
 import { McpManager } from "./mcp-manager.ts";
 import { MemoryMcp } from "./memory-mcp.ts";
@@ -621,7 +622,7 @@ function registerIpc() {
     const window = mainWindow;
     if (!window) return null;
     const result = await dialog.showOpenDialog(window, {
-      title: "选择 Coding 项目目录",
+      title: mt("dialog.pickProject"),
       properties: ["openDirectory", "createDirectory"],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
@@ -1668,7 +1669,7 @@ function registerIpc() {
     return skillManager.setEnabled(string(id), enabled);
   });
   handle(channels.skillsCreate, (_event, input: unknown) => skillManager.create(input));
-  handle(channels.skillsPickImportSource, () => pickFolderDialog("选择要导入的 Skill 文件夹"));
+  handle(channels.skillsPickImportSource, () => pickFolderDialog(mt("dialog.pickSkillFolder")));
   handle(channels.skillsInspectImportSource, (_event, sourcePath: unknown) =>
     skillManager.inspectImportSource(string(sourcePath)),
   );
@@ -1935,9 +1936,8 @@ if (!app.requestSingleInstanceLock()) {
 const appUpdater = new AppUpdater({
   enabled: app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")),
   currentVersion: app.getVersion(),
-  disabledReason: app.isPackaged
-    ? "本机打包版本未配置更新源，请使用 GitHub Releases 安装包"
-    : "开发模式不检查自动更新",
+  disabledReason: () =>
+    app.isPackaged ? mt("updater.disabledLocalBuild") : mt("updater.disabledDev"),
   prepareForInstall: async () => {
     await prepareForQuit();
   },

@@ -1,5 +1,6 @@
 import type { LanguageModel } from "ai";
 import type { NotesAIEvent, NotesAIRequest } from "../shared/notes-ai.ts";
+import { mt } from "./i18n/index.ts";
 import { streamNotesAI } from "./notes-ai-stream.ts";
 
 export class NotesAIJobs {
@@ -11,10 +12,10 @@ export class NotesAIJobs {
 
   start(id: string, request: NotesAIRequest, emit: (event: NotesAIEvent) => void) {
     if (typeof id !== "string" || !/^[\w-]{1,100}$/.test(id))
-      throw new Error("无效的笔记 AI 请求标识");
-    if (this.#jobs.has(id)) throw new Error("笔记 AI 请求已存在");
-    if (this.#jobs.size >= 2) throw new Error("已有笔记 AI 正在生成，请稍后再试");
-    if (JSON.stringify(request).length > 200_000) throw new Error("笔记上下文太长，请缩小选区");
+      throw new Error(mt("notesAi.invalidJobId"));
+    if (this.#jobs.has(id)) throw new Error(mt("notesAi.duplicateJob"));
+    if (this.#jobs.size >= 2) throw new Error(mt("notesAi.tooManyJobs"));
+    if (JSON.stringify(request).length > 200_000) throw new Error(mt("notesAi.contextTooLong"));
     const controller = new AbortController();
     this.#jobs.set(id, controller);
     const timer = setTimeout(() => controller.abort(), 120_000);
@@ -26,10 +27,10 @@ export class NotesAIJobs {
         const model = await this.#model();
         const stream = await streamNotesAI(model, request, controller.signal);
         for await (const chunk of stream) send({ type: "chunk", chunk });
-        if (controller.signal.aborted) send({ type: "error", message: "生成已停止或超时，请重试" });
+        if (controller.signal.aborted) send({ type: "error", message: mt("notesAi.aborted") });
         else send({ type: "end" });
       } catch {
-        send({ type: "error", message: "笔记 AI 请求失败，请检查模型配置、密钥和网络" });
+        send({ type: "error", message: mt("notesAi.requestFailed") });
       } finally {
         clearTimeout(timer);
         if (this.#jobs.get(id) === controller) this.#jobs.delete(id);

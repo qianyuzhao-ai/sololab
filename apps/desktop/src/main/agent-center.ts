@@ -77,6 +77,7 @@ import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
 import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
+import { mt } from "./i18n/index.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
 import { clonePiModes, PiAcpBridge } from "./pi-acp-bridge.ts";
@@ -177,10 +178,34 @@ const COST_USD_TICKS_PER_USD = 1e10;
 export const GROK_DEFAULT_MODES: SessionModeState = {
   currentModeId: "default",
   availableModes: [
-    { id: "default", name: "default", description: "敏感操作与命令执行前逐次确认" },
-    { id: "auto", name: "always-approve", description: "自动批准工具执行，不再逐次确认" },
-    { id: "plan", name: "plan", description: "先分析与制定计划，不改动文件" },
-    { id: "ask", name: "ask", description: "仅只读问答，不执行修改或命令" },
+    {
+      id: "default",
+      name: "default",
+      get description() {
+        return mt("agent.mode.default");
+      },
+    },
+    {
+      id: "auto",
+      name: "always-approve",
+      get description() {
+        return mt("agent.mode.alwaysApprove");
+      },
+    },
+    {
+      id: "plan",
+      name: "plan",
+      get description() {
+        return mt("agent.mode.plan");
+      },
+    },
+    {
+      id: "ask",
+      name: "ask",
+      get description() {
+        return mt("agent.mode.ask");
+      },
+    },
   ],
 };
 
@@ -645,16 +670,66 @@ function buildAgyFallbackThoughtLevels(): Record<
  * 提供官方实测的核心斜杠命令作为草稿态预览；会话建立后收到 available_commands_update 会自动覆盖。
  */
 const AGY_FALLBACK_COMMANDS: AvailableCommand[] = [
-  { name: "swarm", description: "启动蜂群多 Agent 并行协作处理复杂任务" },
-  { name: "plan", description: "先深入分析并制定执行计划，再动手修改" },
-  { name: "goal", description: "持续执行直到指定目标彻底完成" },
-  { name: "compact", description: "压缩当前对话历史，释放上下文空间" },
-  { name: "teamwork", description: "调用多 Agent 团队自主推进大型项目" },
-  { name: "boost", description: "开启深度思考、多视角规划与严格验证" },
-  { name: "browser", description: "调用内置浏览器 Agent 执行网页任务" },
-  { name: "grill-me", description: "通过交互式提问对齐方案与设计细节" },
-  { name: "learn", description: "从最近对话沉淀可复用的规则或 Skill" },
-  { name: "schedule", description: "设置定时循环或一次性延时任务" },
+  {
+    name: "swarm",
+    get description() {
+      return mt("agent.agy.cmd.swarm");
+    },
+  },
+  {
+    name: "plan",
+    get description() {
+      return mt("agent.agy.cmd.plan");
+    },
+  },
+  {
+    name: "goal",
+    get description() {
+      return mt("agent.agy.cmd.goal");
+    },
+  },
+  {
+    name: "compact",
+    get description() {
+      return mt("agent.agy.cmd.compact");
+    },
+  },
+  {
+    name: "teamwork",
+    get description() {
+      return mt("agent.agy.cmd.teamwork");
+    },
+  },
+  {
+    name: "boost",
+    get description() {
+      return mt("agent.agy.cmd.boost");
+    },
+  },
+  {
+    name: "browser",
+    get description() {
+      return mt("agent.agy.cmd.browser");
+    },
+  },
+  {
+    name: "grill-me",
+    get description() {
+      return mt("agent.agy.cmd.grillMe");
+    },
+  },
+  {
+    name: "learn",
+    get description() {
+      return mt("agent.agy.cmd.learn");
+    },
+  },
+  {
+    name: "schedule",
+    get description() {
+      return mt("agent.agy.cmd.schedule");
+    },
+  },
 ];
 
 /**

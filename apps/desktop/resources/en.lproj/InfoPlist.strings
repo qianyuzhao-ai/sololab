@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "SoloLab needs access to your microphone for voice-to-text input.";
+"NSScreenCaptureUsageDescription" = "SoloLab needs Screen Recording permission to capture screenshots and translate text in images.";

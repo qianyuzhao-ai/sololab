@@ -7,6 +7,7 @@ import type {
   ScreenshotTranslateResult,
 } from "../shared/screenshot.ts";
 import type { AIResolvedCredentials } from "./ai-settings.ts";
+import { mt } from "./i18n/index.ts";
 import { createAIMessageModel } from "./notes-ai-model.ts";
 import {
   mergeOcrLinesIntoBlocks,
@@ -100,14 +101,14 @@ export function parseTranslationResponse(rawText: string): Array<{ id: number; t
   try {
     parsed = JSON.parse(jsonText);
   } catch {
-    throw new Error("翻译结果格式异常，请重试或更换模型");
+    throw new Error(mt("screenshot.translate.parseFailed"));
   }
   if (
     !parsed ||
     typeof parsed !== "object" ||
     !Array.isArray((parsed as { translations?: unknown }).translations)
   ) {
-    throw new Error("翻译结果缺少 translations 字段");
+    throw new Error(mt("screenshot.translate.missingTranslations"));
   }
   const list = (parsed as { translations: unknown[] }).translations;
   const out: Array<{ id: number; text: string }> = [];
@@ -168,14 +169,14 @@ export function parseVisionTranslationResponse(
   try {
     parsed = JSON.parse(jsonText);
   } catch {
-    throw new Error("视觉翻译结果格式异常，请重试或更换多模态模型");
+    throw new Error(mt("screenshot.translate.visionParseFailed"));
   }
   if (
     !parsed ||
     typeof parsed !== "object" ||
     !Array.isArray((parsed as { blocks?: unknown }).blocks)
   ) {
-    throw new Error("视觉翻译结果缺少 blocks 字段");
+    throw new Error(mt("screenshot.translate.missingBlocks"));
   }
   const rawBlocks = (parsed as { blocks: unknown[] }).blocks;
   const out: Array<{ originalText: string; translatedText: string; bbox: ScreenshotOcrBox }> = [];
@@ -278,7 +279,7 @@ export async function translateScreenshot(
     const parsedTranslations = parseTranslationResponse(response.text);
     const byId = new Map(parsedTranslations.map((item) => [item.id, item.text]));
     if (byId.size === 0) {
-      throw new Error("模型未返回有效的译文条数，请重试");
+      throw new Error(mt("screenshot.translate.emptyResult"));
     }
 
     const blocks: ScreenshotTranslateBlock[] = mergedBlocks.map((block, index) => ({
@@ -330,9 +331,7 @@ export async function translateScreenshot(
     if (signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
     if (/image|vision|multimodal|media|content.*type|not support/i.test(message)) {
-      throw new Error(
-        "当前截屏翻译模型不支持直接识图，请在「偏好设置 → AI 模型」切换为多模态模型，或确认 macOS Vision 识别可用",
-      );
+      throw new Error(mt("screenshot.translate.noVisionSupport"));
     }
     throw error;
   }
@@ -360,7 +359,7 @@ export async function testScreenshotTranslateConnection(
       abortSignal: controller.signal,
     });
     if (!result.text.trim()) {
-      throw new Error("模型未返回有效翻译内容");
+      throw new Error(mt("screenshot.translate.testEmpty"));
     }
   } finally {
     clearTimeout(timer);

@@ -21,6 +21,7 @@ import {
   type MemorySource,
   type MemoryUpdateInput,
 } from "../shared/memory.ts";
+import { mt } from "./i18n/index.ts";
 
 export class MemoryError extends Error {
   readonly code: MemoryErrorCode;
@@ -61,12 +62,12 @@ type MemoryRow = {
 function normalizeContent(raw: string): string {
   const normalized = raw.replace(/\r\n/g, "\n").trim();
   if (!normalized) {
-    throw new MemoryError("invalid-content", "记忆内容不能为空");
+    throw new MemoryError("invalid-content", mt("memory.empty"));
   }
   if (normalized.length > MAX_MEMORY_CONTENT_LENGTH) {
     throw new MemoryError(
       "invalid-content",
-      `记忆内容不能超过 ${MAX_MEMORY_CONTENT_LENGTH} 字（当前 ${normalized.length} 字）`,
+      mt("memory.tooLong", { max: MAX_MEMORY_CONTENT_LENGTH, current: normalized.length }),
     );
   }
   return normalized;
@@ -98,21 +99,21 @@ function requireObject(raw: unknown, message: string): Record<string, unknown> {
 
 function optionalBoolean(raw: unknown): boolean | undefined {
   if (raw === undefined || raw === null) return undefined;
-  if (typeof raw !== "boolean") throw new Error("参数必须是布尔值");
+  if (typeof raw !== "boolean") throw new Error(mt("memory.invalidBool"));
   return raw;
 }
 
 /** 校验并归一化 IPC 传入的新增记忆参数，合法来源为 "user" | "agent"（省略默认 "user"）。 */
 export function parseMemoryCreateInput(raw: unknown): MemoryCreateInput {
-  const obj = requireObject(raw, "记忆参数必须是对象");
-  if (typeof obj.content !== "string") throw new Error("记忆内容必须是字符串");
+  const obj = requireObject(raw, mt("memory.invalidObject"));
+  if (typeof obj.content !== "string") throw new Error(mt("memory.invalidContentType"));
   let source: MemorySource;
   if (obj.source === undefined || obj.source === "user") {
     source = "user";
   } else if (obj.source === "agent") {
     source = "agent";
   } else {
-    throw new Error("记忆来源格式不对");
+    throw new Error(mt("memory.invalidSource"));
   }
   return {
     content: obj.content,
@@ -123,9 +124,9 @@ export function parseMemoryCreateInput(raw: unknown): MemoryCreateInput {
 
 /** 校验并归一化 IPC 传入的更新记忆参数。 */
 export function parseMemoryUpdateInput(raw: unknown): MemoryUpdateInput {
-  const obj = requireObject(raw, "记忆更新参数必须是对象");
+  const obj = requireObject(raw, mt("memory.invalidUpdateObject"));
   if (obj.content !== undefined && obj.content !== null && typeof obj.content !== "string") {
-    throw new Error("记忆内容必须是字符串");
+    throw new Error(mt("memory.invalidContentType"));
   }
   return {
     content: typeof obj.content === "string" ? obj.content : undefined,
@@ -135,7 +136,7 @@ export function parseMemoryUpdateInput(raw: unknown): MemoryUpdateInput {
 
 /** 校验并归一化 IPC 传入的记忆设置参数。 */
 export function parseMemorySettingsInput(raw: unknown): Partial<MemorySettings> {
-  const obj = requireObject(raw, "记忆设置必须是对象");
+  const obj = requireObject(raw, mt("memory.invalidSettingsObject"));
   return {
     enabled: optionalBoolean(obj.enabled),
   };
@@ -227,7 +228,7 @@ export class MemoryStore {
           } else {
             throw new MemoryError(
               "pinned-limit",
-              `常驻记忆最多 ${MAX_PINNED_MEMORIES} 条，请先取消部分常驻记忆。`,
+              mt("memory.pinnedLimit", { max: MAX_PINNED_MEMORIES }),
             );
           }
         } else {
@@ -298,7 +299,7 @@ export class MemoryStore {
   remove(id: string): void {
     const result = this.#db.prepare("DELETE FROM memories WHERE id = ?").run(id);
     if (result.changes === 0) {
-      throw new MemoryError("not-found", `找不到这条记忆：${id}`);
+      throw new MemoryError("not-found", mt("memory.notFound", { id }));
     }
     this.#emit({ kind: "changed" });
   }
@@ -358,7 +359,7 @@ export class MemoryStore {
       )
       .get(id) as MemoryRow | undefined;
     if (!row) {
-      throw new MemoryError("not-found", `找不到这条记忆：${id}`);
+      throw new MemoryError("not-found", mt("memory.notFound", { id }));
     }
     return toMemoryItem(row);
   }

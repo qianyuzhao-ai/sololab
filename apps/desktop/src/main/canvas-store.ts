@@ -17,8 +17,7 @@ import type {
   CanvasSaveInput,
   CanvasSummary,
 } from "../shared/canvas.ts";
-
-const DEFAULT_TITLE = "未命名画布";
+import { mt } from "./i18n/index.ts";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS canvases (
@@ -49,7 +48,7 @@ type CanvasSummaryRow = Omit<CanvasRow, "elements_json" | "app_state_json" | "fi
 
 function normalizeTitle(raw: string | undefined): string {
   const trimmed = raw?.trim();
-  return trimmed ? trimmed : DEFAULT_TITLE;
+  return trimmed ? trimmed : mt("canvas.untitled");
 }
 
 function countActiveElements(elements: CanvasElement[]): number {
@@ -177,7 +176,7 @@ export class CanvasStore {
 
   save(id: string, input: CanvasSaveInput, source: "user" | "mcp" = "user"): CanvasSummary {
     const existing = this.read(id);
-    if (!existing) throw new Error(`找不到画布：${id}`);
+    if (!existing) throw new Error(mt("canvas.notFound", { id }));
 
     const now = new Date().toISOString();
     const title = input.title !== undefined ? normalizeTitle(input.title) : existing.title;
@@ -216,7 +215,7 @@ export class CanvasStore {
 
   rename(id: string, title: string, source: "user" | "mcp" = "user"): CanvasSummary {
     const existing = this.read(id);
-    if (!existing) throw new Error(`找不到画布：${id}`);
+    if (!existing) throw new Error(mt("canvas.notFound", { id }));
 
     const nextTitle = normalizeTitle(title);
     const now = new Date().toISOString();
