@@ -795,10 +795,57 @@ export function CodingWorkspace({
     connectResult.pendingPermissions,
     active?.sessionId,
   );
-  const pendingApprovalSessionIds = useMemo(
-    () => new Set(allApprovals.map((entry) => entry.sessionId)),
-    [allApprovals],
+  // 维护子智能体会话到父会话的反向索引，把子会话的权限审批归属到父会话展示与提示。
+  const subagentParentByChildId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [parentId, state] of Object.entries(sessions)) {
+      if (!state.subagents) continue;
+      for (const childId of Object.keys(state.subagents)) {
+        if (childId && childId !== parentId) map.set(childId, parentId);
+      }
+    }
+    return map;
+  }, [sessions]);
+
+  const resolveRootSessionId = useCallback(
+    (sessionId: string): string => {
+      const visited = new Set<string>();
+      let current = sessionId;
+      while (!visited.has(current)) {
+        visited.add(current);
+        const parent = subagentParentByChildId.get(current);
+        if (!parent) return current;
+        current = parent;
+      }
+      return current;
+    },
+    [subagentParentByChildId],
   );
+
+  const pickChildSessions = useCallback(
+    (state: AgentSessionState | undefined): Record<string, AgentSessionState> | undefined => {
+      const ids = state?.subagents ? Object.keys(state.subagents) : [];
+      if (ids.length === 0) return undefined;
+      let result: Record<string, AgentSessionState> | undefined;
+      for (const childId of ids) {
+        const child = sessions[childId];
+        if (!child) continue;
+        result ??= {};
+        result[childId] = child;
+      }
+      return result;
+    },
+    [sessions],
+  );
+
+  const pendingApprovalSessionIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of allApprovals) {
+      set.add(entry.sessionId);
+      set.add(resolveRootSessionId(entry.sessionId));
+    }
+    return set;
+  }, [allApprovals, resolveRootSessionId]);
   const promptQueue = useAgentPromptQueue();
   const { hasWaiting: hasWaitingPrompt, isSteering: isSteeringPrompt } = promptQueue;
 
@@ -2818,6 +2865,16 @@ export function CodingWorkspace({
         sessionId={paneSession?.sessionId}
         sessionPresetId={paneSession?.presetId}
         sessionState={paneSessionState}
+        childSessions={pickChildSessions(paneSessionState)}
+        onCancelSubagent={
+          paneSession
+            ? (childSessionId) =>
+                api.cancel({
+                  sessionId: childSessionId,
+                  presetId: paneSession.presetId,
+                })
+            : undefined
+        }
         draftConfigOptions={paneDraftConfig?.configOptions}
         draftModes={paneDraftConfig?.modes}
         draftAvailableCommands={effectiveTemplatesByPreset[panePresetId]?.availableCommands}
@@ -2866,7 +2923,11 @@ export function CodingWorkspace({
         error={isFocused ? error : undefined}
         approvals={
           paneSession
-            ? allApprovals.filter((entry) => entry.sessionId === paneSession.sessionId)
+            ? allApprovals.filter(
+                (entry) =>
+                  entry.sessionId === paneSession.sessionId ||
+                  resolveRootSessionId(entry.sessionId) === paneSession.sessionId,
+              )
             : []
         }
         onRespondPermission={respondPermission}
@@ -3328,6 +3389,7 @@ export function CodingWorkspace({
                 sessionId={active?.sessionId}
                 presetId={activeSessionPresetId}
                 sessionState={activeSessionState}
+                childSessions={pickChildSessions(activeSessionState)}
                 localMcps={extractLocalMcpStatuses(agentStatus)}
                 agentName={agentDisplayName}
                 onOpenPlugins={openGlobalPlugins}
@@ -3339,6 +3401,15 @@ export function CodingWorkspace({
                     ? () =>
                         api.cancel({
                           sessionId: active.sessionId,
+                          presetId: active.presetId,
+                        })
+                    : undefined
+                }
+                onCancelSubagent={
+                  active
+                    ? (childSessionId) =>
+                        api.cancel({
+                          sessionId: childSessionId,
                           presetId: active.presetId,
                         })
                     : undefined

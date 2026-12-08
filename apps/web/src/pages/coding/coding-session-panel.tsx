@@ -1,5 +1,15 @@
 import type { AgentMcpStatus, AgentPresetId, ContextBudgetSnapshot } from "@sololab/desktop/api";
-import { ChevronRight, Folder, Laptop, LoaderCircle, Puzzle, Square, X } from "lucide-react";
+import {
+  Bot,
+  ChevronRight,
+  CircleDot,
+  Folder,
+  Laptop,
+  LoaderCircle,
+  Puzzle,
+  Square,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -29,6 +39,10 @@ import type {
   AgentToolCallItem,
   AgentTurn,
 } from "../../lib/coding/session-reducer.ts";
+import {
+  extractSessionActiveSubagents,
+  isSubagentSpawnToolCall,
+} from "../../lib/coding/subagent.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
@@ -51,13 +65,15 @@ export type ActiveToolEntry = {
   item: AgentToolCallItem;
 };
 
-/** 正在运行中或待审批的工具调用（附带它是否属于当前活跃轮次）。 */
+/** 正在运行中或待审批的工具调用（附带它是否属于当前活跃轮次；排除已由子智能体分区展示的派发工具）。 */
 export function activeToolEntries(turns: AgentTurn[]): ActiveToolEntry[] {
   return turns.flatMap((turn) =>
     turn.items
       .filter(
         (item): item is AgentToolCallItem =>
-          item.type === "toolCall" && (item.status === "in_progress" || item.status === "pending"),
+          item.type === "toolCall" &&
+          (item.status === "in_progress" || item.status === "pending") &&
+          !isSubagentSpawnToolCall(item),
       )
       .map((item) => ({
         turnId: turn.id,
@@ -104,6 +120,7 @@ export function CodingSessionPanel({
   sessionId,
   presetId,
   sessionState,
+  childSessions,
   localMcps,
   agentName,
   onOpenPlugins,
@@ -111,6 +128,7 @@ export function CodingSessionPanel({
   onOpenGitCommit,
   onOpenWorktreeProject,
   onCancelTurn,
+  onCancelSubagent,
   onAskAgentStopTool,
   onDismissTool,
   className,
@@ -119,6 +137,8 @@ export function CodingSessionPanel({
   sessionId?: string;
   presetId?: AgentPresetId;
   sessionState?: AgentSessionState;
+  /** 关联子智能体会话状态，用于侧栏同步展示进行中的子智能体。 */
+  childSessions?: Readonly<Record<string, AgentSessionState>>;
   localMcps?: readonly AgentMcpStatus[];
   agentName?: string;
   onOpenPlugins?: () => void;
@@ -127,6 +147,8 @@ export function CodingSessionPanel({
   onOpenWorktreeProject?: (path: string) => void;
   /** 停止当前活跃轮次中正在执行的工具（发送 ACP session/cancel）。 */
   onCancelTurn?: () => Promise<void> | void;
+  /** 停止支持取消的 ACP 原生子智能体会话。 */
+  onCancelSubagent?: (subagentSessionId: string) => Promise<void> | void;
   /** 通知 Agent 停止历史轮遗留的后台常驻任务。 */
   onAskAgentStopTool?: (item: AgentToolCallItem) => Promise<void> | void;
   /** 仅在前端把卡住的工具标为已结束并移出列表，不终止后台进程。 */
@@ -184,6 +206,10 @@ export function CodingSessionPanel({
 
   const turns = sessionState?.turns ?? [];
   const tasks = useMemo(() => activeToolEntries(turns), [turns]);
+  const activeSubagents = useMemo(
+    () => extractSessionActiveSubagents(sessionState, childSessions),
+    [sessionState, childSessions],
+  );
   const usage = sessionState?.usage;
   const { model } = useMemo(
     () =>
@@ -345,6 +371,132 @@ export function CodingSessionPanel({
           </div>
         )}
       </Expandable>
+
+      {activeSubagents.length > 0 && (
+        <section aria-label="运行中的子智能体" className="border-b border-border py-3">
+          <h3 className="mb-1 flex items-center gap-1.5 text-sm font-medium">
+            <Bot aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            子智能体
+            <span className="ml-auto text-sm font-normal text-muted-foreground tabular-nums">
+              {activeSubagents.length}
+            </span>
+          </h3>
+          <TooltipProvider>
+            <ul>
+              {activeSubagents.map(({ subagent, inActiveTurn, toolItem }) => {
+                const stopping = stoppingId === subagent.id;
+                const canDirectCancel = Boolean(
+                  subagent.sessionId && subagent.childActivity?.canCancel && onCancelSubagent,
+                );
+                const handleStopSubagent = async () => {
+                  if (cancelling || stopping) return;
+                  if (canDirectCancel && subagent.sessionId && onCancelSubagent) {
+                    setStoppingId(subagent.id);
+                    setToolError(undefined);
+                    try {
+                      await onCancelSubagent(subagent.sessionId);
+                    } catch {
+                      setToolError("停止子智能体失败，请重试。");
+                    } finally {
+                      setStoppingId(undefined);
+                    }
+                    return;
+                  }
+                  if (inActiveTurn && onCancelTurn) {
+                    setCancelling(true);
+                    setToolError(undefined);
+                    try {
+                      await onCancelTurn();
+                    } catch {
+                      setToolError("无法停止当前执行，请重试。");
+                    } finally {
+                      setCancelling(false);
+                    }
+                    return;
+                  }
+                  if (!inActiveTurn && toolItem && onAskAgentStopTool && !busy) {
+                    setStoppingId(subagent.id);
+                    setToolError(undefined);
+                    try {
+                      await onAskAgentStopTool(toolItem);
+                    } catch {
+                      setToolError("通知 Agent 停止任务失败，请重试。");
+                    } finally {
+                      setStoppingId(undefined);
+                    }
+                  }
+                };
+                const metaBadge = [subagent.typeName, subagent.model].filter(Boolean).join(" · ");
+                const previewText =
+                  subagent.childActivity?.activeLabel || subagent.prompt || "子智能体正在执行任务…";
+                return (
+                  <li key={subagent.id}>
+                    <Collapsible>
+                      <div className="flex h-8 min-w-0 items-center gap-1">
+                        <CollapsibleTrigger
+                          title={subagent.role}
+                          className="group/subtask flex h-8 min-w-0 flex-1 items-center gap-2 text-left text-sm outline-none focus-visible:underline"
+                        >
+                          {subagent.status === "waiting" ? (
+                            <CircleDot
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                            />
+                          ) : (
+                            <LoaderCircle
+                              aria-hidden="true"
+                              className="size-4 shrink-0 animate-spin text-foreground motion-reduce:animate-none"
+                            />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                            {subagent.role}
+                          </span>
+                          {metaBadge && (
+                            <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                              {metaBadge}
+                            </span>
+                          )}
+                          <ChevronRight
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/subtask:rotate-90"
+                          />
+                        </CollapsibleTrigger>
+                        {(canDirectCancel || (inActiveTurn && onCancelTurn)) && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={cancelling || stopping}
+                                aria-label={`停止子智能体 ${subagent.role}`}
+                                className="shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleStopSubagent()}
+                              >
+                                <Square aria-hidden="true" className="size-3 fill-current" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent className="whitespace-nowrap">
+                              {canDirectCancel ? "停止该子智能体" : "停止当前执行"}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </div>
+                      <CollapsibleContent>
+                        <div className="mb-2 flex flex-col gap-1.5">
+                          <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+                            {previewText}
+                          </pre>
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </li>
+                );
+              })}
+            </ul>
+          </TooltipProvider>
+        </section>
+      )}
 
       <section aria-label="进行中的工具" className="py-3">
         <h3 className="mb-1 flex items-center text-sm font-medium">

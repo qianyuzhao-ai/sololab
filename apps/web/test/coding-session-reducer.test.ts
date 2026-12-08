@@ -502,4 +502,57 @@ describe("ACP session-reducer", () => {
       expect(imageBlocks).toHaveLength(1);
     }
   });
+
+  it("正确合并 ACP 原生 subagent_update 增量补丁并在 resetSessionTimeline 时清空", () => {
+    let state = createSessionState({ hydrated: true });
+    state = applySessionUpdate(
+      state,
+      {
+        sessionUpdate: "subagent_update",
+        sessionId: "child-1",
+        title: "Codebase Surveyor",
+        description: "盘点文案",
+        capabilities: { cancel: {} },
+        state: { state: "running" },
+      },
+      2_000,
+    );
+    expect(state.subagents?.["child-1"]).toEqual({
+      sessionId: "child-1",
+      title: "Codebase Surveyor",
+      description: "盘点文案",
+      canCancel: true,
+      state: "running",
+      stopReason: undefined,
+      errorMessage: undefined,
+      updatedAtMs: 2_000,
+    });
+
+    // 省略字段保留原值，传入 idle + error 时更新终止原因并清空 capabilities
+    state = applySessionUpdate(
+      state,
+      {
+        sessionUpdate: "subagent_update",
+        sessionId: "child-1",
+        capabilities: null,
+        state: {
+          state: "idle",
+          stopReason: "error",
+          error: { code: -32000, message: "子智能体超时" },
+        },
+      },
+      3_000,
+    );
+    expect(state.subagents?.["child-1"]).toMatchObject({
+      title: "Codebase Surveyor",
+      canCancel: false,
+      state: "idle",
+      stopReason: "error",
+      errorMessage: "子智能体超时",
+      updatedAtMs: 3_000,
+    });
+
+    const reset = resetSessionTimeline(state);
+    expect(reset.subagents).toEqual({});
+  });
 });

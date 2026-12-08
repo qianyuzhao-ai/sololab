@@ -372,3 +372,96 @@ export const PreReplyStepsFolded: StoryObj<typeof meta> = {
     ],
   },
 };
+
+export const SubagentsRunning: StoryObj<typeof meta> = {
+  args: {
+    isRunning: true,
+    items: [
+      {
+        type: "userMessage",
+        id: "sub-u1",
+        blocks: [{ type: "text", text: "帮我调研全仓英文国际化需要改动的模块和文件" }],
+      },
+      {
+        type: "thought",
+        id: "sub-th1",
+        text: "先派一个调研子智能体盘点前端与桌面端的中文文案和偏好存储。",
+      },
+      {
+        type: "toolCall",
+        id: "sub-tc1",
+        toolCallId: "tc-sub-i18n",
+        name: "invoke_subagent",
+        title: "Run invoke_subagent",
+        kind: "other",
+        status: "completed",
+        startedAtMs: Date.now() - 12_000,
+        completedAtMs: Date.now() - 11_500,
+        rawInput: {
+          Model: "flash",
+          Role: "i18n Codebase Surveyor",
+          TypeName: "research",
+          Prompt:
+            "Survey the SoloLab codebase to inventory everything needed for English UI localization and language switching in Settings.",
+        },
+        rawOutput: {
+          conversationId: "conv-sub-1",
+          status: "launched in background",
+        },
+        content: [],
+        locations: [],
+      },
+    ],
+  },
+};
+
+export const SubagentsCompleted: StoryObj<typeof meta> = {
+  args: {
+    isRunning: false,
+    items: [
+      {
+        type: "userMessage",
+        id: "sub-done-u1",
+        blocks: [{ type: "text", text: "盘点并总结多语言改动范围" }],
+      },
+      {
+        type: "toolCall",
+        id: "sub-done-tc1",
+        toolCallId: "tc-sub-done",
+        name: "invoke_subagent",
+        title: "Run invoke_subagent",
+        kind: "other",
+        status: "completed",
+        startedAtMs: 1_700_000_000_000,
+        completedAtMs: 1_700_000_018_400,
+        rawInput: {
+          Model: "flash",
+          Role: "i18n Codebase Surveyor",
+          TypeName: "research",
+          Prompt: "盘点前端和桌面端需要国际化的模块与第三方组件。",
+        },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: "调研完成：前端共 48 个文件含中文文案，桌面端主要集中在 `app-menu.ts` 与 `usage-tray.ts`。",
+            },
+          },
+        ],
+        locations: [],
+      },
+      {
+        type: "agentMessage",
+        id: "sub-done-m1",
+        text: "调研已完成，接下来按前端语言包、设置页切换与桌面端原生菜单三个阶段推进。",
+        blocks: [
+          {
+            type: "text",
+            text: "调研已完成，接下来按前端语言包、设置页切换与桌面端原生菜单三个阶段推进。",
+          },
+        ],
+      },
+    ],
+  },
+};

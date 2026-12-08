@@ -18,6 +18,7 @@ import {
   AcpClient,
   type AgentConnectionState,
   type AgentEvent,
+  AgentRpcError,
   type AvailableCommand,
   type CloseSessionResponse,
   type ContentBlock,
@@ -878,6 +879,8 @@ export class AgentCenter {
   readonly #options: AgentCenterOptions;
   readonly #slots = new Map<AgentPresetId, AgentSlot>();
   readonly #sessionOwners = new Map<string, AgentPresetId>();
+  /** ACP 原生子智能体会话到父会话的映射（childSessionId -> parentSessionId）。 */
+  readonly #subagentParents = new Map<string, string>();
   readonly #sessionModelIds = new Map<string, string>();
   readonly #grokSessionModes = new Map<string, string>();
   readonly #sessionModes = new Map<string, { id: string; name?: string }>();
@@ -1752,6 +1755,13 @@ export class AgentCenter {
 
     client.onSessionUpdate((notification) => {
       this.#sessionOwners.set(notification.sessionId, slot.presetId);
+      if (notification.update.sessionUpdate === "subagent_update") {
+        const childId = notification.update.sessionId;
+        if (childId && childId !== notification.sessionId) {
+          this.#subagentParents.set(childId, notification.sessionId);
+          this.#sessionOwners.set(childId, slot.presetId);
+        }
+      }
       if (
         notification.update.sessionUpdate === "tool_call" ||
         notification.update.sessionUpdate === "tool_call_update"
@@ -1812,7 +1822,7 @@ export class AgentCenter {
           knownRawInput: cached?.rawInput,
           knownMeta: cached?.meta,
           requestMeta: request._meta,
-          knownServerNames: this.#sessionMcpServers.get(request.sessionId),
+          knownServerNames: this.#sessionMcpServersFor(request.sessionId),
         })
       ) {
         const allow = this.#selectAutoApproveOption(request.options, false);
@@ -1860,12 +1870,7 @@ export class AgentCenter {
     slot.client = client;
     let initialized: InitializeResponse;
     try {
-      initialized = await this.#runRpc(slot.presetId, () =>
-        client.initialize({
-          clientInfo: this.#options.clientInfo,
-          clientCapabilities: {},
-        }),
-      );
+      initialized = await this.#initializeWithSubagentFallback(slot.presetId, client);
       if (client.closed) {
         throw new Error("ACP Agent 在握手期间退出");
       }
@@ -2225,10 +2230,65 @@ export class AgentCenter {
     });
   }
 
+  /** 握手时声明支持 ACP 子智能体会话；若旧版 Agent 严格校验报 -32602，自动降级重试。 */
+  async #initializeWithSubagentFallback(
+    presetId: AgentPresetId,
+    client: AcpClient,
+  ): Promise<InitializeResponse> {
+    try {
+      return await this.#runRpc(presetId, () =>
+        client.initialize({
+          clientInfo: this.#options.clientInfo,
+          clientCapabilities: { subagents: {} },
+        }),
+      );
+    } catch (error) {
+      if (error instanceof AgentRpcError && error.code === -32602 && !client.closed) {
+        return this.#runRpc(presetId, () =>
+          client.initialize({
+            clientInfo: this.#options.clientInfo,
+            clientCapabilities: {},
+          }),
+        );
+      }
+      throw error;
+    }
+  }
+
+  #isDescendantSession(sessionId: string, ancestorSessionId: string): boolean {
+    const visited = new Set<string>();
+    let current: string | undefined = sessionId;
+    while (current && !visited.has(current)) {
+      if (current === ancestorSessionId) return true;
+      visited.add(current);
+      current = this.#subagentParents.get(current);
+    }
+    return false;
+  }
+
+  #sessionMcpServersFor(sessionId: string): Set<string> | undefined {
+    const visited = new Set<string>();
+    let current: string | undefined = sessionId;
+    while (current && !visited.has(current)) {
+      const servers = this.#sessionMcpServers.get(current);
+      if (servers) return servers;
+      visited.add(current);
+      current = this.#subagentParents.get(current);
+    }
+    return undefined;
+  }
+
   #isSessionAutoMode(sessionId: string): boolean {
-    const mode = this.#sessionModes.get(sessionId);
-    if (isAutoApprovalMode(mode?.id, mode?.name)) return true;
-    return this.#grokSessionModes.get(sessionId) === "auto";
+    const visited = new Set<string>();
+    let current: string | undefined = sessionId;
+    while (current && !visited.has(current)) {
+      const mode = this.#sessionModes.get(current);
+      if (isAutoApprovalMode(mode?.id, mode?.name)) return true;
+      if (this.#grokSessionModes.get(current) === "auto") return true;
+      visited.add(current);
+      current = this.#subagentParents.get(current);
+    }
+    return false;
   }
 
   #selectAutoApproveOption<T extends { kind: string; optionId: string }>(
@@ -2249,7 +2309,7 @@ export class AgentCenter {
 
   #autoApprovePendingMcpPermissions(sessionId: string): void {
     for (const [requestId, entry] of this.#pending) {
-      if (entry.permission.sessionId !== sessionId) continue;
+      if (!this.#isDescendantSession(entry.permission.sessionId, sessionId)) continue;
       const cached = this.#toolCallsById.get(entry.permission.toolCall.toolCallId);
       if (
         !isMcpToolCall(entry.permission.toolCall, {
@@ -2258,7 +2318,7 @@ export class AgentCenter {
           knownRawInput: cached?.rawInput,
           knownMeta: cached?.meta,
           requestMeta: entry.permission.meta,
-          knownServerNames: this.#sessionMcpServers.get(sessionId),
+          knownServerNames: this.#sessionMcpServersFor(entry.permission.sessionId),
         })
       ) {
         continue;
@@ -2272,7 +2332,7 @@ export class AgentCenter {
         kind: "permissionResolved",
         presetId: entry.presetId,
         requestId,
-        sessionId,
+        sessionId: entry.permission.sessionId,
         reason: "responded",
       });
     }

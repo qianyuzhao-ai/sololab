@@ -81,7 +81,17 @@ import {
   formatQuestionAnswers,
   isFallbackQuestionMessage,
 } from "../../lib/coding/question.ts";
-import type { AgentTimelineItem, AgentToolCallItem } from "../../lib/coding/session-reducer.ts";
+import type {
+  AcpSubagentSnapshot,
+  AgentSessionState,
+  AgentTimelineItem,
+  AgentToolCallItem,
+} from "../../lib/coding/session-reducer.ts";
+import {
+  extractTurnSubagents,
+  isSubagentSpawnToolCall,
+  subagentDisplayName,
+} from "../../lib/coding/subagent.ts";
 import { readWorkspaceFile } from "../../lib/desktop.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
@@ -90,6 +100,7 @@ import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
 import { CodingPlanCard } from "./coding-plan-card.tsx";
 import { CodingQuestionnaire, CodingQuestionSummary } from "./coding-questionnaire.tsx";
+import { CodingSubagentsCard } from "./coding-subagents-card.tsx";
 
 type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
 
@@ -103,6 +114,9 @@ export function CodingTimeline({
   onResend,
   resendDisabled,
   answerable = false,
+  subagentSnapshots,
+  childSessions,
+  onCancelSubagent,
 }: {
   items: AgentTimelineItem[];
   isRunning?: boolean;
@@ -114,6 +128,12 @@ export function CodingTimeline({
   resendDisabled?: boolean;
   /** 是否允许交互回答本轮的结构化提问（通常仅最新且已结束的一轮为 true）。 */
   answerable?: boolean;
+  /** 父会话收到的 ACP 原生子智能体快照。 */
+  subagentSnapshots?: Readonly<Record<string, AcpSubagentSnapshot>>;
+  /** 与当前会话关联的子智能体会话状态（用于展示实时子步骤）。 */
+  childSessions?: Readonly<Record<string, AgentSessionState>>;
+  /** 停止支持取消的 ACP 原生子智能体会话。 */
+  onCancelSubagent?: (sessionId: string) => Promise<void> | void;
 }) {
   const durationMs =
     startedAtMs != null && completedAtMs != null && completedAtMs >= startedAtMs
@@ -180,10 +200,18 @@ export function CodingTimeline({
   const turnPlan = extractTurnPlan(items);
   const consumedPlanIds = turnPlan?.consumedItemIds;
 
+  const turnSubagents = extractTurnSubagents(items, {
+    isRunning,
+    subagentSnapshots,
+    childSessions,
+  });
+  const consumedSubagentIds = turnSubagents.consumedItemIds;
+
   const groups: { activity: boolean; items: [AgentTimelineItem, ...AgentTimelineItem[]] }[] = [];
   for (const item of items) {
     if (
       consumedPlanIds?.has(item.id) ||
+      consumedSubagentIds.has(item.id) ||
       suppressedFallbackIds.has(item.id) ||
       (item.type === "agentMessage" &&
         !item.text.trim() &&
@@ -220,6 +248,7 @@ export function CodingTimeline({
         : !items.some(
             (entry) =>
               !consumedPlanIds?.has(entry.id) &&
+              !consumedSubagentIds.has(entry.id) &&
               entry.type === "toolCall" &&
               entry.toolCallId === permission.toolCall.toolCallId,
           ),
@@ -236,6 +265,22 @@ export function CodingTimeline({
       <CodingPlanCard plan={turnPlan.plan} isRunning={isRunning} />
     </li>
   ) : null;
+  const subagentsNode =
+    turnSubagents.subagents.length > 0 ? (
+      <li key="turn-subagents">
+        <CodingSubagentsCard
+          subagents={turnSubagents.subagents}
+          onCancelSubagent={onCancelSubagent}
+        />
+      </li>
+    ) : null;
+  const anchoredCards =
+    planNode || subagentsNode ? (
+      <>
+        {planNode}
+        {subagentsNode}
+      </>
+    ) : null;
   const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
   const firstActivityGroupIndex = groups.findIndex((group) => group.activity);
   let lastActivityGroupIndex = -1;
@@ -256,7 +301,7 @@ export function CodingTimeline({
 
   return (
     <ol aria-label="对话记录" className="flex flex-col gap-5">
-      {planAnchorIndex < 0 && planNode}
+      {planAnchorIndex < 0 && anchoredCards}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
           return (
@@ -267,7 +312,7 @@ export function CodingTimeline({
                 onResend={onResend}
                 resendDisabled={resendDisabled}
               />
-              {index === planAnchorIndex && planNode}
+              {index === planAnchorIndex && anchoredCards}
             </Fragment>
           );
         }
@@ -328,7 +373,7 @@ export function CodingTimeline({
                 }
               />
               {item.type === "toolCall" && renderApprovals(item)}
-              {index === planAnchorIndex && planNode}
+              {index === planAnchorIndex && anchoredCards}
             </Fragment>
           );
         }
@@ -386,7 +431,7 @@ export function CodingTimeline({
               </ol>
             </Step>
             {activity.map((entry) => (entry.type === "toolCall" ? renderApprovals(entry) : null))}
-            {index === planAnchorIndex && planNode}
+            {index === planAnchorIndex && anchoredCards}
             {beforeReply && (
               <li aria-hidden="true" className="-mt-2.5">
                 <Separator />
@@ -656,11 +701,18 @@ function activeActivityLabel(
   activity: readonly AgentTimelineItem[],
   runningTool?: AgentToolCallItem,
 ): string | undefined {
-  if (runningTool?.title) return runningTool.title;
+  if (runningTool) {
+    if (isSubagentSpawnToolCall(runningTool)) {
+      return `子智能体 · ${subagentDisplayName(runningTool)}`;
+    }
+    if (runningTool.title) return runningTool.title;
+  }
   const last = activity.at(-1);
   if (!last) return undefined;
   if (last.type === "thought") return "思考中";
-  if (last.type === "toolCall") return last.title;
+  if (last.type === "toolCall") {
+    return isSubagentSpawnToolCall(last) ? `子智能体 · ${subagentDisplayName(last)}` : last.title;
+  }
   return undefined;
 }
 

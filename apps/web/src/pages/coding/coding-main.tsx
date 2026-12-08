@@ -247,6 +247,10 @@ type CodingMainProps = {
   sessionId?: string;
   sessionPresetId?: AgentPresetId;
   sessionState?: AgentSessionState;
+  /** 仅包含当前会话关联的子智能体会话状态，用于实时展示子步骤。 */
+  childSessions?: Readonly<Record<string, AgentSessionState>>;
+  /** 停止支持取消的 ACP 原生子智能体会话。 */
+  onCancelSubagent?: (subagentSessionId: string) => Promise<void> | void;
   draftConfigOptions?: SessionConfigOption[];
   draftModes?: SessionModeState;
   draftAvailableCommands?: AvailableCommand[];
@@ -310,6 +314,8 @@ function CodingMainContent({
   sessionId,
   sessionPresetId,
   sessionState,
+  childSessions,
+  onCancelSubagent,
   draftConfigOptions,
   draftModes,
   draftAvailableCommands,
@@ -1295,6 +1301,9 @@ function CodingMainContent({
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
                       answerable={isLastTurn && turn.status !== "inProgress"}
+                      subagentSnapshots={sessionState?.subagents}
+                      childSessions={childSessions}
+                      onCancelSubagent={onCancelSubagent}
                     />
                     {turn === activeTurn && (
                       <p

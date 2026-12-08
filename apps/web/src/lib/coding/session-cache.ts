@@ -82,9 +82,20 @@ function writeSnapshotStore(store: SnapshotStore): void {
 
 /** 净化快照：本地预览态不保留 inProgress，也不标记为已与当前进程同步。 */
 function sanitizeSessionSnapshot(state: AgentSessionState): AgentSessionState {
+  const sanitizedSubagents = state.subagents
+    ? Object.fromEntries(
+        Object.entries(state.subagents).map(([id, entry]) => [
+          id,
+          entry.state === "running" || entry.state === "requires_action"
+            ? { ...entry, state: "idle" as const, canCancel: false }
+            : { ...entry, canCancel: false },
+        ]),
+      )
+    : undefined;
   return {
     ...state,
     hydrated: false,
+    ...(sanitizedSubagents ? { subagents: sanitizedSubagents } : {}),
     turns: state.turns.map((turn) => ({
       ...turn,
       localEchoPending: undefined,

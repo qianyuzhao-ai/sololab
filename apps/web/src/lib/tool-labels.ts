@@ -53,6 +53,19 @@ const NAMES: Record<string, string> = {
   todo_write: "更新任务清单",
   write_todos: "更新任务清单",
   update_todos: "更新任务清单",
+  invoke_subagent: "派出子智能体",
+  define_subagent: "定义子智能体",
+  manage_subagents: "管理子智能体",
+  send_message: "向子智能体发消息",
+  spawn_agent: "派出子智能体",
+  launch_subagent: "派出子智能体",
+  create_subagent: "派出子智能体",
+  dispatch_agent: "派出子智能体",
+  wait_agent: "等待子智能体",
+  send_input: "向子智能体发消息",
+  close_agent: "关闭子智能体",
+  Agent: "派出子智能体",
+  Task: "派出子智能体",
 };
 
 const MEMORY_MCP_TOOL_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;

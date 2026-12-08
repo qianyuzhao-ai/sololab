@@ -128,6 +128,21 @@ export type AgentTierInfo = {
   id?: string;
 };
 
+export type AcpSubagentStateKind = "running" | "idle" | "requires_action" | "unknown";
+
+/** ACP 原生 `subagent_update` 推送的子智能体会话快照（按 sessionId 索引）。 */
+export type AcpSubagentSnapshot = {
+  sessionId: string;
+  title?: string;
+  description?: string;
+  state?: AcpSubagentStateKind;
+  stopReason?: string;
+  errorMessage?: string;
+  cwd?: string;
+  canCancel?: boolean;
+  updatedAtMs?: number;
+};
+
 export type AgentSessionState = {
   turns: AgentTurn[];
   title?: string;
@@ -138,6 +153,8 @@ export type AgentSessionState = {
   availableCommands: AvailableCommand[];
   usage: UsageUpdate | null;
   usageHistory: AgentUsagePoint[];
+  /** 父会话收到的 ACP 原生子智能体会话快照（可选，兼容旧快照）。 */
+  subagents?: Record<string, AcpSubagentSnapshot>;
   nextSeq: number;
   /** 是否已完成过一次 session/load 或由本次运行新建。切回已加载会话时直接复用内存状态。 */
   hydrated?: boolean;
@@ -179,6 +196,7 @@ export function createSessionState(init?: {
     availableCommands: [],
     usage: null,
     usageHistory: [],
+    subagents: {},
     nextSeq: 1,
     hydrated: init?.hydrated ?? false,
     emptyHistory: false,
@@ -214,6 +232,7 @@ export function resetSessionTimeline(state: AgentSessionState): AgentSessionStat
     ...state,
     turns: [],
     usageHistory: [],
+    subagents: {},
     nextSeq: 1,
     hydrated: false,
     emptyHistory: false,
@@ -1284,6 +1303,69 @@ export function applySessionUpdate(
         ...state,
         turns: turns.map((entry, idx) => (idx === index ? nextTurn : entry)),
         nextSeq: nextSeq + 1,
+      };
+    }
+
+    case "subagent_update": {
+      const childId = typeof update.sessionId === "string" ? update.sessionId.trim() : "";
+      if (!childId) return state;
+      const previous = state.subagents?.[childId];
+      const nextSnapshot: AcpSubagentSnapshot = {
+        ...(previous ?? { sessionId: childId }),
+        sessionId: childId,
+        ...(isLive ? { updatedAtMs: nowMs } : {}),
+      };
+      if (update.title !== undefined) {
+        nextSnapshot.title = update.title === null ? undefined : update.title.trim() || undefined;
+      }
+      if (update.description !== undefined) {
+        nextSnapshot.description =
+          update.description === null ? undefined : update.description.trim() || undefined;
+      }
+      if (update.cwd !== undefined) {
+        nextSnapshot.cwd = update.cwd === null ? undefined : update.cwd.trim() || undefined;
+      }
+      if (update.capabilities !== undefined) {
+        nextSnapshot.canCancel =
+          update.capabilities === null ? false : Boolean(update.capabilities?.cancel);
+      }
+      if (update.state !== undefined) {
+        if (update.state === null) {
+          nextSnapshot.state = undefined;
+          nextSnapshot.stopReason = undefined;
+          nextSnapshot.errorMessage = undefined;
+        } else {
+          const rawState = update.state.state;
+          nextSnapshot.state =
+            rawState === "running" ||
+            rawState === "idle" ||
+            rawState === "requires_action" ||
+            rawState === "unknown"
+              ? rawState
+              : "unknown";
+          const idleRecord = update.state as {
+            stopReason?: unknown;
+            error?: { message?: unknown } | null;
+          };
+          nextSnapshot.stopReason =
+            typeof idleRecord.stopReason === "string" && idleRecord.stopReason.trim()
+              ? idleRecord.stopReason.trim()
+              : undefined;
+          nextSnapshot.errorMessage =
+            idleRecord.error &&
+            typeof idleRecord.error === "object" &&
+            typeof idleRecord.error.message === "string" &&
+            idleRecord.error.message.trim()
+              ? idleRecord.error.message.trim()
+              : undefined;
+        }
+      }
+      return {
+        ...state,
+        subagents: {
+          ...state.subagents,
+          [childId]: nextSnapshot,
+        },
       };
     }
 
