@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import { isRectBlockedByOverlays } from "../../lib/coding/browser-overlay.ts";
 import {
   BROWSER_PREFS_KEY,
   readBrowserPrefs,
@@ -72,8 +73,6 @@ import {
 import { isDesktop } from "../../lib/platform.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
-// 原生 WebView 叠在网页上面，会挡住菜单和弹窗。只要页面上有这些东西开着，就先把它藏起来。
-const OVERLAY = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]';
 const SERVER_WAIT_MS = 90_000;
 const PORT_POLL_MS = 1000;
 
@@ -209,22 +208,24 @@ export function CodingBrowserPanel({
     };
   }, [tabId]);
 
-  // 每帧对一次：显示在占位区域上；不可见或有菜单、弹窗开着时藏起来；初次展开有宽度时创建原生视图。
+  // 每帧对一次：显示在占位区域上；不可见或有浮层真的叠到浏览器区域上时藏起来；初次展开有宽度时创建原生视图。
   useEffect(() => {
     if (!isDesktop) return;
     let frame = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
       const rect = placeholder.current?.getBoundingClientRect();
-      const blocked = Boolean(document.querySelector(OVERLAY));
-      const show = visible && !blocked && rect && rect.width > 0;
+      const targetRect =
+        rect && rect.width > 0 && rect.height > 0 ? viewportRect(rect, prefs.viewport) : undefined;
+      const blocked = Boolean(targetRect && isRectBlockedByOverlays(targetRect));
+      const show = Boolean(visible && targetRect && !blocked);
       if (!created.current) {
-        if (show && url && rect) {
-          openNativeRef.current?.(viewportRect(rect, prefs.viewport));
+        if (show && url && targetRect) {
+          openNativeRef.current?.(targetRect);
         }
         return;
       }
-      const target = show && rect ? viewportRect(rect, prefs.viewport) : undefined;
+      const target = show ? targetRect : undefined;
       const key = JSON.stringify(target ? { ...target, visible: true } : { visible: false });
       if (sent.current === key) return;
       const previous = sent.current;

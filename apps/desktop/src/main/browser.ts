@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { type BrowserWindow, type Rectangle, session, shell, WebContentsView } from "electron";
 import type { BrowserControlEvent, BrowserEvent, BrowserRect } from "../shared/api.ts";
+import { BrowserFocusGuard } from "./browser-focus-guard.ts";
 import {
   type BrowserClickResult,
   type BrowserConsoleLevel,
@@ -119,6 +120,7 @@ type BrowserTabEntry = {
   consoleMessages: BrowserConsoleMessage[];
   createdByMcp: boolean;
   loadWaiters: Set<(signal: LoadSignal) => void>;
+  disposeFocusGuard?: () => void;
 };
 
 export class Browsers implements BrowserMcpController {
@@ -126,6 +128,7 @@ export class Browsers implements BrowserMcpController {
   readonly #onControl?: (event: BrowserControlEvent) => void;
   readonly #views = new Map<string, BrowserTabEntry>();
   readonly #pendingUiOpens = new Map<string, () => void>();
+  readonly #focusGuard: BrowserFocusGuard;
 
   constructor(
     window: () => BrowserWindow | undefined,
@@ -133,11 +136,13 @@ export class Browsers implements BrowserMcpController {
   ) {
     this.#window = window;
     this.#onControl = onControl;
+    this.#focusGuard = new BrowserFocusGuard(window);
   }
 
   open(id: string, url: string, rect: BrowserRect, onEvent: (event: BrowserEvent) => void): void {
     if (!ID.test(id)) throw new Error("标签页 id 无效");
     const target = parseUrl(url);
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     const existing = this.#views.get(id);
     if (existing) {
       if (existing.onEvent || !existing.createdByMcp) {
@@ -156,6 +161,7 @@ export class Browsers implements BrowserMcpController {
         existing.view.setBounds(toBounds(rect));
         existing.view.setVisible(true);
       }
+      if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
       this.#replayToUi(existing, onEvent);
       this.#resolvePendingOpen(id);
       return;
@@ -172,6 +178,7 @@ export class Browsers implements BrowserMcpController {
     void entry.view.webContents.loadURL(target).catch(() => {
       // 加载失败（比如本机服务还没起来）由页面自己显示错误，这里不用管。
     });
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
   }
 
   setBounds(id: string, rect: BrowserRect): void {
@@ -182,41 +189,51 @@ export class Browsers implements BrowserMcpController {
 
   setVisible(id: string, visible: boolean): void {
     const entry = this.#entry(id);
+    const shouldRestoreFocus = visible && this.#focusGuard.captureMainFocus();
     entry.visible = visible;
     if (visible) entry.lastActiveAt = Date.now();
     entry.view.setVisible(visible);
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
   }
 
   navigate(id: string, url: string): void {
     const entry = this.#entry(id);
     const target = parseUrl(url);
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     this.#prepareNavigation(entry, target);
     void entry.view.webContents.loadURL(target).catch(() => {});
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
   }
 
   /** 后退（-1）、前进（1）。 */
   go(id: string, delta: number): void {
     const entry = this.#entry(id);
     const history = entry.view.webContents.navigationHistory;
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     if (delta < 0 && history.canGoBack()) {
       this.#prepareNavigation(entry);
       history.goBack();
+      if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
     } else if (delta > 0 && history.canGoForward()) {
       this.#prepareNavigation(entry);
       history.goForward();
+      if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
     }
   }
 
   reload(id: string): void {
     const entry = this.#entry(id);
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     this.#prepareNavigation(entry);
     entry.view.webContents.reload();
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
   }
 
   close(id: string): void {
     const entry = this.#views.get(id);
     this.#resolvePendingOpen(id);
     if (!entry) return;
+    entry.disposeFocusGuard?.();
     this.#views.delete(id);
     this.#notifyLoadWaiters(entry, { type: "closed" });
     this.#window()?.contentView.removeChildView(entry.view);
@@ -227,6 +244,7 @@ export class Browsers implements BrowserMcpController {
 
   closeAll(): void {
     for (const id of [...this.#views.keys()]) this.close(id);
+    this.#focusGuard.dispose();
   }
 
   /** 清掉内置浏览器的 cookie、缓存和网站数据。只清 persist:browser，不碰 App 自己的。 */
@@ -253,6 +271,7 @@ export class Browsers implements BrowserMcpController {
     const tabId = randomUUID();
     const waitUntil = input.waitUntil ?? "load";
     const timeoutMs = this.#clampTimeout(input.timeoutMs, 15_000, 60_000);
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
 
     const handoff = this.#waitForUiOpen(tabId, UI_OPEN_HANDOFF_MS);
     this.#onControl?.({ type: "openTab", tabId, url: target, activate: true });
@@ -272,15 +291,19 @@ export class Browsers implements BrowserMcpController {
       }
       void entry.view.webContents.loadURL(target).catch(() => {});
     }
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
 
     await this.#waitForNavigation(entry, waitUntil, timeoutMs);
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
     return this.#tabInfo(entry, true);
   }
 
   async selectTab(tabId: string): Promise<BrowserTabInfo> {
     const entry = this.#resolveTab(tabId);
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     entry.lastActiveAt = Date.now();
     this.#onControl?.({ type: "focusTab", tabId: entry.id, url: entry.url });
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
     return this.#tabInfo(entry, true);
   }
 
@@ -311,6 +334,7 @@ export class Browsers implements BrowserMcpController {
     const entry = this.#resolveTab(input.tabId);
     const waitUntil = input.waitUntil ?? "load";
     const timeoutMs = this.#clampTimeout(input.timeoutMs, 15_000, 60_000);
+    const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
 
     if (action === "goto") {
       if (!input.url?.trim()) throw new Error("action 为 goto 时必须提供 url");
@@ -331,8 +355,10 @@ export class Browsers implements BrowserMcpController {
       this.#prepareNavigation(entry);
       entry.view.webContents.reload();
     }
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
 
     await this.#waitForNavigation(entry, waitUntil, timeoutMs);
+    if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
     const activeId = this.#pickActiveEntry([...this.#views.values()])?.id;
     return this.#tabInfo(entry, entry.id === activeId);
   }
@@ -451,21 +477,22 @@ export class Browsers implements BrowserMcpController {
     }
 
     const button = input.button ?? "left";
-    contents.focus();
-    contents.sendInputEvent({ type: "mouseMove", x, y });
-    contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 1 });
-    await sleep(20);
-    if (!contents.isDestroyed()) {
-      contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 1 });
-    }
-    if (input.doubleClick && !contents.isDestroyed()) {
-      await sleep(20);
-      contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 2 });
+    await this.#focusGuard.runWithSyntheticFocus(entry.id, true, async () => {
+      contents.sendInputEvent({ type: "mouseMove", x, y });
+      contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 1 });
       await sleep(20);
       if (!contents.isDestroyed()) {
-        contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 2 });
+        contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 1 });
       }
-    }
+      if (input.doubleClick && !contents.isDestroyed()) {
+        await sleep(20);
+        contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 2 });
+        await sleep(20);
+        if (!contents.isDestroyed()) {
+          contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 2 });
+        }
+      }
+    });
     await sleep(100);
 
     return {
@@ -491,15 +518,17 @@ export class Browsers implements BrowserMcpController {
     const ref = input.ref?.trim();
     const selector = input.selector?.trim();
     const clear = input.clear ?? Boolean(ref || selector);
-    contents.focus();
-    const result = await this.#exec<
-      { ok: false; error: string } | { ok: true; target: string; length: number }
-    >(entry, buildTypeElementScript({ ref, selector }, input.text, clear));
-    if (!result.ok) throw new Error(result.error);
+    const result = await this.#focusGuard.runWithSyntheticFocus(entry.id, true, async () => {
+      const typed = await this.#exec<
+        { ok: false; error: string } | { ok: true; target: string; length: number }
+      >(entry, buildTypeElementScript({ ref, selector }, input.text, clear));
+      if (!typed.ok) throw new Error(typed.error);
 
-    if (input.submit) {
-      await this.pressKey({ tabId: entry.id, key: "Enter" });
-    }
+      if (input.submit) {
+        await this.pressKey({ tabId: entry.id, key: "Enter" });
+      }
+      return typed;
+    });
     await sleep(60);
 
     return {
@@ -518,27 +547,28 @@ export class Browsers implements BrowserMcpController {
     if (contents.isDestroyed()) throw new Error("标签页已关闭");
 
     const parsed = parseKeyCombo(input.key);
-    contents.focus();
-    contents.sendInputEvent({
-      type: "keyDown",
-      keyCode: parsed.keyCode,
-      modifiers: parsed.modifiers,
-    });
-    if (parsed.char) {
+    await this.#focusGuard.runWithSyntheticFocus(entry.id, true, async () => {
       contents.sendInputEvent({
-        type: "char",
-        keyCode: parsed.char,
-        modifiers: parsed.modifiers,
-      });
-    }
-    await sleep(15);
-    if (!contents.isDestroyed()) {
-      contents.sendInputEvent({
-        type: "keyUp",
+        type: "keyDown",
         keyCode: parsed.keyCode,
         modifiers: parsed.modifiers,
       });
-    }
+      if (parsed.char) {
+        contents.sendInputEvent({
+          type: "char",
+          keyCode: parsed.char,
+          modifiers: parsed.modifiers,
+        });
+      }
+      await sleep(15);
+      if (!contents.isDestroyed()) {
+        contents.sendInputEvent({
+          type: "keyUp",
+          keyCode: parsed.keyCode,
+          modifiers: parsed.modifiers,
+        });
+      }
+    });
     return { tabId: entry.id, key: input.key };
   }
 
@@ -723,6 +753,7 @@ export class Browsers implements BrowserMcpController {
     this.#views.set(id, entry);
 
     const contents = view.webContents;
+    entry.disposeFocusGuard = this.#focusGuard.trackTab(id, contents);
     const emitLoad = (loading: boolean) => {
       const currentUrl = contents.getURL() || entry.url;
       entry.url = currentUrl;
