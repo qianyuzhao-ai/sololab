@@ -19,9 +19,11 @@ describe("launch-splash", () => {
     expect(shouldShowInitialLaunchSplash({ isDesktop: false, pathname: "/" })).toBe(false);
   });
 
-  it("按阶段返回对应提示文案", () => {
-    expect(launchSplashStageLabel("connecting")).toBe("正在启动工作台…");
-    expect(launchSplashStageLabel("loadingSessions")).toBe("正在读取本地对话…");
+  it("按阶段和语言返回对应提示文案", () => {
+    expect(launchSplashStageLabel("connecting", "zh-CN")).toBe("正在启动工作台…");
+    expect(launchSplashStageLabel("loadingSessions", "zh-CN")).toBe("正在读取本地对话…");
+    expect(launchSplashStageLabel("connecting", "en")).toBe("Starting workspace…");
+    expect(launchSplashStageLabel("loadingSessions", "en")).toBe("Loading local sessions…");
   });
 
   it("正常就绪时补齐最短展示时长，立即退场时不额外等待", () => {

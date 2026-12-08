@@ -7,6 +7,9 @@
  * - 遇到未装 CLI、未登录、连接报错、用户切去笔记/设置，或者超时兜底时必须立刻让路，绝不能把人卡在动画里。
  */
 
+import type { AppLocale } from "@sololab/desktop/api";
+import { getLocale, tFor } from "./i18n/index.ts";
+
 export type LaunchSplashStage = "connecting" | "loadingSessions";
 
 export type LaunchSplashPhase = "visible" | "exiting" | "done";
@@ -35,8 +38,14 @@ export function shouldShowInitialLaunchSplash({
 }
 
 /** 根据当前阶段返回启动屏底部提示文案。 */
-export function launchSplashStageLabel(stage: LaunchSplashStage): string {
-  return stage === "connecting" ? "正在启动工作台…" : "正在读取本地对话…";
+export function launchSplashStageLabel(
+  stage: LaunchSplashStage,
+  locale: AppLocale = getLocale(),
+): string {
+  return tFor(
+    locale,
+    stage === "connecting" ? "splash.stage.connecting" : "splash.stage.loadingSessions",
+  );
 }
 
 /**
