@@ -23,29 +23,33 @@ import {
   type CodingSubagentStatus,
   summarizeSubagents,
 } from "../../lib/coding/subagent.ts";
+import { t, useT } from "../../lib/i18n/index.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { cn } from "../../lib/utils.ts";
 
 function formatLiveElapsed(ms: number): string {
   const seconds = Math.max(1, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+  return t("coding.tool.durationMinSec", {
+    minutes: Math.floor(seconds / 60),
+    seconds: seconds % 60,
+  });
 }
 
 function statusText(status: CodingSubagentStatus): string {
   switch (status) {
     case "launching":
-      return "启动中";
+      return t("coding.subagent.status.launching");
     case "running":
-      return "工作中";
+      return t("coding.subagent.status.running");
     case "waiting":
-      return "等待处理";
+      return t("coding.subagent.status.waiting");
     case "completed":
-      return "已完成";
+      return t("coding.subagent.status.completed");
     case "failed":
-      return "失败";
+      return t("coding.subagent.status.failed");
     case "cancelled":
-      return "已停止";
+      return t("coding.subagent.status.cancelled");
   }
 }
 
@@ -85,6 +89,7 @@ function SubagentStatusIcon({ status }: { status: CodingSubagentStatus }) {
 }
 
 function CopyTextButton({ text, label }: { text: string; label: string }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -99,7 +104,7 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
       variant="ghost"
       size="icon-xs"
       aria-label={label}
-      title={copied ? "已复制" : label}
+      title={copied ? t("coding.timeline.copied") : label}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -134,6 +139,7 @@ function SubagentRow({
   liveNowMs: number;
   onCancelSubagent?: (sessionId: string) => Promise<void> | void;
 }) {
+  const { t } = useT();
   const [cancelling, setCancelling] = useState(false);
   const isActive = subagent.status === "launching" || subagent.status === "running";
   const isFailed = subagent.status === "failed";
@@ -156,11 +162,11 @@ function SubagentRow({
   })();
 
   const rightStatusLabel = (() => {
-    if (subagent.status === "launching") return "启动中";
-    if (isWaiting) return "等待处理";
-    if (isFailed) return "失败";
-    if (isCancelled) return "已停止";
-    if (isActive) return elapsedLabel ?? "工作中";
+    if (subagent.status === "launching") return t("coding.subagent.status.launching");
+    if (isWaiting) return t("coding.subagent.status.waiting");
+    if (isFailed) return t("coding.subagent.status.failed");
+    if (isCancelled) return t("coding.subagent.status.cancelled");
+    if (isActive) return elapsedLabel ?? t("coding.subagent.status.running");
     return elapsedLabel;
   })();
 
@@ -180,7 +186,9 @@ function SubagentRow({
   const rowSummary = (
     <>
       <SubagentStatusIcon status={subagent.status} />
-      <span className="sr-only">{statusText(subagent.status)}：</span>
+      <span className="sr-only">
+        {t("coding.subagent.srStatus", { status: statusText(subagent.status) })}
+      </span>
       <span
         className={cn(
           "min-w-0 truncate",
@@ -193,11 +201,19 @@ function SubagentRow({
         {subagent.role}
       </span>
       {subagent.typeName && (
-        <MetaPill title={`类型：${subagent.typeName}`}>{subagent.typeName}</MetaPill>
+        <MetaPill title={t("coding.subagent.meta.type", { value: subagent.typeName })}>
+          {subagent.typeName}
+        </MetaPill>
       )}
-      {subagent.model && <MetaPill title={`模型：${subagent.model}`}>{subagent.model}</MetaPill>}
+      {subagent.model && (
+        <MetaPill title={t("coding.subagent.meta.model", { value: subagent.model })}>
+          {subagent.model}
+        </MetaPill>
+      )}
       {subagent.workspace && (
-        <MetaPill title={`工作区：${subagent.workspace}`}>{subagent.workspace}</MetaPill>
+        <MetaPill title={t("coding.subagent.meta.workspace", { value: subagent.workspace })}>
+          {subagent.workspace}
+        </MetaPill>
       )}
       {isActive && subagent.childActivity?.activeLabel && (
         <span
@@ -251,8 +267,8 @@ function SubagentRow({
               variant="ghost"
               size="icon-xs"
               disabled={cancelling}
-              aria-label={`停止子智能体 ${subagent.role}`}
-              title="停止子智能体"
+              aria-label={t("coding.subagent.stopAria", { role: subagent.role })}
+              title={t("coding.subagent.stopTitle")}
               className="mr-2 shrink-0 text-muted-foreground hover:text-destructive"
               onClick={async () => {
                 if (cancelling || !subagent.sessionId) return;
@@ -276,8 +292,8 @@ function SubagentRow({
             {subagent.prompt && (
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <span className="font-medium">任务说明</span>
-                  <CopyTextButton text={subagent.prompt} label="复制任务说明" />
+                  <span className="font-medium">{t("coding.subagent.promptHeading")}</span>
+                  <CopyTextButton text={subagent.prompt} label={t("coding.subagent.copyPrompt")} />
                 </div>
                 <div className="max-h-60 overflow-auto rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-sm text-foreground/90">
                   <Markdown text={subagent.prompt} />
@@ -288,7 +304,9 @@ function SubagentRow({
             {subagent.childActivity && subagent.childActivity.recentSteps.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <span className="font-medium text-muted-foreground">
-                  子智能体执行步骤（{subagent.childActivity.stepCount} 步）
+                  {t("coding.subagent.stepsHeading", {
+                    count: subagent.childActivity.stepCount,
+                  })}
                 </span>
                 <ol className="flex flex-col gap-1 rounded-lg border border-border/60 bg-background/80 px-3 py-2 font-mono text-xs text-muted-foreground">
                   {subagent.childActivity.recentSteps.map((step) => (
@@ -318,7 +336,9 @@ function SubagentRow({
 
             {subagent.followUps.length > 0 && (
               <div className="flex flex-col gap-1.5">
-                <span className="font-medium text-muted-foreground">后续消息</span>
+                <span className="font-medium text-muted-foreground">
+                  {t("coding.subagent.followUpsHeading")}
+                </span>
                 <ul className="flex flex-col gap-1.5">
                   {subagent.followUps.map((msg) => (
                     <li
@@ -341,8 +361,8 @@ function SubagentRow({
             {subagent.output && (
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <span className="font-medium">返回结果</span>
-                  <CopyTextButton text={subagent.output} label="复制返回结果" />
+                  <span className="font-medium">{t("coding.subagent.outputHeading")}</span>
+                  <CopyTextButton text={subagent.output} label={t("coding.subagent.copyOutput")} />
                 </div>
                 <div className="max-h-72 overflow-auto rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-sm text-foreground/90">
                   <Markdown text={subagent.output} />
@@ -351,9 +371,7 @@ function SubagentRow({
             )}
 
             {!subagent.output && !subagent.error && isActive && (
-              <p className="text-xs text-muted-foreground">
-                子智能体正在执行任务，完成后会向主 Agent 汇报结果…
-              </p>
+              <p className="text-xs text-muted-foreground">{t("coding.subagent.runningHint")}</p>
             )}
 
             {!subagent.output && !subagent.error && !isActive && subagent.launchNote && (
@@ -381,6 +399,7 @@ export function CodingSubagentsCard({
   onCancelSubagent?: (sessionId: string) => Promise<void> | void;
   className?: string;
 }) {
+  const { t } = useT();
   const summary = summarizeSubagents(subagents);
   const hasRunning = summary.running > 0;
 
@@ -400,11 +419,19 @@ export function CodingSubagentsCard({
     : Math.max(hasRunning ? 18 : 0, Math.round((finishedCount / summary.total) * 100));
 
   const headerStatusText = (() => {
-    if (summary.running > 1) return `${summary.running} 个并行工作中`;
-    if (summary.running === 1) return "工作中";
-    if (summary.waiting > 0) return "等待处理";
-    if (summary.allDone) return summary.total > 1 ? "全部完成" : "已完成";
-    if (summary.failed > 0) return `${summary.failed} 个失败`;
+    if (summary.running > 1) {
+      return t("coding.subagent.header.runningMulti", { count: summary.running });
+    }
+    if (summary.running === 1) return t("coding.subagent.status.running");
+    if (summary.waiting > 0) return t("coding.subagent.status.waiting");
+    if (summary.allDone) {
+      return summary.total > 1
+        ? t("coding.subagent.header.allDone")
+        : t("coding.subagent.status.completed");
+    }
+    if (summary.failed > 0) {
+      return t("coding.subagent.header.failedCount", { count: summary.failed });
+    }
     return undefined;
   })();
 
@@ -438,7 +465,7 @@ export function CodingSubagentsCard({
 
   return (
     <section
-      aria-label="子智能体"
+      aria-label={t("coding.subagent.cardTitle")}
       data-slot="coding-subagents-card"
       className={cn(
         "overflow-hidden rounded-xl border border-border bg-card text-card-foreground",
@@ -448,7 +475,7 @@ export function CodingSubagentsCard({
       <div className="flex items-center gap-2 px-3.5 py-2 text-xs">
         {headerIcon}
         <span className="min-w-0 flex-1 truncate">
-          <span className="font-medium text-foreground">子智能体</span>
+          <span className="font-medium text-foreground">{t("coding.subagent.cardTitle")}</span>
           {headerStatusText && (
             <span
               className={cn(
@@ -462,7 +489,9 @@ export function CodingSubagentsCard({
           )}
         </span>
         {summary.cancelled > 0 && (
-          <span className="shrink-0 text-muted-foreground/80">已停止 {summary.cancelled}</span>
+          <span className="shrink-0 text-muted-foreground/80">
+            {t("coding.subagent.cancelledCount", { count: summary.cancelled })}
+          </span>
         )}
         {summary.total > 1 && (
           <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
@@ -482,7 +511,7 @@ export function CodingSubagentsCard({
         />
       </div>
 
-      <ol aria-label="子智能体列表" className="divide-y divide-border/60">
+      <ol aria-label={t("coding.subagent.listAria")} className="divide-y divide-border/60">
         {subagents.map((subagent) => (
           <SubagentRow
             key={subagent.id}

@@ -196,6 +196,7 @@ import {
   pickProject as pickProjectFolder,
   showDesktopNotification,
 } from "../../lib/desktop.ts";
+import { t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
@@ -281,7 +282,7 @@ function sessionDisplayTitle(
     const firstAttachment = extractLocalAttachments(cleanedBase)[0];
     if (firstAttachment) return firstAttachment.name.slice(0, 60);
   }
-  return "新会话";
+  return t("coding.workspace.newSession");
 }
 
 export function CodingWorkspace({
@@ -308,6 +309,7 @@ export function CodingWorkspace({
   /** 首次挂载时本机项目、会话列表与上次对话恢复全部就绪后的回调，用来通知冷启动动画淡出。 */
   onInitialLoadReady?: () => void;
 }) {
+  const { t } = useT();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { sidebarOpen, setSidebarOpen, codingTitlebar, registerRightSidebarToggle } = useShell();
@@ -1260,7 +1262,7 @@ export function CodingWorkspace({
             return next;
           });
           if (isAgentAuthRequiredError(err)) {
-            onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+            onAuthRequired(err instanceof Error ? err.message : t("coding.main.cliSignInRequired"));
             return;
           }
           setLoadErrorsBySession((current) => ({
@@ -1285,7 +1287,7 @@ export function CodingWorkspace({
         }
       }
     },
-    [api, capabilitiesForPreset, defaultPresetId, onAuthRequired, rememberConfigTemplate],
+    [api, capabilitiesForPreset, defaultPresetId, onAuthRequired, rememberConfigTemplate, t],
   );
 
   const openSessionInTargetPane = useCallback(
@@ -1453,7 +1455,7 @@ export function CodingWorkspace({
       await action();
     } catch (err) {
       if (isAgentAuthRequiredError(err)) {
-        onAuthRequired(err instanceof Error ? err.message : "需要先登录本机 CLI");
+        onAuthRequired(err instanceof Error ? err.message : t("coding.main.cliSignInRequired"));
         return;
       }
       setError(failure);
@@ -1640,7 +1642,7 @@ export function CodingWorkspace({
       queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
       queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
     ]);
-    toast.success("已恢复对话");
+    toast.success(t("coding.workspace.unarchivedToast"));
   }
 
   const ensureSavedProject = useCallback(
@@ -2404,51 +2406,54 @@ export function CodingWorkspace({
     const actions: RowAction[] = [
       {
         key: "pin",
-        label: isPinned ? "取消置顶" : "置顶项目",
+        label: isPinned ? t("coding.workspace.unpin") : t("coding.workspace.pinProject"),
         icon: isPinned ? PinOff : Pin,
-        onSelect: () => void runAction(() => togglePinProject(path), "无法更新项目置顶状态。"),
+        onSelect: () =>
+          void runAction(() => togglePinProject(path), t("coding.workspace.pinProjectError")),
       },
       {
         key: "copy",
-        label: "复制",
+        label: t("coding.workspace.copy"),
         icon: Copy,
         children: [
           {
             key: "copy-name",
-            label: "复制项目名称",
+            label: t("coding.workspace.copyProjectName"),
             onSelect: () =>
               void navigator.clipboard
                 .writeText(projectName(path))
-                .catch(() => setError("无法复制项目名称。")),
+                .catch(() => setError(t("coding.workspace.copyProjectNameError"))),
           },
           {
             key: "copy-path",
-            label: "复制完整路径",
+            label: t("coding.workspace.copyFullPath"),
             onSelect: () =>
-              void navigator.clipboard.writeText(path).catch(() => setError("无法复制项目路径。")),
+              void navigator.clipboard
+                .writeText(path)
+                .catch(() => setError(t("coding.workspace.copyFullPathError"))),
           },
         ],
       },
       {
         key: "settings",
-        label: "项目设置与上下文",
+        label: t("coding.workspace.projectSettings"),
         icon: Gauge,
         children: [
           {
             key: "context-budget",
-            label: "查看上下文占用",
+            label: t("coding.workspace.viewContextBudget"),
             icon: Gauge,
             onSelect: () => openProjectContextBudget(path),
           },
           {
             key: "files",
-            label: "浏览文件",
+            label: t("coding.workspace.browseFiles"),
             icon: FolderOpen,
             onSelect: () => openRightFeature("files", { project: path }),
           },
           {
             key: "terminal",
-            label: "在终端中打开",
+            label: t("coding.workspace.openInTerminal"),
             icon: Terminal,
             disabled: !isDesktop,
             onSelect: () => openRightFeature("terminal", { project: path }),
@@ -2457,14 +2462,15 @@ export function CodingWorkspace({
       },
       {
         key: "reveal",
-        label: "在 Finder 中显示",
+        label: t("coding.workspace.revealInFinder"),
         icon: Folder,
         disabled: !isDesktop,
-        onSelect: () => void fileReveal(path).catch(() => setError("无法在 Finder 中显示。")),
+        onSelect: () =>
+          void fileReveal(path).catch(() => setError(t("coding.workspace.revealInFinderError"))),
       },
       {
         key: "delete",
-        label: "删除项目",
+        label: t("coding.workspace.deleteProject"),
         icon: Trash2,
         destructive: true,
         separatorBefore: true,
@@ -2489,32 +2495,38 @@ export function CodingWorkspace({
     const actions: RowAction[] = [
       {
         key: "rename",
-        label: "重命名",
+        label: t("coding.workspace.rename"),
         icon: Pencil,
         onSelect: () => setRenameTarget(info),
       },
       {
         key: "pin-session",
-        label: pinned ? "取消置顶" : "置顶此对话",
+        label: pinned ? t("coding.workspace.unpin") : t("coding.workspace.pinSession"),
         icon: pinned ? PinOff : Pin,
-        onSelect: () => void runAction(() => togglePinSession(info), "无法更新对话置顶状态。"),
+        onSelect: () =>
+          void runAction(() => togglePinSession(info), t("coding.workspace.pinSessionError")),
       },
     ];
 
     if (projectPath) {
       actions.push({
         key: "pin-project",
-        label: projectPinned ? "取消置顶整个项目" : "置顶整个项目",
+        label: projectPinned
+          ? t("coding.workspace.unpinWholeProject")
+          : t("coding.workspace.pinWholeProject"),
         icon: projectPinned ? PinOff : Pin,
         onSelect: () =>
-          void runAction(() => togglePinProject(projectPath), "无法更新项目置顶状态。"),
+          void runAction(
+            () => togglePinProject(projectPath),
+            t("coding.workspace.pinProjectError"),
+          ),
       });
     }
 
     if (!archived) {
       actions.push({
         key: "unread",
-        label: isUnread ? "标为已读" : "标为未读",
+        label: isUnread ? t("coding.workspace.markRead") : t("coding.workspace.markUnread"),
         icon: isUnread ? MailOpen : Mail,
         onSelect: () =>
           setUnreadSessionIds((current) =>
@@ -2527,33 +2539,35 @@ export function CodingWorkspace({
 
     actions.push({
       key: "copy",
-      label: "复制",
+      label: t("coding.workspace.copy"),
       icon: Copy,
       separatorBefore: true,
       children: [
         {
           key: "copy-title",
-          label: "复制标题",
+          label: t("coding.workspace.copyTitle"),
           onSelect: () =>
-            void navigator.clipboard.writeText(title).catch(() => setError("无法复制对话标题。")),
+            void navigator.clipboard
+              .writeText(title)
+              .catch(() => setError(t("coding.workspace.copyTitleError"))),
         },
         {
           key: "copy-id",
-          label: "复制会话 ID",
+          label: t("coding.workspace.copySessionId"),
           onSelect: () =>
             void navigator.clipboard
               .writeText(info.sessionId)
-              .catch(() => setError("无法复制会话 ID。")),
+              .catch(() => setError(t("coding.workspace.copySessionIdError"))),
         },
         ...(info.cwd
           ? [
               {
                 key: "copy-cwd",
-                label: "复制工作目录",
+                label: t("coding.workspace.copyCwd"),
                 onSelect: () =>
                   void navigator.clipboard
                     .writeText(info.cwd)
-                    .catch(() => setError("无法复制工作目录。")),
+                    .catch(() => setError(t("coding.workspace.copyCwdError"))),
               },
             ]
           : []),
@@ -2563,13 +2577,13 @@ export function CodingWorkspace({
     if (!archived) {
       actions.push({
         key: "split",
-        label: "分屏",
+        label: t("coding.workspace.split"),
         icon: Columns2,
         disabled: splitDisabled,
         children: [
           {
             key: "split-right",
-            label: "在右侧分屏打开",
+            label: t("coding.workspace.splitRight"),
             icon: Columns2,
             disabled: splitDisabled,
             onSelect: () =>
@@ -2587,7 +2601,7 @@ export function CodingWorkspace({
           },
           {
             key: "split-bottom",
-            label: "在下方分屏打开",
+            label: t("coding.workspace.splitBottom"),
             icon: Rows2,
             disabled: splitDisabled,
             onSelect: () =>
@@ -2610,18 +2624,20 @@ export function CodingWorkspace({
     actions.push(
       {
         key: archived ? "unarchive" : "archive",
-        label: archived ? "恢复对话" : "归档",
+        label: archived ? t("coding.workspace.restoreSession") : t("coding.workspace.archive"),
         icon: archived ? ArchiveRestore : Archive,
         separatorBefore: true,
         onSelect: () =>
           void runAction(
             () => (archived ? unarchiveSession(info) : archiveSession(info)),
-            archived ? "无法恢复对话。" : "无法归档对话。",
+            archived
+              ? t("coding.workspace.restoreSessionError")
+              : t("coding.workspace.archiveSessionError"),
           ),
       },
       {
         key: "delete",
-        label: "删除",
+        label: t("coding.workspace.delete"),
         icon: Trash2,
         destructive: true,
         onSelect: () => setDeleteTarget(info),
@@ -2671,10 +2687,10 @@ export function CodingWorkspace({
       setDraggingPayload({
         kind: "sidebar-new-chat",
         project: projectPath,
-        title: "新聊天",
+        title: t("coding.workspace.newChat"),
       });
     },
-    [busy],
+    [busy, t],
   );
 
   const getPaneMeta = useCallback(
@@ -2699,14 +2715,14 @@ export function CodingWorkspace({
       }
       if (pane.content.kind === "draft") {
         return {
-          title: "新聊天",
+          title: t("coding.workspace.newChat"),
           projectLabel: pane.content.project ? projectName(pane.content.project) : undefined,
           projectPath: pane.content.project ?? undefined,
         };
       }
-      return { title: "未打开会话" };
+      return { title: t("coding.workspace.noOpenSession") };
     },
-    [findSessionMeta, pendingApprovalSessionIds, sessions, unreadSessionIds],
+    [findSessionMeta, pendingApprovalSessionIds, sessions, t, unreadSessionIds],
   );
 
   const handleStartPaneDrag = useCallback(
@@ -2860,7 +2876,7 @@ export function CodingWorkspace({
           void runAction(async () => {
             const path = await pickProject();
             if (path) selectProjectInPane(pane.id, path);
-          }, "无法选择项目目录。")
+          }, t("coding.workspace.pickProjectError"))
         }
         sessionId={paneSession?.sessionId}
         sessionPresetId={paneSession?.presetId}
@@ -3070,21 +3086,21 @@ export function CodingWorkspace({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="新聊天"
+                    aria-label={t("coding.workspace.newChat")}
                     disabled={busy}
                     onClick={() => openDraft(null)}
                   >
                     <SquarePen />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>新聊天</TooltipContent>
+                <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
               </Tooltip>
             )}
             {pluginsView ? (
               <>
                 {!sidebarOpen && (
                   <Button variant="ghost" size="sm" onClick={closePluginsView}>
-                    返回对话
+                    {t("coding.workspace.backToChat")}
                   </Button>
                 )}
                 <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
@@ -3092,12 +3108,14 @@ export function CodingWorkspace({
                   {pluginsContextProject ? (
                     <>
                       <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
-                      上下文占用 · {projectName(pluginsContextProject)}
+                      {t("coding.workspace.contextBudgetTitle", {
+                        project: projectName(pluginsContextProject),
+                      })}
                     </>
                   ) : (
                     <>
                       <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-                      插件
+                      {t("coding.workspace.plugins")}
                     </>
                   )}
                 </span>
@@ -3134,7 +3152,11 @@ export function CodingWorkspace({
                       variant="ghost"
                       size="icon"
                       className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                      aria-label={sessionOpen ? "收起会话面板" : "展开会话面板"}
+                      aria-label={
+                        sessionOpen
+                          ? t("coding.workspace.collapseSessionPanel")
+                          : t("coding.workspace.expandSessionPanel")
+                      }
                       aria-expanded={sessionOpen}
                       aria-controls={sessionOpen ? "coding-session" : undefined}
                       onClick={() => setSessionOpen((open) => !open)}
@@ -3142,7 +3164,11 @@ export function CodingWorkspace({
                       <LayoutList />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>{sessionOpen ? "收起会话面板" : "展开会话面板"}</TooltipContent>
+                  <TooltipContent>
+                    {sessionOpen
+                      ? t("coding.workspace.collapseSessionPanel")
+                      : t("coding.workspace.expandSessionPanel")}
+                  </TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -3150,7 +3176,11 @@ export function CodingWorkspace({
                       variant="ghost"
                       size="icon"
                       className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                      aria-label={rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                      aria-label={
+                        rightPanelOpen
+                          ? t("coding.workspace.collapseRightPanel")
+                          : t("coding.workspace.expandRightPanel")
+                      }
                       aria-expanded={rightPanelOpen}
                       aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
                       onClick={toggleRightPanel}
@@ -3159,7 +3189,9 @@ export function CodingWorkspace({
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {rightPanelOpen ? "收起右边栏" : "展开右边栏"}
+                    {rightPanelOpen
+                      ? t("coding.workspace.collapseRightPanel")
+                      : t("coding.workspace.expandRightPanel")}
                     <KbdGroup>
                       <Kbd>⌘</Kbd>
                       <Kbd>]</Kbd>
@@ -3194,7 +3226,7 @@ export function CodingWorkspace({
         >
           <aside
             inert={rightExpanded || !sidebarOpen}
-            aria-label="项目和会话"
+            aria-label={t("coding.workspace.sidebarAria")}
             data-surface="sidebar"
             className={`isolate flex h-full min-h-0 flex-col bg-sidebar ${rightExpanded ? "invisible" : ""}`}
           >
@@ -3209,7 +3241,7 @@ export function CodingWorkspace({
                   onDragEnd={clearDrag}
                   onClick={() => openDraft(null)}
                 >
-                  <SquarePen /> 新聊天
+                  <SquarePen /> {t("coding.workspace.newChat")}
                 </Button>
                 {sidebarViewPrefs.filters.showPlugins && (
                   <Button
@@ -3222,7 +3254,7 @@ export function CodingWorkspace({
                     aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
                     onClick={openGlobalPlugins}
                   >
-                    <Puzzle /> 插件
+                    <Puzzle /> {t("coding.workspace.plugins")}
                   </Button>
                 )}
               </header>
@@ -3267,11 +3299,11 @@ export function CodingWorkspace({
                 onPickProject={() =>
                   void runAction(async () => {
                     await pickProject();
-                  }, "无法选择项目目录。")
+                  }, t("coding.workspace.pickProjectError"))
                 }
                 onOpenSession={(item) => {
                   if (item.archived) {
-                    toast.info("该对话已归档，点击恢复后可继续对话");
+                    toast.info(t("coding.workspace.archivedInfoToast"));
                     return;
                   }
                   void loadExistingSession(
@@ -3296,10 +3328,16 @@ export function CodingWorkspace({
                 }}
                 onDragSessionEnd={clearDrag}
                 onQuickArchive={(info) =>
-                  void runAction(() => archiveSession(info), "无法归档对话。")
+                  void runAction(
+                    () => archiveSession(info),
+                    t("coding.workspace.archiveSessionError"),
+                  )
                 }
                 onQuickUnarchive={(info) =>
-                  void runAction(() => unarchiveSession(info), "无法恢复对话。")
+                  void runAction(
+                    () => unarchiveSession(info),
+                    t("coding.workspace.restoreSessionError"),
+                  )
                 }
                 onReorderProject={handleReorderProject}
                 onReorderSession={handleReorderSession}
@@ -3321,7 +3359,7 @@ export function CodingWorkspace({
         </CodingSidebarPanel>
 
         <ResizableHandle
-          aria-label="调整 Coding 左栏宽度"
+          aria-label={t("coding.workspace.resizeLeftAria")}
           disabled={rightExpanded || !sidebarOpen}
           className={sidebarOpen ? "hover:bg-ring" : "invisible w-0"}
         />
@@ -3440,7 +3478,7 @@ export function CodingWorkspace({
         </ResizablePanel>
 
         <ResizableHandle
-          aria-label="调整右侧面板宽度"
+          aria-label={t("coding.workspace.resizeRightAria")}
           disabled={rightExpanded || !rightPanelVisible}
           className={rightPanelVisible ? "hover:bg-ring" : "invisible w-0"}
         />
@@ -3479,7 +3517,7 @@ export function CodingWorkspace({
             onOpenInTerminal={(targetProject, dir) =>
               openRightFeature("terminal", {
                 project: targetProject,
-                title: dir.split("/").filter(Boolean).at(-1) ?? "终端",
+                title: dir.split("/").filter(Boolean).at(-1) ?? t("coding.workspace.terminal"),
                 command: `cd ${shellQuote(dir)}`,
               })
             }
@@ -3495,30 +3533,33 @@ export function CodingWorkspace({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除对话？</AlertDialogTitle>
+            <AlertDialogTitle>{t("coding.workspace.deleteDialogTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              「
-              {deleteTarget
-                ? sessionDisplayTitle(
-                    deleteTarget,
-                    sessions[deleteTarget.sessionId],
-                    findSessionMeta(deleteTarget),
-                  )
-                : ""}
-              」将从 SoloLab 中永久移除，此操作无法撤销。
+              {t("coding.workspace.deleteDialogDesc", {
+                title: deleteTarget
+                  ? sessionDisplayTitle(
+                      deleteTarget,
+                      sessions[deleteTarget.sessionId],
+                      findSessionMeta(deleteTarget),
+                    )
+                  : "",
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 if (deleteTarget) {
-                  void runAction(() => deleteSession(deleteTarget), "无法删除对话。");
+                  void runAction(
+                    () => deleteSession(deleteTarget),
+                    t("coding.workspace.deleteSessionError"),
+                  );
                 }
               }}
             >
-              删除对话
+              {t("coding.main.deleteSession")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -3530,7 +3571,10 @@ export function CodingWorkspace({
           if (!open) setDeleteProjectTarget(undefined);
         }}
         onConfirm={(path) => {
-          void runAction(() => confirmDeleteProject(path), "无法删除项目。");
+          void runAction(
+            () => confirmDeleteProject(path),
+            t("coding.workspace.deleteProjectError"),
+          );
         }}
       />
 
@@ -3550,7 +3594,10 @@ export function CodingWorkspace({
         }}
         onSave={(title) => {
           if (renameTarget) {
-            void runAction(() => renameSession(renameTarget, title), "无法重命名对话。");
+            void runAction(
+              () => renameSession(renameTarget, title),
+              t("coding.workspace.renameSessionError"),
+            );
           }
         }}
       />

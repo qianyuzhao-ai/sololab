@@ -1,4 +1,5 @@
 import type { ToolCallContent } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 import type {
   AcpSubagentSnapshot,
   AgentSessionState,
@@ -92,19 +93,20 @@ const EXPLICIT_SPAWN_NAME_RE =
   /^(?:invoke_subagent|spawn_agent|launch_subagent|create_subagent|dispatch_agent)$/i;
 const GENERIC_SPAWN_NAME_RE = /^(?:Agent|Task)$/i;
 const EXPLICIT_SPAWN_TITLE_RE =
-  /^(?:(?:Run\s+)?(?:invoke_subagent|spawn_agent|launch_subagent|create_subagent|dispatch_agent)|派出子智能体)$/i;
+  /^(?:(?:Run\s+)?(?:invoke_subagent|spawn_agent|launch_subagent|create_subagent|dispatch_agent)|派出子智能体|Spawn subagent)$/i;
 const GENERIC_SPAWN_TITLE_RE = /^(?:Run\s+)?(?:Agent|Task)$/i;
 
 const SEND_MESSAGE_NAME_RE = /^(?:send_message|send_input|SendMessage)$/i;
 const SEND_MESSAGE_TITLE_RE =
-  /^(?:(?:Run\s+)?(?:send_message|send_input|SendMessage)|向子智能体发消息)$/i;
+  /^(?:(?:Run\s+)?(?:send_message|send_input|SendMessage)|向子智能体发消息|Message subagent)$/i;
 
 const WAIT_AGENT_NAME_RE = /^(?:wait_agent|wait_subagent)$/i;
-const WAIT_AGENT_TITLE_RE = /^(?:(?:Run\s+)?(?:wait_agent|wait_subagent)|等待子智能体)$/i;
+const WAIT_AGENT_TITLE_RE =
+  /^(?:(?:Run\s+)?(?:wait_agent|wait_subagent)|等待子智能体|Wait for subagent)$/i;
 
 const MANAGE_SUBAGENTS_NAME_RE = /^(?:manage_subagents|close_agent)$/i;
 const MANAGE_SUBAGENTS_TITLE_RE =
-  /^(?:(?:Run\s+)?(?:manage_subagents|close_agent)|管理子智能体|关闭子智能体)$/i;
+  /^(?:(?:Run\s+)?(?:manage_subagents|close_agent)|管理子智能体|关闭子智能体|Manage subagents|Close subagent)$/i;
 
 const CONVERSATION_ID_TEXT_RE =
   /(?:conversation[_\s-]?id|session[_\s-]?id|subagent[_\s-]?id|agent[_\s-]?id)\s*[:=]\s*["'`]?([a-zA-Z0-9][a-zA-Z0-9._:-]{3,})["'`]?/i;
@@ -220,7 +222,7 @@ export function subagentDisplayName(
     ]);
     if (role) return role;
   }
-  return "子智能体";
+  return t("coding.subagent.defaultRole");
 }
 
 function isSendMessageToolCall(item: Pick<AgentToolCallItem, "name" | "title">): boolean {
@@ -409,7 +411,7 @@ function summarizeChildSession(
       } else if (item.type === "thought" && item.text.trim()) {
         stepCount += 1;
         if (!activeLabel && snapshot?.state === "running") {
-          activeLabel = "思考中";
+          activeLabel = t("coding.subagent.thinking");
         }
       } else if (item.type === "agentMessage" && item.text.trim()) {
         latestReply = item.text.trim();
@@ -529,7 +531,7 @@ export function extractTurnSubagents(
         (input && pickString(input, ["Role", "role", "description", "nickname", "name"])) ??
         snapshot?.title ??
         (input && pickString(input, ["TypeName", "typeName", "subagent_type", "agent_type"])) ??
-        "子智能体";
+        t("coding.subagent.defaultRole");
       const typeName =
         input && pickString(input, ["TypeName", "typeName", "subagent_type", "agent_type"]);
       const model = normalizeOptionalTag(input && pickString(input, ["Model", "model"]));
@@ -544,7 +546,7 @@ export function extractTurnSubagents(
       let error: string | undefined;
       if (item.status === "failed") {
         status = "failed";
-        error = readableOutput || "派发子智能体失败";
+        error = readableOutput || t("coding.subagent.spawnFailed");
       } else if (item.status === "pending" || item.status === "in_progress") {
         status = background ? "launching" : "running";
       } else if (snapshot?.state) {
@@ -716,7 +718,7 @@ export function extractTurnSubagents(
       subagents.push({
         id: snapshot.sessionId,
         sessionId: snapshot.sessionId,
-        role: snapshot.title || "子智能体",
+        role: snapshot.title || t("coding.subagent.defaultRole"),
         ...(snapshot.description ? { prompt: snapshot.description } : {}),
         ...(latestReply ? { output: latestReply } : {}),
         ...(mapped.error ? { error: mapped.error } : {}),

@@ -19,6 +19,7 @@ import {
   type ToolKind,
   type UsageUpdate,
 } from "@sololab/desktop/api";
+import { t } from "../i18n/index.ts";
 import { toolLabel } from "../tool-labels.ts";
 import { stripInjectedMentionsText } from "./agent-mentions.ts";
 import { stripLocalAttachmentsText } from "./local-attachments.ts";
@@ -670,7 +671,7 @@ function resolveToolTitle(
       if (labeled !== rawTitle) return labeled;
     }
   }
-  return rawTitle || (rawName ? toolLabel(rawName) : "") || "工具调用";
+  return rawTitle || (rawName ? toolLabel(rawName) : "") || t("coding.tool.fallbackTitle");
 }
 
 const CREATED_AT_RE = /Created At:\s*(\d{4}-\d{2}-\d{2}T[^\s\r\n]+)/;

@@ -93,6 +93,7 @@ import {
   subagentDisplayName,
 } from "../../lib/coding/subagent.ts";
 import { readWorkspaceFile } from "../../lib/desktop.ts";
+import { t, useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
@@ -135,6 +136,7 @@ export function CodingTimeline({
   /** 停止支持取消的 ACP 原生子智能体会话。 */
   onCancelSubagent?: (sessionId: string) => Promise<void> | void;
 }) {
+  const { t } = useT();
   const durationMs =
     startedAtMs != null && completedAtMs != null && completedAtMs >= startedAtMs
       ? completedAtMs - startedAtMs
@@ -300,7 +302,7 @@ export function CodingTimeline({
         : leadingUserGroupIndex;
 
   return (
-    <ol aria-label="对话记录" className="flex flex-col gap-5">
+    <ol aria-label={t("coding.timeline.listAria")} className="flex flex-col gap-5">
       {planAnchorIndex < 0 && anchoredCards}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
@@ -415,7 +417,11 @@ export function CodingTimeline({
           : groupDurationMs !== undefined
             ? formatDuration(groupDurationMs)
             : undefined;
-        const baseTitle = ["执行过程", durationText, `${activity.length} 项`]
+        const baseTitle = [
+          t("coding.timeline.activity"),
+          durationText,
+          t("coding.timeline.activityItems", { count: activity.length }),
+        ]
           .filter(Boolean)
           .join(" · ");
         const closedTitle = activeLabel ? `${baseTitle} · ${activeLabel}` : baseTitle;
@@ -426,7 +432,10 @@ export function CodingTimeline({
               openTitle={activeLabel ? baseTitle : undefined}
               status={isActiveSegment || runningTool ? "in_progress" : undefined}
             >
-              <ol aria-label="执行步骤" className="flex min-w-0 flex-col gap-2">
+              <ol
+                aria-label={t("coding.timeline.stepsAria")}
+                className="flex min-w-0 flex-col gap-2"
+              >
                 {activityItems}
               </ol>
             </Step>
@@ -456,6 +465,8 @@ function UserMessage({
   onResend?: Resend;
   resendDisabled?: boolean;
 }) {
+  const { t, locale } = useT();
+  const intlLocale = locale === "en" ? "en-US" : "zh-CN";
   const [edit, setEdit] = useState<string>();
   const rawText = blocks
     .filter((part): part is Extract<AgentPromptInput, { type: "text" }> => part.type === "text")
@@ -498,7 +509,7 @@ function UserMessage({
                 {text && <Markdown text={text} />}
                 {(mentions.length > 0 || localAttachments.length > 0 || nonText.length > 0) && (
                   <ul
-                    aria-label="已发送的附件"
+                    aria-label={t("coding.timeline.sentAttachmentsAria")}
                     className="mt-2 flex flex-wrap items-end gap-2 first:mt-0"
                   >
                     {mentions.map((mention) => {
@@ -534,7 +545,7 @@ function UserMessage({
           ) : (
             <Textarea
               className="w-96 max-w-full"
-              aria-label="编辑消息"
+              aria-label={t("coding.timeline.editMessageAria")}
               value={edit}
               disabled={resendDisabled}
               onChange={(event) => setEdit(event.target.value)}
@@ -550,8 +561,8 @@ function UserMessage({
             {edit === undefined ? (
               <>
                 {time && (
-                  <time dateTime={time.toISOString()} title={time.toLocaleString()}>
-                    {time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                  <time dateTime={time.toISOString()} title={time.toLocaleString(intlLocale)}>
+                    {time.toLocaleTimeString(intlLocale, { hour: "numeric", minute: "2-digit" })}
                   </time>
                 )}
                 <CopyMessageButton text={text} />
@@ -559,8 +570,8 @@ function UserMessage({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    aria-label="编辑并重新发送"
-                    title="编辑并重新发送"
+                    aria-label={t("coding.timeline.editAndResend")}
+                    title={t("coding.timeline.editAndResend")}
                     disabled={resendDisabled}
                     onClick={() => setEdit(text)}
                   >
@@ -571,14 +582,14 @@ function UserMessage({
             ) : (
               <>
                 <Button variant="ghost" size="xs" onClick={() => setEdit(undefined)}>
-                  取消
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   size="xs"
                   disabled={resendDisabled || !edit.trim()}
                   onClick={() => void resend()}
                 >
-                  重新发送
+                  {t("coding.timeline.resend")}
                 </Button>
               </>
             )}
@@ -605,26 +616,33 @@ function attachmentKey(part: Exclude<AgentPromptInput, { type: "text" }>, index:
 }
 
 function CopyMessageButton({ text }: { text: string }) {
-  const [copyStatus, setCopyStatus] = useState("");
+  const { t } = useT();
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyStatus =
+    copyState === "copied"
+      ? t("coding.timeline.copied")
+      : copyState === "failed"
+        ? t("coding.timeline.copyFailed")
+        : "";
   return (
     <>
       <Button
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="复制内容"
-        title={copyStatus || "复制内容"}
+        aria-label={t("coding.timeline.copyContent")}
+        title={copyStatus || t("coding.timeline.copyContent")}
         disabled={!text}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(text);
-            setCopyStatus("已复制");
+            setCopyState("copied");
           } catch {
-            setCopyStatus("复制失败");
+            setCopyState("failed");
           }
         }}
       >
-        {copyStatus === "已复制" ? <Check /> : <Copy />}
+        {copyState === "copied" ? <Check /> : <Copy />}
       </Button>
       <span role="status" className="sr-only">
         {copyStatus}
@@ -634,6 +652,8 @@ function CopyMessageButton({ text }: { text: string }) {
 }
 
 function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
+  const { t, locale } = useT();
+  const intlLocale = locale === "en" ? "en-US" : "zh-CN";
   const [now, setNow] = useState(Date.now);
   const elapsedMinutes = Math.max(0, Math.floor((now - completedAtMs) / 60_000));
 
@@ -647,12 +667,12 @@ function ReplyTime({ completedAtMs }: { completedAtMs: number }) {
   const time = new Date(completedAtMs);
   const label =
     elapsedMinutes === 0
-      ? "刚刚"
+      ? t("coding.timeline.justNow")
       : elapsedMinutes < 60
-        ? `${elapsedMinutes} 分钟前`
-        : time.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+        ? t("coding.timeline.minutesAgo", { count: elapsedMinutes })
+        : time.toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" });
   return (
-    <time dateTime={time.toISOString()} title={time.toLocaleString("zh-CN")}>
+    <time dateTime={time.toISOString()} title={time.toLocaleString(intlLocale)}>
       {label}
     </time>
   );
@@ -673,7 +693,10 @@ function activityStartMs(activity: readonly AgentTimelineItem[]): number | undef
 function formatLiveElapsed(ms: number): string {
   const seconds = Math.max(1, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+  return t("coding.tool.durationMinSec", {
+    minutes: Math.floor(seconds / 60),
+    seconds: seconds % 60,
+  });
 }
 
 function activityDurationMs(activity: readonly AgentTimelineItem[]): number | undefined {
@@ -703,15 +726,17 @@ function activeActivityLabel(
 ): string | undefined {
   if (runningTool) {
     if (isSubagentSpawnToolCall(runningTool)) {
-      return `子智能体 · ${subagentDisplayName(runningTool)}`;
+      return t("coding.timeline.subagentActivity", { name: subagentDisplayName(runningTool) });
     }
     if (runningTool.title) return runningTool.title;
   }
   const last = activity.at(-1);
   if (!last) return undefined;
-  if (last.type === "thought") return "思考中";
+  if (last.type === "thought") return t("coding.subagent.thinking");
   if (last.type === "toolCall") {
-    return isSubagentSpawnToolCall(last) ? `子智能体 · ${subagentDisplayName(last)}` : last.title;
+    return isSubagentSpawnToolCall(last)
+      ? t("coding.timeline.subagentActivity", { name: subagentDisplayName(last) })
+      : last.title;
   }
   return undefined;
 }
@@ -777,14 +802,14 @@ function renderToolContent(entry: ToolCallContent, index: number): ReactNode {
   if (entry.type === "terminal") {
     return (
       <p key={`term-${entry.terminalId}-${index}`} className="text-xs text-muted-foreground">
-        终端输出（{entry.terminalId}）
+        {t("coding.timeline.terminalOutput", { id: entry.terminalId })}
       </p>
     );
   }
   if (entry.type === "session") {
     return (
       <p key={`session-${entry.sessionId}-${index}`} className="text-xs text-muted-foreground">
-        关联子会话（{entry.sessionId}）
+        {t("coding.timeline.linkedSession", { id: entry.sessionId })}
       </p>
     );
   }
@@ -793,13 +818,15 @@ function renderToolContent(entry: ToolCallContent, index: number): ReactNode {
 
 function renderContentBlock(block: ContentBlock, index: number): ReactNode {
   if (block.type === "text") {
-    return block.text ? <Output key={`text-${index}`} title="输出" text={block.text} /> : null;
+    return block.text ? (
+      <Output key={`text-${index}`} title={t("coding.timeline.output")} text={block.text} />
+    ) : null;
   }
   if (block.type === "image") {
     return (
       <MediaAttachment
         key={`img-${index}`}
-        title="图片"
+        title={t("coding.timeline.image")}
         image={`data:${block.mimeType};base64,${block.data}`}
         icon={<Image aria-hidden="true" />}
       />
@@ -831,7 +858,11 @@ function renderContentBlock(block: ContentBlock, index: number): ReactNode {
     );
   }
   return (
-    <MediaAttachment key={`audio-${index}`} title="音频" icon={<AudioLines aria-hidden="true" />} />
+    <MediaAttachment
+      key={`audio-${index}`}
+      title={t("coding.timeline.audio")}
+      icon={<AudioLines aria-hidden="true" />}
+    />
   );
 }
 
@@ -852,6 +883,7 @@ function TimelineItem({
   onAnswer?: Resend;
   answerDisabled?: boolean;
 }) {
+  const { t } = useT();
   switch (item.type) {
     case "agentMessage": {
       const duration =
@@ -866,7 +898,11 @@ function TimelineItem({
         <li>
           <Message data-selectable className="group/agent-message text-base">
             <MessageContent className={progress ? "gap-1.5 text-foreground" : "gap-3"}>
-              {progress && <MessageHeader className="px-0">进度更新</MessageHeader>}
+              {progress && (
+                <MessageHeader className="px-0">
+                  {t("coding.timeline.progressUpdate")}
+                </MessageHeader>
+              )}
               {item.text && <Markdown text={item.text} />}
               {mediaBlocks.length > 0 && (
                 <div className="flex flex-col gap-2">
@@ -877,7 +913,9 @@ function TimelineItem({
                 <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/agent-message:opacity-100 group-focus-within/agent-message:opacity-100">
                   <CopyMessageButton text={item.text} />
                   {!hideDuration && duration !== undefined && (
-                    <span>用时 {formatDuration(duration)}</span>
+                    <span>
+                      {t("coding.timeline.duration", { duration: formatDuration(duration) })}
+                    </span>
                   )}
                   {item.completedAtMs != null && <ReplyTime completedAtMs={item.completedAtMs} />}
                 </MessageFooter>
@@ -894,8 +932,12 @@ function TimelineItem({
       return (
         <Step
           icon={<Brain />}
-          title={summary ? `思考过程 · ${summary}` : "思考过程"}
-          openTitle="思考过程"
+          title={
+            summary
+              ? t("coding.timeline.thoughtWithSummary", { summary })
+              : t("coding.timeline.thought")
+          }
+          openTitle={t("coding.timeline.thought")}
         >
           <Markdown text={item.text} />
         </Step>
@@ -933,13 +975,13 @@ function TimelineItem({
         Boolean(outputText);
       const detail =
         item.status === "failed"
-          ? "失败"
+          ? t("coding.timeline.statusFailed")
           : item.status === "pending"
-            ? "等待中"
+            ? t("coding.timeline.statusPending")
             : item.locations.length === 1
               ? item.locations[0]?.path.split("/").pop()
               : item.locations.length > 1
-                ? `${item.locations.length} 个位置`
+                ? t("coding.timeline.locationsCount", { count: item.locations.length })
                 : undefined;
       return (
         <Step icon={toolIcon(item.kind)} title={item.title} status={item.status} detail={detail}>
@@ -955,9 +997,9 @@ function TimelineItem({
                   ))}
                 </ul>
               )}
-              {inputText && <Output title="参数" text={inputText} />}
+              {inputText && <Output title={t("coding.timeline.params")} text={inputText} />}
               {item.content.map((entry, index) => renderToolContent(entry, index))}
-              {outputText && <Output title="结果" text={outputText} />}
+              {outputText && <Output title={t("coding.timeline.result")} text={outputText} />}
             </>
           ) : undefined}
         </Step>
@@ -968,13 +1010,13 @@ function TimelineItem({
     case "compaction":
       return (
         <li
-          title="上面的对话已整理成摘要，后面的回复基于摘要继续"
+          title={t("coding.timeline.compactedTooltip")}
           className="my-2 flex items-center gap-3 text-xs text-muted-foreground"
         >
           <span aria-hidden="true" className="h-px flex-1 bg-border" />
           <span className="flex shrink-0 items-center gap-1.5">
             <FoldVertical aria-hidden="true" className="size-3.5" />
-            已压缩上下文
+            {t("coding.timeline.compacted")}
           </span>
           <span aria-hidden="true" className="h-px flex-1 bg-border" />
         </li>
@@ -1022,6 +1064,7 @@ export function UserAttachment({
   part: Exclude<AgentPromptInput, { type: "text" }>;
   imageClassName?: string;
 }) {
+  const { t } = useT();
   const path =
     part.type === "localImage"
       ? part.path
@@ -1052,7 +1095,9 @@ export function UserAttachment({
       const current = preview?.path === part.path ? preview : undefined;
       return (
         <MediaAttachment
-          title={current?.error ? "无法预览图片" : "图片"}
+          title={
+            current?.error ? t("coding.timeline.imagePreviewError") : t("coding.timeline.image")
+          }
           image={current?.image}
           icon={<Image aria-hidden="true" />}
           imageClassName={imageClassName}
@@ -1067,7 +1112,11 @@ export function UserAttachment({
         : fallbackLocal?.image;
       return (
         <MediaAttachment
-          title={fallbackLocal?.error ? "无法预览图片" : "图片"}
+          title={
+            fallbackLocal?.error
+              ? t("coding.timeline.imagePreviewError")
+              : t("coding.timeline.image")
+          }
           image={dataUrl}
           icon={<Image aria-hidden="true" />}
           imageClassName={imageClassName}
@@ -1079,7 +1128,7 @@ export function UserAttachment({
       return (
         <MediaAttachment
           title={part.name}
-          description={`引用 · ${part.uri}`}
+          description={t("coding.timeline.referencePrefix", { uri: part.uri })}
           icon={<Link aria-hidden="true" />}
         />
       );
@@ -1087,12 +1136,17 @@ export function UserAttachment({
       return (
         <MediaAttachment
           title={part.resource.uri.split("/").pop() || part.resource.uri}
-          description={`资源 · ${part.resource.uri}`}
+          description={t("coding.timeline.resourcePrefix", { uri: part.resource.uri })}
           icon={<Link aria-hidden="true" />}
         />
       );
     case "audio":
-      return <MediaAttachment title="音频" icon={<AudioLines aria-hidden="true" />} />;
+      return (
+        <MediaAttachment
+          title={t("coding.timeline.audio")}
+          icon={<AudioLines aria-hidden="true" />}
+        />
+      );
   }
 }
 
@@ -1111,6 +1165,7 @@ function MediaAttachment({
   imageClassName?: string;
   thumbnailOnly?: boolean;
 }) {
+  const { t } = useT();
   const [failedImage, setFailedImage] = useState<string>();
   const [previewOpen, setPreviewOpen] = useState(false);
   const preview =
@@ -1155,8 +1210,8 @@ function MediaAttachment({
         )}
         {previewSrc && (
           <AttachmentTrigger
-            aria-label={`预览${title}`}
-            title="点击查看大图"
+            aria-label={t("coding.timeline.previewAria", { title })}
+            title={t("coding.timeline.clickToZoom")}
             className="cursor-zoom-in rounded-xl"
             onClick={() => setPreviewOpen(true)}
             onDoubleClick={() => setPreviewOpen(true)}
@@ -1176,12 +1231,17 @@ function MediaAttachment({
 }
 
 function Output({ title, text }: { title: string; text: string }) {
+  const { t } = useT();
   return (
     <CodeBlock size="sm">
       <CodeBlockHeader>
         <CodeBlockTitle>{title}</CodeBlockTitle>
         <CodeBlockActions>
-          <CodeBlockCopyButton value={text} aria-label="复制输出" title="复制输出" />
+          <CodeBlockCopyButton
+            value={text}
+            aria-label={t("coding.timeline.copyOutput")}
+            title={t("coding.timeline.copyOutput")}
+          />
         </CodeBlockActions>
       </CodeBlockHeader>
       <CodeBlockContent className="max-h-60 text-xs" wrap data-selectable>
