@@ -3065,6 +3065,7 @@ export function CodingWorkspace({
   const topRightPaneId = findTopRightPaneId(workspace.root);
   const hasFloatingLayout =
     isSplit || (rightPanelVisible && !rightExpanded) || (sessionOpen && !pluginsView);
+  const cardHeaderHeightClass = sidebarOpen ? "h-9 pb-1.5" : "h-11";
   const singleCardSurfaceClass =
     sidebarOpen || hasFloatingLayout ? "rounded-xl border border-border" : "";
 
@@ -3350,7 +3351,7 @@ export function CodingWorkspace({
               {!isSplit && (
                 <header
                   data-drag-region
-                  className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3.5 select-none"
+                  className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
                 >
                   {collapsedLeadControls}
                   {activeTitle && (
@@ -3381,6 +3382,7 @@ export function CodingWorkspace({
               )}
               <CodingSplitView
                 workspace={workspace}
+                compactHeader={sidebarOpen}
                 draggingPayload={draggingPayload}
                 canSplitDrag={canSplitDrag}
                 getPaneMeta={getPaneMeta}
@@ -3417,7 +3419,7 @@ export function CodingWorkspace({
               >
                 <header
                   data-drag-region
-                  className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3.5 select-none"
+                  className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
                 >
                   {collapsedLeadControls}
                   {!sidebarOpen && (

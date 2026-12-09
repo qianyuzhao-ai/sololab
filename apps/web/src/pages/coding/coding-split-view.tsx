@@ -72,6 +72,8 @@ export type PaneMeta = {
 
 type CodingSplitViewProps = {
   workspace: SplitWorkspaceState;
+  /** 侧栏展开时卡片顶部有 6px 留白，顶栏采用紧凑高度与红绿灯中心齐平。 */
+  compactHeader?: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
   getPaneMeta: (pane: ChatPane) => PaneMeta;
@@ -320,6 +322,7 @@ function ChatPaneHeader({
   pane,
   meta,
   isFocused,
+  compactHeader = false,
   canSplitMore,
   headerLead,
   headerActions,
@@ -331,6 +334,7 @@ function ChatPaneHeader({
   pane: ChatPane;
   meta: PaneMeta;
   isFocused: boolean;
+  compactHeader?: boolean;
   canSplitMore: boolean;
   headerLead?: ReactNode;
   headerActions?: ReactNode;
@@ -345,7 +349,8 @@ function ChatPaneHeader({
       data-pane-header
       data-drag-region
       className={cn(
-        "flex h-11 shrink-0 items-center gap-1.5 border-b border-border bg-background px-3 select-none",
+        "flex shrink-0 items-center gap-1.5 bg-background px-3 select-none",
+        compactHeader ? "h-9 pb-1.5" : "h-11",
         isFocused ? "text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >
@@ -431,6 +436,7 @@ function PaneSlot({
   meta,
   isFocused,
   isSplit,
+  compactHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
@@ -448,6 +454,7 @@ function PaneSlot({
   meta: PaneMeta;
   isFocused: boolean;
   isSplit: boolean;
+  compactHeader: boolean;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
@@ -496,6 +503,7 @@ function PaneSlot({
           pane={pane}
           meta={meta}
           isFocused={isFocused}
+          compactHeader={compactHeader}
           canSplitMore={canSplitMore}
           headerLead={renderPaneHeaderLead?.(pane)}
           headerActions={renderPaneHeaderActions?.(pane)}
@@ -526,6 +534,7 @@ function SplitTreeNode({
   node,
   workspace,
   isSplit,
+  compactHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
@@ -544,6 +553,7 @@ function SplitTreeNode({
   node: SplitLayoutNode;
   workspace: SplitWorkspaceState;
   isSplit: boolean;
+  compactHeader: boolean;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
@@ -568,6 +578,7 @@ function SplitTreeNode({
         meta={getPaneMeta(pane)}
         isFocused={workspace.focusedPaneId === pane.id}
         isSplit={isSplit}
+        compactHeader={compactHeader}
         canSplitMore={canSplitMore}
         draggingPayload={draggingPayload}
         canSplitDrag={canSplitDrag}
@@ -589,6 +600,7 @@ function SplitTreeNode({
       branch={node}
       workspace={workspace}
       isSplit={isSplit}
+      compactHeader={compactHeader}
       canSplitMore={canSplitMore}
       draggingPayload={draggingPayload}
       canSplitDrag={canSplitDrag}
@@ -611,6 +623,7 @@ function SplitBranch({
   branch,
   workspace,
   isSplit,
+  compactHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
@@ -629,6 +642,7 @@ function SplitBranch({
   branch: SplitBranchNode;
   workspace: SplitWorkspaceState;
   isSplit: boolean;
+  compactHeader: boolean;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
@@ -679,6 +693,7 @@ function SplitBranch({
           node={branch.children[0]}
           workspace={workspace}
           isSplit={isSplit}
+          compactHeader={compactHeader}
           canSplitMore={canSplitMore}
           draggingPayload={draggingPayload}
           canSplitDrag={canSplitDrag}
@@ -716,6 +731,7 @@ function SplitBranch({
           node={branch.children[1]}
           workspace={workspace}
           isSplit={isSplit}
+          compactHeader={compactHeader}
           canSplitMore={canSplitMore}
           draggingPayload={draggingPayload}
           canSplitDrag={canSplitDrag}
@@ -742,6 +758,7 @@ function SplitBranch({
  */
 export function CodingSplitView({
   workspace,
+  compactHeader = false,
   draggingPayload,
   canSplitDrag,
   getPaneMeta,
@@ -766,6 +783,7 @@ export function CodingSplitView({
         node={workspace.root}
         workspace={workspace}
         isSplit={isSplit}
+        compactHeader={compactHeader}
         canSplitMore={canSplitMore}
         draggingPayload={draggingPayload}
         canSplitDrag={canSplitDrag}

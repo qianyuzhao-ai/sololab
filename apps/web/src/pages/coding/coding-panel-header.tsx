@@ -7,9 +7,9 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
-import { Separator } from "../../components/ui/separator.tsx";
 import { SidebarHeader } from "../../components/ui/sidebar.tsx";
 import { useT } from "../../lib/i18n/index.ts";
+import { useShell } from "../app-shell.tsx";
 
 export type CodingPanelControls = {
   expanded: boolean;
@@ -37,64 +37,68 @@ export function CodingPanelHeader({
   menu?: ReactNode;
 }) {
   const { t } = useT();
+  const { sidebarOpen } = useShell();
   const resolvedCloseLabel = closeLabel ?? t("coding.panelHeader.close", { title });
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
   const expandLabel = expanded
     ? t("coding.panelHeader.exitFullscreen")
     : t("coding.panelHeader.fullscreen");
+  const compactHeader = !expanded && sidebarOpen;
   const header = (
-    <>
-      <SidebarHeader
-        data-drag-region={titlebar ? "" : undefined}
-        className="h-11 shrink-0 flex-row items-center justify-between gap-1 px-3 py-0"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {tabs ?? <h2 className="min-w-0 truncate text-sm font-medium">{title}</h2>}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {actions}
-          {menu && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("coding.panelHeader.moreAria", { title })}
-                  title={t("coding.panelHeader.more")}
-                >
-                  <Ellipsis aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-max">
-                {menu}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label={expandLabel}
-            title={expandLabel}
-            onClick={onToggleExpand}
-          >
-            <ExpandIcon aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label={resolvedCloseLabel}
-            title={resolvedCloseLabel}
-            onClick={onClose}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </div>
-      </SidebarHeader>
-      <Separator />
-    </>
+    <SidebarHeader
+      data-drag-region={titlebar ? "" : undefined}
+      className={`shrink-0 flex-row items-center justify-between gap-1 px-3 py-0 ${
+        compactHeader ? "h-9 pb-1.5" : "h-11"
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        {tabs ?? <h2 className="min-w-0 truncate text-[13px] font-medium">{title}</h2>}
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {actions}
+        {menu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={t("coding.panelHeader.moreAria", { title })}
+                title={t("coding.panelHeader.more")}
+              >
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-max">
+              {menu}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label={expandLabel}
+          title={expandLabel}
+          onClick={onToggleExpand}
+        >
+          <ExpandIcon aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label={resolvedCloseLabel}
+          title={resolvedCloseLabel}
+          onClick={onClose}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+    </SidebarHeader>
   );
   return titlebar ? createPortal(header, titlebar) : header;
 }

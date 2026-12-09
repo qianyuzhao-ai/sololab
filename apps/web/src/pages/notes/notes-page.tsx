@@ -459,10 +459,7 @@ export function NotesWorkspace({
       )}
     >
       {framed && !sidebarOpen && (
-        <header
-          data-drag-region
-          className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 select-none"
-        >
+        <header data-drag-region className="flex h-11 shrink-0 items-center gap-2 px-3 select-none">
           <CollapsedSidebarHeaderLead showBack />
         </header>
       )}
