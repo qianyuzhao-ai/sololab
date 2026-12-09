@@ -60,7 +60,7 @@ function HeatmapTooltip({ hovered }: { hovered: HoveredState }) {
   return (
     <div
       role="tooltip"
-      className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-lg bg-foreground/95 px-3 py-2 text-xs whitespace-nowrap text-background shadow-lg backdrop-blur-xs"
+      className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-xl border border-border bg-popover px-3 py-2 text-xs whitespace-nowrap text-popover-foreground shadow-elevation-floating"
       style={{ left: x, top: y }}
     >
       {hasUsage ? (
@@ -153,8 +153,8 @@ export function UsageHeatmap({
       <Card
         className={
           isCompact
-            ? "border border-border/60 bg-card/70 py-0 ring-0"
-            : "border border-border/80 bg-card py-0 ring-0"
+            ? "rounded-xl border border-border/60 bg-surface-elevated/50 py-0 shadow-none ring-0"
+            : "rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0"
         }
       >
         <CardContent className="flex flex-col gap-3 py-3.5">

@@ -117,6 +117,7 @@ import {
   canonicalProjectPath,
   fetchAllAgentSessions,
   groupProjectsAndSessions,
+  projectDisplayName as projectName,
 } from "../../lib/coding/project-grouping.ts";
 import {
   type AgentConfigTemplate,
@@ -225,7 +226,6 @@ import {
   CodingSplitView,
   PluginsDropOverlay,
 } from "./coding-split-view.tsx";
-import { projectName } from "./project-picker.tsx";
 import type { RowAction } from "./row-actions.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";

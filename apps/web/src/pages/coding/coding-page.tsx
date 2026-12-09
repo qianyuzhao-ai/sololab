@@ -46,8 +46,11 @@ function writeSelection(selection: CodingSessionSelection | undefined) {
 
 function StatusFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="grid flex-1 place-items-center bg-background p-6">
-      <div className="flex w-full max-w-96 flex-col items-center gap-4">{children}</div>
+    <div className="m-1.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground">
+      <div data-drag-region className="h-10 shrink-0 select-none" />
+      <div className="grid flex-1 place-items-center p-6 pt-0">
+        <div className="flex w-full max-w-96 flex-col items-center gap-4">{children}</div>
+      </div>
     </div>
   );
 }
@@ -56,7 +59,7 @@ function CommandSnippet({ command }: { command: string }) {
   const { t } = useT();
   const [copied, setCopied] = useState(false);
   return (
-    <div className="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
+    <div className="flex w-full items-center gap-2 rounded-xl border border-border/75 bg-surface-elevated/60 px-3 py-2">
       <Terminal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <code data-selectable className="min-w-0 flex-1 truncate font-mono text-xs">
         {command}
@@ -89,7 +92,7 @@ function StderrDetails() {
   if (!isDesktop) return null;
   return (
     <details
-      className="w-full rounded-lg border border-border text-left text-xs"
+      className="w-full rounded-xl border border-border/75 bg-surface-elevated/60 text-left text-xs"
       onToggle={(event) => {
         if (event.currentTarget.open && lines === undefined) {
           void desktop()
@@ -103,7 +106,7 @@ function StderrDetails() {
       </summary>
       <pre
         data-selectable
-        className="max-h-40 overflow-auto border-t border-border px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all text-muted-foreground"
+        className="max-h-40 overflow-auto border-t border-border/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all text-muted-foreground"
       >
         {lines === undefined
           ? t("coding.page.stderrLoading")
@@ -205,10 +208,10 @@ export function CodingPage({
           {state.status === "cliMissing" && (
             <>
               <div className="flex flex-col items-center gap-1.5 text-center">
-                <h1 className="text-lg font-semibold">
+                <h1 className="m-0 text-xl font-semibold tracking-tight">
                   {t("coding.page.cliMissingTitle", { name: state.agentStatus.activePreset.name })}
                 </h1>
-                <p className="text-sm text-muted-foreground">
+                <p className="m-0 text-[13px] text-muted-foreground">
                   {t("coding.page.cliMissingDescPrefix")}
                   <code className="font-mono text-foreground">
                     {state.agentStatus.activePreset.command}
@@ -240,12 +243,14 @@ export function CodingPage({
           {state.status === "authRequired" && (
             <>
               <div className="flex flex-col items-center gap-1.5 text-center">
-                <h1 className="text-lg font-semibold">
+                <h1 className="m-0 text-xl font-semibold tracking-tight">
                   {t("coding.page.authRequiredTitle", {
                     name: state.agentStatus.activePreset.name,
                   })}
                 </h1>
-                <p className="text-sm text-muted-foreground">{t("coding.page.authRequiredDesc")}</p>
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  {t("coding.page.authRequiredDesc")}
+                </p>
               </div>
               {state.agentStatus.activePreset.loginCommand && (
                 <CommandSnippet command={state.agentStatus.activePreset.loginCommand} />

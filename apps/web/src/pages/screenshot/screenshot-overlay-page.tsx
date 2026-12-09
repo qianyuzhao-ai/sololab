@@ -1,5 +1,6 @@
 import type { ScreenshotCapturePayload, ScreenshotTargetLanguage } from "@sololab/desktop/api";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button.tsx";
 import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { isImeKey } from "../../lib/preferences.ts";
@@ -1009,16 +1010,12 @@ export function ScreenshotOverlayPage() {
 
   if (loadError) {
     return (
-      <div className="fixed inset-0 grid place-items-center bg-black/70 p-6 text-white select-none">
-        <div className="flex max-w-sm flex-col items-center gap-3 rounded-xl border border-white/15 bg-zinc-900/95 p-5 text-center shadow-2xl">
+      <div className="fixed inset-0 grid place-items-center bg-black/60 p-6 backdrop-blur-xs select-none">
+        <div className="flex max-w-sm flex-col items-center gap-3 rounded-xl border border-border bg-popover p-5 text-center text-popover-foreground shadow-elevation-overlay">
           <p className="m-0 text-sm">{loadError}</p>
-          <button
-            type="button"
-            onClick={() => void handleCancel()}
-            className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium hover:bg-white/25"
-          >
+          <Button type="button" size="sm" variant="outline" onClick={() => void handleCancel()}>
             {t("common.close")}
-          </button>
+          </Button>
         </div>
       </div>
     );

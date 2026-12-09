@@ -289,7 +289,7 @@ export function MemoryPage() {
             <h2 className="m-0 px-0.5 text-xs font-semibold text-muted-foreground">
               {t("settings.memory.addSection")}
             </h2>
-            <Card className="gap-0 rounded-xl border border-border bg-background py-0 shadow-none ring-0">
+            <Card className="gap-0 rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
               <CardContent className="flex flex-col gap-3 px-4 py-3.5">
                 <Textarea
                   aria-label={t("settings.memory.contentAria")}
@@ -297,6 +297,7 @@ export function MemoryPage() {
                   rows={3}
                   maxLength={MAX_MEMORY_CONTENT_LENGTH}
                   value={draft}
+                  className="bg-background dark:bg-card"
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (isImeKey(event.nativeEvent)) return;

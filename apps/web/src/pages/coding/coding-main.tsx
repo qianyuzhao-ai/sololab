@@ -119,6 +119,7 @@ import {
   composerRequests,
   mentionRequests,
 } from "../../lib/coding/panel-requests.ts";
+import { projectDisplayName as projectName } from "../../lib/coding/project-grouping.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
@@ -144,7 +145,6 @@ import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
 import { CodingTurnNav, extractTurnNavItems } from "./coding-turn-nav.tsx";
-import { projectName } from "./project-picker.tsx";
 
 // 离底部这么近（px）就算「在底部」，开始跟着新内容往下滚。
 const STICK_THRESHOLD = 80;
@@ -1419,14 +1419,14 @@ function CodingMainContent({
               ) : null
             ) : (
               <div className="m-auto flex max-w-80 flex-col items-center gap-2 text-center">
-                <span className="mb-2 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
+                <span className="mb-1 grid size-10 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs">
                   {sessionId ? (
-                    <Terminal className="size-5" />
+                    <Terminal className="size-4.5" />
                   ) : (
-                    <MessageSquare className="size-5" />
+                    <MessageSquare className="size-4.5" />
                   )}
                 </span>
-                <h3 className="text-lg font-semibold">
+                <h3 className="m-0 text-lg font-semibold tracking-tight">
                   {sessionId
                     ? sessionState?.emptyHistory
                       ? t("coding.main.emptyHistoryTitle")
@@ -1435,7 +1435,7 @@ function CodingMainContent({
                       ? t("coding.main.openSessionTitle")
                       : t("coding.main.openProjectTitle")}
                 </h3>
-                <p className="text-sm text-muted-foreground">
+                <p className="m-0 text-[13px] text-muted-foreground">
                   {sessionId
                     ? sessionState?.emptyHistory
                       ? t("coding.main.emptyHistoryDesc")

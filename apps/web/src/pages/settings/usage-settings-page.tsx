@@ -32,7 +32,6 @@ import { toast } from "sonner";
 import { AgentIcon } from "../../components/provider-icon.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
-import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
 import {
   Select,
   SelectContent,
@@ -381,40 +380,56 @@ export function UsageSettingsPage() {
             className="flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <NativeSelect
-                aria-label={t("settings.usage.filterAgentAria")}
-                className="h-8 text-xs"
+              <Select
                 value={presetFilter}
-                onChange={(event) => {
-                  setPresetFilter(event.target.value);
+                onValueChange={(value) => {
+                  setPresetFilter(value);
                   setModelFilter("all");
                   setLogPage(1);
                 }}
               >
-                <NativeSelectOption value="all">{t("settings.usage.allAgents")}</NativeSelectOption>
-                {presetOptions.map((presetId) => (
-                  <NativeSelectOption key={presetId} value={presetId}>
-                    {formatPresetLabel(presetId)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <SelectTrigger
+                  aria-label={t("settings.usage.filterAgentAria")}
+                  className="h-8 min-w-36 text-xs font-medium"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="start">
+                  <SelectItem value="all" className="text-xs">
+                    {t("settings.usage.allAgents")}
+                  </SelectItem>
+                  {presetOptions.map((presetId) => (
+                    <SelectItem key={presetId} value={presetId} className="text-xs">
+                      {formatPresetLabel(presetId)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-              <NativeSelect
-                aria-label={t("settings.usage.filterModelAria")}
-                className="h-8 text-xs"
+              <Select
                 value={modelFilter}
-                onChange={(event) => {
-                  setModelFilter(event.target.value);
+                onValueChange={(value) => {
+                  setModelFilter(value);
                   setLogPage(1);
                 }}
               >
-                <NativeSelectOption value="all">{t("settings.usage.allModels")}</NativeSelectOption>
-                {modelOptions.map((modelId) => (
-                  <NativeSelectOption key={modelId} value={modelId}>
-                    {modelId}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <SelectTrigger
+                  aria-label={t("settings.usage.filterModelAria")}
+                  className="h-8 min-w-40 text-xs font-medium"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="start">
+                  <SelectItem value="all" className="text-xs">
+                    {t("settings.usage.allModels")}
+                  </SelectItem>
+                  {modelOptions.map((modelId) => (
+                    <SelectItem key={modelId} value={modelId} className="text-xs">
+                      {modelId}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <Tabs
@@ -871,7 +886,7 @@ function StatCard({
   detail: string;
 }) {
   return (
-    <Card className="border border-border bg-muted py-0 ring-0">
+    <Card className="rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
       <CardContent className="flex flex-col gap-1.5 py-4">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>{label}</span>

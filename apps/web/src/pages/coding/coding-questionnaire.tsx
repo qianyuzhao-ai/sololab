@@ -242,7 +242,7 @@ export function CodingQuestionSummary({
       data-selectable
       className="overflow-hidden rounded-xl border border-border bg-background text-sm"
     >
-      <div className="flex items-center gap-1.5 border-b border-border px-3.5 py-2 text-xs font-medium text-muted-foreground">
+      <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2 text-xs font-medium text-muted-foreground">
         <HelpCircle className="size-3.5 shrink-0" aria-hidden="true" />
         <span>{headerLabel}</span>
       </div>

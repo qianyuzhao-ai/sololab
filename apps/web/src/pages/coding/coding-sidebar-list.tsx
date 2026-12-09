@@ -381,7 +381,7 @@ export function CodingSidebarList({
                       <button
                         type="button"
                         onClick={() => toggleShowMore(group.id)}
-                        className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                        className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                       >
                         {t("coding.sidebar.showMore", { count: hiddenCount })}
                       </button>
@@ -392,7 +392,7 @@ export function CodingSidebarList({
                         <button
                           type="button"
                           onClick={() => toggleShowMore(group.id)}
-                          className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                          className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                         >
                           {t("coding.sidebar.collapse")}
                         </button>

@@ -468,7 +468,7 @@ export function CodingSubagentsCard({
       aria-label={t("coding.subagent.cardTitle")}
       data-slot="coding-subagents-card"
       className={cn(
-        "overflow-hidden rounded-xl border border-border bg-card text-card-foreground",
+        "overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 text-foreground",
         className,
       )}
     >

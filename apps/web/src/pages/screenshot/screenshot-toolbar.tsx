@@ -184,7 +184,7 @@ export function ScreenshotToolbar({
           aria-label={t("screenshot.toolbar.aria")}
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
-          className="flex items-center gap-0.5 rounded-xl border border-border bg-popover/95 px-1.5 py-1 text-popover-foreground shadow-xl backdrop-blur-md"
+          className="flex items-center gap-0.5 rounded-xl border border-border bg-popover/95 px-1.5 py-1 text-popover-foreground shadow-elevation-floating backdrop-blur-md"
         >
           {TOOL_ITEMS.map((item) => (
             <ToolbarButton
@@ -263,7 +263,7 @@ export function ScreenshotToolbar({
                 aria-label={t("screenshot.toolbar.styleAria")}
                 onPointerDown={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
-                className="m-0 flex items-center gap-2 rounded-lg border border-border bg-popover/95 px-2.5 py-1.5 text-popover-foreground shadow-lg backdrop-blur-md"
+                className="m-0 flex items-center gap-2 rounded-xl border border-border bg-popover/95 px-2.5 py-1.5 text-popover-foreground shadow-elevation-floating backdrop-blur-md"
               >
                 <fieldset
                   className="m-0 flex items-center gap-1 border-0 p-0"
@@ -335,7 +335,7 @@ export function ScreenshotToolbar({
                 aria-label={t("screenshot.toolbar.translateBarAria")}
                 onPointerDown={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
-                className="m-0 flex items-center gap-2 rounded-lg border border-border bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg backdrop-blur-md"
+                className="m-0 flex items-center gap-2 rounded-xl border border-border bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-elevation-floating backdrop-blur-md"
               >
                 {translation.status === "loading" && (
                   <>
@@ -358,13 +358,13 @@ export function ScreenshotToolbar({
                     ) : (
                       <fieldset
                         aria-label={t("screenshot.toolbar.toggleViewAria")}
-                        className="m-0 inline-flex items-center rounded-md border border-border bg-muted p-0.5"
+                        className="m-0 inline-flex items-center rounded-lg border border-border/65 bg-surface-elevated p-0.5"
                       >
                         <button
                           type="button"
                           aria-pressed={translation.visible}
                           onClick={() => onToggleTranslationVisible(true)}
-                          className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+                          className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
                             translation.visible
                               ? "bg-background text-foreground shadow-xs"
                               : "text-muted-foreground hover:text-foreground"
@@ -376,7 +376,7 @@ export function ScreenshotToolbar({
                           type="button"
                           aria-pressed={!translation.visible}
                           onClick={() => onToggleTranslationVisible(false)}
-                          className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+                          className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
                             !translation.visible
                               ? "bg-background text-foreground shadow-xs"
                               : "text-muted-foreground hover:text-foreground"

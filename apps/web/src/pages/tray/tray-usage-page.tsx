@@ -29,17 +29,17 @@ function QuotaRow({ bucket, nowMs }: { bucket: QuotaBucket; nowMs: number }) {
 
   const toneText =
     remainingPct <= 15 || burningFast
-      ? "text-red-600 dark:text-red-400"
+      ? "text-status-error"
       : remainingPct <= 35
-        ? "text-amber-600 dark:text-amber-400"
-        : "text-green-600 dark:text-green-400";
+        ? "text-status-warning"
+        : "text-status-success";
 
   const toneBar =
     remainingPct <= 15 || burningFast
-      ? "bg-red-600 dark:bg-red-400"
+      ? "bg-status-error"
       : remainingPct <= 35
-        ? "bg-amber-600 dark:bg-amber-400"
-        : "bg-green-600 dark:bg-green-400";
+        ? "bg-status-warning"
+        : "bg-status-success";
 
   return (
     <div className="flex flex-col gap-1">
@@ -51,7 +51,7 @@ function QuotaRow({ bucket, nowMs }: { bucket: QuotaBucket; nowMs: number }) {
           {t("tray.remaining", { pct: remainingPct })}
         </span>
       </div>
-      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/15">
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={`h-full rounded-full transition-[width] duration-300 ${toneBar}`}
           style={{ width: `${remainingPct}%` }}
@@ -180,7 +180,7 @@ export function TrayUsagePage() {
     <div
       ref={containerRef}
       tabIndex={-1}
-      className="flex w-full flex-col gap-3 bg-background/85 p-3.5 text-foreground outline-none select-none"
+      className="flex w-full flex-col gap-3 bg-popover p-3.5 text-popover-foreground outline-none select-none"
     >
       <div className="flex flex-col gap-3">
         <header className="flex items-center justify-between gap-2">
@@ -205,11 +205,11 @@ export function TrayUsagePage() {
             {t("tray.desktopOnly")}
           </p>
         ) : quota?.unavailableReason ? (
-          <p className="m-0 rounded-md border border-border bg-muted/50 p-2.5 text-xs text-muted-foreground">
+          <p className="m-0 rounded-xl border border-border/75 bg-surface-elevated/60 p-2.5 text-xs text-muted-foreground">
             {quota.unavailableReason}
           </p>
         ) : quota?.error && !quota.groups.length ? (
-          <p className="m-0 rounded-md border border-border bg-muted/50 p-2.5 text-xs text-red-600 dark:text-red-400">
+          <p className="m-0 rounded-xl border border-status-error/35 bg-status-error-subtle p-2.5 text-xs text-status-error">
             {quota.error}
           </p>
         ) : !quota?.groups.length ? (
@@ -221,7 +221,7 @@ export function TrayUsagePage() {
             {quota.error && (
               <p
                 role="status"
-                className="m-0 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-600 dark:text-amber-400"
+                className="m-0 rounded-xl border border-status-warning/35 bg-status-warning-subtle px-2.5 py-1.5 text-[11px] leading-snug text-status-warning"
               >
                 {t("tray.refreshFailedCached", { error: quota.error })}
               </p>
@@ -242,13 +242,13 @@ export function TrayUsagePage() {
         )}
       </div>
 
-      <footer className="flex items-center justify-between border-t border-border pt-2.5">
+      <footer className="flex items-center justify-between border-t border-border/60 pt-2.5">
         <div className="flex items-center gap-1">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => void desktop().usage.openDetails()}
           >
             <Settings2 aria-hidden="true" className="size-3.5" />
@@ -259,7 +259,7 @@ export function TrayUsagePage() {
             variant="ghost"
             size="sm"
             disabled={!isDesktop}
-            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => void desktop().screenshot.start({ hideTray: true })}
           >
             <Scissors aria-hidden="true" className="size-3.5" />
@@ -271,7 +271,7 @@ export function TrayUsagePage() {
           variant="ghost"
           size="sm"
           disabled={syncing || !isDesktop}
-          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+          className="gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
           onClick={handleRefresh}
         >
           <RefreshCw aria-hidden="true" className={`size-3.5 ${syncing ? "animate-spin" : ""}`} />
