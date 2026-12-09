@@ -500,13 +500,6 @@ function CodingMainContent({
   const { scrollToEnd } = useMessageScroller();
 
   const turns = sessionState?.turns ?? [];
-  const centeredNewChat =
-    isNewChat &&
-    turns.length === 0 &&
-    !restoring &&
-    !loading &&
-    !loadError &&
-    approvals.length === 0;
   const activeTurn = turns.filter((turn) => turn.status === "inProgress").at(-1);
   const supportsImage = capabilities?.promptCapabilities?.image !== false;
   const settingsDisabled =
@@ -1413,7 +1406,18 @@ function CodingMainContent({
                   </MessageScrollerItem>
                 );
               })
-            ) : isNewChat ? null : (
+            ) : isNewChat ? (
+              approvals.length === 0 ? (
+                <div className="m-auto flex flex-col items-center gap-3 text-center">
+                  <span className="grid size-10 place-items-center rounded-full border border-border bg-card shadow-xs">
+                    <SoloLabMascot className="size-5" />
+                  </span>
+                  <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                    {t("coding.main.newChatGreeting")}
+                  </h2>
+                </div>
+              ) : null
+            ) : (
               <div className="m-auto flex max-w-80 flex-col items-center gap-2 text-center">
                 <span className="mb-2 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
                   {sessionId ? (
@@ -1461,33 +1465,15 @@ function CodingMainContent({
       {hasComposer && (
         <footer
           ref={footerRef}
-          className={
-            centeredNewChat
-              ? "pointer-events-none absolute inset-0 flex items-center justify-center pb-10"
-              : "pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
-          }
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
         >
           <div
-            className={`pointer-events-auto relative w-full ${contentWidthClass} bg-background px-9 transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5 ${
-              centeredNewChat ? "py-4" : "pt-3 pb-4"
-            }`}
+            className={`pointer-events-auto relative w-full ${contentWidthClass} bg-background px-9 pt-3 pb-4 transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5`}
           >
-            {!centeredNewChat && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-t from-background to-transparent"
-              />
-            )}
-            {centeredNewChat && (
-              <div className="mb-7 flex flex-col items-center gap-3 text-center">
-                <span className="grid size-10 place-items-center rounded-full border border-border bg-card shadow-xs">
-                  <SoloLabMascot className="size-5" />
-                </span>
-                <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                  {t("coding.main.newChatGreeting")}
-                </h2>
-              </div>
-            )}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-t from-background to-transparent"
+            />
             <div className="flex w-full flex-col gap-2">
               {actionError && (
                 <p role="alert" className="text-sm text-destructive">
