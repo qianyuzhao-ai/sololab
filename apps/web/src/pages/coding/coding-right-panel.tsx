@@ -530,7 +530,7 @@ export function CodingRightPanel({
         return {
           label: t("coding.rightPanel.newTab"),
           title: t("coding.rightPanel.newTab"),
-          icon: <LayoutGrid aria-hidden="true" className="size-4 shrink-0" />,
+          icon: <LayoutGrid aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       case "terminal": {
         const index = terminalTabs.findIndex((item) => item.id === tab.id) + 1;
@@ -542,7 +542,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <Terminal aria-hidden="true" className="size-4 shrink-0" />,
+          icon: <Terminal aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       }
       case "git": {
@@ -550,7 +550,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <GitBranch aria-hidden="true" className="size-4 shrink-0" />,
+          icon: <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       }
       case "browser": {
@@ -560,9 +560,9 @@ export function CodingRightPanel({
           title: tab.url || t("coding.browser.title"),
           icon:
             tab.loading && tab.url ? (
-              <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin" />
+              <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
             ) : (
-              <Globe aria-hidden="true" className="size-4 shrink-0" />
+              <Globe aria-hidden="true" className="size-3.5 shrink-0" />
             ),
         };
       }
@@ -571,7 +571,7 @@ export function CodingRightPanel({
         return {
           label,
           title: tab.project || t("coding.files.title"),
-          icon: <FolderOpen aria-hidden="true" className="size-4 shrink-0" />,
+          icon: <FolderOpen aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       }
       case "notes": {
@@ -582,7 +582,7 @@ export function CodingRightPanel({
           icon: tab.icon ? (
             <PageIcon icon={tab.icon} />
           ) : (
-            <NotebookText aria-hidden="true" className="size-4 shrink-0" />
+            <NotebookText aria-hidden="true" className="size-3.5 shrink-0" />
           ),
         };
       }
@@ -591,7 +591,7 @@ export function CodingRightPanel({
         return {
           label,
           title: label,
-          icon: <PenTool aria-hidden="true" className="size-4 shrink-0" />,
+          icon: <PenTool aria-hidden="true" className="size-3.5 shrink-0" />,
         };
       }
     }
@@ -625,13 +625,13 @@ export function CodingRightPanel({
                     else tabElementsRef.current.delete(tab.id);
                   }}
                   className={cn(
-                    "flex max-w-44 shrink-0 touch-none items-center rounded-lg select-none",
+                    "group/tab flex h-[26px] max-w-44 shrink-0 touch-none items-center rounded-[7px] transition-colors select-none",
                     canCloseAny && "pr-1",
                     isDragging
-                      ? "relative z-10 bg-accent text-foreground shadow-xs"
+                      ? "relative z-10 bg-surface-elevated text-foreground ring-1 ring-border shadow-elevation-floating"
                       : isActive
-                        ? "bg-accent text-foreground"
-                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                        ? "bg-muted/85 text-foreground shadow-[inset_0_0_0_1px_var(--border)] dark:bg-surface-elevated"
+                        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                   )}
                 >
                   <button
@@ -708,7 +708,10 @@ export function CodingRightPanel({
                         });
                       }
                     }}
-                    className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-sm outline-none focus-visible:underline"
+                    className={cn(
+                      "flex h-full min-w-0 items-center gap-1.5 px-2 text-[13px] outline-none focus-visible:underline",
+                      isActive && "font-medium",
+                    )}
                   >
                     {icon}
                     <span className="truncate">{label}</span>
@@ -719,6 +722,11 @@ export function CodingRightPanel({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={t("coding.rightPanel.closeTabAria", { label })}
+                      className={cn(
+                        "size-5 rounded-sm text-muted-foreground/75 transition-opacity hover:bg-background/80 hover:text-foreground [&_svg:not([class*='size-'])]:size-3",
+                        !isActive &&
+                          "opacity-0 group-hover/tab:opacity-100 group-focus-within/tab:opacity-100",
+                      )}
                       onClick={() => closeTab(tab.id)}
                     >
                       <X aria-hidden="true" />
@@ -751,10 +759,10 @@ export function CodingRightPanel({
       <Button
         type="button"
         variant="ghost"
-        size="icon"
+        size="icon-sm"
         aria-label={t("coding.rightPanel.createTab")}
         title={t("coding.rightPanel.createTab")}
-        className="shrink-0"
+        className="shrink-0 text-muted-foreground hover:text-foreground"
         onClick={addBlankTab}
       >
         <Plus aria-hidden="true" />
@@ -1131,9 +1139,9 @@ function RightPanelLauncher({
         />
       )}
       <div className="@container flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-        <div className="flex w-full max-w-md flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-sm font-medium text-foreground">
+        <div className="flex w-full max-w-lg flex-col gap-3.5">
+          <div className="flex flex-col gap-1 px-0.5">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
               {t("coding.rightPanel.launcher.title")}
             </h2>
             <p className="text-xs text-muted-foreground">
@@ -1142,7 +1150,7 @@ function RightPanelLauncher({
                 : t("coding.rightPanel.launcher.descNoProject")}
             </p>
           </div>
-          <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 @sm:grid-cols-2">
             {LAUNCHER_ITEMS.map((item) => {
               const Icon = item.icon;
               const disabled = item.requiresProject && !currentProject;
@@ -1152,16 +1160,16 @@ function RightPanelLauncher({
                   type="button"
                   disabled={disabled}
                   onClick={() => onSelect(item.kind)}
-                  className="flex items-start gap-3 rounded-lg border border-border bg-card/50 p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                  className="group flex items-center gap-3 rounded-xl border border-border/80 bg-surface-elevated/60 p-3 text-left transition-all hover:border-border hover:bg-surface-elevated focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-45"
                 >
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-muted-foreground transition-colors group-hover:text-foreground">
                     <Icon aria-hidden="true" className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-foreground">
+                    <div className="text-[13px] font-medium text-foreground">
                       {item.titleKey ? t(item.titleKey) : item.staticTitle}
                     </div>
-                    <div className="truncate text-xs text-muted-foreground">
+                    <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
                       {disabled
                         ? t("coding.rightPanel.launcher.requiresProject")
                         : t(item.descriptionKey)}

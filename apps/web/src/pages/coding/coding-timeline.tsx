@@ -80,6 +80,7 @@ import {
   findOpenQuestionId,
   formatQuestionAnswers,
   isFallbackQuestionMessage,
+  parseQuestionAnswersFromText,
 } from "../../lib/coding/question.ts";
 import type {
   AcpSubagentSnapshot,
@@ -99,7 +100,7 @@ import { formatDuration } from "../../lib/tool-labels.ts";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { MentionVisualIcon, mentionDisplayMeta } from "./coding-mention-card.tsx";
-import { CodingPlanCard } from "./coding-plan-card.tsx";
+import { CodingPlanCard, CodingPlanStepToggle } from "./coding-plan-card.tsx";
 import { CodingQuestionnaire, CodingQuestionSummary } from "./coding-questionnaire.tsx";
 import { CodingSubagentsCard } from "./coding-subagents-card.tsx";
 
@@ -115,6 +116,7 @@ export function CodingTimeline({
   onResend,
   resendDisabled,
   answerable = false,
+  nextTurnUserText,
   subagentSnapshots,
   childSessions,
   onCancelSubagent,
@@ -129,6 +131,8 @@ export function CodingTimeline({
   resendDisabled?: boolean;
   /** 是否允许交互回答本轮的结构化提问（通常仅最新且已结束的一轮为 true）。 */
   answerable?: boolean;
+  /** 下一轮用户发出的纯文本消息，用于从历史记录回显已提交问卷的答案。 */
+  nextTurnUserText?: string;
   /** 父会话收到的 ACP 原生子智能体快照。 */
   subagentSnapshots?: Readonly<Record<string, AcpSubagentSnapshot>>;
   /** 与当前会话关联的子智能体会话状态（用于展示实时子步骤）。 */
@@ -174,17 +178,18 @@ export function CodingTimeline({
     }
   }
 
-  const [submittedQuestionIds, setSubmittedQuestionIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [submittedAnswersByItemId, setSubmittedAnswersByItemId] = useState<
+    Readonly<Record<string, Record<string, string[]>>>
+  >({});
+  const [planExpanded, setPlanExpanded] = useState(false);
   const rawOpenQuestionId = findOpenQuestionId(items, Boolean(answerable && onResend));
   const rawRunningQuestionId = isRunning ? findOpenQuestionId(items, true) : undefined;
   const openQuestionId =
-    rawOpenQuestionId && !submittedQuestionIds.has(rawOpenQuestionId)
+    rawOpenQuestionId && !submittedAnswersByItemId[rawOpenQuestionId]
       ? rawOpenQuestionId
       : undefined;
   const runningQuestionId =
-    rawRunningQuestionId && !submittedQuestionIds.has(rawRunningQuestionId)
+    rawRunningQuestionId && !submittedAnswersByItemId[rawRunningQuestionId]
       ? rawRunningQuestionId
       : undefined;
 
@@ -262,11 +267,26 @@ export function CodingTimeline({
     ));
   }
 
-  const planNode = turnPlan ? (
-    <li key="turn-plan">
-      <CodingPlanCard plan={turnPlan.plan} isRunning={isRunning} />
-    </li>
-  ) : null;
+  // 运行中的任务队列固定放在本轮回复最顶部（用户消息之后、执行过程与思维链之前）；
+  // 轮次结束后默认收起，合并进汇总行右侧的「○ N/N steps」独立切换胶囊，点击可随时重新展开。
+  const runningPlanNode =
+    isRunning && turnPlan ? (
+      <li key="turn-plan-running">
+        <CodingPlanCard plan={turnPlan.plan} isRunning />
+      </li>
+    ) : null;
+  const completedPlanToggle =
+    !isRunning && turnPlan ? (
+      <CodingPlanStepToggle
+        plan={turnPlan.plan}
+        expanded={planExpanded}
+        onToggle={() => setPlanExpanded((current) => !current)}
+      />
+    ) : null;
+  const completedPlanPanel =
+    !isRunning && turnPlan && planExpanded ? (
+      <CodingPlanCard plan={turnPlan.plan} isRunning={false} className="mt-2.5" />
+    ) : null;
   const subagentsNode =
     turnSubagents.subagents.length > 0 ? (
       <li key="turn-subagents">
@@ -275,13 +295,6 @@ export function CodingTimeline({
           onCancelSubagent={onCancelSubagent}
         />
       </li>
-    ) : null;
-  const anchoredCards =
-    planNode || subagentsNode ? (
-      <>
-        {planNode}
-        {subagentsNode}
-      </>
     ) : null;
   const leadingUserGroupIndex = groups.findIndex((group) => group.items[0].type === "userMessage");
   const firstActivityGroupIndex = groups.findIndex((group) => group.activity);
@@ -292,18 +305,49 @@ export function CodingTimeline({
       break;
     }
   }
-  // 执行计划紧跟最新一段「执行过程」下方展示（位于「模型回复中」与最终回复上方）；
-  // 若本轮尚无执行过程步骤，则在运行中挂在末尾、结束后挂在用户消息下方。
-  const planAnchorIndex =
+  const subagentsAnchorIndex =
     lastActivityGroupIndex >= 0
       ? lastActivityGroupIndex
       : isRunning
         ? groups.length - 1
         : leadingUserGroupIndex;
+  // 若已结束轮次有任务队列但没有执行过程折叠行，则把任务队列切换行挂在用户消息下方（或列表顶部）。
+  const standaloneCompletedPlanNode =
+    !isRunning && turnPlan && lastActivityGroupIndex < 0 ? (
+      <li key="turn-plan-completed" className="min-w-0">
+        {completedPlanToggle}
+        {completedPlanPanel}
+      </li>
+    ) : null;
+
+  function resolveSubmittedQuestionAnswers(
+    itemId: string,
+    questions: readonly CodingQuestion[] | undefined,
+  ): Readonly<Record<string, readonly string[]>> | undefined {
+    if (!questions?.length) return undefined;
+    const direct = submittedAnswersByItemId[itemId];
+    if (direct) return direct;
+    const itemIndex = items.findIndex((entry) => entry.id === itemId);
+    if (itemIndex >= 0) {
+      for (let i = itemIndex + 1; i < items.length; i += 1) {
+        const later = items[i];
+        if (later?.type !== "userMessage") continue;
+        const text = later.blocks
+          .filter((b): b is Extract<AgentPromptInput, { type: "text" }> => b.type === "text")
+          .map((b) => b.text)
+          .join("\n");
+        const parsed = parseQuestionAnswersFromText(questions, text);
+        if (parsed) return parsed;
+      }
+    }
+    return parseQuestionAnswersFromText(questions, nextTurnUserText);
+  }
 
   return (
     <ol aria-label={t("coding.timeline.listAria")} className="flex flex-col gap-5">
-      {planAnchorIndex < 0 && anchoredCards}
+      {leadingUserGroupIndex < 0 && runningPlanNode}
+      {leadingUserGroupIndex < 0 && standaloneCompletedPlanNode}
+      {subagentsAnchorIndex < 0 && subagentsNode}
       {groups.map(({ activity: isActivity, items: [item, ...rest] }, index) => {
         if (item.type === "userMessage") {
           return (
@@ -314,7 +358,9 @@ export function CodingTimeline({
                 onResend={onResend}
                 resendDisabled={resendDisabled}
               />
-              {index === planAnchorIndex && anchoredCards}
+              {index === leadingUserGroupIndex && runningPlanNode}
+              {index === leadingUserGroupIndex && standaloneCompletedPlanNode}
+              {index === subagentsAnchorIndex && subagentsNode}
             </Fragment>
           );
         }
@@ -349,17 +395,23 @@ export function CodingTimeline({
                   item !== latestMessage
                 }
                 questions={itemQuestions}
+                questionAnswers={
+                  !isInteractiveQuestion
+                    ? resolveSubmittedQuestionAnswers(item.id, itemQuestions)
+                    : undefined
+                }
                 interactiveQuestion={isInteractiveQuestion}
                 onAnswer={
-                  item.id === openQuestionId && onResend
-                    ? async (input) => {
-                        const ok = await onResend(input);
+                  item.id === openQuestionId && onResend && itemQuestions
+                    ? async (answers) => {
+                        const ok = await onResend([
+                          { type: "text", text: formatQuestionAnswers(itemQuestions, answers) },
+                        ]);
                         if (ok) {
-                          setSubmittedQuestionIds((current) => {
-                            const next = new Set(current);
-                            next.add(item.id);
-                            return next;
-                          });
+                          setSubmittedAnswersByItemId((current) => ({
+                            ...current,
+                            [item.id]: answers,
+                          }));
                         }
                         return ok;
                       }
@@ -375,7 +427,7 @@ export function CodingTimeline({
                 }
               />
               {item.type === "toolCall" && renderApprovals(item)}
-              {index === planAnchorIndex && anchoredCards}
+              {index === subagentsAnchorIndex && subagentsNode}
             </Fragment>
           );
         }
@@ -417,13 +469,19 @@ export function CodingTimeline({
           : groupDurationMs !== undefined
             ? formatDuration(groupDurationMs)
             : undefined;
-        const baseTitle = [
-          t("coding.timeline.activity"),
-          durationText,
-          t("coding.timeline.activityItems", { count: activity.length }),
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const attachCompletedPlan =
+          !isRunning && Boolean(turnPlan) && index === lastActivityGroupIndex;
+        const baseTitle = attachCompletedPlan
+          ? durationText
+            ? t("coding.timeline.workedFor", { duration: durationText })
+            : t("coding.timeline.activity")
+          : [
+              t("coding.timeline.activity"),
+              durationText,
+              t("coding.timeline.activityItems", { count: activity.length }),
+            ]
+              .filter(Boolean)
+              .join(" · ");
         const closedTitle = activeLabel ? `${baseTitle} · ${activeLabel}` : baseTitle;
         return (
           <Fragment key={item.id}>
@@ -431,6 +489,8 @@ export function CodingTimeline({
               title={closedTitle}
               openTitle={activeLabel ? baseTitle : undefined}
               status={isActiveSegment || runningTool ? "in_progress" : undefined}
+              extraTrigger={attachCompletedPlan ? completedPlanToggle : undefined}
+              afterTrigger={attachCompletedPlan ? completedPlanPanel : undefined}
             >
               <ol
                 aria-label={t("coding.timeline.stepsAria")}
@@ -440,8 +500,8 @@ export function CodingTimeline({
               </ol>
             </Step>
             {activity.map((entry) => (entry.type === "toolCall" ? renderApprovals(entry) : null))}
-            {index === planAnchorIndex && anchoredCards}
-            {beforeReply && (
+            {index === subagentsAnchorIndex && subagentsNode}
+            {beforeReply && !attachCompletedPlan && (
               <li aria-hidden="true" className="-mt-2.5">
                 <Separator />
               </li>
@@ -871,6 +931,7 @@ function TimelineItem({
   progress,
   hideDuration,
   questions,
+  questionAnswers,
   interactiveQuestion,
   onAnswer,
   answerDisabled,
@@ -879,8 +940,9 @@ function TimelineItem({
   progress?: boolean;
   hideDuration?: boolean;
   questions?: CodingQuestion[];
+  questionAnswers?: Readonly<Record<string, readonly string[]>>;
   interactiveQuestion?: boolean;
-  onAnswer?: Resend;
+  onAnswer?: (answers: Record<string, string[]>) => Promise<boolean>;
   answerDisabled?: boolean;
 }) {
   const { t } = useT();
@@ -929,6 +991,12 @@ function TimelineItem({
       const trimmed = item.text.trim();
       if (!trimmed) return null;
       const summary = summarizeThought(trimmed);
+      const duration =
+        item.startedAtMs != null &&
+        item.completedAtMs != null &&
+        item.completedAtMs >= item.startedAtMs
+          ? formatDuration(item.completedAtMs - item.startedAtMs)
+          : undefined;
       return (
         <Step
           icon={<Brain />}
@@ -938,8 +1006,12 @@ function TimelineItem({
               : t("coding.timeline.thought")
           }
           openTitle={t("coding.timeline.thought")}
+          detail={duration}
+          openDetail={duration}
         >
-          <Markdown text={item.text} />
+          <div className="text-[13px] leading-relaxed text-muted-foreground [&_[data-slot=markdown]]:text-[13px] [&_[data-slot=markdown]]:leading-relaxed [&_[data-slot=markdown]]:text-muted-foreground">
+            <Markdown text={item.text} />
+          </div>
         </Step>
       );
     }
@@ -951,18 +1023,14 @@ function TimelineItem({
               <CodingQuestionnaire
                 questions={questions}
                 disabled={answerDisabled || !onAnswer}
-                onSubmit={(answers) =>
-                  onAnswer
-                    ? onAnswer([{ type: "text", text: formatQuestionAnswers(questions, answers) }])
-                    : false
-                }
+                onSubmit={(answers) => (onAnswer ? onAnswer(answers) : false)}
               />
             </li>
           );
         }
         return (
           <li>
-            <CodingQuestionSummary questions={questions} />
+            <CodingQuestionSummary questions={questions} answers={questionAnswers} />
           </li>
         );
       }
@@ -1259,6 +1327,8 @@ function Step({
   openDetail,
   forceOpen = false,
   status,
+  extraTrigger,
+  afterTrigger,
   children,
 }: {
   title: string;
@@ -1268,6 +1338,8 @@ function Step({
   openDetail?: ReactNode;
   forceOpen?: boolean;
   status?: string;
+  extraTrigger?: ReactNode;
+  afterTrigger?: ReactNode;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -1294,9 +1366,18 @@ function Step({
       <Trace>
         {children ? (
           <TraceCollapsible open={isOpen} onOpenChange={setOpen}>
-            <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+            {extraTrigger ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+                {extraTrigger}
+              </div>
+            ) : (
+              <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+            )}
+            {afterTrigger}
             <TraceCollapsibleContent
-              className="flex flex-col gap-2 text-sm [&_[data-slot=message]]:text-sm"
+              status={traceStatus}
+              className="flex flex-col gap-2 text-[13px] [&_[data-slot=message]]:text-[13px]"
               data-selectable
             >
               {children}

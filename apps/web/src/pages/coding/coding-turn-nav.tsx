@@ -216,13 +216,13 @@ export function CodingTurnNav({
   return (
     <nav
       aria-label={t("coding.turnNav.aria")}
-      className="pointer-events-none absolute inset-y-0 left-2 z-20 flex items-center pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]"
+      className="pointer-events-none absolute inset-y-0 left-2.5 z-20 flex items-center pb-[calc(var(--composer-height,0px)+var(--spacing)*6)]"
     >
       <div
         ref={railRef}
         className="pointer-events-auto relative flex max-h-[65%] flex-col items-center"
       >
-        <div className="scrollbar-none flex flex-col items-center gap-0.5 overflow-y-auto py-1">
+        <div className="scrollbar-none flex flex-col items-center gap-1 overflow-y-auto py-1.5">
           {items.map((item, index) => {
             const isActive = item.id === activeId;
             const isHovered = item.id === hoveredId;
@@ -239,7 +239,7 @@ export function CodingTurnNav({
                   prompt: item.prompt,
                 })}
                 aria-current={isActive ? "location" : undefined}
-                className="group flex h-4 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+                className="group flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
                 onMouseEnter={() => setHoveredId(item.id)}
                 onMouseLeave={() => setHoveredId((prev) => (prev === item.id ? null : prev))}
                 onFocus={() => setHoveredId(item.id)}
@@ -252,11 +252,11 @@ export function CodingTurnNav({
                 <span
                   aria-hidden="true"
                   className={`rounded-full transition-all duration-150 ${
-                    isHovered
-                      ? "size-2.5 bg-foreground/85"
-                      : isActive
-                        ? "size-2 bg-foreground"
-                        : "size-1.5 bg-muted-foreground/45 group-hover:bg-foreground/85"
+                    isActive
+                      ? "h-3.5 w-[3px] bg-foreground"
+                      : isHovered
+                        ? "h-2.5 w-[3px] bg-foreground/80"
+                        : "size-1 bg-muted-foreground/45 group-hover:h-2.5 group-hover:w-[3px] group-hover:bg-foreground/80"
                   }`}
                 />
               </button>
@@ -268,7 +268,7 @@ export function CodingTurnNav({
           <div
             role="tooltip"
             style={cardTop != null ? { top: `${cardTop}px` } : undefined}
-            className="pointer-events-none absolute left-full z-30 ml-2 w-72 -translate-y-1/2 rounded-xl border border-border bg-popover p-3.5 text-left shadow-lg"
+            className="pointer-events-none absolute left-full z-30 ml-2 w-72 -translate-y-1/2 rounded-xl border border-border bg-popover p-3.5 text-left shadow-elevation-floating"
           >
             <div className="line-clamp-2 text-sm font-semibold text-foreground">
               {hoveredItem.prompt}

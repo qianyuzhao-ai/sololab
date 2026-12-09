@@ -63,4 +63,4 @@
 - 深浅色靠 `<html>` 上的 `.dark` class 切换（`src/lib/preferences.ts` 负责加减），危险按钮用 `bg-destructive text-white`。
 - Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签；全局滚动条统一为极简细条（自动隐藏）样式；可用按钮和菜单项统一用手形光标。消息等需要复制的正文容器加 `data-selectable`，输入框默认可选，不要给整块侧栏或工具栏加该标记。
 - 新增界面样式前先找现有组件及其变体；新写的通用组件放 `apps/web/src/components/` 并附带 `*.stories.tsx`。
-- `apps/web/src/components/ui/`（及 `src/hooks/`、`src/lib/utils.ts`、`src/lib/highlighter.tsx`）视为 shadcn/ui 上游代码：不过 Biome，不要直接改，需要调整时在业务组件里包一层或传 `className`。跑完 `shadcn add` 后要检查 `package.json`，把新加依赖改回满两周、写死的版本。
+- `apps/web/src/components/ui/`（及 `src/hooks/`）已收归项目自有基础组件并纳入 Biome 检查，调整视觉样式时直接修改对应组件，不再额外套一层；仅 `src/lib/utils.ts`、`src/lib/highlighter.tsx` 保持上游排除。如再跑 `shadcn add`，检查 `package.json` 把新加依赖改回满两周、写死的版本。

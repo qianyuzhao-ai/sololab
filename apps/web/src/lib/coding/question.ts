@@ -213,3 +213,52 @@ export function formatQuestionAnswers(
     })
     .join("\n\n");
 }
+
+/**
+ * 从用户后续发送的回复文本（由 formatQuestionAnswers 生成）中反解析各题对应的回答，
+ * 让历史会话里的已提交问卷卡片也能展示「问题 + 已选答案」。
+ */
+export function parseQuestionAnswersFromText(
+  questions: readonly CodingQuestion[],
+  text: string | undefined,
+): Record<string, string[]> | undefined {
+  if (!questions.length || !text?.trim()) return undefined;
+  const normalized = text.replace(/\r\n/g, "\n").trim();
+  const headings = questions.map((q) => ({
+    id: q.id,
+    candidates: q.header
+      ? [`${q.header}：${q.question}`, `${q.header}: ${q.question}`, q.question]
+      : [q.question],
+  }));
+
+  const matches: { id: string; start: number; bodyStart: number }[] = [];
+  let cursor = 0;
+  for (const entry of headings) {
+    let foundIndex = -1;
+    let matchedHeading = "";
+    for (const candidate of entry.candidates) {
+      const idx = normalized.indexOf(candidate, cursor);
+      if (idx !== -1 && (foundIndex === -1 || idx < foundIndex)) {
+        foundIndex = idx;
+        matchedHeading = candidate;
+      }
+    }
+    if (foundIndex === -1) return undefined;
+    // 题目后面必须紧跟换行与答案正文，避免误把普通讨论文本认成问卷提交。
+    const afterHeading = foundIndex + matchedHeading.length;
+    if (normalized[afterHeading] !== "\n") return undefined;
+    matches.push({ id: entry.id, start: foundIndex, bodyStart: afterHeading + 1 });
+    cursor = afterHeading + 1;
+  }
+
+  const result: Record<string, string[]> = {};
+  for (let i = 0; i < matches.length; i += 1) {
+    const current = matches[i];
+    if (!current) continue;
+    const next = matches[i + 1];
+    const rawAnswer = normalized.slice(current.bodyStart, next ? next.start : undefined).trim();
+    if (!rawAnswer) return undefined;
+    result[current.id] = [rawAnswer];
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}

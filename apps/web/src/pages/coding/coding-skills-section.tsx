@@ -11,8 +11,9 @@ import {
   Upload,
 } from "lucide-react";
 import { useMemo } from "react";
+import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { Card, CardContent } from "../../components/ui/card.tsx";
+import { Card } from "../../components/ui/card.tsx";
 import {
   Empty,
   EmptyContent,
@@ -118,14 +119,14 @@ export function CodingSkillsToolbar({
         <div className="relative min-w-44 flex-1 sm:w-64 sm:flex-initial">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
           <Input
             aria-label={t("plugins.skills.searchAria")}
             placeholder={t("plugins.skills.searchPlaceholder")}
             value={keyword}
             onChange={(event) => onKeywordChange(event.target.value)}
-            className="h-8 pl-8 text-sm"
+            className="h-8 bg-surface-elevated/60 pl-8 text-xs"
           />
         </div>
       </div>
@@ -196,170 +197,169 @@ export function CodingSkillsSection({
           <Spinner aria-hidden="true" /> {t("plugins.skills.scanning")}
         </p>
       ) : skills.length === 0 ? (
-        <Card className="border-dashed border-border bg-muted/20 py-0 ring-0">
-          <CardContent className="p-0">
-            <Empty className="py-10">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Sparkles aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>{t("plugins.skills.emptyTitle")}</EmptyTitle>
-                <EmptyDescription>{t("plugins.skills.emptyDesc")}</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent className="flex-row justify-center">
-                {onOpenCreate && (
-                  <Button type="button" size="sm" disabled={!canMutate} onClick={onOpenCreate}>
-                    <Plus aria-hidden="true" /> {t("plugins.page.newSkill")}
-                  </Button>
-                )}
-                {onOpenImport && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!canMutate}
-                    onClick={onOpenImport}
-                  >
-                    <Upload aria-hidden="true" /> {t("plugins.page.importFolder")}
-                  </Button>
-                )}
-              </EmptyContent>
-            </Empty>
-          </CardContent>
-        </Card>
+        <Empty className="rounded-xl border border-dashed border-border py-10">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Sparkles aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>{t("plugins.skills.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("plugins.skills.emptyDesc")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent className="flex-row justify-center">
+            {onOpenCreate && (
+              <Button type="button" size="sm" disabled={!canMutate} onClick={onOpenCreate}>
+                <Plus aria-hidden="true" /> {t("plugins.page.newSkill")}
+              </Button>
+            )}
+            {onOpenImport && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canMutate}
+                onClick={onOpenImport}
+              >
+                <Upload aria-hidden="true" /> {t("plugins.page.importFolder")}
+              </Button>
+            )}
+          </EmptyContent>
+        </Empty>
       ) : filteredSkills.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">{t("plugins.skills.noMatches")}</p>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {filteredSkills.map((skill) => {
-            const busy = busyIds.has(skill.id);
-            const actions: RowAction[] = [
-              ...(onOpenDetail
-                ? [
-                    {
-                      key: "detail",
-                      label: t("plugins.skills.actionDetail"),
-                      icon: Eye,
-                      onSelect: () => onOpenDetail(skill),
-                    },
-                  ]
-                : []),
-              ...(onRevealPath
-                ? [
-                    {
-                      key: "reveal",
-                      label: t("plugins.skills.actionReveal"),
-                      icon: FolderOpen,
-                      onSelect: () => onRevealPath(skill.dirPath),
-                    },
-                  ]
-                : []),
-              ...(onCopyCommand
-                ? [
-                    {
-                      key: "copy-cmd",
-                      label: t("plugins.skills.actionCopyCmd"),
-                      icon: Copy,
-                      onSelect: () => onCopyCommand(skill),
-                    },
-                  ]
-                : []),
-              ...(onCopyPath
-                ? [
-                    {
-                      key: "copy-path",
-                      label: t("plugins.skills.actionCopyPath"),
-                      icon: Copy,
-                      onSelect: () => onCopyPath(skill),
-                    },
-                  ]
-                : []),
-              ...(onRemove
-                ? [
-                    {
-                      key: "remove",
-                      label: skill.isSymlink
-                        ? t("plugins.skills.actionRemoveSymlink")
-                        : t("common.delete"),
-                      icon: Trash2,
-                      destructive: true,
-                      separatorBefore: true,
-                      onSelect: () => onRemove(skill),
-                    },
-                  ]
-                : []),
-            ];
+        <Card className="gap-0 overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
+          <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0">
+            {filteredSkills.map((skill) => {
+              const busy = busyIds.has(skill.id);
+              const actions: RowAction[] = [
+                ...(onOpenDetail
+                  ? [
+                      {
+                        key: "detail",
+                        label: t("plugins.skills.actionDetail"),
+                        icon: Eye,
+                        onSelect: () => onOpenDetail(skill),
+                      },
+                    ]
+                  : []),
+                ...(onRevealPath
+                  ? [
+                      {
+                        key: "reveal",
+                        label: t("plugins.skills.actionReveal"),
+                        icon: FolderOpen,
+                        onSelect: () => onRevealPath(skill.dirPath),
+                      },
+                    ]
+                  : []),
+                ...(onCopyCommand
+                  ? [
+                      {
+                        key: "copy-cmd",
+                        label: t("plugins.skills.actionCopyCmd"),
+                        icon: Copy,
+                        onSelect: () => onCopyCommand(skill),
+                      },
+                    ]
+                  : []),
+                ...(onCopyPath
+                  ? [
+                      {
+                        key: "copy-path",
+                        label: t("plugins.skills.actionCopyPath"),
+                        icon: Copy,
+                        onSelect: () => onCopyPath(skill),
+                      },
+                    ]
+                  : []),
+                ...(onRemove
+                  ? [
+                      {
+                        key: "remove",
+                        label: skill.isSymlink
+                          ? t("plugins.skills.actionRemoveSymlink")
+                          : t("common.delete"),
+                        icon: Trash2,
+                        destructive: true,
+                        separatorBefore: true,
+                        onSelect: () => onRemove(skill),
+                      },
+                    ]
+                  : []),
+              ];
 
-            return (
-              <li
-                key={skill.id}
-                className="group flex items-center gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-muted/60"
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenDetail?.(skill)}
-                  className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    skill.enabled ? "" : "opacity-55"
-                  } ${onOpenDetail ? "cursor-pointer" : "cursor-default"}`}
+              return (
+                <li
+                  key={skill.id}
+                  className="group flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-accent/45"
                 >
-                  <span className="shrink-0 text-sm font-semibold text-foreground">
-                    /{skill.name}
-                  </span>
-                  {skill.isSymlink && (
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      {t("plugins.skills.badgeSymlink")}
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail?.(skill)}
+                    className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      skill.enabled ? "" : "opacity-55"
+                    } ${onOpenDetail ? "cursor-pointer" : "cursor-default"}`}
+                  >
+                    <span className="shrink-0 text-sm font-medium text-foreground">
+                      /{skill.name}
                     </span>
-                  )}
-                  {!skill.enabled && (
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      {t("common.disabled")}
+                    {skill.isSymlink && (
+                      <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
+                        {t("plugins.skills.badgeSymlink")}
+                      </Badge>
+                    )}
+                    {!skill.enabled && (
+                      <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                        {t("common.disabled")}
+                      </Badge>
+                    )}
+                    {skill.extraFileCount > 0 && (
+                      <span
+                        title={t("plugins.skills.extraFilesTitle", { count: skill.extraFileCount })}
+                        className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground/80"
+                      >
+                        <FileText aria-hidden="true" className="size-3.5" />
+                        <span>{skill.extraFileCount}</span>
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+                      {skill.description || skill.dirName}
                     </span>
-                  )}
-                  {skill.extraFileCount > 0 && (
-                    <span
-                      title={t("plugins.skills.extraFilesTitle", { count: skill.extraFileCount })}
-                      className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground/80"
-                    >
-                      <FileText aria-hidden="true" className="size-3.5" />
-                      <span>{skill.extraFileCount}</span>
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                    {skill.description || skill.dirName}
-                  </span>
-                </button>
+                  </button>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {skill.indexTokens !== undefined && (
-                    <span
-                      title={
-                        skill.fullTokens !== undefined
-                          ? t("plugins.skills.tokensTitleWithFull", {
-                              index: skill.indexTokens,
-                              full: skill.fullTokens,
-                            })
-                          : t("plugins.skills.tokensTitleIndexOnly", { index: skill.indexTokens })
-                      }
-                      className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
-                    >
-                      ~{skill.indexTokens}
-                    </span>
-                  )}
-                  <Switch
-                    aria-label={t("plugins.skills.enableAria", { name: skill.name })}
-                    checked={skill.enabled}
-                    disabled={busy || !onToggleEnabled}
-                    onCheckedChange={(checked) => onToggleEnabled?.(skill, checked)}
-                  />
-                  <RowMenuButton
-                    actions={actions}
-                    label={t("plugins.page.itemActionsAria", { name: skill.name })}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {skill.indexTokens !== undefined && (
+                      <Badge
+                        variant="secondary"
+                        title={
+                          skill.fullTokens !== undefined
+                            ? t("plugins.skills.tokensTitleWithFull", {
+                                index: skill.indexTokens,
+                                full: skill.fullTokens,
+                              })
+                            : t("plugins.skills.tokensTitleIndexOnly", { index: skill.indexTokens })
+                        }
+                        className="rounded-md px-1.5 py-0 font-mono text-[11px] font-normal text-muted-foreground tabular-nums"
+                      >
+                        ~{skill.indexTokens}
+                      </Badge>
+                    )}
+                    <Switch
+                      aria-label={t("plugins.skills.enableAria", { name: skill.name })}
+                      checked={skill.enabled}
+                      disabled={busy || !onToggleEnabled}
+                      onCheckedChange={(checked) => onToggleEnabled?.(skill, checked)}
+                    />
+                    <RowMenuButton
+                      actions={actions}
+                      label={t("plugins.page.itemActionsAria", { name: skill.name })}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
       )}
     </section>
   );

@@ -1,7 +1,6 @@
 /*
  * 样式入口。
- * 主题沿用 shadcn/ui 的 radix-nova 风格；字号、间距、圆角用 Tailwind 默认值。
- * 浅色保持 shadcn neutral；深色使用项目自定义的背景和文字色，仍通过语义变量提供。
+ * 视觉体系基于 SoloLab v3.0（Oreo 极简黑白灰 Token），深浅色均通过语义变量驱动。
  * 深浅色跟 shadcn 一样，用 <html> 上的 .dark class 切换（lib/preferences.ts 负责加减）。
  */
 @import "tailwindcss";
@@ -707,39 +706,89 @@
   text-decoration-color: var(--foreground);
 }
 
+/* Coding 工作台字号档位（紧凑 12px / 标准 14px / 大号 16px），只作用于 Coding 会话主区。 */
+[data-coding-text-scale] [data-slot="message"],
+[data-coding-text-scale] [data-slot="bubble-content"],
+[data-coding-text-scale] [data-slot="markdown"] {
+  font-size: var(--coding-font-size, 14px);
+}
+
+[data-coding-text-scale] [data-slot="markdown"] h3 {
+  font-size: 1.25em;
+}
+
+[data-coding-text-scale] [data-slot="markdown"] h4 {
+  font-size: 1.1em;
+}
+
+[data-coding-text-scale] [data-slot="markdown"] h5,
+[data-coding-text-scale] [data-slot="markdown"] h6 {
+  font-size: 1em;
+}
+
+[data-coding-text-scale] [data-slot="code-block-content"] {
+  font-size: var(--coding-code-font-size, 13px);
+}
+
+[data-coding-text-scale] [data-slot="input-group-control"] {
+  font-size: var(--coding-font-size, 14px);
+  line-height: 1.5;
+}
+
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* 基础圆角 8px（对齐 Figma radius/control），Tailwind 阶梯正好落到 4/6/8/12/16/20/24px */
+  --radius: 0.5rem;
+  --coding-font-size: 14px;
+  --coding-code-font-size: 13px;
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #202020;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f3f3;
+  --secondary-foreground: #000000;
+  --muted: #f3f3f3;
+  --muted-foreground: #646464;
+  --accent: rgba(0, 0, 0, 0.05);
+  --accent-foreground: #000000;
+  --destructive: #dc3e42;
+  --border: rgba(0, 0, 0, 0.09);
+  --input: rgba(0, 0, 0, 0.12);
+  --ring: rgba(0, 0, 0, 0.35);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #f9f9f9;
+  --sidebar-foreground: #646464;
+  --sidebar-primary: #202020;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgba(0, 0, 0, 0.05);
+  --sidebar-accent-foreground: #000000;
+  --sidebar-border: rgba(0, 0, 0, 0.09);
+  --sidebar-ring: rgba(0, 0, 0, 0.35);
+  /* v3.0 扩展语义变量（对齐 Figma Tokens 页） */
+  --surface-elevated: #f9f9f9;
+  --surface: #ffffff;
+  --surface-subtle: rgba(0, 0, 0, 0.05);
+  --text-tertiary: #838383;
+  --text-placeholder: #8d8d8d;
+  --status-progress: #3e63dd;
+  --status-progress-subtle: rgba(62, 99, 221, 0.12);
+  --status-success: #12a594;
+  --status-success-subtle: rgba(18, 165, 148, 0.12);
+  --status-warning: #ef5f00;
+  --status-warning-subtle: rgba(239, 95, 0, 0.12);
+  --status-error: #dc3e42;
+  --status-error-subtle: rgba(220, 62, 66, 0.12);
+  --shadow-elevation-default: 0 4px 16px rgba(0, 0, 0, 0.04);
+  --shadow-elevation-active: 0 6px 12px rgba(0, 0, 0, 0.06);
+  --shadow-elevation-floating: 0 6px 24px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --shadow-elevation-overlay: 0 12px 48px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.05);
   --sololab-scrollbar-thumb: oklch(0 0 0 / 44%);
   --sololab-scrollbar-thumb-hover: oklch(0 0 0 / 58%);
   --sololab-scrollbar-thumb-active: oklch(0 0 0 / 70%);
@@ -757,51 +806,69 @@
 }
 
 .dark {
-  --background: oklch(0.251965 0 0);
-  --foreground: oklch(0.952339 0.00288 84.559);
-  --card: var(--sidebar);
-  --card-foreground: var(--foreground);
-  --popover: var(--sidebar);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.317136 0 0);
-  --secondary-foreground: var(--foreground);
-  --muted: oklch(0.317136 0 0);
-  --muted-foreground: oklch(0.735 0 0);
-  --accent: oklch(0.317136 0 0);
-  --accent-foreground: var(--foreground);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 11%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.556 0 0);
+  --background: #111111;
+  --foreground: #ffffff;
+  --card: #222222;
+  --card-foreground: #ffffff;
+  --popover: #222222;
+  --popover-foreground: #ffffff;
+  --primary: #fcfcfc;
+  --primary-foreground: #000000;
+  --secondary: #222222;
+  --secondary-foreground: #ffffff;
+  --muted: #222222;
+  --muted-foreground: #b4b4b4;
+  --accent: rgba(255, 255, 255, 0.06);
+  --accent-foreground: #ffffff;
+  --destructive: #dc3e42;
+  --border: rgba(255, 255, 255, 0.11);
+  --input: rgba(255, 255, 255, 0.15);
+  --ring: rgba(255, 255, 255, 0.45);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.317136 0 0);
-  --sidebar: oklch(0.285017 0 0);
-  --sidebar-foreground: oklch(0.775 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: var(--foreground);
-  --sidebar-accent: oklch(0.317136 0 0);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: oklch(1 0 0 / 11%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: #191919;
+  --sidebar-foreground: #b4b4b4;
+  --sidebar-primary: #fcfcfc;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: rgba(255, 255, 255, 0.06);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgba(255, 255, 255, 0.11);
+  --sidebar-ring: rgba(255, 255, 255, 0.45);
+  /* v3.0 扩展语义变量（深色） */
+  --surface-elevated: #191919;
+  --surface: #222222;
+  --surface-subtle: rgba(255, 255, 255, 0.06);
+  --text-tertiary: #7b7b7b;
+  --text-placeholder: #6e6e6e;
+  --status-progress: #3e63dd;
+  --status-progress-subtle: rgba(62, 99, 221, 0.12);
+  --status-success: #12a594;
+  --status-success-subtle: rgba(18, 165, 148, 0.12);
+  --status-warning: #ef5f00;
+  --status-warning-subtle: rgba(239, 95, 0, 0.12);
+  --status-error: #dc3e42;
+  --status-error-subtle: rgba(220, 62, 66, 0.12);
+  --shadow-elevation-default: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-elevation-active: 0 6px 12px rgba(0, 0, 0, 0.36);
+  --shadow-elevation-floating: 0 8px 28px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-elevation-overlay: 0 16px 48px rgba(0, 0, 0, 0.64), 0 4px 14px rgba(0, 0, 0, 0.36);
   --sololab-scrollbar-thumb: oklch(1 0 0 / 38%);
   --sololab-scrollbar-thumb-hover: oklch(1 0 0 / 54%);
   --sololab-scrollbar-thumb-active: oklch(1 0 0 / 68%);
-  /* 深色下的高亮底色采用低饱和暗色阶（类似 Notion），避免默认亮色块刺眼。 */
-  --note-highlight-default: color-mix(in oklab, var(--muted) 68%, var(--background));
-  --note-highlight-gray: oklch(0.355 0 0);
-  --note-highlight-brown: oklch(0.345 0.032 52);
-  --note-highlight-red: oklch(0.345 0.068 25);
-  --note-highlight-orange: oklch(0.355 0.064 60);
-  --note-highlight-yellow: oklch(0.365 0.06 92);
-  --note-highlight-green: oklch(0.345 0.048 158);
-  --note-highlight-blue: oklch(0.345 0.058 240);
-  --note-highlight-purple: oklch(0.345 0.064 295);
-  --note-highlight-pink: oklch(0.345 0.066 348);
+  /* 深色下的高亮底色采用低饱和暗色阶（适配 #111111 主背景），避免默认亮色块刺眼。 */
+  --note-highlight-default: color-mix(in oklab, var(--muted) 72%, var(--background));
+  --note-highlight-gray: oklch(0.28 0 0);
+  --note-highlight-brown: oklch(0.27 0.028 52);
+  --note-highlight-red: oklch(0.27 0.062 25);
+  --note-highlight-orange: oklch(0.28 0.058 60);
+  --note-highlight-yellow: oklch(0.29 0.055 92);
+  --note-highlight-green: oklch(0.27 0.044 158);
+  --note-highlight-blue: oklch(0.27 0.054 240);
+  --note-highlight-purple: oklch(0.27 0.058 295);
+  --note-highlight-pink: oklch(0.27 0.06 348);
 }
 
 @media (prefers-contrast: more) {
@@ -817,15 +884,17 @@
   }
 }
 
-/* 侧栏内已有的 foreground/muted 用法也遵循侧栏文字色，弹出菜单仍使用全局主题。 */
-.dark [data-surface="sidebar"] {
+/* 侧栏内统一使用克制的次级灰文字与细描边图标，选中/激活态升回高对比主色；弹出菜单仍使用全局主题。 */
+[data-surface="sidebar"] {
   --foreground: var(--sidebar-foreground);
-  --muted-foreground: var(--sidebar-foreground);
   color: var(--sidebar-foreground);
 }
 
-.dark
-  [data-surface="sidebar"]
+[data-surface="sidebar"] :where(svg) {
+  stroke-width: 1.6;
+}
+
+[data-surface="sidebar"]
   :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], [data-active="true"]) {
   color: var(--sidebar-accent-foreground);
 }
@@ -898,6 +967,23 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-text-placeholder: var(--text-placeholder);
+  --color-status-progress: var(--status-progress);
+  --color-status-progress-subtle: var(--status-progress-subtle);
+  --color-status-success: var(--status-success);
+  --color-status-success-subtle: var(--status-success-subtle);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-subtle: var(--status-warning-subtle);
+  --color-status-error: var(--status-error);
+  --color-status-error-subtle: var(--status-error-subtle);
+  --shadow-elevation-default: var(--shadow-elevation-default);
+  --shadow-elevation-active: var(--shadow-elevation-active);
+  --shadow-elevation-floating: var(--shadow-elevation-floating);
+  --shadow-elevation-overlay: var(--shadow-elevation-overlay);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -1249,6 +1335,24 @@ html:root[data-tab-dragging="true"][data-tab-dragging="true"] * {
   animation: sololab-launch-progress 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+/* 语音输入内联波形条律动动画。 */
+@keyframes sololab-voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.sololab-voice-bar {
+  transform-origin: center;
+  animation: sololab-voice-bar 0.85s ease-in-out infinite;
+}
+
 .sololab-launch-enter {
   animation: sololab-launch-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1260,7 +1364,8 @@ html:root[data-tab-dragging="true"][data-tab-dragging="true"] * {
   .sololab-launch-shadow,
   .sololab-launch-aura,
   .sololab-launch-progress,
-  .sololab-launch-enter {
+  .sololab-launch-enter,
+  .sololab-voice-bar {
     animation: none;
   }
 }
@@ -1304,4 +1409,45 @@ html:root[data-tab-dragging="true"][data-tab-dragging="true"] * {
     --scroll-fade-t: var(--_scroll-fade-size-t);
     --scroll-fade-b: var(--_scroll-fade-size-b);
   }
+}
+
+/* 右侧栏 xterm 终端滚动画布：对齐项目极简细条滚动条，避免出现系统粗滚动条。 */
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent);
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--muted-foreground) 52%, transparent);
+}
+
+/* 设置为「完全不显示」时，全局彻底隐藏滚动条（含终端滚动画布），不影响触控板与滚轮滚动。 */
+html:root[data-scrollbar="hidden"][data-scrollbar="hidden"],
+html:root[data-scrollbar="hidden"][data-scrollbar="hidden"] *,
+html:root[data-scrollbar="hidden"][data-scrollbar="hidden"] .xterm .xterm-viewport {
+  scrollbar-width: none;
+}
+
+html:root[data-scrollbar="hidden"][data-scrollbar="hidden"]::-webkit-scrollbar,
+html:root[data-scrollbar="hidden"][data-scrollbar="hidden"] *::-webkit-scrollbar,
+html:root[data-scrollbar="hidden"][data-scrollbar="hidden"]
+  .xterm
+  .xterm-viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }

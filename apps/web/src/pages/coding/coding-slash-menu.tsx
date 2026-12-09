@@ -138,7 +138,7 @@ export function CodingSlashMenu({
       shouldFilter={false}
       value={selected ?? ""}
       onValueChange={onSelect}
-      className="h-auto border border-border shadow-md"
+      className="h-auto rounded-xl border border-border shadow-elevation-floating"
       aria-label={t("coding.slashMenu.aria")}
     >
       <CommandList ref={list} className="max-h-72">

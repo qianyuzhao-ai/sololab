@@ -33,6 +33,8 @@ export interface ComposerProps {
   variant?: "default" | "coding";
   leadingAction?: ReactNode;
   trailingAction?: (focusInput: () => void) => ReactNode;
+  /** 在 trailingAction 与右侧主操作（停止/发送）之间显示 1px 竖线分隔，避免语音输入与停止 Agent 同时出现时挤在一起。 */
+  trailingDivider?: boolean;
   hasAttachments?: boolean;
   attachments?: ReactNode;
   renderSendAction?: (canSend: boolean) => ReactNode;
@@ -73,6 +75,7 @@ export function Composer({
   variant = "default",
   leadingAction,
   trailingAction,
+  trailingDivider = false,
   hasAttachments = false,
   attachments,
   renderSendAction,
@@ -172,10 +175,10 @@ export function Composer({
       aria-label={t("composer.inputAria")}
       data-dragging-files={draggingFiles || undefined}
       {...dropHandlers}
-      className={`relative h-auto flex-col items-stretch gap-2 border border-border bg-muted py-1.5 pr-1.5 data-[dragging-files=true]:ring-2 data-[dragging-files=true]:ring-ring ${
+      className={`relative h-auto flex-col items-stretch gap-2 border border-border py-1.5 pr-1.5 data-[dragging-files=true]:ring-2 data-[dragging-files=true]:ring-ring ${
         coding
-          ? "rounded-xl! pl-1.5 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
-          : "rounded-2xl! pl-5"
+          ? "rounded-[24px]! bg-surface-elevated pl-1.5 shadow-elevation-default dark:bg-surface-elevated has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+          : "rounded-2xl! bg-muted pl-5"
       } ${disabled ? "opacity-50" : ""}`}
     >
       {draggingFiles && (
@@ -252,24 +255,9 @@ export function Composer({
             </>
           )}
         </div>
-        {generating && (
-          <InputGroupButton
-            variant="destructive"
-            aria-label={t("composer.stop")}
-            title={t("composer.stop")}
-            onClick={onStop}
-            disabled={disabled}
-            size="icon-sm"
-            className="rounded-full"
-            type="button"
-          >
-            <Square
-              size={20}
-              className={coding ? "size-3" : undefined}
-              aria-hidden="true"
-              fill="currentColor"
-            />
-          </InputGroupButton>
+        {coding && trailingAction?.(focusInput)}
+        {coding && trailingDivider && (
+          <span aria-hidden="true" className="mx-0.5 mb-1.5 h-4.5 w-px shrink-0 bg-border" />
         )}
         {(!generating || allowSteer) &&
           (!coding || hasContent) &&
@@ -277,7 +265,7 @@ export function Composer({
             renderSendAction(canSend)
           ) : (
             <InputGroupButton
-              variant={coding ? "ghost" : "default"}
+              variant={coding && generating ? "ghost" : "default"}
               aria-label={sendLabel ?? (generating ? t("composer.steer") : t("composer.send"))}
               title={sendLabel ?? (generating ? t("composer.steer") : t("composer.send"))}
               onClick={() => {
@@ -289,14 +277,33 @@ export function Composer({
               className="rounded-full"
               type="button"
             >
-              {coding ? (
-                <CornerDownLeft aria-hidden="true" />
+              {coding && generating ? (
+                <CornerDownLeft className="size-3.5" aria-hidden="true" />
               ) : (
-                <ArrowUp size={20} aria-hidden="true" />
+                <ArrowUp size={20} className={coding ? "size-4" : undefined} aria-hidden="true" />
               )}
             </InputGroupButton>
           ))}
-        {trailingAction?.(focusInput)}
+        {generating && (
+          <InputGroupButton
+            variant={coding ? "default" : "destructive"}
+            aria-label={t("composer.stop")}
+            title={t("composer.stop")}
+            onClick={onStop}
+            disabled={disabled}
+            size="icon-sm"
+            className="rounded-full"
+            type="button"
+          >
+            <Square
+              size={20}
+              className={coding ? "size-2.5" : undefined}
+              aria-hidden="true"
+              fill="currentColor"
+            />
+          </InputGroupButton>
+        )}
+        {!coding && trailingAction?.(focusInput)}
       </div>
     </InputGroup>
   );

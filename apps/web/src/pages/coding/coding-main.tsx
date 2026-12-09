@@ -6,17 +6,18 @@ import type {
   AgentPromptInput,
   AttachmentKind,
   AvailableCommand,
+  ContextBudgetSnapshot,
   PageSearchHit,
   PendingPermission,
   RequestPermissionOutcome,
   SessionConfigOption,
   SessionModeState,
   SkillEntry,
-  UsageDailyPoint,
 } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  Check,
   Folder,
   FolderOpen,
   Loader2,
@@ -25,7 +26,6 @@ import {
   Paperclip,
   Plus,
   Settings,
-  Square,
   Terminal,
   X,
 } from "lucide-react";
@@ -67,7 +67,6 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover.tsx";
 import { Slider } from "../../components/ui/slider.tsx";
-import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import {
   collapseModelMenuEntries,
   findCurrentSelectOption,
@@ -107,7 +106,12 @@ import {
   resolveComposerSubmit,
   sanitizeComposerTokens,
 } from "../../lib/coding/composer-tokens.ts";
-import { buildContextUsageDetails } from "../../lib/coding/context-usage.ts";
+import {
+  buildContextWindowBreakdown,
+  buildSystemBaselineKey,
+  getCachedSystemBaseline,
+  setCachedSystemBaseline,
+} from "../../lib/coding/context-usage.ts";
 import { branchDisplayLabel } from "../../lib/coding/git-branch.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
@@ -115,6 +119,7 @@ import {
   composerRequests,
   mentionRequests,
 } from "../../lib/coding/panel-requests.ts";
+import { projectDisplayName as projectName } from "../../lib/coding/project-grouping.ts";
 import type { AgentSessionState } from "../../lib/coding/session-reducer.ts";
 import { isAgentAuthRequiredError } from "../../lib/coding/use-agent.tsx";
 import { useFileDrop } from "../../lib/coding/use-file-drop.ts";
@@ -128,19 +133,18 @@ import {
 import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { codingContentWidthClass, usePreferences } from "../../lib/preferences.ts";
-import { formatTokens } from "../../lib/usage-format.ts";
 import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
+import { CodingContextPopoverCard } from "./coding-context-popover.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
 import { CodingTurnNav, extractTurnNavItems } from "./coding-turn-nav.tsx";
-import { projectName } from "./project-picker.tsx";
 
 // 离底部这么近（px）就算「在底部」，开始跟着新内容往下滚。
 const STICK_THRESHOLD = 80;
@@ -154,18 +158,6 @@ function usageStroke(percent: number | undefined): string {
   if (percent >= 90) return "stroke-destructive";
   if (percent >= 80) return "stroke-amber-500";
   return "stroke-foreground";
-}
-
-function usageBarTone(percent: number): string {
-  if (percent >= 90) return "bg-destructive";
-  if (percent >= 80) return "bg-amber-500";
-  return "bg-foreground/80";
-}
-
-function usageTextTone(percent: number): string {
-  if (percent >= 90) return "text-red-600 dark:text-red-400";
-  if (percent >= 80) return "text-amber-600 dark:text-amber-400";
-  return "text-foreground";
 }
 
 type ThoughtLevelTheme = {
@@ -285,6 +277,8 @@ type CodingMainProps = {
   isFocused?: boolean;
   onOpenGitCommit?: () => void;
   onOpenWorktreeProject?: (path: string) => void;
+  /** 从上下文占用弹层跳转至项目上下文预算管理页。 */
+  onOpenContextBudget?: () => void;
   /** 右侧面板全屏盖住聊天区时隐藏左侧轮次导航圆点。 */
   hideTurnNav?: boolean;
 };
@@ -349,6 +343,7 @@ function CodingMainContent({
   isFocused = true,
   onOpenGitCommit,
   onOpenWorktreeProject,
+  onOpenContextBudget,
   hideTurnNav = false,
 }: CodingMainProps) {
   const { t, locale } = useT();
@@ -443,7 +438,6 @@ function CodingMainContent({
     "project" | "branch" | "agent" | "model" | "mode" | null
   >(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
-  const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
   const isNewChat = !sessionId && canCreateDraft;
 
   useEffect(() => {
@@ -451,33 +445,47 @@ function CodingMainContent({
       setOpenMenu(null);
     }
   }, [isNewChat, openMenu]);
-
-  useEffect(() => {
-    if (!isDesktop || !isNewChat) return;
-    let active = true;
-    const loadHeatmap = () => {
-      void desktop()
-        .usage.summary("all")
-        .then((summary) => {
-          if (active) setHeatmapDaily(summary.daily);
-        })
-        .catch(() => {});
-    };
-    loadHeatmap();
-    const off = desktop().usage.onEvent((event) => {
-      if (event.kind === "recordAdded") loadHeatmap();
-    });
-    return () => {
-      active = false;
-      off();
-    };
-  }, [isNewChat]);
   const handleMenuOpenChange =
     (menu: "project" | "branch" | "agent" | "model" | "mode") => (open: boolean) => {
       setOpenMenu((current) => (open ? menu : current === menu ? null : current));
     };
   const [usageOpen, setUsageOpen] = useState(false);
+  const [budgetSnapshot, setBudgetSnapshot] = useState<ContextBudgetSnapshot | null>(null);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [budgetNonce, setBudgetNonce] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时清掉上一个项目的上下文预算快照与错误。
+  useEffect(() => {
+    setBudgetSnapshot(null);
+    setBudgetError("");
+  }, [project]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 点击圆环展开或手动重试时拉取当前项目的规则、技能与 MCP 占用明细。
+  useEffect(() => {
+    if (!usageOpen || !isDesktop) return;
+    let cancelled = false;
+    setBudgetLoading(true);
+    setBudgetError("");
+    void desktop()
+      .contextBudget.snapshot(project)
+      .then((next) => {
+        if (cancelled) return;
+        setBudgetSnapshot(next);
+        setBudgetLoading(false);
+      })
+      .catch((reason) => {
+        if (cancelled) return;
+        setBudgetLoading(false);
+        setBudgetError(
+          reason instanceof Error ? reason.message : t("coding.sessionPanel.budgetError"),
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [usageOpen, project, budgetNonce]);
   const statusBranchQuery = useQuery({
     queryKey: ["workspace", "git-branches", project],
     enabled: isDesktop && Boolean(project) && statusOpen,
@@ -511,7 +519,24 @@ function CodingMainContent({
   const currentModeFormatted = currentModeOption ? formatModeOption(currentModeOption) : undefined;
 
   const usage = sessionState?.usage;
-  const contextDetails = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
+  const effectivePresetId = sessionPresetId ?? selectedAgentId;
+  const baselineKey = buildSystemBaselineKey(effectivePresetId, currentModelOption?.value);
+  const contextBreakdown = useMemo(
+    () =>
+      buildContextWindowBreakdown({
+        sessionState,
+        contextBudget: budgetSnapshot,
+        presetId: effectivePresetId,
+        cachedSystemBaseline: getCachedSystemBaseline(baselineKey),
+      }),
+    [sessionState, budgetSnapshot, effectivePresetId, baselineKey],
+  );
+  useEffect(() => {
+    const calibrated = contextBreakdown?.calibratedSystemBaseline;
+    if (calibrated !== undefined && (!isDesktop || budgetSnapshot !== null)) {
+      setCachedSystemBaseline(baselineKey, calibrated);
+    }
+  }, [baselineKey, budgetSnapshot, contextBreakdown?.calibratedSystemBaseline]);
   const contextPercent =
     usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
   const contextLabel =
@@ -1269,6 +1294,7 @@ function CodingMainContent({
   return (
     <section
       ref={sectionRef}
+      data-coding-text-scale
       aria-label={t("coding.main.sessionAria")}
       className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       {...dropHandlers}
@@ -1324,6 +1350,18 @@ function CodingMainContent({
               turns.map((turn, turnIndex) => {
                 const isLastTurn = turnIndex === turns.length - 1;
                 const turnApprovals = isLastTurn ? approvals : [];
+                const nextTurnUserMessage = turns[turnIndex + 1]?.items.find(
+                  (entry) => entry.type === "userMessage",
+                );
+                const nextTurnUserText = nextTurnUserMessage
+                  ? nextTurnUserMessage.blocks
+                      .filter(
+                        (block): block is Extract<AgentPromptInput, { type: "text" }> =>
+                          block.type === "text",
+                      )
+                      .map((block) => block.text)
+                      .join("\n")
+                  : undefined;
                 return (
                   <MessageScrollerItem key={turn.id} data-turn-id={turn.id} className="scroll-mt-5">
                     <CodingTimeline
@@ -1336,6 +1374,7 @@ function CodingMainContent({
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
                       answerable={isLastTurn && turn.status !== "inProgress"}
+                      nextTurnUserText={nextTurnUserText}
                       subagentSnapshots={sessionState?.subagents}
                       childSessions={childSessions}
                       onCancelSubagent={onCancelSubagent}
@@ -1343,17 +1382,14 @@ function CodingMainContent({
                     {turn === activeTurn && (
                       <p
                         role="status"
-                        className="mt-4 flex w-fit items-center gap-2 text-sm text-muted-foreground"
+                        className="mt-4 flex w-fit items-center gap-2 text-[13px] text-muted-foreground"
                       >
                         {approvals.length ? (
                           t("coding.main.waitingApproval")
                         ) : (
-                          <>
-                            <SoloLabMascot animated className="size-5 shrink-0" />
-                            <span className="shimmer motion-reduce:shimmer-none">
-                              {t("coding.main.replying")}
-                            </span>
-                          </>
+                          <span className="shimmer motion-reduce:shimmer-none">
+                            {t("coding.main.replying")}
+                          </span>
                         )}
                       </p>
                     )}
@@ -1371,21 +1407,26 @@ function CodingMainContent({
                 );
               })
             ) : isNewChat ? (
-              isDesktop ? (
-                <div className="mx-auto mt-8 w-full max-w-180">
-                  <UsageHeatmap daily={heatmapDaily} weeks={36} variant="compact" />
+              approvals.length === 0 ? (
+                <div className="m-auto flex flex-col items-center gap-3 text-center">
+                  <span className="grid size-10 place-items-center rounded-full border border-border bg-card shadow-xs">
+                    <SoloLabMascot className="size-5" />
+                  </span>
+                  <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                    {t("coding.main.newChatGreeting")}
+                  </h2>
                 </div>
               ) : null
             ) : (
               <div className="m-auto flex max-w-80 flex-col items-center gap-2 text-center">
-                <span className="mb-2 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
+                <span className="mb-1 grid size-10 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-xs">
                   {sessionId ? (
-                    <Terminal className="size-5" />
+                    <Terminal className="size-4.5" />
                   ) : (
-                    <MessageSquare className="size-5" />
+                    <MessageSquare className="size-4.5" />
                   )}
                 </span>
-                <h3 className="text-lg font-semibold">
+                <h3 className="m-0 text-lg font-semibold tracking-tight">
                   {sessionId
                     ? sessionState?.emptyHistory
                       ? t("coding.main.emptyHistoryTitle")
@@ -1394,7 +1435,7 @@ function CodingMainContent({
                       ? t("coding.main.openSessionTitle")
                       : t("coding.main.openProjectTitle")}
                 </h3>
-                <p className="text-sm text-muted-foreground">
+                <p className="m-0 text-[13px] text-muted-foreground">
                   {sessionId
                     ? sessionState?.emptyHistory
                       ? t("coding.main.emptyHistoryDesc")
@@ -1443,31 +1484,6 @@ function CodingMainContent({
                 <p role="status" className="text-sm text-muted-foreground">
                   {notice}
                 </p>
-              )}
-              {voice.status !== "idle" && (
-                <div
-                  role="status"
-                  className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
-                >
-                  <span className="flex items-center gap-1.5">
-                    {voice.status === "recording" && (
-                      <span
-                        aria-hidden="true"
-                        className="inline-block size-2 animate-pulse rounded-full bg-destructive"
-                      />
-                    )}
-                    {voice.status === "recording"
-                      ? t("coding.main.voice.recording", {
-                          time: `${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")}`,
-                        })
-                      : voice.status === "transcribing"
-                        ? t("coding.main.voice.transcribing")
-                        : t("coding.main.voice.polishing")}
-                  </span>
-                  <Button type="button" size="xs" variant="ghost" onClick={() => voice.cancel()}>
-                    {t("common.cancel")}
-                  </Button>
-                </div>
               )}
               {voice.status === "idle" && voice.canRestoreRaw && draft === voice.restorableText && (
                 <div
@@ -1689,6 +1705,7 @@ function CodingMainContent({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          className="rounded-full text-muted-foreground hover:text-foreground"
                           aria-label={t("coding.main.addAttachment")}
                           title={t("coding.main.addAttachment")}
                           disabled={sending || Boolean(loading) || Boolean(loadError)}
@@ -1697,42 +1714,104 @@ function CodingMainContent({
                         </InputGroupButton>
                       </PopoverTrigger>
                     }
-                    trailingAction={(focusInput) => (
-                      <InputGroupButton
-                        type="button"
-                        variant={voice.status === "recording" ? "destructive" : "ghost"}
-                        size="icon-sm"
-                        className={voice.status === "recording" ? "rounded-full" : undefined}
-                        aria-label={
-                          voice.status === "recording"
-                            ? t("coding.main.voice.stopInput")
-                            : voice.status === "idle"
-                              ? t("coding.main.voice.startInput")
-                              : t("coding.main.voice.cancelProcessing")
-                        }
-                        title={
-                          voice.status === "recording"
-                            ? t("coding.main.voice.stopInput")
-                            : voice.status === "idle"
-                              ? t("coding.main.voice.startTitle")
-                              : t("coding.main.voice.processingTitle")
-                        }
-                        aria-pressed={voice.status !== "idle"}
-                        disabled={Boolean(loading) || Boolean(loadError)}
-                        onClick={() => {
-                          voice.toggle();
-                          focusInput();
-                        }}
-                      >
-                        {voice.status === "recording" ? (
-                          <Square className="size-3" aria-hidden="true" fill="currentColor" />
-                        ) : voice.status === "transcribing" || voice.status === "polishing" ? (
-                          <Loader2 className="animate-spin" aria-hidden="true" />
-                        ) : (
+                    trailingDivider={Boolean(activeTurn) && voice.status !== "idle"}
+                    trailingAction={(focusInput) => {
+                      const voiceTime = `${String(Math.floor(voice.elapsedSeconds / 60)).padStart(2, "0")}:${String(voice.elapsedSeconds % 60).padStart(2, "0")}`;
+                      if (voice.status === "recording") {
+                        return (
+                          <div
+                            role="status"
+                            aria-label={t("coding.main.voice.recording", { time: voiceTime })}
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-status-error/25 bg-status-error-subtle px-1 text-status-error"
+                          >
+                            <button
+                              type="button"
+                              aria-label={t("common.cancel")}
+                              title={t("common.cancel")}
+                              onClick={() => {
+                                voice.cancel();
+                                focusInput();
+                              }}
+                              className="grid size-6 shrink-0 place-items-center rounded-full text-status-error/80 transition-colors hover:bg-status-error/15 hover:text-status-error"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <span
+                              aria-hidden="true"
+                              className="flex h-3.5 items-center gap-0.5 px-0.5"
+                            >
+                              <span className="sololab-voice-bar h-2 w-0.5 rounded-full bg-status-error" />
+                              <span className="sololab-voice-bar h-3.5 w-0.5 rounded-full bg-status-error [animation-delay:140ms]" />
+                              <span className="sololab-voice-bar h-2.5 w-0.5 rounded-full bg-status-error [animation-delay:280ms]" />
+                              <span className="sololab-voice-bar h-3 w-0.5 rounded-full bg-status-error [animation-delay:420ms]" />
+                            </span>
+                            <span className="min-w-10 text-center font-mono text-xs font-medium tabular-nums">
+                              {voiceTime}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={t("coding.main.voice.stopInput")}
+                              title={t("coding.main.voice.stopInput")}
+                              onClick={() => {
+                                voice.toggle();
+                                focusInput();
+                              }}
+                              className="grid size-6 shrink-0 place-items-center rounded-full bg-status-error text-white transition-opacity hover:opacity-90"
+                            >
+                              <Check className="size-3.5 stroke-[2.5]" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      }
+                      if (voice.status === "transcribing" || voice.status === "polishing") {
+                        return (
+                          <div
+                            role="status"
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-accent/70 pr-1 pl-2.5 text-xs text-muted-foreground"
+                          >
+                            <Loader2
+                              className="size-3.5 shrink-0 animate-spin"
+                              aria-hidden="true"
+                            />
+                            <span className="whitespace-nowrap">
+                              {voice.status === "transcribing"
+                                ? t("coding.main.voice.transcribing")
+                                : t("coding.main.voice.polishing")}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={t("coding.main.voice.cancelProcessing")}
+                              title={t("coding.main.voice.processingTitle")}
+                              onClick={() => {
+                                voice.cancel();
+                                focusInput();
+                              }}
+                              className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <InputGroupButton
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="rounded-full text-muted-foreground hover:text-foreground"
+                          aria-label={t("coding.main.voice.startInput")}
+                          title={t("coding.main.voice.startTitle")}
+                          aria-pressed={false}
+                          disabled={Boolean(loading) || Boolean(loadError)}
+                          onClick={() => {
+                            voice.toggle();
+                            focusInput();
+                          }}
+                        >
                           <Mic aria-hidden="true" />
-                        )}
-                      </InputGroupButton>
-                    )}
+                        </InputGroupButton>
+                      );
+                    }}
                     placeholder={composerPlaceholder({
                       running: Boolean(activeTurn),
                       hasConversation: turns.length > 0 || Boolean(sessionId),
@@ -1745,7 +1824,7 @@ function CodingMainContent({
                   align="start"
                   sideOffset={8}
                   aria-label={t("coding.main.addAttachment")}
-                  className="w-(--radix-popover-trigger-width) gap-0 border border-border p-1 ring-0"
+                  className="w-(--radix-popover-trigger-width) gap-0 p-1"
                 >
                   <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
                     {t("coding.main.addHeading")}
@@ -1753,7 +1832,7 @@ function CodingMainContent({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5"
+                    className="h-auto w-full justify-start gap-2 rounded-md px-2 py-1.5"
                     onClick={() => void pickAttachments()}
                   >
                     <Paperclip aria-hidden="true" />
@@ -1772,7 +1851,8 @@ function CodingMainContent({
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon-sm"
+                        className="rounded-full"
                         disabled={settingsDisabled || Boolean(syncing)}
                         title={
                           sessionId
@@ -1789,9 +1869,6 @@ function CodingMainContent({
                         })}
                       >
                         <AgentIcon presetId={selectedAgentId} />
-                        <span className="max-w-32 truncate">
-                          {agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}
-                        </span>
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side="top" align="start" className="w-max min-w-40">
@@ -1851,14 +1928,7 @@ function CodingMainContent({
                               })
                         }
                       >
-                        {model && (
-                          <ModelIcon
-                            modelId={model.currentValue}
-                            modelName={currentModelOption?.name}
-                            presetId={selectedAgentId}
-                          />
-                        )}
-                        <span className="max-w-44 truncate">
+                        <span className="max-w-44 truncate font-medium">
                           {currentModelOption?.name ?? model?.name ?? t("coding.main.model")}
                         </span>
                         {currentThoughtOption && (
@@ -2160,50 +2230,23 @@ function CodingMainContent({
                     side="top"
                     align="end"
                     aria-label={t("coding.main.contextPopoverAria")}
-                    className="w-72 p-3.5"
+                    className="w-80 p-3.5"
                   >
-                    <div className="flex flex-col gap-3 text-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="m-0 font-medium">{t("coding.main.contextPopoverAria")}</p>
-                        {contextDetails && (
-                          <span
-                            className={`font-mono text-xs font-medium tabular-nums ${usageTextTone(contextDetails.percent)}`}
-                          >
-                            {t("coding.main.contextUsedPercent", {
-                              percent: contextDetails.percent,
-                            })}
-                          </span>
-                        )}
-                      </div>
-
-                      {contextDetails ? (
-                        /* 窗口占用条与剩余量 */
-                        <div className="flex flex-col gap-1.5">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/12">
-                            <div
-                              className={`h-full rounded-full transition-[width] duration-300 ${usageBarTone(contextDetails.percent)}`}
-                              style={{ width: `${contextDetails.percent}%` }}
-                            />
-                          </div>
-                          <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
-                            <span className="text-foreground">
-                              {formatTokens(contextDetails.used)} /{" "}
-                              {formatTokens(contextDetails.size)}
-                            </span>
-                            <span className="text-muted-foreground">
-                              {t("coding.main.contextRemaining", {
-                                remaining: formatTokens(contextDetails.remaining),
-                                percent: contextDetails.remainingPercent,
-                              })}
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="m-0 text-xs text-muted-foreground">
-                          {t("coding.main.contextEmptyHint")}
-                        </p>
-                      )}
-                    </div>
+                    <CodingContextPopoverCard
+                      key={sessionId ?? "draft"}
+                      breakdown={contextBreakdown}
+                      budgetLoading={budgetLoading}
+                      budgetError={budgetError}
+                      onRetryBudget={() => setBudgetNonce((n) => n + 1)}
+                      onOpenContextBudget={
+                        onOpenContextBudget
+                          ? () => {
+                              setUsageOpen(false);
+                              onOpenContextBudget();
+                            }
+                          : undefined
+                      }
+                    />
                   </PopoverContent>
                 </Popover>
               </div>

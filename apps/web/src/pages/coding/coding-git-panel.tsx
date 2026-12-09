@@ -1030,19 +1030,22 @@ export function CodingGitPanel({
                   <>
                     <Button
                       type="button"
-                      size="icon"
+                      size="icon-sm"
                       variant="ghost"
                       aria-label={t("git.panel.toggleBranchesAria")}
                       aria-pressed={branchesToggleActive}
                       title={t("git.panel.toggleBranchesTitle")}
-                      className={cn(branchesToggleActive && "bg-accent")}
+                      className={cn(
+                        "text-muted-foreground hover:text-foreground",
+                        branchesToggleActive && "bg-accent text-foreground",
+                      )}
                       onClick={toggleBranches}
                     >
                       <PanelLeft aria-hidden="true" />
                     </Button>
                     <Button
                       type="button"
-                      size="icon"
+                      size="icon-sm"
                       variant="ghost"
                       aria-label={t("git.panel.toggleDetailAria")}
                       aria-pressed={prefs.detailOpen}
@@ -1051,7 +1054,10 @@ export function CodingGitPanel({
                           ? t("git.panel.hideDetailTitle")
                           : t("git.panel.showDetailTitle")
                       }
-                      className={cn(prefs.detailOpen && "bg-accent")}
+                      className={cn(
+                        "text-muted-foreground hover:text-foreground",
+                        prefs.detailOpen && "bg-accent text-foreground",
+                      )}
                       onClick={() => setPref("detailOpen", !prefs.detailOpen)}
                     >
                       {layoutMode === "narrow" ? (
@@ -1065,8 +1071,9 @@ export function CodingGitPanel({
                 {project && (
                   <Button
                     type="button"
-                    size="icon"
+                    size="icon-sm"
                     variant="ghost"
+                    className="text-muted-foreground hover:text-foreground"
                     aria-label={t("git.panel.refreshAria")}
                     title={t("common.refresh")}
                     disabled={isRefreshing}
@@ -1256,7 +1263,7 @@ export function CodingGitPanel({
                 className={cn("relative min-h-0 flex-1", activeDiff ? "hidden" : "flex")}
               >
                 {layoutMode !== "wide" && drawerOpen && (
-                  <div className="absolute inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-border bg-background shadow-md">
+                  <div className="absolute inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-border/80 bg-background shadow-elevation-floating">
                     {branchNavNode}
                   </div>
                 )}

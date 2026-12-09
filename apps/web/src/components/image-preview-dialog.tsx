@@ -120,7 +120,7 @@ export function ImagePreviewDialog({ open, onOpenChange, src, alt }: ImagePrevie
           <DialogDescription>{t("imagePreview.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center justify-between gap-4 border-b border-border bg-muted/40 px-3 py-2">
+        <div className="flex items-center justify-between gap-4 border-b border-border/60 bg-surface-elevated/80 px-3 py-2">
           <span className="truncate text-xs font-medium text-muted-foreground">{effectiveAlt}</span>
           <div className="flex shrink-0 items-center gap-1">
             <Button
@@ -182,7 +182,7 @@ export function ImagePreviewDialog({ open, onOpenChange, src, alt }: ImagePrevie
           </div>
         </div>
 
-        <div className="flex max-h-[calc(92vh-3rem)] max-w-[92vw] items-center justify-center overflow-auto bg-background/60 p-3">
+        <div className="flex max-h-[calc(92vh-3rem)] max-w-[92vw] items-center justify-center overflow-auto bg-background p-3">
           <img
             ref={imgRef}
             src={src}

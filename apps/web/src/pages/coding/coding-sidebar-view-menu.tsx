@@ -135,7 +135,7 @@ export function CodingSidebarViewMenu({
         <Button
           variant="ghost"
           size="icon-xs"
-          className="relative hover:bg-foreground/20! aria-expanded:bg-foreground/20!"
+          className="relative text-text-tertiary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground"
           aria-label={t("coding.sidebar.view.triggerAria")}
           title={t("coding.sidebar.view.triggerTitle")}
           disabled={disabled}

@@ -166,7 +166,7 @@ export function CodingQuestionnaire({
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <span>{option.label}</span>
                           {option.recommended && (
-                            <Badge variant="secondary" className="h-4 px-1.5 text-[11px]">
+                            <Badge variant="success" className="h-4 px-1.5 text-[11px]">
                               {t("coding.question.recommended")}
                             </Badge>
                           )}
@@ -223,28 +223,50 @@ export function CodingQuestionnaire({
   );
 }
 
-/** 历史轮次中已提问的只读摘要，避免旧消息仍展示可提交表单。 */
-export function CodingQuestionSummary({ questions }: { questions: readonly CodingQuestion[] }) {
+/** 历史轮次或已提交问卷的只读摘要卡片：展示「[?] N question(s)」头部 + 加粗问题 + 灰字已选答案。 */
+export function CodingQuestionSummary({
+  questions,
+  answers,
+}: {
+  questions: readonly CodingQuestion[];
+  answers?: Readonly<Record<string, readonly string[]>>;
+}) {
   const { t } = useT();
+  const headerLabel =
+    questions.length === 1
+      ? t("coding.question.summaryCountOne")
+      : t("coding.question.summaryCount", { count: questions.length });
   return (
     <div
+      data-slot="coding-question-summary"
       data-selectable
-      className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-sm"
+      className="overflow-hidden rounded-xl border border-border bg-background text-sm"
     >
-      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+      <div className="flex items-center gap-1.5 border-b border-border/60 px-3.5 py-2 text-xs font-medium text-muted-foreground">
         <HelpCircle className="size-3.5 shrink-0" aria-hidden="true" />
-        <span>{t("coding.question.summaryTitle", { count: questions.length })}</span>
+        <span>{headerLabel}</span>
       </div>
-      <ol className="flex flex-col gap-1 text-muted-foreground">
-        {questions.map((question, index) => (
-          <li key={question.id} className="leading-snug">
-            {questions.length > 1 ? `${index + 1}. ` : ""}
-            {question.header
-              ? t("coding.notify.pair", { title: question.header, detail: question.question })
-              : question.question}
-          </li>
-        ))}
-      </ol>
+      <div className="flex flex-col divide-y divide-border/60">
+        {questions.map((question, index) => {
+          const selected = (answers?.[question.id] ?? []).map((v) => v.trim()).filter(Boolean);
+          const promptText = question.header
+            ? t("coding.notify.pair", { title: question.header, detail: question.question })
+            : question.question;
+          return (
+            <div key={question.id} className="px-3.5 py-3">
+              <p className="m-0 font-semibold leading-snug text-foreground">
+                {questions.length > 1 ? `${index + 1}. ` : ""}
+                {promptText}
+              </p>
+              {selected.length > 0 && (
+                <p className="mt-1.5 mb-0 whitespace-pre-wrap text-[13.5px] leading-relaxed text-muted-foreground">
+                  {selected.join("、")}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

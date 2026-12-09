@@ -25,7 +25,13 @@ import {
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
-import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
@@ -400,25 +406,25 @@ export function AISettingsPage() {
 
   if (!isDesktop) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         <header className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
-          <p className="m-0 text-sm text-muted-foreground">
+          <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.ai.title")}</h1>
+          <p className="m-0 text-[13px] text-muted-foreground">
             {t("settings.ai.desktopOnlySubtitle")}
           </p>
         </header>
-        <p className="text-sm text-muted-foreground">{t("settings.ai.desktopOnlyHint")}</p>
+        <p className="m-0 text-sm text-muted-foreground">{t("settings.ai.desktopOnlyHint")}</p>
       </div>
     );
   }
 
   if (!settings || !savedSnapshot || !currentProviderCfg) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         <header className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
+          <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.ai.title")}</h1>
         </header>
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="m-0 text-sm text-muted-foreground">
           {loadError || t("settings.ai.loading")}
         </p>
       </div>
@@ -438,9 +444,9 @@ export function AISettingsPage() {
     AI_PROVIDER_IDS.map((id) => {
       const hasKey = savedSnapshot.providers[id].hasKey;
       return (
-        <NativeSelectOption key={id} value={id}>
+        <SelectItem key={id} value={id} className="text-xs">
           {`${providerLabel(id)}${hasKey ? t("settings.ai.provider.configuredSuffix") : t("settings.ai.provider.unconfiguredSuffix")}`}
-        </NativeSelectOption>
+        </SelectItem>
       );
     });
 
@@ -466,15 +472,15 @@ export function AISettingsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
-        <p className="m-0 text-sm text-muted-foreground">{t("settings.ai.subtitle")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.ai.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.ai.subtitle")}</p>
       </header>
 
       <form className="flex flex-col gap-3" onSubmit={handleSaveProvider}>
         <SettingsGroup title={t("settings.ai.group.providers")}>
-          <div className="flex flex-wrap gap-1.5 py-3">
+          <div className="flex flex-wrap gap-1.5 px-4 py-3">
             {AI_PROVIDER_IDS.map((id) => {
               const active = selectedProvider === id;
               const configured = savedSnapshot.providers[id].hasKey;
@@ -504,11 +510,10 @@ export function AISettingsPage() {
               title={t("settings.ai.region.title")}
               description={t("settings.ai.region.description")}
             >
-              <NativeSelect
-                aria-label={t("settings.ai.region.title")}
+              <Select
                 value={dashScopeRegion}
-                onChange={(event) => {
-                  const nextRegion = event.target.value as DashScopeRegionKey;
+                onValueChange={(value) => {
+                  const nextRegion = value as DashScopeRegionKey;
                   setProviderError("");
                   if (nextRegion === "custom") {
                     setDashScopeCustomMode(true);
@@ -519,12 +524,20 @@ export function AISettingsPage() {
                   setProviderBaseURL(DASHSCOPE_REGION_OPTIONS[nextRegion].url);
                 }}
               >
-                {Object.entries(DASHSCOPE_REGION_OPTIONS).map(([key, item]) => (
-                  <NativeSelectOption key={key} value={key}>
-                    {t(item.labelKey)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <SelectTrigger
+                  aria-label={t("settings.ai.region.title")}
+                  className="h-8 min-w-44 bg-background text-xs font-medium dark:bg-card"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="end">
+                  {Object.entries(DASHSCOPE_REGION_OPTIONS).map(([key, item]) => (
+                    <SelectItem key={key} value={key} className="text-xs">
+                      {t(item.labelKey)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </SettingRow>
           )}
 
@@ -540,7 +553,7 @@ export function AISettingsPage() {
               value={providerBaseURL}
               spellCheck={false}
               autoComplete="off"
-              className="w-68"
+              className="h-8 w-68 bg-background text-xs dark:bg-background"
               onChange={(event) => {
                 const nextUrl = event.target.value;
                 setProviderBaseURL(nextUrl);
@@ -580,7 +593,7 @@ export function AISettingsPage() {
                 }
                 spellCheck={false}
                 autoComplete="off"
-                className="w-60"
+                className="h-8 w-60 bg-background font-mono text-xs dark:bg-background"
                 onChange={(event) => {
                   setProviderApiKey(event.target.value);
                   setProviderError("");
@@ -634,11 +647,10 @@ export function AISettingsPage() {
           title={t("settings.ai.provider.label")}
           description={t("settings.ai.notes.providerDesc")}
         >
-          <NativeSelect
-            aria-label={t("settings.ai.notes.providerAria")}
+          <Select
             value={settings.notes.provider}
-            onChange={(event) => {
-              const nextProvider = event.target.value as AIProviderId;
+            onValueChange={(value) => {
+              const nextProvider = value as AIProviderId;
               const prevDefault = AI_PROVIDER_DEFAULTS[settings.notes.provider].defaultNotesModel;
               const nextDefault = AI_PROVIDER_DEFAULTS[nextProvider].defaultNotesModel;
               const shouldSwapModel =
@@ -652,8 +664,16 @@ export function AISettingsPage() {
               void saveFeaturePatch("notes", { notes: nextNotes });
             }}
           >
-            {renderProviderOptions()}
-          </NativeSelect>
+            <SelectTrigger
+              aria-label={t("settings.ai.notes.providerAria")}
+              className="h-8 min-w-44 bg-background text-xs font-medium dark:bg-card"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {renderProviderOptions()}
+            </SelectContent>
+          </Select>
         </SettingRow>
 
         <SettingRow
@@ -666,7 +686,7 @@ export function AISettingsPage() {
             value={settings.notes.model}
             spellCheck={false}
             autoComplete="off"
-            className="w-60"
+            className="h-8 w-60 bg-background font-mono text-xs dark:bg-background"
             onChange={(event) =>
               setSettings((prev) =>
                 prev ? { ...prev, notes: { ...prev.notes, model: event.target.value } } : prev,
@@ -771,11 +791,10 @@ export function AISettingsPage() {
           title={t("settings.ai.provider.label")}
           description={t("settings.ai.translate.providerDesc")}
         >
-          <NativeSelect
-            aria-label={t("settings.ai.translate.providerAria")}
+          <Select
             value={settings.screenshotTranslate.provider}
-            onChange={(event) => {
-              const nextProvider = event.target.value as AIProviderId;
+            onValueChange={(value) => {
+              const nextProvider = value as AIProviderId;
               const prevDefault =
                 AI_PROVIDER_DEFAULTS[settings.screenshotTranslate.provider].defaultTranslateModel;
               const nextDefault = AI_PROVIDER_DEFAULTS[nextProvider].defaultTranslateModel;
@@ -797,8 +816,16 @@ export function AISettingsPage() {
               void saveFeaturePatch("screenshotTranslate", { screenshotTranslate: nextTranslate });
             }}
           >
-            {renderProviderOptions()}
-          </NativeSelect>
+            <SelectTrigger
+              aria-label={t("settings.ai.translate.providerAria")}
+              className="h-8 min-w-44 bg-background text-xs font-medium dark:bg-card"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {renderProviderOptions()}
+            </SelectContent>
+          </Select>
         </SettingRow>
 
         <SettingRow
@@ -811,7 +838,7 @@ export function AISettingsPage() {
             value={settings.screenshotTranslate.model}
             spellCheck={false}
             autoComplete="off"
-            className="w-60"
+            className="h-8 w-60 bg-background font-mono text-xs dark:bg-background"
             onChange={(event) =>
               setSettings((prev) =>
                 prev
@@ -840,13 +867,12 @@ export function AISettingsPage() {
           title={t("settings.ai.translate.targetLangTitle")}
           description={t("settings.ai.translate.targetLangDesc")}
         >
-          <NativeSelect
-            aria-label={t("settings.ai.translate.targetLangTitle")}
+          <Select
             value={settings.screenshotTranslate.targetLanguage}
-            onChange={(event) => {
+            onValueChange={(value) => {
               const nextTranslate = {
                 ...settings.screenshotTranslate,
-                targetLanguage: event.target.value as ScreenshotTargetLanguage,
+                targetLanguage: value as ScreenshotTargetLanguage,
               };
               setSettings((prev) =>
                 prev ? { ...prev, screenshotTranslate: nextTranslate } : prev,
@@ -854,12 +880,20 @@ export function AISettingsPage() {
               void saveFeaturePatch("screenshotTranslate", { screenshotTranslate: nextTranslate });
             }}
           >
-            {targetLanguages.map((opt) => (
-              <NativeSelectOption key={opt.value} value={opt.value}>
-                {opt.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <SelectTrigger
+              aria-label={t("settings.ai.translate.targetLangTitle")}
+              className="h-8 min-w-36 bg-background text-xs font-medium dark:bg-card"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {targetLanguages.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </SettingRow>
 
         <SettingRow

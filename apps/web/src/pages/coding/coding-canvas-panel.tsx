@@ -73,8 +73,9 @@ export function CodingCanvasPanel({
               <>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
                   aria-label={t("coding.canvasPanel.mentionAria")}
                   title={t("coding.canvasPanel.mentionTitle")}
                   disabled={!isDesktop || !current}
@@ -93,12 +94,15 @@ export function CodingCanvasPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
                   aria-label={t("coding.canvasPanel.list")}
                   aria-pressed={listOpen}
                   title={t("coding.canvasPanel.list")}
-                  className={cn(listOpen && "bg-accent")}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    listOpen && "bg-accent text-foreground",
+                  )}
                   onClick={() => setListOpen((open) => !open)}
                 >
                   <List aria-hidden="true" />
@@ -121,7 +125,7 @@ export function CodingCanvasPanel({
         {module === "coding" && (
           <CanvasWorkspace
             sidebarOpen={listOpen}
-            sidebarClassName="w-52"
+            sidebarClassName="w-52 border-border/60"
             visible={visible}
             refreshKey={controls.expanded}
             initialCanvasId={lastCanvasIdRef.current}

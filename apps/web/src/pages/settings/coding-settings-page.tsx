@@ -19,7 +19,7 @@ import { splitCommandLine } from "../../lib/coding/launch-config.ts";
 import { connectAgent, refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
 import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { useSettingsUnsavedGuard } from "./settings-layout.tsx";
+import { useSettingsHeaderAction, useSettingsUnsavedGuard } from "./settings-layout.tsx";
 
 export const ADAPTED_AGENT_PRESET_IDS: readonly AgentPresetId[] = ["agy", "grok", "pi"];
 const ADAPTED_PRESET_SET = new Set<AgentPresetId>(ADAPTED_AGENT_PRESET_IDS);
@@ -249,6 +249,38 @@ export function CodingEditorSettingsPage() {
 
   const installedCount = visiblePresets.filter((entry) => probes[entry.id]?.installed).length;
 
+  // 把已启用计数与重新检测按钮放到浮卡无下划线顶栏右侧，页面标题区更清爽。
+  const headerAction = useMemo(
+    () =>
+      isDesktop && snapshot ? (
+        <>
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {t("settings.agent.counts", {
+              enabled: enabledPresetIds.length,
+              installed: installedCount,
+            })}
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={probing}
+            onClick={() =>
+              void probeAll(
+                visiblePresets.map((entry) => entry.id),
+                true,
+              )
+            }
+          >
+            <RefreshCw aria-hidden="true" className={`size-3 ${probing ? "animate-spin" : ""}`} />
+            {t("settings.agent.reprobe")}
+          </Button>
+        </>
+      ) : null,
+    [enabledPresetIds.length, installedCount, probeAll, probing, snapshot, t, visiblePresets],
+  );
+  useSettingsHeaderAction(headerAction);
+
   return (
     <form
       className="flex flex-col gap-6"
@@ -294,36 +326,9 @@ export function CodingEditorSettingsPage() {
         }
       }}
     >
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">{t("settings.agent.title")}</h1>
-          <p className="m-0 text-sm text-muted-foreground">{t("settings.agent.subtitle")}</p>
-        </div>
-        {isDesktop && snapshot && (
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="text-xs text-muted-foreground">
-              {t("settings.agent.counts", {
-                enabled: enabledPresetIds.length,
-                installed: installedCount,
-              })}
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={probing}
-              onClick={() =>
-                void probeAll(
-                  visiblePresets.map((entry) => entry.id),
-                  true,
-                )
-              }
-            >
-              <RefreshCw aria-hidden="true" className={probing ? "animate-spin" : undefined} />
-              {t("settings.agent.reprobe")}
-            </Button>
-          </div>
-        )}
+      <header className="flex flex-col gap-1">
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.agent.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.agent.subtitle")}</p>
       </header>
 
       {!isDesktop ? (
@@ -399,15 +404,15 @@ export function CodingEditorSettingsPage() {
               return (
                 <Card
                   key={entry.id}
-                  className={`gap-0 py-0 ring-0 transition-colors ${
+                  className={`gap-0 overflow-hidden rounded-xl py-0 shadow-none ring-0 transition-colors ${
                     pendingReason
-                      ? "border-amber-500/45 bg-muted/80"
+                      ? "border-amber-500/45 bg-surface-elevated/70"
                       : enabled
-                        ? "border-foreground/20 bg-muted/80"
-                        : "border-border bg-muted/40"
+                        ? "border-border bg-surface-elevated/70"
+                        : "border-border/70 bg-surface-elevated/40"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
                     <div className="flex min-w-0 items-center gap-2">
                       <AgentIcon presetId={entry.id} className="size-4 shrink-0" />
                       <span className="truncate text-sm font-medium">{entry.name}</span>
@@ -580,7 +585,7 @@ export function CodingEditorSettingsPage() {
           <p className="m-0 text-xs text-muted-foreground">{t("settings.agent.keepOneHint")}</p>
 
           {pendingChangeCount > 0 && (
-            <div className="sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover/95 px-4 py-3 shadow-md backdrop-blur-xs">
+            <div className="sticky bottom-0 z-10 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-popover/95 px-4 py-2.5 shadow-elevation-floating backdrop-blur-xs">
               <div className="flex min-w-0 items-center gap-2 text-sm">
                 <span
                   aria-hidden="true"

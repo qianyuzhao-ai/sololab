@@ -65,7 +65,7 @@ export function CodingMentionMenu({
       shouldFilter={false}
       value={selected ?? ""}
       onValueChange={onSelect}
-      className="h-auto border border-border shadow-md"
+      className="h-auto rounded-xl border border-border shadow-elevation-floating"
       aria-label={t("coding.mention.menuAria")}
     >
       <CommandList ref={list} className="max-h-72">

@@ -4,6 +4,30 @@ import { desktop, isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
 export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
+export type ScrollbarVisibility = "system" | "hidden";
+export type CodingFontSize = "compact" | "standard" | "large";
+export type CodingFontSizeOption = {
+  value: CodingFontSize;
+  px: 12 | 14 | 16;
+  codePx: 11 | 13 | 14;
+};
+
+export const CODING_FONT_SIZE_OPTIONS = [
+  { value: "compact", px: 12, codePx: 11 },
+  { value: "standard", px: 14, codePx: 13 },
+  { value: "large", px: 16, codePx: 14 },
+] as const satisfies readonly CodingFontSizeOption[];
+
+const CODING_FONT_SIZE_OPTION_MAP: Record<CodingFontSize, CodingFontSizeOption> = {
+  compact: CODING_FONT_SIZE_OPTIONS[0],
+  standard: CODING_FONT_SIZE_OPTIONS[1],
+  large: CODING_FONT_SIZE_OPTIONS[2],
+};
+
+export function getCodingFontSizeOption(size: CodingFontSize): CodingFontSizeOption {
+  return CODING_FONT_SIZE_OPTION_MAP[size];
+}
+
 export type ContentWidth = "720" | "960" | "1200" | "full";
 export type ContentWidthOption = {
   value: ContentWidth;
@@ -60,22 +84,26 @@ export function notesContentWidthClass(width: ContentWidth): string {
 export type Preferences = {
   theme: "system" | "light" | "dark";
   locale: LocalePreference;
+  scrollbarVisibility: ScrollbarVisibility;
   codingFollowUp: "steer" | "queue";
   codingRestoreLastSession: boolean;
   codingDefaultPermission: CodingDefaultPermission;
   codingDesktopNotifications: boolean;
   codingDesktopNotificationSound: boolean;
+  codingFontSize: CodingFontSize;
   codingContentWidth: ContentWidth;
   notesContentWidth: ContentWidth;
 };
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   locale: "system",
+  scrollbarVisibility: "system",
   codingFollowUp: "queue",
   codingRestoreLastSession: true,
   codingDefaultPermission: "agent",
   codingDesktopNotifications: true,
   codingDesktopNotificationSound: true,
+  codingFontSize: "standard",
   codingContentWidth: "720",
   notesContentWidth: "720",
 };
@@ -89,6 +117,13 @@ const VALID_CODING_DEFAULT_PERMISSIONS = new Set<CodingDefaultPermission>([
 ]);
 
 const VALID_CONTENT_WIDTHS = new Set<ContentWidth>(["720", "960", "1200", "full"]);
+const VALID_CODING_FONT_SIZES = new Set<CodingFontSize>(["compact", "standard", "large"]);
+
+function parseCodingFontSize(value: unknown): CodingFontSize {
+  return typeof value === "string" && VALID_CODING_FONT_SIZES.has(value as CodingFontSize)
+    ? (value as CodingFontSize)
+    : "standard";
+}
 
 function parseContentWidth(value: unknown): ContentWidth {
   return typeof value === "string" && VALID_CONTENT_WIDTHS.has(value as ContentWidth)
@@ -107,6 +142,7 @@ export function parsePreferences(raw: string | null): Preferences {
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
       locale: isLocalePreference(value?.locale) ? value.locale : "system",
+      scrollbarVisibility: value?.scrollbarVisibility === "hidden" ? "hidden" : "system",
       codingFollowUp: value?.codingFollowUp === "steer" ? "steer" : "queue",
       codingRestoreLastSession:
         typeof value?.codingRestoreLastSession === "boolean"
@@ -121,6 +157,7 @@ export function parsePreferences(raw: string | null): Preferences {
         typeof value?.codingDesktopNotificationSound === "boolean"
           ? value.codingDesktopNotificationSound
           : true,
+      codingFontSize: parseCodingFontSize(value?.codingFontSize),
       codingContentWidth: parseContentWidth(value?.codingContentWidth),
       notesContentWidth: parseContentWidth(value?.notesContentWidth),
     };
@@ -154,6 +191,10 @@ function apply() {
     isDarkTheme(current.theme, darkQuery?.matches ?? false),
   );
   document.documentElement.lang = resolveAppLocale(current.locale, navigator.language);
+  document.documentElement.dataset.scrollbar = current.scrollbarVisibility;
+  const fontOption = getCodingFontSizeOption(current.codingFontSize);
+  document.documentElement.style.setProperty("--coding-font-size", `${fontOption.px}px`);
+  document.documentElement.style.setProperty("--coding-code-font-size", `${fontOption.codePx}px`);
   // Mac App 里，红绿灯和窗口外观、顶部菜单栏、托盘提示由主进程控制，要单独同步。
   if (isDesktop) {
     void (desktop().app?.setTheme?.(current.theme) ?? Promise.resolve()).catch(() => {});
