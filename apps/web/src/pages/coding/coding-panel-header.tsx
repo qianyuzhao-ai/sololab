@@ -9,6 +9,8 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { SidebarHeader } from "../../components/ui/sidebar.tsx";
 import { useT } from "../../lib/i18n/index.ts";
+import { isDesktop } from "../../lib/platform.ts";
+import { cn } from "../../lib/utils.ts";
 import { useShell } from "../app-shell.tsx";
 
 export type CodingPanelControls = {
@@ -44,17 +46,20 @@ export function CodingPanelHeader({
     ? t("coding.panelHeader.exitFullscreen")
     : t("coding.panelHeader.fullscreen");
   const compactHeader = !expanded && sidebarOpen;
+  const avoidTrafficLights = expanded && isDesktop && !titlebar;
   const header = (
     <SidebarHeader
-      data-drag-region={titlebar ? "" : undefined}
-      className={`shrink-0 flex-row items-center justify-between gap-1 px-3 py-0 ${
-        compactHeader ? "h-9 pb-1.5" : "h-11"
-      }`}
+      data-drag-region={titlebar || expanded ? "" : undefined}
+      className={cn(
+        "shrink-0 flex-row items-center justify-between gap-1.5 py-0 pr-2.5",
+        avoidTrafficLights ? "pl-20" : "pl-2.5",
+        compactHeader ? "h-9 pb-1.5" : "h-11",
+      )}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         {tabs ?? <h2 className="min-w-0 truncate text-[13px] font-medium">{title}</h2>}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {actions}
         {menu && (
           <DropdownMenu>

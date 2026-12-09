@@ -370,8 +370,9 @@ export function CodingFilesPanel({
               <>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
                   aria-label={t("coding.files.collapseAll")}
                   title={t("coding.files.collapseAll")}
                   disabled={!expanded.size}
@@ -381,12 +382,15 @@ export function CodingFilesPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
                   aria-label={t("coding.files.fileTree")}
                   aria-pressed={prefs.treeOpen}
                   title={t("coding.files.fileTree")}
-                  className={cn(prefs.treeOpen && "bg-accent")}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    prefs.treeOpen && "bg-accent text-foreground",
+                  )}
                   onClick={() => setPref("treeOpen", !prefs.treeOpen)}
                 >
                   <List aria-hidden="true" />

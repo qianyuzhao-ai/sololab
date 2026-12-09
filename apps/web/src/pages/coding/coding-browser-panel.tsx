@@ -407,8 +407,9 @@ export function CodingBrowserPanel({
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
-                    size="icon"
+                    size="icon-sm"
                     variant="ghost"
+                    className="text-muted-foreground hover:text-foreground"
                     aria-label={t("coding.browser.localServers")}
                     title={t("coding.browser.localServers")}
                   >

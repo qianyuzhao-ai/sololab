@@ -112,8 +112,9 @@ export function CodingNotesPanel({
               <>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
                   aria-label={t("coding.notesPanel.mentionAria")}
                   title={t("coding.notesPanel.mentionTitle")}
                   disabled={!current}
@@ -133,12 +134,15 @@ export function CodingNotesPanel({
                 </Button>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
                   aria-label={t("coding.notesPanel.list")}
                   aria-pressed={listOpen}
                   title={t("coding.notesPanel.list")}
-                  className={cn(listOpen && "bg-accent")}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    listOpen && "bg-accent text-foreground",
+                  )}
                   onClick={() => updateListOpen(!listOpen)}
                 >
                   <List aria-hidden="true" />
