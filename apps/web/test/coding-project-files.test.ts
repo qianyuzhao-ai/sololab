@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  decodeBase64Bytes,
   decodeFile,
   encodeText,
   fileMark,
+  filePreviewInfo,
   folderHasChanges,
+  formatFileSize,
   isIgnored,
   isMarkdownPath,
   joinPath,
@@ -197,5 +200,54 @@ describe("Markdown 识别与 Frontmatter 拆分", () => {
 
     const thematicBreaks = "---\n这不是元数据，只是一段正文。\n---\n下一段";
     expect(splitMarkdownFrontmatter(thematicBreaks)).toEqual({ body: thematicBreaks });
+  });
+});
+
+describe("文件预览格式识别与工具函数", () => {
+  it("按扩展名不区分大小写识别常见图像、SVG、PDF、视频与音频格式", () => {
+    expect(filePreviewInfo("assets/sololab-cover.jpg")).toEqual({
+      kind: "image",
+      mimeType: "image/jpeg",
+      extension: "jpg",
+    });
+    expect(filePreviewInfo("assets/sololab-hover.GIF")).toEqual({
+      kind: "image",
+      mimeType: "image/gif",
+      extension: "gif",
+    });
+    expect(filePreviewInfo("icons/logo.svg")).toEqual({
+      kind: "image",
+      mimeType: "image/svg+xml",
+      extension: "svg",
+      isSvg: true,
+    });
+    expect(filePreviewInfo("docs/manual.PDF")).toEqual({
+      kind: "pdf",
+      mimeType: "application/pdf",
+      extension: "pdf",
+    });
+    expect(filePreviewInfo("demo/walkthrough.mp4")).toEqual({
+      kind: "video",
+      mimeType: "video/mp4",
+      extension: "mp4",
+    });
+    expect(filePreviewInfo("sound/click.mp3")).toEqual({
+      kind: "audio",
+      mimeType: "audio/mpeg",
+      extension: "mp3",
+    });
+    expect(filePreviewInfo("src/index.ts")).toBeUndefined();
+    expect(filePreviewInfo("dist/app.wasm")).toBeUndefined();
+  });
+
+  it("decodeBase64Bytes 与 formatFileSize 正确解码和格式化大小", () => {
+    const bytes = decodeBase64Bytes(btoa("PDF-test"));
+    expect(Array.from(bytes)).toEqual([80, 68, 70, 45, 116, 101, 115, 116]);
+
+    expect(formatFileSize(0)).toBe("0 B");
+    expect(formatFileSize(512)).toBe("512 B");
+    expect(formatFileSize(1536)).toBe("1.5 KB");
+    expect(formatFileSize(256 * 1024)).toBe("256 KB");
+    expect(formatFileSize(2.5 * 1024 * 1024)).toBe("2.5 MB");
   });
 });
