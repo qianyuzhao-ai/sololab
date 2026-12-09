@@ -6,6 +6,7 @@ import type {
   AgentPromptInput,
   AttachmentKind,
   AvailableCommand,
+  ContextBudgetSnapshot,
   PageSearchHit,
   PendingPermission,
   RequestPermissionOutcome,
@@ -105,7 +106,12 @@ import {
   resolveComposerSubmit,
   sanitizeComposerTokens,
 } from "../../lib/coding/composer-tokens.ts";
-import { buildContextUsageDetails } from "../../lib/coding/context-usage.ts";
+import {
+  buildContextWindowBreakdown,
+  buildSystemBaselineKey,
+  getCachedSystemBaseline,
+  setCachedSystemBaseline,
+} from "../../lib/coding/context-usage.ts";
 import { branchDisplayLabel } from "../../lib/coding/git-branch.ts";
 import { resolveLocalMcps } from "../../lib/coding/local-mcps.ts";
 import {
@@ -126,12 +132,12 @@ import {
 import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { codingContentWidthClass, usePreferences } from "../../lib/preferences.ts";
-import { formatTokens } from "../../lib/usage-format.ts";
 import { useVoiceInput } from "../../lib/voice/use-voice-input.ts";
 import { collectNoteLinkTargets, type NoteLinkTarget } from "../notes/note-link.tsx";
 import { ApprovalCard } from "./coding-approval.tsx";
 import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
+import { CodingContextPopoverCard } from "./coding-context-popover.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
 import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
@@ -152,18 +158,6 @@ function usageStroke(percent: number | undefined): string {
   if (percent >= 90) return "stroke-destructive";
   if (percent >= 80) return "stroke-amber-500";
   return "stroke-foreground";
-}
-
-function usageBarTone(percent: number): string {
-  if (percent >= 90) return "bg-destructive";
-  if (percent >= 80) return "bg-amber-500";
-  return "bg-foreground/80";
-}
-
-function usageTextTone(percent: number): string {
-  if (percent >= 90) return "text-red-600 dark:text-red-400";
-  if (percent >= 80) return "text-amber-600 dark:text-amber-400";
-  return "text-foreground";
 }
 
 type ThoughtLevelTheme = {
@@ -283,6 +277,8 @@ type CodingMainProps = {
   isFocused?: boolean;
   onOpenGitCommit?: () => void;
   onOpenWorktreeProject?: (path: string) => void;
+  /** 从上下文占用弹层跳转至项目上下文预算管理页。 */
+  onOpenContextBudget?: () => void;
   /** 右侧面板全屏盖住聊天区时隐藏左侧轮次导航圆点。 */
   hideTurnNav?: boolean;
 };
@@ -347,6 +343,7 @@ function CodingMainContent({
   isFocused = true,
   onOpenGitCommit,
   onOpenWorktreeProject,
+  onOpenContextBudget,
   hideTurnNav = false,
 }: CodingMainProps) {
   const { t, locale } = useT();
@@ -453,7 +450,42 @@ function CodingMainContent({
       setOpenMenu((current) => (open ? menu : current === menu ? null : current));
     };
   const [usageOpen, setUsageOpen] = useState(false);
+  const [budgetSnapshot, setBudgetSnapshot] = useState<ContextBudgetSnapshot | null>(null);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [budgetNonce, setBudgetNonce] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换项目时清掉上一个项目的上下文预算快照与错误。
+  useEffect(() => {
+    setBudgetSnapshot(null);
+    setBudgetError("");
+  }, [project]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 点击圆环展开或手动重试时拉取当前项目的规则、技能与 MCP 占用明细。
+  useEffect(() => {
+    if (!usageOpen || !isDesktop) return;
+    let cancelled = false;
+    setBudgetLoading(true);
+    setBudgetError("");
+    void desktop()
+      .contextBudget.snapshot(project)
+      .then((next) => {
+        if (cancelled) return;
+        setBudgetSnapshot(next);
+        setBudgetLoading(false);
+      })
+      .catch((reason) => {
+        if (cancelled) return;
+        setBudgetLoading(false);
+        setBudgetError(
+          reason instanceof Error ? reason.message : t("coding.sessionPanel.budgetError"),
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [usageOpen, project, budgetNonce]);
   const statusBranchQuery = useQuery({
     queryKey: ["workspace", "git-branches", project],
     enabled: isDesktop && Boolean(project) && statusOpen,
@@ -494,7 +526,24 @@ function CodingMainContent({
   const currentModeFormatted = currentModeOption ? formatModeOption(currentModeOption) : undefined;
 
   const usage = sessionState?.usage;
-  const contextDetails = useMemo(() => buildContextUsageDetails(sessionState), [sessionState]);
+  const effectivePresetId = sessionPresetId ?? selectedAgentId;
+  const baselineKey = buildSystemBaselineKey(effectivePresetId, currentModelOption?.value);
+  const contextBreakdown = useMemo(
+    () =>
+      buildContextWindowBreakdown({
+        sessionState,
+        contextBudget: budgetSnapshot,
+        presetId: effectivePresetId,
+        cachedSystemBaseline: getCachedSystemBaseline(baselineKey),
+      }),
+    [sessionState, budgetSnapshot, effectivePresetId, baselineKey],
+  );
+  useEffect(() => {
+    const calibrated = contextBreakdown?.calibratedSystemBaseline;
+    if (calibrated !== undefined && (!isDesktop || budgetSnapshot !== null)) {
+      setCachedSystemBaseline(baselineKey, calibrated);
+    }
+  }, [baselineKey, budgetSnapshot, contextBreakdown?.calibratedSystemBaseline]);
   const contextPercent =
     usage && usage.size > 0 ? clampPercent((usage.used / usage.size) * 100) : undefined;
   const contextLabel =
@@ -2194,50 +2243,23 @@ function CodingMainContent({
                     side="top"
                     align="end"
                     aria-label={t("coding.main.contextPopoverAria")}
-                    className="w-72 p-3.5"
+                    className="w-80 p-3.5"
                   >
-                    <div className="flex flex-col gap-3 text-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="m-0 font-medium">{t("coding.main.contextPopoverAria")}</p>
-                        {contextDetails && (
-                          <span
-                            className={`font-mono text-xs font-medium tabular-nums ${usageTextTone(contextDetails.percent)}`}
-                          >
-                            {t("coding.main.contextUsedPercent", {
-                              percent: contextDetails.percent,
-                            })}
-                          </span>
-                        )}
-                      </div>
-
-                      {contextDetails ? (
-                        /* 窗口占用条与剩余量 */
-                        <div className="flex flex-col gap-1.5">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/12">
-                            <div
-                              className={`h-full rounded-full transition-[width] duration-300 ${usageBarTone(contextDetails.percent)}`}
-                              style={{ width: `${contextDetails.percent}%` }}
-                            />
-                          </div>
-                          <div className="flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
-                            <span className="text-foreground">
-                              {formatTokens(contextDetails.used)} /{" "}
-                              {formatTokens(contextDetails.size)}
-                            </span>
-                            <span className="text-muted-foreground">
-                              {t("coding.main.contextRemaining", {
-                                remaining: formatTokens(contextDetails.remaining),
-                                percent: contextDetails.remainingPercent,
-                              })}
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="m-0 text-xs text-muted-foreground">
-                          {t("coding.main.contextEmptyHint")}
-                        </p>
-                      )}
-                    </div>
+                    <CodingContextPopoverCard
+                      key={sessionId ?? "draft"}
+                      breakdown={contextBreakdown}
+                      budgetLoading={budgetLoading}
+                      budgetError={budgetError}
+                      onRetryBudget={() => setBudgetNonce((n) => n + 1)}
+                      onOpenContextBudget={
+                        onOpenContextBudget
+                          ? () => {
+                              setUsageOpen(false);
+                              onOpenContextBudget();
+                            }
+                          : undefined
+                      }
+                    />
                   </PopoverContent>
                 </Popover>
               </div>

@@ -25,7 +25,6 @@ import {
   Folder,
   FolderOpen,
   Gauge,
-  LayoutList,
   Mail,
   MailOpen,
   NotebookText,
@@ -137,7 +136,6 @@ import {
   applySessionMetadata,
   applySessionUpdate,
   createSessionState,
-  dismissToolCall,
   finishLocalTurn,
   finishSessionReplay,
   preserveReplayTimings,
@@ -217,7 +215,6 @@ import {
   type OpenFeatureOptions,
   type RightTabKind,
 } from "./coding-right-panel.tsx";
-import { buildStopToolPrompt, CodingSessionPanel } from "./coding-session-panel.tsx";
 import {
   DeleteProjectDialog,
   type DeleteProjectTarget,
@@ -689,7 +686,6 @@ export function CodingWorkspace({
   }, []);
 
   // 右侧面板状态。
-  const [sessionOpen, setSessionOpen] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightExpanded, setRightExpanded] = useState(false);
   const rightPanelContent = useRef<CodingRightPanelHandle>(null);
@@ -2264,9 +2260,6 @@ export function CodingWorkspace({
   );
   const activeSessionState = isBackgroundSyncing ? previewSnapshot : liveSessionState;
 
-  const activeSessionPresetId: AgentPresetId =
-    active?.presetId ?? draft?.presetId ?? defaultPresetId;
-
   // 所有已打开分屏会话完成同步且不在生成中时，更新本地快照供下次秒开。
   useEffect(() => {
     for (const paneId of paneOrder) {
@@ -2388,7 +2381,6 @@ export function CodingWorkspace({
     [sessionMetaMap],
   );
 
-  const agentDisplayName = agentDisplayNameForPreset(activeSessionPresetId);
   const activeInfo = active ? allSessions.find((s) => s.sessionId === active.sessionId) : undefined;
   const activeTitle = active
     ? sessionDisplayTitle(
@@ -3042,6 +3034,7 @@ export function CodingWorkspace({
         hideTurnNav={rightExpanded}
         onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
         onOpenWorktreeProject={(path) => selectProjectInPane(pane.id, path)}
+        onOpenContextBudget={() => openProjectContextBudget(paneProject)}
         onSlashAction={async (action) => {
           if (action === "new") openDraftInTargetPane(pane.id, paneProject ?? null);
           else if (action === "diff") {
@@ -3063,8 +3056,7 @@ export function CodingWorkspace({
   };
   const topLeftPaneId = findTopLeftPaneId(workspace.root);
   const topRightPaneId = findTopRightPaneId(workspace.root);
-  const hasFloatingLayout =
-    isSplit || (rightPanelVisible && !rightExpanded) || (sessionOpen && !pluginsView);
+  const hasFloatingLayout = isSplit || (rightPanelVisible && !rightExpanded);
   const cardHeaderHeightClass = sidebarOpen ? "h-9 pb-1.5" : "h-11";
   const singleCardSurfaceClass =
     sidebarOpen || hasFloatingLayout ? "rounded-xl border border-border" : "";
@@ -3092,60 +3084,34 @@ export function CodingWorkspace({
   ) : null;
 
   const headerPanelControls = (
-    <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-            aria-label={
-              sessionOpen
-                ? t("coding.workspace.collapseSessionPanel")
-                : t("coding.workspace.expandSessionPanel")
-            }
-            aria-expanded={sessionOpen}
-            aria-controls={sessionOpen ? "coding-session" : undefined}
-            onClick={() => setSessionOpen((open) => !open)}
-          >
-            <LayoutList />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          {sessionOpen
-            ? t("coding.workspace.collapseSessionPanel")
-            : t("coding.workspace.expandSessionPanel")}
-        </TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-            aria-label={
-              rightPanelOpen
-                ? t("coding.workspace.collapseRightPanel")
-                : t("coding.workspace.expandRightPanel")
-            }
-            aria-expanded={rightPanelOpen}
-            aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-            onClick={toggleRightPanel}
-          >
-            <PanelRight />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          {rightPanelOpen
-            ? t("coding.workspace.collapseRightPanel")
-            : t("coding.workspace.expandRightPanel")}
-          <KbdGroup>
-            <Kbd>⌘</Kbd>
-            <Kbd>]</Kbd>
-          </KbdGroup>
-        </TooltipContent>
-      </Tooltip>
-    </>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+          aria-label={
+            rightPanelOpen
+              ? t("coding.workspace.collapseRightPanel")
+              : t("coding.workspace.expandRightPanel")
+          }
+          aria-expanded={rightPanelOpen}
+          aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
+          onClick={toggleRightPanel}
+        >
+          <PanelRight />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {rightPanelOpen
+          ? t("coding.workspace.collapseRightPanel")
+          : t("coding.workspace.expandRightPanel")}
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>]</Kbd>
+        </KbdGroup>
+      </TooltipContent>
+    </Tooltip>
   );
 
   return (
@@ -3465,60 +3431,6 @@ export function CodingWorkspace({
                   onEndDrag={clearDrag}
                 />
               </div>
-            )}
-            {sessionOpen && !pluginsView && (
-              <CodingSessionPanel
-                className="ml-2 w-80 shrink-0 overflow-hidden rounded-xl border border-border bg-background text-foreground"
-                project={currentProject}
-                sessionId={active?.sessionId}
-                presetId={activeSessionPresetId}
-                sessionState={activeSessionState}
-                childSessions={pickChildSessions(activeSessionState)}
-                localMcps={extractLocalMcpStatuses(agentStatus)}
-                agentName={agentDisplayName}
-                onOpenPlugins={openGlobalPlugins}
-                onOpenContextBudget={() => openProjectContextBudget(currentProject)}
-                onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
-                onOpenWorktreeProject={(path) => selectProjectInPane(workspace.focusedPaneId, path)}
-                onCancelTurn={
-                  active
-                    ? () =>
-                        api.cancel({
-                          sessionId: active.sessionId,
-                          presetId: active.presetId,
-                        })
-                    : undefined
-                }
-                onCancelSubagent={
-                  active
-                    ? (childSessionId) =>
-                        api.cancel({
-                          sessionId: childSessionId,
-                          presetId: active.presetId,
-                        })
-                    : undefined
-                }
-                onAskAgentStopTool={
-                  active
-                    ? async (item) => {
-                        await handleSendPromptForPane(workspace.focusedPaneId, [
-                          { type: "text", text: buildStopToolPrompt(item) },
-                        ]);
-                      }
-                    : undefined
-                }
-                onDismissTool={
-                  active
-                    ? (toolCallId) =>
-                        setSessions((current) => {
-                          const prev = current[active.sessionId];
-                          if (!prev) return current;
-                          const next = dismissToolCall(prev, toolCallId);
-                          return next === prev ? current : { ...current, [active.sessionId]: next };
-                        })
-                    : undefined
-                }
-              />
             )}
           </div>
         </ResizablePanel>
