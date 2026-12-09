@@ -181,6 +181,7 @@ import {
   movePane,
   openDraftInPane,
   openSessionInPane,
+  type SplitLayoutNode,
   type SplitPosition,
   type SplitWorkspaceState,
   setEmptyInPane,
@@ -3051,6 +3052,101 @@ export function CodingWorkspace({
     );
   };
 
+  const isSplit = countPanes(workspace.root) > 1;
+  const findTopLeftPaneId = (node: SplitLayoutNode): string =>
+    node.type === "leaf" ? node.paneId : findTopLeftPaneId(node.children[0]);
+  const findTopRightPaneId = (node: SplitLayoutNode): string => {
+    if (node.type === "leaf") return node.paneId;
+    return findTopRightPaneId(
+      node.direction === "horizontal" ? node.children[1] : node.children[0],
+    );
+  };
+  const topLeftPaneId = findTopLeftPaneId(workspace.root);
+  const topRightPaneId = findTopRightPaneId(workspace.root);
+  const hasFloatingLayout =
+    isSplit || (rightPanelVisible && !rightExpanded) || (sessionOpen && !pluginsView);
+  const singleCardSurfaceClass =
+    sidebarOpen || hasFloatingLayout ? "rounded-xl border border-border" : "";
+
+  const collapsedLeadControls = !sidebarOpen ? (
+    <CollapsedSidebarHeaderLead>
+      {!pluginsView && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={t("coding.workspace.newChat")}
+              disabled={busy}
+              onClick={() => openDraft(null)}
+            >
+              <SquarePen />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
+        </Tooltip>
+      )}
+    </CollapsedSidebarHeaderLead>
+  ) : null;
+
+  const headerPanelControls = (
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+            aria-label={
+              sessionOpen
+                ? t("coding.workspace.collapseSessionPanel")
+                : t("coding.workspace.expandSessionPanel")
+            }
+            aria-expanded={sessionOpen}
+            aria-controls={sessionOpen ? "coding-session" : undefined}
+            onClick={() => setSessionOpen((open) => !open)}
+          >
+            <LayoutList />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {sessionOpen
+            ? t("coding.workspace.collapseSessionPanel")
+            : t("coding.workspace.expandSessionPanel")}
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+            aria-label={
+              rightPanelOpen
+                ? t("coding.workspace.collapseRightPanel")
+                : t("coding.workspace.expandRightPanel")
+            }
+            aria-expanded={rightPanelOpen}
+            aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
+            onClick={toggleRightPanel}
+          >
+            <PanelRight />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {rightPanelOpen
+            ? t("coding.workspace.collapseRightPanel")
+            : t("coding.workspace.expandRightPanel")}
+          <KbdGroup>
+            <Kbd>⌘</Kbd>
+            <Kbd>]</Kbd>
+          </KbdGroup>
+        </TooltipContent>
+      </Tooltip>
+    </>
+  );
+
   return (
     <div
       className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-sidebar"
@@ -3220,161 +3316,81 @@ export function CodingWorkspace({
         </CodingSidebarPanel>
 
         <ResizableHandle
+          variant="gap"
           aria-label={t("coding.workspace.resizeLeftAria")}
           disabled={rightExpanded || !sidebarOpen}
-          className={sidebarOpen ? "w-px bg-transparent hover:bg-ring" : "invisible w-0"}
+          className={sidebarOpen && !rightExpanded ? undefined : "invisible w-0"}
         />
 
         <ResizablePanel
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className={`isolate flex min-w-0 flex-col overflow-hidden bg-background text-foreground ${
+          className={`isolate flex min-w-0 bg-transparent text-foreground ${
             sidebarOpen
               ? rightPanelVisible && !rightExpanded
-                ? "my-1.5 rounded-l-xl border border-r-0 border-border"
-                : "my-1.5 mr-1.5 rounded-xl border border-border"
-              : rightPanelVisible && !rightExpanded
-                ? "border-r border-border"
+                ? "py-1.5"
+                : "py-1.5 pr-1.5"
+              : hasFloatingLayout
+                ? rightPanelVisible && !rightExpanded
+                  ? "pb-1.5 pl-1.5"
+                  : "px-1.5 pb-1.5"
                 : ""
           } ${rightExpanded ? "invisible" : ""}`}
         >
-          <header
-            data-drag-region
-            className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3.5 select-none"
-          >
-            {!sidebarOpen && (
-              <CollapsedSidebarHeaderLead>
-                {!pluginsView && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-muted-foreground hover:text-foreground"
-                        aria-label={t("coding.workspace.newChat")}
-                        disabled={busy}
-                        onClick={() => openDraft(null)}
-                      >
-                        <SquarePen />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
-                  </Tooltip>
-                )}
-              </CollapsedSidebarHeaderLead>
-            )}
-            {pluginsView ? (
-              <>
-                {!sidebarOpen && (
-                  <Button variant="ghost" size="sm" onClick={closePluginsView}>
-                    {t("coding.workspace.backToChat")}
-                  </Button>
-                )}
-                <span
-                  className="flex items-center gap-1.5 text-[13px] font-medium"
-                  data-drag-region
-                >
-                  {pluginsContextProject ? (
-                    <>
-                      <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
-                      {t("coding.workspace.contextBudgetTitle", {
-                        project: projectName(pluginsContextProject),
-                      })}
-                    </>
-                  ) : (
-                    <>
-                      <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-                      {t("coding.workspace.plugins")}
-                    </>
-                  )}
-                </span>
-              </>
-            ) : (
-              activeTitle && (
-                <div className="flex min-w-0 items-center gap-1.5" data-drag-region>
-                  {currentProject && (
-                    <>
-                      <Folder aria-hidden="true" className="size-3.5 shrink-0 text-text-tertiary" />
-                      <span className="shrink-0 text-[13px] text-text-tertiary">
-                        {projectName(currentProject)}
-                      </span>
-                      <span aria-hidden="true" className="text-[13px] text-text-placeholder">
-                        /
-                      </span>
-                    </>
-                  )}
-                  <span className="truncate text-[13px] font-medium text-foreground">
-                    {activeTitle}
-                  </span>
-                </div>
-              )
-            )}
-            {!pluginsView && (
-              <div className="ml-auto flex shrink-0 items-center gap-1">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-                      aria-label={
-                        sessionOpen
-                          ? t("coding.workspace.collapseSessionPanel")
-                          : t("coding.workspace.expandSessionPanel")
-                      }
-                      aria-expanded={sessionOpen}
-                      aria-controls={sessionOpen ? "coding-session" : undefined}
-                      onClick={() => setSessionOpen((open) => !open)}
-                    >
-                      <LayoutList />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {sessionOpen
-                      ? t("coding.workspace.collapseSessionPanel")
-                      : t("coding.workspace.expandSessionPanel")}
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-                      aria-label={
-                        rightPanelOpen
-                          ? t("coding.workspace.collapseRightPanel")
-                          : t("coding.workspace.expandRightPanel")
-                      }
-                      aria-expanded={rightPanelOpen}
-                      aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-                      onClick={toggleRightPanel}
-                    >
-                      <PanelRight />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {rightPanelOpen
-                      ? t("coding.workspace.collapseRightPanel")
-                      : t("coding.workspace.expandRightPanel")}
-                    <KbdGroup>
-                      <Kbd>⌘</Kbd>
-                      <Kbd>]</Kbd>
-                    </KbdGroup>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-            )}
-          </header>
           <div className="relative flex min-h-0 min-w-0 flex-1">
-            <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
+            <div
+              hidden={pluginsView}
+              className={
+                isSplit
+                  ? "flex min-h-0 min-w-0 flex-1"
+                  : `flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground ${singleCardSurfaceClass}`
+              }
+            >
+              {!isSplit && (
+                <header
+                  data-drag-region
+                  className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3.5 select-none"
+                >
+                  {collapsedLeadControls}
+                  {activeTitle && (
+                    <div className="flex min-w-0 items-center gap-1.5" data-drag-region>
+                      {currentProject && (
+                        <>
+                          <Folder
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-text-tertiary"
+                          />
+                          <span className="shrink-0 text-[13px] text-text-tertiary">
+                            {projectName(currentProject)}
+                          </span>
+                          <span aria-hidden="true" className="text-[13px] text-text-placeholder">
+                            /
+                          </span>
+                        </>
+                      )}
+                      <span className="truncate text-[13px] font-medium text-foreground">
+                        {activeTitle}
+                      </span>
+                    </div>
+                  )}
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
+                    {headerPanelControls}
+                  </div>
+                </header>
+              )}
               <CodingSplitView
                 workspace={workspace}
                 draggingPayload={draggingPayload}
                 canSplitDrag={canSplitDrag}
                 getPaneMeta={getPaneMeta}
                 renderPane={renderChatPane}
+                renderPaneHeaderLead={(pane) =>
+                  !sidebarOpen && pane.id === topLeftPaneId ? collapsedLeadControls : null
+                }
+                renderPaneHeaderActions={(pane) =>
+                  pane.id === topRightPaneId ? headerPanelControls : null
+                }
                 onFocusPane={(paneId) => setWorkspace((current) => setFocusedPane(current, paneId))}
                 onClosePane={(paneId) => setWorkspace((current) => closePane(current, paneId))}
                 onSplitNewDraft={(paneId, position) => {
@@ -3396,7 +3412,38 @@ export function CodingWorkspace({
               />
             </div>
             {pluginsView && (
-              <>
+              <div
+                className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground ${singleCardSurfaceClass}`}
+              >
+                <header
+                  data-drag-region
+                  className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3.5 select-none"
+                >
+                  {collapsedLeadControls}
+                  {!sidebarOpen && (
+                    <Button variant="ghost" size="sm" onClick={closePluginsView}>
+                      {t("coding.workspace.backToChat")}
+                    </Button>
+                  )}
+                  <span
+                    className="flex items-center gap-1.5 text-[13px] font-medium"
+                    data-drag-region
+                  >
+                    {pluginsContextProject ? (
+                      <>
+                        <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
+                        {t("coding.workspace.contextBudgetTitle", {
+                          project: projectName(pluginsContextProject),
+                        })}
+                      </>
+                    ) : (
+                      <>
+                        <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
+                        {t("coding.workspace.plugins")}
+                      </>
+                    )}
+                  </span>
+                </header>
                 <CodingPluginsPage
                   projectPath={pluginsContextProject}
                   tabRequest={pluginsTabRequest}
@@ -3415,11 +3462,11 @@ export function CodingWorkspace({
                   }
                   onEndDrag={clearDrag}
                 />
-              </>
+              </div>
             )}
             {sessionOpen && !pluginsView && (
               <CodingSessionPanel
-                className="w-80 shrink-0 border-l border-border"
+                className="ml-2 w-80 shrink-0 overflow-hidden rounded-xl border border-border bg-background text-foreground"
                 project={currentProject}
                 sessionId={active?.sessionId}
                 presetId={activeSessionPresetId}
@@ -3475,9 +3522,10 @@ export function CodingWorkspace({
         </ResizablePanel>
 
         <ResizableHandle
+          variant="gap"
           aria-label={t("coding.workspace.resizeRightAria")}
           disabled={rightExpanded || !rightPanelVisible}
-          className={rightPanelVisible ? "hover:bg-ring" : "invisible w-0"}
+          className={rightPanelVisible && !rightExpanded ? undefined : "invisible w-0"}
         />
 
         <ResizablePanel
@@ -3489,8 +3537,8 @@ export function CodingWorkspace({
               ? "absolute inset-0 z-30 overflow-hidden bg-background text-foreground"
               : rightPanelVisible
                 ? sidebarOpen
-                  ? "my-1.5 mr-1.5 overflow-hidden rounded-r-xl border border-border bg-background text-foreground"
-                  : "overflow-hidden bg-background text-foreground"
+                  ? "my-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+                  : "mb-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
                 : "invisible"
           }
           style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}

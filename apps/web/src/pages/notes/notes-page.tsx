@@ -566,10 +566,7 @@ export function NotesWorkspace({
             >
               {sidebar}
             </ResizablePanel>
-            <ResizableHandle
-              aria-label={t("notes.resizeSidebarAria")}
-              className="w-px bg-transparent hover:bg-ring"
-            />
+            <ResizableHandle variant="gap" aria-label={t("notes.resizeSidebarAria")} />
           </>
         )}
         <ResizablePanel id="notes-main" minSize="320px" className="flex min-w-0">
