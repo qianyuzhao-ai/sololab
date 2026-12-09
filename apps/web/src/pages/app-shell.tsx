@@ -4,7 +4,7 @@ import {
   type ScreenshotSettings,
 } from "@sololab/desktop/api";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { CodeXml, NotebookText, PanelLeft, PenTool, Scissors, Settings } from "lucide-react";
+import { ArrowLeft, PanelLeft, Scissors, Settings } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -63,10 +63,10 @@ export function useShell() {
 }
 
 /**
- * Mac 端的窗口外框。
+ * Mac 端的窗口外框（v3.0 去掉了旧版左侧功能栏，全部入口收进统一侧栏）。
  *
- * - 外框在 Mac 上透出原生材质，并叠 sidebar 底色；内部侧栏保持实色。
- * - 里面是一块内容面板，页面放在里面。
+ * - 外框在 Mac 上透出原生材质，并叠 sidebar 底色；内部侧栏与主区保持实色。
+ * - 顶部保留 macOS 交通灯避让区、侧栏折叠按钮与 Coding 标题栏挂载点。
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -148,16 +148,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       <TooltipProvider>
         <div data-window-shell className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
           <TitleBar
+            module={module}
             sidebarOpen={sidebarOpen}
             showCodingTitlebar={module === "coding"}
             onCodingTitlebar={setCodingTitlebar}
             onToggleSidebar={() => setSidebarOpen((open) => !open)}
           />
           <div className="flex min-h-0 flex-1">
-            <Rail module={module} />
             <div
               data-workspace-frame
-              className="mr-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border"
+              className="mx-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border"
             >
               {children}
             </div>
@@ -169,15 +169,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * 导航操作紧跟 macOS 窗口控制按钮，剩下的空白留给 Coding 页面往里放内容。
- * 空白处可以拖动窗口（data-drag-region，样式见 styles.css；里面的按钮点击不会拖）。
+ * 顶部标题栏：紧跟 macOS 交通灯放侧栏展开/隐藏按钮，其余空白给 Coding 页面挂载标题与工具栏。
+ * 当用户停在 Notes / Canvas 且收起侧栏时，这里顺手提供一个返回按钮，避免切不回主视图。
  */
 function TitleBar({
+  module,
   sidebarOpen,
   showCodingTitlebar,
   onToggleSidebar,
   onCodingTitlebar,
 }: {
+  module: AppModule;
   sidebarOpen: boolean;
   /** Coding 往标题栏里放的东西（当前会话、面板开关），切到别的功能时藏起来。 */
   showCodingTitlebar: boolean;
@@ -190,7 +192,7 @@ function TitleBar({
       data-window-chrome
       data-surface="sidebar"
       data-drag-region
-      className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/20! ${isDesktop ? "pl-20" : "pl-2"}`}
+      className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/15! ${isDesktop ? "pl-20" : "pl-2"}`}
     >
       <ShellButton
         label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
@@ -199,6 +201,14 @@ function TitleBar({
       >
         <PanelLeft />
       </ShellButton>
+      {!sidebarOpen && module !== "coding" && (
+        <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" asChild>
+          <Link to="/">
+            <ArrowLeft className="size-3.5" />
+            {t("shell.nav.back")}
+          </Link>
+        </Button>
+      )}
       <div
         ref={onCodingTitlebar}
         hidden={!showCodingTitlebar}
@@ -209,8 +219,11 @@ function TitleBar({
   );
 }
 
-/** 左边一列：上面是功能入口，下面是截屏与设置。 */
-function Rail({ module }: { module: AppModule }) {
+/**
+ * 统一侧栏底部工具栏（设置 icon + 截屏 icon），在 Coding / Notes / Canvas 侧栏底部复用。
+ * 原来放在左侧功能栏底部的入口全部收口到这里。
+ */
+export function SidebarFooterBar() {
   const { t } = useT();
   const href = useLocation({ select: (location) => location.href });
   const navigate = useNavigate();
@@ -243,147 +256,73 @@ function Rail({ module }: { module: AppModule }) {
       : [];
 
   return (
-    <nav
-      data-window-chrome
-      data-surface="sidebar"
-      aria-label={t("shell.navAria")}
-      data-drag-region
-      className="flex w-10.75 shrink-0 flex-col items-center gap-2.5 pt-1.5 pb-3.25 select-none"
-    >
-      <RailLink label={t("shell.nav.coding")} to="/" shortcut="1" active={module === "coding"}>
-        <CodeXml />
-      </RailLink>
-      <RailLink label={t("shell.nav.notes")} to="/notes" shortcut="2" active={module === "notes"}>
-        <NotebookText />
-      </RailLink>
-      <RailLink
-        label={t("shell.nav.canvas")}
-        to="/canvas"
-        shortcut="3"
-        active={module === "canvas"}
-      >
-        <PenTool />
-      </RailLink>
-
-      <div className="mt-auto flex flex-col items-center gap-2.5">
-        {isDesktop && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t("shell.nav.screenshot")}
-                className="hover:bg-foreground/20!"
-                onClick={async () => {
-                  const res = await desktop()
-                    .screenshot.start()
-                    .catch(() => null);
-                  if (res && !res.ok && res.reason === "permission-denied") {
-                    void navigate({
-                      to: "/settings/screenshot",
-                      state: { settingsReturnTo: href },
-                    });
-                  }
-                }}
-              >
-                <Scissors />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              {t("shell.nav.screenshot")}
-              {shortcutGlyphs.length > 0 && (
-                <KbdGroup>
-                  {shortcutGlyphs.map((key) => (
-                    <Kbd key={key}>{key}</Kbd>
-                  ))}
-                </KbdGroup>
+    <footer className="flex h-11 shrink-0 items-center gap-1 border-t border-sidebar-border px-2.5 select-none">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="relative" asChild>
+            <Link
+              to="/settings/general"
+              state={{ settingsReturnTo: href }}
+              aria-label={t("shell.nav.settings")}
+            >
+              <Settings />
+              {hasReadyUpdate && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-green-600 dark:bg-green-400"
+                />
               )}
-            </TooltipContent>
-          </Tooltip>
-        )}
+            </Link>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start">
+          {settingsTooltip}
+          <KbdGroup>
+            <Kbd>⌘</Kbd>
+            <Kbd>,</Kbd>
+          </KbdGroup>
+        </TooltipContent>
+      </Tooltip>
+      {isDesktop && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
+              type="button"
               variant="ghost"
-              size="icon"
-              className="relative hover:bg-foreground/20!"
-              asChild
+              size="icon-sm"
+              aria-label={t("shell.nav.screenshot")}
+              onClick={async () => {
+                const res = await desktop()
+                  .screenshot.start()
+                  .catch(() => null);
+                if (res && !res.ok && res.reason === "permission-denied") {
+                  void navigate({
+                    to: "/settings/screenshot",
+                    state: { settingsReturnTo: href },
+                  });
+                }
+              }}
             >
-              <Link
-                to="/settings/general"
-                state={{ settingsReturnTo: href }}
-                aria-label={t("shell.nav.settings")}
-              >
-                <Settings />
-                {hasReadyUpdate && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-green-600 dark:bg-green-400"
-                  />
-                )}
-              </Link>
+              <Scissors />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right">
-            {settingsTooltip}
-            <KbdGroup>
-              <Kbd>⌘</Kbd>
-              <Kbd>,</Kbd>
-            </KbdGroup>
+          <TooltipContent side="top" align="start">
+            {t("shell.nav.screenshot")}
+            {shortcutGlyphs.length > 0 && (
+              <KbdGroup>
+                {shortcutGlyphs.map((key) => (
+                  <Kbd key={key}>{key}</Kbd>
+                ))}
+              </KbdGroup>
+            )}
           </TooltipContent>
         </Tooltip>
-      </div>
-    </nav>
+      )}
+    </footer>
   );
 }
 
-/** 功能入口。当前所在的那个是实心按钮，其他的跟设置按钮一个样子。 */
-function RailLink({
-  label,
-  to,
-  shortcut,
-  active,
-  children,
-}: {
-  label: string;
-  to: "/" | "/notes" | "/canvas";
-  shortcut?: string;
-  active: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          size="icon"
-          variant={active ? "default" : "ghost"}
-          className={
-            active
-              ? "dark:bg-sidebar-accent dark:text-sidebar-accent-foreground"
-              : "hover:bg-foreground/20!"
-          }
-          asChild
-        >
-          <Link to={to} aria-label={label} aria-current={active ? "page" : undefined}>
-            {children}
-          </Link>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="right">
-        {label}
-        {shortcut && (
-          <KbdGroup>
-            <Kbd>⌘</Kbd>
-            <Kbd>{shortcut}</Kbd>
-          </KbdGroup>
-        )}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** 标题栏上的小图标按钮，带悬停提示。没有可走的方向时（disabled）按钮变灰、点不了。 */
+/** 标题栏上的小图标按钮，带悬停提示。 */
 function ShellButton({
   label,
   shortcut,

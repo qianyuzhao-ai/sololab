@@ -16,7 +16,7 @@ import {
   stripInjectedSkillsText,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
@@ -28,8 +28,10 @@ import {
   LayoutList,
   Mail,
   MailOpen,
+  NotebookText,
   PanelRight,
   Pencil,
+  PenTool,
   Pin,
   PinOff,
   Puzzle,
@@ -200,7 +202,7 @@ import { t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
-import { useShell } from "../app-shell.tsx";
+import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingPluginsPage } from "./coding-plugins-page.tsx";
@@ -3074,7 +3076,7 @@ export function CodingWorkspace({
             style={
               sidebarOpen
                 ? {
-                    left: "calc(var(--spacing) * 10.75 + var(--coding-sidebar-width))",
+                    left: "calc(var(--spacing) * 1.5 + var(--coding-sidebar-width))",
                   }
                 : undefined
             }
@@ -3231,10 +3233,10 @@ export function CodingWorkspace({
             className={`isolate flex h-full min-h-0 flex-col bg-sidebar ${rightExpanded ? "invisible" : ""}`}
           >
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
-              <header className="flex flex-col gap-1">
+              <header className="flex flex-col gap-0.5">
                 <Button
                   variant="ghost"
-                  className="w-full justify-start gap-2 hover:bg-foreground/20!"
+                  className="w-full justify-start gap-2 hover:bg-accent"
                   disabled={busy}
                   draggable={!busy}
                   onDragStart={(event) => startSidebarNewChatDrag(null, event)}
@@ -3248,8 +3250,8 @@ export function CodingWorkspace({
                     variant="ghost"
                     className={`w-full justify-start gap-2 ${
                       pluginsView && !pluginsContextProject
-                        ? "bg-accent hover:bg-foreground/25!"
-                        : "hover:bg-foreground/20!"
+                        ? "bg-accent text-sidebar-accent-foreground font-medium"
+                        : "hover:bg-accent"
                     }`}
                     aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
                     onClick={openGlobalPlugins}
@@ -3257,6 +3259,24 @@ export function CodingWorkspace({
                     <Puzzle /> {t("coding.workspace.plugins")}
                   </Button>
                 )}
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2 hover:bg-accent"
+                  asChild
+                >
+                  <Link to="/notes">
+                    <NotebookText /> {t("shell.nav.notes")}
+                  </Link>
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2 hover:bg-accent"
+                  asChild
+                >
+                  <Link to="/canvas">
+                    <PenTool /> {t("shell.nav.canvas")}
+                  </Link>
+                </Button>
               </header>
 
               <CodingSidebarList
@@ -3355,6 +3375,7 @@ export function CodingWorkspace({
                 }}
               />
             </div>
+            <SidebarFooterBar />
           </aside>
         </CodingSidebarPanel>
 

@@ -6,8 +6,9 @@ import type {
   CanvasSaveInput,
   CanvasSummary,
 } from "@sololab/desktop/api";
-import { Check, Pencil, PenTool, Plus, Trash2 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Check, Pencil, PenTool, Plus, Trash2 } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
@@ -15,7 +16,7 @@ import { Spinner } from "../../components/ui/spinner.tsx";
 import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
-import { useShell } from "../app-shell.tsx";
+import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import {
   runSerializedCanvasSave,
   subscribeCanvasSaved,
@@ -61,10 +62,16 @@ function BoardLoadingFallback() {
 
 export function CanvasPage() {
   const { sidebarOpen } = useShell();
+  const navigate = useNavigate();
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1">
-      <CanvasWorkspace sidebarOpen={sidebarOpen} />
+      <CanvasWorkspace
+        sidebarOpen={sidebarOpen}
+        sidebarClassName="w-65"
+        onBack={() => void navigate({ to: "/" })}
+        footer={<SidebarFooterBar />}
+      />
     </main>
   );
 }
@@ -81,6 +88,8 @@ export function CanvasWorkspace({
   initialCanvasId,
   avoidCanvasIds,
   onSelectedChange,
+  onBack,
+  footer,
 }: {
   sidebarOpen: boolean;
   sidebarClassName?: string;
@@ -89,6 +98,10 @@ export function CanvasWorkspace({
   initialCanvasId?: string;
   avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
+  /** 独立画布页下钻视图的返回回调。 */
+  onBack?: () => void;
+  /** 独立画布页侧栏底部的共享工具栏。 */
+  footer?: ReactNode;
 }) {
   if (!isDesktop) {
     return (
@@ -97,6 +110,8 @@ export function CanvasWorkspace({
         sidebarClassName={sidebarClassName}
         visible={visible}
         refreshKey={refreshKey}
+        onBack={onBack}
+        footer={footer}
       />
     );
   }
@@ -109,6 +124,8 @@ export function CanvasWorkspace({
       initialCanvasId={initialCanvasId}
       avoidCanvasIds={avoidCanvasIds}
       onSelectedChange={onSelectedChange}
+      onBack={onBack}
+      footer={footer}
     />
   );
 }
@@ -119,11 +136,15 @@ function BrowserPreviewCanvas({
   sidebarClassName,
   visible,
   refreshKey,
+  onBack,
+  footer,
 }: {
   sidebarOpen: boolean;
   sidebarClassName: string;
   visible: boolean;
   refreshKey?: string | number | boolean;
+  onBack?: () => void;
+  footer?: ReactNode;
 }) {
   const { t } = useT();
   return (
@@ -137,15 +158,34 @@ function BrowserPreviewCanvas({
             sidebarClassName,
           )}
         >
-          <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
-              <span>{t("canvas.title")}</span>
+          {onBack ? (
+            <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+                onClick={onBack}
+              >
+                <ArrowLeft className="size-3.5" />
+                {t("shell.nav.back")}
+              </Button>
+              <span className="flex items-center gap-1.5 pr-1.5 text-xs font-medium text-muted-foreground">
+                <PenTool aria-hidden="true" className="size-3.5" />
+                {t("canvas.title")}
+              </span>
             </div>
-          </div>
+          ) : (
+            <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
+                <span>{t("canvas.title")}</span>
+              </div>
+            </div>
+          )}
           <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-muted-foreground">
             {t("canvas.browserPreviewHint")}
           </div>
+          {footer}
         </aside>
       )}
       <section className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
@@ -172,6 +212,8 @@ function DesktopCanvasWorkspace({
   initialCanvasId,
   avoidCanvasIds,
   onSelectedChange,
+  onBack,
+  footer,
 }: {
   sidebarOpen: boolean;
   sidebarClassName: string;
@@ -180,6 +222,8 @@ function DesktopCanvasWorkspace({
   initialCanvasId?: string;
   avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
+  onBack?: () => void;
+  footer?: ReactNode;
 }) {
   const { t } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -521,22 +565,52 @@ function DesktopCanvasWorkspace({
             sidebarClassName,
           )}
         >
-          <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
-              <span>{t("canvas.title")}</span>
+          {onBack ? (
+            <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+                onClick={onBack}
+              >
+                <ArrowLeft className="size-3.5" />
+                {t("shell.nav.back")}
+              </Button>
+              <div className="flex items-center gap-1">
+                <span className="flex items-center gap-1.5 pr-1 text-xs font-medium text-muted-foreground">
+                  <PenTool aria-hidden="true" className="size-3.5" />
+                  {t("canvas.title")}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("canvas.new")}
+                  title={t("canvas.new")}
+                  onClick={() => void handleCreate()}
+                >
+                  <Plus />
+                </Button>
+              </div>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("canvas.new")}
-              title={t("canvas.new")}
-              onClick={() => void handleCreate()}
-            >
-              <Plus />
-            </Button>
-          </div>
+          ) : (
+            <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <PenTool aria-hidden="true" className="size-4 text-muted-foreground" />
+                <span>{t("canvas.title")}</span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("canvas.new")}
+                title={t("canvas.new")}
+                onClick={() => void handleCreate()}
+              >
+                <Plus />
+              </Button>
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto p-2">
             {list === undefined ? (
               <p className="px-2 py-4 text-xs text-muted-foreground">{t("common.loading")}</p>
@@ -625,6 +699,7 @@ function DesktopCanvasWorkspace({
               </ul>
             )}
           </div>
+          {footer}
         </aside>
       )}
       <section className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">

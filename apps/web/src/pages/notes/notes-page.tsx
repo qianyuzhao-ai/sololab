@@ -6,8 +6,18 @@ import {
   type PageSearchHit,
   type PageTreeNode,
 } from "@sololab/desktop/api";
+import { useNavigate } from "@tanstack/react-router";
 import { NotebookText } from "lucide-react";
-import { type Ref, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -33,7 +43,7 @@ import {
   usePreferences,
 } from "../../lib/preferences.ts";
 import { cn } from "../../lib/utils.ts";
-import { useShell } from "../app-shell.tsx";
+import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
@@ -134,9 +144,15 @@ export function NotesPage() {
 
 function NotesPageContent() {
   const { sidebarOpen } = useShell();
+  const navigate = useNavigate();
   return (
     <main className="flex min-h-0 min-w-0 flex-1">
-      <NotesWorkspace sidebarOpen={sidebarOpen} resizable />
+      <NotesWorkspace
+        sidebarOpen={sidebarOpen}
+        resizable
+        onBack={() => void navigate({ to: "/" })}
+        footer={<SidebarFooterBar />}
+      />
     </main>
   );
 }
@@ -156,6 +172,8 @@ export function NotesWorkspace({
   initialPageId,
   onOpenInNewTab,
   onSelectedChange,
+  onBack,
+  footer,
 }: {
   sidebarOpen: boolean;
   /** 列表放左边还是右边，只在不拖宽的窄面板里生效。 */
@@ -174,6 +192,10 @@ export function NotesWorkspace({
   onSelectedChange?: (
     page: { id: string; title: string; icon?: string | null } | undefined,
   ) => void;
+  /** 独立笔记页下钻视图的返回回调。 */
+  onBack?: () => void;
+  /** 独立笔记页侧栏底部的共享工具栏。 */
+  footer?: ReactNode;
 }) {
   const { t, locale } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -399,6 +421,8 @@ export function NotesWorkspace({
       onOpenLibrary={openLibrary}
       trashOpen={view === "trash"}
       onOpenTrash={() => setView("trash")}
+      onBack={onBack}
+      footer={footer}
     />
   );
 

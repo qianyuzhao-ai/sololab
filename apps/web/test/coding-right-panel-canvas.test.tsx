@@ -110,6 +110,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("../src/pages/app-shell.tsx", () => ({
+  SidebarFooterBar: () => null,
   useActiveModule: () => hoisted.moduleState.current,
   useShell: () => ({
     sidebarOpen: true,
