@@ -929,6 +929,12 @@ function TimelineItem({
       const trimmed = item.text.trim();
       if (!trimmed) return null;
       const summary = summarizeThought(trimmed);
+      const duration =
+        item.startedAtMs != null &&
+        item.completedAtMs != null &&
+        item.completedAtMs >= item.startedAtMs
+          ? formatDuration(item.completedAtMs - item.startedAtMs)
+          : undefined;
       return (
         <Step
           icon={<Brain />}
@@ -938,8 +944,12 @@ function TimelineItem({
               : t("coding.timeline.thought")
           }
           openTitle={t("coding.timeline.thought")}
+          detail={duration}
+          openDetail={duration}
         >
-          <Markdown text={item.text} />
+          <div className="text-[13px] leading-relaxed text-muted-foreground [&_[data-slot=markdown]]:text-[13px] [&_[data-slot=markdown]]:leading-relaxed [&_[data-slot=markdown]]:text-muted-foreground">
+            <Markdown text={item.text} />
+          </div>
         </Step>
       );
     }
@@ -1296,7 +1306,8 @@ function Step({
           <TraceCollapsible open={isOpen} onOpenChange={setOpen}>
             <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
             <TraceCollapsibleContent
-              className="flex flex-col gap-2 text-sm [&_[data-slot=message]]:text-sm"
+              status={traceStatus}
+              className="flex flex-col gap-2 text-[13px] [&_[data-slot=message]]:text-[13px]"
               data-selectable
             >
               {children}

@@ -1326,17 +1326,14 @@ function CodingMainContent({
                     {turn === activeTurn && (
                       <p
                         role="status"
-                        className="mt-4 flex w-fit items-center gap-2 text-sm text-muted-foreground"
+                        className="mt-4 flex w-fit items-center gap-2 text-[13px] text-muted-foreground"
                       >
                         {approvals.length ? (
                           t("coding.main.waitingApproval")
                         ) : (
-                          <>
-                            <SoloLabMascot animated className="size-5 shrink-0" />
-                            <span className="shimmer motion-reduce:shimmer-none">
-                              {t("coding.main.replying")}
-                            </span>
-                          </>
+                          <span className="shimmer motion-reduce:shimmer-none">
+                            {t("coding.main.replying")}
+                          </span>
                         )}
                       </p>
                     )}

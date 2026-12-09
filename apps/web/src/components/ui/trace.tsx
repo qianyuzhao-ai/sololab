@@ -28,7 +28,7 @@ function TraceLine({
       data-slot="trace-line"
       data-status={status}
       className={cn(
-        "flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=pending]:opacity-60 data-[status=running]:*:data-[slot=trace-title]:shimmer",
+        "flex w-fit max-w-full min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=pending]:opacity-60 data-[status=running]:*:data-[slot=trace-title]:shimmer",
         className,
       )}
       {...props}
@@ -42,7 +42,7 @@ function TraceIcon({ className, ...props }: React.ComponentProps<"span">) {
       data-slot="trace-icon"
       aria-hidden="true"
       className={cn(
-        "flex size-4 shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [[data-slot=trace-title]~&]:-ml-1",
+        "flex size-4 shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5 [[data-slot=trace-title]~&]:-ml-0.5",
         className,
       )}
       {...props}
@@ -114,9 +114,12 @@ function TraceCollapsibleTrigger({
 
 function TraceCollapsibleContent({
   className,
+  status,
   children,
   ...props
-}: Omit<React.ComponentProps<typeof CollapsibleContent>, "asChild">) {
+}: Omit<React.ComponentProps<typeof CollapsibleContent>, "asChild"> & {
+  status?: "running" | "error" | "pending";
+}) {
   return (
     <CollapsibleContent
       data-slot="trace-collapsible-content"
@@ -125,8 +128,9 @@ function TraceCollapsibleContent({
     >
       <div
         data-slot="trace-collapsible-content-inner"
+        data-status={status}
         className={cn(
-          "mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l pr-1 pl-4 leading-relaxed wrap-break-word text-muted-foreground",
+          "mt-2 mb-1 ml-[7px] min-w-0 border-l-2 border-border pr-1 pl-3.5 text-[13px] leading-relaxed wrap-break-word text-muted-foreground data-[status=running]:border-status-progress data-[status=error]:border-status-error",
           className,
         )}
       >
