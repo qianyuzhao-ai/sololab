@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { List, MessageSquareQuote, PenTool } from "lucide-react";
+import { Eye, List, MessageSquareQuote, PenTool } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu.tsx";
@@ -44,6 +44,7 @@ export function CodingCanvasPanel({
   const navigate = useNavigate();
   // 右边栏空间比较窄，默认先把画布列表收起来让 Excalidraw 占满画面，需要时再点顶栏按钮展开；多开第 2+ 个画布时默认展开方便挑画布。
   const [listOpen, setListOpen] = useState(() => initialListOpen ?? false);
+  const [viewMode, setViewMode] = useState(false);
   const lastCanvasIdRef = useRef<string | undefined>(initialCanvasId);
   const [current, setCurrent] = useState<SelectedCanvasInfo>();
   const title = current?.title;
@@ -96,6 +97,29 @@ export function CodingCanvasPanel({
                   type="button"
                   size="icon-sm"
                   variant="ghost"
+                  aria-label={
+                    viewMode
+                      ? t("coding.canvasPanel.previewDisable")
+                      : t("coding.canvasPanel.previewEnable")
+                  }
+                  aria-pressed={viewMode}
+                  title={
+                    viewMode
+                      ? t("coding.canvasPanel.previewDisable")
+                      : t("coding.canvasPanel.previewEnable")
+                  }
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    viewMode && "bg-accent text-foreground",
+                  )}
+                  onClick={() => setViewMode((enabled) => !enabled)}
+                >
+                  <Eye aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
                   aria-label={t("coding.canvasPanel.list")}
                   aria-pressed={listOpen}
                   title={t("coding.canvasPanel.list")}
@@ -127,6 +151,8 @@ export function CodingCanvasPanel({
             sidebarOpen={listOpen}
             sidebarClassName="w-52 border-border/60"
             visible={visible}
+            compact={!controls.expanded}
+            viewModeEnabled={viewMode}
             refreshKey={controls.expanded}
             initialCanvasId={lastCanvasIdRef.current}
             avoidCanvasIds={avoidCanvasIds}

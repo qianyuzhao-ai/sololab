@@ -179,6 +179,7 @@ export function NotesWorkspace({
   initialPageId,
   onOpenInNewTab,
   onSelectedChange,
+  onOpenExternalLink,
   topBar,
   onBack,
   footer,
@@ -201,6 +202,8 @@ export function NotesWorkspace({
   onSelectedChange?: (
     page: { id: string; title: string; icon?: string | null } | undefined,
   ) => void;
+  /** 在内置浏览器里打开笔记正文外链的回调（仅 Coding 右边栏等具备内置浏览器的容器传入）。 */
+  onOpenExternalLink?: (url: string) => void;
   /** 独立笔记页顶部的窗口控制区。 */
   topBar?: ReactNode;
   /** 独立笔记页下钻视图的返回回调。 */
@@ -505,6 +508,7 @@ export function NotesWorkspace({
           onTitleCommitted={() => setFresh(undefined)}
           onMissing={() => select(undefined)}
           onError={setError}
+          onOpenExternalLink={onOpenExternalLink}
         />
       ) : (
         <Empty>
@@ -597,6 +601,7 @@ function NotePane({
   onTitleCommitted,
   onMissing,
   onError,
+  onOpenExternalLink,
 }: {
   id: string;
   instanceId: string;
@@ -613,6 +618,7 @@ function NotePane({
   onTitleCommitted: () => void;
   onMissing: () => void;
   onError: (message: string | undefined) => void;
+  onOpenExternalLink?: (url: string) => void;
 }) {
   const { t, locale } = useT();
   const { notesContentWidth } = usePreferences();
@@ -865,6 +871,7 @@ function NotePane({
           selfId={id}
           onOpenNote={onSelect}
           onCreateSubpage={() => onCreateChild(id)}
+          onOpenExternalLink={onOpenExternalLink}
           initialContent={latestBlocks.current ?? page.blocks}
           uploadFile={uploadFile}
           resolveFileUrl={resolveFileUrl}

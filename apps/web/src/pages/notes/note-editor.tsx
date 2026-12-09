@@ -13,17 +13,23 @@ import { en, zh } from "@blocknote/core/locales";
 import {
   BlockColorsItem,
   createReactBlockSpec,
+  DeleteLinkButton,
   DragHandleMenu,
+  EditLinkButton,
   FormattingToolbar,
   FormattingToolbarController,
   getDefaultReactSlashMenuItems,
   getFormattingToolbarItems,
+  LinkToolbar,
+  LinkToolbarController,
+  type LinkToolbarProps,
   RemoveBlockItem,
   SideMenu,
   SideMenuController,
   SuggestionMenuController,
   TableColumnHeaderItem,
   TableRowHeaderItem,
+  useComponentsContext,
   useCreateBlockNote,
   useDictionary,
   useExtension,
@@ -38,10 +44,21 @@ import {
 } from "@blocknote/xl-ai";
 import { en as aiEn, zh as aiZh } from "@blocknote/xl-ai/locales";
 import type { NoteExportFormat, NoteOp } from "@sololab/desktop/api";
-import { Columns3, FilePlus, Highlighter, Network, Palette, Rows3, Trash2 } from "lucide-react";
+import {
+  Columns3,
+  ExternalLink,
+  FilePlus,
+  Highlighter,
+  Network,
+  Palette,
+  Rows3,
+  Trash2,
+} from "lucide-react";
 import {
   type ComponentProps,
+  type MouseEvent as ReactMouseEvent,
   type Ref,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -49,6 +66,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
+import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
 import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { NoteAIMenu } from "./note-ai-menu.tsx";
@@ -226,12 +244,73 @@ function NoteSideMenu() {
   return <SideMenu dragHandleMenu={NoteDragHandleMenu} />;
 }
 
+/**
+ * 决定笔记里点开一条网页链接时该走内置浏览器还是系统默认浏览器：
+ * - 只有 http/https 链接、未按修饰键、用户开启了「在内置浏览器中打开链接」且外层提供了内置打开入口时，才进内置浏览器；
+ * - 其余一律走系统浏览器，且保证两者互斥、绝不同时触发两次。
+ */
+export function resolveNoteExternalLinkAction(
+  rawUrl: string,
+  {
+    preferBuiltinBrowser,
+    hasBuiltinHandler,
+    hasModifiers = false,
+    baseUrl = "https://sololab.local/",
+  }: {
+    preferBuiltinBrowser: boolean;
+    hasBuiltinHandler: boolean;
+    hasModifiers?: boolean;
+    baseUrl?: string;
+  },
+): { action: "builtin" | "external"; url: string } | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed, baseUrl);
+    if (
+      /^https?:$/i.test(parsed.protocol) &&
+      preferBuiltinBrowser &&
+      hasBuiltinHandler &&
+      !hasModifiers
+    ) {
+      return { action: "builtin", url: parsed.href };
+    }
+    return { action: "external", url: parsed.href };
+  } catch {
+    return null;
+  }
+}
+
 function NoteFormattingToolbar() {
   return (
     <FormattingToolbar>
       {getFormattingToolbarItems()}
       {isDesktop && <AIToolbarButton />}
     </FormattingToolbar>
+  );
+}
+
+function NoteOpenLinkButton({
+  url,
+  onOpen,
+}: {
+  url: string;
+  onOpen: (url: string, hasModifiers: boolean) => void;
+}) {
+  const Components = useComponentsContext();
+  const dict = useDictionary();
+  if (!Components) return null;
+  return (
+    <Components.LinkToolbar.Button
+      className="bn-button"
+      mainTooltip={dict.link_toolbar.open.tooltip}
+      label={dict.link_toolbar.open.tooltip}
+      isSelected={false}
+      onClick={(event: ReactMouseEvent) => {
+        onOpen(url, event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+      }}
+      icon={<ExternalLink className="size-4" />}
+    />
   );
 }
 
@@ -246,6 +325,7 @@ export function NoteEditor({
   selfId,
   onOpenNote,
   onCreateSubpage,
+  onOpenExternalLink,
   ref,
 }: {
   ref?: Ref<NoteEditorHandle>;
@@ -273,6 +353,8 @@ export function NoteEditor({
    * 给了才有 / 菜单里的「子页面」：建好以后在光标那一行放一个指向它的链接，然后打开它。
    */
   onCreateSubpage?: () => Promise<string | undefined>;
+  /** 在内置浏览器中打开网页链接的回调（例如 Coding 右侧笔记面板）。 */
+  onOpenExternalLink?: (url: string) => void;
 }) {
   const { t, locale } = useT();
   const dark = useDark();
@@ -282,6 +364,40 @@ export function NoteEditor({
   openRef.current = onOpenNote;
   const createSubpageRef = useRef(onCreateSubpage);
   createSubpageRef.current = onCreateSubpage;
+  const openExternalLinkRef = useRef(onOpenExternalLink);
+  openExternalLinkRef.current = onOpenExternalLink;
+
+  const openNoteUrl = useCallback((rawUrl: string, hasModifiers: boolean) => {
+    const resolved = resolveNoteExternalLinkAction(rawUrl, {
+      preferBuiltinBrowser: isDesktop && readBrowserPrefs().openLinksInBrowser,
+      hasBuiltinHandler: Boolean(openExternalLinkRef.current),
+      hasModifiers,
+      baseUrl: typeof window !== "undefined" ? window.location.href : undefined,
+    });
+    if (!resolved) return;
+    if (resolved.action === "builtin") {
+      openExternalLinkRef.current?.(resolved.url);
+    } else {
+      window.open(resolved.url, "_blank", "noopener,noreferrer");
+    }
+  }, []);
+
+  const renderLinkToolbar = useCallback(
+    (props: LinkToolbarProps) => (
+      <LinkToolbar {...props}>
+        <EditLinkButton
+          url={props.url}
+          text={props.text}
+          range={props.range}
+          setToolbarOpen={props.setToolbarOpen}
+          setToolbarPositionFrozen={props.setToolbarPositionFrozen}
+        />
+        <NoteOpenLinkButton url={props.url} onOpen={openNoteUrl} />
+        <DeleteLinkButton range={props.range} setToolbarOpen={props.setToolbarOpen} />
+      </LinkToolbar>
+    ),
+    [openNoteUrl],
+  );
   const links = useMemo(() => {
     if (!linkTargets) return null;
     const byId = new Map(linkTargets.map((target) => [target.id, target]));
@@ -306,6 +422,19 @@ export function NoteEditor({
     schema: noteSchema,
     // 关掉浏览器自带的拼写检查，避免笔记里的英文词、命令、标识符被标红波浪线。
     domAttributes: { editor: { spellcheck: "false" } },
+    // 统一接管正文链接点击（ProseMirror 在 mouseup 阶段触发），避免与外层 click 拦截冲突导致系统浏览器与内置浏览器双开。
+    links: {
+      onClick: (event, blockNoteEditor) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const anchor = target?.closest('a[data-inline-content-type="link"]');
+        const href =
+          (anchor instanceof HTMLAnchorElement ? anchor.getAttribute("href") : null) ??
+          blockNoteEditor.getSelectedLinkUrl();
+        if (!href) return false;
+        openNoteUrl(href, event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+        return true;
+      },
+    },
     extensions: [
       noteSyntaxHighlighting,
       AIExtension({ transport, streamToolsProvider: noteAITools }),
@@ -450,11 +579,20 @@ export function NoteEditor({
         slashMenu={false}
         sideMenu={false}
         formattingToolbar={false}
+        linkToolbar={false}
+        onClick={(event) => {
+          // 链接已在 ProseMirror 的 links.onClick（mouseup 阶段）处理完毕，阻止后续原生 <a> 导航再次触发外链。
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.closest('a[data-inline-content-type="link"]')) {
+            event.preventDefault();
+          }
+        }}
         onChange={() => guard.changed()}
       >
         <NoteBlockMenuHighlight />
         <SideMenuController sideMenu={NoteSideMenu} />
         <FormattingToolbarController formattingToolbar={NoteFormattingToolbar} />
+        <LinkToolbarController linkToolbar={renderLinkToolbar} />
         {isDesktop && <AIMenuController aiMenu={NoteAIMenu} />}
         <SuggestionMenuController
           triggerCharacter="/"
