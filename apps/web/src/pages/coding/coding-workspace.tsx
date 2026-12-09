@@ -3283,10 +3283,13 @@ export function CodingWorkspace({
         </CodingSidebarPanel>
 
         <ResizableHandle
-          variant="gap"
           aria-label={t("coding.workspace.resizeLeftAria")}
           disabled={rightExpanded || !sidebarOpen}
-          className={sidebarOpen && !rightExpanded ? undefined : "invisible w-0"}
+          className={
+            sidebarOpen && !rightExpanded
+              ? "w-1.5 cursor-col-resize bg-transparent"
+              : "invisible w-0"
+          }
         />
 
         <ResizablePanel
