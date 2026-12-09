@@ -16,6 +16,7 @@ import type {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  Check,
   Folder,
   FolderOpen,
   Loader2,
@@ -24,7 +25,6 @@ import {
   Paperclip,
   Plus,
   Settings,
-  Square,
   Terminal,
   X,
 } from "lucide-react";
@@ -1439,31 +1439,6 @@ function CodingMainContent({
                   {notice}
                 </p>
               )}
-              {voice.status !== "idle" && (
-                <div
-                  role="status"
-                  className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
-                >
-                  <span className="flex items-center gap-1.5">
-                    {voice.status === "recording" && (
-                      <span
-                        aria-hidden="true"
-                        className="inline-block size-2 animate-pulse rounded-full bg-destructive"
-                      />
-                    )}
-                    {voice.status === "recording"
-                      ? t("coding.main.voice.recording", {
-                          time: `${Math.floor(voice.elapsedSeconds / 60)}:${String(voice.elapsedSeconds % 60).padStart(2, "0")}`,
-                        })
-                      : voice.status === "transcribing"
-                        ? t("coding.main.voice.transcribing")
-                        : t("coding.main.voice.polishing")}
-                  </span>
-                  <Button type="button" size="xs" variant="ghost" onClick={() => voice.cancel()}>
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              )}
               {voice.status === "idle" && voice.canRestoreRaw && draft === voice.restorableText && (
                 <div
                   role="status"
@@ -1684,6 +1659,7 @@ function CodingMainContent({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          className="rounded-full text-muted-foreground hover:text-foreground"
                           aria-label={t("coding.main.addAttachment")}
                           title={t("coding.main.addAttachment")}
                           disabled={sending || Boolean(loading) || Boolean(loadError)}
@@ -1692,42 +1668,104 @@ function CodingMainContent({
                         </InputGroupButton>
                       </PopoverTrigger>
                     }
-                    trailingAction={(focusInput) => (
-                      <InputGroupButton
-                        type="button"
-                        variant={voice.status === "recording" ? "destructive" : "ghost"}
-                        size="icon-sm"
-                        className={voice.status === "recording" ? "rounded-full" : undefined}
-                        aria-label={
-                          voice.status === "recording"
-                            ? t("coding.main.voice.stopInput")
-                            : voice.status === "idle"
-                              ? t("coding.main.voice.startInput")
-                              : t("coding.main.voice.cancelProcessing")
-                        }
-                        title={
-                          voice.status === "recording"
-                            ? t("coding.main.voice.stopInput")
-                            : voice.status === "idle"
-                              ? t("coding.main.voice.startTitle")
-                              : t("coding.main.voice.processingTitle")
-                        }
-                        aria-pressed={voice.status !== "idle"}
-                        disabled={Boolean(loading) || Boolean(loadError)}
-                        onClick={() => {
-                          voice.toggle();
-                          focusInput();
-                        }}
-                      >
-                        {voice.status === "recording" ? (
-                          <Square className="size-3" aria-hidden="true" fill="currentColor" />
-                        ) : voice.status === "transcribing" || voice.status === "polishing" ? (
-                          <Loader2 className="animate-spin" aria-hidden="true" />
-                        ) : (
+                    trailingDivider={Boolean(activeTurn) && voice.status !== "idle"}
+                    trailingAction={(focusInput) => {
+                      const voiceTime = `${String(Math.floor(voice.elapsedSeconds / 60)).padStart(2, "0")}:${String(voice.elapsedSeconds % 60).padStart(2, "0")}`;
+                      if (voice.status === "recording") {
+                        return (
+                          <div
+                            role="status"
+                            aria-label={t("coding.main.voice.recording", { time: voiceTime })}
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-status-error/25 bg-status-error-subtle px-1 text-status-error"
+                          >
+                            <button
+                              type="button"
+                              aria-label={t("common.cancel")}
+                              title={t("common.cancel")}
+                              onClick={() => {
+                                voice.cancel();
+                                focusInput();
+                              }}
+                              className="grid size-6 shrink-0 place-items-center rounded-full text-status-error/80 transition-colors hover:bg-status-error/15 hover:text-status-error"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <span
+                              aria-hidden="true"
+                              className="flex h-3.5 items-center gap-0.5 px-0.5"
+                            >
+                              <span className="sololab-voice-bar h-2 w-0.5 rounded-full bg-status-error" />
+                              <span className="sololab-voice-bar h-3.5 w-0.5 rounded-full bg-status-error [animation-delay:140ms]" />
+                              <span className="sololab-voice-bar h-2.5 w-0.5 rounded-full bg-status-error [animation-delay:280ms]" />
+                              <span className="sololab-voice-bar h-3 w-0.5 rounded-full bg-status-error [animation-delay:420ms]" />
+                            </span>
+                            <span className="min-w-10 text-center font-mono text-xs font-medium tabular-nums">
+                              {voiceTime}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={t("coding.main.voice.stopInput")}
+                              title={t("coding.main.voice.stopInput")}
+                              onClick={() => {
+                                voice.toggle();
+                                focusInput();
+                              }}
+                              className="grid size-6 shrink-0 place-items-center rounded-full bg-status-error text-white transition-opacity hover:opacity-90"
+                            >
+                              <Check className="size-3.5 stroke-[2.5]" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      }
+                      if (voice.status === "transcribing" || voice.status === "polishing") {
+                        return (
+                          <div
+                            role="status"
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-accent/70 pr-1 pl-2.5 text-xs text-muted-foreground"
+                          >
+                            <Loader2
+                              className="size-3.5 shrink-0 animate-spin"
+                              aria-hidden="true"
+                            />
+                            <span className="whitespace-nowrap">
+                              {voice.status === "transcribing"
+                                ? t("coding.main.voice.transcribing")
+                                : t("coding.main.voice.polishing")}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={t("coding.main.voice.cancelProcessing")}
+                              title={t("coding.main.voice.processingTitle")}
+                              onClick={() => {
+                                voice.cancel();
+                                focusInput();
+                              }}
+                              className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <InputGroupButton
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="rounded-full text-muted-foreground hover:text-foreground"
+                          aria-label={t("coding.main.voice.startInput")}
+                          title={t("coding.main.voice.startTitle")}
+                          aria-pressed={false}
+                          disabled={Boolean(loading) || Boolean(loadError)}
+                          onClick={() => {
+                            voice.toggle();
+                            focusInput();
+                          }}
+                        >
                           <Mic aria-hidden="true" />
-                        )}
-                      </InputGroupButton>
-                    )}
+                        </InputGroupButton>
+                      );
+                    }}
                     placeholder={composerPlaceholder({
                       running: Boolean(activeTurn),
                       hasConversation: turns.length > 0 || Boolean(sessionId),
@@ -1767,7 +1805,8 @@ function CodingMainContent({
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
-                        size="sm"
+                        size="icon-sm"
+                        className="rounded-full"
                         disabled={settingsDisabled || Boolean(syncing)}
                         title={
                           sessionId
@@ -1784,9 +1823,6 @@ function CodingMainContent({
                         })}
                       >
                         <AgentIcon presetId={selectedAgentId} />
-                        <span className="max-w-32 truncate">
-                          {agentOptions.find((a) => a.id === selectedAgentId)?.name ?? agentName}
-                        </span>
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side="top" align="start" className="w-max min-w-40">
@@ -1846,14 +1882,7 @@ function CodingMainContent({
                               })
                         }
                       >
-                        {model && (
-                          <ModelIcon
-                            modelId={model.currentValue}
-                            modelName={currentModelOption?.name}
-                            presetId={selectedAgentId}
-                          />
-                        )}
-                        <span className="max-w-44 truncate">
+                        <span className="max-w-44 truncate font-medium">
                           {currentModelOption?.name ?? model?.name ?? t("coding.main.model")}
                         </span>
                         {currentThoughtOption && (
