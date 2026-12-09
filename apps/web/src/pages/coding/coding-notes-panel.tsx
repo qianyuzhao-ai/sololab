@@ -19,7 +19,7 @@ import {
   resolveNotesListSide,
   writeNotesPanelPrefs,
 } from "../../lib/coding/notes-panel-prefs.ts";
-import { mentionRequests } from "../../lib/coding/panel-requests.ts";
+import { browserRequests, mentionRequests } from "../../lib/coding/panel-requests.ts";
 import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
@@ -208,6 +208,7 @@ export function CodingNotesPanel({
               visible={visible}
               initialPageId={lastPageIdRef.current}
               onOpenInNewTab={onOpenInNewTab}
+              onOpenExternalLink={(url) => browserRequests.send({ url })}
               onSelectedChange={(note) => {
                 lastPageIdRef.current = note?.id ?? null;
                 setCurrent((prev) =>

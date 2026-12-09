@@ -107,6 +107,7 @@ import {
 } from "../../lib/coding/notifications.ts";
 import {
   attachmentRequests,
+  browserRequests,
   composerRequests,
   fileRequests,
   mentionRequests,
@@ -2219,6 +2220,17 @@ export function CodingWorkspace({
     });
   }, []);
 
+  useEffect(() => {
+    if (!isDesktop) return;
+    return browserRequests.subscribe((request) => {
+      closePluginsView();
+      setRightPanelOpen(true);
+      setRightExpanded(false);
+      rightPanelContent.current?.openFeature("browser", { url: request.url });
+      return true;
+    });
+  }, [closePluginsView]);
+
   function openLinksInBrowser(event: MouseEvent) {
     if (!isDesktop || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
@@ -2226,7 +2238,9 @@ export function CodingWorkspace({
     const link = (event.target as Element).closest?.("a[href]");
     if (
       !(link instanceof HTMLAnchorElement) ||
-      link.closest("[data-coding-browser], #coding-browser, [data-surface='sidebar']")
+      link.closest("[data-coding-browser], #coding-browser, [data-surface='sidebar']") ||
+      // BlockNote 正文链接已在 mouseup 阶段由 NoteEditor.links.onClick 统一接管，避免 click 阶段再次触发打开。
+      link.matches('a[data-inline-content-type="link"]')
     )
       return;
     const rawHref = link.getAttribute("href") ?? "";
@@ -2247,6 +2261,7 @@ export function CodingWorkspace({
     if (target !== undefined) {
       event.preventDefault();
       event.stopPropagation();
+      event.nativeEvent.stopPropagation();
       if (!target) return;
       fileRequests.send(target);
       openRightFeature("files", { project: target.project });
@@ -2255,6 +2270,7 @@ export function CodingWorkspace({
     if (!/^https?:$/.test(link.protocol) || !readBrowserPrefs().openLinksInBrowser) return;
     event.preventDefault();
     event.stopPropagation();
+    event.nativeEvent.stopPropagation();
     openRightFeature("browser", {
       ...(linkProject ? { project: linkProject } : {}),
       url: link.href,
