@@ -11,7 +11,6 @@ import { SidebarHeader } from "../../components/ui/sidebar.tsx";
 import { useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
-import { useShell } from "../app-shell.tsx";
 
 export type CodingPanelControls = {
   expanded: boolean;
@@ -39,13 +38,13 @@ export function CodingPanelHeader({
   menu?: ReactNode;
 }) {
   const { t } = useT();
-  const { sidebarOpen } = useShell();
   const resolvedCloseLabel = closeLabel ?? t("coding.panelHeader.close", { title });
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
   const expandLabel = expanded
     ? t("coding.panelHeader.exitFullscreen")
     : t("coding.panelHeader.fullscreen");
-  const compactHeader = !expanded && sidebarOpen;
+  // 右侧栏停靠态始终带 my-1.5 顶部外边距，顶栏固定用紧凑高度与红绿灯、左侧浮卡对齐。
+  const compactHeader = !expanded;
   const avoidTrafficLights = expanded && isDesktop && !titlebar;
   const header = (
     <SidebarHeader

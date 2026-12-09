@@ -3058,7 +3058,8 @@ export function CodingWorkspace({
     node.type === "leaf" ? node.paneId : findTopLeftPaneId(node.children[0]);
   const topLeftPaneId = findTopLeftPaneId(workspace.root);
   const hasFloatingLayout = isSplit || (rightPanelVisible && !rightExpanded);
-  const cardHeaderHeightClass = sidebarOpen ? "h-9 pb-1.5" : "h-11";
+  const useCompactCardHeader = sidebarOpen || hasFloatingLayout;
+  const cardHeaderHeightClass = useCompactCardHeader ? "h-9 pb-1.5" : "h-11";
   const singleCardSurfaceClass =
     sidebarOpen || hasFloatingLayout ? "rounded-xl border border-border" : "";
 
@@ -3269,8 +3270,8 @@ export function CodingWorkspace({
                 : "py-1.5 pr-1.5"
               : hasFloatingLayout
                 ? rightPanelVisible && !rightExpanded
-                  ? "pb-1.5 pl-1.5"
-                  : "px-1.5 pb-1.5"
+                  ? "py-1.5 pl-1.5"
+                  : "p-1.5"
                 : ""
           } ${rightExpanded ? "invisible" : ""}`}
         >
@@ -3285,7 +3286,7 @@ export function CodingWorkspace({
             >
               <CodingSplitView
                 workspace={workspace}
-                compactHeader={sidebarOpen}
+                compactHeader={useCompactCardHeader}
                 singlePaneHeader={
                   <header
                     data-drag-region
@@ -3413,9 +3414,7 @@ export function CodingWorkspace({
             rightExpanded
               ? "absolute inset-0 z-30 overflow-hidden bg-background text-foreground"
               : rightPanelVisible
-                ? sidebarOpen
-                  ? "my-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
-                  : "mb-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+                ? "my-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
                 : "invisible"
           }
           style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
