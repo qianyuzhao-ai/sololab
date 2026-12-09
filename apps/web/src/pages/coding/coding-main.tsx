@@ -12,7 +12,6 @@ import type {
   SessionConfigOption,
   SessionModeState,
   SkillEntry,
-  UsageDailyPoint,
 } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -67,7 +66,6 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover.tsx";
 import { Slider } from "../../components/ui/slider.tsx";
-import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import {
   collapseModelMenuEntries,
   findCurrentSelectOption,
@@ -443,7 +441,6 @@ function CodingMainContent({
     "project" | "branch" | "agent" | "model" | "mode" | null
   >(null);
   const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
-  const [heatmapDaily, setHeatmapDaily] = useState<UsageDailyPoint[]>([]);
   const isNewChat = !sessionId && canCreateDraft;
 
   useEffect(() => {
@@ -451,27 +448,6 @@ function CodingMainContent({
       setOpenMenu(null);
     }
   }, [isNewChat, openMenu]);
-
-  useEffect(() => {
-    if (!isDesktop || !isNewChat) return;
-    let active = true;
-    const loadHeatmap = () => {
-      void desktop()
-        .usage.summary("all")
-        .then((summary) => {
-          if (active) setHeatmapDaily(summary.daily);
-        })
-        .catch(() => {});
-    };
-    loadHeatmap();
-    const off = desktop().usage.onEvent((event) => {
-      if (event.kind === "recordAdded") loadHeatmap();
-    });
-    return () => {
-      active = false;
-      off();
-    };
-  }, [isNewChat]);
   const handleMenuOpenChange =
     (menu: "project" | "branch" | "agent" | "model" | "mode") => (open: boolean) => {
       setOpenMenu((current) => (open ? menu : current === menu ? null : current));
@@ -492,6 +468,13 @@ function CodingMainContent({
   const { scrollToEnd } = useMessageScroller();
 
   const turns = sessionState?.turns ?? [];
+  const centeredNewChat =
+    isNewChat &&
+    turns.length === 0 &&
+    !restoring &&
+    !loading &&
+    !loadError &&
+    approvals.length === 0;
   const activeTurn = turns.filter((turn) => turn.status === "inProgress").at(-1);
   const supportsImage = capabilities?.promptCapabilities?.image !== false;
   const settingsDisabled =
@@ -1370,13 +1353,7 @@ function CodingMainContent({
                   </MessageScrollerItem>
                 );
               })
-            ) : isNewChat ? (
-              isDesktop ? (
-                <div className="mx-auto mt-8 w-full max-w-180">
-                  <UsageHeatmap daily={heatmapDaily} weeks={36} variant="compact" />
-                </div>
-              ) : null
-            ) : (
+            ) : isNewChat ? null : (
               <div className="m-auto flex max-w-80 flex-col items-center gap-2 text-center">
                 <span className="mb-2 grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
                   {sessionId ? (
@@ -1424,15 +1401,33 @@ function CodingMainContent({
       {hasComposer && (
         <footer
           ref={footerRef}
-          className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
+          className={
+            centeredNewChat
+              ? "pointer-events-none absolute inset-0 flex items-center justify-center pb-10"
+              : "pointer-events-none absolute inset-x-0 bottom-0 flex justify-center"
+          }
         >
           <div
-            className={`pointer-events-auto relative w-full ${contentWidthClass} bg-background px-9 pt-3 pb-4 transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5`}
+            className={`pointer-events-auto relative w-full ${contentWidthClass} bg-background px-9 transition-[max-width] duration-200 ease-out motion-reduce:transition-none @max-[520px]:px-5 ${
+              centeredNewChat ? "py-4" : "pt-3 pb-4"
+            }`}
           >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-t from-background to-transparent"
-            />
+            {!centeredNewChat && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-t from-background to-transparent"
+              />
+            )}
+            {centeredNewChat && (
+              <div className="mb-7 flex flex-col items-center gap-3 text-center">
+                <span className="grid size-10 place-items-center rounded-full border border-border bg-card shadow-xs">
+                  <SoloLabMascot className="size-5" />
+                </span>
+                <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                  {t("coding.main.newChatGreeting")}
+                </h2>
+              </div>
+            )}
             <div className="flex w-full flex-col gap-2">
               {actionError && (
                 <p role="alert" className="text-sm text-destructive">
