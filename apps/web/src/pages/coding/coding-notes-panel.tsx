@@ -202,7 +202,7 @@ export function CodingNotesPanel({
               sidebarOpen={listOpen}
               sidebarPosition={listSide}
               sidebarClassName={cn(
-                "w-52 border-border",
+                "w-52 border-border/60",
                 listSide === "right" ? "border-l" : "border-r",
               )}
               visible={visible}

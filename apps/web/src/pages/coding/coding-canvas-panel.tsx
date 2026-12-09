@@ -125,7 +125,7 @@ export function CodingCanvasPanel({
         {module === "coding" && (
           <CanvasWorkspace
             sidebarOpen={listOpen}
-            sidebarClassName="w-52"
+            sidebarClassName="w-52 border-border/60"
             visible={visible}
             refreshKey={controls.expanded}
             initialCanvasId={lastCanvasIdRef.current}

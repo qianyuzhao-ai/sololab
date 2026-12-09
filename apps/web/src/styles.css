@@ -1379,3 +1379,27 @@ html:root[data-tab-dragging="true"][data-tab-dragging="true"] * {
     --scroll-fade-b: var(--_scroll-fade-size-b);
   }
 }
+
+/* 右侧栏 xterm 终端滚动画布：对齐项目极简细条滚动条，避免出现系统粗滚动条。 */
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent);
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--muted-foreground) 52%, transparent);
+}

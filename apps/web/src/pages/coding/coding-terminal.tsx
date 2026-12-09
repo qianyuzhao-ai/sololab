@@ -235,7 +235,12 @@ function TerminalSession({
     const element = host.current;
     if (!element) return;
     const id = crypto.randomUUID();
-    const terminal = new Terminal();
+    const terminal = new Terminal({
+      fontFamily:
+        'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace)',
+      fontSize: 13,
+      lineHeight: 1.35,
+    });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -243,10 +248,12 @@ function TerminalSession({
     const theme = () => {
       const styles = getComputedStyle(element);
       const foreground = styles.getPropertyValue("--foreground").trim();
+      const dark = document.documentElement.classList.contains("dark");
       terminal.options.theme = {
         foreground,
         cursor: foreground,
         background: styles.getPropertyValue("--background").trim(),
+        selectionBackground: dark ? "rgba(255, 255, 255, 0.16)" : "rgba(0, 0, 0, 0.12)",
       };
     };
     theme();
@@ -375,7 +382,7 @@ function TerminalSession({
           {statusText || t("coding.terminal.copyError")}
         </p>
       )}
-      <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
+      <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden px-3 py-2" />
     </div>
   );
 }
