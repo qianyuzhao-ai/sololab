@@ -31,12 +31,7 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { isRectBlockedByOverlays } from "../../lib/coding/browser-overlay.ts";
-import {
-  BROWSER_PREFS_KEY,
-  readBrowserPrefs,
-  VIEWPORTS,
-  type Viewport,
-} from "../../lib/coding/browser-prefs.ts";
+import { useBrowserPrefs, VIEWPORTS, type Viewport } from "../../lib/coding/browser-prefs.ts";
 import {
   appendConsoleError,
   errorLocation,
@@ -107,14 +102,7 @@ export function CodingBrowserPanel({
   onMetaChange?: (meta: { url: string; title: string; loading: boolean }) => void;
 } & CodingPanelControls) {
   const { t } = useT();
-  const [prefs, setPrefs] = useState(readBrowserPrefs);
-  useEffect(() => {
-    try {
-      localStorage.setItem(BROWSER_PREFS_KEY, JSON.stringify(prefs));
-    } catch {
-      // 存不了就只在这次生效。
-    }
-  }, [prefs]);
+  const [prefs, setPrefs] = useBrowserPrefs();
   // url 为空的是「新建标签页」：还没开网页，不建原生 WebView，显示本机服务列表。
   const [url, setUrl] = useState(initialUrl ?? "");
   const [title, setTitle] = useState("");
@@ -407,8 +395,9 @@ export function CodingBrowserPanel({
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
-                    size="icon"
+                    size="icon-sm"
                     variant="ghost"
+                    className="text-muted-foreground hover:text-foreground"
                     aria-label={t("coding.browser.localServers")}
                     title={t("coding.browser.localServers")}
                   >
@@ -547,7 +536,7 @@ export function CodingBrowserPanel({
           />
         )}
         <form
-          className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2"
+          className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 px-2"
           onSubmit={(event) => {
             event.preventDefault();
             navigate(address);
@@ -557,6 +546,7 @@ export function CodingBrowserPanel({
             type="button"
             size="icon-sm"
             variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
             aria-label={t("coding.browser.back")}
             disabled={!url}
             onClick={() => {
@@ -570,6 +560,7 @@ export function CodingBrowserPanel({
             type="button"
             size="icon-sm"
             variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
             aria-label={t("coding.browser.forward")}
             disabled={!url}
             onClick={() => {
@@ -583,6 +574,7 @@ export function CodingBrowserPanel({
             type="button"
             size="icon-sm"
             variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
             aria-label={t("coding.browser.reload")}
             disabled={!url}
             onClick={reloadPage}
@@ -596,7 +588,7 @@ export function CodingBrowserPanel({
             placeholder={t("coding.browser.urlPlaceholder")}
             aria-label={t("coding.browser.urlAria")}
             spellCheck={false}
-            className="h-7 min-w-0 flex-1 rounded-md bg-muted px-3 text-center text-sm outline-none focus:text-left focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 min-w-0 flex-1 rounded-lg border border-border/75 bg-surface-elevated/60 px-3 text-center text-[13px] text-foreground transition-colors outline-none placeholder:text-muted-foreground focus:border-border focus:bg-background focus:text-left focus-visible:ring-2 focus-visible:ring-ring/40"
           />
           {errors.length > 0 && (
             <ConsoleErrors
@@ -614,12 +606,12 @@ export function CodingBrowserPanel({
         {error && (
           <p
             role="alert"
-            className="shrink-0 border-b border-border px-3 py-1.5 text-sm text-destructive"
+            className="shrink-0 border-b border-border/60 bg-destructive/8 px-3 py-1.5 text-xs text-destructive"
           >
             {error}
           </p>
         )}
-        <div ref={placeholder} className="relative min-h-0 flex-1 bg-muted/40">
+        <div ref={placeholder} className="relative min-h-0 flex-1 bg-surface-elevated/35">
           {!isDesktop ? (
             <BrowserNote>{t("coding.browser.macOnly")}</BrowserNote>
           ) : !url ? (
@@ -681,25 +673,33 @@ function ConsoleErrors({
           size="sm"
           variant="ghost"
           aria-label={t("coding.browser.errorsAria", { count: errors.length })}
-          className="shrink-0 gap-1 text-destructive hover:text-destructive"
+          className="h-7 shrink-0 gap-1 rounded-lg border border-status-error/25 bg-status-error-subtle px-2 text-xs font-medium text-status-error hover:bg-status-error/15 hover:text-status-error"
         >
-          <CircleAlert aria-hidden="true" />
-          {errors.length}
+          <CircleAlert aria-hidden="true" className="size-3.5" />
+          <span className="tabular-nums">{errors.length}</span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-96 flex-col gap-2 p-2">
+      <PopoverContent align="end" className="flex w-96 flex-col gap-2.5 p-2.5">
         <div className="flex items-center gap-2 px-1">
-          <h2 className="m-0 flex-1 text-sm font-medium">{t("coding.browser.errorsTitle")}</h2>
-          <Button type="button" size="sm" variant="ghost" onClick={onClear}>
+          <h2 className="m-0 flex-1 text-[13px] font-medium text-foreground">
+            {t("coding.browser.errorsTitle")}
+          </h2>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs text-muted-foreground hover:text-foreground"
+            onClick={onClear}
+          >
             {t("coding.browser.clearErrors")}
           </Button>
-          <Button type="button" size="sm" onClick={() => send(errors)}>
+          <Button type="button" size="sm" className="h-7 text-xs" onClick={() => send(errors)}>
             {t("coding.browser.sendAllToAi")}
           </Button>
         </div>
         <ul
           aria-label={t("coding.browser.errorsTitle")}
-          className="flex max-h-80 flex-col gap-1 overflow-y-auto"
+          className="flex max-h-80 flex-col gap-1.5 overflow-y-auto"
         >
           {errors.map((error, index) => {
             const location = errorLocation(error);
@@ -707,21 +707,23 @@ function ConsoleErrors({
               <li
                 // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后加或整体清空，下标就是稳定的。
                 key={index}
-                className="flex items-start gap-2 rounded-md p-2 hover:bg-muted"
+                className="flex items-start gap-2 rounded-lg border border-status-error/20 bg-status-error-subtle/70 p-2.5 transition-colors hover:bg-status-error-subtle"
               >
                 <div data-selectable className="min-w-0 flex-1">
-                  <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap">
+                  <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap text-foreground">
                     {error.message}
                   </p>
                   {location && (
-                    <p className="m-0 mt-1 truncate text-xs text-muted-foreground">{location}</p>
+                    <p className="m-0 mt-1 truncate text-[11px] text-muted-foreground">
+                      {location}
+                    </p>
                   )}
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="shrink-0"
+                  className="shrink-0 text-xs"
                   onClick={() => send([error])}
                 >
                   {t("coding.browser.sendToAi")}
@@ -756,14 +758,16 @@ function NewTabPage({
     <div className="flex h-full flex-col items-center px-6">
       <div className="flex w-full flex-1 items-center justify-center py-6">
         {!hasProject ? (
-          <div className="flex flex-col items-center gap-3 text-center">
-            <Globe aria-hidden="true" className="size-6 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">{t("coding.browser.enterUrlHint")}</p>
+          <div className="flex flex-col items-center gap-2.5 text-center">
+            <div className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-background text-muted-foreground">
+              <Globe aria-hidden="true" className="size-5" />
+            </div>
+            <p className="text-xs text-muted-foreground">{t("coding.browser.enterUrlHint")}</p>
           </div>
         ) : servers.length ? (
           <ul
             aria-label={t("coding.browser.localServers")}
-            className="w-full max-w-md overflow-hidden rounded-lg border border-border bg-background"
+            className="w-full max-w-md overflow-hidden rounded-xl border border-border/80 bg-background"
           >
             {servers.map((server) => {
               const isStarting = starting === server.name;
@@ -771,13 +775,22 @@ function NewTabPage({
               return (
                 <li
                   key={server.name}
-                  className="flex h-12 items-center gap-3 border-b border-border px-3 last:border-b-0"
+                  className="flex h-12 items-center gap-3 border-b border-border/60 px-3.5 last:border-b-0"
                 >
                   <Server aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate text-sm" title={serverCommand(server)}>
+                  <span
+                    className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground"
+                    title={serverCommand(server)}
+                  >
                     {server.name}
                   </span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                    {isRunning && (
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 rounded-full bg-green-600 dark:bg-green-400"
+                      />
+                    )}
                     {isStarting
                       ? t("coding.browser.starting")
                       : isRunning
@@ -813,9 +826,17 @@ function NewTabPage({
           </ul>
         ) : (
           <div className="flex flex-col items-center gap-3 text-center">
-            <Server aria-hidden="true" className="size-6 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">{t("coding.browser.noProjectServers")}</p>
-            <Button type="button" size="sm" variant="outline" onClick={onAdd}>
+            <div className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-background text-muted-foreground">
+              <Server aria-hidden="true" className="size-5" />
+            </div>
+            <p className="text-xs text-muted-foreground">{t("coding.browser.noProjectServers")}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              onClick={onAdd}
+            >
               <Plus aria-hidden="true" />
               {t("coding.browser.addServer")}
             </Button>
@@ -873,7 +894,7 @@ function LoadErrorPage({
   const { t } = useT();
   return (
     <div className="flex h-full flex-col items-center justify-center px-6">
-      <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-lg border border-border bg-background p-6 text-center">
+      <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-border/80 bg-background p-6 text-center">
         <CircleAlert aria-hidden="true" className="size-6 text-destructive" />
         <div className="flex flex-col gap-1">
           <h2 className="m-0 text-sm font-medium text-foreground">

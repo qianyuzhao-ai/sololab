@@ -130,7 +130,7 @@ export function GitChangedFilesPane({
       <div
         className={cn(
           "flex h-9 shrink-0 items-center gap-2 px-2.5",
-          !collapsed && "border-b border-border",
+          !collapsed && "border-b border-border/60",
         )}
       >
         {collapsible ? (
@@ -362,8 +362,8 @@ function ChangedFileRow({
       onClick={onSelect}
       style={{ paddingLeft: `calc(var(--spacing) * ${treeMode ? depth * 3 + 5 : 2.5})` }}
       className={cn(
-        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
-        selected && "bg-accent",
+        "mx-1 flex h-7 w-[calc(100%-0.5rem)] min-w-0 items-center gap-1.5 rounded-md pr-2.5 text-left text-xs transition-colors outline-none hover:bg-accent/60 focus-visible:bg-accent",
+        selected && "bg-muted/85 dark:bg-surface-elevated",
       )}
     >
       <FileIcon path={file.path} />
@@ -567,8 +567,8 @@ export function CodingGitDetail({
           onClick={() => onInfoOpenChange(!infoOpen)}
           className={cn(
             "flex h-8 w-full shrink-0 items-center gap-1.5 px-2.5 text-left text-xs outline-none hover:bg-accent/60 focus-visible:bg-accent",
-            (!filesOpen || !infoOpen) && "border-t border-border",
-            infoOpen && "border-b border-border",
+            (!filesOpen || !infoOpen) && "border-t border-border/60",
+            infoOpen && "border-b border-border/60",
           )}
         >
           <ChevronRight

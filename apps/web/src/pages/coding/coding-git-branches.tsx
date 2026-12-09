@@ -197,7 +197,7 @@ export function CodingGitBranches({
       className={cn("flex h-full min-h-0 flex-col bg-background", className)}
     >
       <div className="shrink-0 p-2">
-        <InputGroup className="h-7">
+        <InputGroup className="h-7 rounded-md border-border/75 bg-surface-elevated/55">
           <InputGroupAddon>
             <Search aria-hidden="true" className="size-3.5" />
           </InputGroupAddon>
@@ -236,8 +236,9 @@ export function CodingGitBranches({
               aria-current={selectedRef === "all" ? "true" : undefined}
               onClick={() => onSelectRef("all")}
               className={cn(
-                "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
-                selectedRef === "all" && "bg-accent font-medium text-foreground",
+                "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs transition-colors outline-none hover:bg-accent/60 focus-visible:bg-accent",
+                selectedRef === "all" &&
+                  "bg-muted/85 font-medium text-foreground dark:bg-surface-elevated",
               )}
             >
               <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -249,8 +250,9 @@ export function CodingGitBranches({
               onClick={() => onSelectRef("HEAD")}
               title={`HEAD (${headSummary})`}
               className={cn(
-                "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent",
-                selectedRef === "HEAD" && "bg-accent font-medium text-foreground",
+                "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs transition-colors outline-none hover:bg-accent/60 focus-visible:bg-accent",
+                selectedRef === "HEAD" &&
+                  "bg-muted/85 font-medium text-foreground dark:bg-surface-elevated",
               )}
             >
               <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />

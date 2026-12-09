@@ -28,7 +28,7 @@ export function AppToaster() {
       toastOptions={{
         classNames: {
           toast:
-            "pointer-events-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-md",
+            "pointer-events-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-elevation-floating",
           description: "text-muted-foreground",
           actionButton: "bg-primary text-primary-foreground",
           cancelButton: "bg-muted text-muted-foreground",

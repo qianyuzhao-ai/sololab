@@ -1,19 +1,30 @@
-import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "../../components/ui/button.tsx";
-import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
-import { openDesktopNotificationSettings, showDesktopNotification } from "../../lib/desktop.ts";
-import { useT } from "../../lib/i18n/index.ts";
-import { isDesktop } from "../../lib/platform.ts";
+import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
+import { useBrowserPrefs, VIEWPORTS, type Viewport } from "../../lib/coding/browser-prefs.ts";
+import {
+  TERMINAL_CURSOR_STYLE_LABEL_KEYS,
+  TERMINAL_CURSOR_STYLE_OPTIONS,
+  TERMINAL_SCROLLBACK_OPTIONS,
+  type TerminalCursorStyle,
+  useTerminalSettings,
+} from "../../lib/coding/terminal-prefs.ts";
+import { formatLocaleNumber, useT } from "../../lib/i18n/index.ts";
 import { type Preferences, setPreferences, usePreferences } from "../../lib/preferences.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
 export function CodingGeneralPage() {
   const { t } = useT();
   const preferences = usePreferences();
-  const [testingNotification, setTestingNotification] = useState(false);
-  const [testSent, setTestSent] = useState(false);
+  const [browserPrefs, setBrowserPrefs] = useBrowserPrefs();
+  const [terminalSettings, setTerminalSettings] = useTerminalSettings();
 
   function change(value: Partial<Preferences>) {
     try {
@@ -23,35 +34,15 @@ export function CodingGeneralPage() {
     }
   }
 
-  async function handleTestNotification() {
-    setTestingNotification(true);
-    try {
-      const result = await showDesktopNotification({
-        kind: "test",
-        tag: "test-notification",
-        title: t("settings.codingGeneral.test.notificationTitle"),
-        body: t("settings.codingGeneral.test.notificationBody"),
-        silent: !preferences.codingDesktopNotificationSound,
-        force: true,
-      });
-      if (!result.shown && result.reason === "unsupported") {
-        toast.error(t("settings.codingGeneral.test.unsupported"));
-        return;
-      }
-      setTestSent(true);
-      toast.success(t("settings.codingGeneral.test.sentToast"));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("settings.codingGeneral.test.sendFailed"));
-    } finally {
-      setTestingNotification(false);
-    }
-  }
-
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">{t("settings.codingGeneral.title")}</h1>
-        <p className="m-0 text-sm text-muted-foreground">{t("settings.codingGeneral.subtitle")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">
+          {t("settings.codingGeneral.title")}
+        </h1>
+        <p className="m-0 text-[13px] text-muted-foreground">
+          {t("settings.codingGeneral.subtitle")}
+        </p>
       </header>
 
       <SettingsGroup title={t("settings.codingGeneral.group.sessionInput")}>
@@ -70,33 +61,40 @@ export function CodingGeneralPage() {
           title={t("settings.codingGeneral.permission.title")}
           description={t("settings.codingGeneral.permission.description")}
         >
-          <NativeSelect
-            aria-label={t("settings.codingGeneral.permission.title")}
-            className="w-52"
+          <Select
             value={preferences.codingDefaultPermission}
-            onChange={(event) =>
+            onValueChange={(next) =>
+              next &&
               change({
-                codingDefaultPermission: event.target
-                  .value as Preferences["codingDefaultPermission"],
+                codingDefaultPermission: next as Preferences["codingDefaultPermission"],
               })
             }
           >
-            <NativeSelectOption value="agent">
-              {t("settings.codingGeneral.permission.agent")}
-            </NativeSelectOption>
-            <NativeSelectOption value="default">
-              {t("settings.codingGeneral.permission.default")}
-            </NativeSelectOption>
-            <NativeSelectOption value="accept-edits">
-              {t("settings.codingGeneral.permission.acceptEdits")}
-            </NativeSelectOption>
-            <NativeSelectOption value="auto">
-              {t("settings.codingGeneral.permission.auto")}
-            </NativeSelectOption>
-            <NativeSelectOption value="plan">
-              {t("settings.codingGeneral.permission.plan")}
-            </NativeSelectOption>
-          </NativeSelect>
+            <SelectTrigger
+              size="sm"
+              aria-label={t("settings.codingGeneral.permission.title")}
+              className="w-48 bg-background text-xs font-medium dark:bg-background"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              <SelectItem value="agent" className="text-xs">
+                {t("settings.codingGeneral.permission.agent")}
+              </SelectItem>
+              <SelectItem value="default" className="text-xs">
+                {t("settings.codingGeneral.permission.default")}
+              </SelectItem>
+              <SelectItem value="accept-edits" className="text-xs">
+                {t("settings.codingGeneral.permission.acceptEdits")}
+              </SelectItem>
+              <SelectItem value="auto" className="text-xs">
+                {t("settings.codingGeneral.permission.auto")}
+              </SelectItem>
+              <SelectItem value="plan" className="text-xs">
+                {t("settings.codingGeneral.permission.plan")}
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </SettingRow>
 
         <SettingRow
@@ -107,98 +105,133 @@ export function CodingGeneralPage() {
               : t("settings.codingGeneral.followUp.descSteer")
           }
         >
-          <NativeSelect
+          <ToggleGroup
+            type="single"
+            variant="outline"
             aria-label={t("settings.codingGeneral.followUp.title")}
-            className="w-52"
             value={preferences.codingFollowUp}
-            onChange={(event) =>
-              change({
-                codingFollowUp: event.target.value as Preferences["codingFollowUp"],
-              })
+            onValueChange={(next) =>
+              next && change({ codingFollowUp: next as Preferences["codingFollowUp"] })
             }
           >
-            <NativeSelectOption value="queue">
-              {t("settings.codingGeneral.followUp.queue")}
-            </NativeSelectOption>
-            <NativeSelectOption value="steer">
-              {t("settings.codingGeneral.followUp.steer")}
-            </NativeSelectOption>
-          </NativeSelect>
+            <ToggleGroupItem value="queue" className="h-7 px-3 text-xs">
+              {t("settings.codingGeneral.followUp.queueShort")}
+            </ToggleGroupItem>
+            <ToggleGroupItem value="steer" className="h-7 px-3 text-xs">
+              {t("settings.codingGeneral.followUp.steerShort")}
+            </ToggleGroupItem>
+          </ToggleGroup>
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.codingGeneral.group.notifications")}>
+      <SettingsGroup title={t("settings.codingGeneral.group.browser")}>
         <SettingRow
-          title={t("settings.codingGeneral.notify.title")}
-          description={t("settings.codingGeneral.notify.description")}
+          title={t("settings.codingGeneral.browser.openLinks.title")}
+          description={t("settings.codingGeneral.browser.openLinks.description")}
         >
           <Switch
-            aria-label={t("settings.codingGeneral.notify.title")}
-            checked={preferences.codingDesktopNotifications}
-            onCheckedChange={(checked) => {
-              setTestSent(false);
-              change({ codingDesktopNotifications: checked });
-            }}
+            aria-label={t("settings.codingGeneral.browser.openLinks.title")}
+            checked={browserPrefs.openLinksInBrowser}
+            onCheckedChange={(checked) => setBrowserPrefs({ openLinksInBrowser: checked })}
           />
         </SettingRow>
 
         <SettingRow
-          title={t("settings.codingGeneral.sound.title")}
-          description={t("settings.codingGeneral.sound.description")}
+          title={t("settings.codingGeneral.browser.viewport.title")}
+          description={t("settings.codingGeneral.browser.viewport.description")}
         >
-          <Switch
-            aria-label={t("settings.codingGeneral.sound.title")}
-            disabled={!preferences.codingDesktopNotifications}
-            checked={preferences.codingDesktopNotificationSound}
-            onCheckedChange={(checked) => change({ codingDesktopNotificationSound: checked })}
-          />
+          <Select
+            value={browserPrefs.viewport}
+            onValueChange={(next) => next && setBrowserPrefs({ viewport: next as Viewport })}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label={t("settings.codingGeneral.browser.viewport.title")}
+              className="w-40 bg-background text-xs font-medium dark:bg-background"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {VIEWPORTS.map((vp) => (
+                <SelectItem key={vp.value} value={vp.value} className="text-xs">
+                  {vp.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </SettingRow>
+      </SettingsGroup>
 
-        {isDesktop && (
-          <SettingRow
-            title={t("settings.codingGeneral.test.title")}
-            description={
-              <span className="flex flex-col gap-1">
-                <span>{t("settings.codingGeneral.test.description")}</span>
-                {testSent && (
-                  <span className="text-xs text-green-600 dark:text-green-400">
-                    {t("settings.codingGeneral.test.sentHint")}
-                  </span>
-                )}
-              </span>
+      <SettingsGroup title={t("settings.codingGeneral.group.terminal")}>
+        <SettingRow
+          title={t("settings.codingGeneral.terminal.cursorStyle.title")}
+          description={t("settings.codingGeneral.terminal.cursorStyle.description")}
+        >
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label={t("settings.codingGeneral.terminal.cursorStyle.title")}
+            value={terminalSettings.cursorStyle}
+            onValueChange={(next) =>
+              next && setTerminalSettings({ cursorStyle: next as TerminalCursorStyle })
             }
           >
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!preferences.codingDesktopNotifications || testingNotification}
-                onClick={() => void handleTestNotification()}
-              >
-                {testingNotification
-                  ? t("settings.codingGeneral.test.sending")
-                  : t("settings.codingGeneral.test.send")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  void openDesktopNotificationSettings().catch((err) =>
-                    toast.error(
-                      err instanceof Error
-                        ? err.message
-                        : t("settings.codingGeneral.test.openSettingsFailed"),
-                    ),
-                  )
-                }
-              >
-                {t("settings.codingGeneral.test.openSystemSettings")}
-              </Button>
-            </div>
-          </SettingRow>
-        )}
+            {TERMINAL_CURSOR_STYLE_OPTIONS.map((style) => (
+              <ToggleGroupItem key={style} value={style} className="h-7 px-2.5 text-xs">
+                {t(TERMINAL_CURSOR_STYLE_LABEL_KEYS[style])}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </SettingRow>
+
+        <SettingRow
+          title={t("settings.codingGeneral.terminal.cursorBlink.title")}
+          description={t("settings.codingGeneral.terminal.cursorBlink.description")}
+        >
+          <Switch
+            aria-label={t("settings.codingGeneral.terminal.cursorBlink.title")}
+            checked={terminalSettings.cursorBlink}
+            onCheckedChange={(checked) => setTerminalSettings({ cursorBlink: checked })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          title={t("settings.codingGeneral.terminal.copyOnSelect.title")}
+          description={t("settings.codingGeneral.terminal.copyOnSelect.description")}
+        >
+          <Switch
+            aria-label={t("settings.codingGeneral.terminal.copyOnSelect.title")}
+            checked={terminalSettings.copyOnSelect}
+            onCheckedChange={(checked) => setTerminalSettings({ copyOnSelect: checked })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          title={t("settings.codingGeneral.terminal.scrollback.title")}
+          description={t("settings.codingGeneral.terminal.scrollback.description")}
+        >
+          <Select
+            value={String(terminalSettings.scrollback)}
+            onValueChange={(next) => next && setTerminalSettings({ scrollback: Number(next) })}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label={t("settings.codingGeneral.terminal.scrollback.title")}
+              className="w-36 bg-background text-xs font-medium dark:bg-background"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {TERMINAL_SCROLLBACK_OPTIONS.map((lines) => (
+                <SelectItem key={lines} value={String(lines)} className="text-xs tabular-nums">
+                  {t("settings.codingGeneral.terminal.scrollbackLines", {
+                    count: formatLocaleNumber(lines),
+                  })}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingRow>
       </SettingsGroup>
     </div>
   );

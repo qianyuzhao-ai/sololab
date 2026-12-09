@@ -120,7 +120,7 @@ export function CodingContextPopoverCard({
         </div>
 
         {view !== "messages" && onOpenContextBudget && (
-          <div className="border-t border-border pt-2">
+          <div className="border-t border-border/60 pt-2">
             <Button
               type="button"
               variant="ghost"
@@ -150,7 +150,7 @@ export function CodingContextPopoverCard({
               {t("plugins.context.popover.title")}
             </span>
             {breakdown.compactionCount > 0 && (
-              <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
+              <span className="inline-flex h-5 items-center rounded-full border border-border/75 bg-surface-elevated px-2 text-[11px] text-muted-foreground tabular-nums">
                 {t("plugins.context.popover.compactedCount", { count: breakdown.compactionCount })}
               </span>
             )}
@@ -170,7 +170,7 @@ export function CodingContextPopoverCard({
               })}
             </span>
             {!showTitle && breakdown.compactionCount > 0 && (
-              <span className="inline-flex h-5 items-center rounded-full border border-border bg-muted/60 px-2 text-[11px] text-muted-foreground tabular-nums">
+              <span className="inline-flex h-5 items-center rounded-full border border-border/75 bg-surface-elevated px-2 text-[11px] text-muted-foreground tabular-nums">
                 {t("plugins.context.popover.compactedCount", { count: breakdown.compactionCount })}
               </span>
             )}
@@ -371,7 +371,7 @@ function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }
 
   return (
     <>
-      <div className="flex flex-col gap-1 rounded-md border border-border/70 bg-muted/30 p-2">
+      <div className="flex flex-col gap-1 rounded-lg border border-border/65 bg-background p-2.5">
         {rows.map((row) => (
           <div key={row.label} className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">{row.label}</span>
@@ -394,7 +394,7 @@ function MessagesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }
             {messagesDetail.topTools.map((tool) => (
               <li
                 key={tool.toolCallId}
-                className="flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 hover:bg-muted/50"
+                className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-accent"
               >
                 <span className="min-w-0 truncate text-foreground" title={tool.title}>
                   {tool.title}
@@ -428,7 +428,7 @@ function RulesDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
           key={item.id}
           title={item.path || item.summary || item.name}
           className={cn(
-            "flex items-start justify-between gap-2 rounded-sm px-1.5 py-1 hover:bg-muted/50",
+            "flex items-start justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-accent",
             !item.enabled && "opacity-60",
           )}
         >
@@ -492,7 +492,7 @@ function SkillsDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) 
               key={skill.id}
               title={skill.description || skill.skillFilePath}
               className={cn(
-                "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 hover:bg-muted/50",
+                "flex items-center justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-accent",
                 (!skill.enabled || !skill.included) && "opacity-60",
               )}
             >
@@ -554,7 +554,7 @@ function McpDetailView({ breakdown }: { breakdown: ContextWindowBreakdown }) {
             <li
               key={server.key}
               className={cn(
-                "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 hover:bg-muted/50",
+                "flex items-center justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-accent",
                 !server.enabled && "opacity-60",
               )}
             >

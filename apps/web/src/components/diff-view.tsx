@@ -101,9 +101,9 @@ export function DiffFileSection({
   const { t } = useT();
   return (
     <Collapsible asChild open={open} onOpenChange={onOpenChange}>
-      <section className={cn("border-b border-border", className)} {...props}>
-        <div className="sticky top-0 z-10 flex h-9 items-center gap-2 border-b border-border bg-muted pr-2 pl-1">
-          <CollapsibleTrigger className="group/diff-trigger flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm pl-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <section className={cn("border-b border-border/60", className)} {...props}>
+        <div className="sticky top-0 z-10 flex h-9 items-center gap-2 border-b border-border/60 bg-surface-elevated/90 pr-2 pl-1 backdrop-blur-xs">
+          <CollapsibleTrigger className="group/diff-trigger flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRight
               aria-hidden="true"
               className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/diff-trigger:rotate-90"

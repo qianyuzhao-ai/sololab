@@ -72,10 +72,18 @@ export type PaneMeta = {
 
 type CodingSplitViewProps = {
   workspace: SplitWorkspaceState;
+  /** 侧栏展开时卡片顶部有 6px 留白，顶栏采用紧凑高度与红绿灯中心齐平。 */
+  compactHeader?: boolean;
+  /** 单屏模式下渲染在唯一窗格顶部的顶栏，放在窗格内部让拖拽分屏示意框能贴齐整张卡片上下边界。 */
+  singlePaneHeader?: ReactNode;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
   getPaneMeta: (pane: ChatPane) => PaneMeta;
   renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  /** 多屏模式下注入到单个窗格顶栏最左侧的内容（例如侧栏收起时的展开按钮）。 */
+  renderPaneHeaderLead?: (pane: ChatPane) => ReactNode;
+  /** 多屏模式下注入到单个窗格顶栏最右侧的全局操作（例如会话面板、右侧工具栏按钮）。 */
+  renderPaneHeaderActions?: (pane: ChatPane) => ReactNode;
   onFocusPane: (paneId: string) => void;
   onClosePane: (paneId: string) => void;
   onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
@@ -98,15 +106,15 @@ function hasChatDragType(event: DragEvent<HTMLElement>): boolean {
 function dropZonePreviewClass(zone: DropZone): string {
   switch (zone) {
     case "top":
-      return "inset-x-2 top-2 h-[calc(50%-0.5rem)]";
+      return "inset-x-0 top-0 h-[calc(50%-0.25rem)]";
     case "bottom":
-      return "inset-x-2 bottom-2 h-[calc(50%-0.5rem)]";
+      return "inset-x-0 bottom-0 h-[calc(50%-0.25rem)]";
     case "left":
-      return "inset-y-2 left-2 w-[calc(50%-0.5rem)]";
+      return "inset-y-0 left-0 w-[calc(50%-0.25rem)]";
     case "right":
-      return "inset-y-2 right-2 w-[calc(50%-0.5rem)]";
+      return "inset-y-0 right-0 w-[calc(50%-0.25rem)]";
     case "center":
-      return "inset-2";
+      return "inset-0";
   }
 }
 
@@ -228,7 +236,7 @@ function DropZoneOverlay({
             dropZonePreviewClass(activeZone),
           )}
         >
-          <span className="flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-sm">
+          <span className="flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-elevation-floating">
             {hint.icon}
             <span>{hint.label}</span>
           </span>
@@ -316,7 +324,10 @@ function ChatPaneHeader({
   pane,
   meta,
   isFocused,
+  compactHeader = false,
   canSplitMore,
+  headerLead,
+  headerActions,
   onSplitNewDraft,
   onClosePane,
   onStartPaneDrag,
@@ -325,7 +336,10 @@ function ChatPaneHeader({
   pane: ChatPane;
   meta: PaneMeta;
   isFocused: boolean;
+  compactHeader?: boolean;
   canSplitMore: boolean;
+  headerLead?: ReactNode;
+  headerActions?: ReactNode;
   onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
   onClosePane: (paneId: string) => void;
   onStartPaneDrag: (pane: ChatPane, event: DragEvent<HTMLElement>) => void;
@@ -335,32 +349,38 @@ function ChatPaneHeader({
   return (
     <header
       data-pane-header
+      data-drag-region
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 select-none",
-        isFocused
-          ? "bg-muted/45 text-foreground shadow-[inset_0_2px_0_0_var(--primary)]"
-          : "bg-background text-muted-foreground hover:text-foreground",
+        "flex shrink-0 items-center gap-1.5 bg-background px-3 select-none",
+        compactHeader ? "h-9 pb-1.5" : "h-11",
+        isFocused ? "text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >
+      {headerLead}
       <button
         type="button"
         draggable
         onDragStart={(event) => onStartPaneDrag(pane, event)}
         onDragEnd={onEndDrag}
         aria-label={t("coding.split.dragOrFocusAria", { title: meta.title })}
-        className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 text-left outline-none focus-visible:underline active:cursor-grabbing"
+        className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 text-left outline-none focus-visible:underline active:cursor-grabbing"
       >
         <PaneStatusDot indicator={meta.indicator} isFocused={isFocused} />
         {meta.projectLabel && (
-          <span
-            className="flex shrink-0 items-center gap-1 rounded bg-muted/70 px-1.5 py-0.5 text-xs text-muted-foreground"
-            title={meta.projectPath}
-          >
-            <Folder aria-hidden="true" className="size-3 shrink-0" />
-            <span className="max-w-28 truncate">{meta.projectLabel}</span>
-          </span>
+          <>
+            <Folder aria-hidden="true" className="size-3.5 shrink-0 text-text-tertiary" />
+            <span
+              className="max-w-28 shrink-0 truncate text-[13px] text-text-tertiary"
+              title={meta.projectPath}
+            >
+              {meta.projectLabel}
+            </span>
+            <span aria-hidden="true" className="text-[13px] text-text-placeholder">
+              /
+            </span>
+          </>
         )}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium" title={meta.title}>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={meta.title}>
           {meta.title}
         </span>
       </button>
@@ -372,6 +392,7 @@ function ChatPaneHeader({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
+                className="text-muted-foreground hover:text-foreground"
                 aria-label={t("coding.split.actions")}
                 title={t("coding.split.actions")}
               >
@@ -394,12 +415,19 @@ function ChatPaneHeader({
           type="button"
           variant="ghost"
           size="icon-xs"
+          className="text-muted-foreground hover:text-foreground"
           aria-label={t("coding.split.closePane")}
           title={t("coding.split.closePane")}
           onClick={() => onClosePane(pane.id)}
         >
           <X aria-hidden="true" className="size-3.5" />
         </Button>
+        {headerActions && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+            {headerActions}
+          </>
+        )}
       </div>
     </header>
   );
@@ -410,10 +438,14 @@ function PaneSlot({
   meta,
   isFocused,
   isSplit,
+  compactHeader,
+  singlePaneHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
   renderPane,
+  renderPaneHeaderLead,
+  renderPaneHeaderActions,
   onFocusPane,
   onClosePane,
   onSplitNewDraft,
@@ -425,10 +457,14 @@ function PaneSlot({
   meta: PaneMeta;
   isFocused: boolean;
   isSplit: boolean;
+  compactHeader: boolean;
+  singlePaneHeader?: ReactNode;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
   renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  renderPaneHeaderLead?: (pane: ChatPane) => ReactNode;
+  renderPaneHeaderActions?: (pane: ChatPane) => ReactNode;
   onFocusPane: (paneId: string) => void;
   onClosePane: (paneId: string) => void;
   onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
@@ -456,21 +492,32 @@ function PaneSlot({
       data-pane-id={pane.id}
       data-pane-project={meta.projectPath ?? ""}
       data-focused={isFocused ? "true" : "false"}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
+        isSplit &&
+          (isFocused
+            ? "rounded-xl border border-foreground/20"
+            : "rounded-xl border border-border"),
+      )}
       onPointerDownCapture={() => onFocusPane(pane.id)}
       onFocusCapture={() => onFocusPane(pane.id)}
     >
-      {isSplit && (
+      {isSplit ? (
         <ChatPaneHeader
           pane={pane}
           meta={meta}
           isFocused={isFocused}
+          compactHeader={compactHeader}
           canSplitMore={canSplitMore}
+          headerLead={renderPaneHeaderLead?.(pane)}
+          headerActions={renderPaneHeaderActions?.(pane)}
           onSplitNewDraft={onSplitNewDraft}
           onClosePane={onClosePane}
           onStartPaneDrag={onStartPaneDrag}
           onEndDrag={onEndDrag}
         />
+      ) : (
+        singlePaneHeader
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {renderPane(pane, { isFocused, isSplit })}
@@ -493,11 +540,15 @@ function SplitTreeNode({
   node,
   workspace,
   isSplit,
+  compactHeader,
+  singlePaneHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
   getPaneMeta,
   renderPane,
+  renderPaneHeaderLead,
+  renderPaneHeaderActions,
   onFocusPane,
   onClosePane,
   onSplitNewDraft,
@@ -509,11 +560,15 @@ function SplitTreeNode({
   node: SplitLayoutNode;
   workspace: SplitWorkspaceState;
   isSplit: boolean;
+  compactHeader: boolean;
+  singlePaneHeader?: ReactNode;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
   getPaneMeta: (pane: ChatPane) => PaneMeta;
   renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  renderPaneHeaderLead?: (pane: ChatPane) => ReactNode;
+  renderPaneHeaderActions?: (pane: ChatPane) => ReactNode;
   onFocusPane: (paneId: string) => void;
   onClosePane: (paneId: string) => void;
   onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
@@ -531,10 +586,14 @@ function SplitTreeNode({
         meta={getPaneMeta(pane)}
         isFocused={workspace.focusedPaneId === pane.id}
         isSplit={isSplit}
+        compactHeader={compactHeader}
+        singlePaneHeader={singlePaneHeader}
         canSplitMore={canSplitMore}
         draggingPayload={draggingPayload}
         canSplitDrag={canSplitDrag}
         renderPane={renderPane}
+        renderPaneHeaderLead={renderPaneHeaderLead}
+        renderPaneHeaderActions={renderPaneHeaderActions}
         onFocusPane={onFocusPane}
         onClosePane={onClosePane}
         onSplitNewDraft={onSplitNewDraft}
@@ -550,11 +609,14 @@ function SplitTreeNode({
       branch={node}
       workspace={workspace}
       isSplit={isSplit}
+      compactHeader={compactHeader}
       canSplitMore={canSplitMore}
       draggingPayload={draggingPayload}
       canSplitDrag={canSplitDrag}
       getPaneMeta={getPaneMeta}
       renderPane={renderPane}
+      renderPaneHeaderLead={renderPaneHeaderLead}
+      renderPaneHeaderActions={renderPaneHeaderActions}
       onFocusPane={onFocusPane}
       onClosePane={onClosePane}
       onSplitNewDraft={onSplitNewDraft}
@@ -570,11 +632,14 @@ function SplitBranch({
   branch,
   workspace,
   isSplit,
+  compactHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
   getPaneMeta,
   renderPane,
+  renderPaneHeaderLead,
+  renderPaneHeaderActions,
   onFocusPane,
   onClosePane,
   onSplitNewDraft,
@@ -586,11 +651,14 @@ function SplitBranch({
   branch: SplitBranchNode;
   workspace: SplitWorkspaceState;
   isSplit: boolean;
+  compactHeader: boolean;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
   getPaneMeta: (pane: ChatPane) => PaneMeta;
   renderPane: (pane: ChatPane, context: { isFocused: boolean; isSplit: boolean }) => ReactNode;
+  renderPaneHeaderLead?: (pane: ChatPane) => ReactNode;
+  renderPaneHeaderActions?: (pane: ChatPane) => ReactNode;
   onFocusPane: (paneId: string) => void;
   onClosePane: (paneId: string) => void;
   onSplitNewDraft: (paneId: string, position: "right" | "bottom") => void;
@@ -634,11 +702,14 @@ function SplitBranch({
           node={branch.children[0]}
           workspace={workspace}
           isSplit={isSplit}
+          compactHeader={compactHeader}
           canSplitMore={canSplitMore}
           draggingPayload={draggingPayload}
           canSplitDrag={canSplitDrag}
           getPaneMeta={getPaneMeta}
           renderPane={renderPane}
+          renderPaneHeaderLead={renderPaneHeaderLead}
+          renderPaneHeaderActions={renderPaneHeaderActions}
           onFocusPane={onFocusPane}
           onClosePane={onClosePane}
           onSplitNewDraft={onSplitNewDraft}
@@ -650,12 +721,12 @@ function SplitBranch({
       </ResizablePanel>
 
       <ResizableHandle
+        variant="gap"
         aria-label={
           branch.direction === "horizontal"
             ? t("coding.split.resizeHorizontal")
             : t("coding.split.resizeVertical")
         }
-        className="hover:bg-ring data-[separator=active]:bg-ring"
       />
 
       <ResizablePanel
@@ -669,11 +740,14 @@ function SplitBranch({
           node={branch.children[1]}
           workspace={workspace}
           isSplit={isSplit}
+          compactHeader={compactHeader}
           canSplitMore={canSplitMore}
           draggingPayload={draggingPayload}
           canSplitDrag={canSplitDrag}
           getPaneMeta={getPaneMeta}
           renderPane={renderPane}
+          renderPaneHeaderLead={renderPaneHeaderLead}
+          renderPaneHeaderActions={renderPaneHeaderActions}
           onFocusPane={onFocusPane}
           onClosePane={onClosePane}
           onSplitNewDraft={onSplitNewDraft}
@@ -689,14 +763,18 @@ function SplitBranch({
 
 /**
  * Coding 主对话区自由嵌套分屏容器（最多 4 屏）：
- * 单屏时不渲染分屏顶栏或嵌套外壳；2~4 屏时递归渲染分隔条、窗格顶栏和拖拽落点预览。
+ * 单屏时不渲染分屏顶栏或嵌套外壳；2~4 屏时每屏各自作为独立圆角矩形卡片，卡片之间以透明缝隙与居中胶囊触控条调节比例。
  */
 export function CodingSplitView({
   workspace,
+  compactHeader = false,
+  singlePaneHeader,
   draggingPayload,
   canSplitDrag,
   getPaneMeta,
   renderPane,
+  renderPaneHeaderLead,
+  renderPaneHeaderActions,
   onFocusPane,
   onClosePane,
   onSplitNewDraft,
@@ -715,11 +793,15 @@ export function CodingSplitView({
         node={workspace.root}
         workspace={workspace}
         isSplit={isSplit}
+        compactHeader={compactHeader}
+        singlePaneHeader={singlePaneHeader}
         canSplitMore={canSplitMore}
         draggingPayload={draggingPayload}
         canSplitDrag={canSplitDrag}
         getPaneMeta={getPaneMeta}
         renderPane={renderPane}
+        renderPaneHeaderLead={renderPaneHeaderLead}
+        renderPaneHeaderActions={renderPaneHeaderActions}
         onFocusPane={onFocusPane}
         onClosePane={onClosePane}
         onSplitNewDraft={onSplitNewDraft}

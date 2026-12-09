@@ -123,14 +123,14 @@ export function CodingSidebarList({
     <section aria-label={viewModel.headerTitle} className="flex min-w-0 flex-col gap-1">
       <div className="flex items-center justify-between gap-2 px-2.5 py-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h2 className="truncate text-xs font-medium text-muted-foreground">
+          <h2 className="truncate text-[11.5px] font-medium text-text-tertiary">
             {viewModel.headerTitle}
           </h2>
           {prefs.archivedOnly && (
             <button
               type="button"
               onClick={() => onChangePrefs((prev) => ({ ...prev, archivedOnly: false }))}
-              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-foreground/15 hover:text-foreground"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-sidebar-accent px-1.5 py-0.5 text-[11px] text-sidebar-foreground hover:text-sidebar-accent-foreground"
               title={t("coding.sidebar.archivedBadgeTitle")}
             >
               {t("coding.sidebar.archivedBadge")}
@@ -142,7 +142,7 @@ export function CodingSidebarList({
           <Button
             variant="ghost"
             size="icon-xs"
-            className="hover:bg-foreground/20!"
+            className="text-text-tertiary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             aria-label={t("coding.sidebar.addProject")}
             title={t("coding.sidebar.addProject")}
             disabled={disabled}
@@ -381,7 +381,7 @@ export function CodingSidebarList({
                       <button
                         type="button"
                         onClick={() => toggleShowMore(group.id)}
-                        className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                        className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                       >
                         {t("coding.sidebar.showMore", { count: hiddenCount })}
                       </button>
@@ -392,7 +392,7 @@ export function CodingSidebarList({
                         <button
                           type="button"
                           onClick={() => toggleShowMore(group.id)}
-                          className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                          className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                         >
                           {t("coding.sidebar.collapse")}
                         </button>
@@ -441,13 +441,13 @@ function GroupLeadingIcon({ group, expanded }: { group: SidebarGroup; expanded: 
   }
   if (group.kind === "status") {
     if (group.statusKey === "approval") {
-      return <span className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400" />;
+      return <span className="size-2 shrink-0 rounded-full bg-status-warning" />;
     }
     if (group.statusKey === "running") {
-      return <span className="size-2 shrink-0 rounded-full bg-primary" />;
+      return <span className="size-2 shrink-0 rounded-full bg-status-progress" />;
     }
     if (group.statusKey === "unread") {
-      return <span className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400" />;
+      return <span className="size-2 shrink-0 rounded-full bg-status-success" />;
     }
     if (group.statusKey === "pinned") {
       return <Pin />;
@@ -487,7 +487,7 @@ function GroupHeaderRow({
   const { t } = useT();
   const row = (
     <div
-      className={`group/project flex min-w-0 items-center rounded-lg hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20 ${
+      className={`group/project flex min-w-0 items-center rounded-lg hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent ${
         dropPosition === "before"
           ? "border-t-2 border-primary"
           : dropPosition === "after"
@@ -496,7 +496,7 @@ function GroupHeaderRow({
       }`}
     >
       <Button
-        className="min-w-0 flex-1 justify-start gap-2 hover:bg-transparent! aria-expanded:bg-transparent!"
+        className="h-8 min-w-0 flex-1 justify-start gap-2.5 px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-transparent! hover:text-sidebar-accent-foreground aria-expanded:bg-transparent! [&_svg]:text-text-tertiary"
         variant="ghost"
         aria-expanded={expanded}
         title={group.projectPath ?? group.label}
@@ -511,7 +511,7 @@ function GroupHeaderRow({
         {group.pinned && (
           <Pin
             aria-label={t("coding.sidebar.pinnedAria")}
-            className="size-3 shrink-0 text-muted-foreground/80"
+            className="size-3 shrink-0 text-text-tertiary"
           />
         )}
       </Button>
@@ -529,7 +529,7 @@ function GroupHeaderRow({
             <Button
               variant="ghost"
               size="icon-xs"
-              className="hover:bg-foreground/20!"
+              className="text-text-tertiary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               aria-label={t("coding.sidebar.newChatInGroup", { label: group.label })}
               title={t("coding.sidebar.newChatDragTitle")}
               disabled={disabled}
@@ -604,12 +604,12 @@ function SidebarSessionRow({
     >
       <RowContextMenu actions={actions} disabled={disabled}>
         <div
-          className={`group/thread flex min-w-0 items-center rounded-lg ${
+          className={`group/thread flex min-w-0 items-center rounded-lg transition-colors ${
             active
-              ? "bg-accent text-accent-foreground hover:bg-foreground/25 has-[[data-state=open]]:bg-foreground/25"
+              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
               : openInSplit
-                ? "bg-accent/45 text-foreground hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20"
-                : "hover:bg-foreground/20 has-[[data-state=open]]:bg-foreground/20"
+                ? "bg-sidebar-accent/55 text-sidebar-accent-foreground hover:bg-sidebar-accent"
+                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           } ${
             dropPosition === "before"
               ? "border-t-2 border-primary"
@@ -620,9 +620,9 @@ function SidebarSessionRow({
         >
           <Button
             variant="ghost"
-            className={`min-w-0 flex-1 justify-start gap-2 hover:bg-transparent! ${
-              subtitle ? "h-auto py-1.5" : ""
-            }`}
+            className={`min-w-0 flex-1 justify-start gap-2 px-2.5 text-[13px] hover:bg-transparent! ${
+              active ? "font-medium text-sidebar-accent-foreground" : "font-normal"
+            } ${subtitle ? "h-auto py-1.5" : "h-8"}`}
             disabled={disabled}
             draggable={!disabled && Boolean(onDragStart)}
             onDragStart={onDragStart}
@@ -636,41 +636,43 @@ function SidebarSessionRow({
                 role="img"
                 aria-label={t("coding.sidebar.indicator.approval")}
                 title={t("coding.sidebar.indicator.approval")}
-                className="size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400"
+                className="size-1.5 shrink-0 rounded-full bg-status-warning"
               />
             ) : indicator === "running" ? (
               <span
                 role="img"
                 aria-label={t("coding.sidebar.indicator.running")}
                 title={t("coding.sidebar.indicator.running")}
-                className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-progress"
               />
             ) : indicator === "unread" ? (
               <span
                 role="img"
                 aria-label={t("coding.sidebar.indicator.unreadAria")}
                 title={t("coding.sidebar.indicator.unreadTitle")}
-                className="size-2 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
+                className="size-1.5 shrink-0 rounded-full bg-status-success"
               />
             ) : null}
 
             {item.pinned && (
               <Pin
                 aria-label={t("coding.sidebar.pinnedChatAria")}
-                className="size-3 shrink-0 text-muted-foreground/80"
+                className="size-3 shrink-0 text-text-tertiary"
               />
             )}
 
             <span className="flex min-w-0 flex-1 flex-col text-left">
               <span
                 className={
-                  indicator === "unread" ? "truncate font-medium text-foreground" : "truncate"
+                  indicator === "unread"
+                    ? "truncate font-medium text-sidebar-accent-foreground"
+                    : "truncate"
                 }
               >
                 {title}
               </span>
               {subtitle && (
-                <span className="truncate text-[11px] leading-tight text-muted-foreground">
+                <span className="truncate text-[11px] leading-tight text-text-tertiary">
                   {subtitle}
                 </span>
               )}
@@ -678,7 +680,7 @@ function SidebarSessionRow({
           </Button>
 
           {/* 右侧：平时显示装饰/相对时间，hover 或菜单打开时切换为一键归档/恢复 + ⋮ 菜单 */}
-          <div className="flex shrink-0 items-center pr-1.5">
+          <div className="flex shrink-0 items-center pr-2">
             <div className="flex items-center gap-1.5 group-hover/thread:hidden group-has-[:focus-visible]/thread:hidden group-has-[[data-state=open]]/thread:hidden">
               {prefs.decorations.agentBadge && item.presetId && (
                 <AgentIcon presetId={item.presetId} className="size-3 opacity-75" />
@@ -686,11 +688,11 @@ function SidebarSessionRow({
               {openInSplit && !active && (
                 <Columns2
                   aria-label={t("coding.sidebar.openInSplitAria")}
-                  className="size-3 shrink-0 text-muted-foreground/75"
+                  className="size-3 shrink-0 text-text-tertiary"
                 />
               )}
               {prefs.decorations.relativeTime && item.relativeTime && (
-                <span className="text-xs text-muted-foreground tabular-nums">
+                <span className="text-[11px] text-text-tertiary tabular-nums">
                   {item.relativeTime}
                 </span>
               )}
@@ -700,7 +702,7 @@ function SidebarSessionRow({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                className="hover:bg-foreground/20!"
+                className="text-text-tertiary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 aria-label={
                   item.archived
                     ? t("coding.sidebar.restoreSessionAria", { title })

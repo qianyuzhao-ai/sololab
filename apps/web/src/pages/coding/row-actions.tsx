@@ -165,7 +165,7 @@ export function RowMenuButton({
         <Button
           variant="ghost"
           size="icon-xs"
-          className={cn("hover:bg-foreground/20! aria-expanded:bg-foreground/20!", className)}
+          className={cn("hover:bg-accent! aria-expanded:bg-accent!", className)}
           aria-label={label}
           title={t("coding.panelHeader.more")}
           disabled={disabled || !actions.length}

@@ -119,9 +119,14 @@ function RootLayout() {
     return () => clearTimeout(timer);
   }, [splashPhase]);
 
+  const isSettingsOpen = pathname.startsWith("/settings");
+
   return (
     <>
-      <div aria-hidden={splashPhase === "visible" || undefined}>
+      <div
+        hidden={isSettingsOpen}
+        aria-hidden={splashPhase === "visible" || isSettingsOpen || undefined}
+      >
         <AppShell>
           <div hidden={module !== "coding"} className="flex min-h-0 min-w-0 flex-1">
             <CodingPage
@@ -270,11 +275,12 @@ function RouteError({ error, reset }: ErrorComponentProps) {
   const [retrying, setRetrying] = useState(false);
   const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return (
-    <main className="grid min-h-dvh place-items-center bg-background p-6 text-foreground">
+    <main className="relative grid min-h-dvh place-items-center bg-background p-6 text-foreground">
+      <div data-drag-region className="fixed inset-x-0 top-0 h-10 select-none" />
       <div className="flex w-full max-w-96 flex-col items-center gap-3 text-center">
         <CircleAlert aria-hidden="true" className="size-6 text-muted-foreground" />
-        <h1 className="text-2xl font-semibold">{t("router.error.title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("router.error.description")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("router.error.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("router.error.description")}</p>
         <Button
           type="button"
           disabled={retrying}
@@ -291,13 +297,13 @@ function RouteError({ error, reset }: ErrorComponentProps) {
           {retrying ? t("common.retrying") : t("common.retry")}
         </Button>
         {detail && (
-          <details className="w-full rounded-lg border border-border text-left text-sm">
-            <summary className="cursor-pointer px-3 py-2 text-muted-foreground">
+          <details className="w-full rounded-xl border border-border/75 bg-surface-elevated/60 text-left text-sm">
+            <summary className="cursor-pointer px-3 py-2 text-xs text-muted-foreground">
               {t("router.error.details")}
             </summary>
             <pre
               data-selectable
-              className="max-h-48 overflow-auto border-t border-border px-3 py-2 text-xs break-all whitespace-pre-wrap"
+              className="max-h-48 overflow-auto border-t border-border/60 px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap"
             >
               {detail}
             </pre>

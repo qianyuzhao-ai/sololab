@@ -5,6 +5,7 @@ import {
   findOpenQuestionId,
   formatQuestionAnswers,
   isFallbackQuestionMessage,
+  parseQuestionAnswersFromText,
 } from "../src/lib/coding/question.ts";
 import type { AgentTimelineItem } from "../src/lib/coding/session-reducer.ts";
 import { CodingTimeline } from "../src/pages/coding/coding-timeline.tsx";
@@ -117,14 +118,18 @@ describe("coding question helpers", () => {
         title: "Run ask_question",
         rawInput: AGY_QUESTIONS_RAW,
       }) ?? [];
-    expect(
-      formatQuestionAnswers(questions, {
-        "q-1": ["左栏最底部折叠分区「已归档」"],
-        "q-2": ["自动取消归档", "保持归档状态"],
-      }),
-    ).toBe(
+    const formatted = formatQuestionAnswers(questions, {
+      "q-1": ["左栏最底部折叠分区「已归档」"],
+      "q-2": ["自动取消归档", "保持归档状态"],
+    });
+    expect(formatted).toBe(
       "「已归档」会话想放在哪里查看？\n左栏最底部折叠分区「已归档」\n\n点开已归档会话并发送消息时怎么处理？\n自动取消归档、保持归档状态",
     );
+    expect(parseQuestionAnswersFromText(questions, formatted)).toEqual({
+      "q-1": ["左栏最底部折叠分区「已归档」"],
+      "q-2": ["自动取消归档、保持归档状态"],
+    });
+    expect(parseQuestionAnswersFromText(questions, "随便聊两句无关的话")).toBeUndefined();
   });
 });
 
@@ -228,10 +233,20 @@ describe("CodingTimeline ask_question rendering", () => {
     expect(findOpenQuestionId(continuedItems, true)).toBeUndefined();
 
     const html = renderToStaticMarkup(
-      <CodingTimeline items={continuedItems} answerable onResend={async () => true} />,
+      <CodingTimeline
+        items={continuedItems}
+        answerable
+        nextTurnUserText={
+          "「已归档」会话想放在哪里查看？\n左栏最底部折叠分区「已归档」\n\n点开已归档会话并发送消息时怎么处理？\n自动取消归档"
+        }
+        onResend={async () => true}
+      />,
     );
 
-    expect(html).toContain("已向你提问（2 题）");
+    expect(html).toContain('data-slot="coding-question-summary"');
+    expect(html).toContain("2 个问题");
+    expect(html).toContain("左栏最底部折叠分区「已归档」");
+    expect(html).toContain("自动取消归档");
     expect(html).toContain("已完成修改并提交。");
     expect(html).not.toContain('aria-label="交互提问"');
     expect(html).not.toContain("提交答案");
@@ -292,7 +307,8 @@ describe("CodingTimeline ask_question rendering", () => {
       <CodingTimeline items={items} answerable={false} onResend={async () => true} />,
     );
 
-    expect(html).toContain("已向你提问（2 题）");
+    expect(html).toContain('data-slot="coding-question-summary"');
+    expect(html).toContain("2 个问题");
     expect(html).not.toContain('aria-label="交互提问"');
     expect(html).not.toContain("[1] (Recommended)");
   });

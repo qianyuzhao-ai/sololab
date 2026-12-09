@@ -13,30 +13,21 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import {
+  TERMINAL_CURSOR_STYLE_LABEL_KEYS as cursorStyleLabelKeys,
+  TERMINAL_CURSOR_STYLE_OPTIONS as cursorStyleOptions,
+  TERMINAL_SCROLLBACK_OPTIONS as scrollbackOptions,
+  type TerminalSettings,
+  useTerminalSettings,
+} from "../../lib/coding/terminal-prefs.ts";
+import {
   type TerminalEvent,
   terminalResize,
   terminalStart,
   terminalStop,
   terminalWrite,
 } from "../../lib/desktop.ts";
-import { formatLocaleNumber, type MessageKey, useT } from "../../lib/i18n/index.ts";
+import { formatLocaleNumber, useT } from "../../lib/i18n/index.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
-
-const terminalSettingsKey = "sololab.coding.terminalSettings";
-const cursorStyleLabelKeys = {
-  block: "coding.terminal.cursor.block",
-  underline: "coding.terminal.cursor.underline",
-  bar: "coding.terminal.cursor.bar",
-} as const satisfies Record<string, MessageKey>;
-const cursorStyleOptions = ["block", "underline", "bar"] as const;
-const scrollbackOptions = [1000, 5000, 10000, 50000];
-
-type TerminalSettings = {
-  cursorStyle: keyof typeof cursorStyleLabelKeys;
-  cursorBlink: boolean;
-  copyOnSelect: boolean;
-  scrollback: number;
-};
 
 type TerminalStatus =
   | { kind: "starting" }
@@ -44,57 +35,6 @@ type TerminalStatus =
   | { kind: "writeError" }
   | { kind: "startError" }
   | null;
-
-const defaultSettings: TerminalSettings = {
-  cursorStyle: "block",
-  cursorBlink: true,
-  copyOnSelect: false,
-  scrollback: 10000,
-};
-
-function readTerminalSettings(): TerminalSettings {
-  try {
-    const stored = JSON.parse(localStorage.getItem(terminalSettingsKey) ?? "null");
-    return {
-      cursorStyle:
-        stored?.cursorStyle === "underline" || stored?.cursorStyle === "bar"
-          ? stored.cursorStyle
-          : defaultSettings.cursorStyle,
-      cursorBlink: typeof stored?.cursorBlink === "boolean" ? stored.cursorBlink : true,
-      copyOnSelect: stored?.copyOnSelect === true,
-      scrollback: scrollbackOptions.includes(stored?.scrollback)
-        ? stored.scrollback
-        : defaultSettings.scrollback,
-    };
-  } catch {
-    return defaultSettings;
-  }
-}
-
-const settingsListeners = new Set<(next: TerminalSettings) => void>();
-
-function useTerminalSettings() {
-  const [settings, setSettings] = useState(readTerminalSettings);
-
-  useEffect(() => {
-    settingsListeners.add(setSettings);
-    return () => {
-      settingsListeners.delete(setSettings);
-    };
-  }, []);
-
-  const updateSettings = (updater: (current: TerminalSettings) => TerminalSettings) => {
-    const next = updater(settings);
-    try {
-      localStorage.setItem(terminalSettingsKey, JSON.stringify(next));
-    } catch {
-      // 存储不可用时，设置仍应用到当前终端。
-    }
-    for (const listener of settingsListeners) listener(next);
-  };
-
-  return [settings, updateSettings] as const;
-}
 
 export default function CodingTerminal({
   project,
@@ -235,7 +175,12 @@ function TerminalSession({
     const element = host.current;
     if (!element) return;
     const id = crypto.randomUUID();
-    const terminal = new Terminal();
+    const terminal = new Terminal({
+      fontFamily:
+        'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace)',
+      fontSize: 13,
+      lineHeight: 1.35,
+    });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -243,10 +188,12 @@ function TerminalSession({
     const theme = () => {
       const styles = getComputedStyle(element);
       const foreground = styles.getPropertyValue("--foreground").trim();
+      const dark = document.documentElement.classList.contains("dark");
       terminal.options.theme = {
         foreground,
         cursor: foreground,
         background: styles.getPropertyValue("--background").trim(),
+        selectionBackground: dark ? "rgba(255, 255, 255, 0.16)" : "rgba(0, 0, 0, 0.12)",
       };
     };
     theme();
@@ -375,7 +322,7 @@ function TerminalSession({
           {statusText || t("coding.terminal.copyError")}
         </p>
       )}
-      <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
+      <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden px-3 py-2" />
     </div>
   );
 }

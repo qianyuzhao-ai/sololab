@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select.tsx";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { validateNewBranchName } from "../../lib/coding/git-branch.ts";
 import { useT } from "../../lib/i18n/index.ts";
@@ -504,45 +505,41 @@ export function CodingGitDialogs({
             void submitWorktree();
           }}
         >
-          <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-muted/60 p-1">
-            <Button
-              type="button"
-              size="xs"
-              variant={wtCreateBranch ? "secondary" : "ghost"}
-              disabled={submitting}
-              onClick={() => {
-                setWtCreateBranch(true);
-                if (!wtPathEdited) {
-                  setWtPath(buildDefaultWorktreePath(projectPath, nameInput, wtParentOverride));
-                }
-                if (error) setError(undefined);
-              }}
-            >
-              {t("git.dialog.createWorktree.modeNew")}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant={!wtCreateBranch ? "secondary" : "ghost"}
-              disabled={submitting || reusableBranches.length === 0}
-              title={
-                reusableBranches.length === 0
-                  ? t("git.dialog.createWorktree.noReusableTitle")
-                  : t("git.dialog.createWorktree.reusableTitle")
+          <Tabs
+            value={wtCreateBranch ? "new" : "existing"}
+            onValueChange={(next) => {
+              const createNew = next === "new";
+              setWtCreateBranch(createNew);
+              if (!wtPathEdited) {
+                setWtPath(
+                  buildDefaultWorktreePath(
+                    projectPath,
+                    createNew ? nameInput : wtExistingBranch,
+                    wtParentOverride,
+                  ),
+                );
               }
-              onClick={() => {
-                setWtCreateBranch(false);
-                if (!wtPathEdited) {
-                  setWtPath(
-                    buildDefaultWorktreePath(projectPath, wtExistingBranch, wtParentOverride),
-                  );
+              if (error) setError(undefined);
+            }}
+          >
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="new" disabled={submitting} className="text-xs">
+                {t("git.dialog.createWorktree.modeNew")}
+              </TabsTrigger>
+              <TabsTrigger
+                value="existing"
+                disabled={submitting || reusableBranches.length === 0}
+                title={
+                  reusableBranches.length === 0
+                    ? t("git.dialog.createWorktree.noReusableTitle")
+                    : t("git.dialog.createWorktree.reusableTitle")
                 }
-                if (error) setError(undefined);
-              }}
-            >
-              {t("git.dialog.createWorktree.modeExisting")}
-            </Button>
-          </div>
+                className="text-xs"
+              >
+                {t("git.dialog.createWorktree.modeExisting")}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
           {wtCreateBranch ? (
             <>
@@ -632,12 +629,12 @@ export function CodingGitDialogs({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="icon"
                 disabled={submitting}
                 onClick={() => void handlePickParentDir()}
                 title={t("git.pickWorktreeParentTitle")}
                 aria-label={t("git.dialog.createWorktree.pickDirAria")}
-                className="h-9 shrink-0"
+                className="shrink-0"
               >
                 <FolderOpen aria-hidden="true" />
               </Button>
@@ -791,9 +788,9 @@ export function CodingGitDialogs({
             </Button>
             <Button
               type="button"
+              variant="destructive"
               disabled={submitting}
               onClick={() => void submitDelete()}
-              className="bg-destructive text-white hover:bg-destructive/90"
             >
               {submitting
                 ? t("git.dialog.deleteBranch.deleting")
@@ -984,9 +981,9 @@ export function CodingGitDialogs({
             </Button>
             <Button
               type="button"
+              variant="destructive"
               disabled={submitting}
               onClick={() => void submitDeleteTag()}
-              className="bg-destructive text-white hover:bg-destructive/90"
             >
               {submitting ? t("git.dialog.deleteBranch.deleting") : t("git.dialog.deleteTag.title")}
             </Button>
@@ -1221,13 +1218,9 @@ export function CodingGitDialogs({
             </Button>
             <Button
               type="button"
+              variant={resetMode === "hard" ? "destructive" : "default"}
               disabled={submitting}
               onClick={() => void submitReset()}
-              className={
-                resetMode === "hard"
-                  ? "bg-destructive text-white hover:bg-destructive/90"
-                  : undefined
-              }
             >
               {submitting
                 ? t("git.dialog.reset.submitting")
@@ -1252,8 +1245,8 @@ export function CodingGitDialogs({
                   "flex cursor-pointer flex-col gap-0.5 rounded-lg border p-2.5 text-left transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
                   selected
                     ? item.danger
-                      ? "border-destructive bg-destructive/10"
-                      : "border-primary bg-accent"
+                      ? "border-status-error/50 bg-status-error-subtle"
+                      : "border-primary/40 bg-accent"
                     : "border-border hover:bg-accent/50",
                   submitting && "cursor-not-allowed opacity-50",
                 )}
@@ -1382,11 +1375,9 @@ export function CodingGitDialogs({
           </Button>
           <Button
             type="button"
+            variant={state.destructive ? "destructive" : "default"}
             disabled={submitting}
             onClick={() => void submitConfirm()}
-            className={
-              state.destructive ? "bg-destructive text-white hover:bg-destructive/90" : undefined
-            }
           >
             {submitting ? t("git.dialog.confirm.submitting") : state.confirmLabel}
           </Button>

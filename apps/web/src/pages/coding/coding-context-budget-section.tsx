@@ -235,8 +235,8 @@ export function CodingContextBudgetSection({
         </p>
       )}
 
-      <Card className="gap-0 border-border bg-card py-0 ring-0">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
+      <Card className="gap-0 rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 px-5 py-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="m-0 text-base font-semibold">{t("plugins.budget.heading")}</h2>
@@ -279,9 +279,9 @@ export function CodingContextBudgetSection({
             <span
               className={`font-mono text-lg font-semibold tabular-nums ${
                 isAnyOver
-                  ? "text-destructive"
+                  ? "text-status-error"
                   : isHighUsage
-                    ? "text-amber-600 dark:text-amber-400"
+                    ? "text-status-warning"
                     : "text-foreground"
               }`}
             >
@@ -302,8 +302,8 @@ export function CodingContextBudgetSection({
               role="status"
               className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs ${
                 isAnyOver
-                  ? "border-destructive/40 bg-destructive/10 text-destructive"
-                  : "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  ? "border-status-error/35 bg-status-error-subtle text-status-error"
+                  : "border-status-warning/35 bg-status-warning-subtle text-status-warning"
               }`}
             >
               <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -332,14 +332,14 @@ export function CodingContextBudgetSection({
                 {rulesRatio >= 1 ? (
                   <Badge
                     variant="outline"
-                    className="border-destructive/50 px-1.5 py-0 text-[10px] text-destructive"
+                    className="border-status-error/40 bg-status-error-subtle px-1.5 py-0 text-[10px] text-status-error"
                   >
                     {t("plugins.budget.over10k")}
                   </Badge>
                 ) : rulesRatio >= 0.85 ? (
                   <Badge
                     variant="outline"
-                    className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
+                    className="border-status-warning/40 bg-status-warning-subtle px-1.5 py-0 text-[10px] text-status-warning"
                   >
                     {t("plugins.budget.near10k")}
                   </Badge>
@@ -392,14 +392,14 @@ export function CodingContextBudgetSection({
                 {extensionsRatio >= 1 ? (
                   <Badge
                     variant="outline"
-                    className="border-destructive/50 px-1.5 py-0 text-[10px] text-destructive"
+                    className="border-status-error/40 bg-status-error-subtle px-1.5 py-0 text-[10px] text-status-error"
                   >
                     {t("plugins.budget.over20k")}
                   </Badge>
                 ) : extensionsRatio >= 0.85 ? (
                   <Badge
                     variant="outline"
-                    className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
+                    className="border-status-warning/40 bg-status-warning-subtle px-1.5 py-0 text-[10px] text-status-warning"
                   >
                     {t("plugins.budget.near20k")}
                   </Badge>
@@ -434,8 +434,8 @@ export function CodingContextBudgetSection({
           </div>
 
           {snapshot.mcp.unprobedEnabledServerCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs">
-              <div className="flex min-w-0 items-center gap-2 text-amber-700 dark:text-amber-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-warning/35 bg-status-warning-subtle px-3 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2 text-status-warning">
                 <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
                 <span>
                   {t("plugins.budget.unprobedBanner", {
@@ -467,7 +467,7 @@ export function CodingContextBudgetSection({
             </div>
           )}
 
-          <div className="flex flex-col divide-y divide-border/70 border-t border-border/70 pt-1">
+          <div className="flex flex-col divide-y divide-border/60 border-t border-border/60 pt-1">
             {/* 分类 1：规则与常驻记忆 */}
             <BreakdownSection
               dotClass="bg-blue-500 dark:bg-blue-400"
@@ -536,7 +536,7 @@ export function CodingContextBudgetSection({
               expanded={skillsExpanded}
               onExpandedChange={setSkillsExpanded}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/65 bg-background px-3 py-2 text-xs text-muted-foreground">
                 <span>
                   {t("plugins.budget.skillsQuotaNote", {
                     used: formatApproxTokens(snapshot.skills.totalTokens),
@@ -779,7 +779,7 @@ function RuleRow({
   const { t } = useT();
   const rulePath = rule.path;
   return (
-    <li className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2">
+    <li className="flex items-center justify-between gap-3 rounded-lg border border-border/65 bg-background px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {rule.kind === "sololab-memory" ? (
@@ -811,7 +811,7 @@ function RuleRow({
           {rule.truncated && (
             <Badge
               variant="outline"
-              className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
+              className="border-status-warning/40 bg-status-warning-subtle px-1.5 py-0 text-[10px] text-status-warning"
             >
               {t("plugins.budget.ruleTruncatedBadge", {
                 max: formatNumber(rule.maxTokens ?? 10_000),
@@ -879,7 +879,7 @@ function SkillRow({
 }) {
   const { t } = useT();
   return (
-    <li className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted/50">
+    <li className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-accent/55">
       <button
         type="button"
         onClick={() => onOpenDetail?.(skill.id)}
@@ -895,7 +895,7 @@ function SkillRow({
         {skill.truncated && (
           <Badge
             variant="outline"
-            className="shrink-0 border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
+            className="shrink-0 border-status-warning/40 bg-status-warning-subtle px-1.5 py-0 text-[10px] text-status-warning"
           >
             {t("plugins.budget.skillTruncatedBadge")}
           </Badge>
@@ -961,7 +961,7 @@ function McpServerRow({
   const canExpand = server.probed && server.tools.length > 0;
   return (
     <li
-      className={`rounded-lg border border-border/70 bg-muted/25 transition-colors ${
+      className={`overflow-hidden rounded-lg border border-border/65 bg-background transition-colors ${
         server.enabled ? "" : "opacity-65"
       }`}
     >
@@ -1039,12 +1039,12 @@ function McpServerRow({
       </div>
 
       {expanded && canExpand && (
-        <div className="border-t border-border/60 bg-background/50 px-3 py-2">
+        <div className="border-t border-border/60 bg-surface-elevated/45 px-3 py-2">
           <ul className="m-0 flex max-h-56 list-none flex-col gap-1 overflow-y-auto p-0">
             {server.tools.map((tool) => (
               <li
                 key={tool.name}
-                className="flex items-center justify-between gap-2 rounded px-1.5 py-0.5 text-xs hover:bg-muted/50"
+                className="flex items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-xs hover:bg-accent/60"
                 title={tool.description || tool.title || tool.name}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">

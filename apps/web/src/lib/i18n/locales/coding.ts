@@ -180,6 +180,8 @@ export const codingZhCN = {
   "coding.plan.header.incomplete": "未全部完成",
   "coding.plan.header.skippedCount": "跳过 {count}",
   "coding.plan.srStatus": "{status}：",
+  "coding.plan.stepsProgress": "{done}/{total} 步",
+  "coding.plan.toggleAria": "展开或收起任务队列（{done}/{total}）",
 
   // 交互式提问卡片
   "coding.question.cardAria": "交互提问",
@@ -199,6 +201,8 @@ export const codingZhCN = {
   "coding.question.errorRequired": "请选择或输入答案后再继续。",
   "coding.question.submit": "提交答案",
   "coding.question.summaryTitle": "已向你提问（{count} 题）",
+  "coding.question.summaryCountOne": "1 个问题",
+  "coding.question.summaryCount": "{count} 个问题",
 
   // 排队消息管理
   "coding.queue.badge.editing": "编辑中",
@@ -671,6 +675,7 @@ export const codingZhCN = {
   "coding.timeline.audio": "音频",
   "coding.timeline.progressUpdate": "进度更新",
   "coding.timeline.duration": "用时 {duration}",
+  "coding.timeline.workedFor": "已执行 {duration}",
   "coding.timeline.thought": "思考过程",
   "coding.timeline.thoughtWithSummary": "思考过程 · {summary}",
   "coding.timeline.statusFailed": "失败",
@@ -734,6 +739,7 @@ export const codingZhCN = {
   "coding.main.voice.cancelProcessing": "取消语音处理",
   "coding.main.voice.startTitle": "语音输入（中英混合，停顿自动转写并去口水词）",
   "coding.main.voice.processingTitle": "正在处理语音，点击取消",
+  "coding.main.newChatGreeting": "今天想一起做点什么？",
   "coding.main.newChatWorkspaceAria": "新聊天工作区",
   "coding.main.chatProjectAria": "聊天项目，{project}",
   "coding.main.noProject": "无项目",
@@ -810,7 +816,7 @@ export const codingZhCN = {
   "coding.workspace.pickProjectError": "无法选择项目目录。",
   "coding.workspace.backToChat": "返回对话",
   "coding.workspace.contextBudgetTitle": "上下文占用 · {project}",
-  "coding.workspace.plugins": "插件",
+  "coding.workspace.plugins": "自定义",
   "coding.workspace.collapseSessionPanel": "收起会话面板",
   "coding.workspace.expandSessionPanel": "展开会话面板",
   "coding.workspace.collapseRightPanel": "收起右边栏",
@@ -1009,6 +1015,8 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.plan.header.incomplete": "Incomplete",
   "coding.plan.header.skippedCount": "{count} skipped",
   "coding.plan.srStatus": "{status}: ",
+  "coding.plan.stepsProgress": "{done}/{total} steps",
+  "coding.plan.toggleAria": "Toggle task queue ({done}/{total})",
 
   // Questionnaire
   "coding.question.cardAria": "Questions",
@@ -1028,6 +1036,8 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.question.errorRequired": "Please choose or enter an answer to continue.",
   "coding.question.submit": "Submit",
   "coding.question.summaryTitle": "Asked you ({count})",
+  "coding.question.summaryCountOne": "1 question",
+  "coding.question.summaryCount": "{count} questions",
 
   // Queued prompts
   "coding.queue.badge.editing": "Editing",
@@ -1506,6 +1516,7 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.timeline.audio": "Audio",
   "coding.timeline.progressUpdate": "Progress Update",
   "coding.timeline.duration": "Took {duration}",
+  "coding.timeline.workedFor": "Worked for {duration}",
   "coding.timeline.thought": "Thinking",
   "coding.timeline.thoughtWithSummary": "Thinking · {summary}",
   "coding.timeline.statusFailed": "Failed",
@@ -1571,6 +1582,7 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.main.voice.cancelProcessing": "Cancel voice processing",
   "coding.main.voice.startTitle": "Voice input (mixed EN/ZH, live transcription and cleanup)",
   "coding.main.voice.processingTitle": "Processing speech, click to cancel",
+  "coding.main.newChatGreeting": "What are we building today?",
   "coding.main.newChatWorkspaceAria": "New chat workspace",
   "coding.main.chatProjectAria": "Chat project, {project}",
   "coding.main.noProject": "No project",
@@ -1647,7 +1659,7 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.workspace.pickProjectError": "Could not choose project folder.",
   "coding.workspace.backToChat": "Back to Chat",
   "coding.workspace.contextBudgetTitle": "Context Usage · {project}",
-  "coding.workspace.plugins": "Plugins",
+  "coding.workspace.plugins": "Customize",
   "coding.workspace.collapseSessionPanel": "Hide session panel",
   "coding.workspace.expandSessionPanel": "Show session panel",
   "coding.workspace.collapseRightPanel": "Hide right panel",

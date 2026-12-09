@@ -103,6 +103,18 @@ describe("initAutoHideScrollbars 自动隐藏滚动条", () => {
     expect(scrollbarNone.dataset.scrolling).toBeUndefined();
   });
 
+  it("全局设置为隐藏滚动条时不再标记 data-scrolling", () => {
+    const { doc, dispatchScroll } = setup(400);
+    doc.documentElement.dataset.scrollbar = "hidden";
+    const scroller = doc.createElement("div");
+    doc.body.append(scroller);
+
+    dispatchScroll(scroller);
+    expect(scroller.dataset.scrolling).toBeUndefined();
+
+    delete doc.documentElement.dataset.scrollbar;
+  });
+
   it("重复初始化会替换旧监听，调用 dispose 会清理残留状态与监听", () => {
     const { doc, dispatchScroll } = setup(1000);
     const scroller = doc.createElement("div");

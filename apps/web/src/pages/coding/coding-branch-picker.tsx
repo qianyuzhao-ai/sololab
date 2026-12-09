@@ -859,7 +859,7 @@ function ActionMenuButton({
       disabled={disabled}
       title={title}
       onClick={onClick}
-      className="flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-xs text-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-45"
+      className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-45"
     >
       <span className="text-muted-foreground">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -881,7 +881,7 @@ function BranchGroupSection({
 }) {
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} className="mt-0.5 flex flex-col">
-      <CollapsibleTrigger className="group/picker-sec flex h-7 w-full items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent">
+      <CollapsibleTrigger className="group/picker-sec flex h-7 w-full items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent">
         <ChevronRight
           aria-hidden="true"
           className="size-3.5 shrink-0 transition-transform group-data-[state=open]/picker-sec:rotate-90"
@@ -940,7 +940,7 @@ function PickerBranchTreeNodes({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => onToggleFolder(node.id)}
-                className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
+                className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
               >
                 <ChevronRight
                   aria-hidden="true"
@@ -1005,7 +1005,7 @@ function PickerBranchTreeNodes({
                         : refEntry.name
                   }
                   className={cn(
-                    "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-1 pl-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent data-[state=open]:bg-accent",
+                    "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-1 pl-2 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent data-[state=open]:bg-accent",
                     isCurrent && "font-medium text-foreground",
                   )}
                 >
