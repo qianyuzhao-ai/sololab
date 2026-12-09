@@ -466,15 +466,15 @@ export function AISettingsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">{t("settings.ai.title")}</h1>
-        <p className="m-0 text-sm text-muted-foreground">{t("settings.ai.subtitle")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.ai.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.ai.subtitle")}</p>
       </header>
 
       <form className="flex flex-col gap-3" onSubmit={handleSaveProvider}>
         <SettingsGroup title={t("settings.ai.group.providers")}>
-          <div className="flex flex-wrap gap-1.5 py-3">
+          <div className="flex flex-wrap gap-1.5 px-4 py-3">
             {AI_PROVIDER_IDS.map((id) => {
               const active = selectedProvider === id;
               const configured = savedSnapshot.providers[id].hasKey;
@@ -506,6 +506,7 @@ export function AISettingsPage() {
             >
               <NativeSelect
                 aria-label={t("settings.ai.region.title")}
+                className="h-8 bg-background text-xs dark:bg-background"
                 value={dashScopeRegion}
                 onChange={(event) => {
                   const nextRegion = event.target.value as DashScopeRegionKey;
@@ -540,7 +541,7 @@ export function AISettingsPage() {
               value={providerBaseURL}
               spellCheck={false}
               autoComplete="off"
-              className="w-68"
+              className="h-8 w-68 bg-background text-xs dark:bg-background"
               onChange={(event) => {
                 const nextUrl = event.target.value;
                 setProviderBaseURL(nextUrl);
@@ -580,7 +581,7 @@ export function AISettingsPage() {
                 }
                 spellCheck={false}
                 autoComplete="off"
-                className="w-60"
+                className="h-8 w-60 bg-background font-mono text-xs dark:bg-background"
                 onChange={(event) => {
                   setProviderApiKey(event.target.value);
                   setProviderError("");
@@ -636,6 +637,7 @@ export function AISettingsPage() {
         >
           <NativeSelect
             aria-label={t("settings.ai.notes.providerAria")}
+            className="h-8 bg-background text-xs dark:bg-background"
             value={settings.notes.provider}
             onChange={(event) => {
               const nextProvider = event.target.value as AIProviderId;
@@ -666,7 +668,7 @@ export function AISettingsPage() {
             value={settings.notes.model}
             spellCheck={false}
             autoComplete="off"
-            className="w-60"
+            className="h-8 w-60 bg-background font-mono text-xs dark:bg-background"
             onChange={(event) =>
               setSettings((prev) =>
                 prev ? { ...prev, notes: { ...prev.notes, model: event.target.value } } : prev,
@@ -773,6 +775,7 @@ export function AISettingsPage() {
         >
           <NativeSelect
             aria-label={t("settings.ai.translate.providerAria")}
+            className="h-8 bg-background text-xs dark:bg-background"
             value={settings.screenshotTranslate.provider}
             onChange={(event) => {
               const nextProvider = event.target.value as AIProviderId;
@@ -811,7 +814,7 @@ export function AISettingsPage() {
             value={settings.screenshotTranslate.model}
             spellCheck={false}
             autoComplete="off"
-            className="w-60"
+            className="h-8 w-60 bg-background font-mono text-xs dark:bg-background"
             onChange={(event) =>
               setSettings((prev) =>
                 prev
@@ -842,6 +845,7 @@ export function AISettingsPage() {
         >
           <NativeSelect
             aria-label={t("settings.ai.translate.targetLangTitle")}
+            className="h-8 bg-background text-xs dark:bg-background"
             value={settings.screenshotTranslate.targetLanguage}
             onChange={(event) => {
               const nextTranslate = {

@@ -246,10 +246,10 @@ export function MemoryPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">{t("settings.memory.title")}</h1>
-        <p className="m-0 text-sm text-muted-foreground">{t("settings.memory.subtitle")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.memory.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.memory.subtitle")}</p>
       </header>
 
       {!isDesktop ? (
@@ -276,7 +276,7 @@ export function MemoryPage() {
               />
             </SettingRow>
             {!settings.enabled && (
-              <div className="py-2.5 text-xs text-amber-600 dark:text-amber-400">
+              <div className="px-4 py-2.5 text-xs text-amber-600 dark:text-amber-400">
                 {t("settings.memory.pausedNotice")}
               </div>
             )}
@@ -284,11 +284,13 @@ export function MemoryPage() {
 
           <section
             aria-label={t("settings.memory.addSection")}
-            className={`flex flex-col gap-4 transition-opacity ${settings.enabled ? "" : "opacity-65"}`}
+            className={`flex flex-col gap-2 transition-opacity ${settings.enabled ? "" : "opacity-65"}`}
           >
-            <h2 className="m-0 text-base font-medium">{t("settings.memory.addSection")}</h2>
-            <Card className="gap-0 border border-border bg-muted py-0 ring-0">
-              <CardContent className="flex flex-col gap-3 py-4">
+            <h2 className="m-0 px-0.5 text-xs font-semibold text-muted-foreground">
+              {t("settings.memory.addSection")}
+            </h2>
+            <Card className="gap-0 rounded-xl border border-border bg-background py-0 shadow-none ring-0">
+              <CardContent className="flex flex-col gap-3 px-4 py-3.5">
                 <Textarea
                   aria-label={t("settings.memory.contentAria")}
                   placeholder={t("settings.memory.placeholder")}
@@ -350,20 +352,21 @@ export function MemoryPage() {
 
           <section
             aria-label={t("settings.memory.savedSection")}
-            className={`flex flex-col gap-4 transition-opacity ${settings.enabled ? "" : "opacity-65"}`}
+            className={`flex flex-col gap-3 transition-opacity ${settings.enabled ? "" : "opacity-65"}`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="m-0 text-base font-medium">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
+              <h2 className="m-0 text-xs font-semibold text-muted-foreground">
                 {t("settings.memory.savedSection")}
-                <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">
+                <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground tabular-nums">
                   {t("settings.memory.countLabel", { count: items.length })}
                 </span>
               </h2>
               {items.length > 0 && (
                 <Button
                   type="button"
-                  variant="outline"
-                  size="sm"
+                  variant="ghost"
+                  size="xs"
+                  className="text-muted-foreground hover:text-destructive"
                   onClick={() => setConfirmClearOpen(true)}
                 >
                   {t("settings.memory.clearAll")}
@@ -371,18 +374,18 @@ export function MemoryPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative min-w-48 flex-1">
                 <Search
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                 />
                 <Input
                   aria-label={t("settings.memory.searchAria")}
                   placeholder={t("settings.memory.searchPlaceholder")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className="pl-8"
+                  className="h-8 bg-surface-elevated/60 pl-8 text-xs"
                 />
               </div>
               <ToggleGroup
@@ -394,18 +397,20 @@ export function MemoryPage() {
                   if (next) setFilter(next as FilterMode);
                 }}
               >
-                <ToggleGroupItem value="all">{t("settings.memory.filter.all")}</ToggleGroupItem>
-                <ToggleGroupItem value="pinned">
+                <ToggleGroupItem value="all" className="h-8 px-2.5 text-xs">
+                  {t("settings.memory.filter.all")}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="pinned" className="h-8 px-2.5 text-xs">
                   {t("settings.memory.filter.pinned")}
                 </ToggleGroupItem>
-                <ToggleGroupItem value="unpinned">
+                <ToggleGroupItem value="unpinned" className="h-8 px-2.5 text-xs">
                   {t("settings.memory.filter.unpinned")}
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
 
-            <Card className="gap-0 border border-border bg-muted py-0 ring-0">
-              <CardContent className="divide-y divide-border">
+            <Card className="gap-0 overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
+              <CardContent className="divide-y divide-border/60 px-0">
                 {filteredItems.length === 0 ? (
                   <Empty className="py-10">
                     <EmptyHeader>
@@ -433,7 +438,7 @@ export function MemoryPage() {
                     return (
                       <Item
                         key={item.id}
-                        className="items-start gap-4 rounded-none border-0 px-0 py-3"
+                        className="items-start gap-4 rounded-none border-0 px-4 py-3"
                       >
                         <ItemContent className="min-w-0 flex-1 gap-2">
                           {isEditing ? (
