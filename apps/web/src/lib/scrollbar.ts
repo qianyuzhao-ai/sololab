@@ -32,6 +32,9 @@ export function initAutoHideScrollbars(
   const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
 
   const handleScroll = (event: Event) => {
+    // 用户在设置里选择完全隐藏滚动条时，直接跳过标记与计时。
+    if (doc.documentElement?.dataset.scrollbar === "hidden") return;
+
     const el = resolveScrollTarget(event.target, doc);
     if (!el) return;
 

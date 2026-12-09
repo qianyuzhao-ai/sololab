@@ -4,6 +4,7 @@ import { desktop, isDesktop } from "./platform.ts";
 
 export const PREFERENCES_KEY = "sololab.preferences";
 export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
+export type ScrollbarVisibility = "system" | "hidden";
 export type CodingFontSize = "compact" | "standard" | "large";
 export type CodingFontSizeOption = {
   value: CodingFontSize;
@@ -83,6 +84,7 @@ export function notesContentWidthClass(width: ContentWidth): string {
 export type Preferences = {
   theme: "system" | "light" | "dark";
   locale: LocalePreference;
+  scrollbarVisibility: ScrollbarVisibility;
   codingFollowUp: "steer" | "queue";
   codingRestoreLastSession: boolean;
   codingDefaultPermission: CodingDefaultPermission;
@@ -95,6 +97,7 @@ export type Preferences = {
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   locale: "system",
+  scrollbarVisibility: "system",
   codingFollowUp: "queue",
   codingRestoreLastSession: true,
   codingDefaultPermission: "agent",
@@ -139,6 +142,7 @@ export function parsePreferences(raw: string | null): Preferences {
     return {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
       locale: isLocalePreference(value?.locale) ? value.locale : "system",
+      scrollbarVisibility: value?.scrollbarVisibility === "hidden" ? "hidden" : "system",
       codingFollowUp: value?.codingFollowUp === "steer" ? "steer" : "queue",
       codingRestoreLastSession:
         typeof value?.codingRestoreLastSession === "boolean"
@@ -187,6 +191,7 @@ function apply() {
     isDarkTheme(current.theme, darkQuery?.matches ?? false),
   );
   document.documentElement.lang = resolveAppLocale(current.locale, navigator.language);
+  document.documentElement.dataset.scrollbar = current.scrollbarVisibility;
   const fontOption = getCodingFontSizeOption(current.codingFontSize);
   document.documentElement.style.setProperty("--coding-font-size", `${fontOption.px}px`);
   document.documentElement.style.setProperty("--coding-code-font-size", `${fontOption.codePx}px`);

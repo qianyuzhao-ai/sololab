@@ -14,6 +14,7 @@ describe("偏好设置", () => {
     expect(parsePreferences("{")).toEqual({
       theme: "system",
       locale: "system",
+      scrollbarVisibility: "system",
       codingFollowUp: "queue",
       codingRestoreLastSession: true,
       codingDefaultPermission: "agent",
@@ -27,11 +28,12 @@ describe("偏好设置", () => {
   it("只接受已知设置值", () => {
     expect(
       parsePreferences(
-        '{"theme":"invalid","locale":"ja-JP","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope","codingDefaultPermission":"sudo","codingDesktopNotifications":"yes","codingDesktopNotificationSound":1,"codingFontSize":"huge","codingContentWidth":"wide","notesContentWidth":123}',
+        '{"theme":"invalid","locale":"ja-JP","scrollbarVisibility":"always","sendMode":"random","notifications":"yes","codingRestoreLastSession":"nope","codingDefaultPermission":"sudo","codingDesktopNotifications":"yes","codingDesktopNotificationSound":1,"codingFontSize":"huge","codingContentWidth":"wide","notesContentWidth":123}',
       ),
     ).toEqual({
       theme: "system",
       locale: "system",
+      scrollbarVisibility: "system",
       codingFollowUp: "queue",
       codingRestoreLastSession: true,
       codingDefaultPermission: "agent",
@@ -45,11 +47,12 @@ describe("偏好设置", () => {
   it("恢复配色、语言、后续消息、启动恢复、默认权限、文字大小、内容宽度与桌面通知偏好，并忽略旧的快捷键和通知设置", () => {
     expect(
       parsePreferences(
-        '{"theme":"dark","locale":"en","sendMode":"modifier-enter","notifications":false,"codingFollowUp":"steer","codingRestoreLastSession":false,"codingDefaultPermission":"auto","codingDesktopNotifications":false,"codingDesktopNotificationSound":false,"codingFontSize":"large","codingContentWidth":"1200","notesContentWidth":"full"}',
+        '{"theme":"dark","locale":"en","scrollbarVisibility":"hidden","sendMode":"modifier-enter","notifications":false,"codingFollowUp":"steer","codingRestoreLastSession":false,"codingDefaultPermission":"auto","codingDesktopNotifications":false,"codingDesktopNotificationSound":false,"codingFontSize":"large","codingContentWidth":"1200","notesContentWidth":"full"}',
       ),
     ).toEqual({
       theme: "dark",
       locale: "en",
+      scrollbarVisibility: "hidden",
       codingFollowUp: "steer",
       codingRestoreLastSession: false,
       codingDefaultPermission: "auto",

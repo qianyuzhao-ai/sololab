@@ -22,6 +22,7 @@ import {
   type ContentWidth,
   getCodingFontSizeOption,
   type Preferences,
+  type ScrollbarVisibility,
   setPreferences,
   usePreferences,
 } from "../../lib/preferences.ts";
@@ -166,6 +167,37 @@ export function GeneralPage() {
                 ["system", t("settings.general.language.system")],
                 ["zh-CN", t("settings.general.language.zhCN")],
                 ["en", t("settings.general.language.en")],
+              ] as const
+            ).map(([value, label]) => (
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                aria-label={label}
+                className="h-7 px-2.5 text-xs"
+              >
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </SettingRow>
+
+        <SettingRow
+          title={t("settings.general.scrollbar.title")}
+          description={t("settings.general.scrollbar.description")}
+        >
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label={t("settings.general.scrollbar.title")}
+            value={preferences.scrollbarVisibility}
+            onValueChange={(next) =>
+              next && change({ scrollbarVisibility: next as ScrollbarVisibility })
+            }
+          >
+            {(
+              [
+                ["system", t("settings.general.scrollbar.system")],
+                ["hidden", t("settings.general.scrollbar.hidden")],
               ] as const
             ).map(([value, label]) => (
               <ToggleGroupItem

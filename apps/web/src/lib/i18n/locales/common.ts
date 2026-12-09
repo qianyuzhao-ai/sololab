@@ -114,6 +114,11 @@ export const commonZhCN = {
   "settings.general.theme.system": "跟随系统",
   "settings.general.theme.light": "浅色",
   "settings.general.theme.dark": "深色",
+  "settings.general.scrollbar.title": "滚动条显示",
+  "settings.general.scrollbar.description":
+    "控制界面滚动条的显示方式，隐藏后仍可用触控板或滚轮正常滚动。",
+  "settings.general.scrollbar.system": "跟随系统",
+  "settings.general.scrollbar.hidden": "完全不显示",
   "settings.general.codingFontSize.title": "Coding 文字大小",
   "settings.general.codingFontSize.description":
     "调节 Coding 工作台的消息正文、行内代码与输入框文字大小。",
@@ -343,6 +348,11 @@ export const commonEn = {
   "settings.general.theme.system": "System",
   "settings.general.theme.light": "Light",
   "settings.general.theme.dark": "Dark",
+  "settings.general.scrollbar.title": "Scrollbars",
+  "settings.general.scrollbar.description":
+    "Choose whether scrollbars appear while scrolling. Trackpad and wheel scrolling still work when hidden.",
+  "settings.general.scrollbar.system": "System",
+  "settings.general.scrollbar.hidden": "Hidden",
   "settings.general.codingFontSize.title": "Coding text size",
   "settings.general.codingFontSize.description":
     "Adjusts message prose, inline code, and composer text size in the Coding workspace.",
