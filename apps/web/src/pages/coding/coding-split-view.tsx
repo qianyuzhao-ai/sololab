@@ -74,6 +74,8 @@ type CodingSplitViewProps = {
   workspace: SplitWorkspaceState;
   /** 侧栏展开时卡片顶部有 6px 留白，顶栏采用紧凑高度与红绿灯中心齐平。 */
   compactHeader?: boolean;
+  /** 单屏模式下渲染在唯一窗格顶部的顶栏，放在窗格内部让拖拽分屏示意框能贴齐整张卡片上下边界。 */
+  singlePaneHeader?: ReactNode;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
   getPaneMeta: (pane: ChatPane) => PaneMeta;
@@ -104,15 +106,15 @@ function hasChatDragType(event: DragEvent<HTMLElement>): boolean {
 function dropZonePreviewClass(zone: DropZone): string {
   switch (zone) {
     case "top":
-      return "inset-x-2 top-2 h-[calc(50%-0.5rem)]";
+      return "inset-x-0 top-0 h-[calc(50%-0.25rem)]";
     case "bottom":
-      return "inset-x-2 bottom-2 h-[calc(50%-0.5rem)]";
+      return "inset-x-0 bottom-0 h-[calc(50%-0.25rem)]";
     case "left":
-      return "inset-y-2 left-2 w-[calc(50%-0.5rem)]";
+      return "inset-y-0 left-0 w-[calc(50%-0.25rem)]";
     case "right":
-      return "inset-y-2 right-2 w-[calc(50%-0.5rem)]";
+      return "inset-y-0 right-0 w-[calc(50%-0.25rem)]";
     case "center":
-      return "inset-2";
+      return "inset-0";
   }
 }
 
@@ -437,6 +439,7 @@ function PaneSlot({
   isFocused,
   isSplit,
   compactHeader,
+  singlePaneHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
@@ -455,6 +458,7 @@ function PaneSlot({
   isFocused: boolean;
   isSplit: boolean;
   compactHeader: boolean;
+  singlePaneHeader?: ReactNode;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
@@ -498,7 +502,7 @@ function PaneSlot({
       onPointerDownCapture={() => onFocusPane(pane.id)}
       onFocusCapture={() => onFocusPane(pane.id)}
     >
-      {isSplit && (
+      {isSplit ? (
         <ChatPaneHeader
           pane={pane}
           meta={meta}
@@ -512,6 +516,8 @@ function PaneSlot({
           onStartPaneDrag={onStartPaneDrag}
           onEndDrag={onEndDrag}
         />
+      ) : (
+        singlePaneHeader
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {renderPane(pane, { isFocused, isSplit })}
@@ -535,6 +541,7 @@ function SplitTreeNode({
   workspace,
   isSplit,
   compactHeader,
+  singlePaneHeader,
   canSplitMore,
   draggingPayload,
   canSplitDrag,
@@ -554,6 +561,7 @@ function SplitTreeNode({
   workspace: SplitWorkspaceState;
   isSplit: boolean;
   compactHeader: boolean;
+  singlePaneHeader?: ReactNode;
   canSplitMore: boolean;
   draggingPayload: ChatDragPayload | null;
   canSplitDrag: boolean;
@@ -579,6 +587,7 @@ function SplitTreeNode({
         isFocused={workspace.focusedPaneId === pane.id}
         isSplit={isSplit}
         compactHeader={compactHeader}
+        singlePaneHeader={singlePaneHeader}
         canSplitMore={canSplitMore}
         draggingPayload={draggingPayload}
         canSplitDrag={canSplitDrag}
@@ -759,6 +768,7 @@ function SplitBranch({
 export function CodingSplitView({
   workspace,
   compactHeader = false,
+  singlePaneHeader,
   draggingPayload,
   canSplitDrag,
   getPaneMeta,
@@ -784,6 +794,7 @@ export function CodingSplitView({
         workspace={workspace}
         isSplit={isSplit}
         compactHeader={compactHeader}
+        singlePaneHeader={singlePaneHeader}
         canSplitMore={canSplitMore}
         draggingPayload={draggingPayload}
         canSplitDrag={canSplitDrag}

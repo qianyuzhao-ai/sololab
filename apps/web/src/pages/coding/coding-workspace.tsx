@@ -3317,41 +3317,41 @@ export function CodingWorkspace({
                   : `flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground ${singleCardSurfaceClass}`
               }
             >
-              {!isSplit && (
-                <header
-                  data-drag-region
-                  className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
-                >
-                  {collapsedLeadControls}
-                  {activeTitle && (
-                    <div className="flex min-w-0 items-center gap-1.5" data-drag-region>
-                      {currentProject && (
-                        <>
-                          <Folder
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 text-text-tertiary"
-                          />
-                          <span className="shrink-0 text-[13px] text-text-tertiary">
-                            {projectName(currentProject)}
-                          </span>
-                          <span aria-hidden="true" className="text-[13px] text-text-placeholder">
-                            /
-                          </span>
-                        </>
-                      )}
-                      <span className="truncate text-[13px] font-medium text-foreground">
-                        {activeTitle}
-                      </span>
-                    </div>
-                  )}
-                  <div className="ml-auto flex shrink-0 items-center gap-1">
-                    {headerPanelControls}
-                  </div>
-                </header>
-              )}
               <CodingSplitView
                 workspace={workspace}
                 compactHeader={sidebarOpen}
+                singlePaneHeader={
+                  <header
+                    data-drag-region
+                    className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
+                  >
+                    {collapsedLeadControls}
+                    {activeTitle && (
+                      <div className="flex min-w-0 items-center gap-1.5" data-drag-region>
+                        {currentProject && (
+                          <>
+                            <Folder
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 text-text-tertiary"
+                            />
+                            <span className="shrink-0 text-[13px] text-text-tertiary">
+                              {projectName(currentProject)}
+                            </span>
+                            <span aria-hidden="true" className="text-[13px] text-text-placeholder">
+                              /
+                            </span>
+                          </>
+                        )}
+                        <span className="truncate text-[13px] font-medium text-foreground">
+                          {activeTitle}
+                        </span>
+                      </div>
+                    )}
+                    <div className="ml-auto flex shrink-0 items-center gap-1">
+                      {headerPanelControls}
+                    </div>
+                  </header>
+                }
                 draggingPayload={draggingPayload}
                 canSplitDrag={canSplitDrag}
                 getPaneMeta={getPaneMeta}
