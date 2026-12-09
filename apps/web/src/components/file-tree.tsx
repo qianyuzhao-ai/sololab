@@ -63,8 +63,8 @@ export function FileTreeRow({
       aria-expanded={isDirectory ? expanded : undefined}
       aria-current={selected || undefined}
       className={cn(
-        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm pr-3 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent",
-        selected && "bg-accent",
+        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2.5 text-left text-[13px] transition-colors outline-none hover:bg-accent/60 focus-visible:bg-accent",
+        selected && "bg-muted/85 font-medium text-foreground dark:bg-surface-elevated",
         className,
       )}
       {...props}

@@ -515,7 +515,7 @@ export function CodingFilesPanel({
                 <div
                   role="tablist"
                   aria-label={t("coding.files.openTabsAria")}
-                  className="flex h-9 shrink-0 overflow-x-auto border-b border-border"
+                  className="no-scrollbar flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/60 px-2"
                 >
                   {tabs.map((tab) => (
                     <FileTabButton
@@ -550,10 +550,16 @@ export function CodingFilesPanel({
                 ))}
               </>
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-                <Folder aria-hidden="true" className="size-6 text-muted-foreground" />
-                <p className="text-sm font-medium">{t("coding.files.emptyTitle")}</p>
-                <p className="text-sm text-muted-foreground">{t("coding.files.emptyDesc")}</p>
+              <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
+                <div className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-surface-elevated/60 text-muted-foreground">
+                  <Folder aria-hidden="true" className="size-5" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-medium text-foreground">
+                    {t("coding.files.emptyTitle")}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{t("coding.files.emptyDesc")}</p>
+                </div>
               </div>
             )}
           </div>
@@ -561,14 +567,14 @@ export function CodingFilesPanel({
             <nav
               aria-label={t("coding.files.treeAria")}
               className={cn(
-                "absolute inset-y-0 z-20 flex w-64 flex-col border-border bg-background @2xl:static",
+                "absolute inset-y-0 z-20 flex w-64 flex-col border-border/75 bg-background shadow-elevation-floating @2xl:static @2xl:shadow-none",
                 treeLeft ? "left-0 order-first border-r" : "right-0 order-last border-l",
               )}
             >
               <div className="shrink-0 p-2">
-                <InputGroup>
+                <InputGroup className="h-7 rounded-md border-border/75 bg-surface-elevated/55">
                   <InputGroupAddon>
-                    <Search aria-hidden="true" />
+                    <Search aria-hidden="true" className="size-3.5" />
                   </InputGroupAddon>
                   <InputGroupInput
                     ref={filterInput}
@@ -579,6 +585,7 @@ export function CodingFilesPanel({
                     }}
                     placeholder={t("coding.files.filterPlaceholder")}
                     aria-label={t("coding.files.filterAria")}
+                    className="text-xs"
                   />
                 </InputGroup>
               </div>
@@ -676,8 +683,10 @@ function FileTabButton({
   return (
     <div
       className={cn(
-        "group/tab flex shrink-0 items-center gap-1.5 border-r border-border pr-1 pl-3 text-sm",
-        active ? "bg-background text-foreground" : "bg-muted/50 text-muted-foreground",
+        "group/tab flex h-7 shrink-0 items-center gap-1 rounded-md pr-1 pl-2.5 text-xs transition-colors",
+        active
+          ? "bg-muted/85 font-medium text-foreground shadow-[inset_0_0_0_1px_var(--border)] dark:bg-surface-elevated"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
       <button
@@ -699,7 +708,7 @@ function FileTabButton({
       </button>
       <span className="relative flex size-5 items-center justify-center">
         {dirty && (
-          <span className="size-2 rounded-full bg-foreground group-hover/tab:invisible">
+          <span className="size-1.5 rounded-full bg-amber-500 group-hover/tab:invisible dark:bg-amber-400">
             <span className="sr-only">{t("coding.files.unsavedSr")}</span>
           </span>
         )}
@@ -709,7 +718,7 @@ function FileTabButton({
           variant="ghost"
           aria-label={t("coding.files.closeTabAria", { name: baseName(tab.path) })}
           className={cn(
-            "absolute inset-0 size-5",
+            "absolute inset-0 size-5 rounded-sm text-muted-foreground/75 transition-opacity hover:bg-background/80 hover:text-foreground [&_svg:not([class*='size-'])]:size-3",
             !active && "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
             dirty && "opacity-0 group-hover/tab:opacity-100",
           )}
@@ -907,7 +916,7 @@ function FileEditor({
               onValueChange={(value) => {
                 if (value === "source" || value === "preview") switchViewMode(value);
               }}
-              className="pointer-events-auto rounded-lg bg-background/90 shadow-xs backdrop-blur-sm"
+              className="pointer-events-auto rounded-lg border-border/80 bg-background/95 shadow-elevation-floating backdrop-blur-md"
             >
               <ToggleGroupItem
                 value="source"
@@ -1005,7 +1014,7 @@ function MarkdownFrontmatterBlock({ yaml, defaultOpen }: { yaml: string; default
     <Collapsible
       open={open}
       onOpenChange={setOpen}
-      className="mb-5 overflow-hidden rounded-lg border border-border bg-muted/30"
+      className="mb-5 overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/50"
     >
       <CollapsibleTrigger asChild>
         <button
