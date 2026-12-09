@@ -938,14 +938,16 @@
 /* --------------------------------------------------------------------------
  * 画布（Excalidraw）视觉换肤与多场景布局适配
  * 去掉默认高饱和紫色与偏蓝冷灰，统一接到 SoloLab 黑白灰语义 Token、圆角与克制阴影。
- * Excalidraw 样式是懒加载的，选择器挂在 [data-canvas-board] 下以保证稳定覆盖。
+ * Excalidraw 的样式是懒加载的，且帮助/导出/命令面板等弹窗通过 Portal 挂在 body 的
+ * .excalidraw.excalidraw-modal-container 下（不在 [data-canvas-board] 内），
+ * 因此主题变量挂在 :root .excalidraw 与 :root.dark .excalidraw.theme--dark 上统一覆盖。
  * 注意：深色模式保持上游 --theme-filter 不动，避免影响画布内图形元素的颜色反转。
  * -------------------------------------------------------------------------- */
 [data-canvas-board] {
   container-type: inline-size;
 }
 
-[data-canvas-board] .excalidraw {
+:root .excalidraw {
   --ui-font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
     "Helvetica Neue", sans-serif;
@@ -1018,7 +1020,7 @@
   --color-danger-icon-color: var(--destructive);
 }
 
-:root.dark [data-canvas-board] .excalidraw.theme--dark {
+:root.dark .excalidraw.theme--dark {
   /* 深色主强调色：Oreo 亮白点缀 */
   --color-primary: #fcfcfc;
   --color-primary-darker: #e6e6e6;
@@ -1081,10 +1083,122 @@
 }
 
 /* 覆盖上游深色侧栏菜单里写死的紫灰 hover 色 (#363541) */
-:root.dark [data-canvas-board] .excalidraw.theme--dark .App-mobile-menu,
-:root.dark [data-canvas-board] .excalidraw.theme--dark .App-menu__left {
+:root.dark .excalidraw.theme--dark .App-mobile-menu,
+:root.dark .excalidraw.theme--dark .App-menu__left {
   --button-bg: var(--color-surface-low);
   --button-hover-bg: rgba(255, 255, 255, 0.08);
+}
+
+/* 弹窗（帮助、导出、命令面板、清空确认框等 Portal 容器）对齐 SoloLab 对话框风格 */
+:root .excalidraw .Modal__background {
+  background-color: rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(2px);
+}
+
+:root.dark .excalidraw.theme--dark .Modal__background {
+  background-color: rgba(0, 0, 0, 0.56);
+}
+
+:root .excalidraw .Modal__content {
+  border-radius: calc(var(--radius) + 4px);
+  background-color: var(--island-bg-color);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-elevation-overlay);
+}
+
+:root .excalidraw .Modal .Island {
+  padding: 1.5rem 1.75rem;
+  background-color: transparent;
+}
+
+:root .excalidraw .Dialog__title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--foreground);
+  padding-bottom: 0.75rem;
+  margin-bottom: 1.125rem;
+}
+
+:root .excalidraw .Dialog__close {
+  color: var(--muted-foreground);
+  border-radius: calc(var(--radius) - 2px);
+  padding: 0.25rem;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
+}
+
+:root .excalidraw .Dialog__close:hover {
+  color: var(--foreground);
+  background-color: var(--accent);
+}
+
+:root .excalidraw .Dialog__action-button {
+  height: 2.25rem;
+  padding: 0 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+:root .excalidraw .Dialog__action-button--danger,
+:root.dark .excalidraw.theme--dark .Dialog__action-button--danger {
+  background-color: var(--destructive);
+  border-color: var(--destructive);
+  color: #ffffff;
+}
+
+:root .excalidraw .Dialog__action-button--primary,
+:root.dark .excalidraw.theme--dark .Dialog__action-button--primary {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* 帮助弹窗：隐藏 Excalidraw 官网/博客/GitHub/YouTube 外链，快捷键胶囊对齐 Kbd 样式 */
+:root .excalidraw .HelpDialog__header {
+  display: none;
+}
+
+:root .excalidraw .HelpDialog h3 {
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+:root .excalidraw .HelpDialog__island h4 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  margin-bottom: 0.5rem;
+}
+
+:root .excalidraw .HelpDialog__island-content {
+  border-color: var(--border);
+  background-color: color-mix(in oklab, var(--muted) 45%, transparent);
+}
+
+:root .excalidraw .HelpDialog__shortcut {
+  border-bottom-color: var(--border);
+  padding: 0.4375rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+
+:root .excalidraw .HelpDialog__key,
+:root .excalidraw .command-palette-dialog .shortcut .shortcut-key {
+  background-color: var(--color-surface-high);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 3px);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  padding: 0.25rem 0.4375rem;
+  line-height: 1;
+}
+
+:root .excalidraw .command-palette-dialog .commands .item-selected {
+  background-color: var(--accent);
 }
 
 /* 橡皮擦悬停/激活态：避免上游写死的白色图标在浅灰底或深色亮白激活底上隐身 */
