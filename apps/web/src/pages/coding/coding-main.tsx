@@ -93,6 +93,7 @@ import {
   localSlashUnavailable,
 } from "../../lib/coding/agent-slash.ts";
 import {
+  type ComposerDraftEntry,
   clearComposerDraft,
   readComposerDraft,
   writeComposerDraft,
@@ -140,7 +141,12 @@ import { CodingAttachmentCard } from "./coding-attachment-card.tsx";
 import { CodingBranchPicker } from "./coding-branch-picker.tsx";
 import { CodingContextPopoverCard } from "./coding-context-popover.tsx";
 import { CodingMentionMenu } from "./coding-mention-menu.tsx";
-import { CodingQueuedPrompts } from "./coding-queued-prompts.tsx";
+import {
+  buildQueuedPromptPatchFromDraft,
+  CodingQueuedPrompts,
+  extractQueuedPromptDraft,
+  extractQueuedPromptFallbackBlocks,
+} from "./coding-queued-prompts.tsx";
 import { CodingStatusDialog } from "./coding-slash-dialogs.tsx";
 import { CodingSlashMenu, type SlashEntry, slashEntries } from "./coding-slash-menu.tsx";
 import { CodingTimeline, UserAttachment } from "./coding-timeline.tsx";
@@ -380,10 +386,36 @@ function CodingMainContent({
     const entry = readComposerDraft(draftKey);
     return entry.tokens ? sanitizeComposerTokens(entry.text, entry.tokens) : [];
   });
+  const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
+  const editingQueuedIdRef = useRef<string | null>(null);
+  editingQueuedIdRef.current = editingQueuedId;
+  const editingQueuedSawStatusRef = useRef(false);
+  const savedDraftBeforeEditRef = useRef<ComposerDraftEntry | null>(null);
+  const onCancelEditQueuedPromptRef = useRef(onCancelEditQueuedPrompt);
+  onCancelEditQueuedPromptRef.current = onCancelEditQueuedPrompt;
+
+  const editingQueuedEntry = useMemo(
+    () => (editingQueuedId ? queuedPrompts.find((item) => item.id === editingQueuedId) : undefined),
+    [editingQueuedId, queuedPrompts],
+  );
+  const editingQueuedFallbackBlocks = useMemo(
+    () => (editingQueuedEntry ? extractQueuedPromptFallbackBlocks(editingQueuedEntry) : []),
+    [editingQueuedEntry],
+  );
 
   useEffect(() => {
+    // 正在编辑排队消息时，不拿排队内容覆盖会话本身未发完的草稿。
+    if (editingQueuedId) return;
     writeComposerDraft(draftKey, { text: draft, attachments, tokens });
-  }, [draftKey, draft, attachments, tokens]);
+  }, [draftKey, draft, attachments, tokens, editingQueuedId]);
+
+  useEffect(() => {
+    return () => {
+      if (editingQueuedIdRef.current) {
+        onCancelEditQueuedPromptRef.current(editingQueuedIdRef.current);
+      }
+    };
+  }, []);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [updatingConfig, setUpdatingConfig] = useState(false);
@@ -398,6 +430,8 @@ function CodingMainContent({
   draftRef.current = draft;
   const tokensRef = useRef(tokens);
   tokensRef.current = tokens;
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   const cursorPosRef = useRef(cursorPos);
   cursorPosRef.current = cursorPos;
 
@@ -841,9 +875,101 @@ function CodingMainContent({
     return true;
   }
 
+  function applyComposerDraft(entry: ComposerDraftEntry, options?: { focus?: boolean }) {
+    const nextTokens = entry.tokens ? sanitizeComposerTokens(entry.text, entry.tokens) : [];
+    const nextAttachments = entry.attachments.map((item) => ({ ...item }));
+    const nextCursor = entry.text.length;
+    draftRef.current = entry.text;
+    tokensRef.current = nextTokens;
+    attachmentsRef.current = nextAttachments;
+    cursorPosRef.current = nextCursor;
+    setDraft(entry.text);
+    setTokens(nextTokens);
+    setAttachments(nextAttachments);
+    setCursorPos(nextCursor);
+    setComposerCursorOffset(options?.focus ? nextCursor : undefined);
+    setSlashSelected(undefined);
+    setSlashDismissed(false);
+    setMentionSelected(undefined);
+    setMentionDismissed(false);
+    setNotice(undefined);
+    if (options?.focus) {
+      setComposerFocus((count) => count + 1);
+    }
+  }
+
+  function restoreDraftAfterQueuedEdit(options?: { focus?: boolean }) {
+    const restored = savedDraftBeforeEditRef.current ?? { text: "", attachments: [] };
+    savedDraftBeforeEditRef.current = null;
+    editingQueuedIdRef.current = null;
+    editingQueuedSawStatusRef.current = false;
+    setEditingQueuedId(null);
+    applyComposerDraft(restored, options);
+  }
+
+  function beginEditQueuedPrompt(entry: QueuedPrompt) {
+    if (entry.status !== "waiting" && entry.status !== "failed") return;
+    if (editingQueuedIdRef.current && editingQueuedIdRef.current !== entry.id) {
+      onCancelEditQueuedPrompt(editingQueuedIdRef.current);
+    }
+    const ok = onStartEditQueuedPrompt(entry.id);
+    if (!ok) return;
+    if (!editingQueuedIdRef.current) {
+      savedDraftBeforeEditRef.current = {
+        text: draftRef.current,
+        attachments: attachmentsRef.current.map((item) => ({ ...item })),
+        ...(tokensRef.current.length > 0 ? { tokens: [...tokensRef.current] } : {}),
+      };
+    }
+    voice.notifyManualEdit();
+    voice.clearError();
+    editingQueuedIdRef.current = entry.id;
+    editingQueuedSawStatusRef.current = false;
+    setEditingQueuedId(entry.id);
+    setActionError(undefined);
+    applyComposerDraft(extractQueuedPromptDraft(entry), { focus: true });
+  }
+
+  function cancelEditQueuedPrompt(id: string) {
+    if (editingQueuedIdRef.current === id) {
+      restoreDraftAfterQueuedEdit({ focus: true });
+    }
+    onCancelEditQueuedPrompt(id);
+  }
+
+  function handleRemoveQueuedPrompt(id: string) {
+    if (editingQueuedIdRef.current === id) {
+      restoreDraftAfterQueuedEdit();
+    }
+    onRemoveQueuedPrompt(id);
+  }
+
+  // 如果正在编辑的排队项被外部移除、派发或退出编辑态，自动还原主输入框草稿。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅随排队列表和当前编辑 ID 同步状态。
+  useEffect(() => {
+    if (!editingQueuedId) return;
+    const target = queuedPrompts.find((item) => item.id === editingQueuedId);
+    if (!target || target.status === "sending") {
+      restoreDraftAfterQueuedEdit();
+      return;
+    }
+    if (target.status === "editing") {
+      editingQueuedSawStatusRef.current = true;
+      return;
+    }
+    if (editingQueuedSawStatusRef.current) {
+      restoreDraftAfterQueuedEdit();
+    }
+  }, [queuedPrompts, editingQueuedId]);
+
   function inputKeyDownBefore(event: ComposerKeyEvent) {
     if (slashKeyDown(event)) return true;
-    return mentionKeyDown(event);
+    if (mentionKeyDown(event)) return true;
+    if (event.key === "Escape" && editingQueuedIdRef.current && voice.status !== "recording") {
+      cancelEditQueuedPrompt(editingQueuedIdRef.current);
+      return true;
+    }
+    return false;
   }
 
   function moveSlash(step: number) {
@@ -1102,6 +1228,34 @@ function CodingMainContent({
     const draftSnapshot = draft;
     const tokensSnapshot = tokens;
     const attachmentsSnapshot = [...attachments];
+
+    // 正在主输入框中二次编辑排队消息：按回车保存回原位置（空闲时自动发送），⌘回车保存并插话。
+    if (!editedInput && editingQueuedEntry) {
+      const patch = buildQueuedPromptPatchFromDraft({
+        text: draftSnapshot,
+        tokens: tokensSnapshot,
+        attachments: attachmentsSnapshot,
+        supportsImage,
+        fallbackBlocks: editingQueuedFallbackBlocks,
+      });
+      if (!patch) return false;
+      const targetId = editingQueuedEntry.id;
+      const shouldSteer =
+        followUpMode === "steer" && Boolean(activeTurn) && editingQueuedEntry.priority !== "steer";
+      if (shouldSteer) {
+        restoreDraftAfterQueuedEdit();
+        void onSteerQueuedPrompt(targetId, patch);
+        stickToBottom.current = true;
+        scrollToEnd({ behavior: "auto" });
+        return true;
+      }
+      const ok = onUpdateQueuedPrompt(targetId, patch);
+      if (ok) {
+        restoreDraftAfterQueuedEdit();
+      }
+      return ok;
+    }
+
     let blocks: AgentPromptInput[];
     let queueLabel = t("coding.main.attachment");
 
@@ -1551,16 +1705,15 @@ function CodingMainContent({
                 <CodingQueuedPrompts
                   key={sessionId ?? "draft"}
                   entries={queuedPrompts}
-                  supportsImage={supportsImage}
-                  onStartEdit={onStartEditQueuedPrompt}
-                  onSaveEdit={onUpdateQueuedPrompt}
-                  onCancelEdit={onCancelEditQueuedPrompt}
-                  onSteer={(id, patch) => {
-                    void onSteerQueuedPrompt(id, patch);
+                  editingId={editingQueuedId}
+                  onEdit={beginEditQueuedPrompt}
+                  onCancelEdit={cancelEditQueuedPrompt}
+                  onSteer={(id) => {
+                    void onSteerQueuedPrompt(id);
                     stickToBottom.current = true;
                     scrollToEnd({ behavior: "auto" });
                   }}
-                  onRemove={onRemoveQueuedPrompt}
+                  onRemove={handleRemoveQueuedPrompt}
                   onRetry={onRetryQueuedPrompt}
                 />
               )}
@@ -1678,27 +1831,58 @@ function CodingMainContent({
                     }
                     onTokensChange={changeDraftWithTokens}
                     onCursorChange={handleCursorChange}
-                    onSend={() => void send(undefined, preferences.codingFollowUp)}
+                    onSend={() =>
+                      void send(
+                        undefined,
+                        editingQueuedEntry ? "queue" : preferences.codingFollowUp,
+                      )
+                    }
                     onAlternateSend={() =>
                       void send(
                         undefined,
-                        preferences.codingFollowUp === "queue" ? "steer" : "queue",
+                        editingQueuedEntry
+                          ? "steer"
+                          : preferences.codingFollowUp === "queue"
+                            ? "steer"
+                            : "queue",
                       )
                     }
                     onStop={() => void stop()}
                     generating={Boolean(activeTurn)}
                     allowSteer={Boolean(sessionId)}
                     sendLabel={
-                      activeTurn
-                        ? preferences.codingFollowUp === "queue"
-                          ? t("coding.main.sendQueue")
-                          : t("coding.main.sendSteer")
-                        : t("coding.main.send")
+                      editingQueuedEntry
+                        ? t("coding.queue.saveEdit")
+                        : activeTurn
+                          ? preferences.codingFollowUp === "queue"
+                            ? t("coding.main.sendQueue")
+                            : t("coding.main.sendSteer")
+                          : t("coding.main.send")
+                    }
+                    renderSendAction={
+                      editingQueuedEntry
+                        ? (canSend) => (
+                            <InputGroupButton
+                              type="button"
+                              variant={activeTurn ? "secondary" : "default"}
+                              size="icon-sm"
+                              className="rounded-full"
+                              aria-label={t("coding.queue.saveEdit")}
+                              title={t("coding.queue.saveEdit")}
+                              disabled={!canSend}
+                              onClick={() => void send(undefined, "queue")}
+                            >
+                              <Check className="size-4" aria-hidden="true" />
+                            </InputGroupButton>
+                          )
+                        : undefined
                     }
                     sendPending={sending}
                     disabled={Boolean(loading) || Boolean(loadError)}
                     variant="coding"
-                    hasAttachments={attachments.length > 0}
+                    hasAttachments={
+                      attachments.length > 0 || editingQueuedFallbackBlocks.length > 0
+                    }
                     leadingAction={
                       <PopoverTrigger asChild>
                         <InputGroupButton
@@ -1812,11 +1996,17 @@ function CodingMainContent({
                         </InputGroupButton>
                       );
                     }}
-                    placeholder={composerPlaceholder({
-                      running: Boolean(activeTurn),
-                      hasConversation: turns.length > 0 || Boolean(sessionId),
-                      followUp: preferences.codingFollowUp,
-                    })}
+                    placeholder={
+                      editingQueuedEntry
+                        ? activeTurn && editingQueuedEntry.priority !== "steer"
+                          ? t("coding.queue.editPlaceholderSteer")
+                          : t("coding.queue.editPlaceholder")
+                        : composerPlaceholder({
+                            running: Boolean(activeTurn),
+                            hasConversation: turns.length > 0 || Boolean(sessionId),
+                            followUp: preferences.codingFollowUp,
+                          })
+                    }
                   />
                 </PopoverAnchor>
                 <PopoverContent
