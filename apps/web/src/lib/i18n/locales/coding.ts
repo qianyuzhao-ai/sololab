@@ -180,6 +180,8 @@ export const codingZhCN = {
   "coding.plan.header.incomplete": "未全部完成",
   "coding.plan.header.skippedCount": "跳过 {count}",
   "coding.plan.srStatus": "{status}：",
+  "coding.plan.stepsProgress": "{done}/{total} 步",
+  "coding.plan.toggleAria": "展开或收起任务队列（{done}/{total}）",
 
   // 交互式提问卡片
   "coding.question.cardAria": "交互提问",
@@ -199,6 +201,8 @@ export const codingZhCN = {
   "coding.question.errorRequired": "请选择或输入答案后再继续。",
   "coding.question.submit": "提交答案",
   "coding.question.summaryTitle": "已向你提问（{count} 题）",
+  "coding.question.summaryCountOne": "1 个问题",
+  "coding.question.summaryCount": "{count} 个问题",
 
   // 排队消息管理
   "coding.queue.badge.editing": "编辑中",
@@ -671,6 +675,7 @@ export const codingZhCN = {
   "coding.timeline.audio": "音频",
   "coding.timeline.progressUpdate": "进度更新",
   "coding.timeline.duration": "用时 {duration}",
+  "coding.timeline.workedFor": "已执行 {duration}",
   "coding.timeline.thought": "思考过程",
   "coding.timeline.thoughtWithSummary": "思考过程 · {summary}",
   "coding.timeline.statusFailed": "失败",
@@ -1010,6 +1015,8 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.plan.header.incomplete": "Incomplete",
   "coding.plan.header.skippedCount": "{count} skipped",
   "coding.plan.srStatus": "{status}: ",
+  "coding.plan.stepsProgress": "{done}/{total} steps",
+  "coding.plan.toggleAria": "Toggle task queue ({done}/{total})",
 
   // Questionnaire
   "coding.question.cardAria": "Questions",
@@ -1029,6 +1036,8 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.question.errorRequired": "Please choose or enter an answer to continue.",
   "coding.question.submit": "Submit",
   "coding.question.summaryTitle": "Asked you ({count})",
+  "coding.question.summaryCountOne": "1 question",
+  "coding.question.summaryCount": "{count} questions",
 
   // Queued prompts
   "coding.queue.badge.editing": "Editing",
@@ -1507,6 +1516,7 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.timeline.audio": "Audio",
   "coding.timeline.progressUpdate": "Progress Update",
   "coding.timeline.duration": "Took {duration}",
+  "coding.timeline.workedFor": "Worked for {duration}",
   "coding.timeline.thought": "Thinking",
   "coding.timeline.thoughtWithSummary": "Thinking · {summary}",
   "coding.timeline.statusFailed": "Failed",

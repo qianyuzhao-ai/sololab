@@ -171,7 +171,7 @@ describe("coding plan helpers", () => {
 });
 
 describe("CodingPlanCard & CodingTimeline plan rendering", () => {
-  it("始终直接铺开展示全部步骤，运行中显示转圈态，历史轮次不转圈且无折叠控件", () => {
+  it("任务队列卡片采用无标题细边框布局，运行中显示脉动四点，历史轮次不脉动且无折叠控件", () => {
     const runningHtml = renderToStaticMarkup(
       <CodingPlanCard
         plan={{
@@ -186,7 +186,7 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
     );
     expect(runningHtml).toContain("正在执行第二步");
     expect(runningHtml).toContain("已跳过");
-    expect(runningHtml).toContain("animate-spin");
+    expect(runningHtml).toContain("animate-pulse");
     expect(runningHtml).not.toContain("<button");
 
     const doneHtml = renderToStaticMarkup(
@@ -197,13 +197,12 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
             { title: "第二步", status: "completed" },
           ],
         }}
-        isRunning
+        isRunning={false}
       />,
     );
-    expect(doneHtml).toContain("已完成");
-    expect(doneHtml).toContain("2/2");
     expect(doneHtml).toContain("第一步");
     expect(doneHtml).toContain("第二步");
+    expect(doneHtml).not.toContain("animate-pulse");
 
     const historyInterruptedHtml = renderToStaticMarkup(
       <CodingPlanCard
@@ -219,10 +218,10 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
     );
     expect(historyInterruptedHtml).toContain("未完成");
     expect(historyInterruptedHtml).toContain("失败");
-    expect(historyInterruptedHtml).not.toContain("animate-spin");
+    expect(historyInterruptedHtml).not.toContain("animate-pulse");
   });
 
-  it("CodingTimeline 合并 Run update_steps 为常驻展开的执行计划卡片，并排在执行过程下方与最终回复上方", () => {
+  it("CodingTimeline 运行中将任务队列置顶在执行过程上方，结束后默认收起为可独立点击的步数胶囊", () => {
     const items: AgentTimelineItem[] = [
       {
         id: "u-1",
@@ -273,20 +272,27 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
       },
     ];
 
-    const timelineHtml = renderToStaticMarkup(<CodingTimeline items={items} />);
-    expect(timelineHtml).toContain('data-slot="coding-plan-card"');
-    expect(timelineHtml).toContain("已完成");
-    expect(timelineHtml).toContain("2/2");
-    expect(timelineHtml).toContain("新增本地预检与钩子脚本");
-    expect(timelineHtml).toContain("配置根与桌面端打包脚本");
+    // 结束后默认收起队列卡片，汇总行左右两块分别控制执行过程与步骤队列，位于最终回复上方
+    const timelineHtml = renderToStaticMarkup(
+      <CodingTimeline
+        items={items}
+        startedAtMs={1_700_000_000_000}
+        completedAtMs={1_700_000_012_000}
+      />,
+    );
+    expect(timelineHtml).not.toContain('data-slot="coding-plan-card"');
+    expect(timelineHtml).toContain('data-slot="coding-plan-toggle"');
+    expect(timelineHtml).toContain("已执行 12s");
+    expect(timelineHtml).toContain("2/2 步");
     expect(timelineHtml).not.toContain("Run update_steps");
-    const tracePos = timelineHtml.indexOf("执行过程 · 1 项");
-    const planPos = timelineHtml.indexOf('data-slot="coding-plan-card"');
+    const tracePos = timelineHtml.indexOf("已执行 12s");
+    const togglePos = timelineHtml.indexOf('data-slot="coding-plan-toggle"');
     const replyPos = timelineHtml.indexOf("全部步骤已完成。");
     expect(tracePos).toBeGreaterThan(-1);
-    expect(planPos).toBeGreaterThan(tracePos);
-    expect(replyPos).toBeGreaterThan(planPos);
+    expect(togglePos).toBeGreaterThan(tracePos);
+    expect(replyPos).toBeGreaterThan(togglePos);
 
+    // 运行中任务队列直接置顶在执行过程与思维链上方
     const runningTimelineHtml = renderToStaticMarkup(
       <CodingTimeline
         isRunning
@@ -316,9 +322,8 @@ describe("CodingPlanCard & CodingTimeline plan rendering", () => {
     expect(runningTimelineHtml).toContain('data-slot="coding-plan-card"');
     expect(runningTimelineHtml).toContain("新增本地预检与钩子脚本");
     expect(runningTimelineHtml).toContain("配置根与桌面端打包脚本");
-    expect(runningTimelineHtml).toContain("1/2");
     expect(runningTimelineHtml).not.toContain("Run update_steps");
-    expect(runningTimelineHtml.indexOf('data-slot="coding-plan-card"')).toBeGreaterThan(
+    expect(runningTimelineHtml.indexOf('data-slot="coding-plan-card"')).toBeLessThan(
       runningTimelineHtml.indexOf("执行过程 · 1 项 · 思考中"),
     );
   });

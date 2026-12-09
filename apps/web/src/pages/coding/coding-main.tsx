@@ -1307,6 +1307,18 @@ function CodingMainContent({
               turns.map((turn, turnIndex) => {
                 const isLastTurn = turnIndex === turns.length - 1;
                 const turnApprovals = isLastTurn ? approvals : [];
+                const nextTurnUserMessage = turns[turnIndex + 1]?.items.find(
+                  (entry) => entry.type === "userMessage",
+                );
+                const nextTurnUserText = nextTurnUserMessage
+                  ? nextTurnUserMessage.blocks
+                      .filter(
+                        (block): block is Extract<AgentPromptInput, { type: "text" }> =>
+                          block.type === "text",
+                      )
+                      .map((block) => block.text)
+                      .join("\n")
+                  : undefined;
                 return (
                   <MessageScrollerItem key={turn.id} data-turn-id={turn.id} className="scroll-mt-5">
                     <CodingTimeline
@@ -1319,6 +1331,7 @@ function CodingMainContent({
                       onResend={(input) => send(input)}
                       resendDisabled={settingsDisabled}
                       answerable={isLastTurn && turn.status !== "inProgress"}
+                      nextTurnUserText={nextTurnUserText}
                       subagentSnapshots={sessionState?.subagents}
                       childSessions={childSessions}
                       onCancelSubagent={onCancelSubagent}
