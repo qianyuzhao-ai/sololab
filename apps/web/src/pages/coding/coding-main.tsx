@@ -1824,7 +1824,7 @@ function CodingMainContent({
                   align="start"
                   sideOffset={8}
                   aria-label={t("coding.main.addAttachment")}
-                  className="w-(--radix-popover-trigger-width) gap-0 border border-border p-1 ring-0"
+                  className="w-(--radix-popover-trigger-width) gap-0 p-1"
                 >
                   <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
                     {t("coding.main.addHeading")}
@@ -1832,7 +1832,7 @@ function CodingMainContent({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5"
+                    className="h-auto w-full justify-start gap-2 rounded-md px-2 py-1.5"
                     onClick={() => void pickAttachments()}
                   >
                     <Paperclip aria-hidden="true" />

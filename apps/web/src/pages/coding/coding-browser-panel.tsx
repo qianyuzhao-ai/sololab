@@ -673,7 +673,7 @@ function ConsoleErrors({
           size="sm"
           variant="ghost"
           aria-label={t("coding.browser.errorsAria", { count: errors.length })}
-          className="h-7 shrink-0 gap-1 rounded-md border border-destructive/25 bg-destructive/10 px-2 text-xs font-medium text-destructive hover:bg-destructive/15 hover:text-destructive"
+          className="h-7 shrink-0 gap-1 rounded-lg border border-status-error/25 bg-status-error-subtle px-2 text-xs font-medium text-status-error hover:bg-status-error/15 hover:text-status-error"
         >
           <CircleAlert aria-hidden="true" className="size-3.5" />
           <span className="tabular-nums">{errors.length}</span>
@@ -707,7 +707,7 @@ function ConsoleErrors({
               <li
                 // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后加或整体清空，下标就是稳定的。
                 key={index}
-                className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-2.5 transition-colors hover:bg-destructive/10"
+                className="flex items-start gap-2 rounded-lg border border-status-error/20 bg-status-error-subtle/70 p-2.5 transition-colors hover:bg-status-error-subtle"
               >
                 <div data-selectable className="min-w-0 flex-1">
                   <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap text-foreground">
@@ -723,7 +723,7 @@ function ConsoleErrors({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 shrink-0 rounded-md text-xs"
+                  className="shrink-0 text-xs"
                   onClick={() => send([error])}
                 >
                   {t("coding.browser.sendToAi")}

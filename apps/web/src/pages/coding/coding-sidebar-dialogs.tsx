@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Dialog } from "../../components/dialog.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,13 +11,6 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../../components/ui/dialog.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { projectDisplayName } from "../../lib/coding/project-grouping.ts";
 import { useT } from "../../lib/i18n/index.ts";
@@ -105,6 +99,7 @@ export function RenameSessionDialog({
   onSave: (title: string) => void;
 }) {
   const { t } = useT();
+  const formId = useId();
   const [value, setValue] = useState(initialTitle);
 
   useEffect(() => {
@@ -112,36 +107,39 @@ export function RenameSessionDialog({
   }, [open, initialTitle]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSave(value);
-            onOpenChange(false);
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{t("coding.sidebar.renameSession.title")}</DialogTitle>
-          </DialogHeader>
-          <div className="py-4">
-            <Input
-              autoFocus
-              value={value}
-              onFocus={(event) => event.currentTarget.select()}
-              onChange={(event) => setValue(event.target.value)}
-              placeholder={t("coding.sidebar.renameSession.placeholder")}
-              aria-label={t("coding.sidebar.renameSession.aria")}
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit">{t("common.save")}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="s"
+      title={t("coding.sidebar.renameSession.title")}
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form={formId}>
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave(value);
+          onOpenChange(false);
+        }}
+      >
+        <Input
+          autoFocus
+          value={value}
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder={t("coding.sidebar.renameSession.placeholder")}
+          aria-label={t("coding.sidebar.renameSession.aria")}
+        />
+      </form>
     </Dialog>
   );
 }

@@ -597,10 +597,7 @@ export function MemoryPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={() => void handleClearAll()}
-            >
+            <AlertDialogAction variant="destructive" onClick={() => void handleClearAll()}>
               {t("settings.memory.clearAll")}
             </AlertDialogAction>
           </AlertDialogFooter>

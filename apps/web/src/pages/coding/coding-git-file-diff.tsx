@@ -341,7 +341,7 @@ export function CodingGitFileDiff({
         {sidebarOpen && (
           <aside
             aria-label={t("git.fileDiff.sidebarAria")}
-            className="absolute inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-border bg-background @2xl:static"
+            className="absolute inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-border bg-background shadow-elevation-floating @2xl:static @2xl:shadow-none"
           >
             <GitChangedFilesPane
               files={files}

@@ -236,7 +236,7 @@ function DropZoneOverlay({
             dropZonePreviewClass(activeZone),
           )}
         >
-          <span className="flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-sm">
+          <span className="flex items-center gap-1.5 rounded-full border border-border bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-elevation-floating">
             {hint.icon}
             <span>{hint.label}</span>
           </span>
