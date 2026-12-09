@@ -70,12 +70,15 @@ export function CodingGitToolbar({
   const canPull = hasRemotes && !overview.detached && !overview.unborn && hasUpstream;
   const canPush = hasRemotes && !overview.detached && !overview.unborn;
 
+  const toolbarButtonClass =
+    "h-7 rounded-md border-border/75 bg-surface-elevated/55 text-xs hover:bg-surface-elevated";
+
   return (
-    <div className="flex shrink-0 flex-col border-b border-border bg-background">
+    <div className="flex shrink-0 flex-col border-b border-border/60 bg-background">
       <div
         role="toolbar"
         aria-label={t("git.toolbar.aria")}
-        className="flex flex-wrap items-center gap-1 px-2.5 py-1.5"
+        className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5"
       >
         <div
           className="mr-1 flex min-w-0 items-center gap-1.5 text-xs"
@@ -92,7 +95,7 @@ export function CodingGitToolbar({
           </span>
           {ahead > 0 && (
             <span
-              className="rounded-sm bg-sky-500/12 px-1 py-0.5 text-[11px] leading-none font-medium text-sky-600 tabular-nums dark:text-sky-400"
+              className="rounded-md bg-sky-500/12 px-1.5 py-0.5 text-[11px] leading-none font-medium text-sky-600 tabular-nums dark:text-sky-400"
               title={t("git.toolbar.aheadTitle", { count: ahead })}
             >
               ↑{ahead}
@@ -100,7 +103,7 @@ export function CodingGitToolbar({
           )}
           {behind > 0 && (
             <span
-              className="rounded-sm bg-amber-500/15 px-1 py-0.5 text-[11px] leading-none font-medium text-amber-700 tabular-nums dark:text-amber-300"
+              className="rounded-md bg-amber-500/12 px-1.5 py-0.5 text-[11px] leading-none font-medium text-amber-600 tabular-nums dark:text-amber-400"
               title={t("git.toolbar.behindTitle", { count: behind })}
             >
               ↓{behind}
@@ -108,7 +111,7 @@ export function CodingGitToolbar({
           )}
           {currentEntry?.upstreamGone && (
             <span
-              className="rounded-sm border border-border px-1 py-0.5 text-[10px] leading-none text-muted-foreground"
+              className="rounded-md border border-border/70 px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground"
               title={t("git.toolbar.upstreamGoneTitle")}
             >
               {t("git.toolbar.upstreamGoneBadge")}
@@ -123,6 +126,7 @@ export function CodingGitToolbar({
           disabled={!hasRemotes || busy}
           onClick={onFetch}
           title={hasRemotes ? t("git.toolbar.fetchTitle") : t("git.picker.noRemote")}
+          className={toolbarButtonClass}
         >
           {busyAction === "fetch" ? (
             <LoaderCircle aria-hidden="true" className="animate-spin" />
@@ -148,7 +152,7 @@ export function CodingGitToolbar({
                     ? t("git.toolbar.pullNoUpstreamTitle")
                     : t("git.toolbar.pullTitle")
             }
-            className="rounded-r-none border-r-0"
+            className={cn(toolbarButtonClass, "rounded-r-none border-r-0")}
           >
             {busyAction === "pull" ? (
               <LoaderCircle aria-hidden="true" className="animate-spin" />
@@ -168,7 +172,7 @@ export function CodingGitToolbar({
                 disabled={!canPull || busy}
                 aria-label={t("git.toolbar.pullModeAria")}
                 title={t("git.toolbar.pullModeAria")}
-                className="rounded-l-none px-1.5"
+                className={cn(toolbarButtonClass, "rounded-l-none px-1.5")}
               >
                 <ChevronDown aria-hidden="true" className="size-3.5" />
               </Button>
@@ -205,7 +209,7 @@ export function CodingGitToolbar({
                       ? t("git.toolbar.pushUpstreamTitle")
                       : t("git.toolbar.pushPublishTitle")
             }
-            className="rounded-r-none border-r-0"
+            className={cn(toolbarButtonClass, "rounded-r-none border-r-0")}
           >
             {busyAction === "push" ? (
               <LoaderCircle aria-hidden="true" className="animate-spin" />
@@ -229,7 +233,7 @@ export function CodingGitToolbar({
                 disabled={!hasRemotes || overview.unborn || busy}
                 aria-label={t("git.toolbar.pushMoreAria")}
                 title={t("git.toolbar.pushMoreAria")}
-                className="rounded-l-none px-1.5"
+                className={cn(toolbarButtonClass, "rounded-l-none px-1.5")}
               >
                 <ChevronDown aria-hidden="true" className="size-3.5" />
               </Button>
@@ -260,6 +264,7 @@ export function CodingGitToolbar({
           disabled={busy}
           onClick={onCreateBranch}
           title={t("git.toolbar.newBranchTitle")}
+          className={toolbarButtonClass}
         >
           <Plus aria-hidden="true" />
           <span>{t("git.toolbar.newBranch")}</span>
@@ -272,6 +277,7 @@ export function CodingGitToolbar({
           disabled={busy || overview.unborn || overview.uncommittedCount === 0}
           onClick={onSaveStash}
           title={t("git.toolbar.stashTitle")}
+          className={toolbarButtonClass}
         >
           <Archive aria-hidden="true" />
           <span>{t("git.toolbar.stash")}</span>
@@ -285,7 +291,7 @@ export function CodingGitToolbar({
               "ml-auto inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium transition-colors hover:bg-accent",
               conflictCount > 0
                 ? "bg-destructive/15 text-destructive"
-                : "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+                : "bg-amber-500/12 text-amber-600 dark:text-amber-400",
             )}
           >
             {conflictCount > 0
@@ -301,7 +307,7 @@ export function CodingGitToolbar({
       {overview.operationState && (
         <section
           aria-label={t("git.toolbar.opBannerAria")}
-          className="flex flex-wrap items-center gap-2 border-t border-border bg-amber-500/10 px-3 py-1.5 text-xs"
+          className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-amber-500/10 px-3 py-1.5 text-xs"
         >
           <AlertTriangle
             aria-hidden="true"

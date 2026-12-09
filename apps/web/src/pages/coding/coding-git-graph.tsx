@@ -214,7 +214,7 @@ export function CodingGitGraph({
       aria-label={t("git.graph.aria")}
       className={cn("@container flex h-full min-h-0 flex-col bg-background", className)}
     >
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-2 py-1.5">
         {showBranchToggle && onToggleBranchDrawer && (
           <Button
             type="button"
@@ -223,13 +223,13 @@ export function CodingGitGraph({
             onClick={onToggleBranchDrawer}
             aria-label={t("git.graph.toggleBranchesAria")}
             aria-pressed={branchDrawerOpen}
-            className="h-7 shrink-0 gap-1 px-2 text-xs"
+            className="h-7 shrink-0 gap-1 rounded-md border-border/75 bg-surface-elevated/55 px-2 text-xs hover:bg-surface-elevated"
           >
             <GitBranch aria-hidden="true" className="size-3.5" />
             <span className="max-w-24 truncate">{activeFilterBadge ?? t("git.branches.all")}</span>
           </Button>
         )}
-        <InputGroup className="h-7 min-w-0 flex-1">
+        <InputGroup className="h-7 min-w-0 flex-1 rounded-md border-border/75 bg-surface-elevated/55">
           <InputGroupAddon>
             <Search aria-hidden="true" className="size-3.5" />
           </InputGroupAddon>
@@ -302,7 +302,7 @@ export function CodingGitGraph({
                 : t("git.graph.branchEmpty")}
           </p>
         ) : (
-          <div className="flex flex-col py-0.5">
+          <div className="flex flex-col gap-0.5 px-1.5 py-1">
             {displayItems.map((commit, index) => {
               const graphRow = graphRows[index];
               const isSynthetic = commit.sha === UNCOMMITTED_COMMIT_SHA;
@@ -330,8 +330,8 @@ export function CodingGitGraph({
                       : `${commit.shortSha} · ${commit.subject}\n${commit.authorName} · ${formatCommitDateTime(commit.timestamp)}`
                   }
                   className={cn(
-                    "flex h-8 w-full min-w-0 items-center gap-2 pr-2.5 pl-1.5 text-left text-xs outline-none hover:bg-accent/70 focus-visible:bg-accent",
-                    isSelected && "bg-accent text-accent-foreground",
+                    "flex h-8 w-full min-w-0 items-center gap-2 rounded-md pr-2.5 pl-1.5 text-left text-xs transition-colors outline-none hover:bg-accent/60 focus-visible:bg-accent",
+                    isSelected && "bg-muted/85 text-foreground dark:bg-surface-elevated",
                   )}
                 >
                   {graphRow && (
@@ -345,7 +345,8 @@ export function CodingGitGraph({
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate",
-                      isSynthetic && "font-medium text-amber-700 dark:text-amber-300",
+                      isSelected && "font-medium",
+                      isSynthetic && "font-medium text-amber-600 dark:text-amber-400",
                     )}
                   >
                     {commit.subject}
@@ -614,10 +615,10 @@ function CommitBadges({ badges }: { badges: readonly CommitRefBadge[] }) {
           key={`${badge.kind}:${badge.label}`}
           title={badge.label}
           className={cn(
-            "inline-flex h-5 max-w-36 items-center gap-1 rounded-sm border px-1.5 text-[11px] leading-none",
+            "inline-flex h-5 max-w-36 items-center gap-1 rounded-md border px-1.5 font-mono text-[10px] leading-none",
             badge.isHead
-              ? "border-border bg-secondary font-medium text-foreground"
-              : "border-border/80 bg-muted/70 text-muted-foreground",
+              ? "border-border bg-surface-elevated font-medium text-foreground"
+              : "border-border/70 bg-muted/60 text-muted-foreground",
           )}
         >
           {badge.kind === "tag" ? (

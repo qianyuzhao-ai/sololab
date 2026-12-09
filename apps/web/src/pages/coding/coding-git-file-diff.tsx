@@ -170,7 +170,7 @@ export function CodingGitFileDiff({
       aria-label={t("git.fileDiff.aria")}
       className="flex h-full min-h-0 flex-col bg-background"
     >
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/60 px-2">
         <Button
           type="button"
           size="sm"
@@ -178,13 +178,13 @@ export function CodingGitFileDiff({
           onClick={onBack}
           aria-label={t("git.fileDiff.backAria")}
           title={t("git.fileDiff.backTitle")}
-          className="shrink-0"
+          className="h-7 shrink-0 text-xs text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft aria-hidden="true" />
           <span>{t("common.back")}</span>
         </Button>
 
-        <span className="shrink-0 rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+        <span className="shrink-0 rounded-md border border-border/75 bg-surface-elevated/70 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
           {isUncommitted
             ? diffScope === "staged"
               ? t("git.fileDiff.scopeStaged")

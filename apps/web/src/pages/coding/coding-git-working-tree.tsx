@@ -236,7 +236,7 @@ export function CodingGitWorkingTree({
       <div
         className={cn(
           "flex h-9 shrink-0 items-center gap-1.5 px-2.5",
-          filesOpen && "border-b border-border",
+          filesOpen && "border-b border-border/60",
         )}
       >
         {onFilesOpenChange ? (
@@ -473,8 +473,8 @@ export function CodingGitWorkingTree({
           onClick={() => onInfoOpenChange(!infoOpen)}
           className={cn(
             "flex h-8 w-full shrink-0 items-center gap-1.5 px-2.5 text-left text-xs outline-none hover:bg-accent/60 focus-visible:bg-accent",
-            (!filesOpen || !infoOpen) && "border-t border-border",
-            infoOpen && "border-b border-border",
+            (!filesOpen || !infoOpen) && "border-t border-border/60",
+            infoOpen && "border-b border-border/60",
           )}
         >
           <ChevronRight
@@ -518,7 +518,7 @@ export function CodingGitWorkingTree({
             aria-label={t("git.working.commitMessageHeading")}
             rows={3}
             disabled={busy}
-            className="min-h-16 flex-1 resize-none text-xs md:text-xs"
+            className="min-h-16 flex-1 resize-none rounded-lg border-border/80 bg-surface-elevated/60 text-xs focus-visible:bg-background md:text-xs"
           />
 
           {formError && (
@@ -553,6 +553,7 @@ export function CodingGitWorkingTree({
                   disabled={!canSubmit}
                   onClick={() => void submitCommit(true)}
                   title={t("git.working.commitAndPushTitle")}
+                  className="h-7 rounded-md border-border/75 bg-surface-elevated/55 text-xs hover:bg-surface-elevated"
                 >
                   {t("git.working.commitAndPush")}
                 </Button>
@@ -561,6 +562,7 @@ export function CodingGitWorkingTree({
                 type="submit"
                 size="sm"
                 disabled={!canSubmit}
+                className="h-7 rounded-md text-xs"
                 title={
                   needsAutoStageAll
                     ? t("git.working.autoStageTitle")
@@ -865,8 +867,8 @@ function WorkingFileRow({
       <ContextMenuTrigger asChild>
         <div
           className={cn(
-            "group/wk-row flex h-7 w-full min-w-0 items-center gap-1 rounded-sm pr-1.5 hover:bg-accent/70",
-            selected && "bg-accent",
+            "group/wk-row mx-1 flex h-7 min-w-0 items-center gap-1 rounded-md pr-1.5 transition-colors hover:bg-accent/60",
+            selected && "bg-muted/85 dark:bg-surface-elevated",
           )}
         >
           <button
@@ -925,7 +927,7 @@ function WorkingFileRow({
             </span>
           </button>
 
-          <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover/wk-row:opacity-100">
+          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/wk-row:opacity-100 group-hover/wk-row:opacity-100">
             <Button
               type="button"
               size="icon-xs"

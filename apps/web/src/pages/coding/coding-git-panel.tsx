@@ -1263,7 +1263,7 @@ export function CodingGitPanel({
                 className={cn("relative min-h-0 flex-1", activeDiff ? "hidden" : "flex")}
               >
                 {layoutMode !== "wide" && drawerOpen && (
-                  <div className="absolute inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-border bg-background shadow-md">
+                  <div className="absolute inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-border/80 bg-background shadow-elevation-floating">
                     {branchNavNode}
                   </div>
                 )}
