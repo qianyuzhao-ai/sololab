@@ -119,9 +119,11 @@ function RootLayout() {
     return () => clearTimeout(timer);
   }, [splashPhase]);
 
+  const isSettingsOpen = pathname.startsWith("/settings");
+
   return (
     <>
-      <div aria-hidden={splashPhase === "visible" || undefined}>
+      <div aria-hidden={splashPhase === "visible" || isSettingsOpen || undefined}>
         <AppShell>
           <div hidden={module !== "coding"} className="flex min-h-0 min-w-0 flex-1">
             <CodingPage

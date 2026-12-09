@@ -75,10 +75,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const href = useLocation({ select: (location) => location.href });
   const isSettingsOpen = pathname.startsWith("/settings");
-  const lastNonSettingsHref = useRef("/");
-  if (!isSettingsOpen && href.startsWith("/") && !href.startsWith("//")) {
-    lastNonSettingsHref.current = href;
-  }
 
   const rightSidebarToggle = useRef<(() => void) | null>(null);
   const registerRightSidebarToggle = useCallback((handler: (() => void) | null) => {
@@ -109,7 +105,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           event.preventDefault();
           event.stopPropagation();
           if (isSettingsOpen) {
-            void navigate({ href: lastNonSettingsHref.current });
+            // 派发给 SettingsLayout，统一走未保存改动守卫再回到工作台。
+            window.dispatchEvent(new CustomEvent("sololab:settings-close-request"));
           } else {
             void navigate({ to: "/settings/general", state: { settingsReturnTo: href } });
           }
