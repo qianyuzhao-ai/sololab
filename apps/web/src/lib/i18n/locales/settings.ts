@@ -16,10 +16,32 @@ export const settingsZhCN = {
   "settings.aiProvider.xai": "xAI Grok",
   "settings.aiProvider.custom": "自定义 OpenAI 兼容",
 
-  // Coding 通用偏好
-  "settings.codingGeneral.title": "通用偏好",
-  "settings.codingGeneral.subtitle": "配置 Coding 工作台的会话恢复、默认权限、发送习惯与任务通知。",
+  // Coding 偏好
+  "settings.codingGeneral.title": "Coding 偏好",
+  "settings.codingGeneral.subtitle":
+    "配置会话启动、默认权限、回复行为，以及内置浏览器与终端默认选项。",
   "settings.codingGeneral.group.sessionInput": "会话与输入",
+  "settings.codingGeneral.group.browser": "内置浏览器",
+  "settings.codingGeneral.browser.openLinks.title": "在内置浏览器中打开链接",
+  "settings.codingGeneral.browser.openLinks.description":
+    "点击 Coding 对话里的网页链接时，优先在右侧内置浏览器标签页打开。",
+  "settings.codingGeneral.browser.viewport.title": "默认视口预设",
+  "settings.codingGeneral.browser.viewport.description":
+    "新建内置浏览器预览标签页时的初始视口尺寸。",
+  "settings.codingGeneral.group.terminal": "内置终端",
+  "settings.codingGeneral.terminal.cursorStyle.title": "光标样式",
+  "settings.codingGeneral.terminal.cursorStyle.description": "右侧内置终端里显示的光标形状。",
+  "settings.codingGeneral.terminal.cursorBlink.title": "光标闪烁",
+  "settings.codingGeneral.terminal.cursorBlink.description": "终端聚焦时让光标保持闪烁动画。",
+  "settings.codingGeneral.terminal.copyOnSelect.title": "选中即复制",
+  "settings.codingGeneral.terminal.copyOnSelect.description":
+    "在终端里拖选文字后自动写入系统剪贴板。",
+  "settings.codingGeneral.terminal.scrollback.title": "滚回缓存行数",
+  "settings.codingGeneral.terminal.scrollback.description":
+    "每个终端标签页保留的最大历史输出行数。",
+  "settings.codingGeneral.terminal.scrollbackLines": "{count} 行",
+  "settings.codingGeneral.followUp.queueShort": "排队",
+  "settings.codingGeneral.followUp.steerShort": "插话",
   "settings.codingGeneral.restore.title": "启动时恢复上次会话",
   "settings.codingGeneral.restore.description":
     "开启后会用本地缓存秒开上次对话并在后台同步；关闭后每次启动直接进入新聊天。",
@@ -85,12 +107,19 @@ export const settingsZhCN = {
   "settings.archived.deletedToast": "已永久删除对话",
   "settings.archived.deleteError": "无法删除对话。",
 
-  // 截屏设置
-  "settings.screenshot.title": "截屏",
-  "settings.screenshot.desktopOnlySubtitle": "设置全局截屏快捷键、系统录屏权限与图内文字翻译模型。",
-  "settings.screenshot.desktopOnlyHint": "请在 Mac App 中使用截屏与快捷键设置。",
-  "settings.screenshot.subtitle":
-    "支持在任意界面通过快捷键截屏，添加形状与标注、原位翻译图中文字、下载保存或确认直接写入剪贴板。",
+  // 截屏与快捷键
+  "settings.screenshot.title": "截屏与快捷键",
+  "settings.screenshot.desktopOnlySubtitle": "配置全局截屏快捷键、系统录屏权限与常用应用快捷键。",
+  "settings.screenshot.desktopOnlyHint": "截屏采集与全局热键仅在 Mac 客户端生效。",
+  "settings.screenshot.subtitle": "配置全局截屏热键与录屏权限，并速查 SoloLab 常用工作台快捷键。",
+  "settings.screenshot.group.appShortcuts": "常用快捷键",
+  "settings.screenshot.appShortcuts.settings": "打开 / 关闭偏好设置",
+  "settings.screenshot.appShortcuts.leftSidebar": "展开 / 收起左侧栏",
+  "settings.screenshot.appShortcuts.rightPanel": "展开 / 收起右侧工具栏",
+  "settings.screenshot.appShortcuts.coding": "切换到 Coding 工作台",
+  "settings.screenshot.appShortcuts.notes": "切换到独立笔记页",
+  "settings.screenshot.appShortcuts.canvas": "切换到独立画布页",
+  "settings.screenshot.appShortcuts.backFromSettings": "从设置返回工作台",
   "settings.screenshot.loading": "正在读取设置…",
   "settings.screenshot.loadFailed": "读取截屏设置失败",
   "settings.screenshot.refreshedToast": "已刷新屏幕录制权限状态",
@@ -459,11 +488,34 @@ export const settingsEn = {
   "settings.aiProvider.xai": "xAI Grok",
   "settings.aiProvider.custom": "Custom OpenAI-Compatible",
 
-  // Coding 通用偏好
-  "settings.codingGeneral.title": "General",
+  // Coding 偏好
+  "settings.codingGeneral.title": "Coding Preferences",
   "settings.codingGeneral.subtitle":
-    "Configure session restore, default permissions, send behavior, and task notifications.",
+    "Configure session startup, default approval mode, reply queueing, and built-in tool defaults.",
   "settings.codingGeneral.group.sessionInput": "Sessions & Input",
+  "settings.codingGeneral.group.browser": "Built-in Browser",
+  "settings.codingGeneral.browser.openLinks.title": "Open links in built-in browser",
+  "settings.codingGeneral.browser.openLinks.description":
+    "Open HTTP links clicked inside Coding in the right utility browser tab instead of your system browser.",
+  "settings.codingGeneral.browser.viewport.title": "Default viewport preset",
+  "settings.codingGeneral.browser.viewport.description":
+    "Initial responsive viewport size when opening a new preview tab.",
+  "settings.codingGeneral.group.terminal": "Integrated Terminal",
+  "settings.codingGeneral.terminal.cursorStyle.title": "Cursor style",
+  "settings.codingGeneral.terminal.cursorStyle.description":
+    "Shape of the cursor rendered inside the right utility terminal.",
+  "settings.codingGeneral.terminal.cursorBlink.title": "Cursor blink",
+  "settings.codingGeneral.terminal.cursorBlink.description":
+    "Animate the terminal cursor when focused.",
+  "settings.codingGeneral.terminal.copyOnSelect.title": "Copy on select",
+  "settings.codingGeneral.terminal.copyOnSelect.description":
+    "Automatically copy highlighted terminal text to the system clipboard.",
+  "settings.codingGeneral.terminal.scrollback.title": "Scrollback buffer",
+  "settings.codingGeneral.terminal.scrollback.description":
+    "Maximum number of output lines retained per terminal tab.",
+  "settings.codingGeneral.terminal.scrollbackLines": "{count} lines",
+  "settings.codingGeneral.followUp.queueShort": "Queue",
+  "settings.codingGeneral.followUp.steerShort": "Steer",
   "settings.codingGeneral.restore.title": "Restore last session on launch",
   "settings.codingGeneral.restore.description":
     "Instantly opens your last chat from local cache and syncs in the background. When off, always starts a new chat.",
@@ -535,14 +587,22 @@ export const settingsEn = {
   "settings.archived.deletedToast": "Chat deleted permanently",
   "settings.archived.deleteError": "Could not delete chat.",
 
-  // 截屏设置
-  "settings.screenshot.title": "Screenshot",
+  // 截屏与快捷键
+  "settings.screenshot.title": "Screenshot & Shortcuts",
   "settings.screenshot.desktopOnlySubtitle":
-    "Configure global capture shortcut, Screen Recording permission, and image translation model.",
+    "Configure global screen capture, Screen Recording permission, and browse app shortcuts.",
   "settings.screenshot.desktopOnlyHint":
-    "Open SoloLab on macOS to use screenshot capture and shortcut settings.",
+    "Global capture and Screen Recording permissions are only available in the macOS app.",
   "settings.screenshot.subtitle":
-    "Capture any screen via shortcut, annotate with shapes or mosaic, translate text in place, save PNGs, or copy directly to clipboard.",
+    "Configure global screen capture, verify macOS Screen Recording permission, and browse app shortcuts.",
+  "settings.screenshot.group.appShortcuts": "Keyboard Shortcuts",
+  "settings.screenshot.appShortcuts.settings": "Open / close Settings",
+  "settings.screenshot.appShortcuts.leftSidebar": "Toggle Left Sidebar",
+  "settings.screenshot.appShortcuts.rightPanel": "Toggle Right Utility Panel",
+  "settings.screenshot.appShortcuts.coding": "Switch to Coding workspace",
+  "settings.screenshot.appShortcuts.notes": "Open standalone Notes",
+  "settings.screenshot.appShortcuts.canvas": "Open standalone Canvas",
+  "settings.screenshot.appShortcuts.backFromSettings": "Return to Workspace (from Settings)",
   "settings.screenshot.loading": "Loading settings…",
   "settings.screenshot.loadFailed": "Could not load screenshot settings",
   "settings.screenshot.refreshedToast": "Screen Recording permission refreshed",

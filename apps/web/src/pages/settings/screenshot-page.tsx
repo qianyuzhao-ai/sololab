@@ -6,7 +6,7 @@ import {
   type ScreenshotSettings,
 } from "@sololab/desktop/api";
 import { Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Scissors } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "../../components/ui/badge.tsx";
@@ -216,25 +216,56 @@ export function ScreenshotPage() {
     };
   }, [recording, settings, t, updateSettings]);
 
+  const appShortcuts = [
+    { label: t("settings.screenshot.appShortcuts.settings"), keys: ["⌘", ","] },
+    { label: t("settings.screenshot.appShortcuts.leftSidebar"), keys: ["⌘", "["] },
+    { label: t("settings.screenshot.appShortcuts.rightPanel"), keys: ["⌘", "]"] },
+    { label: t("settings.screenshot.appShortcuts.coding"), keys: ["⌘", "1"] },
+    { label: t("settings.screenshot.appShortcuts.notes"), keys: ["⌘", "2"] },
+    { label: t("settings.screenshot.appShortcuts.canvas"), keys: ["⌘", "3"] },
+    { label: t("settings.screenshot.appShortcuts.backFromSettings"), keys: ["Esc"] },
+  ];
+
+  const shortcutsSection = (
+    <SettingsGroup title={t("settings.screenshot.group.appShortcuts")}>
+      {appShortcuts.map((shortcut) => (
+        <SettingRow key={shortcut.label} title={shortcut.label}>
+          <KbdGroup>
+            {shortcut.keys.map((key) => (
+              <Kbd key={key}>{key}</Kbd>
+            ))}
+          </KbdGroup>
+        </SettingRow>
+      ))}
+    </SettingsGroup>
+  );
+
   if (!isDesktop) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         <header className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold">{t("settings.screenshot.title")}</h1>
-          <p className="m-0 text-sm text-muted-foreground">
+          <h1 className="m-0 text-xl font-semibold tracking-tight">
+            {t("settings.screenshot.title")}
+          </h1>
+          <p className="m-0 text-[13px] text-muted-foreground">
             {t("settings.screenshot.desktopOnlySubtitle")}
           </p>
         </header>
-        <p className="text-sm text-muted-foreground">{t("settings.screenshot.desktopOnlyHint")}</p>
+        <p className="m-0 text-xs text-muted-foreground">
+          {t("settings.screenshot.desktopOnlyHint")}
+        </p>
+        {shortcutsSection}
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">{t("settings.screenshot.title")}</h1>
-        <p className="m-0 text-sm text-muted-foreground">{t("settings.screenshot.subtitle")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">
+          {t("settings.screenshot.title")}
+        </h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.screenshot.subtitle")}</p>
       </header>
 
       {!settings ? (
@@ -284,6 +315,7 @@ export function ScreenshotPage() {
                   ref={recordButtonRef}
                   type="button"
                   size="sm"
+                  data-recording-shortcut={recording ? "true" : undefined}
                   variant={recording ? "default" : "outline"}
                   disabled={saving || !settings.enabled}
                   onClick={() => {
@@ -323,7 +355,7 @@ export function ScreenshotPage() {
             </SettingRow>
 
             {settings.shortcutConflict && (
-              <div className="py-2.5 text-xs text-amber-600 dark:text-amber-400">
+              <div className="px-4 py-2.5 text-xs text-amber-600 dark:text-amber-400">
                 {settings.shortcutConflict}
               </div>
             )}
@@ -378,6 +410,7 @@ export function ScreenshotPage() {
                   }
                 }}
               >
+                <Scissors aria-hidden="true" className="size-3.5" />
                 {t("settings.screenshot.captureNow.action")}
               </Button>
             </SettingRow>
@@ -393,6 +426,8 @@ export function ScreenshotPage() {
               </Button>
             </SettingRow>
           </SettingsGroup>
+
+          {shortcutsSection}
         </>
       )}
     </div>

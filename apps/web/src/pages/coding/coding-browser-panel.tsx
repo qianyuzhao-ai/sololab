@@ -31,12 +31,7 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { isRectBlockedByOverlays } from "../../lib/coding/browser-overlay.ts";
-import {
-  BROWSER_PREFS_KEY,
-  readBrowserPrefs,
-  VIEWPORTS,
-  type Viewport,
-} from "../../lib/coding/browser-prefs.ts";
+import { useBrowserPrefs, VIEWPORTS, type Viewport } from "../../lib/coding/browser-prefs.ts";
 import {
   appendConsoleError,
   errorLocation,
@@ -107,14 +102,7 @@ export function CodingBrowserPanel({
   onMetaChange?: (meta: { url: string; title: string; loading: boolean }) => void;
 } & CodingPanelControls) {
   const { t } = useT();
-  const [prefs, setPrefs] = useState(readBrowserPrefs);
-  useEffect(() => {
-    try {
-      localStorage.setItem(BROWSER_PREFS_KEY, JSON.stringify(prefs));
-    } catch {
-      // 存不了就只在这次生效。
-    }
-  }, [prefs]);
+  const [prefs, setPrefs] = useBrowserPrefs();
   // url 为空的是「新建标签页」：还没开网页，不建原生 WebView，显示本机服务列表。
   const [url, setUrl] = useState(initialUrl ?? "");
   const [title, setTitle] = useState("");

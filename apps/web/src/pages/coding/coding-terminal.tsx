@@ -13,30 +13,21 @@ import {
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import {
+  TERMINAL_CURSOR_STYLE_LABEL_KEYS as cursorStyleLabelKeys,
+  TERMINAL_CURSOR_STYLE_OPTIONS as cursorStyleOptions,
+  TERMINAL_SCROLLBACK_OPTIONS as scrollbackOptions,
+  type TerminalSettings,
+  useTerminalSettings,
+} from "../../lib/coding/terminal-prefs.ts";
+import {
   type TerminalEvent,
   terminalResize,
   terminalStart,
   terminalStop,
   terminalWrite,
 } from "../../lib/desktop.ts";
-import { formatLocaleNumber, type MessageKey, useT } from "../../lib/i18n/index.ts";
+import { formatLocaleNumber, useT } from "../../lib/i18n/index.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
-
-const terminalSettingsKey = "sololab.coding.terminalSettings";
-const cursorStyleLabelKeys = {
-  block: "coding.terminal.cursor.block",
-  underline: "coding.terminal.cursor.underline",
-  bar: "coding.terminal.cursor.bar",
-} as const satisfies Record<string, MessageKey>;
-const cursorStyleOptions = ["block", "underline", "bar"] as const;
-const scrollbackOptions = [1000, 5000, 10000, 50000];
-
-type TerminalSettings = {
-  cursorStyle: keyof typeof cursorStyleLabelKeys;
-  cursorBlink: boolean;
-  copyOnSelect: boolean;
-  scrollback: number;
-};
 
 type TerminalStatus =
   | { kind: "starting" }
@@ -44,57 +35,6 @@ type TerminalStatus =
   | { kind: "writeError" }
   | { kind: "startError" }
   | null;
-
-const defaultSettings: TerminalSettings = {
-  cursorStyle: "block",
-  cursorBlink: true,
-  copyOnSelect: false,
-  scrollback: 10000,
-};
-
-function readTerminalSettings(): TerminalSettings {
-  try {
-    const stored = JSON.parse(localStorage.getItem(terminalSettingsKey) ?? "null");
-    return {
-      cursorStyle:
-        stored?.cursorStyle === "underline" || stored?.cursorStyle === "bar"
-          ? stored.cursorStyle
-          : defaultSettings.cursorStyle,
-      cursorBlink: typeof stored?.cursorBlink === "boolean" ? stored.cursorBlink : true,
-      copyOnSelect: stored?.copyOnSelect === true,
-      scrollback: scrollbackOptions.includes(stored?.scrollback)
-        ? stored.scrollback
-        : defaultSettings.scrollback,
-    };
-  } catch {
-    return defaultSettings;
-  }
-}
-
-const settingsListeners = new Set<(next: TerminalSettings) => void>();
-
-function useTerminalSettings() {
-  const [settings, setSettings] = useState(readTerminalSettings);
-
-  useEffect(() => {
-    settingsListeners.add(setSettings);
-    return () => {
-      settingsListeners.delete(setSettings);
-    };
-  }, []);
-
-  const updateSettings = (updater: (current: TerminalSettings) => TerminalSettings) => {
-    const next = updater(settings);
-    try {
-      localStorage.setItem(terminalSettingsKey, JSON.stringify(next));
-    } catch {
-      // 存储不可用时，设置仍应用到当前终端。
-    }
-    for (const listener of settingsListeners) listener(next);
-  };
-
-  return [settings, updateSettings] as const;
-}
 
 export default function CodingTerminal({
   project,
