@@ -16,7 +16,7 @@ import {
   stripInjectedSkillsText,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
@@ -28,7 +28,6 @@ import {
   Mail,
   MailOpen,
   NotebookText,
-  PanelRight,
   Pencil,
   PenTool,
   Pin,
@@ -64,7 +63,6 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -3048,14 +3046,7 @@ export function CodingWorkspace({
   const isSplit = countPanes(workspace.root) > 1;
   const findTopLeftPaneId = (node: SplitLayoutNode): string =>
     node.type === "leaf" ? node.paneId : findTopLeftPaneId(node.children[0]);
-  const findTopRightPaneId = (node: SplitLayoutNode): string => {
-    if (node.type === "leaf") return node.paneId;
-    return findTopRightPaneId(
-      node.direction === "horizontal" ? node.children[1] : node.children[0],
-    );
-  };
   const topLeftPaneId = findTopLeftPaneId(workspace.root);
-  const topRightPaneId = findTopRightPaneId(workspace.root);
   const hasFloatingLayout = isSplit || (rightPanelVisible && !rightExpanded);
   const cardHeaderHeightClass = sidebarOpen ? "h-9 pb-1.5" : "h-11";
   const singleCardSurfaceClass =
@@ -3082,37 +3073,6 @@ export function CodingWorkspace({
       )}
     </CollapsedSidebarHeaderLead>
   ) : null;
-
-  const headerPanelControls = (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-          aria-label={
-            rightPanelOpen
-              ? t("coding.workspace.collapseRightPanel")
-              : t("coding.workspace.expandRightPanel")
-          }
-          aria-expanded={rightPanelOpen}
-          aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-          onClick={toggleRightPanel}
-        >
-          <PanelRight />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>
-        {rightPanelOpen
-          ? t("coding.workspace.collapseRightPanel")
-          : t("coding.workspace.expandRightPanel")}
-        <KbdGroup>
-          <Kbd>⌘</Kbd>
-          <Kbd>]</Kbd>
-        </KbdGroup>
-      </TooltipContent>
-    </Tooltip>
-  );
 
   return (
     <div
@@ -3165,20 +3125,16 @@ export function CodingWorkspace({
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
-                asChild
+                onClick={() => openRightFeature("notes")}
               >
-                <Link to="/notes">
-                  <NotebookText /> {t("shell.nav.notes")}
-                </Link>
+                <NotebookText /> {t("shell.nav.notes")}
               </Button>
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
-                asChild
+                onClick={() => openRightFeature("canvas")}
               >
-                <Link to="/canvas">
-                  <PenTool /> {t("shell.nav.canvas")}
-                </Link>
+                <PenTool /> {t("shell.nav.canvas")}
               </Button>
             </header>
             <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-2.5 pt-1 pb-2.5">
@@ -3347,9 +3303,6 @@ export function CodingWorkspace({
                         </span>
                       </div>
                     )}
-                    <div className="ml-auto flex shrink-0 items-center gap-1">
-                      {headerPanelControls}
-                    </div>
                   </header>
                 }
                 draggingPayload={draggingPayload}
@@ -3358,9 +3311,6 @@ export function CodingWorkspace({
                 renderPane={renderChatPane}
                 renderPaneHeaderLead={(pane) =>
                   !sidebarOpen && pane.id === topLeftPaneId ? collapsedLeadControls : null
-                }
-                renderPaneHeaderActions={(pane) =>
-                  pane.id === topRightPaneId ? headerPanelControls : null
                 }
                 onFocusPane={(paneId) => setWorkspace((current) => setFocusedPane(current, paneId))}
                 onClosePane={(paneId) => setWorkspace((current) => closePane(current, paneId))}
