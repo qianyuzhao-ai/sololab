@@ -3057,11 +3057,8 @@ export function CodingWorkspace({
   const findTopLeftPaneId = (node: SplitLayoutNode): string =>
     node.type === "leaf" ? node.paneId : findTopLeftPaneId(node.children[0]);
   const topLeftPaneId = findTopLeftPaneId(workspace.root);
-  const hasFloatingLayout = isSplit || (rightPanelVisible && !rightExpanded);
-  const useCompactCardHeader = sidebarOpen || hasFloatingLayout;
-  const cardHeaderHeightClass = useCompactCardHeader ? "h-9 pb-1.5" : "h-11";
-  const singleCardSurfaceClass =
-    sidebarOpen || hasFloatingLayout ? "rounded-xl border border-border" : "";
+  const cardHeaderHeightClass = "h-9 pb-1.5";
+  const singleCardSurfaceClass = "rounded-xl border border-border";
 
   const collapsedLeadControls = !sidebarOpen ? (
     <CollapsedSidebarHeaderLead>
@@ -3268,11 +3265,9 @@ export function CodingWorkspace({
               ? rightPanelVisible && !rightExpanded
                 ? "py-1.5"
                 : "py-1.5 pr-1.5"
-              : hasFloatingLayout
-                ? rightPanelVisible && !rightExpanded
-                  ? "py-1.5 pl-1.5"
-                  : "p-1.5"
-                : ""
+              : rightPanelVisible && !rightExpanded
+                ? "py-1.5 pl-1.5"
+                : "p-1.5"
           } ${rightExpanded ? "invisible" : ""}`}
         >
           <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -3286,7 +3281,7 @@ export function CodingWorkspace({
             >
               <CodingSplitView
                 workspace={workspace}
-                compactHeader={useCompactCardHeader}
+                compactHeader
                 singlePaneHeader={
                   <header
                     data-drag-region
