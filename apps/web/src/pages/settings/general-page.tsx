@@ -185,31 +185,32 @@ export function GeneralPage() {
           title={t("settings.general.scrollbar.title")}
           description={t("settings.general.scrollbar.description")}
         >
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            aria-label={t("settings.general.scrollbar.title")}
+          <Select
             value={preferences.scrollbarVisibility}
             onValueChange={(next) =>
               next && change({ scrollbarVisibility: next as ScrollbarVisibility })
             }
           >
-            {(
-              [
-                ["system", t("settings.general.scrollbar.system")],
-                ["hidden", t("settings.general.scrollbar.hidden")],
-              ] as const
-            ).map(([value, label]) => (
-              <ToggleGroupItem
-                key={value}
-                value={value}
-                aria-label={label}
-                className="h-7 px-2.5 text-xs"
-              >
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+            <SelectTrigger
+              size="sm"
+              aria-label={t("settings.general.scrollbar.title")}
+              className="w-36 bg-background text-xs font-medium dark:bg-card"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {(
+                [
+                  ["system", t("settings.general.scrollbar.system")],
+                  ["hidden", t("settings.general.scrollbar.hidden")],
+                ] as const
+              ).map(([value, label]) => (
+                <SelectItem key={value} value={value} className="text-xs">
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </SettingRow>
       </SettingsGroup>
 
