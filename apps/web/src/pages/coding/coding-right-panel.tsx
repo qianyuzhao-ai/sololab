@@ -625,7 +625,7 @@ export function CodingRightPanel({
                     else tabElementsRef.current.delete(tab.id);
                   }}
                   className={cn(
-                    "group/tab flex h-7 max-w-44 shrink-0 touch-none items-center rounded-md transition-colors select-none",
+                    "group/tab flex h-[26px] max-w-44 shrink-0 touch-none items-center rounded-[7px] transition-colors select-none",
                     canCloseAny && "pr-1",
                     isDragging
                       ? "relative z-10 bg-surface-elevated text-foreground ring-1 ring-border shadow-elevation-floating"

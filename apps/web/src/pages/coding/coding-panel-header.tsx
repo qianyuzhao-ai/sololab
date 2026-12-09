@@ -51,9 +51,9 @@ export function CodingPanelHeader({
     <SidebarHeader
       data-drag-region={titlebar || expanded ? "" : undefined}
       className={cn(
-        "shrink-0 flex-row items-center justify-between gap-1.5 py-0 pr-2.5",
-        avoidTrafficLights ? "pl-20" : "pl-2.5",
-        compactHeader ? "h-9 pb-1.5" : "h-11",
+        "shrink-0 flex-row items-center justify-between gap-1.5 pr-2.5",
+        avoidTrafficLights ? "pl-20" : "pl-2",
+        compactHeader ? "h-9 pt-1 pb-1" : "h-11 py-0",
       )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
