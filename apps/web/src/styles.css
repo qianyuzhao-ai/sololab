@@ -936,11 +936,15 @@
 }
 
 /* --------------------------------------------------------------------------
- * 画布（Excalidraw）视觉换肤
+ * 画布（Excalidraw）视觉换肤与多场景布局适配
  * 去掉默认高饱和紫色与偏蓝冷灰，统一接到 SoloLab 黑白灰语义 Token、圆角与克制阴影。
  * Excalidraw 样式是懒加载的，选择器挂在 [data-canvas-board] 下以保证稳定覆盖。
  * 注意：深色模式保持上游 --theme-filter 不动，避免影响画布内图形元素的颜色反转。
  * -------------------------------------------------------------------------- */
+[data-canvas-board] {
+  container-type: inline-size;
+}
+
 [data-canvas-board] .excalidraw {
   --ui-font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
@@ -1184,6 +1188,74 @@
 [data-canvas-board] .excalidraw .context-menu-item-separator {
   border-top: 1px solid var(--border);
   margin-block: 0.25rem;
+}
+
+/* 独立画布页收起侧栏时，左上角悬浮控制胶囊叠在画布上：宽屏仅下移左上菜单列，窄屏整体避让顶栏。 */
+[data-canvas-board][data-floating-chrome="true"] .excalidraw .App-menu_top__left {
+  padding-top: 2.75rem;
+}
+
+@container (max-width: 860px) {
+  [data-canvas-board][data-floating-chrome="true"] .excalidraw .FixedSideContainer_side_top {
+    top: 3.25rem;
+  }
+
+  [data-canvas-board][data-floating-chrome="true"] .excalidraw .App-menu_top__left {
+    padding-top: 0;
+  }
+}
+
+/* Coding 窄右边栏紧凑模式：收紧留白、按钮与顶栏间距，隐藏素材库文字标签，减少遮挡。 */
+[data-canvas-board][data-compact="true"] .excalidraw {
+  --editor-container-padding: 0.625rem;
+  --lg-button-size: 2rem;
+  --default-button-size: 1.875rem;
+  --lg-icon-size: 0.9375rem;
+  --default-icon-size: 0.875rem;
+}
+
+[data-canvas-board][data-compact="true"] .excalidraw .App-menu_top {
+  grid-gap: 0.5rem;
+}
+
+[data-canvas-board][data-compact="true"]
+  .excalidraw
+  .default-sidebar-trigger
+  .sidebar-trigger__label {
+  display: none;
+}
+
+[data-canvas-board][data-compact="true"] .excalidraw .App-toolbar__divider {
+  margin: 0;
+}
+
+/* 无论是否处于 compact，容器本身变窄时自动渐进收紧工具栏与左侧属性面板。 */
+@container (max-width: 720px) {
+  [data-canvas-board] .excalidraw {
+    --editor-container-padding: 0.625rem;
+    --lg-button-size: 2rem;
+    --default-button-size: 1.875rem;
+  }
+
+  [data-canvas-board] .excalidraw .App-menu_top {
+    grid-gap: 0.5rem;
+  }
+
+  [data-canvas-board] .excalidraw .default-sidebar-trigger .sidebar-trigger__label {
+    display: none;
+  }
+}
+
+@container (max-width: 620px) {
+  [data-canvas-board] .excalidraw .App-menu__left {
+    width: 11rem;
+    padding: 0.5rem;
+  }
+
+  [data-canvas-board] .excalidraw .App-toolbar .ToolIcon__keybinding,
+  [data-canvas-board] .excalidraw .HintViewer {
+    display: none;
+  }
 }
 
 @theme inline {

@@ -88,6 +88,9 @@ export default function ExcalidrawBoard({
   initialFiles,
   externalSync,
   visible = true,
+  compact = false,
+  floatingChrome = false,
+  viewModeEnabled = false,
   refreshKey,
   onSceneChange,
 }: {
@@ -97,6 +100,12 @@ export default function ExcalidrawBoard({
   initialFiles: CanvasFiles;
   externalSync?: CanvasExternalSync;
   visible?: boolean;
+  /** 窄面板（例如 Coding 右边栏）启用紧凑工具栏与留白。 */
+  compact?: boolean;
+  /** 独立画布页收起侧栏时顶部为悬浮胶囊，左上角画布控件需要避让。 */
+  floatingChrome?: boolean;
+  /** 只读预览模式：隐藏画图工具，避免看图拖拽时误触修改。 */
+  viewModeEnabled?: boolean;
   refreshKey?: string | number | boolean;
   onSceneChange: (payload: {
     elements: CanvasElement[];
@@ -201,11 +210,17 @@ export default function ExcalidrawBoard({
   );
 
   return (
-    <div data-canvas-board="" className="h-full w-full min-h-0 min-w-0">
+    <div
+      data-canvas-board=""
+      data-compact={compact ? "true" : undefined}
+      data-floating-chrome={floatingChrome ? "true" : undefined}
+      className="h-full w-full min-h-0 min-w-0"
+    >
       <Excalidraw
         name={title}
         theme={dark ? "dark" : "light"}
         langCode={locale === "en" ? "en" : "zh-CN"}
+        viewModeEnabled={viewModeEnabled}
         UIOptions={EXCALIDRAW_UI_OPTIONS}
         initialData={initialData}
         excalidrawAPI={(api) => {

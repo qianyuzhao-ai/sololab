@@ -10,6 +10,10 @@ export const canvasZhCN = {
   "canvas.empty": "暂无画布",
   "canvas.rename": "重命名画布",
   "canvas.delete": "删除画布",
+  "canvas.deleteConfirmTitle": "删除画布「{title}」？",
+  "canvas.deleteConfirmDescription": "删除后无法恢复。",
+  "canvas.deleteConfirmDescriptionWithCount": "这张画布里还有 {count} 个元素，删除后无法恢复。",
+  "canvas.deleteConfirmAction": "删除",
   "canvas.error.save": "保存画布失败",
   "canvas.error.load": "读取画布失败",
   "canvas.error.create": "新建画布失败",
@@ -30,6 +34,12 @@ export const canvasEn = {
   "canvas.empty": "No canvases yet",
   "canvas.rename": "Rename canvas",
   "canvas.delete": "Delete canvas",
+  "canvas.deleteConfirmTitle": 'Delete "{title}"?',
+  "canvas.deleteConfirmDescription":
+    "This canvas will be permanently deleted and cannot be recovered.",
+  "canvas.deleteConfirmDescriptionWithCount":
+    "This canvas contains {count} elements. Deleting it cannot be undone.",
+  "canvas.deleteConfirmAction": "Delete",
   "canvas.error.save": "Could not save canvas",
   "canvas.error.load": "Could not load canvas",
   "canvas.error.create": "Could not create canvas",
