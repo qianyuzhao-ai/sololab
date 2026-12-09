@@ -3353,28 +3353,10 @@ export function CodingWorkspace({
                 >
                   {collapsedLeadControls}
                   {!sidebarOpen && (
-                    <Button variant="ghost" size="sm" onClick={closePluginsView}>
+                    <Button variant="ghost" size="xs" onClick={closePluginsView}>
                       {t("coding.workspace.backToChat")}
                     </Button>
                   )}
-                  <span
-                    className="flex items-center gap-1.5 text-[13px] font-medium"
-                    data-drag-region
-                  >
-                    {pluginsContextProject ? (
-                      <>
-                        <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
-                        {t("coding.workspace.contextBudgetTitle", {
-                          project: projectName(pluginsContextProject),
-                        })}
-                      </>
-                    ) : (
-                      <>
-                        <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-                        {t("coding.workspace.plugins")}
-                      </>
-                    )}
-                  </span>
                 </header>
                 <CodingPluginsPage
                   projectPath={pluginsContextProject}

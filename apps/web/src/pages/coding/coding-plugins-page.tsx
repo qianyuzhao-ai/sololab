@@ -53,7 +53,6 @@ import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
-import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
 import { findLocalMcp } from "../../lib/coding/local-mcps.ts";
 import { externalMcpToShareJson } from "../../lib/coding/mcp-plugins.ts";
 import { refreshAgentStatus } from "../../lib/coding/use-agent.tsx";
@@ -1095,12 +1094,14 @@ export function CodingPluginsView({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="shrink-0 border-b border-border px-6 py-4">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3">
+      <div className="shrink-0 border-b border-border/60 px-6 pt-2 pb-4">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-3">
-                <h1 className="m-0 text-xl font-semibold">{translate("plugins.page.title")}</h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="m-0 text-xl font-semibold tracking-tight">
+                  {translate("plugins.page.title")}
+                </h1>
                 <Tabs
                   value={tab}
                   onValueChange={(value) => {
@@ -1110,9 +1111,13 @@ export function CodingPluginsView({
                   }}
                 >
                   <TabsList aria-label={translate("plugins.page.tabsAria")}>
-                    <TabsTrigger value="mcp">MCP</TabsTrigger>
-                    <TabsTrigger value="skills">Skills</TabsTrigger>
-                    <TabsTrigger value="context">
+                    <TabsTrigger value="mcp" className="text-xs">
+                      MCP
+                    </TabsTrigger>
+                    <TabsTrigger value="skills" className="text-xs">
+                      Skills
+                    </TabsTrigger>
+                    <TabsTrigger value="context" className="text-xs">
                       {translate("plugins.page.tabContext")}
                     </TabsTrigger>
                   </TabsList>
@@ -1159,9 +1164,9 @@ export function CodingPluginsView({
                         variant={isOver || isHigh ? "outline" : "secondary"}
                         className={`font-mono font-normal ${
                           isOver
-                            ? "border-destructive/50 bg-destructive/10 text-destructive"
+                            ? "border-status-error/40 bg-status-error-subtle text-status-error"
                             : isHigh
-                              ? "border-amber-600/50 bg-amber-500/10 text-amber-700 dark:border-amber-400/50 dark:text-amber-300"
+                              ? "border-status-warning/40 bg-status-warning-subtle text-status-warning"
                               : ""
                         }`}
                       >
@@ -1171,7 +1176,7 @@ export function CodingPluginsView({
                     );
                   })()}
               </div>
-              <p className="m-0 text-sm text-muted-foreground">
+              <p className="m-0 text-[13px] text-muted-foreground">
                 {tab === "mcp"
                   ? translate("plugins.page.descMcp")
                   : tab === "skills"
@@ -1281,34 +1286,35 @@ export function CodingPluginsView({
 
           {tab === "mcp" ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                aria-label={translate("plugins.page.filterAria")}
+              <Tabs
                 value={section}
                 onValueChange={(value) => {
-                  if (value) setSection(value as SectionFilter);
+                  if (value === "builtins" || value === "externals") {
+                    setSection(value);
+                  }
                 }}
               >
-                <ToggleGroupItem value="builtins">
-                  {translate("plugins.page.filterBuiltins", { count: builtins.length })}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="externals">
-                  {translate("plugins.page.filterExternals", { count: externals.length })}
-                </ToggleGroupItem>
-              </ToggleGroup>
+                <TabsList aria-label={translate("plugins.page.filterAria")}>
+                  <TabsTrigger value="builtins" className="text-xs">
+                    {translate("plugins.page.filterBuiltins", { count: builtins.length })}
+                  </TabsTrigger>
+                  <TabsTrigger value="externals" className="text-xs">
+                    {translate("plugins.page.filterExternals", { count: externals.length })}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
 
               <div className="relative ml-auto min-w-52 flex-1 sm:max-w-72">
                 <Search
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                 />
                 <Input
                   aria-label={translate("plugins.page.searchMcpAria")}
                   placeholder={translate("plugins.page.searchMcpPlaceholder")}
                   value={keyword}
                   onChange={(event) => setKeyword(event.target.value)}
-                  className="h-8 pl-8 text-sm"
+                  className="h-8 bg-surface-elevated/60 pl-8 text-xs"
                 />
               </div>
             </div>
@@ -1327,12 +1333,12 @@ export function CodingPluginsView({
             />
           ) : null}
         </div>
-      </header>
+      </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           {!isDesktop && !onSaveExternal && !onCreateSkill && (
-            <p className="m-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <p className="m-0 rounded-xl border border-border/75 bg-surface-elevated/60 px-3.5 py-2.5 text-xs text-muted-foreground">
               {translate("plugins.page.browserPreviewNotice")}
             </p>
           )}
@@ -1412,7 +1418,7 @@ export function CodingPluginsView({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-col gap-0.5">
-                          <h2 className="m-0 text-base font-medium">
+                          <h2 className="m-0 text-sm font-semibold text-foreground">
                             {translate("plugins.page.builtinsHeading")}
                           </h2>
                           <p className="m-0 text-xs text-muted-foreground">
@@ -1452,13 +1458,13 @@ export function CodingPluginsView({
                             return (
                               <Card
                                 key={item.id}
-                                className={`gap-0 py-0 ring-0 transition-colors ${
+                                className={`gap-0 rounded-xl border py-0 shadow-none ring-0 transition-colors ${
                                   item.running
-                                    ? "border-foreground/15 bg-muted/60"
-                                    : "border-border bg-muted/25"
+                                    ? "border-border/75 bg-surface-elevated/70"
+                                    : "border-border/60 bg-surface-elevated/35"
                                 }`}
                               >
-                                <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                                <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
                                   <div className="flex min-w-0 items-center gap-2.5">
                                     <McpMentionIcon server={item.id} />
                                     <span className="truncate text-sm font-medium">{label}</span>
@@ -1493,18 +1499,18 @@ export function CodingPluginsView({
                                       aria-hidden="true"
                                       className={`size-2 rounded-full ${
                                         item.running
-                                          ? "bg-emerald-600 dark:bg-emerald-400"
+                                          ? "bg-status-success"
                                           : item.error
-                                            ? "bg-destructive"
+                                            ? "bg-status-error"
                                             : "bg-muted-foreground/50"
                                       }`}
                                     />
                                     <span
                                       className={
                                         item.running
-                                          ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                          ? "font-medium text-status-success"
                                           : item.error
-                                            ? "font-medium text-destructive"
+                                            ? "font-medium text-status-error"
                                             : "text-muted-foreground"
                                       }
                                     >
@@ -1517,7 +1523,7 @@ export function CodingPluginsView({
                                     {fallbackPortUsed && (
                                       <Badge
                                         variant="outline"
-                                        className="border-amber-600/50 px-1.5 py-0 text-[10px] text-amber-600 dark:border-amber-400/50 dark:text-amber-400"
+                                        className="border-status-warning/40 bg-status-warning-subtle px-1.5 py-0 text-[10px] text-status-warning"
                                       >
                                         {translate("plugins.page.fallbackPortBadge", {
                                           preferred: item.preferredPort,
@@ -1542,7 +1548,7 @@ export function CodingPluginsView({
                                     <p className="m-0 text-xs text-destructive">{item.error}</p>
                                   )}
 
-                                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5 py-1.5">
+                                  <div className="flex items-center gap-1.5 rounded-lg border border-border/65 bg-background px-2.5 py-1.5">
                                     <code
                                       data-selectable
                                       className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
@@ -1610,7 +1616,7 @@ export function CodingPluginsView({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-col gap-0.5">
-                          <h2 className="m-0 text-base font-medium">
+                          <h2 className="m-0 text-sm font-semibold text-foreground">
                             {translate("plugins.page.externalsHeading")}
                           </h2>
                           <p className="m-0 text-xs text-muted-foreground">
@@ -1640,44 +1646,36 @@ export function CodingPluginsView({
                       </div>
 
                       {externals.length === 0 ? (
-                        <Card className="border-dashed border-border bg-muted/20 py-0 ring-0">
-                          <CardContent className="p-0">
-                            <Empty className="py-10">
-                              <EmptyHeader>
-                                <EmptyMedia variant="icon">
-                                  <Plug aria-hidden="true" />
-                                </EmptyMedia>
-                                <EmptyTitle>
-                                  {translate("plugins.page.emptyExternalsTitle")}
-                                </EmptyTitle>
-                                <EmptyDescription>
-                                  {translate("plugins.page.emptyExternalsDesc")}
-                                </EmptyDescription>
-                              </EmptyHeader>
-                              <EmptyContent className="flex-row justify-center">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  disabled={!isDesktop && !onSaveExternal}
-                                  onClick={() => setFormState({ open: true, mode: "form" })}
-                                >
-                                  <Plus aria-hidden="true" />{" "}
-                                  {translate("plugins.page.addExternalMcp")}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={!isDesktop && !onImportExternals}
-                                  onClick={() => setFormState({ open: true, mode: "import" })}
-                                >
-                                  <FileJson aria-hidden="true" />{" "}
-                                  {translate("plugins.page.importJson")}
-                                </Button>
-                              </EmptyContent>
-                            </Empty>
-                          </CardContent>
-                        </Card>
+                        <Empty className="rounded-xl border border-dashed border-border py-10">
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              <Plug aria-hidden="true" />
+                            </EmptyMedia>
+                            <EmptyTitle>{translate("plugins.page.emptyExternalsTitle")}</EmptyTitle>
+                            <EmptyDescription>
+                              {translate("plugins.page.emptyExternalsDesc")}
+                            </EmptyDescription>
+                          </EmptyHeader>
+                          <EmptyContent className="flex-row justify-center">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={!isDesktop && !onSaveExternal}
+                              onClick={() => setFormState({ open: true, mode: "form" })}
+                            >
+                              <Plus aria-hidden="true" /> {translate("plugins.page.addExternalMcp")}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!isDesktop && !onImportExternals}
+                              onClick={() => setFormState({ open: true, mode: "import" })}
+                            >
+                              <FileJson aria-hidden="true" /> {translate("plugins.page.importJson")}
+                            </Button>
+                          </EmptyContent>
+                        </Empty>
                       ) : filteredExternals.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
                           {translate("plugins.page.noMatchingExternals")}
@@ -1774,13 +1772,13 @@ export function CodingPluginsView({
                             return (
                               <Card
                                 key={server.id}
-                                className={`gap-0 py-0 ring-0 transition-colors ${
+                                className={`gap-0 rounded-xl border py-0 shadow-none ring-0 transition-colors ${
                                   server.enabled
-                                    ? "border-foreground/15 bg-muted/60"
-                                    : "border-border bg-muted/25"
+                                    ? "border-border/75 bg-surface-elevated/70"
+                                    : "border-border/60 bg-surface-elevated/35"
                                 }`}
                               >
-                                <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                                <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
                                   <div className="flex min-w-0 items-center gap-2">
                                     <Plug
                                       aria-hidden="true"
@@ -1797,8 +1795,8 @@ export function CodingPluginsView({
                                     </Badge>
                                     {isOAuthAuthorized && (
                                       <Badge
-                                        variant="secondary"
-                                        className="shrink-0 px-1.5 py-0 text-[10px] text-emerald-700 dark:text-emerald-300"
+                                        variant="outline"
+                                        className="shrink-0 border-status-success/40 bg-status-success-subtle px-1.5 py-0 text-[10px] text-status-success"
                                       >
                                         {translate("plugins.page.badgeAuthorized")}
                                       </Badge>
@@ -1836,14 +1834,14 @@ export function CodingPluginsView({
                                       aria-hidden="true"
                                       className={`size-2 rounded-full ${
                                         server.enabled
-                                          ? "bg-emerald-600 dark:bg-emerald-400"
+                                          ? "bg-status-success"
                                           : "bg-muted-foreground/50"
                                       }`}
                                     />
                                     <span
                                       className={
                                         server.enabled
-                                          ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                          ? "font-medium text-status-success"
                                           : "text-muted-foreground"
                                       }
                                     >
@@ -1858,7 +1856,7 @@ export function CodingPluginsView({
                                     )}
                                   </div>
 
-                                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-background/70 px-2.5 py-1.5">
+                                  <div className="flex items-center gap-1.5 rounded-lg border border-border/65 bg-background px-2.5 py-1.5">
                                     <code
                                       data-selectable
                                       title={summary}
@@ -2022,7 +2020,7 @@ function ToolListSection({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2 text-xs">
+      <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs">
         <CollapsibleTrigger
           disabled={!probe?.ok || probe.tools.length === 0}
           className="group/tools flex min-w-0 items-center gap-1 text-left text-muted-foreground enabled:cursor-pointer enabled:hover:text-foreground disabled:cursor-default"
@@ -2092,7 +2090,7 @@ function ToolListSection({
 
       {probe?.ok && probe.tools.length > 0 && (
         <CollapsibleContent className="pt-2">
-          <ul className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-border bg-background/70 p-2.5">
+          <ul className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border/65 bg-background p-2.5">
             {probe.tools.map((tool) => {
               const tooltip = [
                 tool.title && tool.title !== tool.name ? tool.title : undefined,

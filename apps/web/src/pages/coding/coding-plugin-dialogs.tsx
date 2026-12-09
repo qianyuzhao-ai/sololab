@@ -184,10 +184,10 @@ export function ExposeMcpDialog({
                 <label
                   key={item.id}
                   htmlFor={`expose-${item.id}`}
-                  className={`flex items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-sm transition-colors ${
+                  className={`flex items-center gap-2.5 rounded-lg border border-border/65 px-3 py-2 text-sm transition-colors ${
                     disabled
-                      ? "cursor-not-allowed bg-muted/30 opacity-60"
-                      : "cursor-pointer bg-muted/50 hover:bg-muted"
+                      ? "cursor-not-allowed bg-background/60 opacity-60"
+                      : "cursor-pointer bg-background hover:bg-accent/55"
                   }`}
                 >
                   <Checkbox
@@ -213,8 +213,8 @@ export function ExposeMcpDialog({
           <label htmlFor={targetSelectId} className="text-xs font-medium text-muted-foreground">
             {t("plugins.expose.configHeading")}
           </label>
-          <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-muted/40">
-            <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/60 px-2.5 py-1.5">
+          <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border/65 bg-background">
+            <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface-elevated/70 px-2.5 py-1.5">
               <div className="flex min-w-0 items-center gap-2">
                 <Select
                   value={target}
@@ -224,7 +224,7 @@ export function ExposeMcpDialog({
                     id={targetSelectId}
                     size="sm"
                     aria-label={t("plugins.expose.targetAppAria")}
-                    className="h-7 bg-background text-xs font-medium shadow-none dark:bg-background/60 dark:hover:bg-background/80"
+                    className="h-7 text-xs font-medium shadow-none"
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -729,7 +729,7 @@ export function ExternalMcpFormDialog({
             }}
           />
           {oauthAuthorized && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-600/35 bg-emerald-600/10 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-400/35 dark:text-emerald-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-success/35 bg-status-success-subtle px-3 py-2 text-xs text-status-success">
               <span>{t("plugins.extDialog.oauthBanner")}</span>
               <div className="flex items-center gap-1.5">
                 <Button
@@ -766,10 +766,10 @@ export function ExternalMcpFormDialog({
         <div
           className={`min-w-0 rounded-lg border px-3 py-2.5 text-xs ${
             probeResult.ok
-              ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300"
+              ? "border-status-success/40 bg-status-success-subtle text-status-success"
               : probeResult.authRequired
-                ? "border-amber-600/40 bg-amber-500/10 text-amber-700 dark:border-amber-400/40 dark:text-amber-300"
-                : "border-destructive/40 bg-destructive/10 text-destructive"
+                ? "border-status-warning/40 bg-status-warning-subtle text-status-warning"
+                : "border-status-error/40 bg-status-error-subtle text-status-error"
           }`}
         >
           {probeResult.ok ? (
@@ -788,7 +788,7 @@ export function ExternalMcpFormDialog({
                         variant="secondary"
                         data-selectable
                         title={tool.description || tool.name}
-                        className="h-auto max-w-full rounded px-1.5 py-0.5 font-mono text-[11px] font-normal text-foreground"
+                        className="h-auto max-w-full rounded-md px-1.5 py-0.5 font-mono text-[11px] font-normal text-foreground"
                       >
                         <span className="truncate">{tool.name}</span>
                       </Badge>
@@ -856,7 +856,7 @@ export function ExternalMcpFormDialog({
       {parsedImport.error && <FieldError>{parsedImport.error}</FieldError>}
 
       {parsedImport.items.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-3">
+        <div className="flex flex-col gap-2 rounded-lg border border-border/65 bg-background p-3">
           <div className="text-xs font-medium">
             {t("plugins.extDialog.willImportCount", { count: parsedImport.items.length })}
           </div>
@@ -880,7 +880,7 @@ export function ExternalMcpFormDialog({
       )}
 
       {parsedImport.warnings.length > 0 && (
-        <div className="rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+        <div className="rounded-lg border border-status-warning/40 bg-status-warning-subtle px-3 py-2 text-xs text-status-warning">
           {parsedImport.warnings.map((warning) => (
             <p key={warning} className="m-0">
               {warning}
@@ -998,10 +998,7 @@ export function RemoveExternalMcpDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            className="bg-destructive text-white hover:bg-destructive/90"
-            onClick={() => target && onConfirm(target)}
-          >
+          <AlertDialogAction variant="destructive" onClick={() => target && onConfirm(target)}>
             {t("common.delete")}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -35,8 +35,8 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "../../components/ui/field.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
-import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.tsx";
 import { t as translateGlobal, useT } from "../../lib/i18n/index.ts";
 
 function formatFileSize(bytes: number): string {
@@ -134,7 +134,7 @@ export function SkillDetailDialog({
           </p>
         ) : detail ? (
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/65 bg-background px-3 py-2">
               <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
               <code
                 data-selectable
@@ -180,7 +180,7 @@ export function SkillDetailDialog({
             )}
 
             {detail.extraFiles.length > 0 && (
-              <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/25 p-3">
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/65 bg-background p-3">
                 <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
                   <span>
                     {t("plugins.skillDialog.extraFilesHeading", {
@@ -205,7 +205,7 @@ export function SkillDetailDialog({
                     return (
                       <li
                         key={file.relativePath}
-                        className="flex items-center justify-between gap-2 rounded px-1.5 py-0.5 hover:bg-muted/60"
+                        className="flex items-center justify-between gap-2 rounded-md px-1.5 py-0.5 hover:bg-accent/60"
                       >
                         <code data-selectable className="min-w-0 flex-1 truncate font-mono">
                           {file.relativePath}
@@ -243,20 +243,21 @@ export function SkillDetailDialog({
 
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <ToggleGroup
-                  type="single"
-                  variant="outline"
-                  size="sm"
+                <Tabs
                   value={viewMode}
                   onValueChange={(value) => {
                     if (value === "rendered" || value === "raw") setViewMode(value);
                   }}
                 >
-                  <ToggleGroupItem value="rendered">
-                    {t("plugins.skillDialog.viewRendered")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="raw">{t("plugins.skillDialog.viewRaw")}</ToggleGroupItem>
-                </ToggleGroup>
+                  <TabsList>
+                    <TabsTrigger value="rendered" className="text-xs">
+                      {t("plugins.skillDialog.viewRendered")}
+                    </TabsTrigger>
+                    <TabsTrigger value="raw" className="text-xs">
+                      {t("plugins.skillDialog.viewRaw")}
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
                 <Button
                   type="button"
                   variant="outline"
@@ -276,7 +277,7 @@ export function SkillDetailDialog({
               </div>
 
               {viewMode === "rendered" ? (
-                <div className="max-h-96 overflow-y-auto rounded-lg border border-border bg-muted/30 p-3.5 text-sm leading-relaxed">
+                <div className="max-h-96 overflow-y-auto rounded-lg border border-border/65 bg-background p-3.5 text-sm leading-relaxed">
                   {detail.body.trim() ? (
                     <Markdown text={detail.body} />
                   ) : (
@@ -288,7 +289,7 @@ export function SkillDetailDialog({
               ) : (
                 <pre
                   data-selectable
-                  className="m-0 max-h-96 overflow-auto rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap"
+                  className="m-0 max-h-96 overflow-auto rounded-lg border border-border/65 bg-background p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap"
                 >
                   {detail.rawContent}
                 </pre>
@@ -607,7 +608,6 @@ export function ImportSkillDialog({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={!onPickSource}
               onClick={() => void handlePickFolder()}
             >
@@ -624,7 +624,7 @@ export function ImportSkillDialog({
 
         {inspectResult &&
           (inspectResult.valid ? (
-            <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3 text-xs">
+            <div className="flex flex-col gap-1.5 rounded-lg border border-border/65 bg-background p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground">{inspectResult.name}</span>
                 {inspectResult.extraFileCount > 0 && (
@@ -710,10 +710,7 @@ export function RemoveSkillDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction
-            className="bg-destructive text-white hover:bg-destructive/90"
-            onClick={() => target && onConfirm(target)}
-          >
+          <AlertDialogAction variant="destructive" onClick={() => target && onConfirm(target)}>
             {target?.isSymlink ? t("plugins.skills.actionRemoveSymlink") : t("common.delete")}
           </AlertDialogAction>
         </AlertDialogFooter>
