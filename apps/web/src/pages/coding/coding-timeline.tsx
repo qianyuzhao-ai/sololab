@@ -106,6 +106,38 @@ import { CodingSubagentsCard } from "./coding-subagents-card.tsx";
 
 type Resend = (input: AgentPromptInput[]) => Promise<boolean>;
 
+/**
+ * 判断一条模型正文是否属于执行过程中的阶段性「进度更新」：
+ * - 后面已经出现更新的模型正文；
+ * - 或者后面紧跟着新的思考/工具调用等执行过程（例如运行中后台任务唤醒续跑）。
+ * 注意：紧跟结构化问卷卡片（非 activity 分组）的引导正文不属于进度更新。
+ */
+export function isAgentMessageProgress({
+  isLatestMessage,
+  hasFollowingActivity,
+}: {
+  isLatestMessage: boolean;
+  hasFollowingActivity: boolean;
+}): boolean {
+  return !isLatestMessage || hasFollowingActivity;
+}
+
+/**
+ * 判断模型正文下方是否展示操作栏（复制按钮、耗时与回复时间）：
+ * 仅在整轮回复已结束且不是中间「进度更新」时展示，避免执行过程中的阶段回复露出复制按钮。
+ */
+export function shouldShowAgentMessageFooter({
+  hasText,
+  isProgress,
+  isRunning,
+}: {
+  hasText: boolean;
+  isProgress: boolean;
+  isRunning: boolean;
+}): boolean {
+  return hasText && !isProgress && !isRunning;
+}
+
 export function CodingTimeline({
   items,
   isRunning = false,
@@ -385,15 +417,19 @@ export function CodingTimeline({
           const itemQuestions = questionsByItemId.get(item.id);
           const isInteractiveQuestion =
             item.id === openQuestionId || (isRunning && item.id === runningQuestionId);
+          const hasFollowingActivity = groups.slice(index + 1).some((group) => group.activity);
+          const isProgressMessage =
+            item.type === "agentMessage" &&
+            isAgentMessageProgress({
+              isLatestMessage: latestMessage?.type === "agentMessage" && item === latestMessage,
+              hasFollowingActivity,
+            });
           return (
             <Fragment key={item.id}>
               <TimelineItem
                 item={item}
-                progress={
-                  item.type === "agentMessage" &&
-                  latestMessage?.type === "agentMessage" &&
-                  item !== latestMessage
-                }
+                progress={isProgressMessage}
+                hideFooter={isRunning}
                 questions={itemQuestions}
                 questionAnswers={
                   !isInteractiveQuestion
@@ -929,6 +965,7 @@ function renderContentBlock(block: ContentBlock, index: number): ReactNode {
 function TimelineItem({
   item,
   progress,
+  hideFooter,
   hideDuration,
   questions,
   questionAnswers,
@@ -938,6 +975,7 @@ function TimelineItem({
 }: {
   item: AgentTimelineItem;
   progress?: boolean;
+  hideFooter?: boolean;
   hideDuration?: boolean;
   questions?: CodingQuestion[];
   questionAnswers?: Readonly<Record<string, readonly string[]>>;
@@ -971,7 +1009,11 @@ function TimelineItem({
                   {mediaBlocks.map((block, index) => renderContentBlock(block, index))}
                 </div>
               )}
-              {item.text && !progress && (
+              {shouldShowAgentMessageFooter({
+                hasText: Boolean(item.text),
+                isProgress: Boolean(progress),
+                isRunning: Boolean(hideFooter),
+              }) && (
                 <MessageFooter className="gap-2 px-0 [@media(hover:hover)]:opacity-0 group-hover/agent-message:opacity-100 group-focus-within/agent-message:opacity-100">
                   <CopyMessageButton text={item.text} />
                   {!hideDuration && duration !== undefined && (
