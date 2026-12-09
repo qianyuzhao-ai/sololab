@@ -228,6 +228,7 @@ function BrowserPreviewCanvas({
         <div className="relative flex min-h-0 flex-1">
           <Suspense fallback={<BoardLoadingFallback />}>
             <ExcalidrawBoard
+              title={t("canvas.title")}
               initialElements={[]}
               initialAppState={{}}
               initialFiles={{}}
@@ -765,6 +766,7 @@ function DesktopCanvasWorkspace({
             <Suspense fallback={<BoardLoadingFallback />}>
               <ExcalidrawBoard
                 key={activeDoc.id}
+                title={activeDoc.title}
                 initialElements={activeDoc.elements}
                 initialAppState={activeDoc.appState}
                 initialFiles={activeDoc.files}
