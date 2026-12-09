@@ -706,9 +706,40 @@
   text-decoration-color: var(--foreground);
 }
 
+/* Coding 工作台字号档位（紧凑 12px / 标准 14px / 大号 16px），只作用于 Coding 会话主区。 */
+[data-coding-text-scale] [data-slot="message"],
+[data-coding-text-scale] [data-slot="bubble-content"],
+[data-coding-text-scale] [data-slot="markdown"] {
+  font-size: var(--coding-font-size, 14px);
+}
+
+[data-coding-text-scale] [data-slot="markdown"] h3 {
+  font-size: 1.25em;
+}
+
+[data-coding-text-scale] [data-slot="markdown"] h4 {
+  font-size: 1.1em;
+}
+
+[data-coding-text-scale] [data-slot="markdown"] h5,
+[data-coding-text-scale] [data-slot="markdown"] h6 {
+  font-size: 1em;
+}
+
+[data-coding-text-scale] [data-slot="code-block-content"] {
+  font-size: var(--coding-code-font-size, 13px);
+}
+
+[data-coding-text-scale] [data-slot="input-group-control"] {
+  font-size: var(--coding-font-size, 14px);
+  line-height: 1.5;
+}
+
 :root {
   /* 基础圆角 8px（对齐 Figma radius/control），Tailwind 阶梯正好落到 4/6/8/12/16/20/24px */
   --radius: 0.5rem;
+  --coding-font-size: 14px;
+  --coding-code-font-size: 13px;
   --background: #ffffff;
   --foreground: #000000;
   --card: #ffffff;

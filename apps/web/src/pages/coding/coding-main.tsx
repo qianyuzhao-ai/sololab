@@ -1301,6 +1301,7 @@ function CodingMainContent({
   return (
     <section
       ref={sectionRef}
+      data-coding-text-scale
       aria-label={t("coding.main.sessionAria")}
       className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       {...dropHandlers}

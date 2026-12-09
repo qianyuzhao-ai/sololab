@@ -103,15 +103,26 @@ export const commonZhCN = {
   "settings.layout.unsaved.keepEditing": "继续编辑",
   "settings.layout.unsaved.discard": "放弃并离开",
 
-  // 设置：外观与使用（GeneralPage）
-  "settings.general.title": "外观与使用",
-  "settings.general.subtitle": "调整 SoloLab 的全局外观与版本更新。",
+  // 设置：外观与排版（GeneralPage）
+  "settings.general.title": "外观与排版",
+  "settings.general.subtitle": "调整界面配色、语言、Coding 文字大小、阅读宽度与桌面通知。",
+  "settings.general.group.interface": "界面",
+  "settings.general.group.typographyLayout": "文字与排版",
   "settings.general.group.appearance": "外观",
   "settings.general.theme.title": "界面配色",
   "settings.general.theme.description": "选择 SoloLab 的显示主题。",
   "settings.general.theme.system": "跟随系统",
   "settings.general.theme.light": "浅色",
   "settings.general.theme.dark": "深色",
+  "settings.general.codingFontSize.title": "Coding 文字大小",
+  "settings.general.codingFontSize.description":
+    "调节 Coding 工作台的消息正文、行内代码与输入框文字大小。",
+  "settings.general.codingFontSize.compact": "紧凑",
+  "settings.general.codingFontSize.standard": "标准",
+  "settings.general.codingFontSize.large": "大号",
+  "settings.general.codingFontSize.previewLabel": "实时预览 · Coding 工作台",
+  "settings.general.codingFontSize.previewSample":
+    "已更新消息正文、行内代码与输入框的排版比例，切换后立即生效。",
   "settings.general.codingWidth.title": "Coding 内容宽度",
   "settings.general.codingWidth.description":
     "调整 Coding 对话消息与输入框的最大宽度，也可在 Coding 顶栏随时切换。",
@@ -320,15 +331,27 @@ export const commonEn = {
   "settings.layout.unsaved.keepEditing": "Keep editing",
   "settings.layout.unsaved.discard": "Discard & leave",
 
-  // 设置：外观与使用（GeneralPage）
-  "settings.general.title": "Appearance & General",
-  "settings.general.subtitle": "Customize SoloLab appearance, language, and app updates.",
+  // 设置：外观与排版（GeneralPage）
+  "settings.general.title": "Appearance & Typography",
+  "settings.general.subtitle":
+    "Customize color theme, interface language, Coding text scale, reading widths, and desktop notifications.",
+  "settings.general.group.interface": "Interface",
+  "settings.general.group.typographyLayout": "Typography & Layout",
   "settings.general.group.appearance": "Appearance",
   "settings.general.theme.title": "Theme",
   "settings.general.theme.description": "Choose how SoloLab looks.",
   "settings.general.theme.system": "System",
   "settings.general.theme.light": "Light",
   "settings.general.theme.dark": "Dark",
+  "settings.general.codingFontSize.title": "Coding text size",
+  "settings.general.codingFontSize.description":
+    "Adjusts message prose, inline code, and composer text size in the Coding workspace.",
+  "settings.general.codingFontSize.compact": "Compact",
+  "settings.general.codingFontSize.standard": "Standard",
+  "settings.general.codingFontSize.large": "Large",
+  "settings.general.codingFontSize.previewLabel": "Live Preview · Coding Workbench",
+  "settings.general.codingFontSize.previewSample":
+    "Updated message prose, inline code, and composer text scale across Coding panes.",
   "settings.general.codingWidth.title": "Coding content width",
   "settings.general.codingWidth.description":
     "Maximum width of Coding messages and composer. Also available from the Coding top bar.",
