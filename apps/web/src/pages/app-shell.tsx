@@ -258,24 +258,22 @@ export function SidebarFooterBar() {
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
+            type="button"
             variant="ghost"
             size="icon-sm"
+            aria-label={t("shell.nav.settings")}
             className="relative text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            asChild
+            onClick={() => {
+              void navigate({ to: "/settings/general", state: { settingsReturnTo: href } });
+            }}
           >
-            <Link
-              to="/settings/general"
-              state={{ settingsReturnTo: href }}
-              aria-label={t("shell.nav.settings")}
-            >
-              <Settings />
-              {hasReadyUpdate && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-status-success"
-                />
-              )}
-            </Link>
+            <Settings />
+            {hasReadyUpdate && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-status-success"
+              />
+            )}
           </Button>
         </TooltipTrigger>
         <TooltipContent side="top" align="start">

@@ -2226,14 +2226,24 @@ export function CodingWorkspace({
     const link = (event.target as Element).closest?.("a[href]");
     if (
       !(link instanceof HTMLAnchorElement) ||
-      link.closest("[data-coding-browser], #coding-browser")
+      link.closest("[data-coding-browser], #coding-browser, [data-surface='sidebar']")
     )
       return;
+    const rawHref = link.getAttribute("href") ?? "";
+    // 放行应用内路由跳转（设置、笔记、画布等），避免被当成外链或本地文件路径拦进内置浏览器。
+    if (
+      rawHref === "/" ||
+      rawHref.startsWith("/settings") ||
+      rawHref.startsWith("/notes") ||
+      rawHref.startsWith("/canvas")
+    ) {
+      return;
+    }
     const paneProjectAttr = (event.target as Element)
       .closest?.("[data-pane-project]")
       ?.getAttribute("data-pane-project");
     const linkProject = paneProjectAttr || currentProject;
-    const target = resolveFileLinkTarget(link.getAttribute("href") ?? "", linkProject, projects);
+    const target = resolveFileLinkTarget(rawHref, linkProject, projects);
     if (target !== undefined) {
       event.preventDefault();
       event.stopPropagation();
