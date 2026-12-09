@@ -194,7 +194,7 @@ export function CollapsedSidebarHeaderLead({
   return (
     <div
       data-drag-region
-      className={`flex shrink-0 items-center gap-1 select-none ${isDesktop ? "pl-18" : ""}`}
+      className={`flex shrink-0 items-center gap-1 select-none [&_svg]:stroke-[1.6] ${isDesktop ? "pl-16.5" : ""}`}
     >
       <ShellButton
         label={t("shell.expandSidebar")}
@@ -257,7 +257,7 @@ export function SidebarFooterBar() {
       : [];
 
   return (
-    <footer className="flex h-11 shrink-0 items-center gap-1 border-t border-sidebar-border px-2.5 select-none">
+    <footer className="flex h-11 shrink-0 items-center gap-1 px-2.5 select-none">
       <Tooltip>
         <TooltipTrigger asChild>
           <Button

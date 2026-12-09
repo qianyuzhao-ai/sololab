@@ -455,8 +455,7 @@ export function NotesWorkspace({
     <section
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
-        framed && "my-1.5 mr-1.5 rounded-xl border border-border",
-        framed && !sidebarOpen && "ml-1.5",
+        framed && sidebarOpen && "my-1.5 mr-1.5 rounded-xl border border-border",
       )}
     >
       {framed && !sidebarOpen && (

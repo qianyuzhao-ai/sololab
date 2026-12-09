@@ -3118,8 +3118,7 @@ export function CodingWorkspace({
                 </Link>
               </Button>
             </header>
-            <div className="border-t border-sidebar-border" />
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-2.5 py-2.5">
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-2.5 pt-1 pb-2.5">
               <CodingSidebarList
                 viewModel={sidebarViewModel}
                 prefs={sidebarViewPrefs}
@@ -3230,11 +3229,15 @@ export function CodingWorkspace({
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className={`isolate my-1.5 flex min-w-0 flex-col overflow-hidden border border-border bg-background text-foreground ${
-            sidebarOpen ? "" : "ml-1.5"
-          } ${rightPanelVisible && !rightExpanded ? "rounded-l-xl border-r-0" : "mr-1.5 rounded-xl"} ${
-            rightExpanded ? "invisible" : ""
-          }`}
+          className={`isolate flex min-w-0 flex-col overflow-hidden bg-background text-foreground ${
+            sidebarOpen
+              ? rightPanelVisible && !rightExpanded
+                ? "my-1.5 rounded-l-xl border border-r-0 border-border"
+                : "my-1.5 mr-1.5 rounded-xl border border-border"
+              : rightPanelVisible && !rightExpanded
+                ? "border-r border-border"
+                : ""
+          } ${rightExpanded ? "invisible" : ""}`}
         >
           <header
             data-drag-region
@@ -3248,6 +3251,7 @@ export function CodingWorkspace({
                       <Button
                         variant="ghost"
                         size="icon-sm"
+                        className="text-muted-foreground hover:text-foreground"
                         aria-label={t("coding.workspace.newChat")}
                         disabled={busy}
                         onClick={() => openDraft(null)}
@@ -3482,9 +3486,11 @@ export function CodingWorkspace({
           inert={!rightPanelVisible}
           className={
             rightExpanded
-              ? "absolute inset-1.5 z-30 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+              ? "absolute inset-0 z-30 overflow-hidden bg-background text-foreground"
               : rightPanelVisible
-                ? "my-1.5 mr-1.5 overflow-hidden rounded-r-xl border border-border bg-background text-foreground"
+                ? sidebarOpen
+                  ? "my-1.5 mr-1.5 overflow-hidden rounded-r-xl border border-border bg-background text-foreground"
+                  : "overflow-hidden bg-background text-foreground"
                 : "invisible"
           }
           style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
