@@ -1,6 +1,6 @@
 import type { AgentPresetId, ArchivedAgentSession } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Folder, RotateCcw, Search, Trash2 } from "lucide-react";
+import { Archive, Folder, HardDrive, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AgentIcon } from "../../components/provider-icon.tsx";
@@ -36,6 +36,7 @@ import { isNoiseProjectPath, projectDisplayName } from "../../lib/coding/project
 import { removeSessionSnapshot } from "../../lib/coding/session-cache.ts";
 import { formatLocaleDate, type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
+import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
 export function CodingArchivedSettingsPage() {
   const { t, locale } = useT();
@@ -160,14 +161,14 @@ export function CodingArchivedSettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold">{t("settings.archived.title")}</h1>
-        <p className="m-0 text-sm text-muted-foreground">{t("settings.archived.subtitle")}</p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.archived.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.archived.subtitle")}</p>
       </header>
 
       {!isDesktop ? (
-        <Empty className="border border-dashed border-border py-10">
+        <Empty className="rounded-xl border border-dashed border-border py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Archive />
@@ -181,7 +182,7 @@ export function CodingArchivedSettingsPage() {
           {t("settings.archived.loading")}
         </p>
       ) : archivedQuery.isError ? (
-        <Card className="border border-border bg-muted py-0 ring-0">
+        <Card className="rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
           <CardContent className="flex items-center justify-between gap-4 py-6">
             <p role="alert" className="m-0 text-sm text-destructive">
               {archivedQuery.error instanceof Error
@@ -199,7 +200,7 @@ export function CodingArchivedSettingsPage() {
           </CardContent>
         </Card>
       ) : items.length === 0 ? (
-        <Empty className="border border-dashed border-border py-10">
+        <Empty className="rounded-xl border border-dashed border-border py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Archive />
@@ -213,14 +214,14 @@ export function CodingArchivedSettingsPage() {
           <div className="relative">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t("settings.archived.searchPlaceholder")}
               aria-label={t("settings.archived.searchAria")}
-              className="pl-9"
+              className="h-8 bg-surface-elevated/60 pl-8 text-xs"
             />
           </div>
 
@@ -229,14 +230,14 @@ export function CodingArchivedSettingsPage() {
               {t("settings.archived.noMatch")}
             </p>
           ) : (
-            <Card className="gap-0 border border-border bg-muted py-0 ring-0">
-              <CardContent className="divide-y divide-border">
+            <Card className="gap-0 overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
+              <CardContent className="divide-y divide-border/60 px-0">
                 {filtered.map((item) => {
                   const key = `${item.presetId}:${item.sessionId}`;
                   const busy = busyKey === key;
                   const projectLabel = sessionProjectLabel(item.cwd);
                   return (
-                    <Item key={key} className="gap-4 rounded-none border-0 px-0 py-3">
+                    <Item key={key} className="gap-4 rounded-none border-0 px-4 py-3">
                       <ItemContent className="min-w-0">
                         <ItemTitle className="truncate">{sessionTitle(item)}</ItemTitle>
                         <ItemDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -289,6 +290,22 @@ export function CodingArchivedSettingsPage() {
           )}
         </div>
       )}
+
+      <SettingsGroup title={t("settings.archived.group.localStorage")}>
+        <SettingRow
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <HardDrive aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              {t("settings.archived.localStorage.title")}
+            </span>
+          }
+          description={t("settings.archived.localStorage.description")}
+        >
+          <span className="font-mono text-[11px] text-muted-foreground">
+            ~/Library/Application Support/SoloLab
+          </span>
+        </SettingRow>
+      </SettingsGroup>
 
       <AlertDialog
         open={Boolean(deleteTarget)}

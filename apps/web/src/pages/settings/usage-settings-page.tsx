@@ -25,7 +25,6 @@ import {
   Hash,
   Layers,
   RefreshCw,
-  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -34,7 +33,13 @@ import { AgentIcon } from "../../components/provider-icon.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
 import { NativeSelect, NativeSelectOption } from "../../components/ui/native-select.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import {
   Table,
@@ -49,6 +54,7 @@ import { UsageHeatmap } from "../../components/usage-heatmap.tsx";
 import { formatLocaleNumber, type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { formatSpeed, formatTokens, formatTtft, formatUsd } from "../../lib/usage-format.ts";
+import { useSettingsHeaderAction } from "./settings-layout.tsx";
 
 const RANGE_VALUES: UsageRange[] = ["today", "7d", "30d", "all"];
 
@@ -268,101 +274,91 @@ export function UsageSettingsPage() {
   const totalLogPages = Math.max(1, Math.ceil(totalLogCount / LOG_PAGE_SIZE));
   const currentLogPage = Math.min(logPage, totalLogPages);
 
+  // 把刷新按钮放到浮卡无下划线顶栏右侧，菜单栏配额设置提升为下方置顶卡片。
+  const headerAction = useMemo(
+    () =>
+      isDesktop ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={refreshing}
+          className="gap-1.5"
+          onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage, true)}
+        >
+          <RefreshCw aria-hidden="true" className={`size-3 ${refreshing ? "animate-spin" : ""}`} />
+          {t("settings.usage.refreshNow")}
+        </Button>
+      ) : null,
+    [currentLogPage, loadAll, modelFilter, presetFilter, range, refreshing, t],
+  );
+  useSettingsHeaderAction(headerAction);
+
   return (
-    <div className="flex flex-col gap-6">
-      {/* 顶部标题与菜单栏设置 */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <h1 className="m-0 text-2xl font-semibold">{t("settings.usage.title")}</h1>
-          <p className="m-0 text-sm text-muted-foreground">{t("settings.usage.subtitle")}</p>
-        </div>
-
-        {isDesktop && (
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={refreshing}
-              className="h-8 gap-1.5 text-xs"
-              onClick={() => void loadAll(range, presetFilter, modelFilter, currentLogPage, true)}
-            >
-              <RefreshCw
-                aria-hidden="true"
-                className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
-              />
-              {t("settings.usage.refreshNow")}
-            </Button>
-
-            {settings && (
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
-                    <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-                    {t("settings.usage.menuBarSettings")}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-72 p-3.5">
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium">
-                        {t("settings.usage.menuBarTitle")}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("settings.usage.menuBarDesc")}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-border pt-2.5">
-                      <span className="text-xs font-medium">
-                        {t("settings.usage.menuBarToggle")}
-                      </span>
-                      <Switch
-                        aria-label={t("settings.usage.menuBarToggle")}
-                        checked={settings.menuBarEnabled}
-                        onCheckedChange={(checked) =>
-                          void updateSettings({ menuBarEnabled: checked })
-                        }
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span
-                        className={`text-xs font-medium ${
-                          settings.menuBarEnabled ? "" : "text-muted-foreground"
-                        }`}
-                      >
-                        {t("settings.usage.tierBadge")}
-                      </span>
-                      <NativeSelect
-                        aria-label={t("settings.usage.tierBadge")}
-                        className="h-7 text-xs"
-                        disabled={!settings.menuBarEnabled}
-                        value={settings.subscriptionTier}
-                        onChange={(event) =>
-                          void updateSettings({
-                            subscriptionTier: event.target.value as SubscriptionTier,
-                          })
-                        }
-                      >
-                        <NativeSelectOption value="ultra">Ultra</NativeSelectOption>
-                        <NativeSelectOption value="pro">Pro</NativeSelectOption>
-                        <NativeSelectOption value="free">Free</NativeSelectOption>
-                        <NativeSelectOption value="none">
-                          {t("settings.usage.tierNone")}
-                        </NativeSelectOption>
-                      </NativeSelect>
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            )}
-          </div>
-        )}
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-col gap-1">
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.usage.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.usage.subtitle")}</p>
       </header>
+
+      {isDesktop && settings && (
+        <Card className="gap-0 overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
+            <div className="flex min-w-48 flex-1 flex-col gap-0.5">
+              <span className="text-[13px] font-medium text-foreground">
+                {t("settings.usage.menuBarTitle")}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t("settings.usage.menuBarDesc")}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <Select
+                disabled={!settings.menuBarEnabled}
+                value={settings.subscriptionTier}
+                onValueChange={(value) =>
+                  value &&
+                  void updateSettings({
+                    subscriptionTier: value as SubscriptionTier,
+                  })
+                }
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label={t("settings.usage.tierBadge")}
+                  className="w-32 bg-background text-xs font-medium dark:bg-background"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="end">
+                  <SelectItem value="ultra" className="text-xs">
+                    Ultra
+                  </SelectItem>
+                  <SelectItem value="pro" className="text-xs">
+                    Pro
+                  </SelectItem>
+                  <SelectItem value="free" className="text-xs">
+                    Free
+                  </SelectItem>
+                  <SelectItem value="none" className="text-xs">
+                    {t("settings.usage.tierNone")}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <Switch
+                aria-label={t("settings.usage.menuBarToggle")}
+                checked={settings.menuBarEnabled}
+                onCheckedChange={(checked) => void updateSettings({ menuBarEnabled: checked })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {!isDesktop ? (
         <p className="text-sm text-muted-foreground">{t("settings.usage.desktopOnly")}</p>
       ) : !summary && loadError ? (
-        <Card className="border border-border bg-muted py-0 ring-0">
+        <Card className="overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
           <CardContent className="flex items-center justify-between gap-4 py-6">
             <p role="alert" className="m-0 text-sm text-destructive">
               {loadError}
@@ -501,7 +497,7 @@ export function UsageSettingsPage() {
             </div>
 
             {showMoreMetrics && (
-              <Card className="border border-border bg-muted py-0 ring-0">
+              <Card className="overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
                 <CardContent className="grid grid-cols-2 gap-4 py-4 sm:grid-cols-3 lg:grid-cols-6">
                   <TokenBreakdownItem
                     label={t("settings.usage.metric.newInput")}
@@ -556,7 +552,7 @@ export function UsageSettingsPage() {
               </TabsList>
 
               <TabsContent value="logs" className="mt-3">
-                <Card className="border border-border bg-muted py-0 ring-0">
+                <Card className="overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
                   <CardContent className="px-0 py-0">
                     {logs.length ? (
                       <div className="overflow-x-auto">
@@ -676,7 +672,7 @@ export function UsageSettingsPage() {
               </TabsContent>
 
               <TabsContent value="presets" className="mt-3">
-                <Card className="border border-border bg-muted py-0 ring-0">
+                <Card className="overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
                   <CardContent className="px-0 py-0">
                     {summary?.byPreset.length ? (
                       <Table>
@@ -744,7 +740,7 @@ export function UsageSettingsPage() {
               </TabsContent>
 
               <TabsContent value="models" className="mt-3">
-                <Card className="border border-border bg-muted py-0 ring-0">
+                <Card className="overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
                   <CardContent className="px-0 py-0">
                     {summary?.byModel.length ? (
                       <Table>
@@ -803,7 +799,7 @@ export function UsageSettingsPage() {
               </TabsContent>
 
               <TabsContent value="pricing" className="mt-3">
-                <Card className="border border-border bg-muted py-0 ring-0">
+                <Card className="overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
                   <CardContent className="px-0 py-0">
                     <Table>
                       <TableHeader>

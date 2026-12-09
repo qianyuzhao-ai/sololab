@@ -106,6 +106,10 @@ export const settingsZhCN = {
   "settings.archived.deleteConfirmDesc": "「{title}」将从 SoloLab 中永久移除，此操作无法撤销。",
   "settings.archived.deletedToast": "已永久删除对话",
   "settings.archived.deleteError": "无法删除对话。",
+  "settings.archived.group.localStorage": "本地存储",
+  "settings.archived.localStorage.title": "纯本地数据目录",
+  "settings.archived.localStorage.description":
+    "笔记、记忆、用量统计与配置文件全部保存在本机，不上传任何云端服务器。",
 
   // 截屏与快捷键
   "settings.screenshot.title": "截屏与快捷键",
@@ -586,6 +590,10 @@ export const settingsEn = {
     '"{title}" will be permanently removed from SoloLab. This cannot be undone.',
   "settings.archived.deletedToast": "Chat deleted permanently",
   "settings.archived.deleteError": "Could not delete chat.",
+  "settings.archived.group.localStorage": "Local Storage",
+  "settings.archived.localStorage.title": "Local-first data directory",
+  "settings.archived.localStorage.description":
+    "Notes, memories, usage logs, and config are stored locally on your Mac.",
 
   // 截屏与快捷键
   "settings.screenshot.title": "Screenshot & Shortcuts",
