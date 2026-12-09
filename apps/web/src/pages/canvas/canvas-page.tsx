@@ -16,7 +16,12 @@ import { Spinner } from "../../components/ui/spinner.tsx";
 import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
-import { SidebarFooterBar, useShell } from "../app-shell.tsx";
+import {
+  CollapsedSidebarHeaderLead,
+  SidebarFooterBar,
+  SidebarTopBar,
+  useShell,
+} from "../app-shell.tsx";
 import {
   runSerializedCanvasSave,
   subscribeCanvasSaved,
@@ -65,12 +70,14 @@ export function CanvasPage() {
   const navigate = useNavigate();
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1">
+    <main className="flex min-h-0 min-w-0 flex-1 bg-sidebar">
       <CanvasWorkspace
         sidebarOpen={sidebarOpen}
         sidebarClassName="w-65"
+        topBar={<SidebarTopBar />}
         onBack={() => void navigate({ to: "/" })}
         footer={<SidebarFooterBar />}
+        framed
       />
     </main>
   );
@@ -88,8 +95,10 @@ export function CanvasWorkspace({
   initialCanvasId,
   avoidCanvasIds,
   onSelectedChange,
+  topBar,
   onBack,
   footer,
+  framed = false,
 }: {
   sidebarOpen: boolean;
   sidebarClassName?: string;
@@ -98,10 +107,14 @@ export function CanvasWorkspace({
   initialCanvasId?: string;
   avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
+  /** 独立画布页顶部的窗口控制区。 */
+  topBar?: ReactNode;
   /** 独立画布页下钻视图的返回回调。 */
   onBack?: () => void;
   /** 独立画布页侧栏底部的共享工具栏。 */
   footer?: ReactNode;
+  /** 独立页面时将右侧画布包进圆角浮层卡片中。 */
+  framed?: boolean;
 }) {
   if (!isDesktop) {
     return (
@@ -110,8 +123,10 @@ export function CanvasWorkspace({
         sidebarClassName={sidebarClassName}
         visible={visible}
         refreshKey={refreshKey}
+        topBar={topBar}
         onBack={onBack}
         footer={footer}
+        framed={framed}
       />
     );
   }
@@ -124,8 +139,10 @@ export function CanvasWorkspace({
       initialCanvasId={initialCanvasId}
       avoidCanvasIds={avoidCanvasIds}
       onSelectedChange={onSelectedChange}
+      topBar={topBar}
       onBack={onBack}
       footer={footer}
+      framed={framed}
     />
   );
 }
@@ -136,15 +153,19 @@ function BrowserPreviewCanvas({
   sidebarClassName,
   visible,
   refreshKey,
+  topBar,
   onBack,
   footer,
+  framed,
 }: {
   sidebarOpen: boolean;
   sidebarClassName: string;
   visible: boolean;
   refreshKey?: string | number | boolean;
+  topBar?: ReactNode;
   onBack?: () => void;
   footer?: ReactNode;
+  framed: boolean;
 }) {
   const { t } = useT();
   return (
@@ -154,22 +175,24 @@ function BrowserPreviewCanvas({
           data-surface="sidebar"
           aria-label={t("canvas.sidebarAria")}
           className={cn(
-            "flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
+            "flex shrink-0 flex-col bg-sidebar text-sidebar-foreground",
+            !framed && "border-r border-border",
             sidebarClassName,
           )}
         >
+          {topBar}
           {onBack ? (
-            <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+                className="h-7 gap-1.5 px-2 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 onClick={onBack}
               >
                 <ArrowLeft className="size-3.5" />
                 {t("shell.nav.back")}
               </Button>
-              <span className="flex items-center gap-1.5 pr-1.5 text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-1.5 pr-1.5 text-xs font-medium text-text-tertiary">
                 <PenTool aria-hidden="true" className="size-3.5" />
                 {t("canvas.title")}
               </span>
@@ -188,17 +211,33 @@ function BrowserPreviewCanvas({
           {footer}
         </aside>
       )}
-      <section className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-        <Suspense fallback={<BoardLoadingFallback />}>
-          <ExcalidrawBoard
-            initialElements={[]}
-            initialAppState={{}}
-            initialFiles={{}}
-            visible={visible}
-            refreshKey={`${sidebarOpen}:${String(refreshKey ?? "")}`}
-            onSceneChange={() => {}}
-          />
-        </Suspense>
+      <section
+        className={cn(
+          "relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
+          framed && "my-1.5 mr-1.5 rounded-xl border border-border",
+          framed && !sidebarOpen && "ml-1.5",
+        )}
+      >
+        {framed && !sidebarOpen && (
+          <header
+            data-drag-region
+            className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 select-none"
+          >
+            <CollapsedSidebarHeaderLead showBack />
+          </header>
+        )}
+        <div className="relative flex min-h-0 flex-1">
+          <Suspense fallback={<BoardLoadingFallback />}>
+            <ExcalidrawBoard
+              initialElements={[]}
+              initialAppState={{}}
+              initialFiles={{}}
+              visible={visible}
+              refreshKey={`${sidebarOpen}:${String(refreshKey ?? "")}`}
+              onSceneChange={() => {}}
+            />
+          </Suspense>
+        </div>
       </section>
     </div>
   );
@@ -212,8 +251,10 @@ function DesktopCanvasWorkspace({
   initialCanvasId,
   avoidCanvasIds,
   onSelectedChange,
+  topBar,
   onBack,
   footer,
+  framed,
 }: {
   sidebarOpen: boolean;
   sidebarClassName: string;
@@ -222,8 +263,10 @@ function DesktopCanvasWorkspace({
   initialCanvasId?: string;
   avoidCanvasIds?: readonly string[];
   onSelectedChange?: (canvas: SelectedCanvasInfo | undefined) => void;
+  topBar?: ReactNode;
   onBack?: () => void;
   footer?: ReactNode;
+  framed: boolean;
 }) {
   const { t } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -561,23 +604,25 @@ function DesktopCanvasWorkspace({
           data-surface="sidebar"
           aria-label={t("canvas.sidebarAria")}
           className={cn(
-            "flex shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground",
+            "flex shrink-0 flex-col bg-sidebar text-sidebar-foreground",
+            !framed && "border-r border-border",
             sidebarClassName,
           )}
         >
+          {topBar}
           {onBack ? (
-            <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+                className="h-7 gap-1.5 px-2 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 onClick={onBack}
               >
                 <ArrowLeft className="size-3.5" />
                 {t("shell.nav.back")}
               </Button>
               <div className="flex items-center gap-1">
-                <span className="flex items-center gap-1.5 pr-1 text-xs font-medium text-muted-foreground">
+                <span className="flex items-center gap-1.5 pr-1 text-xs font-medium text-text-tertiary">
                   <PenTool aria-hidden="true" className="size-3.5" />
                   {t("canvas.title")}
                 </span>
@@ -702,23 +747,39 @@ function DesktopCanvasWorkspace({
           {footer}
         </aside>
       )}
-      <section className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-        {activeDoc ? (
-          <Suspense fallback={<BoardLoadingFallback />}>
-            <ExcalidrawBoard
-              key={activeDoc.id}
-              initialElements={activeDoc.elements}
-              initialAppState={activeDoc.appState}
-              initialFiles={activeDoc.files}
-              externalSync={externalSync}
-              visible={visible}
-              refreshKey={`${sidebarOpen}:${String(refreshKey ?? "")}`}
-              onSceneChange={handleSceneChange}
-            />
-          </Suspense>
-        ) : (
-          <BoardLoadingFallback />
+      <section
+        className={cn(
+          "relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
+          framed && "my-1.5 mr-1.5 rounded-xl border border-border",
+          framed && !sidebarOpen && "ml-1.5",
         )}
+      >
+        {framed && !sidebarOpen && (
+          <header
+            data-drag-region
+            className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 select-none"
+          >
+            <CollapsedSidebarHeaderLead showBack />
+          </header>
+        )}
+        <div className="relative flex min-h-0 flex-1">
+          {activeDoc ? (
+            <Suspense fallback={<BoardLoadingFallback />}>
+              <ExcalidrawBoard
+                key={activeDoc.id}
+                initialElements={activeDoc.elements}
+                initialAppState={activeDoc.appState}
+                initialFiles={activeDoc.files}
+                externalSync={externalSync}
+                visible={visible}
+                refreshKey={`${sidebarOpen}:${String(refreshKey ?? "")}`}
+                onSceneChange={handleSceneChange}
+              />
+            </Suspense>
+          ) : (
+            <BoardLoadingFallback />
+          )}
+        </div>
       </section>
     </div>
   );

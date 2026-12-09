@@ -43,7 +43,12 @@ import {
   usePreferences,
 } from "../../lib/preferences.ts";
 import { cn } from "../../lib/utils.ts";
-import { SidebarFooterBar, useShell } from "../app-shell.tsx";
+import {
+  CollapsedSidebarHeaderLead,
+  SidebarFooterBar,
+  SidebarTopBar,
+  useShell,
+} from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
@@ -146,12 +151,14 @@ function NotesPageContent() {
   const { sidebarOpen } = useShell();
   const navigate = useNavigate();
   return (
-    <main className="flex min-h-0 min-w-0 flex-1">
+    <main className="flex min-h-0 min-w-0 flex-1 bg-sidebar">
       <NotesWorkspace
         sidebarOpen={sidebarOpen}
         resizable
+        topBar={<SidebarTopBar />}
         onBack={() => void navigate({ to: "/" })}
         footer={<SidebarFooterBar />}
+        framed
       />
     </main>
   );
@@ -172,8 +179,10 @@ export function NotesWorkspace({
   initialPageId,
   onOpenInNewTab,
   onSelectedChange,
+  topBar,
   onBack,
   footer,
+  framed = false,
 }: {
   sidebarOpen: boolean;
   /** 列表放左边还是右边，只在不拖宽的窄面板里生效。 */
@@ -192,10 +201,14 @@ export function NotesWorkspace({
   onSelectedChange?: (
     page: { id: string; title: string; icon?: string | null } | undefined,
   ) => void;
+  /** 独立笔记页顶部的窗口控制区。 */
+  topBar?: ReactNode;
   /** 独立笔记页下钻视图的返回回调。 */
   onBack?: () => void;
   /** 独立笔记页侧栏底部的共享工具栏。 */
   footer?: ReactNode;
+  /** 独立页面时将右侧正文包进圆角浮层卡片中。 */
+  framed?: boolean;
 }) {
   const { t, locale } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -421,6 +434,7 @@ export function NotesWorkspace({
       onOpenLibrary={openLibrary}
       trashOpen={view === "trash"}
       onOpenTrash={() => setView("trash")}
+      topBar={topBar}
       onBack={onBack}
       footer={footer}
     />
@@ -438,7 +452,21 @@ export function NotesWorkspace({
   );
 
   const content = (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
+        framed && "my-1.5 mr-1.5 rounded-xl border border-border",
+        framed && !sidebarOpen && "ml-1.5",
+      )}
+    >
+      {framed && !sidebarOpen && (
+        <header
+          data-drag-region
+          className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 select-none"
+        >
+          <CollapsedSidebarHeaderLead showBack />
+        </header>
+      )}
       {error && (
         <Alert variant="destructive" className="m-4 w-auto">
           <AlertDescription>{error}</AlertDescription>
@@ -539,7 +567,10 @@ export function NotesWorkspace({
             >
               {sidebar}
             </ResizablePanel>
-            <ResizableHandle aria-label={t("notes.resizeSidebarAria")} className="hover:bg-ring" />
+            <ResizableHandle
+              aria-label={t("notes.resizeSidebarAria")}
+              className="w-px bg-transparent hover:bg-ring"
+            />
           </>
         )}
         <ResizablePanel id="notes-main" minSize="320px" className="flex min-w-0">

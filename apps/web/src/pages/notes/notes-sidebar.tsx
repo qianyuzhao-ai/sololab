@@ -67,6 +67,7 @@ export function NotesSidebar({
   onOpenLibrary,
   trashOpen = false,
   onOpenTrash,
+  topBar,
   onBack,
   footer,
 }: {
@@ -94,6 +95,8 @@ export function NotesSidebar({
   /** 正文的位置现在显示的是不是废纸篓。是的话底部的入口显示成选中。 */
   trashOpen?: boolean;
   onOpenTrash: () => void;
+  /** 独立笔记页顶部的窗口控制区（交通灯 + 折叠侧栏按钮）。 */
+  topBar?: ReactNode;
   /** 独立笔记页下钻视图时传入，顶部展示返回按钮。 */
   onBack?: () => void;
   /** 独立笔记页底部挂载统一设置/截屏工具栏。 */
@@ -277,18 +280,19 @@ export function NotesSidebar({
       aria-label={t("notes.sidebar.aria")}
       className={cn("flex h-full min-h-0 w-64 shrink-0 flex-col bg-sidebar", className)}
     >
+      {topBar}
       {onBack && (
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
+        <div className="flex h-9 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+            className="h-7 gap-1.5 px-2 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             onClick={onBack}
           >
             <ArrowLeft className="size-3.5" />
             {t("shell.nav.back")}
           </Button>
-          <span className="flex items-center gap-1.5 pr-1.5 text-xs font-medium text-muted-foreground">
+          <span className="flex items-center gap-1.5 pr-1.5 text-xs font-medium text-text-tertiary">
             <NotebookText aria-hidden="true" className="size-3.5" />
             {t("shell.nav.notes")}
           </span>

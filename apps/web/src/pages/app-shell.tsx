@@ -63,14 +63,13 @@ export function useShell() {
 }
 
 /**
- * Mac 端的窗口外框（v3.0 去掉了旧版左侧功能栏，全部入口收进统一侧栏）。
+ * Mac 端的窗口外框（v3.0 全高统一侧栏架构）。
  *
- * - 外框在 Mac 上透出原生材质，并叠 sidebar 底色；内部侧栏与主区保持实色。
- * - 顶部保留 macOS 交通灯避让区、侧栏折叠按钮与 Coding 标题栏挂载点。
+ * - 去掉顶部横切灰条和旧版 44px 左侧功能栏，让左侧 Sidebar 直接贯通到窗口最顶端与 macOS 交通灯融为一体。
+ * - 右侧主内容区以圆角实色面板悬浮在柔和的侧栏底色之中。
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [codingTitlebar, setCodingTitlebar] = useState<HTMLDivElement | null>(null);
   const module = useActiveModule();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -143,25 +142,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext
-      value={{ sidebarOpen, setSidebarOpen, codingTitlebar, registerRightSidebarToggle }}
+      value={{ sidebarOpen, setSidebarOpen, codingTitlebar: null, registerRightSidebarToggle }}
     >
       <TooltipProvider>
-        <div data-window-shell className="flex h-dvh flex-col bg-sidebar text-sidebar-foreground">
-          <TitleBar
-            module={module}
-            sidebarOpen={sidebarOpen}
-            showCodingTitlebar={module === "coding"}
-            onCodingTitlebar={setCodingTitlebar}
-            onToggleSidebar={() => setSidebarOpen((open) => !open)}
-          />
-          <div className="flex min-h-0 flex-1">
-            <div
-              data-workspace-frame
-              className="mx-1.5 mb-1.5 flex min-w-0 flex-1 overflow-hidden rounded-xl bg-background text-foreground shadow-xs ring-1 ring-border"
-            >
-              {children}
-            </div>
-          </div>
+        <div
+          data-window-shell
+          className="flex h-dvh w-full overflow-hidden bg-sidebar text-sidebar-foreground"
+        >
+          {children}
         </div>
       </TooltipProvider>
     </ShellContext>
@@ -169,59 +157,72 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * 顶部标题栏：紧跟 macOS 交通灯放侧栏展开/隐藏按钮，其余空白给 Coding 页面挂载标题与工具栏。
- * 当用户停在 Notes / Canvas 且收起侧栏时，这里顺手提供一个返回按钮，避免切不回主视图。
+ * 全高侧栏顶部 44px 栏：左侧留给 macOS 红黄绿交通灯（桌面端 `pl-20`），右侧靠边放侧栏折叠按钮。
+ * 空白处挂 `data-drag-region`，按住可直接拖动窗口。
  */
-function TitleBar({
-  module,
-  sidebarOpen,
-  showCodingTitlebar,
-  onToggleSidebar,
-  onCodingTitlebar,
-}: {
-  module: AppModule;
-  sidebarOpen: boolean;
-  /** Coding 往标题栏里放的东西（当前会话、面板开关），切到别的功能时藏起来。 */
-  showCodingTitlebar: boolean;
-  onToggleSidebar: () => void;
-  onCodingTitlebar: (node: HTMLDivElement | null) => void;
-}) {
+export function SidebarTopBar() {
+  const { sidebarOpen, setSidebarOpen } = useShell();
   const { t } = useT();
   return (
-    <header
-      data-window-chrome
-      data-surface="sidebar"
+    <div
       data-drag-region
-      className={`relative flex h-10.75 shrink-0 items-center gap-1 select-none [&_[data-slot=button]:enabled:hover]:bg-foreground/15! ${isDesktop ? "pl-20" : "pl-2"}`}
+      className={`flex h-11 shrink-0 items-center justify-end pr-2.5 select-none ${isDesktop ? "pl-20" : "pl-2.5"}`}
     >
       <ShellButton
         label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
         shortcut="["
-        onClick={onToggleSidebar}
+        onClick={() => setSidebarOpen(!sidebarOpen)}
       >
         <PanelLeft />
       </ShellButton>
-      {!sidebarOpen && module !== "coding" && (
-        <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" asChild>
+    </div>
+  );
+}
+
+/**
+ * 侧栏收起时放在主内容区顶栏最左侧的控制组：桌面端先让出交通灯位置，再放展开侧栏按钮（及可选返回入口）。
+ */
+export function CollapsedSidebarHeaderLead({
+  showBack = false,
+  children,
+}: {
+  showBack?: boolean;
+  children?: ReactNode;
+}) {
+  const { setSidebarOpen } = useShell();
+  const { t } = useT();
+  return (
+    <div
+      data-drag-region
+      className={`flex shrink-0 items-center gap-1 select-none ${isDesktop ? "pl-18" : ""}`}
+    >
+      <ShellButton
+        label={t("shell.expandSidebar")}
+        shortcut="["
+        onClick={() => setSidebarOpen(true)}
+      >
+        <PanelLeft />
+      </ShellButton>
+      {showBack && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+          asChild
+        >
           <Link to="/">
             <ArrowLeft className="size-3.5" />
             {t("shell.nav.back")}
           </Link>
         </Button>
       )}
-      <div
-        ref={onCodingTitlebar}
-        hidden={!showCodingTitlebar}
-        className="flex h-full min-w-0 flex-1 items-center"
-        data-drag-region
-      />
-    </header>
+      {children}
+    </div>
   );
 }
 
 /**
  * 统一侧栏底部工具栏（设置 icon + 截屏 icon），在 Coding / Notes / Canvas 侧栏底部复用。
- * 原来放在左侧功能栏底部的入口全部收口到这里。
  */
 export function SidebarFooterBar() {
   const { t } = useT();
@@ -259,7 +260,12 @@ export function SidebarFooterBar() {
     <footer className="flex h-11 shrink-0 items-center gap-1 border-t border-sidebar-border px-2.5 select-none">
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="relative" asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="relative text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            asChild
+          >
             <Link
               to="/settings/general"
               state={{ settingsReturnTo: href }}
@@ -269,7 +275,7 @@ export function SidebarFooterBar() {
               {hasReadyUpdate && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-green-600 dark:bg-green-400"
+                  className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-status-success"
                 />
               )}
             </Link>
@@ -290,6 +296,7 @@ export function SidebarFooterBar() {
               type="button"
               variant="ghost"
               size="icon-sm"
+              className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               aria-label={t("shell.nav.screenshot")}
               onClick={async () => {
                 const res = await desktop()
@@ -322,7 +329,7 @@ export function SidebarFooterBar() {
   );
 }
 
-/** 标题栏上的小图标按钮，带悬停提示。 */
+/** 标题栏 / 侧栏顶部的小图标按钮，带悬停提示。 */
 function ShellButton({
   label,
   shortcut,
@@ -341,7 +348,8 @@ function ShellButton({
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
+          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           aria-label={label}
           disabled={disabled}
           onClick={onClick}

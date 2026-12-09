@@ -853,15 +853,17 @@
   }
 }
 
-/* 侧栏内已有的 foreground/muted 用法也遵循侧栏文字色，弹出菜单仍使用全局主题。 */
-.dark [data-surface="sidebar"] {
+/* 侧栏内统一使用克制的次级灰文字与细描边图标，选中/激活态升回高对比主色；弹出菜单仍使用全局主题。 */
+[data-surface="sidebar"] {
   --foreground: var(--sidebar-foreground);
-  --muted-foreground: var(--sidebar-foreground);
   color: var(--sidebar-foreground);
 }
 
-.dark
-  [data-surface="sidebar"]
+[data-surface="sidebar"] :where(svg) {
+  stroke-width: 1.6;
+}
+
+[data-surface="sidebar"]
   :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], [data-active="true"]) {
   color: var(--sidebar-accent-foreground);
 }

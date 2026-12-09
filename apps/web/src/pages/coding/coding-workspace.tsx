@@ -52,7 +52,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
 import {
@@ -202,7 +201,12 @@ import { t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
-import { SidebarFooterBar, useShell } from "../app-shell.tsx";
+import {
+  CollapsedSidebarHeaderLead,
+  SidebarFooterBar,
+  SidebarTopBar,
+  useShell,
+} from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import { CodingPluginsPage } from "./coding-plugins-page.tsx";
@@ -314,7 +318,7 @@ export function CodingWorkspace({
   const { t } = useT();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { sidebarOpen, setSidebarOpen, codingTitlebar, registerRightSidebarToggle } = useShell();
+  const { sidebarOpen, setSidebarOpen, registerRightSidebarToggle } = useShell();
 
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
@@ -688,7 +692,6 @@ export function CodingWorkspace({
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightExpanded, setRightExpanded] = useState(false);
   const rightPanelContent = useRef<CodingRightPanelHandle>(null);
-  const [rightPanelTitlebar, setRightPanelTitlebar] = useState<HTMLDivElement | null>(null);
   const rightPanelWidth = useRef(0);
 
   const inFlight = useRef(false);
@@ -1050,15 +1053,8 @@ export function CodingWorkspace({
   );
   projectPathByKeyRef.current = projectPathByKey;
 
-  // 合并标题栏宽度 CSS 变量。
-  useLayoutEffect(() => {
-    codingTitlebar?.style.setProperty("--coding-sidebar-width", `${sidebarWidth.current}px`);
-    codingTitlebar?.style.setProperty("--coding-right-panel-width", `${rightPanelWidth.current}px`);
-  }, [codingTitlebar]);
-
   function syncSidebarWidth(width: number) {
     sidebarWidth.current = width;
-    codingTitlebar?.style.setProperty("--coding-sidebar-width", `${width}px`);
   }
 
   const expandProject = useCallback((path: string) => {
@@ -2133,7 +2129,6 @@ export function CodingWorkspace({
   }, [closePluginsView]);
 
   const rightPanelVisible = rightPanelOpen && !pluginsView;
-  const dockRightPanelTitlebar = rightPanelVisible && !rightExpanded;
 
   const sidebarApplied = useRef(initialSidebarOpen);
   useLayoutEffect(() => {
@@ -3058,164 +3053,9 @@ export function CodingWorkspace({
 
   return (
     <div
-      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-sidebar"
       onClickCapture={openLinksInBrowser}
     >
-      {codingTitlebar &&
-        createPortal(
-          <div
-            className={`flex h-full min-w-0 items-center gap-2 pr-3 ${
-              sidebarOpen
-                ? dockRightPanelTitlebar
-                  ? "absolute inset-y-0 right-[calc(var(--coding-right-panel-width)+var(--spacing)*1.5+1px)]"
-                  : "absolute inset-y-0 right-0"
-                : dockRightPanelTitlebar
-                  ? "mr-[calc(var(--coding-right-panel-width)+var(--spacing)*1.5+1px)] flex-1"
-                  : "flex-1"
-            }`}
-            style={
-              sidebarOpen
-                ? {
-                    left: "calc(var(--spacing) * 1.5 + var(--coding-sidebar-width))",
-                  }
-                : undefined
-            }
-            data-drag-region
-          >
-            {!sidebarOpen && !pluginsView && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("coding.workspace.newChat")}
-                    disabled={busy}
-                    onClick={() => openDraft(null)}
-                  >
-                    <SquarePen />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
-              </Tooltip>
-            )}
-            {pluginsView ? (
-              <>
-                {!sidebarOpen && (
-                  <Button variant="ghost" size="sm" onClick={closePluginsView}>
-                    {t("coding.workspace.backToChat")}
-                  </Button>
-                )}
-                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-                <span className="flex items-center gap-1.5 text-sm font-medium" data-drag-region>
-                  {pluginsContextProject ? (
-                    <>
-                      <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
-                      {t("coding.workspace.contextBudgetTitle", {
-                        project: projectName(pluginsContextProject),
-                      })}
-                    </>
-                  ) : (
-                    <>
-                      <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-                      {t("coding.workspace.plugins")}
-                    </>
-                  )}
-                </span>
-              </>
-            ) : (
-              activeTitle && (
-                <>
-                  <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-                  {currentProject && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span
-                          className="flex size-7 shrink-0 items-center justify-center"
-                          role="img"
-                          aria-label={projectName(currentProject)}
-                        >
-                          <Folder aria-hidden="true" className="size-4" />
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent>{projectName(currentProject)}</TooltipContent>
-                    </Tooltip>
-                  )}
-                  <span className="truncate text-sm font-medium" data-drag-region>
-                    {activeTitle}
-                  </span>
-                </>
-              )
-            )}
-            {!pluginsView && (
-              <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="ml-auto shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                      aria-label={
-                        sessionOpen
-                          ? t("coding.workspace.collapseSessionPanel")
-                          : t("coding.workspace.expandSessionPanel")
-                      }
-                      aria-expanded={sessionOpen}
-                      aria-controls={sessionOpen ? "coding-session" : undefined}
-                      onClick={() => setSessionOpen((open) => !open)}
-                    >
-                      <LayoutList />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {sessionOpen
-                      ? t("coding.workspace.collapseSessionPanel")
-                      : t("coding.workspace.expandSessionPanel")}
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="shrink-0 hover:bg-foreground/20! aria-expanded:bg-accent!"
-                      aria-label={
-                        rightPanelOpen
-                          ? t("coding.workspace.collapseRightPanel")
-                          : t("coding.workspace.expandRightPanel")
-                      }
-                      aria-expanded={rightPanelOpen}
-                      aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
-                      onClick={toggleRightPanel}
-                    >
-                      <PanelRight />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {rightPanelOpen
-                      ? t("coding.workspace.collapseRightPanel")
-                      : t("coding.workspace.expandRightPanel")}
-                    <KbdGroup>
-                      <Kbd>⌘</Kbd>
-                      <Kbd>]</Kbd>
-                    </KbdGroup>
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
-          </div>,
-          codingTitlebar,
-        )}
-      {codingTitlebar &&
-        dockRightPanelTitlebar &&
-        createPortal(
-          <div
-            ref={setRightPanelTitlebar}
-            className="group/tabs absolute inset-y-0 right-1.5 z-10 grid w-[calc(var(--coding-right-panel-width)+1px)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-tr-bubble border-l border-border [&>[data-slot=sidebar-header]]:h-full"
-            data-horizontal=""
-          />,
-          codingTitlebar,
-        )}
-
       <ResizablePanelGroup
         orientation="horizontal"
         className="min-w-0 flex-1"
@@ -3232,53 +3072,54 @@ export function CodingWorkspace({
             data-surface="sidebar"
             className={`isolate flex h-full min-h-0 flex-col bg-sidebar ${rightExpanded ? "invisible" : ""}`}
           >
-            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto overscroll-y-contain px-3 py-4">
-              <header className="flex flex-col gap-0.5">
+            <SidebarTopBar />
+            <header className="flex shrink-0 flex-col gap-0.5 px-2.5 pt-0.5 pb-2.5">
+              <Button
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
+                disabled={busy}
+                draggable={!busy}
+                onDragStart={(event) => startSidebarNewChatDrag(null, event)}
+                onDragEnd={clearDrag}
+                onClick={() => openDraft(null)}
+              >
+                <SquarePen /> {t("coding.workspace.newChat")}
+              </Button>
+              {sidebarViewPrefs.filters.showPlugins && (
                 <Button
                   variant="ghost"
-                  className="w-full justify-start gap-2 hover:bg-accent"
-                  disabled={busy}
-                  draggable={!busy}
-                  onDragStart={(event) => startSidebarNewChatDrag(null, event)}
-                  onDragEnd={clearDrag}
-                  onClick={() => openDraft(null)}
+                  className={`h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] ${
+                    pluginsView && !pluginsContextProject
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground [&_svg]:text-sidebar-accent-foreground"
+                      : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:text-text-tertiary"
+                  }`}
+                  aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
+                  onClick={openGlobalPlugins}
                 >
-                  <SquarePen /> {t("coding.workspace.newChat")}
+                  <Puzzle /> {t("coding.workspace.plugins")}
                 </Button>
-                {sidebarViewPrefs.filters.showPlugins && (
-                  <Button
-                    variant="ghost"
-                    className={`w-full justify-start gap-2 ${
-                      pluginsView && !pluginsContextProject
-                        ? "bg-accent text-sidebar-accent-foreground font-medium"
-                        : "hover:bg-accent"
-                    }`}
-                    aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
-                    onClick={openGlobalPlugins}
-                  >
-                    <Puzzle /> {t("coding.workspace.plugins")}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start gap-2 hover:bg-accent"
-                  asChild
-                >
-                  <Link to="/notes">
-                    <NotebookText /> {t("shell.nav.notes")}
-                  </Link>
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="w-full justify-start gap-2 hover:bg-accent"
-                  asChild
-                >
-                  <Link to="/canvas">
-                    <PenTool /> {t("shell.nav.canvas")}
-                  </Link>
-                </Button>
-              </header>
-
+              )}
+              <Button
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
+                asChild
+              >
+                <Link to="/notes">
+                  <NotebookText /> {t("shell.nav.notes")}
+                </Link>
+              </Button>
+              <Button
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
+                asChild
+              >
+                <Link to="/canvas">
+                  <PenTool /> {t("shell.nav.canvas")}
+                </Link>
+              </Button>
+            </header>
+            <div className="border-t border-sidebar-border" />
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-2.5 py-2.5">
               <CodingSidebarList
                 viewModel={sidebarViewModel}
                 prefs={sidebarViewPrefs}
@@ -3382,16 +3223,147 @@ export function CodingWorkspace({
         <ResizableHandle
           aria-label={t("coding.workspace.resizeLeftAria")}
           disabled={rightExpanded || !sidebarOpen}
-          className={sidebarOpen ? "hover:bg-ring" : "invisible w-0"}
+          className={sidebarOpen ? "w-px bg-transparent hover:bg-ring" : "invisible w-0"}
         />
 
         <ResizablePanel
           id="coding-main"
           inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
-          className={`isolate flex min-w-0 bg-background ${rightExpanded ? "invisible" : ""}`}
+          className={`isolate my-1.5 flex min-w-0 flex-col overflow-hidden border border-border bg-background text-foreground ${
+            sidebarOpen ? "" : "ml-1.5"
+          } ${rightPanelVisible && !rightExpanded ? "rounded-l-xl border-r-0" : "mr-1.5 rounded-xl"} ${
+            rightExpanded ? "invisible" : ""
+          }`}
         >
-          <div className="relative flex min-w-0 flex-1">
+          <header
+            data-drag-region
+            className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3.5 select-none"
+          >
+            {!sidebarOpen && (
+              <CollapsedSidebarHeaderLead>
+                {!pluginsView && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("coding.workspace.newChat")}
+                        disabled={busy}
+                        onClick={() => openDraft(null)}
+                      >
+                        <SquarePen />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
+                  </Tooltip>
+                )}
+              </CollapsedSidebarHeaderLead>
+            )}
+            {pluginsView ? (
+              <>
+                {!sidebarOpen && (
+                  <Button variant="ghost" size="sm" onClick={closePluginsView}>
+                    {t("coding.workspace.backToChat")}
+                  </Button>
+                )}
+                <span
+                  className="flex items-center gap-1.5 text-[13px] font-medium"
+                  data-drag-region
+                >
+                  {pluginsContextProject ? (
+                    <>
+                      <Gauge aria-hidden="true" className="size-4 text-muted-foreground" />
+                      {t("coding.workspace.contextBudgetTitle", {
+                        project: projectName(pluginsContextProject),
+                      })}
+                    </>
+                  ) : (
+                    <>
+                      <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
+                      {t("coding.workspace.plugins")}
+                    </>
+                  )}
+                </span>
+              </>
+            ) : (
+              activeTitle && (
+                <div className="flex min-w-0 items-center gap-1.5" data-drag-region>
+                  {currentProject && (
+                    <>
+                      <Folder aria-hidden="true" className="size-3.5 shrink-0 text-text-tertiary" />
+                      <span className="shrink-0 text-[13px] text-text-tertiary">
+                        {projectName(currentProject)}
+                      </span>
+                      <span aria-hidden="true" className="text-[13px] text-text-placeholder">
+                        /
+                      </span>
+                    </>
+                  )}
+                  <span className="truncate text-[13px] font-medium text-foreground">
+                    {activeTitle}
+                  </span>
+                </div>
+              )
+            )}
+            {!pluginsView && (
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+                      aria-label={
+                        sessionOpen
+                          ? t("coding.workspace.collapseSessionPanel")
+                          : t("coding.workspace.expandSessionPanel")
+                      }
+                      aria-expanded={sessionOpen}
+                      aria-controls={sessionOpen ? "coding-session" : undefined}
+                      onClick={() => setSessionOpen((open) => !open)}
+                    >
+                      <LayoutList />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {sessionOpen
+                      ? t("coding.workspace.collapseSessionPanel")
+                      : t("coding.workspace.expandSessionPanel")}
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+                      aria-label={
+                        rightPanelOpen
+                          ? t("coding.workspace.collapseRightPanel")
+                          : t("coding.workspace.expandRightPanel")
+                      }
+                      aria-expanded={rightPanelOpen}
+                      aria-controls={rightPanelOpen ? "coding-right-panel" : undefined}
+                      onClick={toggleRightPanel}
+                    >
+                      <PanelRight />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {rightPanelOpen
+                      ? t("coding.workspace.collapseRightPanel")
+                      : t("coding.workspace.expandRightPanel")}
+                    <KbdGroup>
+                      <Kbd>⌘</Kbd>
+                      <Kbd>]</Kbd>
+                    </KbdGroup>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            )}
+          </header>
+          <div className="relative flex min-h-0 min-w-0 flex-1">
             <div hidden={pluginsView} className="flex min-h-0 min-w-0 flex-1">
               <CodingSplitView
                 workspace={workspace}
@@ -3510,9 +3482,9 @@ export function CodingWorkspace({
           inert={!rightPanelVisible}
           className={
             rightExpanded
-              ? "absolute inset-0 z-30 bg-background"
+              ? "absolute inset-1.5 z-30 overflow-hidden rounded-xl border border-border bg-background text-foreground"
               : rightPanelVisible
-                ? undefined
+                ? "my-1.5 mr-1.5 overflow-hidden rounded-r-xl border border-border bg-background text-foreground"
                 : "invisible"
           }
           style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
@@ -3524,7 +3496,6 @@ export function CodingWorkspace({
           onResize={({ inPixels }) => {
             if (!inPixels) return;
             rightPanelWidth.current = inPixels;
-            codingTitlebar?.style.setProperty("--coding-right-panel-width", `${inPixels}px`);
           }}
         >
           <CodingRightPanel
@@ -3532,7 +3503,7 @@ export function CodingWorkspace({
             open={rightPanelVisible}
             expanded={rightExpanded}
             currentProject={currentProject}
-            titlebar={dockRightPanelTitlebar ? rightPanelTitlebar : null}
+            titlebar={null}
             onToggleExpand={() => setRightExpanded((value) => !value)}
             onClose={hideRightPanel}
             onOpenInTerminal={(targetProject, dir) =>
