@@ -828,6 +828,8 @@ export interface DesktopApi {
     ): Promise<void>;
     setBounds(id: string, rect: BrowserRect): Promise<void>;
     setVisible(id: string, visible: boolean): Promise<void>;
+    /** 截取当前标签页画面（JPEG data URL），浮层遮挡时用作定格底图，避免隐藏原生视图后露白。 */
+    captureSnapshot(id: string): Promise<string | null>;
     navigate(id: string, url: string): Promise<void>;
     /** 后退（-1）、前进（1）。 */
     go(id: string, delta: -1 | 1): Promise<void>;
@@ -1135,6 +1137,7 @@ export const channels = {
   browserOpen: "browser:open",
   browserSetBounds: "browser:set-bounds",
   browserSetVisible: "browser:set-visible",
+  browserCaptureSnapshot: "browser:capture-snapshot",
   browserNavigate: "browser:navigate",
   browserGo: "browser:go",
   browserReload: "browser:reload",
