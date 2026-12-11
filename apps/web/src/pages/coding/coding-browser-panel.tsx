@@ -405,70 +405,6 @@ export function CodingBrowserPanel({
             closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={headerTabs}
-            actions={
-              <DropdownMenu
-                open={menuOpen}
-                onOpenChange={(open) => {
-                  setMenuOpen(open);
-                  if (open) void servers.refetch();
-                }}
-              >
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-foreground"
-                    aria-label={t("coding.browser.localServers")}
-                    title={t("coding.browser.localServers")}
-                  >
-                    <Server aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-60">
-                  <DropdownMenuLabel>{t("coding.browser.serversLabel")}</DropdownMenuLabel>
-                  {servers.data?.length ? (
-                    servers.data.map((server) => {
-                      const up = running.data?.has(server.port);
-                      return (
-                        <DropdownMenuItem
-                          key={server.name}
-                          disabled={!isDesktop || starting === server.name}
-                          onSelect={() => void startServer(server)}
-                          title={serverCommand(server)}
-                        >
-                          <span className="min-w-0 flex-1 truncate">{server.name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {starting === server.name
-                              ? t("coding.browser.starting")
-                              : up
-                                ? t("coding.browser.running")
-                                : `:${server.port}`}
-                          </span>
-                          {starting === server.name ? (
-                            <LoaderCircle aria-hidden="true" className="animate-spin" />
-                          ) : up ? (
-                            <Globe aria-hidden="true" />
-                          ) : (
-                            <Play aria-hidden="true" />
-                          )}
-                        </DropdownMenuItem>
-                      );
-                    })
-                  ) : (
-                    <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                      {project
-                        ? t("coding.browser.noServers")
-                        : t("coding.browser.noProjectForServers")}
-                    </p>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled={!project} onSelect={() => setAdding(true)}>
-                    {t("coding.browser.addServer")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            }
             menu={
               <>
                 <DropdownMenuItem
@@ -556,13 +492,7 @@ export function CodingBrowserPanel({
             }
           />
         )}
-        <form
-          className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 px-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            navigate(address);
-          }}
-        >
+        <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 px-2">
           <Button
             type="button"
             size="icon-sm"
@@ -602,28 +532,101 @@ export function CodingBrowserPanel({
           >
             <RotateCw aria-hidden="true" />
           </Button>
-          <input
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-            onFocus={(event) => event.currentTarget.select()}
-            placeholder={t("coding.browser.urlPlaceholder")}
-            aria-label={t("coding.browser.urlAria")}
-            spellCheck={false}
-            className="h-7 min-w-0 flex-1 rounded-lg border border-border/75 bg-surface-elevated/60 px-3 text-center text-[13px] text-foreground transition-colors outline-none placeholder:text-muted-foreground focus:border-border focus:bg-background focus:text-left focus-visible:ring-2 focus-visible:ring-ring/40"
-          />
-          {errors.length > 0 && (
-            <ConsoleErrors
-              errors={errors}
-              onSend={(selected) =>
-                composerRequests.send({
-                  ...(project ? { project } : {}),
-                  text: formatConsoleErrors(selected),
-                })
-              }
-              onClear={() => setErrors([])}
+          <form
+            className="flex min-w-0 flex-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              navigate(address);
+            }}
+          >
+            <input
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              placeholder={t("coding.browser.urlPlaceholder")}
+              aria-label={t("coding.browser.urlAria")}
+              spellCheck={false}
+              className="h-7 min-w-0 flex-1 rounded-lg border border-border/75 bg-surface-elevated/60 px-3 text-center text-[13px] text-foreground transition-colors outline-none placeholder:text-muted-foreground focus:border-border focus:bg-background focus:text-left focus-visible:ring-2 focus-visible:ring-ring/40"
             />
-          )}
-        </form>
+          </form>
+          {/* 地址栏右侧工具区：放本机服务等浏览器工具，以后加新功能也放这里，右上角只留通用控制按钮。 */}
+          <div className="flex shrink-0 items-center gap-1">
+            {errors.length > 0 && (
+              <ConsoleErrors
+                errors={errors}
+                onSend={(selected) =>
+                  composerRequests.send({
+                    ...(project ? { project } : {}),
+                    text: formatConsoleErrors(selected),
+                  })
+                }
+                onClear={() => setErrors([])}
+              />
+            )}
+            <DropdownMenu
+              open={menuOpen}
+              onOpenChange={(open) => {
+                setMenuOpen(open);
+                if (open) void servers.refetch();
+              }}
+            >
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={t("coding.browser.localServers")}
+                  title={t("coding.browser.localServers")}
+                >
+                  <Server aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel>{t("coding.browser.serversLabel")}</DropdownMenuLabel>
+                {servers.data?.length ? (
+                  servers.data.map((server) => {
+                    const up = running.data?.has(server.port);
+                    return (
+                      <DropdownMenuItem
+                        key={server.name}
+                        disabled={!isDesktop || starting === server.name}
+                        onSelect={() => void startServer(server)}
+                        title={serverCommand(server)}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{server.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {starting === server.name
+                            ? t("coding.browser.starting")
+                            : up
+                              ? t("coding.browser.running")
+                              : `:${server.port}`}
+                        </span>
+                        {starting === server.name ? (
+                          <LoaderCircle aria-hidden="true" className="animate-spin" />
+                        ) : up ? (
+                          <Globe aria-hidden="true" />
+                        ) : (
+                          <Play aria-hidden="true" />
+                        )}
+                      </DropdownMenuItem>
+                    );
+                  })
+                ) : (
+                  <p className="px-2 py-1.5 text-sm text-muted-foreground">
+                    {project
+                      ? t("coding.browser.noServers")
+                      : t("coding.browser.noProjectForServers")}
+                  </p>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!project} onSelect={() => setAdding(true)}>
+                  {t("coding.browser.addServer")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
         {error && (
           <p
             role="alert"
