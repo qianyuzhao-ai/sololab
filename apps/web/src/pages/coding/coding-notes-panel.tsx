@@ -87,6 +87,49 @@ export function CodingNotesPanel({
   const [current, setCurrent] = useState<{ id: string; title: string; icon?: string | null }>();
   const title = current?.title;
 
+  // 笔记面板专属操作按钮：挂在笔记正文顶栏最右侧，让面板右上角只保留更多、全屏、关闭。
+  const panelActions = (
+    <>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        className="text-muted-foreground hover:text-foreground"
+        aria-label={t("coding.notesPanel.mentionAria")}
+        title={t("coding.notesPanel.mentionTitle")}
+        disabled={!current}
+        onClick={() => {
+          // 把当前笔记作为 @ 内联标签插入到输入框正文，发送时自动带上页面 id 让 Agent 走笔记 MCP 读写。
+          if (current) {
+            mentionRequests.send({
+              kind: "note",
+              id: current.id,
+              title: pageTitle(current.title),
+              ...(current.icon !== undefined ? { icon: current.icon } : {}),
+            });
+          }
+        }}
+      >
+        <MessageSquareQuote aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={t("coding.notesPanel.list")}
+        aria-pressed={listOpen}
+        title={t("coding.notesPanel.list")}
+        className={cn(
+          "text-muted-foreground hover:text-foreground",
+          listOpen && "bg-accent text-foreground",
+        )}
+        onClick={() => updateListOpen(!listOpen)}
+      >
+        <List aria-hidden="true" />
+      </Button>
+    </>
+  );
+
   return (
     <aside
       id={showHeader ? "coding-notes" : undefined}
@@ -107,47 +150,6 @@ export function CodingNotesPanel({
                   <span className="truncate">{title}</span>
                 </h2>
               ) : undefined)
-            }
-            actions={
-              <>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label={t("coding.notesPanel.mentionAria")}
-                  title={t("coding.notesPanel.mentionTitle")}
-                  disabled={!current}
-                  onClick={() => {
-                    // 把当前笔记作为 @ 内联标签插入到输入框正文，发送时自动带上页面 id 让 Agent 走笔记 MCP 读写。
-                    if (current) {
-                      mentionRequests.send({
-                        kind: "note",
-                        id: current.id,
-                        title: pageTitle(current.title),
-                        ...(current.icon !== undefined ? { icon: current.icon } : {}),
-                      });
-                    }
-                  }}
-                >
-                  <MessageSquareQuote aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t("coding.notesPanel.list")}
-                  aria-pressed={listOpen}
-                  title={t("coding.notesPanel.list")}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground",
-                    listOpen && "bg-accent text-foreground",
-                  )}
-                  onClick={() => updateListOpen(!listOpen)}
-                >
-                  <List aria-hidden="true" />
-                </Button>
-              </>
             }
             menu={
               <>
@@ -209,6 +211,7 @@ export function CodingNotesPanel({
               initialPageId={lastPageIdRef.current}
               onOpenInNewTab={onOpenInNewTab}
               onOpenExternalLink={(url) => browserRequests.send({ url })}
+              headerActions={panelActions}
               onSelectedChange={(note) => {
                 lastPageIdRef.current = note?.id ?? null;
                 setCurrent((prev) =>

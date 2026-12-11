@@ -184,6 +184,7 @@ export function NotesWorkspace({
   onBack,
   footer,
   framed = false,
+  headerActions,
 }: {
   sidebarOpen: boolean;
   /** 列表放左边还是右边，只在不拖宽的窄面板里生效。 */
@@ -212,6 +213,8 @@ export function NotesWorkspace({
   footer?: ReactNode;
   /** 独立页面时将右侧正文包进圆角浮层卡片中。 */
   framed?: boolean;
+  /** 嵌入右侧栏时，挂在笔记顶栏最右侧的面板按钮（如 @引用、列表开关）。 */
+  headerActions?: ReactNode;
 }) {
   const { t, locale } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -482,6 +485,7 @@ export function NotesWorkspace({
             select(id);
           }}
           onPurge={(id) => desktop().pages.purge(id)}
+          headerActions={headerActions}
         />
       ) : view === "library" ? (
         <NotesLibraryPage
@@ -491,6 +495,7 @@ export function NotesWorkspace({
           onCreate={(parentId) => void create(parentId)}
           onRequestMove={setMoving}
           onRemove={(id) => void remove(id)}
+          headerActions={headerActions}
         />
       ) : selected && trail ? (
         <NotePane
@@ -509,21 +514,29 @@ export function NotesWorkspace({
           onMissing={() => select(undefined)}
           onError={setError}
           onOpenExternalLink={onOpenExternalLink}
+          headerActions={headerActions}
         />
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <NotebookText />
-            </EmptyMedia>
-            <EmptyTitle>{t("notes.empty.title")}</EmptyTitle>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" onClick={() => void create()}>
-              {t("notes.newPage")}
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {headerActions && (
+            <header className="flex h-11 shrink-0 items-center justify-end gap-1 border-b border-border/60 px-4">
+              {headerActions}
+            </header>
+          )}
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <NotebookText />
+              </EmptyMedia>
+              <EmptyTitle>{t("notes.empty.title")}</EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" onClick={() => void create()}>
+                {t("notes.newPage")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </div>
       )}
     </section>
   );
@@ -602,6 +615,7 @@ function NotePane({
   onMissing,
   onError,
   onOpenExternalLink,
+  headerActions,
 }: {
   id: string;
   instanceId: string;
@@ -619,6 +633,7 @@ function NotePane({
   onMissing: () => void;
   onError: (message: string | undefined) => void;
   onOpenExternalLink?: (url: string) => void;
+  headerActions?: ReactNode;
 }) {
   const { t, locale } = useT();
   const { notesContentWidth } = usePreferences();
@@ -788,6 +803,7 @@ function NotePane({
       loadBacklinks={loadBacklinks}
       wordCount={bodyWordCount + countNoteText(title)}
       contentWidth={notesContentWidth}
+      headerActions={headerActions}
       onContentWidthChange={(width) => {
         try {
           setPreferences({ notesContentWidth: width });
