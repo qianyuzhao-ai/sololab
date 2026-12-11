@@ -3063,7 +3063,7 @@ export function CodingWorkspace({
 
   return (
     <div
-      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-sidebar"
+      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
       <ResizablePanelGroup
@@ -3080,7 +3080,7 @@ export function CodingWorkspace({
             inert={rightExpanded || !sidebarOpen}
             aria-label={t("coding.workspace.sidebarAria")}
             data-surface="sidebar"
-            className={`isolate flex h-full min-h-0 flex-col bg-sidebar ${rightExpanded ? "invisible" : ""}`}
+            className={`isolate flex h-full min-h-0 flex-col ${rightExpanded ? "invisible" : ""}`}
           >
             <SidebarTopBar />
             <header className="flex shrink-0 flex-col gap-0.5 px-2.5 pt-0.5 pb-2.5">
