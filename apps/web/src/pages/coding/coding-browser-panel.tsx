@@ -33,6 +33,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/pop
 import { isRectBlockedByOverlays } from "../../lib/coding/browser-overlay.ts";
 import { useBrowserPrefs, VIEWPORTS, type Viewport } from "../../lib/coding/browser-prefs.ts";
 import {
+  type BrowserBackdrop,
+  BrowserVisibilityController,
+} from "../../lib/coding/browser-visibility.ts";
+import {
   appendConsoleError,
   errorLocation,
   formatConsoleErrors,
@@ -51,6 +55,7 @@ import {
 import { composerRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
 import {
+  browserCaptureSnapshot,
   browserClearData,
   browserClose,
   browserGo,
@@ -118,12 +123,13 @@ export function CodingBrowserPanel({
   }>();
   const [starting, setStarting] = useState<string>();
   const [adding, setAdding] = useState(false);
+  const [backdrop, setBackdrop] = useState<BrowserBackdrop | null>(null);
   const placeholder = useRef<HTMLDivElement>(null);
   const created = useRef(false);
   const opening = useRef(false);
   const mountedRef = useRef(true);
   const startSeqRef = useRef(0);
-  const sent = useRef<string>(undefined);
+  const visibilityControllerRef = useRef<BrowserVisibilityController | null>(null);
   const onOpenUrlRef = useRef(onOpenUrl);
   onOpenUrlRef.current = onOpenUrl;
   const onMetaChangeRef = useRef(onMetaChange);
@@ -197,7 +203,6 @@ export function CodingBrowserPanel({
   openNativeRef.current = (target: BrowserRect) => {
     if (!url || created.current || opening.current) return;
     opening.current = true;
-    sent.current = JSON.stringify({ ...target, visible: true });
     void browserOpen(tabId, url, target, (event) => onEventRef.current?.(event))
       .then(() => {
         opening.current = false;
@@ -206,6 +211,7 @@ export function CodingBrowserPanel({
           return;
         }
         created.current = true;
+        visibilityControllerRef.current?.markOpened(target);
       })
       .catch(() => {
         opening.current = false;
@@ -213,11 +219,21 @@ export function CodingBrowserPanel({
       });
   };
 
-  // 卸载时关掉原生 WebView。
+  // 卸载时关掉原生 WebView，并停止所有进行中的截图/显隐回调。
   useEffect(() => {
     mountedRef.current = true;
+    const controller = new BrowserVisibilityController({
+      setBounds: (rect) => browserSetBounds(tabId, rect),
+      setVisible: (nextVisible) => browserSetVisible(tabId, nextVisible),
+      captureSnapshot: () => browserCaptureSnapshot(tabId),
+      setBackdrop,
+    });
+    visibilityControllerRef.current = controller;
     return () => {
       mountedRef.current = false;
+      controller.dispose();
+      visibilityControllerRef.current = null;
+      setBackdrop(null);
       if (created.current) {
         void browserClose(tabId).catch(() => {});
         created.current = false;
@@ -225,7 +241,7 @@ export function CodingBrowserPanel({
     };
   }, [tabId]);
 
-  // 每帧对一次：显示在占位区域上；不可见或有浮层真的叠到浏览器区域上时藏起来；初次展开有宽度时创建原生视图。
+  // 每帧对一次：显示在占位区域上；有浮层叠到浏览器区域上时先截定格底图垫底再藏原生视图，避免白屏；初次展开有宽度时创建原生视图。
   useEffect(() => {
     if (!isDesktop) return;
     let frame = 0;
@@ -235,29 +251,34 @@ export function CodingBrowserPanel({
       const targetRect =
         rect && rect.width > 0 && rect.height > 0 ? viewportRect(rect, prefs.viewport) : undefined;
       const blocked = Boolean(targetRect && isRectBlockedByOverlays(targetRect));
-      const show = Boolean(visible && targetRect && !blocked && !loadError);
+      const hasLivePage = Boolean(visible && url && targetRect && !loadError);
       if (!created.current) {
-        if (show && url && targetRect) {
+        if (hasLivePage && !blocked && targetRect) {
           openNativeRef.current?.(targetRect);
         }
         return;
       }
-      const target = show ? targetRect : undefined;
-      const key = JSON.stringify(target ? { ...target, visible: true } : { visible: false });
-      if (sent.current === key) return;
-      const previous = sent.current;
-      sent.current = key;
-      if (target) {
-        void browserSetBounds(tabId, target).catch(() => {});
-        if (!previous?.includes('"visible":true'))
-          void browserSetVisible(tabId, true).catch(() => {});
+      const controller = visibilityControllerRef.current;
+      if (!controller) return;
+      if (!hasLivePage || !targetRect) {
+        controller.sync({ mode: "hidden" });
+      } else if (blocked) {
+        controller.sync({
+          mode: "occluded",
+          rect: targetRect,
+          responsive: prefs.viewport === "responsive",
+        });
       } else {
-        void browserSetVisible(tabId, false).catch(() => {});
+        controller.sync({
+          mode: "live",
+          rect: targetRect,
+          responsive: prefs.viewport === "responsive",
+        });
       }
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [tabId, visible, url, prefs.viewport, loadError]);
+  }, [visible, url, prefs.viewport, loadError]);
 
   const navigate = (input: string) => {
     const nextUrl = normalizeAddress(input);
@@ -633,6 +654,27 @@ export function CodingBrowserPanel({
                 void run(() => openInChrome(loadError.url), t("coding.browser.openInChromeFailed"))
               }
             />
+          ) : backdrop ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden select-none"
+            >
+              <img
+                src={backdrop.dataUrl}
+                alt=""
+                draggable={false}
+                style={
+                  backdrop.responsive
+                    ? undefined
+                    : { width: `${backdrop.width}px`, height: `${backdrop.height}px` }
+                }
+                className={
+                  backdrop.responsive
+                    ? "h-full w-full max-w-none object-cover object-left-top"
+                    : "max-h-full max-w-full shrink-0 object-cover object-left-top"
+                }
+              />
+            </div>
           ) : null}
         </div>
       </div>

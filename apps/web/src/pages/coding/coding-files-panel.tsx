@@ -1,7 +1,18 @@
 import type { Text } from "@codemirror/state";
 import type { GitExecResult } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, ChevronsDownUp, Code2, Eye, Folder, List, Search, X } from "lucide-react";
+import {
+  ChevronRight,
+  ChevronsDownUp,
+  Code2,
+  ExternalLink,
+  Eye,
+  Folder,
+  FolderOpen,
+  List,
+  Search,
+  X,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CodeEditor,
@@ -56,13 +67,16 @@ import {
   baseName,
   decodeFile,
   encodeText,
+  type FilePreviewInfo,
   fileMark,
+  filePreviewInfo,
   folderHasChanges,
   type GitStatus,
   isIgnored,
   isMarkdownPath,
   joinPath,
   MAX_EDITABLE_BYTES,
+  MAX_PREVIEW_BYTES,
   parentPath,
   parseGitStatus,
   parseGrep,
@@ -86,6 +100,7 @@ import {
 import { type MessageKey, useT } from "../../lib/i18n/index.ts";
 import { isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
+import { CodingFilePreview } from "./coding-file-preview.tsx";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 type TreePosition = "auto" | "left" | "right";
@@ -731,7 +746,13 @@ function FileTabButton({
   );
 }
 
-/** 一个打开的文件：读内容、编辑、保存，处理磁盘上被别人改了的情况。 */
+type LoadedWorkspaceFile =
+  | { kind: "text"; text: string; bytes: number }
+  | { kind: "media"; preview: FilePreviewInfo; dataBase64: string; bytes: number }
+  | { kind: "binary"; bytes: number }
+  | { kind: "tooLarge"; bytes: number };
+
+/** 一个打开的文件：读内容、预览媒体/PDF、编辑文本并保存，处理磁盘上被别人改了的情况。 */
 function FileEditor({
   project,
   path,
@@ -758,20 +779,45 @@ function FileEditor({
   registerSave: (save: (() => Promise<void>) | undefined) => void;
 }) {
   const { t } = useT();
+  const absolutePath = joinPath(project, path);
+  const previewInfo = useMemo(() => filePreviewInfo(path), [path]);
+  const isSvg = Boolean(previewInfo?.isSvg);
+  const isBinaryMedia = Boolean(previewInfo && !previewInfo.isSvg);
+  const isMarkdown = isMarkdownPath(path);
+  const supportsPreviewToggle = isMarkdown || isSvg;
+
   const file = useQuery({
     queryKey: ["workspace", "fs-file", project, path],
     enabled: isDesktop,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
-    queryFn: async () => {
-      const result = await readWorkspaceFile(joinPath(project, path));
-      if (result.bytes > MAX_EDITABLE_BYTES)
-        return { kind: "tooLarge" as const, bytes: result.bytes };
-      return decodeFile(result.dataBase64);
+    queryFn: async (): Promise<LoadedWorkspaceFile> => {
+      const result = await readWorkspaceFile(absolutePath);
+      if (isBinaryMedia && previewInfo) {
+        if (result.bytes > MAX_PREVIEW_BYTES) {
+          return { kind: "tooLarge", bytes: result.bytes };
+        }
+        return {
+          kind: "media",
+          preview: previewInfo,
+          dataBase64: result.dataBase64,
+          bytes: result.bytes,
+        };
+      }
+      if (result.bytes > MAX_EDITABLE_BYTES) {
+        return { kind: "tooLarge", bytes: result.bytes };
+      }
+      const decoded = decodeFile(result.dataBase64);
+      if (decoded.kind === "text") {
+        return { kind: "text", text: decoded.text, bytes: result.bytes };
+      }
+      if (decoded.kind === "tooLarge") {
+        return decoded;
+      }
+      return { kind: "binary", bytes: result.bytes };
     },
   });
   const disk = file.data?.kind === "text" ? file.data.text : undefined;
-  const isMarkdown = isMarkdownPath(path);
   // 编辑器第一次拿到的内容、上次保存或加载的内容、当前文档。
   const [initial, setInitial] = useState<string>();
   const saved = useRef<string>(undefined);
@@ -781,9 +827,12 @@ function FileEditor({
   const [isDirty, setIsDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const [viewMode, setViewMode] = useState<MarkdownViewMode>(() =>
-    isMarkdown && !reveal ? defaultMarkdownView : "source",
-  );
+  const [viewMode, setViewMode] = useState<MarkdownViewMode>(() => {
+    if (reveal) return "source";
+    if (isSvg) return "preview";
+    if (isMarkdown) return defaultMarkdownView;
+    return "source";
+  });
   // 切到预览时记下编辑器里的当前草稿，免得没保存的内容看不到。
   const [previewDraft, setPreviewDraft] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -858,11 +907,17 @@ function FileEditor({
     if (next === viewMode) return;
     if (next === "preview") setPreviewDraft(doc.current?.toString());
     setViewMode(next);
-    onMarkdownViewChange(next);
+    if (isMarkdown) onMarkdownViewChange(next);
   };
 
-  const showPreview = isMarkdown && viewMode === "preview";
+  const showPreview = supportsPreviewToggle && viewMode === "preview";
   const previewText = previewDraft ?? reloadValue ?? initial ?? "";
+  const svgPreviewBytes = useMemo(
+    () => (isSvg && showPreview ? new TextEncoder().encode(previewText).byteLength : 0),
+    [isSvg, showPreview, previewText],
+  );
+  const openInDefaultApp = () => void fileOpenWith(absolutePath, null).catch(() => {});
+  const revealInFinder = () => void fileReveal(absolutePath).catch(() => {});
 
   return (
     <div
@@ -904,14 +959,16 @@ function FileEditor({
         </p>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {isMarkdown && initial !== undefined && (
-          <div className="pointer-events-none absolute top-2.5 right-3 z-10 flex justify-end">
+        {supportsPreviewToggle && initial !== undefined && (
+          <div className="pointer-events-none absolute top-1.5 right-3 z-10 flex justify-end">
             <ToggleGroup
               type="single"
               size="sm"
               spacing={0}
               variant="outline"
-              aria-label={t("coding.files.markdownModeAria")}
+              aria-label={
+                isSvg ? t("coding.files.svgModeAria") : t("coding.files.markdownModeAria")
+              }
               value={viewMode}
               onValueChange={(value) => {
                 if (value === "source" || value === "preview") switchViewMode(value);
@@ -921,7 +978,7 @@ function FileEditor({
               <ToggleGroupItem
                 value="source"
                 title={t("coding.files.markdownSourceTitle")}
-                className="h-7 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+                className="h-6.5 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
               >
                 <Code2 aria-hidden="true" className="size-3.5" />
                 {t("coding.files.markdownSource")}
@@ -929,7 +986,7 @@ function FileEditor({
               <ToggleGroupItem
                 value="preview"
                 title={t("coding.files.markdownPreviewTitle")}
-                className="h-7 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+                className="h-6.5 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
               >
                 <Eye aria-hidden="true" className="size-3.5" />
                 {t("coding.files.markdownPreview")}
@@ -940,18 +997,58 @@ function FileEditor({
         {file.isLoading ? (
           <PanelNote role="status">{t("coding.files.reading")}</PanelNote>
         ) : file.isError ? (
-          <PanelNote role="alert" className="text-destructive">
-            {t("coding.files.readError")}
-          </PanelNote>
+          <UnsupportedFileNote
+            role="alert"
+            messageClassName={
+              file.error instanceof Error && /10\s*MB/i.test(file.error.message)
+                ? undefined
+                : "text-destructive"
+            }
+            message={
+              file.error instanceof Error && /10\s*MB/i.test(file.error.message)
+                ? t("coding.files.tooLarge", { mb: 10 })
+                : t("coding.files.readError")
+            }
+            onOpenExternal={isDesktop ? openInDefaultApp : undefined}
+            onReveal={isDesktop ? revealInFinder : undefined}
+          />
+        ) : file.data?.kind === "media" ? (
+          <CodingFilePreview
+            path={path}
+            absolutePath={absolutePath}
+            preview={file.data.preview}
+            dataBase64={file.data.dataBase64}
+            bytes={file.data.bytes}
+          />
         ) : file.data?.kind === "binary" ? (
-          <PanelNote>{t("coding.files.binary")}</PanelNote>
+          <UnsupportedFileNote
+            message={t("coding.files.binary")}
+            onOpenExternal={isDesktop ? openInDefaultApp : undefined}
+            onReveal={isDesktop ? revealInFinder : undefined}
+          />
         ) : file.data?.kind === "tooLarge" ? (
-          <PanelNote>
-            {t("coding.files.tooLarge", { mb: Math.round(file.data.bytes / 1024 / 1024) })}
-          </PanelNote>
+          <UnsupportedFileNote
+            message={t("coding.files.tooLarge", {
+              mb: Math.max(1, Math.round(file.data.bytes / 1024 / 1024)),
+            })}
+            onOpenExternal={isDesktop ? openInDefaultApp : undefined}
+            onReveal={isDesktop ? revealInFinder : undefined}
+          />
         ) : initial !== undefined ? (
           <>
-            {showPreview && <MarkdownFilePreview text={previewText} />}
+            {showPreview &&
+              (isSvg && previewInfo ? (
+                <CodingFilePreview
+                  path={path}
+                  absolutePath={absolutePath}
+                  preview={previewInfo}
+                  svgText={previewText}
+                  bytes={svgPreviewBytes}
+                  reserveTopRightSpace
+                />
+              ) : (
+                <MarkdownFilePreview text={previewText} baseDir={parentPath(absolutePath)} />
+              ))}
             {/* 隐藏而不是卸载编辑器，这样切回源码时撤销栈、光标和滚动位置还在。 */}
             <CodeEditor
               className={cn("flex-1", showPreview && "hidden")}
@@ -981,7 +1078,7 @@ function FileEditor({
 }
 
 /** Markdown 文件的阅读视图：把 YAML frontmatter 折叠在顶部，正文按 GFM 渲染。 */
-function MarkdownFilePreview({ text }: { text: string }) {
+function MarkdownFilePreview({ text, baseDir }: { text: string; baseDir?: string }) {
   const { t } = useT();
   const { frontmatter, body } = useMemo(() => splitMarkdownFrontmatter(text), [text]);
   const hasBody = body.trim().length > 0;
@@ -994,7 +1091,7 @@ function MarkdownFilePreview({ text }: { text: string }) {
       <div className="mx-auto w-full max-w-3xl px-6 pt-12 pb-10 text-sm">
         {frontmatter && <MarkdownFrontmatterBlock yaml={frontmatter} defaultOpen={!hasBody} />}
         {hasBody ? (
-          <Markdown text={body} />
+          <Markdown text={body} baseDir={baseDir} />
         ) : (
           !frontmatter && (
             <p className="text-sm text-muted-foreground">{t("coding.files.markdownEmpty")}</p>
@@ -1367,6 +1464,45 @@ function ContentSearch({
         </section>
       ))}
       {matches.length >= 200 && <PanelNote>{t("coding.files.search.limitReached")}</PanelNote>}
+    </div>
+  );
+}
+
+function UnsupportedFileNote({
+  message,
+  role,
+  messageClassName,
+  onOpenExternal,
+  onReveal,
+}: {
+  message: string;
+  role?: string;
+  messageClassName?: string;
+  onOpenExternal?: () => void;
+  onReveal?: () => void;
+}) {
+  const { t } = useT();
+  return (
+    <div className="flex flex-1 flex-col items-start gap-3 px-4 py-4">
+      <p role={role} className={cn("text-sm text-muted-foreground", messageClassName)}>
+        {message}
+      </p>
+      {(onOpenExternal || onReveal) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenExternal && (
+            <Button type="button" size="xs" variant="outline" onClick={onOpenExternal}>
+              <ExternalLink aria-hidden="true" />
+              {t("coding.files.preview.openExternal")}
+            </Button>
+          )}
+          {onReveal && (
+            <Button type="button" size="xs" variant="ghost" onClick={onReveal}>
+              <FolderOpen aria-hidden="true" />
+              {t("coding.files.preview.revealInFinder")}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
