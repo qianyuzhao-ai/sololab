@@ -43,7 +43,7 @@ export function CodingPanelHeader({
   const expandLabel = expanded
     ? t("coding.panelHeader.exitFullscreen")
     : t("coding.panelHeader.fullscreen");
-  // 右侧栏停靠态始终带 my-1.5 顶部外边距，顶栏固定用紧凑高度与红绿灯、左侧浮卡对齐。
+  // 停靠态紧贴全宽 44px 顶部窗口栏下方，顶栏用 40px 与左侧聊天卡片标题栏保持齐平。
   const compactHeader = !expanded;
   const avoidTrafficLights = expanded && isDesktop && !titlebar;
   const header = (
@@ -52,7 +52,7 @@ export function CodingPanelHeader({
       className={cn(
         "shrink-0 flex-row items-center justify-between gap-1.5 pr-2.5",
         avoidTrafficLights ? "pl-20" : "pl-2",
-        compactHeader ? "h-9 pt-1 pb-1" : "h-11 py-0",
+        compactHeader ? "h-10 py-1" : "h-11 py-0",
       )}
     >
       <div className="flex min-w-0 items-center gap-1.5">

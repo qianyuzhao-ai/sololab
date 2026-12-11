@@ -140,6 +140,7 @@ export function CodingRightPanel({
   onToggleExpand,
   onClose,
   onOpenInTerminal,
+  onActiveTabKindChange,
 }: {
   panelRef?: Ref<CodingRightPanelHandle>;
   open: boolean;
@@ -149,6 +150,7 @@ export function CodingRightPanel({
   onToggleExpand: () => void;
   onClose: () => void;
   onOpenInTerminal: (project: string, dir: string) => void;
+  onActiveTabKindChange?: (kind: RightTabKind) => void;
 }) {
   const { t } = useT();
   const [state, setState] = useState<RightPanelState>(() => {
@@ -195,6 +197,12 @@ export function CodingRightPanel({
     }
     prevOffsetsRef.current = offsets;
   }, []);
+
+  const activeTabKind: RightTabKind =
+    state.tabs.find((tab) => tab.id === state.activeTabId)?.kind ?? "blank";
+  useEffect(() => {
+    onActiveTabKindChange?.(activeTabKind);
+  }, [activeTabKind, onActiveTabKindChange]);
 
   // 切到某个标签时把它滚进视野（拖拽中不主动滚，免得打架）。
   useEffect(() => {

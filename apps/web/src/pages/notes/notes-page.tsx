@@ -6,8 +6,8 @@ import {
   type PageSearchHit,
   type PageTreeNode,
 } from "@sololab/desktop/api";
-import { useNavigate } from "@tanstack/react-router";
-import { NotebookText } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, NotebookText } from "lucide-react";
 import {
   type ReactNode,
   type Ref,
@@ -43,12 +43,7 @@ import {
   usePreferences,
 } from "../../lib/preferences.ts";
 import { cn } from "../../lib/utils.ts";
-import {
-  CollapsedSidebarHeaderLead,
-  SidebarFooterBar,
-  SidebarTopBar,
-  useShell,
-} from "../app-shell.tsx";
+import { SidebarFooterBar, useShell, WindowTopBar } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
@@ -149,13 +144,30 @@ export function NotesPage() {
 
 function NotesPageContent() {
   const { sidebarOpen } = useShell();
+  const { t } = useT();
   const navigate = useNavigate();
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 bg-sidebar">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WindowTopBar
+        leftExtra={
+          !sidebarOpen ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              asChild
+            >
+              <Link to="/">
+                <ArrowLeft className="size-3.5" />
+                {t("shell.nav.back")}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
       <NotesWorkspace
         sidebarOpen={sidebarOpen}
         resizable
-        topBar={<SidebarTopBar />}
         onBack={() => void navigate({ to: "/" })}
         footer={<SidebarFooterBar />}
         framed
@@ -424,7 +436,7 @@ export function NotesWorkspace({
 
   const sidebar = (
     <NotesSidebar
-      className={resizable ? "w-full" : sidebarClassName}
+      className={cn(resizable ? "w-full" : sidebarClassName, framed && "bg-transparent")}
       tree={tree}
       selectedId={view === "page" ? selected : undefined}
       query={query}
@@ -461,14 +473,10 @@ export function NotesWorkspace({
     <section
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
-        framed && sidebarOpen && "my-1.5 mr-1.5 rounded-xl border border-border",
+        framed && "rounded-xl border border-border",
+        framed && (sidebarOpen ? "mr-1.5 mb-1.5" : "mx-1.5 mb-1.5"),
       )}
     >
-      {framed && !sidebarOpen && (
-        <header data-drag-region className="flex h-11 shrink-0 items-center gap-2 px-3 select-none">
-          <CollapsedSidebarHeaderLead showBack />
-        </header>
-      )}
       {error && (
         <Alert variant="destructive" className="m-4 w-auto">
           <AlertDescription>{error}</AlertDescription>

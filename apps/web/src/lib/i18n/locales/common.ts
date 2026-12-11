@@ -53,6 +53,8 @@ export const commonZhCN = {
   // 窗口外壳与主导航
   "shell.collapseSidebar": "收起左栏",
   "shell.expandSidebar": "展开左栏",
+  "shell.collapseRightSidebar": "收起右栏",
+  "shell.expandRightSidebar": "展开右栏",
   "shell.navAria": "功能",
   "shell.nav.back": "返回",
   "shell.nav.coding": "Coding 工作台",
@@ -291,6 +293,8 @@ export const commonEn = {
   // 窗口外壳与主导航
   "shell.collapseSidebar": "Collapse sidebar",
   "shell.expandSidebar": "Expand sidebar",
+  "shell.collapseRightSidebar": "Collapse right panel",
+  "shell.expandRightSidebar": "Expand right panel",
   "shell.navAria": "Workspace",
   "shell.nav.back": "Back",
   "shell.nav.coding": "Coding",

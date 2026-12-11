@@ -206,6 +206,12 @@ export function openRightPanelFeature(
         ),
       };
     }
+    if (!forceNew && !options?.url) {
+      const existing = prev.tabs.find(
+        (tab): tab is Extract<RightTab, { kind: "browser" }> => tab.kind === "browser",
+      );
+      if (existing) return focusExistingTab(prev, existing.id, activate);
+    }
     return replaceActiveBlankOrAppend(
       prev,
       {

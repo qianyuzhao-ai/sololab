@@ -25,9 +25,13 @@ import {
   Folder,
   FolderOpen,
   Gauge,
+  GitBranch,
+  Globe,
+  type LucideIcon,
   Mail,
   MailOpen,
   NotebookText,
+  PanelRight,
   Pencil,
   PenTool,
   Pin,
@@ -62,6 +66,7 @@ import {
   AlertDialogTitle,
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -178,7 +183,6 @@ import {
   movePane,
   openDraftInPane,
   openSessionInPane,
-  type SplitLayoutNode,
   type SplitPosition,
   type SplitWorkspaceState,
   setEmptyInPane,
@@ -195,16 +199,11 @@ import {
   pickProject as pickProjectFolder,
   showDesktopNotification,
 } from "../../lib/desktop.ts";
-import { t, useT } from "../../lib/i18n/index.ts";
+import { type MessageKey, t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
-import {
-  CollapsedSidebarHeaderLead,
-  SidebarFooterBar,
-  SidebarTopBar,
-  useShell,
-} from "../app-shell.tsx";
+import { SidebarFooterBar, useShell, WindowTopBar } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import {
@@ -225,6 +224,24 @@ import type { RowAction } from "./row-actions.tsx";
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
 const MAIN_MIN_WIDTH = "320px";
+
+type TopBarRightTool = {
+  kind: Exclude<RightTabKind, "blank">;
+  icon: LucideIcon;
+  titleKey?: MessageKey;
+  staticTitle?: string;
+  requiresProject?: boolean;
+};
+
+/** 顶栏右上角固定快捷功能按钮，顺序依次为浏览器、Git 面板、文件、终端、笔记、画布。 */
+const TOP_BAR_RIGHT_TOOLS: TopBarRightTool[] = [
+  { kind: "browser", icon: Globe, titleKey: "coding.browser.title" },
+  { kind: "git", icon: GitBranch, staticTitle: "Git" },
+  { kind: "files", icon: FolderOpen, titleKey: "coding.files.title", requiresProject: true },
+  { kind: "terminal", icon: Terminal, titleKey: "coding.terminal.title", requiresProject: true },
+  { kind: "notes", icon: NotebookText, titleKey: "coding.notesPanel.title" },
+  { kind: "canvas", icon: PenTool, titleKey: "coding.canvasPanel.title" },
+];
 
 function readSidebarWidth() {
   try {
@@ -665,6 +682,7 @@ export function CodingWorkspace({
   // 右侧面板状态。
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightExpanded, setRightExpanded] = useState(false);
+  const [activeRightTabKind, setActiveRightTabKind] = useState<RightTabKind>("blank");
   const rightPanelContent = useRef<CodingRightPanelHandle>(null);
   const rightPanelWidth = useRef(0);
 
@@ -3035,40 +3053,108 @@ export function CodingWorkspace({
   };
 
   const isSplit = countPanes(workspace.root) > 1;
-  const findTopLeftPaneId = (node: SplitLayoutNode): string =>
-    node.type === "leaf" ? node.paneId : findTopLeftPaneId(node.children[0]);
-  const topLeftPaneId = findTopLeftPaneId(workspace.root);
-  const cardHeaderHeightClass = "h-9 pb-1.5";
+  const cardHeaderHeightClass = "h-10";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
-  const collapsedLeadControls = !sidebarOpen ? (
-    <CollapsedSidebarHeaderLead>
+  const topBarLeftExtra = !sidebarOpen ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          aria-label={t("coding.workspace.newChat")}
+          disabled={busy}
+          onClick={() => openDraft(null)}
+        >
+          <SquarePen />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
+    </Tooltip>
+  ) : null;
+
+  const topBarRightActions = (
+    <>
+      {TOP_BAR_RIGHT_TOOLS.map((tool) => {
+        const Icon = tool.icon;
+        const label = tool.titleKey ? t(tool.titleKey) : (tool.staticTitle ?? "");
+        const disabledByProject = Boolean(tool.requiresProject && !currentProject);
+        const active = rightPanelVisible && activeRightTabKind === tool.kind;
+        return (
+          <Tooltip key={tool.kind}>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={label}
+                  aria-pressed={active}
+                  disabled={disabledByProject}
+                  className={
+                    active
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                      : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  }
+                  onClick={() => openRightFeature(tool.kind)}
+                >
+                  <Icon />
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {disabledByProject
+                ? `${label} · ${t("coding.rightPanel.launcher.requiresProject")}`
+                : label}
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+      <span
+        aria-hidden="true"
+        className="mx-1 h-3.5 w-px shrink-0 rounded-full bg-sidebar-border"
+      />
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
+            type="button"
             variant="ghost"
             size="icon-sm"
-            className="text-muted-foreground hover:text-foreground"
-            aria-label={t("coding.workspace.newChat")}
-            disabled={busy}
-            onClick={() => openDraft(null)}
+            aria-label={
+              rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")
+            }
+            aria-pressed={rightPanelVisible}
+            className={
+              rightPanelVisible
+                ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            }
+            onClick={toggleRightPanel}
           >
-            <SquarePen />
+            <PanelRight />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
+        <TooltipContent>
+          {rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")}
+          <KbdGroup>
+            <Kbd>⌘</Kbd>
+            <Kbd>]</Kbd>
+          </KbdGroup>
+        </TooltipContent>
       </Tooltip>
-    </CollapsedSidebarHeaderLead>
-  ) : null;
+    </>
+  );
 
   return (
     <div
-      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
+      <WindowTopBar leftExtra={topBarLeftExtra} rightActions={topBarRightActions} />
       <ResizablePanelGroup
         orientation="horizontal"
-        className="min-w-0 flex-1"
+        className="min-h-0 min-w-0 flex-1"
         onLayoutChanged={syncCollapsedByDrag}
       >
         <CodingSidebarPanel
@@ -3082,7 +3168,6 @@ export function CodingWorkspace({
             data-surface="sidebar"
             className={`isolate flex h-full min-h-0 flex-col ${rightExpanded ? "invisible" : ""}`}
           >
-            <SidebarTopBar />
             <header className="flex shrink-0 flex-col gap-0.5 px-2.5 pt-0.5 pb-2.5">
               <Button
                 variant="ghost"
@@ -3228,11 +3313,11 @@ export function CodingWorkspace({
           className={`isolate flex min-w-0 bg-transparent text-foreground ${
             sidebarOpen
               ? rightPanelVisible && !rightExpanded
-                ? "py-1.5"
-                : "py-1.5 pr-1.5"
+                ? "pb-1.5"
+                : "pr-1.5 pb-1.5"
               : rightPanelVisible && !rightExpanded
-                ? "py-1.5 pl-1.5"
-                : "p-1.5"
+                ? "pb-1.5 pl-1.5"
+                : "px-1.5 pb-1.5"
           } ${rightExpanded ? "invisible" : ""}`}
         >
           <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -3248,12 +3333,10 @@ export function CodingWorkspace({
                 compactHeader
                 singlePaneHeader={
                   <header
-                    data-drag-region
                     className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
                   >
-                    {collapsedLeadControls}
                     {activeTitle && (
-                      <div className="flex min-w-0 items-center gap-1.5" data-drag-region>
+                      <div className="flex min-w-0 items-center gap-1.5">
                         {currentProject && (
                           <>
                             <Folder
@@ -3279,9 +3362,6 @@ export function CodingWorkspace({
                 canSplitDrag={canSplitDrag}
                 getPaneMeta={getPaneMeta}
                 renderPane={renderChatPane}
-                renderPaneHeaderLead={(pane) =>
-                  !sidebarOpen && pane.id === topLeftPaneId ? collapsedLeadControls : null
-                }
                 onFocusPane={(paneId) => setWorkspace((current) => setFocusedPane(current, paneId))}
                 onClosePane={(paneId) => setWorkspace((current) => closePane(current, paneId))}
                 onSplitNewDraft={(paneId, position) => {
@@ -3320,7 +3400,7 @@ export function CodingWorkspace({
             rightExpanded
               ? "absolute inset-0 z-30 overflow-hidden bg-background text-foreground"
               : rightPanelVisible
-                ? "my-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+                ? "mr-1.5 mb-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
                 : "invisible"
           }
           style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
@@ -3342,6 +3422,7 @@ export function CodingWorkspace({
             titlebar={null}
             onToggleExpand={() => setRightExpanded((value) => !value)}
             onClose={hideRightPanel}
+            onActiveTabKindChange={setActiveRightTabKind}
             onOpenInTerminal={(targetProject, dir) =>
               openRightFeature("terminal", {
                 project: targetProject,
