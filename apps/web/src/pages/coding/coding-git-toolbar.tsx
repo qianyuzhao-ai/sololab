@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Plus,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "../../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -45,6 +46,7 @@ export function CodingGitToolbar({
   onOperationContinue,
   onOperationSkip,
   onOperationAbort,
+  actions,
 }: {
   overview: GitRepoOverview;
   busyAction: string | null;
@@ -58,6 +60,8 @@ export function CodingGitToolbar({
   onOperationContinue: () => void;
   onOperationSkip: () => void;
   onOperationAbort: () => void;
+  /** 放在工具栏最右侧的面板控制按钮（开关侧栏、刷新等）。 */
+  actions?: ReactNode;
 }) {
   const { t } = useT();
   const busy = Boolean(busyAction);
@@ -283,24 +287,29 @@ export function CodingGitToolbar({
           <span>{t("git.toolbar.stash")}</span>
         </Button>
 
-        {overview.uncommittedCount > 0 && (
-          <button
-            type="button"
-            onClick={onOpenUncommitted}
-            className={cn(
-              "ml-auto inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium transition-colors hover:bg-accent",
-              conflictCount > 0
-                ? "bg-destructive/15 text-destructive"
-                : "bg-amber-500/12 text-amber-600 dark:text-amber-400",
+        {(overview.uncommittedCount > 0 || actions) && (
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {overview.uncommittedCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenUncommitted}
+                className={cn(
+                  "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium transition-colors hover:bg-accent",
+                  conflictCount > 0
+                    ? "bg-destructive/15 text-destructive"
+                    : "bg-amber-500/12 text-amber-600 dark:text-amber-400",
+                )}
+              >
+                {conflictCount > 0
+                  ? t("git.toolbar.uncommittedConflicts", {
+                      conflicts: conflictCount,
+                      changes: overview.uncommittedCount,
+                    })
+                  : t("git.toolbar.uncommittedChanges", { count: overview.uncommittedCount })}
+              </button>
             )}
-          >
-            {conflictCount > 0
-              ? t("git.toolbar.uncommittedConflicts", {
-                  conflicts: conflictCount,
-                  changes: overview.uncommittedCount,
-                })
-              : t("git.toolbar.uncommittedChanges", { count: overview.uncommittedCount })}
-          </button>
+            {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
+          </div>
         )}
       </div>
 
