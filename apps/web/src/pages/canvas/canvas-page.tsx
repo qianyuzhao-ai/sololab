@@ -78,6 +78,7 @@ export function CanvasPage() {
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WindowTopBar
+        sidebarWidth={260}
         leftExtra={
           !sidebarOpen ? (
             <Button

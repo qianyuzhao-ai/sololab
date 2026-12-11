@@ -146,9 +146,14 @@ function NotesPageContent() {
   const { sidebarOpen } = useShell();
   const { t } = useT();
   const navigate = useNavigate();
+  const [initialSidebarWidth] = useState(readSidebarWidth);
+  const sidebarWidthRef = useRef(initialSidebarWidth);
+  const topBarSidebarSlotRef = useRef<HTMLDivElement>(null);
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WindowTopBar
+        sidebarWidth={sidebarWidthRef.current}
+        sidebarSlotRef={topBarSidebarSlotRef}
         leftExtra={
           !sidebarOpen ? (
             <Button
@@ -168,6 +173,12 @@ function NotesPageContent() {
       <NotesWorkspace
         sidebarOpen={sidebarOpen}
         resizable
+        onSidebarWidthChange={(width) => {
+          sidebarWidthRef.current = width;
+          if (topBarSidebarSlotRef.current) {
+            topBarSidebarSlotRef.current.style.width = `${width}px`;
+          }
+        }}
         onBack={() => void navigate({ to: "/" })}
         footer={<SidebarFooterBar />}
         framed
@@ -197,6 +208,7 @@ export function NotesWorkspace({
   footer,
   framed = false,
   headerActions,
+  onSidebarWidthChange,
 }: {
   sidebarOpen: boolean;
   /** 列表放左边还是右边，只在不拖宽的窄面板里生效。 */
@@ -227,6 +239,8 @@ export function NotesWorkspace({
   framed?: boolean;
   /** 嵌入右侧栏时，挂在笔记顶栏最右侧的面板按钮（如 @引用、列表开关）。 */
   headerActions?: ReactNode;
+  /** 左栏拖拽调整宽度时回传当前像素宽度，用于对齐顶栏折叠按钮。 */
+  onSidebarWidthChange?: (width: number) => void;
 }) {
   const { t, locale } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -579,6 +593,7 @@ export function NotesWorkspace({
               onResize={({ inPixels }) => {
                 const width = Math.round(inPixels);
                 if (width < SIDEBAR_WIDTH.min || width > SIDEBAR_WIDTH.max) return;
+                onSidebarWidthChange?.(width);
                 try {
                   localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
                 } catch {

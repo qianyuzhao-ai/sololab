@@ -329,6 +329,7 @@ export function CodingWorkspace({
 
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
+  const topBarSidebarSlotRef = useRef<HTMLDivElement>(null);
   const sidebarPanel = useRef<PanelImperativeHandle>(null);
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
@@ -1047,6 +1048,9 @@ export function CodingWorkspace({
 
   function syncSidebarWidth(width: number) {
     sidebarWidth.current = width;
+    if (topBarSidebarSlotRef.current) {
+      topBarSidebarSlotRef.current.style.width = `${width}px`;
+    }
   }
 
   const expandProject = useCallback((path: string) => {
@@ -3151,7 +3155,12 @@ export function CodingWorkspace({
       className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
-      <WindowTopBar leftExtra={topBarLeftExtra} rightActions={topBarRightActions} />
+      <WindowTopBar
+        sidebarWidth={sidebarWidth.current}
+        sidebarSlotRef={topBarSidebarSlotRef}
+        leftExtra={topBarLeftExtra}
+        rightActions={topBarRightActions}
+      />
       <ResizablePanelGroup
         orientation="horizontal"
         className="min-h-0 min-w-0 flex-1"

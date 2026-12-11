@@ -8,6 +8,7 @@ import { ArrowLeft, PanelLeft, Scissors, Settings } from "lucide-react";
 import {
   createContext,
   type ReactNode,
+  type Ref,
   useCallback,
   useContext,
   useEffect,
@@ -155,14 +156,21 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 /**
  * 全宽 44px 顶部窗口外框栏：
- * - 左侧紧邻 macOS 红黄绿交通灯放置「折叠/展开左栏」按钮（桌面端 `pl-20` 避开红绿灯），可附带额外左侧控件；
+ * - 左栏展开时，折叠按钮停在左侧栏宽度最右缘（与旧版 `SidebarTopBar` 位置一致），并随拖拽实时对齐；
+ * - 左栏收起时，展开按钮退到 macOS 红黄绿交通灯右侧（桌面端 `pl-20`），可附带额外左侧控件；
  * - 中间留白作为原生窗口拖拽区（`data-drag-region`）；
  * - 右侧放置页面级常驻操作区（如 Coding 的右侧栏快捷功能按钮与常驻开关）。
  */
 export function WindowTopBar({
+  sidebarWidth,
+  sidebarSlotRef,
   leftExtra,
   rightActions,
 }: {
+  /** 左栏展开时的像素宽度，用来把折叠按钮贴齐到左侧栏右边缘。 */
+  sidebarWidth?: number;
+  /** 左栏拖拽调整宽度时同步更新顶栏左槽宽度的 ref，避免拖拽过程中触发重渲染。 */
+  sidebarSlotRef?: Ref<HTMLDivElement>;
   leftExtra?: ReactNode;
   rightActions?: ReactNode;
 }) {
@@ -172,20 +180,28 @@ export function WindowTopBar({
     <div
       data-drag-region
       data-surface="sidebar"
-      className={`flex h-11 shrink-0 items-center justify-between gap-2 pr-2 select-none ${isDesktop ? "pl-20" : "pl-2.5"}`}
+      className="flex h-11 shrink-0 items-center justify-between gap-2 pr-2 select-none"
     >
-      <div className="flex shrink-0 items-center gap-1" data-no-drag>
-        <ShellButton
-          label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
-          shortcut="["
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-        >
-          <PanelLeft />
-        </ShellButton>
-        {leftExtra}
+      <div
+        ref={sidebarOpen ? sidebarSlotRef : undefined}
+        style={sidebarOpen && sidebarWidth ? { width: `${sidebarWidth}px` } : undefined}
+        className={`flex h-full shrink-0 items-center ${
+          sidebarOpen ? "justify-end pr-2.5" : "justify-start gap-1"
+        } ${isDesktop ? "pl-20" : "pl-2.5"}`}
+      >
+        <div className="flex shrink-0 items-center gap-1" data-no-drag>
+          <ShellButton
+            label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
+            shortcut="["
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+          >
+            <PanelLeft />
+          </ShellButton>
+          {leftExtra}
+        </div>
       </div>
       {rightActions && (
-        <div className="flex shrink-0 items-center gap-0.5" data-no-drag>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
           {rightActions}
         </div>
       )}
@@ -194,7 +210,7 @@ export function WindowTopBar({
 }
 
 /**
- * 全高侧栏顶部 44px 栏：左侧留给 macOS 红黄绿交通灯（桌面端 `pl-20`），紧邻其右侧放侧栏折叠按钮。
+ * 全高侧栏顶部 44px 栏：左侧留给 macOS 红黄绿交通灯（桌面端 `pl-20`），右侧靠边放侧栏折叠按钮。
  * 空白处挂 `data-drag-region`，按住可直接拖动窗口。
  */
 export function SidebarTopBar() {
@@ -203,7 +219,7 @@ export function SidebarTopBar() {
   return (
     <div
       data-drag-region
-      className={`flex h-11 shrink-0 items-center justify-start pr-2.5 select-none ${isDesktop ? "pl-20" : "pl-2.5"}`}
+      className={`flex h-11 shrink-0 items-center justify-end pr-2.5 select-none ${isDesktop ? "pl-20" : "pl-2.5"}`}
     >
       <div className="flex shrink-0 items-center gap-1" data-no-drag>
         <ShellButton
