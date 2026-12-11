@@ -2072,7 +2072,7 @@ export function CodingWorkspace({
     };
 
     const offComposer = composerRequests.subscribe((request) => {
-      if (!request.text) return false;
+      if (!request.text && !request.attachments?.length) return false;
       setRightExpanded(false);
       alignTargetPane(request.project);
       return false;

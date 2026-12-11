@@ -1145,6 +1145,13 @@ function registerIpc() {
   handle(channels.browserToggleDevTools, (_event, id: unknown) =>
     browsers.toggleDevTools(string(id)),
   );
+  handle(channels.browserPickElement, (_event, id: unknown) => browsers.pickElement(string(id)));
+  handle(channels.browserCancelPickElement, (_event, id: unknown) =>
+    browsers.cancelPickElement(string(id)),
+  );
+  handle(channels.browserCaptureForChat, (_event, id: unknown) =>
+    browsers.captureForChat(string(id)),
+  );
   handle(channels.browserClose, (_event, id: unknown) => browsers.close(string(id)));
   handle(channels.browserClearData, (_event, origin: unknown) =>
     browsers.clearData(typeof origin === "string" && origin.trim() ? origin : undefined),

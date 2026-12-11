@@ -9,9 +9,13 @@
  * - 页面的所有控制台消息和加载失败都会记在对应标签里，error 级别还会推给界面角标。
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  app,
   type BrowserWindow,
   type ContextMenuParams,
   clipboard,
@@ -23,14 +27,22 @@ import {
   WebContentsView,
 } from "electron";
 import type {
+  BrowserChatCaptureResult,
   BrowserColorScheme,
   BrowserControlEvent,
   BrowserEmulationInput,
   BrowserEmulationState,
   BrowserEvent,
+  BrowserPickedElement,
   BrowserRect,
   BrowserReducedMotion,
 } from "../shared/api.ts";
+import {
+  buildCancelElementPickerScript,
+  buildInspectPointElementScript,
+  buildStartElementPickerScript,
+  type RawPickerResult,
+} from "./browser-element-picker.ts";
 import { BrowserFocusGuard } from "./browser-focus-guard.ts";
 import {
   type BrowserClickResult,
@@ -526,6 +538,71 @@ export class Browsers implements BrowserMcpController {
     }
     contents.openDevTools({ mode: "detach", activate: true });
     return true;
+  }
+
+  async pickElement(id: string): Promise<BrowserPickedElement | null> {
+    const entry = this.#entry(id);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    const zh = getMainLocale() === "zh-CN";
+    const hintText = zh
+      ? "点击选择要发给 AI 的元素 · 按 Esc 取消"
+      : "Click an element to send to AI · Press Esc to cancel";
+
+    // 点选期间允许网页临时接键盘（以便按 Esc 退出），结束后由聊天输入框重新获焦。
+    contents.focus();
+    let raw: RawPickerResult;
+    try {
+      raw = (await contents.executeJavaScript(
+        buildStartElementPickerScript({ hintText }),
+        true,
+      )) as RawPickerResult;
+    } catch {
+      return null;
+    }
+    if (!raw || raw.cancelled) return null;
+
+    // 等一帧让页面把高亮遮罩层彻底卸掉，再截局部干净画面。
+    await sleep(35);
+    return this.#finalizePickedElement(entry, raw);
+  }
+
+  async cancelPickElement(id: string): Promise<void> {
+    const entry = this.#views.get(id);
+    if (!entry || entry.view.webContents.isDestroyed()) return;
+    await entry.view.webContents
+      .executeJavaScript(buildCancelElementPickerScript(), true)
+      .catch(() => {});
+  }
+
+  async captureForChat(id: string): Promise<BrowserChatCaptureResult> {
+    const entry = this.#entry(id);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    const image = await withTimeout(
+      contents.capturePage(undefined, { stayHidden: !entry.visible }),
+      10_000,
+      "页面截图超时，请稍后重试",
+    );
+    if (image.isEmpty()) {
+      throw new Error("页面当前画面为空，请稍后重试");
+    }
+    const png = image.toPNG();
+    const path = await this.#saveTempBrowserPng("browser-shot", png);
+    const size = image.getSize();
+    return {
+      path,
+      pageUrl: currentPageUrl(contents, entry.url),
+      pageTitle: entry.title || contents.getTitle() || undefined,
+      width: size.width,
+      height: size.height,
+      viewportWidth:
+        entry.emulation.mode === "emulated" ? entry.emulation.width : entry.bounds.width,
+      viewportHeight:
+        entry.emulation.mode === "emulated" ? entry.emulation.height : entry.bounds.height,
+    };
   }
 
   close(id: string): void {
@@ -1427,6 +1504,12 @@ export class Browsers implements BrowserMcpController {
       },
       { type: "separator" },
       {
+        label: zh ? "将此元素发给 AI" : "Send Element to AI",
+        click: () => {
+          void this.#inspectPointForChat(entry, params.x, params.y);
+        },
+      },
+      {
         label: zh ? "检查元素" : "Inspect Element",
         click: () => {
           if (contents.isDestroyed()) return;
@@ -1439,6 +1522,107 @@ export class Browsers implements BrowserMcpController {
     );
 
     Menu.buildFromTemplate(items).popup({ window });
+  }
+
+  async #inspectPointForChat(entry: BrowserTabEntry, viewX: number, viewY: number): Promise<void> {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const scale =
+      entry.emulation.mode === "emulated" && entry.emulation.scale > 0 ? entry.emulation.scale : 1;
+    const clientX = Math.round(viewX / scale);
+    const clientY = Math.round(viewY / scale);
+    try {
+      const raw = (await contents.executeJavaScript(
+        buildInspectPointElementScript(clientX, clientY),
+        true,
+      )) as RawPickerResult;
+      if (!raw || raw.cancelled) return;
+      const picked = await this.#finalizePickedElement(entry, raw);
+      entry.onEvent?.({ type: "elementPicked", element: picked });
+    } catch {
+      // 页面刚跳走或销毁时忽略。
+    }
+  }
+
+  async #finalizePickedElement(
+    entry: BrowserTabEntry,
+    raw: Exclude<RawPickerResult, { cancelled: true }>,
+  ): Promise<BrowserPickedElement> {
+    const contents = entry.view.webContents;
+    const pageUrl = currentPageUrl(contents, entry.url);
+    const pageTitle =
+      entry.title || (contents.isDestroyed() ? undefined : contents.getTitle() || undefined);
+
+    let screenshotPath: string | undefined;
+    if (!contents.isDestroyed() && raw.rect.width > 0 && raw.rect.height > 0) {
+      try {
+        const fullImage = await withTimeout(
+          contents.capturePage(undefined, { stayHidden: !entry.visible }),
+          3000,
+          "元素截图超时",
+        );
+        if (!fullImage.isEmpty()) {
+          const imgSize = fullImage.getSize();
+          const ratioX = raw.viewportWidth > 0 ? imgSize.width / raw.viewportWidth : 1;
+          const ratioY = raw.viewportHeight > 0 ? imgSize.height / raw.viewportHeight : 1;
+          const pad = 12;
+          const cropX = Math.max(0, Math.floor((raw.rect.x - pad) * ratioX));
+          const cropY = Math.max(0, Math.floor((raw.rect.y - pad) * ratioY));
+          const cropRight = Math.min(
+            imgSize.width,
+            Math.ceil((raw.rect.x + raw.rect.width + pad) * ratioX),
+          );
+          const cropBottom = Math.min(
+            imgSize.height,
+            Math.ceil((raw.rect.y + raw.rect.height + pad) * ratioY),
+          );
+          const cropWidth = cropRight - cropX;
+          const cropHeight = cropBottom - cropY;
+          if (cropWidth >= 4 && cropHeight >= 4) {
+            const cropped = fullImage.crop({
+              x: cropX,
+              y: cropY,
+              width: cropWidth,
+              height: cropHeight,
+            });
+            screenshotPath = await this.#saveTempBrowserPng("browser-element", cropped.toPNG());
+          }
+        }
+      } catch {
+        // 截图失败不阻断文本样式上下文发送。
+      }
+    }
+
+    return {
+      pageUrl,
+      ...(pageTitle ? { pageTitle } : {}),
+      tag: raw.tag,
+      ...(raw.id ? { id: raw.id } : {}),
+      classes: raw.classes,
+      selector: raw.selector,
+      ...(raw.role ? { role: raw.role } : {}),
+      ...(raw.ariaLabel ? { ariaLabel: raw.ariaLabel } : {}),
+      ...(raw.text ? { text: raw.text } : {}),
+      htmlPreview: raw.htmlPreview,
+      rect: raw.rect,
+      styles: raw.styles,
+      ...(raw.componentName ? { componentName: raw.componentName } : {}),
+      ...(raw.sourceFile ? { sourceFile: raw.sourceFile } : {}),
+      ...(raw.sourceLine ? { sourceLine: raw.sourceLine } : {}),
+      ...(screenshotPath ? { screenshotPath } : {}),
+    };
+  }
+
+  async #saveTempBrowserPng(prefix: string, pngBytes: Buffer): Promise<string> {
+    const dir =
+      typeof app?.getPath === "function"
+        ? join(app.getPath("userData"), "pasted-images")
+        : join(tmpdir(), "sololab-browser-shots");
+    await mkdir(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const filePath = join(dir, `${prefix}-${stamp}-${randomBytes(4).toString("hex")}.png`);
+    await writeFile(filePath, pngBytes, { mode: 0o600 });
+    return filePath;
   }
 
   #pushConsole(entry: BrowserTabEntry, message: BrowserConsoleMessage): void {

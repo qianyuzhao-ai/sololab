@@ -234,6 +234,9 @@ const api: DesktopApi = {
     setZoom: (id, factor) => invoke(channels.browserSetZoom, id, factor),
     setEmulation: (id, input) => invoke(channels.browserSetEmulation, id, input),
     toggleDevTools: (id) => invoke(channels.browserToggleDevTools, id),
+    pickElement: (id) => invoke(channels.browserPickElement, id),
+    cancelPickElement: (id) => invoke(channels.browserCancelPickElement, id),
+    captureForChat: (id) => invoke(channels.browserCaptureForChat, id),
     async close(id) {
       browsers.get(id)?.();
       browsers.delete(id);

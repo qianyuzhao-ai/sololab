@@ -408,6 +408,37 @@ export type BrowserEmulationState = {
   reducedMotion: BrowserReducedMotion;
 };
 
+/** 内置浏览器里被点选出的单个页面元素上下文（含关键样式、开发态框架组件/源码线索与局部截图）。 */
+export type BrowserPickedElement = {
+  pageUrl: string;
+  pageTitle?: string;
+  tag: string;
+  id?: string;
+  classes: string[];
+  selector: string;
+  role?: string;
+  ariaLabel?: string;
+  text?: string;
+  htmlPreview: string;
+  rect: BrowserRect;
+  styles: Record<string, string>;
+  componentName?: string;
+  sourceFile?: string;
+  sourceLine?: number;
+  screenshotPath?: string;
+};
+
+/** 内置浏览器一键截图保存到本机临时图片附件后的返回结果。 */
+export type BrowserChatCaptureResult = {
+  path: string;
+  pageUrl: string;
+  pageTitle?: string;
+  width: number;
+  height: number;
+  viewportWidth?: number | null;
+  viewportHeight?: number | null;
+};
+
 /** 内置浏览器推给界面的事件。 */
 export type BrowserEvent =
   | {
@@ -428,7 +459,9 @@ export type BrowserEvent =
   /** 页面缩放比例变化（0.25 ~ 3）。 */
   | { type: "zoom"; factor: number }
   /** 标签页视口或媒体模拟状态变化。 */
-  | { type: "emulation"; state: BrowserEmulationState };
+  | { type: "emulation"; state: BrowserEmulationState }
+  /** 用户通过页面右键菜单选择了「将此元素发给 AI」。 */
+  | { type: "elementPicked"; element: BrowserPickedElement };
 
 /** 主进程（如 MCP）要求界面打开、切换或关闭内置浏览器标签的控制事件。 */
 export type BrowserControlEvent =
@@ -878,6 +911,9 @@ export interface DesktopApi {
     setZoom(id: string, factor: number): Promise<number>;
     setEmulation(id: string, input: BrowserEmulationInput): Promise<BrowserEmulationState>;
     toggleDevTools(id: string): Promise<boolean>;
+    pickElement(id: string): Promise<BrowserPickedElement | null>;
+    cancelPickElement(id: string): Promise<void>;
+    captureForChat(id: string): Promise<BrowserChatCaptureResult>;
     close(id: string): Promise<void>;
     /** 清掉内置浏览器的 cookie、缓存和网站数据；传 origin 时仅清理指定站点。 */
     clearData(origin?: string): Promise<void>;
@@ -1190,6 +1226,9 @@ export const channels = {
   browserSetZoom: "browser:set-zoom",
   browserSetEmulation: "browser:set-emulation",
   browserToggleDevTools: "browser:toggle-devtools",
+  browserPickElement: "browser:pick-element",
+  browserCancelPickElement: "browser:cancel-pick-element",
+  browserCaptureForChat: "browser:capture-for-chat",
   browserClose: "browser:close",
   browserClearData: "browser:clear-data",
   browserPortOpen: "browser:port-open",

@@ -1,6 +1,7 @@
 import type {
   BrowserColorScheme,
   BrowserEvent,
+  BrowserPickedElement,
   BrowserRect,
   BrowserReducedMotion,
   ConsoleError,
@@ -9,7 +10,9 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   CircleAlert,
+  Crosshair,
   Globe,
   LoaderCircle,
   Monitor,
@@ -47,6 +50,10 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
+import {
+  formatPickedElementForChat,
+  formatScreenshotForChat,
+} from "../../lib/coding/browser-chat-context.ts";
 import { isRectBlockedByOverlays } from "../../lib/coding/browser-overlay.ts";
 import {
   computeViewportPlacement,
@@ -82,12 +89,15 @@ import {
 import { composerRequests } from "../../lib/coding/panel-requests.ts";
 import { decodeFile, encodeText, joinPath } from "../../lib/coding/project-files.ts";
 import {
+  browserCancelPickElement,
+  browserCaptureForChat,
   browserCaptureSnapshot,
   browserClearData,
   browserClose,
   browserGo,
   browserNavigate,
   browserOpen,
+  browserPickElement,
   browserReload,
   browserSetBounds,
   browserSetEmulation,
@@ -169,6 +179,8 @@ export function CodingBrowserPanel({
     width: number;
     height: number;
   } | null>(null);
+  const [pickingElement, setPickingElement] = useState(false);
+  const [capturingChatShot, setCapturingChatShot] = useState(false);
   const [errors, setErrors] = useState<ConsoleError[]>([]);
   const [address, setAddress] = useState(initialUrl ?? "");
   const [error, setError] = useState<string>();
@@ -288,6 +300,59 @@ export function CodingBrowserPanel({
     ).catch(() => {});
   };
 
+  const sendPickedElementToChat = (picked: BrowserPickedElement) => {
+    composerRequests.send({
+      ...(project ? { project } : {}),
+      text: formatPickedElementForChat(picked),
+      ...(picked.screenshotPath
+        ? { attachments: [{ path: picked.screenshotPath, kind: "image" as const }] }
+        : {}),
+    });
+  };
+  const sendPickedElementRef = useRef(sendPickedElementToChat);
+  sendPickedElementRef.current = sendPickedElementToChat;
+
+  const togglePickElement = async () => {
+    if (!url || !created.current) return;
+    if (pickingElement) {
+      setPickingElement(false);
+      await browserCancelPickElement(tabId).catch(() => {});
+      return;
+    }
+    setError(undefined);
+    setPickingElement(true);
+    try {
+      const picked = await browserPickElement(tabId);
+      if (!mountedRef.current) return;
+      if (picked) {
+        sendPickedElementRef.current(picked);
+      }
+    } catch {
+      if (mountedRef.current) setError(t("coding.browser.pickElementFailed"));
+    } finally {
+      if (mountedRef.current) setPickingElement(false);
+    }
+  };
+
+  const capturePageToChat = async () => {
+    if (!url || !created.current || capturingChatShot) return;
+    setError(undefined);
+    setCapturingChatShot(true);
+    try {
+      const shot = await browserCaptureForChat(tabId);
+      if (!mountedRef.current) return;
+      composerRequests.send({
+        ...(project ? { project } : {}),
+        text: formatScreenshotForChat(shot),
+        attachments: [{ path: shot.path, kind: "image" }],
+      });
+    } catch {
+      if (mountedRef.current) setError(t("coding.browser.captureToChatFailed"));
+    } finally {
+      if (mountedRef.current) setCapturingChatShot(false);
+    }
+  };
+
   const lastInitialUrl = useRef(initialUrl);
   useEffect(() => {
     if (!initialUrl || initialUrl === lastInitialUrl.current) return;
@@ -351,6 +416,8 @@ export function CodingBrowserPanel({
           }
         }
       }
+    } else if (event.type === "elementPicked") {
+      sendPickedElementRef.current(event.element);
     } else if (event.type === "consoleError") {
       setErrors((previous) => appendConsoleError(previous, event.error));
     } else if (event.type === "consoleCleared") {
@@ -749,6 +816,26 @@ export function CodingBrowserPanel({
                   disabled={!url}
                   onSelect={() => {
                     if (url && created.current) {
+                      void togglePickElement();
+                    }
+                  }}
+                >
+                  {t("coding.browser.pickElement")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!url || capturingChatShot}
+                  onSelect={() => {
+                    if (url && created.current) {
+                      void capturePageToChat();
+                    }
+                  }}
+                >
+                  {t("coding.browser.captureToChat")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!url}
+                  onSelect={() => {
+                    if (url && created.current) {
                       void run(
                         () => browserToggleDevTools(tabId),
                         t("coding.browser.devToolsFailed"),
@@ -1010,7 +1097,7 @@ export function CodingBrowserPanel({
               className="h-7 min-w-0 flex-1 rounded-lg border border-border/75 bg-surface-elevated/60 px-3 text-center text-[13px] text-foreground transition-colors outline-none placeholder:text-muted-foreground focus:border-border focus:bg-background focus:text-left focus-visible:ring-2 focus-visible:ring-ring/40"
             />
           </form>
-          {/* 地址栏右侧工具区：放视口/外观、报错与本机服务等浏览器工具，右上角只留通用控制按钮。 */}
+          {/* 地址栏右侧工具区：放报错、点选元素、截图、视口外观与本机服务等浏览器工具，右上角只留通用控制按钮。 */}
           <div className="flex shrink-0 items-center gap-1">
             {errors.length > 0 && (
               <ConsoleErrors
@@ -1024,6 +1111,40 @@ export function CodingBrowserPanel({
                 onClear={() => setErrors([])}
               />
             )}
+            <Button
+              type="button"
+              size="icon-sm"
+              variant={pickingElement ? "secondary" : "ghost"}
+              disabled={!url || Boolean(loadError)}
+              className={
+                pickingElement ? "text-primary" : "text-muted-foreground hover:text-foreground"
+              }
+              aria-label={
+                pickingElement
+                  ? t("coding.browser.pickingElement")
+                  : t("coding.browser.pickElement")
+              }
+              title={
+                pickingElement
+                  ? t("coding.browser.pickingElement")
+                  : t("coding.browser.pickElement")
+              }
+              onClick={() => void togglePickElement()}
+            >
+              <Crosshair aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              disabled={!url || Boolean(loadError) || capturingChatShot}
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={t("coding.browser.captureToChat")}
+              title={t("coding.browser.captureToChat")}
+              onClick={() => void capturePageToChat()}
+            >
+              <Camera aria-hidden="true" />
+            </Button>
             <ViewportAppearancePopover
               disabled={!url}
               viewport={tabViewport}

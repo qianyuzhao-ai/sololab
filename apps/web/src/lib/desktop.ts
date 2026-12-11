@@ -4,10 +4,12 @@
  */
 import type {
   AttachmentKind,
+  BrowserChatCaptureResult,
   BrowserControlEvent,
   BrowserEmulationInput,
   BrowserEmulationState,
   BrowserEvent,
+  BrowserPickedElement,
   BrowserRect,
   DesktopNotificationClickEvent,
   DesktopNotificationInput,
@@ -201,6 +203,18 @@ export function browserSetEmulation(
 
 export function browserToggleDevTools(id: string): Promise<boolean> {
   return desktop().browser.toggleDevTools(id);
+}
+
+export function browserPickElement(id: string): Promise<BrowserPickedElement | null> {
+  return desktop().browser.pickElement(id);
+}
+
+export function browserCancelPickElement(id: string): Promise<void> {
+  return desktop().browser.cancelPickElement(id);
+}
+
+export function browserCaptureForChat(id: string): Promise<BrowserChatCaptureResult> {
+  return desktop().browser.captureForChat(id);
 }
 
 export function browserClose(id: string): Promise<void> {
