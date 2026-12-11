@@ -150,6 +150,10 @@ export type AgentCenterOptions = {
   getExternalMcpServers?: () => Promise<McpServer[]>;
   /** 可选：读取外部 MCP 状态摘要，用于前端连接器与 @ 菜单展示。 */
   getExternalMcpStatuses?: () => Promise<AgentMcpStatus[]>;
+  /** 可选：读取已启用 CLI 原生 MCP 状态摘要，用于前端连接器与 @ 菜单展示。 */
+  getCliMcpStatuses?: () => Promise<AgentMcpStatus[]>;
+  /** 可选：查询指定 Agent 在其 CLI 原生配置中已启用的 MCP 名称集合（小写），建会话时跳过同名重复注入。 */
+  getCliMcpNamesForPreset?: (presetId: AgentPresetId, cwd?: string) => Promise<ReadonlySet<string>>;
   /** 可选：读取需要自动带入新会话的常驻记忆提示文本。 */
   getMemoryPrompt?: () => string;
   /** 可选：读取需要自动带入新会话的全局 `~/.agents/skills/` 渐进式 Skill 索引文本。 */
@@ -933,7 +937,7 @@ export class AgentCenter {
 
   /** 返回当前聚合连接状态、所有已启用 Agent 快照、CLI 探测结果和本机 MCP 状态。 */
   async status(): Promise<AgentStatus> {
-    const [snapshot, notesUrl, memoryUrl, canvasUrl, browserUrl, externalStatuses] =
+    const [snapshot, notesUrl, memoryUrl, canvasUrl, browserUrl, externalStatuses, cliStatuses] =
       await Promise.all([
         this.#options.config.load(),
         this.#notesMcpUrl(),
@@ -941,6 +945,7 @@ export class AgentCenter {
         this.#canvasMcpUrl(),
         this.#browserMcpUrl(),
         this.#externalMcpStatuses(),
+        this.#cliMcpStatuses(),
       ]);
     const agents = await this.#buildAgentStatuses(snapshot);
     const primary = agents.find((item) => item.presetId === snapshot.activePreset.id) ?? agents[0];
@@ -968,6 +973,14 @@ export class AgentCenter {
       running: Boolean(browserUrl),
       url: browserUrl ?? null,
     };
+    const localMcps: AgentMcpStatus[] = [notesMcp, memoryMcp, canvasMcp, browserMcp];
+    const seenLower = new Set<string>(localMcps.map((item) => item.name.toLowerCase()));
+    for (const item of [...externalStatuses, ...cliStatuses]) {
+      const key = item.name.toLowerCase();
+      if (seenLower.has(key)) continue;
+      seenLower.add(key);
+      localMcps.push(item);
+    }
     return {
       state: readyAgent?.state ?? "idle",
       reason: readyAgent?.reason,
@@ -981,7 +994,7 @@ export class AgentCenter {
       memoryMcp,
       canvasMcp,
       browserMcp,
-      localMcps: [notesMcp, memoryMcp, canvasMcp, browserMcp, ...externalStatuses],
+      localMcps,
       scratchCwd: this.#scratchCwd(),
     };
   }
@@ -1062,7 +1075,6 @@ export class AgentCenter {
   ): Promise<AgentNewSessionResult> {
     const targetPresetId = params.presetId ?? (await this.#defaultPresetId());
     const { client, presetId } = await this.#ensureClient(targetPresetId);
-    const mcpServers = await this.#mcpServers();
     const rawCwd = params.cwd?.trim();
     if (rawCwd && !isAbsolute(rawCwd)) throw new Error("会话工作目录必须是绝对路径");
     let cwd: string;
@@ -1072,6 +1084,7 @@ export class AgentCenter {
       cwd = this.#scratchCwd();
       await mkdir(cwd, { recursive: true });
     }
+    const { mcpServers, nativeCliNames } = await this.#mcpServers(presetId, cwd);
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
     const skillsPrompt = await this.#skillsPrompt();
     const supportsSystemPrompt = Boolean(
@@ -1111,14 +1124,14 @@ export class AgentCenter {
         ? cloneGrokModes(this.#grokSessionModes.get(response.sessionId) ?? "default")
         : response.modes;
     this.#recordSessionMode(response.sessionId, response.configOptions, modes);
-    this.#recordSessionMcpServers(response.sessionId, mcpServers);
+    this.#recordSessionMcpServers(response.sessionId, mcpServers, nativeCliNames);
     return { ...response, ...(modes ? { modes } : {}), cwd, presetId };
   }
 
   async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     const { client, presetId } = await this.#ensureClient(targetPresetId);
-    const mcpServers = await this.#mcpServers();
+    const { mcpServers, nativeCliNames } = await this.#mcpServers(presetId, params.cwd);
     this.#lastContextUsage.delete(params.sessionId);
     const response = await this.#runRpc(presetId, () =>
       client.loadSession({
@@ -1141,7 +1154,7 @@ export class AgentCenter {
         ? cloneGrokModes(this.#grokSessionModes.get(params.sessionId) ?? "default")
         : response.modes;
     this.#recordSessionMode(params.sessionId, response.configOptions, modes);
-    this.#recordSessionMcpServers(params.sessionId, mcpServers);
+    this.#recordSessionMcpServers(params.sessionId, mcpServers, nativeCliNames);
     return modes ? { ...response, modes } : response;
   }
 
@@ -1151,7 +1164,7 @@ export class AgentCenter {
   ): Promise<ForkSessionResponse> {
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     const { client, presetId } = await this.#ensureClient(targetPresetId);
-    const mcpServers = await this.#mcpServers();
+    const { mcpServers, nativeCliNames } = await this.#mcpServers(presetId, params.cwd);
     const response = await this.#runRpc(presetId, () =>
       client.forkSession({
         sessionId: params.sessionId,
@@ -1179,7 +1192,7 @@ export class AgentCenter {
       response.modes ?? (this.#sessionModes.has(params.sessionId) ? undefined : modes),
       params.sessionId,
     );
-    this.#recordSessionMcpServers(response.sessionId, mcpServers);
+    this.#recordSessionMcpServers(response.sessionId, mcpServers, nativeCliNames);
     return modes ? { ...response, modes } : response;
   }
 
@@ -2032,18 +2045,39 @@ export class AgentCenter {
     }
   }
 
-  async #mcpServers(): Promise<McpServer[]> {
-    const [notesUrl, memoryUrl, canvasUrl, browserUrl, externalServers] = await Promise.all([
-      this.#notesMcpUrl(),
-      this.#memoryMcpUrl(),
-      this.#canvasMcpUrl(),
-      this.#browserMcpUrl(),
-      this.#externalMcpServers(),
-    ]);
+  async #cliMcpStatuses(): Promise<AgentMcpStatus[]> {
+    try {
+      return (await this.#options.getCliMcpStatuses?.()) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async #cliMcpNamesForPreset(presetId: AgentPresetId, cwd?: string): Promise<ReadonlySet<string>> {
+    try {
+      return (await this.#options.getCliMcpNamesForPreset?.(presetId, cwd)) ?? new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  async #mcpServers(
+    presetId: AgentPresetId,
+    cwd?: string,
+  ): Promise<{ mcpServers: McpServer[]; nativeCliNames: ReadonlySet<string> }> {
+    const [notesUrl, memoryUrl, canvasUrl, browserUrl, externalServers, nativeCliNames] =
+      await Promise.all([
+        this.#notesMcpUrl(),
+        this.#memoryMcpUrl(),
+        this.#canvasMcpUrl(),
+        this.#browserMcpUrl(),
+        this.#externalMcpServers(),
+        this.#cliMcpNamesForPreset(presetId, cwd),
+      ]);
     const servers: McpServer[] = [];
     const seen = new Set<string>();
     if (notesUrl) {
-      seen.add(NOTES_MCP_NAME);
+      seen.add(NOTES_MCP_NAME.toLowerCase());
       servers.push({
         type: "http",
         name: NOTES_MCP_NAME,
@@ -2052,7 +2086,7 @@ export class AgentCenter {
       });
     }
     if (memoryUrl) {
-      seen.add(MEMORY_MCP_NAME);
+      seen.add(MEMORY_MCP_NAME.toLowerCase());
       servers.push({
         type: "http",
         name: MEMORY_MCP_NAME,
@@ -2061,7 +2095,7 @@ export class AgentCenter {
       });
     }
     if (canvasUrl) {
-      seen.add(CANVAS_MCP_NAME);
+      seen.add(CANVAS_MCP_NAME.toLowerCase());
       servers.push({
         type: "http",
         name: CANVAS_MCP_NAME,
@@ -2070,7 +2104,7 @@ export class AgentCenter {
       });
     }
     if (browserUrl) {
-      seen.add(BROWSER_MCP_NAME);
+      seen.add(BROWSER_MCP_NAME.toLowerCase());
       servers.push({
         type: "http",
         name: BROWSER_MCP_NAME,
@@ -2079,11 +2113,13 @@ export class AgentCenter {
       });
     }
     for (const external of externalServers) {
-      if (seen.has(external.name)) continue;
-      seen.add(external.name);
+      const lower = external.name.toLowerCase();
+      // 如果目标 CLI 自己的配置里已经启用了同名 MCP，跳过重复下发，避免拉起双进程或覆盖 CLI 托管的 OAuth。
+      if (seen.has(lower) || nativeCliNames.has(lower)) continue;
+      seen.add(lower);
       servers.push(external);
     }
-    return servers;
+    return { mcpServers: servers, nativeCliNames };
   }
 
   #scratchCwd(): string {
@@ -2192,11 +2228,21 @@ export class AgentCenter {
     return false;
   }
 
-  #recordSessionMcpServers(sessionId: string, mcpServers: readonly McpServer[]): void {
+  #recordSessionMcpServers(
+    sessionId: string,
+    mcpServers: readonly McpServer[],
+    nativeCliNames?: ReadonlySet<string>,
+  ): void {
     const names = new Set<string>();
     for (const server of mcpServers) {
       const trimmed = typeof server.name === "string" ? server.name.trim().toLowerCase() : "";
       if (trimmed) names.add(trimmed);
+    }
+    if (nativeCliNames) {
+      for (const cliName of nativeCliNames) {
+        const trimmed = cliName.trim().toLowerCase();
+        if (trimmed) names.add(trimmed);
+      }
     }
     this.#sessionMcpServers.set(sessionId, names);
   }

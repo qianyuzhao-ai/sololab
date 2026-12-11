@@ -161,14 +161,17 @@ export type AgentProbeResult = {
   error?: string;
 };
 
-/** 本机或外部 MCP 的挂载状态。 */
+/** 本机、外部或 CLI 原生 MCP 的挂载状态。 */
 export type AgentMcpStatus = {
   name: string;
   running: boolean;
   url: string | null;
-  source?: "builtin" | "external";
+  source?: "builtin" | "external" | "cli";
   transport?: "http" | "sse" | "stdio";
   description?: string;
+  sourceLabel?: string;
+  presetIds?: AgentPresetId[];
+  configPath?: string;
 };
 
 /** 单个已启用 ACP Agent 的连接状态、能力与初始模型配置。 */

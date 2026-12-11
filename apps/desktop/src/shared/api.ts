@@ -204,6 +204,8 @@ export {
   BUILTIN_MCP_IDS,
   type BuiltinMcpId,
   type BuiltinMcpInfo,
+  type CliMcpScope,
+  type CliMcpServer,
   type ExternalMcpImportResult,
   type ExternalMcpServer,
   type ExternalMcpServerInput,
@@ -215,6 +217,7 @@ export {
   type McpRemoteAuthInput,
   type McpSnapshot,
   type McpToolInfo,
+  type ScannedCliAgentInfo,
 } from "./mcp.ts";
 export type {
   MemoryCreateInput,
@@ -1029,9 +1032,9 @@ export interface DesktopApi {
     quitAndInstall(): Promise<void>;
     onEvent(listener: (state: UpdateState) => void): () => void;
   };
-  /** 插件与 MCP 管理（暴露 4 个内置 MCP 给其他应用，以及连接外部 MCP 工具）。 */
+  /** 插件与 MCP 管理（暴露 4 个内置 MCP 给其他应用、连接外部 MCP 工具，以及只读发现已启用 CLI Agent 的 MCP）。 */
   mcp: {
-    snapshot(): Promise<McpSnapshot>;
+    snapshot(projectPath?: string): Promise<McpSnapshot>;
     setBuiltinEnabled(id: BuiltinMcpId, enabled: boolean): Promise<McpSnapshot>;
     restartBuiltin(id: BuiltinMcpId): Promise<McpSnapshot>;
     probeBuiltin(id: BuiltinMcpId): Promise<McpProbeResult>;
@@ -1041,6 +1044,7 @@ export interface DesktopApi {
     removeExternal(id: string): Promise<void>;
     importExternals(inputs: ExternalMcpServerInput[]): Promise<ExternalMcpImportResult>;
     probeExternal(id: string): Promise<McpProbeResult>;
+    probeCli(id: string, projectPath?: string): Promise<McpProbeResult>;
     probeInput(input: ExternalMcpServerInput): Promise<McpProbeResult>;
     authorizeRemote(input: McpRemoteAuthInput): Promise<McpProbeResult>;
     cancelAuthorize(url?: string): Promise<void>;
@@ -1260,6 +1264,7 @@ export const channels = {
   mcpRemoveExternal: "mcp:remove-external",
   mcpImportExternals: "mcp:import-externals",
   mcpProbeExternal: "mcp:probe-external",
+  mcpProbeCli: "mcp:probe-cli",
   mcpProbeInput: "mcp:probe-input",
   mcpAuthorizeRemote: "mcp:authorize-remote",
   mcpCancelAuthorize: "mcp:cancel-authorize",

@@ -4,6 +4,8 @@
  * 只放纯类型和纯常量，不依赖 Node 或 Electron，供主进程、预加载脚本和前端界面共用。
  */
 
+import type { AgentPresetId } from "./agent.ts";
+
 export const BUILTIN_MCP_IDS = [
   "sololab_notes",
   "sololab_memory",
@@ -121,10 +123,50 @@ export type McpProbeResult = {
   authRequired?: boolean;
 };
 
+export type CliMcpScope = "global" | "plugin" | "project";
+
+/**
+ * 从已启用 ACP Agent 本机配置文件只读发现的 MCP 服务。
+ *
+ * 合规与设计边界：
+ * - SoloLab 只做展示与配置文件定位（Reveal），绝不改写 CLI 配置文件；
+ * - 不跨进程暴露 CLI 配置里的环境变量值、请求头或任何 OAuth 令牌。
+ */
+export type CliMcpServer = {
+  id: string;
+  name: string;
+  presetId: AgentPresetId;
+  presetIds: AgentPresetId[];
+  /** 界面展示的来源标签，如 `Antigravity · figma`、`Claude Code`、`Codex CLI`、`Project .mcp.json`。 */
+  sourceLabel: string;
+  scope: CliMcpScope;
+  pluginName?: string;
+  enabled: boolean;
+  transport: ExternalMcpTransport;
+  /** stdio 为命令摘要，http/sse 为远程地址。 */
+  endpoint: string;
+  command?: string;
+  args?: string[];
+  url?: string;
+  /** 本机配置文件绝对路径，供点击 Reveal 在 Finder 中定位。 */
+  configPath: string;
+  /** 是否已从 CLI 本机缓存目录直接读到完整工具 Schema（无需联网或触碰 OAuth 即可展示工具与估算 Token）。 */
+  hasCliSchemaCache?: boolean;
+};
+
+export type ScannedCliAgentInfo = {
+  id: AgentPresetId;
+  name: string;
+};
+
 export type McpSnapshot = {
   builtins: BuiltinMcpInfo[];
   externals: ExternalMcpServer[];
-  /** 本地持久化的最近一次成功探测缓存，按内置 id 或 `ext:<id>` 索引。 */
+  /** 当前已启用 ACP Agent 本机配置中发现的只读 CLI MCP 列表。 */
+  cliServers?: CliMcpServer[];
+  /** 本次扫描覆盖的已启用 ACP Agent 列表。 */
+  scannedAgents?: ScannedCliAgentInfo[];
+  /** 本地持久化的最近一次成功探测缓存（含 CLI 本机 Schema 缓存），按内置 id、`ext:<id>` 或 `cli:<id>` 索引。 */
   cachedProbes?: Record<string, McpProbeResult>;
 };
 

@@ -4,7 +4,7 @@
  * Coding 输入框的 `@` 菜单、已选标签卡片、会话面板「连接器」以及 `/status` 状态弹窗
  * 全部共享这一份列表。后续新增本地 MCP 时，只需往 `LOCAL_MCP_REGISTRY` 追加一项即可。
  */
-import type { AgentMcpStatus, AgentStatus } from "@sololab/desktop/api";
+import type { AgentMcpStatus, AgentPresetId, AgentStatus } from "@sololab/desktop/api";
 import { t } from "../i18n/index.ts";
 
 export type LocalMcpIconName = "notes" | "memory" | "canvas" | "browser" | "plug";
@@ -26,10 +26,14 @@ export type LocalMcpDescriptor = {
   promptInstruction: string;
   /** 图标标识（由 UI 层统一映射为对应图标）。 */
   icon: LocalMcpIconName;
-  /** 来源区分：内置 MCP 或用户接入的外部 MCP。 */
-  source?: "builtin" | "external";
-  /** 传输协议类型（外部 MCP 常用）。 */
+  /** 来源区分：内置 MCP、用户接入的外部 MCP 或已启用 CLI 原生配置的 MCP。 */
+  source?: "builtin" | "external" | "cli";
+  /** 传输协议类型（外部与 CLI MCP 常用）。 */
   transport?: "http" | "sse" | "stdio";
+  /** CLI 原生 MCP 的来源说明（如 `Antigravity · figma`）。 */
+  sourceLabel?: string;
+  /** CLI 原生 MCP 归属的 ACP Agent 预设列表。 */
+  presetIds?: readonly AgentPresetId[];
 };
 
 export type ResolvedLocalMcp = LocalMcpDescriptor & {
@@ -138,6 +142,7 @@ export function extractLocalMcpStatuses(
 }
 
 function fallbackDescriptor(status: AgentMcpStatus): LocalMcpDescriptor {
+  const isCli = status.source === "cli";
   const isExternal = status.source === "external";
   const transportKeywords = status.transport ? [status.transport] : [];
   return {
@@ -145,24 +150,32 @@ function fallbackDescriptor(status: AgentMcpStatus): LocalMcpDescriptor {
     label: status.name,
     description:
       status.description?.trim() ||
-      (isExternal
-        ? t("plugins.mcp.fallback.externalDesc")
-        : t("plugins.mcp.fallback.localDesc", { name: status.name })),
+      (isCli && status.sourceLabel
+        ? status.sourceLabel
+        : isExternal || isCli
+          ? t("plugins.mcp.fallback.externalDesc")
+          : t("plugins.mcp.fallback.localDesc", { name: status.name })),
     keywords: [
       status.name,
       "mcp",
       ...transportKeywords,
+      ...(status.sourceLabel ? [status.sourceLabel] : []),
+      ...(isCli ? ["cli"] : []),
       ...(isExternal ? ["external", "外部"] : []),
     ],
-    unavailableLabel: isExternal
-      ? t("plugins.mcp.fallback.externalUnavailable", { name: status.name })
-      : t("plugins.mcp.fallback.localUnavailable", { name: status.name }),
-    promptInstruction: isExternal
-      ? `- 外部 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`
-      : `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,
+    unavailableLabel:
+      isExternal || isCli
+        ? t("plugins.mcp.fallback.externalUnavailable", { name: status.name })
+        : t("plugins.mcp.fallback.localUnavailable", { name: status.name }),
+    promptInstruction:
+      isExternal || isCli
+        ? `- MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`
+        : `- 本地 MCP「${status.name}」：请主动调用 \`${status.name}\` 提供的工具完成用户的请求。`,
     icon: "plug",
     source: status.source,
     transport: status.transport,
+    ...(status.sourceLabel ? { sourceLabel: status.sourceLabel } : {}),
+    ...(status.presetIds ? { presetIds: [...status.presetIds] } : {}),
   };
 }
 

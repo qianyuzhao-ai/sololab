@@ -384,7 +384,7 @@ const api: DesktopApi = {
     onEvent: (listener) => on<UpdateState>(channels.updaterEvent, listener),
   },
   mcp: {
-    snapshot: () => invoke(channels.mcpSnapshot),
+    snapshot: (projectPath) => invoke(channels.mcpSnapshot, projectPath),
     setBuiltinEnabled: (id, enabled) => invoke(channels.mcpSetBuiltinEnabled, id, enabled),
     restartBuiltin: (id) => invoke(channels.mcpRestartBuiltin, id),
     probeBuiltin: (id) => invoke(channels.mcpProbeBuiltin, id),
@@ -394,6 +394,7 @@ const api: DesktopApi = {
     removeExternal: (id) => invoke(channels.mcpRemoveExternal, id),
     importExternals: (inputs) => invoke(channels.mcpImportExternals, inputs),
     probeExternal: (id) => invoke(channels.mcpProbeExternal, id),
+    probeCli: (id, projectPath) => invoke(channels.mcpProbeCli, id, projectPath),
     probeInput: (input) => invoke(channels.mcpProbeInput, input),
     authorizeRemote: (input) => invoke(channels.mcpAuthorizeRemote, input),
     cancelAuthorize: (url) => invoke(channels.mcpCancelAuthorize, url),
