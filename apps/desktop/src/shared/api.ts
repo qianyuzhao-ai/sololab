@@ -381,6 +381,33 @@ export type ConsoleError = {
   at: number;
 };
 
+export type BrowserColorScheme = "auto" | "light" | "dark";
+export type BrowserReducedMotion = "auto" | "reduce" | "no-preference";
+
+export type BrowserEmulationInput = {
+  /** 传 null 表示恢复自适应视口（responsive）。 */
+  width?: number | null;
+  height?: number | null;
+  /** 当前容器等比缩放系数（0.15 ~ 1）。 */
+  fitScale?: number;
+  /** 是否开启触屏与移动端 UA 模拟。 */
+  mobile?: boolean;
+  /** 独立模拟网页 prefers-color-scheme，不改 SoloLab 自身主题。 */
+  colorScheme?: BrowserColorScheme;
+  /** 独立模拟网页 prefers-reduced-motion。 */
+  reducedMotion?: BrowserReducedMotion;
+};
+
+export type BrowserEmulationState = {
+  mode: "responsive" | "emulated";
+  width: number | null;
+  height: number | null;
+  scale: number;
+  mobile: boolean;
+  colorScheme: BrowserColorScheme;
+  reducedMotion: BrowserReducedMotion;
+};
+
 /** 内置浏览器推给界面的事件。 */
 export type BrowserEvent =
   | {
@@ -399,7 +426,9 @@ export type BrowserEvent =
   /** 页面跳走了（不是页内跳转），之前的报错清空。 */
   | { type: "consoleCleared" }
   /** 页面缩放比例变化（0.25 ~ 3）。 */
-  | { type: "zoom"; factor: number };
+  | { type: "zoom"; factor: number }
+  /** 标签页视口或媒体模拟状态变化。 */
+  | { type: "emulation"; state: BrowserEmulationState };
 
 /** 主进程（如 MCP）要求界面打开、切换或关闭内置浏览器标签的控制事件。 */
 export type BrowserControlEvent =
@@ -847,6 +876,7 @@ export interface DesktopApi {
     reload(id: string, ignoreCache?: boolean): Promise<void>;
     stop(id: string): Promise<void>;
     setZoom(id: string, factor: number): Promise<number>;
+    setEmulation(id: string, input: BrowserEmulationInput): Promise<BrowserEmulationState>;
     toggleDevTools(id: string): Promise<boolean>;
     close(id: string): Promise<void>;
     /** 清掉内置浏览器的 cookie、缓存和网站数据；传 origin 时仅清理指定站点。 */
@@ -1158,6 +1188,7 @@ export const channels = {
   browserReload: "browser:reload",
   browserStop: "browser:stop",
   browserSetZoom: "browser:set-zoom",
+  browserSetEmulation: "browser:set-emulation",
   browserToggleDevTools: "browser:toggle-devtools",
   browserClose: "browser:close",
   browserClearData: "browser:clear-data",

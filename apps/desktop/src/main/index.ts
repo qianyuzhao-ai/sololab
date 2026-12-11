@@ -1125,6 +1125,23 @@ function registerIpc() {
   handle(channels.browserSetZoom, (_event, id: unknown, factor: unknown) =>
     browsers.setZoom(string(id), number(factor)),
   );
+  handle(channels.browserSetEmulation, (_event, id: unknown, input: unknown) => {
+    const obj = optionalRecord(input);
+    return browsers.setEmulation(string(id), {
+      ...(obj.width === null || typeof obj.width === "number" ? { width: obj.width } : {}),
+      ...(obj.height === null || typeof obj.height === "number" ? { height: obj.height } : {}),
+      ...(typeof obj.fitScale === "number" ? { fitScale: obj.fitScale } : {}),
+      ...(typeof obj.mobile === "boolean" ? { mobile: obj.mobile } : {}),
+      ...(obj.colorScheme === "auto" || obj.colorScheme === "light" || obj.colorScheme === "dark"
+        ? { colorScheme: obj.colorScheme }
+        : {}),
+      ...(obj.reducedMotion === "auto" ||
+      obj.reducedMotion === "reduce" ||
+      obj.reducedMotion === "no-preference"
+        ? { reducedMotion: obj.reducedMotion }
+        : {}),
+    });
+  });
   handle(channels.browserToggleDevTools, (_event, id: unknown) =>
     browsers.toggleDevTools(string(id)),
   );

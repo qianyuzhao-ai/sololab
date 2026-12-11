@@ -5,6 +5,8 @@
 import type {
   AttachmentKind,
   BrowserControlEvent,
+  BrowserEmulationInput,
+  BrowserEmulationState,
   BrowserEvent,
   BrowserRect,
   DesktopNotificationClickEvent,
@@ -188,6 +190,13 @@ export function browserStop(id: string): Promise<void> {
 
 export function browserSetZoom(id: string, factor: number): Promise<number> {
   return desktop().browser.setZoom(id, factor);
+}
+
+export function browserSetEmulation(
+  id: string,
+  input: BrowserEmulationInput,
+): Promise<BrowserEmulationState> {
+  return desktop().browser.setEmulation(id, input);
 }
 
 export function browserToggleDevTools(id: string): Promise<boolean> {

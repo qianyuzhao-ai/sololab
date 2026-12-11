@@ -232,6 +232,7 @@ const api: DesktopApi = {
     reload: (id, ignoreCache) => invoke(channels.browserReload, id, ignoreCache === true),
     stop: (id) => invoke(channels.browserStop, id),
     setZoom: (id, factor) => invoke(channels.browserSetZoom, id, factor),
+    setEmulation: (id, input) => invoke(channels.browserSetEmulation, id, input),
     toggleDevTools: (id) => invoke(channels.browserToggleDevTools, id),
     async close(id) {
       browsers.get(id)?.();

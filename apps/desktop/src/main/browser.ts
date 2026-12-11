@@ -22,7 +22,15 @@ import {
   shell,
   WebContentsView,
 } from "electron";
-import type { BrowserControlEvent, BrowserEvent, BrowserRect } from "../shared/api.ts";
+import type {
+  BrowserColorScheme,
+  BrowserControlEvent,
+  BrowserEmulationInput,
+  BrowserEmulationState,
+  BrowserEvent,
+  BrowserRect,
+  BrowserReducedMotion,
+} from "../shared/api.ts";
 import { BrowserFocusGuard } from "./browser-focus-guard.ts";
 import {
   type BrowserClickResult,
@@ -77,6 +85,32 @@ const LOOPBACK_DEV_PERMISSIONS = new Set([
 ]);
 export const MIN_BROWSER_ZOOM = 0.25;
 export const MAX_BROWSER_ZOOM = 3;
+export const MIN_EMULATION_SIZE = 200;
+export const MAX_EMULATION_SIZE = 7680;
+export const MIN_EMULATION_SCALE = 0.15;
+const MOBILE_USER_AGENT =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+const DEFAULT_EMULATION_STATE: BrowserEmulationState = {
+  mode: "responsive",
+  width: null,
+  height: null,
+  scale: 1,
+  mobile: false,
+  colorScheme: "auto",
+  reducedMotion: "auto",
+};
+
+export function clampEmulationDimension(value: number): number {
+  if (!Number.isFinite(value)) return 390;
+  return Math.max(MIN_EMULATION_SIZE, Math.min(MAX_EMULATION_SIZE, Math.round(value)));
+}
+
+export function clampEmulationScale(scale: number): number {
+  if (!Number.isFinite(scale)) return 1;
+  const clamped = Math.max(MIN_EMULATION_SCALE, Math.min(1, scale));
+  return Math.round(clamped * 1000) / 1000;
+}
 
 /** 判断网址是不是本机开发回环地址（localhost / 127.0.0.1 / [::1] / *.localhost / *.local）。 */
 export function isLoopbackUrl(url: string): boolean {
@@ -235,6 +269,9 @@ type BrowserTabEntry = {
   retryTimer?: NodeJS.Timeout;
   visible: boolean;
   bounds: BrowserRect;
+  emulation: BrowserEmulationState;
+  defaultUserAgent: string;
+  mobileUaApplied: boolean;
   lastActiveAt: number;
   onEvent?: (event: BrowserEvent) => void;
   consoleMessages: BrowserConsoleMessage[];
@@ -304,7 +341,27 @@ export class Browsers implements BrowserMcpController {
   setBounds(id: string, rect: BrowserRect): void {
     const entry = this.#entry(id);
     entry.bounds = { ...rect };
-    entry.view.setBounds(toBounds(rect));
+    const normalized = toBounds(rect);
+    entry.view.setBounds(normalized);
+    if (
+      entry.emulation.mode === "emulated" &&
+      entry.emulation.width &&
+      entry.emulation.height &&
+      !entry.view.webContents.isDestroyed()
+    ) {
+      const fit = clampEmulationScale(
+        Math.min(
+          1,
+          normalized.width / entry.emulation.width,
+          normalized.height / entry.emulation.height,
+        ),
+      );
+      if (Math.abs(fit - entry.emulation.scale) >= 0.005) {
+        entry.emulation = { ...entry.emulation, scale: fit };
+        this.#applyDeviceMetrics(entry);
+        entry.onEvent?.({ type: "emulation", state: entry.emulation });
+      }
+    }
   }
 
   setVisible(id: string, visible: boolean): void {
@@ -407,6 +464,58 @@ export class Browsers implements BrowserMcpController {
     return next;
   }
 
+  async setEmulation(id: string, input: BrowserEmulationInput): Promise<BrowserEmulationState> {
+    const entry = this.#entry(id);
+    const prev = entry.emulation;
+
+    let width: number | null = prev.width;
+    let height: number | null = prev.height;
+    if (input.width === null || input.height === null) {
+      width = null;
+      height = null;
+    } else {
+      if (typeof input.width === "number") width = clampEmulationDimension(input.width);
+      if (typeof input.height === "number") height = clampEmulationDimension(input.height);
+    }
+
+    const isEmulated = width !== null && height !== null;
+    const mobile =
+      width !== null && height !== null
+        ? typeof input.mobile === "boolean"
+          ? input.mobile
+          : prev.mode === "emulated"
+            ? prev.mobile
+            : width <= 820
+        : false;
+    const colorScheme: BrowserColorScheme = input.colorScheme ?? prev.colorScheme;
+    const reducedMotion: BrowserReducedMotion = input.reducedMotion ?? prev.reducedMotion;
+
+    let scale = 1;
+    if (isEmulated && width && height) {
+      if (typeof input.fitScale === "number") {
+        scale = clampEmulationScale(input.fitScale);
+      } else if (entry.bounds.width > 0 && entry.bounds.height > 0) {
+        scale = clampEmulationScale(
+          Math.min(1, entry.bounds.width / width, entry.bounds.height / height),
+        );
+      }
+    }
+
+    entry.emulation = {
+      mode: isEmulated ? "emulated" : "responsive",
+      width: isEmulated ? width : null,
+      height: isEmulated ? height : null,
+      scale,
+      mobile,
+      colorScheme,
+      reducedMotion,
+    };
+
+    await this.#applyEmulation(entry);
+    entry.onEvent?.({ type: "emulation", state: entry.emulation });
+    return entry.emulation;
+  }
+
   toggleDevTools(id: string): boolean {
     const entry = this.#entry(id);
     const contents = entry.view.webContents;
@@ -429,6 +538,11 @@ export class Browsers implements BrowserMcpController {
     this.#notifyLoadWaiters(entry, { type: "closed" });
     this.#window()?.contentView.removeChildView(entry.view);
     if (!entry.view.webContents.isDestroyed()) {
+      if (entry.view.webContents.debugger.isAttached()) {
+        try {
+          entry.view.webContents.debugger.detach();
+        } catch {}
+      }
       if (entry.view.webContents.isDevToolsOpened()) {
         entry.view.webContents.closeDevTools();
       }
@@ -679,19 +793,46 @@ export class Browsers implements BrowserMcpController {
     }
 
     const button = input.button ?? "left";
+    const scale = entry.emulation.mode === "emulated" ? entry.emulation.scale : 1;
+    const viewX = Math.max(0, Math.round(x * scale));
+    const viewY = Math.max(0, Math.round(y * scale));
     await this.#focusGuard.runWithSyntheticFocus(entry.id, true, async () => {
-      contents.sendInputEvent({ type: "mouseMove", x, y });
-      contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseMove", x: viewX, y: viewY });
+      contents.sendInputEvent({
+        type: "mouseDown",
+        x: viewX,
+        y: viewY,
+        button,
+        clickCount: 1,
+      });
       await sleep(20);
       if (!contents.isDestroyed()) {
-        contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 1 });
+        contents.sendInputEvent({
+          type: "mouseUp",
+          x: viewX,
+          y: viewY,
+          button,
+          clickCount: 1,
+        });
       }
       if (input.doubleClick && !contents.isDestroyed()) {
         await sleep(20);
-        contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 2 });
+        contents.sendInputEvent({
+          type: "mouseDown",
+          x: viewX,
+          y: viewY,
+          button,
+          clickCount: 2,
+        });
         await sleep(20);
         if (!contents.isDestroyed()) {
-          contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 2 });
+          contents.sendInputEvent({
+            type: "mouseUp",
+            x: viewX,
+            y: viewY,
+            button,
+            clickCount: 2,
+          });
         }
       }
     });
@@ -947,6 +1088,9 @@ export class Browsers implements BrowserMcpController {
       loopbackRetryCount: 0,
       visible: !createdByMcp,
       bounds: { ...rect },
+      emulation: { ...DEFAULT_EMULATION_STATE },
+      defaultUserAgent: view.webContents.getUserAgent(),
+      mobileUaApplied: false,
       lastActiveAt: Date.now(),
       onEvent,
       consoleMessages: [],
@@ -1317,6 +1461,7 @@ export class Browsers implements BrowserMcpController {
       const factor = clampZoomFactor(contents.getZoomFactor());
       if (factor !== 1) onEvent({ type: "zoom", factor });
     }
+    onEvent({ type: "emulation", state: entry.emulation });
     if (entry.lastLoadFailure) {
       onEvent({
         type: "loadFailed",
@@ -1339,6 +1484,80 @@ export class Browsers implements BrowserMcpController {
           at: msg.at,
         },
       });
+    }
+  }
+
+  #applyDeviceMetrics(entry: BrowserTabEntry): void {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const state = entry.emulation;
+    if (state.mode === "emulated" && state.width && state.height) {
+      contents.enableDeviceEmulation({
+        screenPosition: state.mobile ? "mobile" : "desktop",
+        screenSize: { width: state.width, height: state.height },
+        viewPosition: { x: 0, y: 0 },
+        deviceScaleFactor: state.mobile ? 2 : 0,
+        viewSize: { width: state.width, height: state.height },
+        scale: state.scale,
+      });
+    } else {
+      contents.disableDeviceEmulation();
+    }
+  }
+
+  async #applyEmulation(entry: BrowserTabEntry): Promise<void> {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const state = entry.emulation;
+
+    const wantMobileUa = state.mode === "emulated" && state.mobile;
+    if (wantMobileUa && !entry.mobileUaApplied) {
+      contents.setUserAgent(MOBILE_USER_AGENT);
+      entry.mobileUaApplied = true;
+    } else if (!wantMobileUa && entry.mobileUaApplied) {
+      contents.setUserAgent(entry.defaultUserAgent);
+      entry.mobileUaApplied = false;
+    }
+
+    this.#applyDeviceMetrics(entry);
+
+    const needsCdp = wantMobileUa || state.colorScheme !== "auto" || state.reducedMotion !== "auto";
+    if (!needsCdp && !contents.debugger.isAttached()) return;
+
+    if (!contents.debugger.isAttached()) {
+      try {
+        contents.debugger.attach("1.3");
+      } catch {
+        return;
+      }
+    }
+
+    await contents.debugger
+      .sendCommand("Emulation.setTouchEmulationEnabled", {
+        enabled: wantMobileUa,
+        maxTouchPoints: wantMobileUa ? 5 : 0,
+      })
+      .catch(() => {});
+
+    await contents.debugger
+      .sendCommand("Emulation.setEmulatedMedia", {
+        features: [
+          {
+            name: "prefers-color-scheme",
+            value: state.colorScheme === "auto" ? "" : state.colorScheme,
+          },
+          {
+            name: "prefers-reduced-motion",
+            value: state.reducedMotion === "auto" ? "" : state.reducedMotion,
+          },
+        ],
+      })
+      .catch(() => {});
+
+    if (!needsCdp && contents.debugger.isAttached()) {
+      try {
+        contents.debugger.detach();
+      } catch {}
     }
   }
 

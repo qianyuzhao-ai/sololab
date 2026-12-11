@@ -1,4 +1,10 @@
-import type { BrowserEvent, BrowserRect, ConsoleError } from "@sololab/desktop/api";
+import type {
+  BrowserColorScheme,
+  BrowserEvent,
+  BrowserRect,
+  BrowserReducedMotion,
+  ConsoleError,
+} from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -6,13 +12,18 @@ import {
   CircleAlert,
   Globe,
   LoaderCircle,
+  Monitor,
+  MonitorSmartphone,
+  Moon,
   MoreHorizontal,
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   RotateCw,
   Server,
   Square,
+  Sun,
   Terminal,
   Trash2,
   X,
@@ -37,7 +48,14 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { isRectBlockedByOverlays } from "../../lib/coding/browser-overlay.ts";
-import { useBrowserPrefs, VIEWPORTS, type Viewport } from "../../lib/coding/browser-prefs.ts";
+import {
+  computeViewportPlacement,
+  resolveViewportSpec,
+  type TabViewport,
+  useBrowserPrefs,
+  VIEWPORTS,
+  type Viewport,
+} from "../../lib/coding/browser-prefs.ts";
 import {
   type BrowserBackdrop,
   BrowserVisibilityController,
@@ -72,6 +90,7 @@ import {
   browserOpen,
   browserReload,
   browserSetBounds,
+  browserSetEmulation,
   browserSetVisible,
   browserSetZoom,
   browserStop,
@@ -137,6 +156,19 @@ export function CodingBrowserPanel({
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [zoomFactor, setZoomFactor] = useState(1);
+  const [tabViewport, setTabViewport] = useState<TabViewport>(() => prefs.viewport);
+  const [rotated, setRotated] = useState(false);
+  const [customSize, setCustomSize] = useState<[number, number]>([1280, 800]);
+  const [customMobile, setCustomMobile] = useState<boolean | undefined>(undefined);
+  const [colorScheme, setColorScheme] = useState<BrowserColorScheme>("auto");
+  const [reducedMotion, setReducedMotion] = useState<BrowserReducedMotion>("auto");
+  const [activeScale, setActiveScale] = useState(1);
+  const [frameBox, setFrameBox] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [errors, setErrors] = useState<ConsoleError[]>([]);
   const [address, setAddress] = useState(initialUrl ?? "");
   const [error, setError] = useState<string>();
@@ -209,6 +241,53 @@ export function CodingBrowserPanel({
       .catch(() => {});
   };
 
+  const viewportSpec = resolveViewportSpec(tabViewport, {
+    rotated,
+    customSize,
+    customMobile,
+  });
+  const viewportSpecRef = useRef(viewportSpec);
+  viewportSpecRef.current = viewportSpec;
+
+  const selectViewportPreset = (next: Viewport) => {
+    setTabViewport(next);
+    setRotated(false);
+    setPrefs((previous) => ({ ...previous, viewport: next }));
+  };
+
+  const applyCustomDimensions = (width: number, height: number) => {
+    const w = Math.max(200, Math.min(7680, Math.round(width)));
+    const h = Math.max(200, Math.min(7680, Math.round(height)));
+    setCustomSize([w, h]);
+    setCustomMobile(undefined);
+    setRotated(false);
+    setTabViewport("custom");
+  };
+
+  const pushEmulationRef = useRef<(fitScale?: number) => void>(null);
+  pushEmulationRef.current = (fitScale?: number) => {
+    if (!created.current) return;
+    const spec = viewportSpecRef.current;
+    void browserSetEmulation(
+      tabId,
+      spec
+        ? {
+            width: spec.width,
+            height: spec.height,
+            ...(typeof fitScale === "number" ? { fitScale } : {}),
+            mobile: spec.mobile,
+            colorScheme,
+            reducedMotion,
+          }
+        : {
+            width: null,
+            height: null,
+            colorScheme,
+            reducedMotion,
+          },
+    ).catch(() => {});
+  };
+
   const lastInitialUrl = useRef(initialUrl);
   useEffect(() => {
     if (!initialUrl || initialUrl === lastInitialUrl.current) return;
@@ -237,6 +316,41 @@ export function CodingBrowserPanel({
       setTitle(event.title || "");
     } else if (event.type === "zoom") {
       setZoomFactor(event.factor);
+    } else if (event.type === "emulation") {
+      const st = event.state;
+      setActiveScale(st.scale);
+      setColorScheme(st.colorScheme);
+      setReducedMotion(st.reducedMotion);
+      const curSpec = viewportSpecRef.current;
+      if (st.mode === "responsive") {
+        if (curSpec !== null) {
+          setTabViewport("responsive");
+          setRotated(false);
+        }
+      } else if (st.width && st.height) {
+        const sameSpec =
+          curSpec &&
+          curSpec.width === st.width &&
+          curSpec.height === st.height &&
+          curSpec.mobile === st.mobile;
+        if (!sameSpec) {
+          const directPreset = VIEWPORTS.find(
+            (item) =>
+              item.size?.[0] === st.width &&
+              item.size?.[1] === st.height &&
+              Boolean(item.mobile) === st.mobile,
+          );
+          if (directPreset) {
+            setTabViewport(directPreset.value);
+            setRotated(false);
+          } else {
+            setCustomSize([st.width, st.height]);
+            setCustomMobile(st.mobile);
+            setRotated(false);
+            setTabViewport("custom");
+          }
+        }
+      }
     } else if (event.type === "consoleError") {
       setErrors((previous) => appendConsoleError(previous, event.error));
     } else if (event.type === "consoleCleared") {
@@ -248,8 +362,8 @@ export function CodingBrowserPanel({
     }
   };
 
-  const openNativeRef = useRef<(target: BrowserRect) => void>(null);
-  openNativeRef.current = (target: BrowserRect) => {
+  const openNativeRef = useRef<(target: BrowserRect, fitScale?: number) => void>(null);
+  openNativeRef.current = (target: BrowserRect, fitScale?: number) => {
     if (!url || created.current || opening.current) return;
     opening.current = true;
     void browserOpen(tabId, url, target, (event) => onEventRef.current?.(event))
@@ -261,12 +375,27 @@ export function CodingBrowserPanel({
         }
         created.current = true;
         visibilityControllerRef.current?.markOpened(target);
+        pushEmulationRef.current?.(fitScale);
       })
       .catch(() => {
         opening.current = false;
         if (mountedRef.current) setError(t("coding.browser.openFailed"));
       });
   };
+
+  const specW = viewportSpec?.width ?? null;
+  const specH = viewportSpec?.height ?? null;
+  const specMobile = viewportSpec?.mobile ?? false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在视口目标分辨率、触屏标记或媒体特性变化时向主进程推送模拟参数。
+  useEffect(() => {
+    if (!created.current) return;
+    const rect = placeholder.current?.getBoundingClientRect();
+    const placement =
+      rect && rect.width > 0 && rect.height > 0
+        ? computeViewportPlacement(rect, viewportSpecRef.current)
+        : undefined;
+    pushEmulationRef.current?.(placement?.scale);
+  }, [specW, specH, specMobile, colorScheme, reducedMotion]);
 
   // 卸载时关掉原生 WebView，并停止所有进行中的截图/显隐回调。
   useEffect(() => {
@@ -304,32 +433,62 @@ export function CodingBrowserPanel({
     let frame = 0;
     let remainingFollowUps = 0;
 
+    const activeSpec =
+      specW !== null && specH !== null ? { width: specW, height: specH, mobile: specMobile } : null;
+
     const syncNow = () => {
       const rect = placeholder.current?.getBoundingClientRect();
-      const targetRect =
-        rect && rect.width > 0 && rect.height > 0 ? viewportRect(rect, prefs.viewport) : undefined;
+      const placement =
+        rect && rect.width > 0 && rect.height > 0
+          ? computeViewportPlacement(rect, activeSpec)
+          : undefined;
+      const targetRect = placement?.bounds;
+      if (placement?.emulated) {
+        setActiveScale((prev) =>
+          Math.abs(prev - placement.scale) >= 0.005 ? placement.scale : prev,
+        );
+        setFrameBox((prev) =>
+          prev &&
+          prev.left === placement.localLeft &&
+          prev.top === placement.localTop &&
+          prev.width === placement.bounds.width &&
+          prev.height === placement.bounds.height
+            ? prev
+            : {
+                left: placement.localLeft,
+                top: placement.localTop,
+                width: placement.bounds.width,
+                height: placement.bounds.height,
+              },
+        );
+      } else {
+        setActiveScale((prev) => (prev !== 1 ? 1 : prev));
+        setFrameBox((prev) => (prev !== null ? null : prev));
+      }
+
       const blocked = Boolean(targetRect && isRectBlockedByOverlays(targetRect));
       if (!created.current) {
         if (targetRect && !blocked) {
-          openNativeRef.current?.(targetRect);
+          openNativeRef.current?.(targetRect, placement?.scale);
         }
         return;
       }
       const controller = visibilityControllerRef.current;
       if (!controller) return;
+      const isResponsive = !placement?.emulated;
       if (!targetRect) {
         controller.sync({ mode: "hidden" });
       } else if (blocked) {
         controller.sync({
           mode: "occluded",
           rect: targetRect,
-          responsive: prefs.viewport === "responsive",
+          responsive: isResponsive,
         });
       } else {
         controller.sync({
           mode: "live",
           rect: targetRect,
-          responsive: prefs.viewport === "responsive",
+          responsive: isResponsive,
         });
       }
     };
@@ -376,7 +535,7 @@ export function CodingBrowserPanel({
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [visible, url, prefs.viewport, loadError]);
+  }, [visible, url, specW, specH, specMobile, loadError]);
 
   const navigate = (input: string) => {
     const nextUrl = normalizeAddress(input);
@@ -625,20 +784,19 @@ export function CodingBrowserPanel({
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
                     {t("coding.browser.viewport")}
-                    <span className="flex-1 pl-4 text-right text-muted-foreground">
-                      {VIEWPORTS.find((item) => item.value === prefs.viewport)?.label}
+                    <span className="flex-1 pl-4 text-right text-muted-foreground tabular-nums">
+                      {viewportSpec
+                        ? `${viewportSpec.width} × ${viewportSpec.height}`
+                        : t("coding.browser.viewport.responsive")}
                     </span>
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
                     <DropdownMenuRadioGroup
-                      value={prefs.viewport}
-                      onValueChange={(value) =>
-                        setPrefs((previous) => ({
-                          ...previous,
-                          viewport:
-                            VIEWPORTS.find((item) => item.value === value)?.value ?? "responsive",
-                        }))
-                      }
+                      value={tabViewport}
+                      onValueChange={(value) => {
+                        const found = VIEWPORTS.find((item) => item.value === value)?.value;
+                        if (found) selectViewportPreset(found);
+                      }}
                     >
                       {VIEWPORTS.map((item) => (
                         <DropdownMenuRadioItem key={item.value} value={item.value}>
@@ -648,7 +806,52 @@ export function CodingBrowserPanel({
                           )}
                         </DropdownMenuRadioItem>
                       ))}
+                      {tabViewport === "custom" && viewportSpec && (
+                        <DropdownMenuRadioItem value="custom">
+                          <span className="flex-1">{t("coding.browser.viewport.custom")}</span>
+                          <span className="pl-4 text-xs text-muted-foreground tabular-nums">
+                            {viewportSpec.width} × {viewportSpec.height}
+                          </span>
+                        </DropdownMenuRadioItem>
+                      )}
                     </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={!url}>
+                    {t("coding.browser.colorScheme")}
+                    <span className="flex-1 pl-4 text-right text-muted-foreground">
+                      {t(`coding.browser.colorScheme.${colorScheme}`)}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={colorScheme}
+                      onValueChange={(value) => {
+                        if (value === "auto" || value === "light" || value === "dark") {
+                          setColorScheme(value);
+                        }
+                      }}
+                    >
+                      <DropdownMenuRadioItem value="auto">
+                        {t("coding.browser.colorScheme.auto")}
+                      </DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="light">
+                        {t("coding.browser.colorScheme.light")}
+                      </DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="dark">
+                        {t("coding.browser.colorScheme.dark")}
+                      </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem
+                      checked={reducedMotion === "reduce"}
+                      onCheckedChange={(checked) =>
+                        setReducedMotion(checked === true ? "reduce" : "auto")
+                      }
+                    >
+                      {t("coding.browser.reducedMotion")}
+                    </DropdownMenuCheckboxItem>
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 <DropdownMenuSub>
@@ -807,7 +1010,7 @@ export function CodingBrowserPanel({
               className="h-7 min-w-0 flex-1 rounded-lg border border-border/75 bg-surface-elevated/60 px-3 text-center text-[13px] text-foreground transition-colors outline-none placeholder:text-muted-foreground focus:border-border focus:bg-background focus:text-left focus-visible:ring-2 focus-visible:ring-ring/40"
             />
           </form>
-          {/* 地址栏右侧工具区：放本机服务等浏览器工具，以后加新功能也放这里，右上角只留通用控制按钮。 */}
+          {/* 地址栏右侧工具区：放视口/外观、报错与本机服务等浏览器工具，右上角只留通用控制按钮。 */}
           <div className="flex shrink-0 items-center gap-1">
             {errors.length > 0 && (
               <ConsoleErrors
@@ -821,6 +1024,19 @@ export function CodingBrowserPanel({
                 onClear={() => setErrors([])}
               />
             )}
+            <ViewportAppearancePopover
+              disabled={!url}
+              viewport={tabViewport}
+              viewportSpec={viewportSpec}
+              scale={activeScale}
+              colorScheme={colorScheme}
+              reducedMotion={reducedMotion}
+              onSelectPreset={selectViewportPreset}
+              onApplyCustom={applyCustomDimensions}
+              onRotate={() => setRotated((prev) => !prev)}
+              onColorSchemeChange={setColorScheme}
+              onReducedMotionChange={setReducedMotion}
+            />
             <DropdownMenu
               open={menuOpen}
               onOpenChange={(open) => {
@@ -950,7 +1166,87 @@ export function CodingBrowserPanel({
             {error}
           </p>
         )}
+        {url && !loadError && (viewportSpec || colorScheme !== "auto") && (
+          <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-2.5 text-xs text-muted-foreground">
+            <div className="flex min-w-0 items-center gap-2 tabular-nums">
+              {viewportSpec ? (
+                <span>
+                  {viewportSpec.width} × {viewportSpec.height}
+                  {activeScale < 0.995 ? ` · ${Math.round(activeScale * 100)}%` : ""}
+                </span>
+              ) : (
+                <span>{t("coding.browser.viewport.responsive")}</span>
+              )}
+              {colorScheme !== "auto" && (
+                <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] text-accent-foreground">
+                  {t(`coding.browser.colorScheme.${colorScheme}`)}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {viewportSpec && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  aria-label={t("coding.browser.viewportRotate")}
+                  title={t("coding.browser.viewportRotate")}
+                  onClick={() => setRotated((prev) => !prev)}
+                >
+                  <RotateCcw aria-hidden="true" className="size-3.5" />
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                aria-label={t("coding.browser.colorScheme")}
+                title={`${t("coding.browser.colorScheme")}：${t(`coding.browser.colorScheme.${colorScheme}`)}`}
+                onClick={() =>
+                  setColorScheme((prev) =>
+                    prev === "auto" ? "dark" : prev === "dark" ? "light" : "auto",
+                  )
+                }
+              >
+                {colorScheme === "dark" ? (
+                  <Moon aria-hidden="true" className="size-3.5" />
+                ) : colorScheme === "light" ? (
+                  <Sun aria-hidden="true" className="size-3.5" />
+                ) : (
+                  <Monitor aria-hidden="true" className="size-3.5" />
+                )}
+              </Button>
+              {viewportSpec && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  aria-label={t("coding.browser.viewportReset")}
+                  title={t("coding.browser.viewportReset")}
+                  onClick={() => selectViewportPreset("responsive")}
+                >
+                  <X aria-hidden="true" className="size-3.5" />
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         <div ref={placeholder} className="relative min-h-0 flex-1 bg-surface-elevated/35">
+          {url && !loadError && frameBox && (
+            <div
+              aria-hidden="true"
+              style={{
+                left: `${Math.max(0, frameBox.left - 1)}px`,
+                top: `${Math.max(0, frameBox.top - 1)}px`,
+                width: `${frameBox.width + 2}px`,
+                height: `${frameBox.height + 2}px`,
+              }}
+              className="pointer-events-none absolute border border-border/80 bg-background shadow-sm"
+            />
+          )}
           {!isDesktop ? (
             <BrowserNote>{t("coding.browser.macOnly")}</BrowserNote>
           ) : !url ? (
@@ -989,21 +1285,26 @@ export function CodingBrowserPanel({
           ) : backdrop ? (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden select-none"
+              className="pointer-events-none absolute inset-0 overflow-hidden select-none"
             >
               <img
                 src={backdrop.dataUrl}
                 alt=""
                 draggable={false}
                 style={
-                  backdrop.responsive
+                  backdrop.responsive || !frameBox
                     ? undefined
-                    : { width: `${backdrop.width}px`, height: `${backdrop.height}px` }
+                    : {
+                        left: `${frameBox.left}px`,
+                        top: `${frameBox.top}px`,
+                        width: `${backdrop.width}px`,
+                        height: `${backdrop.height}px`,
+                      }
                 }
                 className={
-                  backdrop.responsive
+                  backdrop.responsive || !frameBox
                     ? "h-full w-full max-w-none object-cover object-left-top"
-                    : "max-h-full max-w-full shrink-0 object-cover object-left-top"
+                    : "absolute shrink-0 object-cover object-left-top"
                 }
               />
             </div>
@@ -1344,17 +1645,181 @@ function NewTabPage({
   );
 }
 
-/** 视口预设：固定大小，居中放在占位区域里；放不下就按区域大小截。 */
-function viewportRect(rect: DOMRect, viewport: Viewport) {
-  const size = VIEWPORTS.find((item) => item.value === viewport)?.size;
-  const width = size ? Math.min(size[0], rect.width) : rect.width;
-  const height = size ? Math.min(size[1], rect.height) : rect.height;
-  return {
-    x: Math.round(rect.left + (rect.width - width) / 2),
-    y: Math.round(rect.top + (rect.height - height) / 2),
-    width: Math.round(width),
-    height: Math.round(height),
+function ViewportAppearancePopover({
+  disabled,
+  viewport,
+  viewportSpec,
+  scale,
+  colorScheme,
+  reducedMotion,
+  onSelectPreset,
+  onApplyCustom,
+  onRotate,
+  onColorSchemeChange,
+  onReducedMotionChange,
+}: {
+  disabled: boolean;
+  viewport: TabViewport;
+  viewportSpec: { width: number; height: number; mobile: boolean } | null;
+  scale: number;
+  colorScheme: BrowserColorScheme;
+  reducedMotion: BrowserReducedMotion;
+  onSelectPreset: (preset: Viewport) => void;
+  onApplyCustom: (width: number, height: number) => void;
+  onRotate: () => void;
+  onColorSchemeChange: (scheme: BrowserColorScheme) => void;
+  onReducedMotionChange: (motion: BrowserReducedMotion) => void;
+}) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const [widthInput, setWidthInput] = useState("1280");
+  const [heightInput, setHeightInput] = useState("800");
+
+  useEffect(() => {
+    if (!open) return;
+    setWidthInput(String(viewportSpec?.width ?? 1280));
+    setHeightInput(String(viewportSpec?.height ?? 800));
+  }, [open, viewportSpec?.width, viewportSpec?.height]);
+
+  const isActive = viewport !== "responsive" || colorScheme !== "auto" || reducedMotion !== "auto";
+
+  const commitCustom = () => {
+    const w = Number(widthInput);
+    const h = Number(heightInput);
+    if (Number.isFinite(w) && Number.isFinite(h) && w >= 200 && h >= 200) {
+      onApplyCustom(w, h);
+    }
   };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant={isActive ? "secondary" : "ghost"}
+          disabled={disabled}
+          className={isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"}
+          aria-label={t("coding.browser.viewportAndTheme")}
+          title={t("coding.browser.viewportAndTheme")}
+        >
+          <MonitorSmartphone aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-72 flex-col gap-3 p-3">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-foreground">
+              {t("coding.browser.viewport")}
+            </span>
+            {viewportSpec && (
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {Math.round(scale * 100)}%
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            {VIEWPORTS.map((item) => {
+              const selected = viewport === item.value;
+              return (
+                <Button
+                  key={item.value}
+                  type="button"
+                  size="sm"
+                  variant={selected ? "secondary" : "ghost"}
+                  className="h-7 justify-between px-2 text-xs font-normal"
+                  onClick={() => onSelectPreset(item.value)}
+                >
+                  <span className="truncate">{item.label}</span>
+                  {item.size && (
+                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                      {item.size[0]}
+                    </span>
+                  )}
+                </Button>
+              );
+            })}
+          </div>
+          <form
+            className="mt-1 flex items-center gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              commitCustom();
+            }}
+          >
+            <label className="flex min-w-0 flex-1 items-center gap-1 rounded-md border border-border/80 bg-background px-2 py-1 text-xs">
+              <span className="text-muted-foreground">{t("coding.browser.widthLabel")}</span>
+              <input
+                value={widthInput}
+                onChange={(event) => setWidthInput(event.target.value)}
+                onBlur={commitCustom}
+                inputMode="numeric"
+                className="w-full min-w-0 bg-transparent text-foreground tabular-nums outline-none"
+              />
+            </label>
+            <span className="text-xs text-muted-foreground">×</span>
+            <label className="flex min-w-0 flex-1 items-center gap-1 rounded-md border border-border/80 bg-background px-2 py-1 text-xs">
+              <span className="text-muted-foreground">{t("coding.browser.heightLabel")}</span>
+              <input
+                value={heightInput}
+                onChange={(event) => setHeightInput(event.target.value)}
+                onBlur={commitCustom}
+                inputMode="numeric"
+                className="w-full min-w-0 bg-transparent text-foreground tabular-nums outline-none"
+              />
+            </label>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="outline"
+              disabled={!viewportSpec}
+              aria-label={t("coding.browser.viewportRotate")}
+              title={t("coding.browser.viewportRotate")}
+              onClick={onRotate}
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+            </Button>
+          </form>
+        </div>
+
+        <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
+          <span className="text-xs font-medium text-foreground">
+            {t("coding.browser.colorScheme")}
+          </span>
+          <div className="grid grid-cols-3 gap-1">
+            {(["auto", "light", "dark"] as const).map((scheme) => (
+              <Button
+                key={scheme}
+                type="button"
+                size="sm"
+                variant={colorScheme === scheme ? "secondary" : "outline"}
+                className="h-7 gap-1 px-2 text-xs font-normal"
+                onClick={() => onColorSchemeChange(scheme)}
+              >
+                {scheme === "light" ? (
+                  <Sun aria-hidden="true" className="size-3" />
+                ) : scheme === "dark" ? (
+                  <Moon aria-hidden="true" className="size-3" />
+                ) : (
+                  <Monitor aria-hidden="true" className="size-3" />
+                )}
+                <span className="truncate">{t(`coding.browser.colorScheme.${scheme}`)}</span>
+              </Button>
+            ))}
+          </div>
+          <label className="mt-1 flex cursor-pointer items-center justify-between rounded-md px-1 py-1 text-xs text-foreground hover:bg-accent/50">
+            <span>{t("coding.browser.reducedMotion")}</span>
+            <input
+              type="checkbox"
+              checked={reducedMotion === "reduce"}
+              onChange={(event) => onReducedMotionChange(event.target.checked ? "reduce" : "auto")}
+              className="accent-primary"
+            />
+          </label>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function BrowserNote({ children }: { children: string }) {
