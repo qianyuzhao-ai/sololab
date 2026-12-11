@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { ImagePreviewDialog } from "../../components/image-preview-dialog.tsx";
+import { InlineImage } from "../../components/inline-image.tsx";
 import { Markdown } from "../../components/markdown.tsx";
 import {
   Attachment,
@@ -73,6 +74,12 @@ import {
   formatLocalAttachmentsPromptBlock,
   stripLocalAttachmentsText,
 } from "../../lib/coding/local-attachments.ts";
+import {
+  extractToolCallSupplementaryImages,
+  isSafeImageSrc,
+  type ResolvedMediaImage,
+  resolveContentBlockImage,
+} from "../../lib/coding/media.ts";
 import { extractTurnPlan } from "../../lib/coding/plan.ts";
 import {
   type CodingQuestion,
@@ -152,6 +159,7 @@ export function CodingTimeline({
   subagentSnapshots,
   childSessions,
   onCancelSubagent,
+  projectPath,
 }: {
   items: AgentTimelineItem[];
   isRunning?: boolean;
@@ -171,6 +179,8 @@ export function CodingTimeline({
   childSessions?: Readonly<Record<string, AgentSessionState>>;
   /** 停止支持取消的 ACP 原生子智能体会话。 */
   onCancelSubagent?: (sessionId: string) => Promise<void> | void;
+  /** 当前会话关联的项目根目录，用于解析相对路径本地图片。 */
+  projectPath?: string;
 }) {
   const { t } = useT();
   const durationMs =
@@ -325,6 +335,7 @@ export function CodingTimeline({
         <CodingSubagentsCard
           subagents={turnSubagents.subagents}
           onCancelSubagent={onCancelSubagent}
+          baseDir={projectPath}
         />
       </li>
     ) : null;
@@ -389,6 +400,7 @@ export function CodingTimeline({
                 startedAtMs={item === firstUserMessage ? startedAtMs : undefined}
                 onResend={onResend}
                 resendDisabled={resendDisabled}
+                projectPath={projectPath}
               />
               {index === leadingUserGroupIndex && runningPlanNode}
               {index === leadingUserGroupIndex && standaloneCompletedPlanNode}
@@ -430,6 +442,7 @@ export function CodingTimeline({
                 item={item}
                 progress={isProgressMessage}
                 hideFooter={isRunning}
+                projectPath={projectPath}
                 questions={itemQuestions}
                 questionAnswers={
                   !isInteractiveQuestion
@@ -469,7 +482,7 @@ export function CodingTimeline({
         }
         const activity = [item, ...rest];
         const activityItems = activity.map((entry) => (
-          <TimelineItem key={entry.id} item={entry} progress />
+          <TimelineItem key={entry.id} item={entry} progress projectPath={projectPath} />
         ));
         const runningTool = [...activity]
           .reverse()
@@ -555,11 +568,13 @@ function UserMessage({
   startedAtMs,
   onResend,
   resendDisabled,
+  projectPath,
 }: {
   blocks: AgentPromptInput[];
   startedAtMs?: number;
   onResend?: Resend;
   resendDisabled?: boolean;
+  projectPath?: string;
 }) {
   const { t, locale } = useT();
   const intlLocale = locale === "en" ? "en-US" : "zh-CN";
@@ -602,7 +617,7 @@ function UserMessage({
           {edit === undefined ? (
             <Bubble align="end" variant="muted" className="max-w-full">
               <BubbleContent className="rounded-2xl! border-0 px-4 py-2.5 text-base [&_p]:whitespace-pre-line">
-                {text && <Markdown text={text} />}
+                {text && <Markdown text={text} baseDir={projectPath} />}
                 {(mentions.length > 0 || localAttachments.length > 0 || nonText.length > 0) && (
                   <ul
                     aria-label={t("coding.timeline.sentAttachmentsAria")}
@@ -881,7 +896,30 @@ function formatJsonPreview(value: unknown): string | undefined {
   }
 }
 
-function renderToolContent(entry: ToolCallContent, index: number): ReactNode {
+function ResolvedImageView({
+  image,
+  silentOnError = false,
+}: {
+  image: ResolvedMediaImage;
+  silentOnError?: boolean;
+}) {
+  const { t } = useT();
+  const defaultTitle = t("coding.timeline.image");
+  const caption = image.title && image.title !== defaultTitle ? image.title : undefined;
+  return (
+    <InlineImage
+      src={image.kind === "src" ? image.src : undefined}
+      localPath={image.kind === "local" ? image.path : undefined}
+      mimeType={image.kind === "local" ? image.mimeType : undefined}
+      alt={image.title}
+      caption={caption}
+      description={image.description}
+      silentOnError={silentOnError}
+    />
+  );
+}
+
+function renderToolContent(entry: ToolCallContent, index: number, projectPath?: string): ReactNode {
   if (entry.type === "diff") {
     const lines: string[] = [];
     if (entry.oldText != null) {
@@ -893,7 +931,7 @@ function renderToolContent(entry: ToolCallContent, index: number): ReactNode {
     );
   }
   if (entry.type === "content") {
-    return renderContentBlock(entry.content, index);
+    return renderContentBlock(entry.content, index, projectPath);
   }
   if (entry.type === "terminal") {
     return (
@@ -912,18 +950,67 @@ function renderToolContent(entry: ToolCallContent, index: number): ReactNode {
   return null;
 }
 
-function renderContentBlock(block: ContentBlock, index: number): ReactNode {
+/** 渲染工具调用 content 列表：相邻的图片块合并成流式画廊横排展示，文本/diff 仍保持纵向顺序。 */
+function renderToolContentList(
+  entries: readonly ToolCallContent[],
+  projectPath?: string,
+): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let imageBatch: { key: string; image: ResolvedMediaImage }[] = [];
+
+  function flushImageBatch(anchorIndex: number) {
+    if (imageBatch.length === 0) return;
+    const batch = imageBatch;
+    imageBatch = [];
+    nodes.push(
+      <div key={`tool-images-${anchorIndex}`} className="flex flex-wrap items-start gap-2">
+        {batch.map((entry) => (
+          <ResolvedImageView key={entry.key} image={entry.image} />
+        ))}
+      </div>,
+    );
+  }
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!entry) continue;
+    const resolvedImage =
+      entry.type === "content"
+        ? resolveContentBlockImage(entry.content, {
+            baseDir: projectPath,
+            fallbackTitle: t("coding.timeline.image"),
+          })
+        : undefined;
+    if (resolvedImage) {
+      imageBatch.push({ key: `img-${index}`, image: resolvedImage });
+      continue;
+    }
+    flushImageBatch(index);
+    const rendered = renderToolContent(entry, index, projectPath);
+    if (rendered !== null) nodes.push(rendered);
+  }
+  flushImageBatch(entries.length);
+  return nodes;
+}
+
+function renderContentBlock(block: ContentBlock, index: number, projectPath?: string): ReactNode {
   if (block.type === "text") {
     return block.text ? (
       <Output key={`text-${index}`} title={t("coding.timeline.output")} text={block.text} />
     ) : null;
+  }
+  const resolvedImage = resolveContentBlockImage(block, {
+    baseDir: projectPath,
+    fallbackTitle: t("coding.timeline.image"),
+  });
+  if (resolvedImage) {
+    return <ResolvedImageView key={`img-${index}`} image={resolvedImage} />;
   }
   if (block.type === "image") {
     return (
       <MediaAttachment
         key={`img-${index}`}
         title={t("coding.timeline.image")}
-        image={`data:${block.mimeType};base64,${block.data}`}
         icon={<Image aria-hidden="true" />}
       />
     );
@@ -967,6 +1054,7 @@ function TimelineItem({
   progress,
   hideFooter,
   hideDuration,
+  projectPath,
   questions,
   questionAnswers,
   interactiveQuestion,
@@ -977,6 +1065,7 @@ function TimelineItem({
   progress?: boolean;
   hideFooter?: boolean;
   hideDuration?: boolean;
+  projectPath?: string;
   questions?: CodingQuestion[];
   questionAnswers?: Readonly<Record<string, readonly string[]>>;
   interactiveQuestion?: boolean;
@@ -1003,10 +1092,10 @@ function TimelineItem({
                   {t("coding.timeline.progressUpdate")}
                 </MessageHeader>
               )}
-              {item.text && <Markdown text={item.text} />}
+              {item.text && <Markdown text={item.text} baseDir={projectPath} />}
               {mediaBlocks.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  {mediaBlocks.map((block, index) => renderContentBlock(block, index))}
+                <div className="flex flex-wrap items-start gap-2">
+                  {mediaBlocks.map((block, index) => renderContentBlock(block, index, projectPath))}
                 </div>
               )}
               {shouldShowAgentMessageFooter({
@@ -1052,7 +1141,7 @@ function TimelineItem({
           openDetail={duration}
         >
           <div className="text-[13px] leading-relaxed text-muted-foreground [&_[data-slot=markdown]]:text-[13px] [&_[data-slot=markdown]]:leading-relaxed [&_[data-slot=markdown]]:text-muted-foreground">
-            <Markdown text={item.text} />
+            <Markdown text={item.text} baseDir={projectPath} />
           </div>
         </Step>
       );
@@ -1078,9 +1167,19 @@ function TimelineItem({
       }
       const inputText = formatJsonPreview(item.rawInput);
       const outputText = !item.content.length ? formatJsonPreview(item.rawOutput) : undefined;
+      const supplementaryImages = extractToolCallSupplementaryImages(item, {
+        baseDir: projectPath,
+        fallbackTitle: t("coding.timeline.image"),
+      });
+      const hasExplicitImages = item.content.some(
+        (entry) =>
+          entry.type === "content" &&
+          Boolean(resolveContentBlockImage(entry.content, { baseDir: projectPath })),
+      );
       const hasDetail =
         item.content.length > 0 ||
         item.locations.length > 0 ||
+        supplementaryImages.length > 0 ||
         Boolean(inputText) ||
         Boolean(outputText);
       const detail =
@@ -1093,8 +1192,14 @@ function TimelineItem({
               : item.locations.length > 1
                 ? t("coding.timeline.locationsCount", { count: item.locations.length })
                 : undefined;
+      const icon =
+        item.kind === "read" && (hasExplicitImages || supplementaryImages.length > 0) ? (
+          <Image />
+        ) : (
+          toolIcon(item.kind)
+        );
       return (
-        <Step icon={toolIcon(item.kind)} title={item.title} status={item.status} detail={detail}>
+        <Step icon={icon} title={item.title} status={item.status} detail={detail}>
           {hasDetail ? (
             <>
               {item.locations.length > 0 && (
@@ -1108,7 +1213,18 @@ function TimelineItem({
                 </ul>
               )}
               {inputText && <Output title={t("coding.timeline.params")} text={inputText} />}
-              {item.content.map((entry, index) => renderToolContent(entry, index))}
+              {supplementaryImages.length > 0 && (
+                <div className="flex flex-wrap items-start gap-2">
+                  {supplementaryImages.map((image, index) => (
+                    <ResolvedImageView
+                      key={image.kind === "local" ? `sup-local-${image.path}` : `sup-src-${index}`}
+                      image={image}
+                      silentOnError
+                    />
+                  ))}
+                </div>
+              )}
+              {renderToolContentList(item.content, projectPath)}
               {outputText && <Output title={t("coding.timeline.result")} text={outputText} />}
             </>
           ) : undefined}
@@ -1278,10 +1394,7 @@ function MediaAttachment({
   const { t } = useT();
   const [failedImage, setFailedImage] = useState<string>();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const preview =
-    image &&
-    image !== failedImage &&
-    /^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,/i.test(image);
+  const preview = image && image !== failedImage && isSafeImageSrc(image);
   const previewSrc = preview ? image : undefined;
 
   useEffect(() => {

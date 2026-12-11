@@ -465,3 +465,68 @@ export const SubagentsCompleted: StoryObj<typeof meta> = {
     ],
   },
 };
+
+const DEMO_FRAME_SVG_BASE64 = btoa(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270">
+    <rect width="480" height="270" fill="#18181b"/>
+    <rect x="28" y="28" width="424" height="214" rx="12" fill="#27272a" stroke="#3f3f46" stroke-width="2"/>
+    <text x="240" y="142" fill="#e4e4e7" font-family="system-ui, sans-serif" font-size="20" text-anchor="middle">p_01_1.5s.jpg</text>
+  </svg>`,
+);
+
+export const ToolCallWithImages: StoryObj<typeof meta> = {
+  args: {
+    items: [
+      {
+        type: "userMessage",
+        id: "img-u1",
+        blocks: [{ type: "text", text: "帮我检查抽帧截图并总结界面状态" }],
+      },
+      {
+        type: "toolCall",
+        id: "img-tc1",
+        toolCallId: "tc-img-1",
+        title: "File tmp/vim_frames_rec3/probe/p_01_1.5s.jpg",
+        kind: "read",
+        status: "completed",
+        locations: [{ path: "/tmp/vim_frames_rec3/probe/p_01_1.5s.jpg" }],
+        rawInput: { Path: "/tmp/vim_frames_rec3/probe/p_01_1.5s.jpg" },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "image",
+              data: DEMO_FRAME_SVG_BASE64,
+              mimeType: "image/svg+xml",
+              uri: "/tmp/vim_frames_rec3/probe/p_01_1.5s.jpg",
+            },
+          },
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: "Showing binary file of type image/jpeg",
+            },
+          },
+        ],
+      },
+      {
+        type: "agentMessage",
+        id: "img-m1",
+        text:
+          "已查看关键帧截图：\n\n![p_01_1.5s.jpg](data:image/svg+xml;base64," +
+          DEMO_FRAME_SVG_BASE64 +
+          ")",
+        blocks: [
+          {
+            type: "text",
+            text:
+              "已查看关键帧截图：\n\n![p_01_1.5s.jpg](data:image/svg+xml;base64," +
+              DEMO_FRAME_SVG_BASE64 +
+              ")",
+          },
+        ],
+      },
+    ],
+  },
+};

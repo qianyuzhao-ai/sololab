@@ -34,8 +34,78 @@ export function sortEntries<T extends DirEntry>(entries: T[]) {
   );
 }
 
-// 超过这个大小不在编辑器里打开，免得卡住界面。
+// 超过这个大小不在代码编辑器里打开，免得卡住界面。
 export const MAX_EDITABLE_BYTES = 2 * 1024 * 1024;
+// 媒体与 PDF 预览复用主进程 10 MB 单文件上限，避免大图或文档被 2 MB 文本上限挡住。
+export const MAX_PREVIEW_BYTES = 10 * 1024 * 1024;
+
+export type FilePreviewKind = "image" | "pdf" | "video" | "audio";
+
+export type FilePreviewInfo = {
+  kind: FilePreviewKind;
+  mimeType: string;
+  /** 小写扩展名（不含点号），方便展示格式标签。 */
+  extension: string;
+  /** SVG 同时是文本文件，支持在预览和源码编辑之间切换。 */
+  isSvg?: boolean;
+};
+
+const PREVIEW_EXTENSION_MAP: Record<string, Omit<FilePreviewInfo, "extension">> = {
+  // 常见图像格式
+  png: { kind: "image", mimeType: "image/png" },
+  jpg: { kind: "image", mimeType: "image/jpeg" },
+  jpeg: { kind: "image", mimeType: "image/jpeg" },
+  gif: { kind: "image", mimeType: "image/gif" },
+  webp: { kind: "image", mimeType: "image/webp" },
+  avif: { kind: "image", mimeType: "image/avif" },
+  bmp: { kind: "image", mimeType: "image/bmp" },
+  ico: { kind: "image", mimeType: "image/x-icon" },
+  svg: { kind: "image", mimeType: "image/svg+xml", isSvg: true },
+  // 常见文档格式
+  pdf: { kind: "pdf", mimeType: "application/pdf" },
+  // 常见视频格式
+  mp4: { kind: "video", mimeType: "video/mp4" },
+  m4v: { kind: "video", mimeType: "video/mp4" },
+  webm: { kind: "video", mimeType: "video/webm" },
+  mov: { kind: "video", mimeType: "video/quicktime" },
+  ogv: { kind: "video", mimeType: "video/ogg" },
+  // 常见音频格式
+  mp3: { kind: "audio", mimeType: "audio/mpeg" },
+  wav: { kind: "audio", mimeType: "audio/wav" },
+  ogg: { kind: "audio", mimeType: "audio/ogg" },
+  m4a: { kind: "audio", mimeType: "audio/mp4" },
+  aac: { kind: "audio", mimeType: "audio/aac" },
+  flac: { kind: "audio", mimeType: "audio/flac" },
+  opus: { kind: "audio", mimeType: "audio/opus" },
+};
+
+/** 识别文件面板可直接预览的常见图像、PDF 与音视频格式（按扩展名判断，不区分大小写）。 */
+export function filePreviewInfo(path: string): FilePreviewInfo | undefined {
+  const ext = /\.([^./]+)$/.exec(baseName(path))?.[1]?.toLowerCase();
+  if (!ext) return undefined;
+  const matched = PREVIEW_EXTENSION_MAP[ext];
+  return matched ? { ...matched, extension: ext } : undefined;
+}
+
+/** 把主进程返回的 base64 字符串解回字节数组，用于构造 Blob URL。 */
+export function decodeBase64Bytes(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/** 格式化文件大小，给预览栏展示用（B / KB / MB）。 */
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
 
 export type DecodedFile =
   | { kind: "text"; text: string }

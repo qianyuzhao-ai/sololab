@@ -1100,6 +1100,9 @@ function registerIpc() {
   handle(channels.browserSetVisible, (_event, id: unknown, visible: unknown) =>
     browsers.setVisible(string(id), visible === true),
   );
+  handle(channels.browserCaptureSnapshot, (_event, id: unknown) =>
+    browsers.captureBackdrop(string(id)),
+  );
   handle(channels.browserNavigate, (_event, id: unknown, url: unknown) =>
     browsers.navigate(string(id), string(url)),
   );

@@ -166,6 +166,10 @@ export function browserSetVisible(id: string, visible: boolean): Promise<void> {
   return desktop().browser.setVisible(id, visible);
 }
 
+export function browserCaptureSnapshot(id: string): Promise<string | null> {
+  return desktop().browser.captureSnapshot(id);
+}
+
 export function browserNavigate(id: string, url: string): Promise<void> {
   return desktop().browser.navigate(id, url);
 }

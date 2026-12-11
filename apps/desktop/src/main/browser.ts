@@ -261,6 +261,31 @@ export class Browsers implements BrowserMcpController {
     if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
   }
 
+  /**
+   * 截取当前标签页画面作为定格底图（JPEG data URL），供浮层覆盖时垫在下方，避免藏起原生视图后白屏。
+   * 失败、超时或页面还没画出内容时返回 null，调用方照常隐藏原生视图，不阻断菜单和弹窗。
+   */
+  async captureBackdrop(id: string): Promise<string | null> {
+    const entry = this.#views.get(id);
+    if (!entry) return null;
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return null;
+
+    try {
+      const image = await withTimeout(
+        contents.capturePage(undefined, { stayHidden: !entry.visible }),
+        350,
+        "定格截图超时",
+      );
+      if (image.isEmpty()) return null;
+      const jpeg = image.toJPEG(92);
+      if (jpeg.length === 0) return null;
+      return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+    } catch {
+      return null;
+    }
+  }
+
   navigate(id: string, url: string): void {
     const entry = this.#entry(id);
     const target = parseUrl(url);

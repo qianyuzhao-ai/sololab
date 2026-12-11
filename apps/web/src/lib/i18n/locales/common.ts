@@ -207,6 +207,9 @@ export const commonZhCN = {
   "imagePreview.closeTitle": "关闭（Esc）",
   "imagePreview.doubleClickFit": "双击恢复适配窗口",
   "imagePreview.doubleClickZoom": "双击放大查看",
+  "imagePreview.clickToZoom": "点击查看大图",
+  "imagePreview.previewAria": "预览{title}",
+  "imagePreview.loadError": "无法加载图片",
 
   // 公共组件：Markdown
   "markdown.codeFallbackTitle": "代码",
@@ -444,6 +447,9 @@ export const commonEn = {
   "imagePreview.closeTitle": "Close (Esc)",
   "imagePreview.doubleClickFit": "Double-click to fit window",
   "imagePreview.doubleClickZoom": "Double-click to zoom in",
+  "imagePreview.clickToZoom": "Click to zoom",
+  "imagePreview.previewAria": "Preview {title}",
+  "imagePreview.loadError": "Unable to load image",
 
   // 公共组件：Markdown
   "markdown.codeFallbackTitle": "Code",

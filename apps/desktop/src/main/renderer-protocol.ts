@@ -27,8 +27,10 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   // 图片放开到任何网址：笔记里会引用网上的图。别的（脚本、接口请求）还是只能用自己的。
   "img-src 'self' data: blob: https: http:",
-  // 笔记里的视频、音频跟图片一样，是读进来以后用 blob: 地址放的。
+  // 笔记和文件面板里的视频、音频、PDF 都是从本机读进来以后用 blob: 地址放的。
   "media-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "object-src 'self' blob:",
   "font-src 'self' data:",
   "connect-src 'self'",
 ].join("; ");

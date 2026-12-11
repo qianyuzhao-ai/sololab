@@ -226,6 +226,7 @@ const api: DesktopApi = {
     },
     setBounds: (id, rect) => invoke(channels.browserSetBounds, id, rect),
     setVisible: (id, visible) => invoke(channels.browserSetVisible, id, visible),
+    captureSnapshot: (id) => invoke(channels.browserCaptureSnapshot, id),
     navigate: (id, url) => invoke(channels.browserNavigate, id, url),
     go: (id, delta) => invoke(channels.browserGo, id, delta),
     reload: (id) => invoke(channels.browserReload, id),
