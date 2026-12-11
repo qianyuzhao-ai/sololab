@@ -164,7 +164,7 @@ Vibrancy（毛玻璃透底效果）能让 Mac 窗口融入桌面壁纸，但大�
 
 v3.0 去掉了旧的 44px 左侧功能栏，把全部导航统一收进一根 `260px` 侧栏（`[data-surface="sidebar"]`）：
 - **顶栏**：红绿灯 + 侧栏收起按钮（`⌘[`），无底部分割线。
-- **主入口**：`New Chat`、`Customize`、`Notes`、`Canvas`。
+- **主入口**：`New Chat`、`Notes`、`Canvas`（扩展与上下文管理已统一收归 `Settings`）。
 - **中间列表**：项目文件夹与会话线程（带状态圆点与时间，悬浮显示操作菜单）。
 - **底部工具栏**：左侧仅放「设置」和「截屏」两个细描边图标，无顶部分割线、不显示多余版本号。
 - **下钻模式**：点击进入独立 `Notes` 或 `Canvas` 页面时，侧栏切换为子视图——顶部出现返回按钮，下面直接展示笔记页面树或画布列表。
@@ -210,17 +210,20 @@ v3.0 去掉了旧的 44px 左侧功能栏，把全部导航统一收进一根 `2
 - **触发方式**：移除了 Coding 顶栏右上角的右侧栏开关按钮。统一通过 **点击侧栏 Notes / Canvas 快捷打开**、**Agent 主动调用打开（如打开内置浏览器或编辑笔记）**、或快捷键 **`⌘]`** 呼出/收起。
 - **顶部标签栏**：使用紧凑胶囊样式（Pill Tabs），顶部与左右保留同心圆角留白（约 `6px`），避免标签紧贴圆角卡片顶边。
 
-### 6.3 Customize（MCP / Skills / Context Budget）
+### 6.3 Settings — Extensions（MCP Servers / Skills / Context Budget）
 
-- 单层浮卡顶栏，去掉外层壳子与页面内部重复的双顶栏。
-- MCP 内置与外部服务用分段 Tabs 区分；Skills 列表放在统一的分组圆角卡片中配合 `Badge` 徽章；Context Budget 用抬升总览卡 + 语义状态色条呈现预算占用。
+原主侧栏 `Customize` 已拆为 `Settings` 下 **`Extensions`（扩展与上下文）** 分组的 3 个独立设置页，消除双层嵌套标签栏：
+- **MCP Servers（`/settings/mcp`，方案 A 单排筛选）**：顶栏右侧放概览计数与操作按钮；页面只留单排分段筛选（`All | Built-in | External | CLI Agents`）+ 搜索框，`All` 默认在一页内自上而下呈现内置服务、外部服务与已启用 ACP Agent CLI 中的只读 MCP 卡片（带工具缓存与配置文件 `Reveal` 定位，不提供开关、不改写 CLI 配置）。
+- **Skills（`/settings/skills`）**：全局 `~/.agents/skills` 列表放在统一的分组圆角卡片中配合 `Badge` 徽章与状态筛选。
+- **Context Budget（`/settings/context`）**：用抬升总览卡 + 语义状态色条呈现 30K 预算占用（含 CLI MCP 缓存工具的只读行与 `Reveal` 定位）。
 
 ### 6.4 Settings 设置页
 
 - **容器**：全窗口独立浮卡视图（Option A），侧栏顶部带 `Back to Workspace`（`Esc`）返回按钮，底部放版本号与检查更新。
-- **导航分三组**：
+- **导航分四组**：
   - **General**：Appearance（外观与排版）、Coding（编码、内置浏览器、终端）、Screenshot & Shortcuts（截屏与快捷键速查表）
   - **AI & Agents**：ACP Agents、AI Models、Memory
+  - **Extensions**：MCP Servers、Skills、Context Budget
   - **Workspace**：Usage & Quota（菜单栏配额卡片置顶）、Archived & Data
 - **控件偏好**：多个枚举值（如 Coding 文字大小、Coding / Note 内容宽度、Scrollbars 滚动条显示）**统一用紧凑 `<Select>` 下拉选择框**，不铺成一长排平铺按钮，也不暴露生硬的像素数字（改为「标准 / 宽屏 / 超宽 / 全宽」「跟随系统 / 完全不显示」这类语义文案）。
 

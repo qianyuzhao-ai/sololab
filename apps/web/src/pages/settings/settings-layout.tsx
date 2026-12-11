@@ -6,9 +6,12 @@ import {
   Bot,
   Brain,
   CodeXml,
+  Library,
   type LucideIcon,
   Palette,
+  Puzzle,
   Scissors,
+  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import {
@@ -42,6 +45,9 @@ export type SettingsRoutePath =
   | "/settings/screenshot"
   | "/settings/ai"
   | "/settings/memory"
+  | "/settings/mcp"
+  | "/settings/skills"
+  | "/settings/context"
   | "/settings/coding/general"
   | "/settings/coding/editor"
   | "/settings/coding/usage"
@@ -89,6 +95,11 @@ export function useSettingsHeaderAction(action: ReactNode) {
   }, [action, setHeaderAction]);
 }
 
+/** 判断当前组件是否挂在 SettingsLayout 外壳内（单测或独立 Story 渲染时回退为页内显示操作区）。 */
+export function useHasSettingsHeaderSlot(): boolean {
+  return useContext(SettingsHeaderActionContext) !== null;
+}
+
 /** 只接受站内路径，避免把外部地址当成返回位置。 */
 function safeReturnTo(value: string | undefined): string {
   return value?.startsWith("/") && !value.startsWith("//") && !value.startsWith("/settings")
@@ -126,6 +137,18 @@ const NAV_SECTIONS: NavSection[] = [
       { to: "/settings/coding/editor", labelKey: "settings.layout.nav.codingAgent", icon: Bot },
       { to: "/settings/ai", labelKey: "settings.layout.nav.ai", icon: Sparkles },
       { to: "/settings/memory", labelKey: "settings.layout.nav.memory", icon: Brain },
+    ],
+  },
+  {
+    labelKey: "settings.layout.group.extensions",
+    items: [
+      { to: "/settings/mcp", labelKey: "settings.layout.nav.mcp", icon: Puzzle },
+      { to: "/settings/skills", labelKey: "settings.layout.nav.skills", icon: Library },
+      {
+        to: "/settings/context",
+        labelKey: "settings.layout.nav.contextBudget",
+        icon: SlidersHorizontal,
+      },
     ],
   },
   {
@@ -243,7 +266,16 @@ export function SettingsLayout() {
   };
 
   const currentLabelKey = ROUTE_LABEL_MAP[pathname] ?? "settings.layout.nav.general";
+  const isExtensionsPage =
+    pathname === "/settings/mcp" ||
+    pathname === "/settings/skills" ||
+    pathname === "/settings/context";
   const isWidePage = pathname === "/settings/coding/usage";
+  const contentMaxWidthClass = isExtensionsPage
+    ? "max-w-[920px]"
+    : isWidePage
+      ? "max-w-[820px]"
+      : "max-w-[700px]";
 
   return (
     <TooltipProvider>
@@ -340,7 +372,7 @@ export function SettingsLayout() {
                 ref={scrollRef}
                 className="flex min-h-0 min-w-0 flex-1 justify-center overflow-y-auto overscroll-contain px-6 pt-3 pb-10 sm:px-8"
               >
-                <div className={`w-full ${isWidePage ? "max-w-[820px]" : "max-w-[700px]"}`}>
+                <div className={`w-full ${contentMaxWidthClass}`}>
                   <Outlet />
                 </div>
               </div>

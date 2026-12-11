@@ -9,6 +9,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodingPluginsView } from "../src/pages/coding/coding-plugins-page.tsx";
+import { ContextBudgetSettingsView } from "../src/pages/settings/context-budget-settings-page.tsx";
+import { McpSettingsView } from "../src/pages/settings/mcp-settings-page.tsx";
 
 const MOCK_MCP_SNAPSHOT: McpSnapshot = {
   builtins: [
@@ -491,5 +493,133 @@ describe("CodingPluginsView 上下文占用与单条 Token 标注", () => {
     expect(container.textContent).toContain("上下文定制项占用已超限");
     expect(container.textContent).toContain("已超 10K 上限");
     expect(container.textContent).toContain("已超 20K 上限");
+  });
+
+  it("在独立设置页 McpSettingsView（方案 A）与 ContextBudgetSettingsView 中只读展示 CLI MCP 与定位入口", async () => {
+    const onRevealPath = vi.fn();
+    const onOpenAgentSettings = vi.fn();
+
+    const snapshotWithCli: McpSnapshot = {
+      ...MOCK_MCP_SNAPSHOT,
+      externals: [
+        ...MOCK_MCP_SNAPSHOT.externals,
+        {
+          id: "ext-figma-dup",
+          name: "figma_figma",
+          description: "同名外部 Figma",
+          enabled: true,
+          transport: "http",
+          url: "https://mcp.figma.com/mcp",
+          headers: [],
+          createdAt: "2026-12-10T00:00:00.000Z",
+          updatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      ],
+      cliServers: [
+        {
+          id: "cli-figma",
+          name: "figma_figma",
+          presetId: "agy",
+          presetIds: ["agy"],
+          sourceLabel: "Antigravity · Plugin",
+          scope: "plugin",
+          pluginName: "figma",
+          enabled: true,
+          transport: "http",
+          endpoint: "https://mcp.figma.com/mcp",
+          url: "https://mcp.figma.com/mcp",
+          configPath: "/Users/hugo/.gemini/config/plugins/figma/mcp_config.json",
+          hasCliSchemaCache: true,
+        },
+      ],
+      scannedAgents: [{ id: "agy", name: "Antigravity" }],
+    };
+
+    const probesWithCli: Record<string, McpProbeResult> = {
+      ...MOCK_PROBES,
+      "cli:cli-figma": {
+        ok: true,
+        latencyMs: 0,
+        estimatedTokens: 5_400,
+        tools: [
+          { name: "get_design_context", description: "读取设计稿", estimatedTokens: 3_000 },
+          { name: "use_figma", description: "执行插件脚本", estimatedTokens: 2_400 },
+        ],
+      },
+    };
+
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <McpSettingsView
+          snapshot={snapshotWithCli}
+          initialProbes={probesWithCli}
+          onRevealPath={onRevealPath}
+          onOpenAgentSettings={onOpenAgentSettings}
+        />,
+      );
+    });
+
+    // 方案 A 默认「全部」视图：同时展示内置、外部与只读 CLI MCP，并提示同名外部 MCP 跳过重复注入
+    expect(container.textContent).toContain("全部 (4)");
+    expect(container.textContent).toContain("CLI 智能体 (1)");
+    expect(container.textContent).toContain("CLI 智能体 MCP · 只读发现");
+    expect(container.textContent).toContain("扫描范围：Antigravity");
+    expect(container.textContent).toContain("Antigravity · Plugin");
+    expect(container.textContent).toContain("共 2 个工具 · ~5.4K tokens");
+    expect(container.textContent).toContain("自动跳过重复注入");
+
+    // CLI 卡片没有 Switch，点击「定位」按钮触发配置文件定位
+    expect(container.querySelector('button[aria-label="启用 MCP figma_figma"]')).toBeNull();
+    const revealButtons = Array.from(container.querySelectorAll("button")).filter((btn) =>
+      btn.textContent?.includes("定位"),
+    );
+    expect(revealButtons.length).toBeGreaterThan(0);
+    await act(async () => {
+      revealButtons[revealButtons.length - 1]?.click();
+    });
+    expect(onRevealPath).toHaveBeenCalledWith(
+      "/Users/hugo/.gemini/config/plugins/figma/mcp_config.json",
+    );
+
+    // 独立「上下文占用」设置页：CLI MCP 行展示只读徽标与「定位」按钮而非 Switch
+    await act(async () => {
+      root?.render(
+        <ContextBudgetSettingsView
+          snapshot={{
+            ...MOCK_CONTEXT_BUDGET,
+            mcp: {
+              ...MOCK_CONTEXT_BUDGET.mcp,
+              totalTokens: 6_020,
+              servers: [
+                ...MOCK_CONTEXT_BUDGET.mcp.servers,
+                {
+                  key: "cli:cli-figma",
+                  id: "cli-figma",
+                  name: "figma_figma",
+                  source: "cli",
+                  sourceLabel: "Antigravity · Plugin",
+                  configPath: "/Users/hugo/.gemini/config/plugins/figma/mcp_config.json",
+                  readOnly: true,
+                  transport: "http",
+                  enabled: true,
+                  running: true,
+                  probed: true,
+                  toolCount: 2,
+                  tokens: 5_400,
+                  instructionsTokens: 0,
+                  tools: probesWithCli["cli:cli-figma"]?.tools ?? [],
+                },
+              ],
+            },
+          }}
+          onRevealPath={onRevealPath}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain("CLI · Antigravity · Plugin");
+    expect(container.textContent).toContain("~5,400");
+    expect(container.querySelector('button[aria-label="启用 MCP figma_figma"]')).toBeNull();
   });
 });

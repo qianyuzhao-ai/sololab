@@ -275,17 +275,6 @@ export function CodingSidebarViewMenu({
                     ))}
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
-
-                <MenuSwitchRow
-                  label={t("coding.sidebar.view.showPlugins")}
-                  checked={prefs.filters.showPlugins}
-                  onCheckedChange={(showPlugins) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      filters: { ...prev.filters, showPlugins },
-                    }))
-                  }
-                />
               </DropdownMenuSubContent>
             </DropdownMenuSub>
 

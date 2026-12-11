@@ -32,7 +32,6 @@ import {
   PenTool,
   Pin,
   PinOff,
-  Puzzle,
   Rows2,
   SquarePen,
   Terminal,
@@ -208,7 +207,6 @@ import {
 } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
-import { CodingPluginsPage } from "./coding-plugins-page.tsx";
 import {
   CodingRightPanel,
   type CodingRightPanelHandle,
@@ -221,12 +219,7 @@ import {
   RenameSessionDialog,
 } from "./coding-sidebar-dialogs.tsx";
 import { CodingSidebarList } from "./coding-sidebar-list.tsx";
-import {
-  CHAT_DRAG_MIME,
-  type ChatDragPayload,
-  CodingSplitView,
-  PluginsDropOverlay,
-} from "./coding-split-view.tsx";
+import { CHAT_DRAG_MIME, type ChatDragPayload, CodingSplitView } from "./coding-split-view.tsx";
 import type { RowAction } from "./row-actions.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
@@ -658,31 +651,16 @@ export function CodingWorkspace({
       window.removeEventListener("drop", clearDrag);
     };
   }, [clearDrag, draggingPayload]);
-  // 对话区的位置显示独立「插件」页；切过去后聊天状态、草稿与右边栏标签都完整保留。
-  const [pluginsView, setPluginsView] = useState(false);
-  // 区分「全局插件页（undefined）」与「从左侧项目菜单打开的单项目上下文占用视图」。
-  const [pluginsContextProject, setPluginsContextProject] = useState<string | undefined>();
-  const [pluginsTabRequest, setPluginsTabRequest] = useState<
-    { tab: "mcp" | "skills" | "context"; nonce: number } | undefined
-  >();
-  const pluginsTabNonceRef = useRef(0);
-
-  const closePluginsView = useCallback(() => {
-    setPluginsView(false);
-    setPluginsContextProject(undefined);
-  }, []);
-
-  const openGlobalPlugins = useCallback(() => {
-    setPluginsContextProject(undefined);
-    setPluginsView(true);
-  }, []);
-
-  const openProjectContextBudget = useCallback((path?: string) => {
-    pluginsTabNonceRef.current += 1;
-    setPluginsContextProject(path);
-    setPluginsTabRequest({ tab: "context", nonce: pluginsTabNonceRef.current });
-    setPluginsView(true);
-  }, []);
+  // 从项目右键菜单或会话上下文圆环跳转到「设置 → 上下文占用」，并带上项目路径。
+  const openProjectContextBudget = useCallback(
+    (path?: string) => {
+      void navigate({
+        to: "/settings/context",
+        state: { settingsReturnTo: "/", contextProjectPath: path },
+      });
+    },
+    [navigate],
+  );
 
   // 右侧面板状态。
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
@@ -1293,7 +1271,6 @@ export function CodingWorkspace({
     ) => {
       const targetPresetId: AgentPresetId =
         info?.presetId ?? (target.presetId as AgentPresetId | undefined) ?? defaultPresetId;
-      closePluginsView();
       setError(undefined);
       setWorkspace(
         (current) =>
@@ -1309,7 +1286,7 @@ export function CodingWorkspace({
       }
       await ensureSessionLoaded({ ...target, presetId: targetPresetId }, info, options);
     },
-    [closePluginsView, defaultPresetId, ensureSessionLoaded, expandProject],
+    [defaultPresetId, ensureSessionLoaded, expandProject],
   );
 
   const splitWithSession = useCallback(
@@ -1321,7 +1298,6 @@ export function CodingWorkspace({
     ) => {
       const targetPresetId: AgentPresetId =
         info?.presetId ?? (target.presetId as AgentPresetId | undefined) ?? defaultPresetId;
-      closePluginsView();
       setError(undefined);
       const newPane: ChatPane = {
         id: `pane-${crypto.randomUUID()}`,
@@ -1341,7 +1317,7 @@ export function CodingWorkspace({
       }
       await ensureSessionLoaded({ ...target, presetId: targetPresetId }, info);
     },
-    [closePluginsView, defaultPresetId, ensureSessionLoaded, expandProject],
+    [defaultPresetId, ensureSessionLoaded, expandProject],
   );
 
   const loadExistingSession = useCallback(
@@ -1355,7 +1331,6 @@ export function CodingWorkspace({
 
   const jumpToSession = useCallback(
     (targetSessionId: string): boolean => {
-      closePluginsView();
       setRightExpanded(false);
       setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
       const existingPane = findPaneBySessionId(workspaceRef.current, targetSessionId);
@@ -1380,7 +1355,7 @@ export function CodingWorkspace({
       );
       return true;
     },
-    [closePluginsView, openSessionInTargetPane],
+    [openSessionInTargetPane],
   );
 
   useEffect(() => {
@@ -1656,7 +1631,6 @@ export function CodingWorkspace({
 
   const openDraftInTargetPane = useCallback(
     (paneId: string, path: string | null) => {
-      closePluginsView();
       setError(undefined);
       setWorkspace((current) =>
         openDraftInPane(current, paneId, {
@@ -1670,7 +1644,7 @@ export function CodingWorkspace({
         expandProject(path);
       }
     },
-    [closePluginsView, ensureSavedProject, expandProject, resolveDraftPresetId],
+    [ensureSavedProject, expandProject, resolveDraftPresetId],
   );
 
   const openDraft = useCallback(
@@ -1682,7 +1656,6 @@ export function CodingWorkspace({
 
   const splitWithNewDraft = useCallback(
     (targetPaneId: string, position: SplitPosition, path: string | null) => {
-      closePluginsView();
       setError(undefined);
       const newPane: ChatPane = {
         id: `pane-${crypto.randomUUID()}`,
@@ -1701,7 +1674,7 @@ export function CodingWorkspace({
         expandProject(path);
       }
     },
-    [closePluginsView, ensureSavedProject, expandProject, resolveDraftPresetId],
+    [ensureSavedProject, expandProject, resolveDraftPresetId],
   );
 
   function selectProjectInPane(paneId: string, path: string | null) {
@@ -2100,19 +2073,16 @@ export function CodingWorkspace({
 
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text) return false;
-      closePluginsView();
       setRightExpanded(false);
       alignTargetPane(request.project);
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
-      closePluginsView();
       setRightExpanded(false);
       alignTargetPane(request.project);
       return false;
     });
     const offMention = mentionRequests.subscribe(() => {
-      closePluginsView();
       setRightExpanded(false);
       alignTargetPane(null);
       return false;
@@ -2122,9 +2092,9 @@ export function CodingWorkspace({
       offAttachment();
       offMention();
     };
-  }, [closePluginsView]);
+  }, []);
 
-  const rightPanelVisible = rightPanelOpen && !pluginsView;
+  const rightPanelVisible = rightPanelOpen;
 
   const sidebarApplied = useRef(initialSidebarOpen);
   useLayoutEffect(() => {
@@ -2164,11 +2134,7 @@ export function CodingWorkspace({
     setRightExpanded(false);
   }
 
-  const pluginsViewRef = useRef(pluginsView);
-  pluginsViewRef.current = pluginsView;
-
   const toggleRightPanel = useCallback(() => {
-    if (pluginsViewRef.current) return;
     setRightPanelOpen((open) => {
       if (open) {
         setRightExpanded(false);
@@ -2184,7 +2150,6 @@ export function CodingWorkspace({
   }, [registerRightSidebarToggle, toggleRightPanel]);
 
   function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
-    closePluginsView();
     setRightPanelOpen(true);
     setRightExpanded(false);
     rightPanelContent.current?.openFeature(kind, options);
@@ -2223,13 +2188,12 @@ export function CodingWorkspace({
   useEffect(() => {
     if (!isDesktop) return;
     return browserRequests.subscribe((request) => {
-      closePluginsView();
       setRightPanelOpen(true);
       setRightExpanded(false);
       rightPanelContent.current?.openFeature("browser", { url: request.url });
       return true;
     });
-  }, [closePluginsView]);
+  }, []);
 
   function openLinksInBrowser(event: MouseEvent) {
     if (!isDesktop || event.defaultPrevented) return;
@@ -2757,7 +2721,6 @@ export function CodingWorkspace({
     (targetPaneId: string, zone: DropZone) => {
       const payload = draggingPayload;
       if (!payload) return;
-      closePluginsView();
 
       if (payload.kind === "pane") {
         setWorkspace((current) =>
@@ -2782,7 +2745,6 @@ export function CodingWorkspace({
       }
     },
     [
-      closePluginsView,
       draggingPayload,
       openDraftInTargetPane,
       openSessionInTargetPane,
@@ -3078,23 +3040,21 @@ export function CodingWorkspace({
 
   const collapsedLeadControls = !sidebarOpen ? (
     <CollapsedSidebarHeaderLead>
-      {!pluginsView && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label={t("coding.workspace.newChat")}
-              disabled={busy}
-              onClick={() => openDraft(null)}
-            >
-              <SquarePen />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
-        </Tooltip>
-      )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label={t("coding.workspace.newChat")}
+            disabled={busy}
+            onClick={() => openDraft(null)}
+          >
+            <SquarePen />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
+      </Tooltip>
     </CollapsedSidebarHeaderLead>
   ) : null;
 
@@ -3132,20 +3092,6 @@ export function CodingWorkspace({
               >
                 <SquarePen /> {t("coding.workspace.newChat")}
               </Button>
-              {sidebarViewPrefs.filters.showPlugins && (
-                <Button
-                  variant="ghost"
-                  className={`h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] ${
-                    pluginsView && !pluginsContextProject
-                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground [&_svg]:text-sidebar-accent-foreground"
-                      : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:text-text-tertiary"
-                  }`}
-                  aria-current={pluginsView && !pluginsContextProject ? "page" : undefined}
-                  onClick={openGlobalPlugins}
-                >
-                  <Puzzle /> {t("coding.workspace.plugins")}
-                </Button>
-              )}
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
@@ -3190,8 +3136,8 @@ export function CodingWorkspace({
                   }
                 }}
                 disabled={busy}
-                activeSessionId={pluginsView ? undefined : active?.sessionId}
-                openInSplitIds={pluginsView ? undefined : openInSplitSessionIds}
+                activeSessionId={active?.sessionId}
+                openInSplitIds={openInSplitSessionIds}
                 resolveSessionTitle={(item) =>
                   sessionDisplayTitle(
                     item.info,
@@ -3288,7 +3234,6 @@ export function CodingWorkspace({
         >
           <div className="relative flex min-h-0 min-w-0 flex-1">
             <div
-              hidden={pluginsView}
               className={
                 isSplit
                   ? "flex min-h-0 min-w-0 flex-1"
@@ -3354,41 +3299,6 @@ export function CodingWorkspace({
                 onDropOnPane={handleDropOnPane}
               />
             </div>
-            {pluginsView && (
-              <div
-                className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground ${singleCardSurfaceClass}`}
-              >
-                <header
-                  data-drag-region
-                  className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
-                >
-                  {collapsedLeadControls}
-                  {!sidebarOpen && (
-                    <Button variant="ghost" size="xs" onClick={closePluginsView}>
-                      {t("coding.workspace.backToChat")}
-                    </Button>
-                  )}
-                </header>
-                <CodingPluginsPage
-                  projectPath={pluginsContextProject}
-                  tabRequest={pluginsTabRequest}
-                  onClearProject={() => setPluginsContextProject(undefined)}
-                />
-                <PluginsDropOverlay
-                  draggingPayload={draggingPayload}
-                  canSplitDrag={canSplitDrag}
-                  onDrop={(zone) =>
-                    handleDropOnPane(
-                      workspaceRef.current.focusedPaneId ||
-                        collectPaneIds(workspaceRef.current.root)[0] ||
-                        "",
-                      zone,
-                    )
-                  }
-                  onEndDrag={clearDrag}
-                />
-              </div>
-            )}
           </div>
         </ResizablePanel>
 
