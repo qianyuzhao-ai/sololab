@@ -1,27 +1,17 @@
+import { useMemo } from "react";
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-
-const ROOT_FILE_LINE_RE = /^[^/:?#\s]+\.[^/:?#\s]+:\d+(?::\d+)?(?:[?#].*)?$/;
-
-/**
- * 过滤 Markdown 里的链接地址。
- * react-markdown 默认只放行 http/mailto 等常见协议，会把 file:// 和根目录文件:行号 清空；
- * 这里只对链接（href）补充放行这两类文件写法，图片 src 与危险协议（如 javascript:）继续拦截。
- */
-export function transformMarkdownUrl(url: string, key = "href"): string {
-  const safe = defaultUrlTransform(url);
-  if (safe) return safe;
-  if (key !== "href") return "";
-  const trimmed = url.trim();
-  if (/^file:\/\//i.test(trimmed) || ROOT_FILE_LINE_RE.test(trimmed)) {
-    return trimmed;
-  }
-  return "";
-}
-
 import { useHighlightedCode } from "../hooks/use-highlighted-code.ts";
+import {
+  imageMimeFromPath,
+  isSafeDataImageUrl,
+  isSafeImageSrc,
+  resolveLocalFilePath,
+} from "../lib/coding/media.ts";
 import { useT } from "../lib/i18n/index.ts";
+import { isDesktop } from "../lib/platform.ts";
 import { cn } from "../lib/utils.ts";
+import { InlineImage } from "./inline-image.tsx";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -31,8 +21,104 @@ import {
   CodeBlockLine,
   CodeBlockTitle,
 } from "./ui/code-block.tsx";
-
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
+
+const ROOT_FILE_LINE_RE = /^[^/:?#\s]+\.[^/:?#\s]+:\d+(?::\d+)?(?:[?#].*)?$/;
+
+/**
+ * 过滤 Markdown 里的链接与图片地址。
+ * react-markdown 默认只放行 http/mailto 等常见协议，会把 file://、data: 与根目录文件:行号 清空；
+ * 这里：
+ * - 对链接（href）补充放行 file:// 与根目录文件:行号；
+ * - 对图片（src）补充放行 file://（交由 MarkdownImage 在桌面端经 IPC 读取）、安全 base64 data:image 与 blob:；
+ * - 危险协议（如 javascript:、data:text/html）继续拦截。
+ */
+export function transformMarkdownUrl(url: string, key = "href"): string {
+  const safe = defaultUrlTransform(url);
+  if (safe) return safe;
+  const trimmed = url.trim();
+  if (key === "href") {
+    if (/^file:\/\//i.test(trimmed) || ROOT_FILE_LINE_RE.test(trimmed)) {
+      return trimmed;
+    }
+    return "";
+  }
+  if (key === "src") {
+    if (
+      (/^file:\/\//i.test(trimmed) && Boolean(imageMimeFromPath(trimmed))) ||
+      /^blob:/i.test(trimmed) ||
+      isSafeDataImageUrl(trimmed)
+    ) {
+      return trimmed;
+    }
+  }
+  return "";
+}
+
+function MarkdownImage({
+  src,
+  alt,
+  title,
+  baseDir,
+}: {
+  src?: string;
+  alt?: string;
+  title?: string;
+  baseDir?: string;
+}) {
+  const trimmed = src?.trim();
+  if (!trimmed) return null;
+
+  if (isSafeImageSrc(trimmed)) {
+    return (
+      <InlineImage
+        src={trimmed}
+        alt={alt}
+        description={title}
+        imageClassName="max-h-96"
+        className="my-1"
+      />
+    );
+  }
+
+  const localPath = resolveLocalFilePath(trimmed, baseDir);
+  const localMime = localPath ? imageMimeFromPath(localPath) : undefined;
+  if (isDesktop && localPath && localMime) {
+    return (
+      <InlineImage
+        localPath={localPath}
+        mimeType={localMime}
+        alt={alt}
+        description={title || localPath}
+        imageClassName="max-h-96"
+        className="my-1"
+      />
+    );
+  }
+
+  // 非桌面端（浏览器开发预览 / Storybook）保留普通相对静态路径的渲染，仅拦截无法加载的 file://。
+  if (!/^file:\/\//i.test(trimmed)) {
+    return (
+      <InlineImage
+        src={trimmed}
+        alt={alt}
+        description={title}
+        imageClassName="max-h-96"
+        className="my-1"
+      />
+    );
+  }
+
+  return (
+    <InlineImage
+      localPath={localPath}
+      alt={alt || trimmed}
+      description={title || trimmed}
+      imageClassName="max-h-96"
+      className="my-1"
+    />
+  );
+}
 
 function MarkdownCodeBlock({ lang, code }: { lang: string; code: string }) {
   const { t } = useT();
@@ -127,9 +213,7 @@ const components: Components = {
       {children}
     </a>
   ),
-  img: ({ src, alt, title }) => (
-    <img src={src} alt={alt ?? ""} title={title} className="max-w-full rounded-md" />
-  ),
+  img: ({ src, alt, title }) => <MarkdownImage src={src} alt={alt} title={title} />,
   blockquote: ({ children }) => (
     <blockquote className="my-3.5 border-l-[3px] border-muted-foreground/45 py-0.5 pl-4 text-muted-foreground">
       {children}
@@ -168,7 +252,26 @@ const components: Components = {
  * 渲染 agent 回复里的 Markdown：标题、列表、表格、代码块、引用、链接（GitHub 风格）。
  * 不渲染原始 HTML（react-markdown 默认就会跳过），模型回复里夹的 HTML 当普通文字显示。
  */
-export function Markdown({ text, className }: { text: string; className?: string }) {
+export function Markdown({
+  text,
+  baseDir,
+  className,
+}: {
+  text: string;
+  /** 可选的工作目录绝对路径，用于解析 Markdown 里的相对路径本地图片。 */
+  baseDir?: string;
+  className?: string;
+}) {
+  const resolvedComponents = useMemo<Components>(() => {
+    if (!baseDir) return components;
+    return {
+      ...components,
+      img: ({ src, alt, title }) => (
+        <MarkdownImage src={src} alt={alt} title={title} baseDir={baseDir} />
+      ),
+    };
+  }, [baseDir]);
+
   return (
     <div
       data-slot="markdown"
@@ -178,7 +281,7 @@ export function Markdown({ text, className }: { text: string; className?: string
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         urlTransform={transformMarkdownUrl}
-        components={components}
+        components={resolvedComponents}
       >
         {text}
       </ReactMarkdown>

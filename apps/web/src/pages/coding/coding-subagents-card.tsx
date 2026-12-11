@@ -134,10 +134,12 @@ function SubagentRow({
   subagent,
   liveNowMs,
   onCancelSubagent,
+  baseDir,
 }: {
   subagent: CodingSubagent;
   liveNowMs: number;
   onCancelSubagent?: (sessionId: string) => Promise<void> | void;
+  baseDir?: string;
 }) {
   const { t } = useT();
   const [cancelling, setCancelling] = useState(false);
@@ -296,7 +298,7 @@ function SubagentRow({
                   <CopyTextButton text={subagent.prompt} label={t("coding.subagent.copyPrompt")} />
                 </div>
                 <div className="max-h-60 overflow-auto rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-sm text-foreground/90">
-                  <Markdown text={subagent.prompt} />
+                  <Markdown text={subagent.prompt} baseDir={baseDir} />
                 </div>
               </div>
             )}
@@ -345,7 +347,7 @@ function SubagentRow({
                       key={msg.id}
                       className="rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-sm text-foreground/90"
                     >
-                      <Markdown text={msg.text} />
+                      <Markdown text={msg.text} baseDir={baseDir} />
                     </li>
                   ))}
                 </ul>
@@ -365,7 +367,7 @@ function SubagentRow({
                   <CopyTextButton text={subagent.output} label={t("coding.subagent.copyOutput")} />
                 </div>
                 <div className="max-h-72 overflow-auto rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-sm text-foreground/90">
-                  <Markdown text={subagent.output} />
+                  <Markdown text={subagent.output} baseDir={baseDir} />
                 </div>
               </div>
             )}
@@ -393,10 +395,12 @@ function SubagentRow({
 export function CodingSubagentsCard({
   subagents,
   onCancelSubagent,
+  baseDir,
   className,
 }: {
   subagents: readonly CodingSubagent[];
   onCancelSubagent?: (sessionId: string) => Promise<void> | void;
+  baseDir?: string;
   className?: string;
 }) {
   const { t } = useT();
@@ -518,6 +522,7 @@ export function CodingSubagentsCard({
             subagent={subagent}
             liveNowMs={liveNowMs}
             onCancelSubagent={onCancelSubagent}
+            baseDir={baseDir}
           />
         ))}
       </ol>

@@ -1047,7 +1047,7 @@ function FileEditor({
                   reserveTopRightSpace
                 />
               ) : (
-                <MarkdownFilePreview text={previewText} />
+                <MarkdownFilePreview text={previewText} baseDir={parentPath(absolutePath)} />
               ))}
             {/* 隐藏而不是卸载编辑器，这样切回源码时撤销栈、光标和滚动位置还在。 */}
             <CodeEditor
@@ -1078,7 +1078,7 @@ function FileEditor({
 }
 
 /** Markdown 文件的阅读视图：把 YAML frontmatter 折叠在顶部，正文按 GFM 渲染。 */
-function MarkdownFilePreview({ text }: { text: string }) {
+function MarkdownFilePreview({ text, baseDir }: { text: string; baseDir?: string }) {
   const { t } = useT();
   const { frontmatter, body } = useMemo(() => splitMarkdownFrontmatter(text), [text]);
   const hasBody = body.trim().length > 0;
@@ -1091,7 +1091,7 @@ function MarkdownFilePreview({ text }: { text: string }) {
       <div className="mx-auto w-full max-w-3xl px-6 pt-12 pb-10 text-sm">
         {frontmatter && <MarkdownFrontmatterBlock yaml={frontmatter} defaultOpen={!hasBody} />}
         {hasBody ? (
-          <Markdown text={body} />
+          <Markdown text={body} baseDir={baseDir} />
         ) : (
           !frontmatter && (
             <p className="text-sm text-muted-foreground">{t("coding.files.markdownEmpty")}</p>

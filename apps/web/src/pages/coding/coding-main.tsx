@@ -1532,6 +1532,7 @@ function CodingMainContent({
                       subagentSnapshots={sessionState?.subagents}
                       childSessions={childSessions}
                       onCancelSubagent={onCancelSubagent}
+                      projectPath={project}
                     />
                     {turn === activeTurn && (
                       <p
