@@ -96,6 +96,38 @@ export type BrowserClickResult = {
   };
 };
 
+export type BrowserHoverResult = {
+  tabId: string;
+  url: string;
+  title: string;
+  hovered: {
+    x: number;
+    y: number;
+    tag?: string;
+    text?: string;
+  };
+};
+
+export type BrowserResizePreset =
+  | "responsive"
+  | "mobile-sm"
+  | "mobile"
+  | "tablet"
+  | "desktop"
+  | "wide";
+
+export type BrowserResizeResult = {
+  tabId: string;
+  url: string;
+  mode: "responsive" | "emulated";
+  width: number;
+  height: number;
+  scale: number;
+  mobile: boolean;
+  colorScheme: "auto" | "light" | "dark";
+  reducedMotion: "auto" | "reduce" | "no-preference";
+};
+
 export type BrowserTypeResult = {
   tabId: string;
   url: string;
@@ -177,6 +209,22 @@ export interface BrowserMcpController {
     button?: "left" | "middle" | "right";
     doubleClick?: boolean;
   }): Promise<BrowserClickResult>;
+  hover(input: {
+    tabId?: string;
+    ref?: string;
+    selector?: string;
+    x?: number;
+    y?: number;
+  }): Promise<BrowserHoverResult>;
+  resizeViewport(input: {
+    tabId?: string;
+    preset?: BrowserResizePreset;
+    width?: number;
+    height?: number;
+    mobile?: boolean;
+    colorScheme?: "auto" | "light" | "dark";
+    reducedMotion?: "auto" | "reduce" | "no-preference";
+  }): Promise<BrowserResizeResult>;
   typeText(input: {
     tabId?: string;
     ref?: string;
@@ -210,6 +258,18 @@ export interface BrowserMcpController {
     tabId: string;
     url: string;
     entries: BrowserConsoleMessage[];
+    totalCount: number;
+  }>;
+  readNetwork(input?: {
+    tabId?: string;
+    onlyErrors?: boolean;
+    resourceType?: string;
+    limit?: number;
+    clear?: boolean;
+  }): Promise<{
+    tabId: string;
+    url: string;
+    entries: BrowserNetworkEntry[];
     totalCount: number;
   }>;
   evaluate(input: {
@@ -327,8 +387,33 @@ export function parseKeyCombo(input: string): ParsedKeyCombo {
 
 const REF_STORE_SYMBOL_EXPR = 'Symbol.for("sololab.browser.refs")';
 
-/** 查找 ref 或 CSS 选择器元素的页面内共享逻辑片段。 */
+/** 查找 ref 或 CSS 选择器元素的页面内共享逻辑片段（兼容开放 Shadow DOM 与同源 iframe）。 */
 const RESOLVE_TARGET_HELPER = `
+  function querySelectorDeep(root, selector, depth) {
+    if (!root || (depth || 0) > 6) return null;
+    var found = null;
+    if (root.querySelector) {
+      found = root.querySelector(selector);
+      if (found) return found;
+    }
+    var all = root.querySelectorAll ? root.querySelectorAll("*") : [];
+    for (var i = 0; i < all.length; i++) {
+      var node = all[i];
+      if (node.shadowRoot) {
+        found = querySelectorDeep(node.shadowRoot, selector, (depth || 0) + 1);
+        if (found) return found;
+      }
+      if (node.tagName === "IFRAME") {
+        try {
+          if (node.contentDocument) {
+            found = querySelectorDeep(node.contentDocument, selector, (depth || 0) + 1);
+            if (found) return found;
+          }
+        } catch (_e) {}
+      }
+    }
+    return null;
+  }
   function resolveTarget(ref, selector) {
     var store = globalThis[${REF_STORE_SYMBOL_EXPR}];
     if (ref) {
@@ -341,7 +426,7 @@ const RESOLVE_TARGET_HELPER = `
     if (selector) {
       var bySelector = null;
       try {
-        bySelector = document.querySelector(selector);
+        bySelector = querySelectorDeep(document, selector, 0);
       } catch (err) {
         return { error: "选择器语法无效：" + (err && err.message ? err.message : String(err)) };
       }
@@ -352,15 +437,48 @@ const RESOLVE_TARGET_HELPER = `
     }
     return { error: "需要提供 ref、selector 或坐标" };
   }
+  function getElementWindow(el) {
+    return (el && el.ownerDocument && el.ownerDocument.defaultView) || window;
+  }
   function isElementVisible(el) {
     if (!el || !el.isConnected) return false;
     if (el.closest && el.closest('[aria-hidden="true"], [inert]')) return false;
-    var style = window.getComputedStyle(el);
+    var win = getElementWindow(el);
+    var style = win.getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
       return false;
     }
     var rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
+  }
+  function getTopViewportRect(el) {
+    var rect = el.getBoundingClientRect();
+    var left = rect.left;
+    var top = rect.top;
+    var win = getElementWindow(el);
+    var guard = 0;
+    while (win && win !== window && guard < 6) {
+      var frameEl = null;
+      try {
+        frameEl = win.frameElement;
+      } catch (_e) {
+        break;
+      }
+      if (!frameEl) break;
+      var fRect = frameEl.getBoundingClientRect();
+      left += fRect.left + (frameEl.clientLeft || 0);
+      top += fRect.top + (frameEl.clientTop || 0);
+      win = getElementWindow(frameEl);
+      guard += 1;
+    }
+    return {
+      left: left,
+      top: top,
+      right: left + rect.width,
+      bottom: top + rect.height,
+      width: rect.width,
+      height: rect.height
+    };
   }
 `;
 
@@ -374,13 +492,14 @@ export function buildSnapshotScript(options?: {
   const maxTextLength = Math.max(200, Math.min(20_000, Math.round(options?.maxTextLength ?? 6000)));
 
   return `(() => {
+    ${RESOLVE_TARGET_HELPER}
     var rootSelector = ${JSON.stringify(selector)};
     var maxElements = ${maxElements};
     var maxTextLength = ${maxTextLength};
     var root = document;
     if (rootSelector) {
       try {
-        root = document.querySelector(rootSelector);
+        root = querySelectorDeep(document, rootSelector, 0);
       } catch (err) {
         return { error: "选择器语法无效：" + (err && err.message ? err.message : String(err)) };
       }
@@ -389,14 +508,7 @@ export function buildSnapshotScript(options?: {
       }
     }
     function isVisible(el) {
-      if (!el || !el.isConnected) return false;
-      if (el.closest && el.closest('[aria-hidden="true"], [inert]')) return false;
-      var style = window.getComputedStyle(el);
-      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
-        return false;
-      }
-      var rect = el.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
+      return isElementVisible(el);
     }
     function normalizeText(value, limit) {
       var clean = String(value || "").replace(/\\s+/g, " ").trim();
@@ -404,12 +516,14 @@ export function buildSnapshotScript(options?: {
       return clean.slice(0, limit) + "…";
     }
     function labelOf(el) {
+      var doc = el.ownerDocument || document;
+      var tag = el.tagName ? el.tagName.toLowerCase() : "";
       var aria = el.getAttribute("aria-label");
       if (aria && aria.trim()) return normalizeText(aria, 120);
       var labelledBy = el.getAttribute("aria-labelledby");
       if (labelledBy) {
         var parts = labelledBy.split(/\\s+/).map(function(id) {
-          var node = document.getElementById(id);
+          var node = doc.getElementById(id);
           return node ? (node.innerText || node.textContent || "").trim() : "";
         }).filter(Boolean);
         if (parts.length) return normalizeText(parts.join(" "), 120);
@@ -420,13 +534,13 @@ export function buildSnapshotScript(options?: {
         }).filter(Boolean).join(" ");
         if (labelText) return normalizeText(labelText, 120);
       }
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+      if (tag === "input" || tag === "textarea" || tag === "select") {
         var placeholder = el.getAttribute("placeholder");
         if (placeholder && placeholder.trim()) return normalizeText(placeholder, 120);
       }
       var title = el.getAttribute("title") || el.getAttribute("alt");
       if (title && title.trim()) return normalizeText(title, 120);
-      if (!(el instanceof HTMLSelectElement)) {
+      if (tag !== "select") {
         var text = el.innerText || el.textContent || "";
         if (text && text.trim()) return normalizeText(text, 120);
       }
@@ -458,7 +572,44 @@ export function buildSnapshotScript(options?: {
       "[tabindex]:not([tabindex='-1'])"
     ].join(",");
 
-    var candidates = Array.from(root.querySelectorAll(query));
+    var candidates = [];
+    var extraFrameTexts = [];
+    var seenCandidates = new Set();
+    function collectFromScope(scope, depth) {
+      if (!scope || depth > 5) return;
+      if (scope.matches && scope.matches(query) && !seenCandidates.has(scope)) {
+        seenCandidates.add(scope);
+        candidates.push(scope);
+      }
+      var direct = scope.querySelectorAll ? scope.querySelectorAll(query) : [];
+      for (var i = 0; i < direct.length; i++) {
+        if (!seenCandidates.has(direct[i])) {
+          seenCandidates.add(direct[i]);
+          candidates.push(direct[i]);
+        }
+      }
+      var nodes = scope.querySelectorAll ? scope.querySelectorAll("*") : [];
+      for (var j = 0; j < nodes.length; j++) {
+        var node = nodes[j];
+        if (node.shadowRoot) {
+          collectFromScope(node.shadowRoot, depth + 1);
+        }
+        if (node.tagName === "IFRAME" && isVisible(node)) {
+          try {
+            var subDoc = node.contentDocument;
+            if (subDoc) {
+              collectFromScope(subDoc, depth + 1);
+              if (root === document && subDoc.body) {
+                var fText = (subDoc.body.innerText || subDoc.body.textContent || "").trim();
+                if (fText) extraFrameTexts.push(fText);
+              }
+            }
+          } catch (_e) {}
+        }
+      }
+    }
+    collectFromScope(root, 0);
+
     var refStore = Object.create(null);
     var elements = [];
     var truncatedElements = 0;
@@ -474,11 +625,11 @@ export function buildSnapshotScript(options?: {
       }
       var ref = "e" + (elements.length + 1);
       refStore[ref] = el;
-      var rect = el.getBoundingClientRect();
+      var rect = getTopViewportRect(el);
       var inViewport = rect.bottom > 0 && rect.right > 0 && rect.top < vh && rect.left < vw;
       var tag = el.tagName.toLowerCase();
       var role = el.getAttribute("role") || undefined;
-      var type = el instanceof HTMLInputElement ? (el.type || "text").toLowerCase() : undefined;
+      var type = tag === "input" ? (el.type || "text").toLowerCase() : undefined;
       var item = {
         ref: ref,
         tag: tag,
@@ -487,13 +638,13 @@ export function buildSnapshotScript(options?: {
       };
       if (role) item.role = role;
       if (type) item.type = type;
-      if (el instanceof HTMLAnchorElement && el.getAttribute("href")) {
+      if (tag === "a" && el.getAttribute("href")) {
         item.href = normalizeText(el.getAttribute("href"), 200);
       }
       if (el.disabled || el.getAttribute("aria-disabled") === "true") {
         item.disabled = true;
       }
-      if (el instanceof HTMLInputElement && (type === "checkbox" || type === "radio")) {
+      if (tag === "input" && (type === "checkbox" || type === "radio")) {
         item.checked = Boolean(el.checked);
       } else if (role === "checkbox" || role === "switch" || role === "radio") {
         var ariaChecked = el.getAttribute("aria-checked");
@@ -501,15 +652,15 @@ export function buildSnapshotScript(options?: {
           item.checked = ariaChecked === "true";
         }
       }
-      if (el instanceof HTMLInputElement) {
+      if (tag === "input") {
         if (type === "password") {
           if (el.value) item.value = "•••";
         } else if (type !== "checkbox" && type !== "radio" && type !== "submit" && type !== "button" && el.value) {
           item.value = normalizeText(el.value, 200);
         }
-      } else if (el instanceof HTMLTextAreaElement) {
+      } else if (tag === "textarea") {
         if (el.value) item.value = normalizeText(el.value, 200);
-      } else if (el instanceof HTMLSelectElement) {
+      } else if (tag === "select") {
         var opt = el.selectedOptions && el.selectedOptions[0];
         var selectedText = opt ? (opt.text || opt.value) : el.value;
         if (selectedText) item.value = normalizeText(selectedText, 120);
@@ -524,6 +675,9 @@ export function buildSnapshotScript(options?: {
 
     var textRoot = root === document ? document.body : root;
     var rawText = textRoot ? (textRoot.innerText || textRoot.textContent || "") : "";
+    if (extraFrameTexts.length) {
+      rawText = [rawText].concat(extraFrameTexts).filter(Boolean).join("\\n\\n");
+    }
     var cleanedText = rawText
       .replace(/\\r\\n/g, "\\n")
       .replace(/[ \\t]+\\n/g, "\\n")
@@ -565,7 +719,7 @@ export function buildResolveElementCenterScript(target: {
     if (!isElementVisible(el)) {
       return { found: false, reason: "目标元素当前不可见或尺寸为 0" };
     }
-    var rect = el.getBoundingClientRect();
+    var rect = getTopViewportRect(el);
     var x = Math.round(rect.left + rect.width / 2);
     var y = Math.round(rect.top + rect.height / 2);
     return {
@@ -614,7 +768,10 @@ export function buildTypeElementScript(
     }
     if (typeof el.focus === "function") el.focus();
 
-    if (el instanceof HTMLSelectElement) {
+    var win = getElementWindow(el);
+    var tag = el.tagName ? el.tagName.toLowerCase() : "";
+
+    if (tag === "select") {
       var opts = Array.from(el.options || []);
       var matched = opts.find(function(o) { return o.value === text; }) ||
         opts.find(function(o) { return (o.text || "").trim() === text; });
@@ -622,13 +779,13 @@ export function buildTypeElementScript(
         return { ok: false, error: "下拉框里找不到选项：" + text };
       }
       el.value = matched.value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.dispatchEvent(new win.Event("input", { bubbles: true }));
+      el.dispatchEvent(new win.Event("change", { bubbles: true }));
       return { ok: true, target: "select", length: matched.value.length };
     }
 
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      var proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    if (tag === "input" || tag === "textarea") {
+      var proto = tag === "textarea" ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
       var descriptor = Object.getOwnPropertyDescriptor(proto, "value");
       var nextValue = (clear ? "" : String(el.value || "")) + text;
       if (descriptor && descriptor.set) {
@@ -637,12 +794,12 @@ export function buildTypeElementScript(
         el.value = nextValue;
       }
       try {
-        el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+        el.dispatchEvent(new win.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
       } catch (_err) {
-        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new win.Event("input", { bubbles: true }));
       }
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return { ok: true, target: el.tagName.toLowerCase(), length: nextValue.length };
+      el.dispatchEvent(new win.Event("change", { bubbles: true }));
+      return { ok: true, target: tag, length: nextValue.length };
     }
 
     if (el.isContentEditable) {

@@ -114,7 +114,7 @@ export const LOCAL_MCP_REGISTRY: readonly LocalMcpDescriptor[] = [
       return t("plugins.mcp.builtin.browser.unavailable");
     },
     promptInstruction:
-      "- 本地 MCP「sololab_browser」（SoloLab 内置浏览器）：请主动调用 `sololab_browser` 的工具（`browser_list_tabs`、`browser_open`、`browser_select_tab`、`browser_close_tab`、`browser_navigate`、`browser_snapshot`、`browser_screenshot`、`browser_click`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`、`browser_console`、`browser_evaluate`）查看或操作用户右侧栏里的内置浏览器（保留当前登录态）；查看页面内容优先用 `browser_snapshot`，需要确认排版或视觉效果再调用 `browser_screenshot`。",
+      "- 本地 MCP「sololab_browser」（SoloLab 内置浏览器）：请主动调用 `sololab_browser` 的工具（`browser_list_tabs`、`browser_open`、`browser_select_tab`、`browser_close_tab`、`browser_navigate`、`browser_snapshot`、`browser_screenshot`、`browser_click`、`browser_hover`、`browser_resize`、`browser_type`、`browser_press_key`、`browser_scroll`、`browser_wait`、`browser_console`、`browser_network`、`browser_evaluate`）查看或操作用户右侧栏里的内置浏览器（保留当前登录态）；查看页面内容优先用 `browser_snapshot`，确认视觉效果用 `browser_screenshot`，多端断点或深浅色验收用 `browser_resize`，排查接口报错用 `browser_network` 与 `browser_console`。",
     icon: "browser",
   },
 ];

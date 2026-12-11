@@ -49,9 +49,12 @@ import {
   type BrowserConsoleLevel,
   type BrowserConsoleMessage,
   type BrowserEvaluateResult,
+  type BrowserHoverResult,
   type BrowserMcpController,
   type BrowserNavigateAction,
   type BrowserNetworkEntry,
+  type BrowserResizePreset,
+  type BrowserResizeResult,
   type BrowserScreenshotResult,
   type BrowserScrollResult,
   type BrowserSnapshotResult,
@@ -1043,6 +1046,160 @@ export class Browsers implements BrowserMcpController {
     };
   }
 
+  async hover(input: {
+    tabId?: string;
+    ref?: string;
+    selector?: string;
+    x?: number;
+    y?: number;
+  }): Promise<BrowserHoverResult> {
+    const entry = this.#resolveTab(input.tabId);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    let x: number;
+    let y: number;
+    let tag: string | undefined;
+    let text: string | undefined;
+
+    if (input.ref?.trim() || input.selector?.trim()) {
+      const resolved = await this.#exec<
+        | { found: false; reason: string }
+        | {
+            found: true;
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            tag: string;
+            disabled: boolean;
+            text: string;
+          }
+      >(
+        entry,
+        buildResolveElementCenterScript({
+          ref: input.ref?.trim(),
+          selector: input.selector?.trim(),
+        }),
+      );
+      if (!resolved.found) throw new Error(resolved.reason);
+      x = resolved.x;
+      y = resolved.y;
+      tag = resolved.tag;
+      text = resolved.text || undefined;
+    } else if (typeof input.x === "number" && typeof input.y === "number") {
+      if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || input.x < 0 || input.y < 0) {
+        throw new Error("悬停坐标无效");
+      }
+      x = Math.round(input.x);
+      y = Math.round(input.y);
+    } else {
+      throw new Error("悬停需要提供 ref、selector 或 x/y 坐标");
+    }
+
+    const scale = entry.emulation.mode === "emulated" ? entry.emulation.scale : 1;
+    const viewX = Math.max(0, Math.round(x * scale));
+    const viewY = Math.max(0, Math.round(y * scale));
+    await this.#focusGuard.runWithSyntheticFocus(entry.id, false, async () => {
+      contents.sendInputEvent({ type: "mouseMove", x: viewX, y: viewY });
+    });
+    await sleep(80);
+
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
+      hovered: { x, y, ...(tag ? { tag } : {}), ...(text ? { text } : {}) },
+    };
+  }
+
+  async resizeViewport(input: {
+    tabId?: string;
+    preset?: BrowserResizePreset;
+    width?: number;
+    height?: number;
+    mobile?: boolean;
+    colorScheme?: BrowserColorScheme;
+    reducedMotion?: BrowserReducedMotion;
+  }): Promise<BrowserResizeResult> {
+    const entry = this.#resolveTab(input.tabId);
+    let width: number | null | undefined;
+    let height: number | null | undefined;
+    let mobile = input.mobile;
+
+    if (input.preset) {
+      if (input.preset === "responsive") {
+        width = null;
+        height = null;
+        mobile = false;
+      } else if (input.preset === "mobile-sm") {
+        width = 320;
+        height = 568;
+        mobile = mobile ?? true;
+      } else if (input.preset === "mobile") {
+        width = 390;
+        height = 844;
+        mobile = mobile ?? true;
+      } else if (input.preset === "tablet") {
+        width = 768;
+        height = 1024;
+        mobile = mobile ?? true;
+      } else if (input.preset === "desktop") {
+        width = 1280;
+        height = 800;
+        mobile = mobile ?? false;
+      } else if (input.preset === "wide") {
+        width = 1440;
+        height = 900;
+        mobile = mobile ?? false;
+      }
+    } else if (typeof input.width === "number" || typeof input.height === "number") {
+      if (typeof input.width !== "number" || typeof input.height !== "number") {
+        throw new Error("自定义视口尺寸必须同时提供 width 和 height");
+      }
+      width = input.width;
+      height = input.height;
+    } else if (!input.colorScheme && !input.reducedMotion) {
+      throw new Error("请提供 preset、width+height 或 color_scheme / reduced_motion");
+    }
+
+    // 后台未挂载 UI 的标签没有占位容器驱动 bounds，直接同步底层视图尺寸以保证截图分辨率一致。
+    if (!entry.onEvent) {
+      if (width === null && height === null) {
+        entry.bounds = { ...DEFAULT_VIEW_BOUNDS };
+        entry.view.setBounds(toBounds(DEFAULT_VIEW_BOUNDS));
+      } else if (typeof width === "number" && typeof height === "number") {
+        const w = clampEmulationDimension(width);
+        const h = clampEmulationDimension(height);
+        entry.bounds = { x: 0, y: 0, width: w, height: h };
+        entry.view.setBounds(toBounds(entry.bounds));
+      }
+    }
+
+    const state = await this.setEmulation(entry.id, {
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(!entry.onEvent ? { fitScale: 1 } : {}),
+      ...(mobile !== undefined ? { mobile } : {}),
+      ...(input.colorScheme ? { colorScheme: input.colorScheme } : {}),
+      ...(input.reducedMotion ? { reducedMotion: input.reducedMotion } : {}),
+    });
+    await sleep(60);
+
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      mode: state.mode,
+      width: state.width ?? entry.bounds.width,
+      height: state.height ?? entry.bounds.height,
+      scale: state.scale,
+      mobile: state.mobile,
+      colorScheme: state.colorScheme,
+      reducedMotion: state.reducedMotion,
+    };
+  }
+
   async typeText(input: {
     tabId?: string;
     ref?: string;
@@ -1227,6 +1384,47 @@ export class Browsers implements BrowserMcpController {
     if (input?.clear) {
       entry.consoleMessages = [];
       entry.onEvent?.({ type: "consoleCleared" });
+    }
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      entries,
+      totalCount,
+    };
+  }
+
+  async readNetwork(input?: {
+    tabId?: string;
+    onlyErrors?: boolean;
+    resourceType?: string;
+    limit?: number;
+    clear?: boolean;
+  }): Promise<{
+    tabId: string;
+    url: string;
+    entries: BrowserNetworkEntry[];
+    totalCount: number;
+  }> {
+    const entry = this.#resolveTab(input?.tabId);
+    const limit = Math.max(1, Math.min(MAX_NETWORK_ENTRIES, Math.round(input?.limit ?? 50)));
+    const wantedType = input?.resourceType?.trim().toLowerCase();
+    const filtered = entry.networkEntries.filter((item) => {
+      if (input?.onlyErrors && !item.failed) return false;
+      if (wantedType && wantedType !== "all") {
+        const actual = item.resourceType.toLowerCase();
+        if (wantedType === "fetch" || wantedType === "xhr") {
+          if (actual !== "xhr" && actual !== "fetch") return false;
+        } else if (actual !== wantedType) {
+          return false;
+        }
+      }
+      return true;
+    });
+    const entries = filtered.slice(-limit);
+    const totalCount = filtered.length;
+    if (input?.clear) {
+      entry.networkEntries = [];
     }
     const contents = entry.view.webContents;
     return {

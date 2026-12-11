@@ -356,11 +356,14 @@ const BUILTIN_SOLOLAB_MCP_TOOL_NAMES = new Set([
   "browser_snapshot",
   "browser_screenshot",
   "browser_click",
+  "browser_hover",
+  "browser_resize",
   "browser_type",
   "browser_press_key",
   "browser_scroll",
   "browser_wait",
   "browser_console",
+  "browser_network",
   "browser_evaluate",
 ]);
 
