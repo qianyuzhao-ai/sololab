@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  detectPackageManagerFromFiles,
+  detectPackageServers,
   normalizeAddress,
   parseLaunchConfig,
+  removeLaunchServer,
   serializeLaunchConfig,
   serverCommand,
   splitCommandLine,
@@ -104,5 +107,54 @@ describe("launch.json", () => {
       }),
     );
     expect(fresh.configurations).toHaveLength(1);
+
+    const renamed = JSON.parse(
+      upsertLaunchServer(
+        original,
+        {
+          name: "web",
+          runtimeExecutable: "pnpm",
+          runtimeArgs: ["dev:web"],
+          port: 4000,
+        },
+        "dev",
+      ),
+    );
+    expect(renamed.configurations[0]).toMatchObject({
+      name: "web",
+      port: 4000,
+      autoPort: true,
+    });
+
+    const removed = JSON.parse(removeLaunchServer(JSON.stringify(renamed), "web"));
+    expect(removed.extra).toBe(true);
+    expect(removed.configurations).toEqual([{ name: "怪条目", type: "node" }]);
+  });
+
+  it("自动识别项目锁文件与 package.json 里的常见 Web 开发脚本和端口", () => {
+    expect(detectPackageManagerFromFiles(["package.json", "yarn.lock"])).toBe("yarn");
+    expect(detectPackageManagerFromFiles(["package.json", "bun.lock"])).toBe("bun");
+    expect(detectPackageManagerFromFiles(["package.json", "package-lock.json"])).toBe("npm");
+    expect(detectPackageManagerFromFiles(["package.json"])).toBe("pnpm");
+
+    const detected = detectPackageServers(
+      JSON.stringify({
+        packageManager: "pnpm@10.0.0",
+        scripts: {
+          dev: "vite",
+          "dev:desktop": "concurrently vite electron",
+          storybook: "storybook dev -p 6008 --no-open",
+          preview: "vite preview --port 4200",
+          build: "vite build",
+          test: "vitest run",
+          lint: "biome check",
+        },
+      }),
+    );
+    expect(detected).toEqual([
+      { name: "dev", runtimeExecutable: "pnpm", runtimeArgs: ["dev"], port: 5173 },
+      { name: "storybook", runtimeExecutable: "pnpm", runtimeArgs: ["storybook"], port: 6008 },
+      { name: "preview", runtimeExecutable: "pnpm", runtimeArgs: ["preview"], port: 4200 },
+    ]);
   });
 });

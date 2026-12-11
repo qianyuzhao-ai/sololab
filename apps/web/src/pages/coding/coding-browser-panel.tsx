@@ -6,10 +6,15 @@ import {
   CircleAlert,
   Globe,
   LoaderCircle,
+  MoreHorizontal,
+  Pencil,
   Play,
   Plus,
   RotateCw,
   Server,
+  Square,
+  Terminal,
+  Trash2,
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -43,11 +48,14 @@ import {
   formatConsoleErrors,
 } from "../../lib/coding/console-errors.ts";
 import {
+  detectPackageManagerFromFiles,
+  detectPackageServers,
   LAUNCH_CONFIG_DIR,
   LAUNCH_CONFIG_PATH,
   type LaunchServer,
   normalizeAddress,
   parseLaunchConfig,
+  removeLaunchServer,
   serverCommand,
   serverUrl,
   splitCommandLine,
@@ -71,6 +79,7 @@ import {
   createWorkspaceDirectory,
   openInChrome,
   portOpen,
+  readDirectory,
   readWorkspaceFile,
   writeWorkspaceFile,
 } from "../../lib/desktop.ts";
@@ -92,6 +101,9 @@ export function CodingBrowserPanel({
   visible,
   showHeader = true,
   headerTabs,
+  aliveTabIds,
+  onFocusTab,
+  onCloseTab,
   onRunCommand,
   onOpenUrl,
   onMetaChange,
@@ -103,8 +115,14 @@ export function CodingBrowserPanel({
   visible: boolean;
   showHeader?: boolean;
   headerTabs?: ReactNode;
-  /** 在终端面板里新开一个标签跑命令（启动服务用）。 */
-  onRunCommand?: (title: string, command: string) => void;
+  /** 右侧栏当前存活的标签 id 集合，用来判断由浏览器拉起的终端还在不在。 */
+  aliveTabIds?: ReadonlySet<string>;
+  /** 切到指定右侧栏标签（比如点「查看终端」跳过去看日志）。 */
+  onFocusTab?: (tabId: string) => boolean;
+  /** 关掉指定右侧栏标签（停止由浏览器拉起的服务终端）。 */
+  onCloseTab?: (tabId: string) => void;
+  /** 在终端面板里新开一个标签跑命令（启动服务用），返回新建终端的标签 id。 */
+  onRunCommand?: (title: string, command: string) => string | undefined;
   /** 网页内请求新开标签时由外层面板创建新标签。 */
   onOpenUrl?: (url: string) => void;
   /** 同步当前标签的网址、标题、加载状态给外层标签栏。 */
@@ -129,7 +147,12 @@ export function CodingBrowserPanel({
     message: string;
   }>();
   const [starting, setStarting] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const [serverDialog, setServerDialog] = useState<{
+    open: boolean;
+    initial?: LaunchServer;
+    editingName?: string;
+  }>({ open: false });
+  const [launchedTerminals, setLaunchedTerminals] = useState<Record<string, string>>({});
   const [backdrop, setBackdrop] = useState<BrowserBackdrop | null>(null);
   const placeholder = useRef<HTMLDivElement>(null);
   const created = useRef(false);
@@ -396,23 +419,59 @@ export function CodingBrowserPanel({
       }
     },
   });
+  const packageScripts = useQuery({
+    queryKey: ["workspace", "package-scripts", project ?? ""],
+    enabled: isDesktop && Boolean(project) && (showingNewTab || menuOpen),
+    retry: false,
+    refetchOnMount: "always",
+    refetchInterval: showingNewTab || menuOpen ? 5000 : false,
+    queryFn: async () => {
+      if (!project) return [];
+      try {
+        const [pkgRaw, entries] = await Promise.all([
+          readWorkspaceFile(joinPath(project, "package.json")),
+          readDirectory(project).catch(() => []),
+        ]);
+        const pkgFile = decodeFile(pkgRaw.dataBase64);
+        if (pkgFile.kind !== "text") return [];
+        const pm = detectPackageManagerFromFiles(entries.map((entry) => entry.name));
+        return detectPackageServers(pkgFile.text, { packageManager: pm });
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const configuredServers = servers.data ?? [];
+  const configuredNames = new Set(configuredServers.map((item) => item.name));
+  const configuredCommands = new Set(configuredServers.map((item) => serverCommand(item)));
+  const detectedServers = (packageScripts.data ?? []).filter(
+    (item) => !configuredNames.has(item.name) && !configuredCommands.has(serverCommand(item)),
+  );
+  const allKnownPorts = [
+    ...new Set([...configuredServers, ...detectedServers].map((item) => item.port)),
+  ];
+
   const running = useQuery({
-    queryKey: [
-      "workspace",
-      "launch-running",
-      project ?? "",
-      servers.data?.map((server) => server.port),
-    ],
+    queryKey: ["workspace", "launch-running", project ?? "", allKnownPorts],
     enabled:
-      Boolean(project) && (menuOpen || showingNewTab) && isDesktop && Boolean(servers.data?.length),
+      Boolean(project) && (menuOpen || showingNewTab) && isDesktop && allKnownPorts.length > 0,
     refetchInterval: menuOpen || showingNewTab ? 2000 : false,
     queryFn: async () => {
       const ports = new Set<number>();
-      for (const server of servers.data ?? [])
-        if (await portOpen(server.port)) ports.add(server.port);
+      for (const port of allKnownPorts) {
+        if (await portOpen(port)) ports.add(port);
+      }
       return ports;
     },
   });
+
+  const activeTerminalFor = (serverName: string): string | undefined => {
+    const termTabId = launchedTerminals[serverName];
+    if (!termTabId) return undefined;
+    if (aliveTabIds && !aliveTabIds.has(termTabId)) return undefined;
+    return termTabId;
+  };
 
   const startServer = async (server: LaunchServer) => {
     const seq = ++startSeqRef.current;
@@ -425,7 +484,10 @@ export function CodingBrowserPanel({
     if (!mountedRef.current || startSeqRef.current !== seq) return;
     setError(undefined);
     setStarting(server.name);
-    onRunCommand?.(server.name, serverCommand(server));
+    const termTabId = onRunCommand?.(server.name, serverCommand(server));
+    if (termTabId) {
+      setLaunchedTerminals((prev) => ({ ...prev, [server.name]: termTabId }));
+    }
     const deadline = Date.now() + SERVER_WAIT_MS;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, PORT_POLL_MS));
@@ -433,6 +495,7 @@ export function CodingBrowserPanel({
       if (await up()) {
         if (!mountedRef.current || startSeqRef.current !== seq) return;
         setStarting(undefined);
+        void running.refetch();
         return openUrlRef.current(targetUrl);
       }
     }
@@ -447,7 +510,26 @@ export function CodingBrowserPanel({
     );
   };
 
-  const saveServer = async (server: LaunchServer) => {
+  const stopServer = (server: LaunchServer) => {
+    const termTabId = activeTerminalFor(server.name);
+    if (starting === server.name) {
+      startSeqRef.current += 1;
+      setStarting(undefined);
+    }
+    if (termTabId) {
+      onCloseTab?.(termTabId);
+      setLaunchedTerminals((prev) => {
+        const next = { ...prev };
+        delete next[server.name];
+        return next;
+      });
+      window.setTimeout(() => {
+        if (mountedRef.current) void running.refetch();
+      }, 400);
+    }
+  };
+
+  const saveServer = async (server: LaunchServer, previousName?: string) => {
     if (!project) throw new Error(t("coding.browser.selectProjectFirst"));
     const path = joinPath(project, LAUNCH_CONFIG_PATH);
     // 先读原文件，在它上面改，别把别处写的东西冲掉。
@@ -456,7 +538,21 @@ export function CodingBrowserPanel({
       .catch(() => undefined);
     if (current && current.kind !== "text") throw new Error(t("coding.browser.configNotText"));
     await createWorkspaceDirectory(joinPath(project, LAUNCH_CONFIG_DIR));
-    await writeWorkspaceFile(path, encodeText(upsertLaunchServer(current?.text, server)));
+    await writeWorkspaceFile(
+      path,
+      encodeText(upsertLaunchServer(current?.text, server, previousName)),
+    );
+    await servers.refetch();
+  };
+
+  const deleteServer = async (name: string) => {
+    if (!project) return;
+    const path = joinPath(project, LAUNCH_CONFIG_PATH);
+    const current = await readWorkspaceFile(path)
+      .then((result) => decodeFile(result.dataBase64))
+      .catch(() => undefined);
+    if (current?.kind !== "text") return;
+    await writeWorkspaceFile(path, encodeText(removeLaunchServer(current.text, name)));
     await servers.refetch();
   };
 
@@ -729,7 +825,10 @@ export function CodingBrowserPanel({
               open={menuOpen}
               onOpenChange={(open) => {
                 setMenuOpen(open);
-                if (open) void servers.refetch();
+                if (open) {
+                  void servers.refetch();
+                  void packageScripts.refetch();
+                }
               }}
             >
               <DropdownMenuTrigger asChild>
@@ -744,45 +843,99 @@ export function CodingBrowserPanel({
                   <Server aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuLabel>{t("coding.browser.serversLabel")}</DropdownMenuLabel>
-                {servers.data?.length ? (
-                  servers.data.map((server) => {
+                {configuredServers.length ? (
+                  configuredServers.map((server) => {
                     const up = running.data?.has(server.port);
+                    const termId = activeTerminalFor(server.name);
                     return (
-                      <DropdownMenuItem
-                        key={server.name}
-                        disabled={!isDesktop || starting === server.name}
-                        onSelect={() => void startServer(server)}
-                        title={serverCommand(server)}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{server.name}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {starting === server.name
-                            ? t("coding.browser.starting")
-                            : up
-                              ? t("coding.browser.running")
-                              : `:${server.port}`}
-                        </span>
-                        {starting === server.name ? (
-                          <LoaderCircle aria-hidden="true" className="animate-spin" />
-                        ) : up ? (
-                          <Globe aria-hidden="true" />
-                        ) : (
-                          <Play aria-hidden="true" />
+                      <div key={server.name} className="flex items-center gap-0.5">
+                        <DropdownMenuItem
+                          className="min-w-0 flex-1"
+                          disabled={!isDesktop || starting === server.name}
+                          onSelect={() => void startServer(server)}
+                          title={serverCommand(server)}
+                        >
+                          <span className="min-w-0 flex-1 truncate">{server.name}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {starting === server.name
+                              ? t("coding.browser.starting")
+                              : up
+                                ? t("coding.browser.running")
+                                : `:${server.port}`}
+                          </span>
+                          {starting === server.name ? (
+                            <LoaderCircle aria-hidden="true" className="animate-spin" />
+                          ) : up ? (
+                            <Globe aria-hidden="true" />
+                          ) : (
+                            <Play aria-hidden="true" />
+                          )}
+                        </DropdownMenuItem>
+                        {termId && (
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                            aria-label={t("coding.browser.stopServer")}
+                            title={t("coding.browser.stopServer")}
+                            onClick={() => stopServer(server)}
+                          >
+                            <Square aria-hidden="true" className="size-3" />
+                          </Button>
                         )}
-                      </DropdownMenuItem>
+                      </div>
                     );
                   })
-                ) : (
+                ) : !detectedServers.length ? (
                   <p className="px-2 py-1.5 text-sm text-muted-foreground">
                     {project
                       ? t("coding.browser.noServers")
                       : t("coding.browser.noProjectForServers")}
                   </p>
+                ) : null}
+                {detectedServers.length > 0 && (
+                  <>
+                    {configuredServers.length > 0 && <DropdownMenuSeparator />}
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                      {t("coding.browser.detectedScriptsLabel")}
+                    </DropdownMenuLabel>
+                    {detectedServers.map((server) => {
+                      const up = running.data?.has(server.port);
+                      return (
+                        <DropdownMenuItem
+                          key={server.name}
+                          disabled={!isDesktop || starting === server.name}
+                          onSelect={() => void startServer(server)}
+                          title={serverCommand(server)}
+                        >
+                          <span className="min-w-0 flex-1 truncate">{server.name}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {starting === server.name
+                              ? t("coding.browser.starting")
+                              : up
+                                ? t("coding.browser.running")
+                                : `:${server.port}`}
+                          </span>
+                          {starting === server.name ? (
+                            <LoaderCircle aria-hidden="true" className="animate-spin" />
+                          ) : up ? (
+                            <Globe aria-hidden="true" />
+                          ) : (
+                            <Play aria-hidden="true" />
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem disabled={!project} onSelect={() => setAdding(true)}>
+                <DropdownMenuItem
+                  disabled={!project}
+                  onSelect={() => setServerDialog({ open: true })}
+                >
                   {t("coding.browser.addServer")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -803,11 +956,25 @@ export function CodingBrowserPanel({
           ) : !url ? (
             <NewTabPage
               hasProject={Boolean(project)}
-              servers={servers.data ?? []}
+              servers={configuredServers}
+              detectedServers={detectedServers}
               running={running.data}
               starting={starting}
+              activeTerminalFor={activeTerminalFor}
               onStart={(server) => void startServer(server)}
-              onAdd={() => setAdding(true)}
+              onStop={stopServer}
+              onViewTerminal={(termTabId) => onFocusTab?.(termTabId)}
+              onAdd={() => setServerDialog({ open: true })}
+              onEdit={(server, isDetected) =>
+                setServerDialog({
+                  open: true,
+                  initial: server,
+                  editingName: isDetected ? undefined : server.name,
+                })
+              }
+              onDelete={(name) =>
+                void run(() => deleteServer(name), t("coding.browser.configNotText"))
+              }
             />
           ) : loadError ? (
             <LoadErrorPage
@@ -843,10 +1010,12 @@ export function CodingBrowserPanel({
           ) : null}
         </div>
       </div>
-      <AddServerDialog
-        open={adding}
-        onOpenChange={setAdding}
-        onSave={(server) => saveServer(server)}
+      <ServerDialog
+        open={serverDialog.open}
+        initial={serverDialog.initial}
+        editingName={serverDialog.editingName}
+        onOpenChange={(open) => setServerDialog((prev) => ({ ...prev, open }))}
+        onSave={(server, previousName) => saveServer(server, previousName)}
       />
     </aside>
   );
@@ -944,26 +1113,162 @@ function ConsoleErrors({
   );
 }
 
-/** 新建标签页：列出项目配置的本机服务，点右边的按钮启动（已经在跑就直接打开）。 */
+/** 新建标签页：列出项目配置的本机服务与自动识别到的 package.json 脚本，支持启停、跳终端、改删。 */
 function NewTabPage({
   hasProject,
   servers,
+  detectedServers,
   running,
   starting,
+  activeTerminalFor,
   onStart,
+  onStop,
+  onViewTerminal,
   onAdd,
+  onEdit,
+  onDelete,
 }: {
   hasProject: boolean;
   servers: LaunchServer[];
+  detectedServers: LaunchServer[];
   running?: Set<number>;
   starting?: string;
+  activeTerminalFor: (serverName: string) => string | undefined;
   onStart: (server: LaunchServer) => void;
+  onStop: (server: LaunchServer) => void;
+  onViewTerminal: (termTabId: string) => void;
   onAdd: () => void;
+  onEdit: (server: LaunchServer, isDetected?: boolean) => void;
+  onDelete: (name: string) => void;
 }) {
   const { t } = useT();
+  const hasAnyList = servers.length > 0 || detectedServers.length > 0;
+
+  const renderServerRow = (server: LaunchServer, isDetected: boolean) => {
+    const isStarting = starting === server.name;
+    const isRunning = running?.has(server.port);
+    const termTabId = activeTerminalFor(server.name);
+    return (
+      <li
+        key={`${isDetected ? "pkg" : "cfg"}:${server.name}`}
+        className="flex h-12 items-center gap-2.5 border-b border-border/60 px-3.5 last:border-b-0"
+      >
+        <Server aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <p
+            className="m-0 truncate text-[13px] font-medium text-foreground"
+            title={serverCommand(server)}
+          >
+            {server.name}
+          </p>
+          <p className="m-0 truncate font-mono text-[11px] text-muted-foreground">
+            {serverCommand(server)}
+          </p>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+          {isRunning && (
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-green-600 dark:bg-green-400"
+            />
+          )}
+          {isStarting
+            ? t("coding.browser.starting")
+            : isRunning
+              ? t("coding.browser.running")
+              : `:${server.port}`}
+        </span>
+        {termTabId && (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label={t("coding.browser.viewTerminal")}
+            title={t("coding.browser.viewTerminal")}
+            onClick={() => onViewTerminal(termTabId)}
+          >
+            <Terminal aria-hidden="true" />
+          </Button>
+        )}
+        {termTabId && (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-destructive"
+            aria-label={t("coding.browser.stopServer")}
+            title={t("coding.browser.stopServer")}
+            onClick={() => onStop(server)}
+          >
+            <Square aria-hidden="true" className="size-3.5" />
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="secondary"
+          aria-label={
+            isRunning
+              ? t("coding.browser.openServerAria", { name: server.name })
+              : t("coding.browser.startServerAria", { name: server.name })
+          }
+          title={isRunning ? t("coding.browser.openAction") : t("coding.browser.startAction")}
+          disabled={isStarting}
+          onClick={() => onStart(server)}
+        >
+          {isStarting ? (
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
+          ) : isRunning ? (
+            <Globe aria-hidden="true" />
+          ) : (
+            <Play aria-hidden="true" />
+          )}
+        </Button>
+        {isDetected ? (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label={t("coding.browser.saveToLaunchConfig")}
+            title={t("coding.browser.saveToLaunchConfig")}
+            onClick={() => onEdit(server, true)}
+          >
+            <Plus aria-hidden="true" />
+          </Button>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label={t("coding.browser.serverActionsAria", { name: server.name })}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => onEdit(server, false)}>
+                <Pencil aria-hidden="true" />
+                {t("coding.browser.editServer")}
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => onDelete(server.name)}>
+                <Trash2 aria-hidden="true" />
+                {t("coding.browser.deleteServer")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </li>
+    );
+  };
+
   return (
-    <div className="flex h-full flex-col items-center px-6">
-      <div className="flex w-full flex-1 items-center justify-center py-6">
+    <div className="flex h-full flex-col items-center overflow-y-auto px-6">
+      <div className="flex w-full flex-1 flex-col items-center justify-center gap-4 py-6">
         {!hasProject ? (
           <div className="flex flex-col items-center gap-2.5 text-center">
             <div className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-background text-muted-foreground">
@@ -971,66 +1276,42 @@ function NewTabPage({
             </div>
             <p className="text-xs text-muted-foreground">{t("coding.browser.enterUrlHint")}</p>
           </div>
-        ) : servers.length ? (
-          <ul
-            aria-label={t("coding.browser.localServers")}
-            className="w-full max-w-md overflow-hidden rounded-xl border border-border/80 bg-background"
-          >
-            {servers.map((server) => {
-              const isStarting = starting === server.name;
-              const isRunning = running?.has(server.port);
-              return (
-                <li
-                  key={server.name}
-                  className="flex h-12 items-center gap-3 border-b border-border/60 px-3.5 last:border-b-0"
+        ) : hasAnyList ? (
+          <div className="flex w-full max-w-md flex-col gap-3">
+            {servers.length > 0 && (
+              <ul
+                aria-label={t("coding.browser.localServers")}
+                className="w-full overflow-hidden rounded-xl border border-border/80 bg-background"
+              >
+                {servers.map((server) => renderServerRow(server, false))}
+              </ul>
+            )}
+            {detectedServers.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="px-1 text-xs text-muted-foreground">
+                  {t("coding.browser.detectedScriptsLabel")}
+                </span>
+                <ul
+                  aria-label={t("coding.browser.detectedScriptsLabel")}
+                  className="w-full overflow-hidden rounded-xl border border-border/80 bg-background"
                 >
-                  <Server aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                  <span
-                    className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground"
-                    title={serverCommand(server)}
-                  >
-                    {server.name}
-                  </span>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                    {isRunning && (
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 rounded-full bg-green-600 dark:bg-green-400"
-                      />
-                    )}
-                    {isStarting
-                      ? t("coding.browser.starting")
-                      : isRunning
-                        ? t("coding.browser.running")
-                        : `:${server.port}`}
-                  </span>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="secondary"
-                    aria-label={
-                      isRunning
-                        ? t("coding.browser.openServerAria", { name: server.name })
-                        : t("coding.browser.startServerAria", { name: server.name })
-                    }
-                    title={
-                      isRunning ? t("coding.browser.openAction") : t("coding.browser.startAction")
-                    }
-                    disabled={isStarting}
-                    onClick={() => onStart(server)}
-                  >
-                    {isStarting ? (
-                      <LoaderCircle aria-hidden="true" className="animate-spin" />
-                    ) : isRunning ? (
-                      <Globe aria-hidden="true" />
-                    ) : (
-                      <Play aria-hidden="true" />
-                    )}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+                  {detectedServers.map((server) => renderServerRow(server, true))}
+                </ul>
+              </div>
+            )}
+            <div className="flex justify-center pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                onClick={onAdd}
+              >
+                <Plus aria-hidden="true" />
+                {t("coding.browser.addServer")}
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-3 text-center">
             <div className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-background text-muted-foreground">
@@ -1130,14 +1411,18 @@ function LoadErrorPage({
   );
 }
 
-function AddServerDialog({
+function ServerDialog({
   open,
+  initial,
+  editingName,
   onOpenChange,
   onSave,
 }: {
   open: boolean;
+  initial?: LaunchServer;
+  editingName?: string;
   onOpenChange: (open: boolean) => void;
-  onSave: (server: LaunchServer) => Promise<void>;
+  onSave: (server: LaunchServer, previousName?: string) => Promise<void>;
 }) {
   const { t } = useT();
   const [name, setName] = useState("");
@@ -1147,11 +1432,11 @@ function AddServerDialog({
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setName("");
-    setCommand("");
-    setPort("");
+    setName(initial?.name ?? "");
+    setCommand(initial ? serverCommand(initial) : "");
+    setPort(initial ? String(initial.port) : "");
     setError(undefined);
-  }, [open]);
+  }, [open, initial]);
 
   const submit = async () => {
     const [runtimeExecutable, ...runtimeArgs] = splitCommandLine(command);
@@ -1162,7 +1447,10 @@ function AddServerDialog({
       return setError(t("coding.browser.addServer.portInvalid"));
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), runtimeExecutable, runtimeArgs, port: portNumber });
+      await onSave(
+        { name: name.trim(), runtimeExecutable, runtimeArgs, port: portNumber },
+        editingName,
+      );
       onOpenChange(false);
     } catch {
       setError(t("coding.browser.addServer.saveFailed", { path: LAUNCH_CONFIG_PATH }));
@@ -1175,7 +1463,7 @@ function AddServerDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t("coding.browser.addServer")}
+      title={editingName ? t("coding.browser.editServer") : t("coding.browser.addServer")}
       description={t("coding.browser.addServer.description", { path: LAUNCH_CONFIG_PATH })}
       footer={
         <>

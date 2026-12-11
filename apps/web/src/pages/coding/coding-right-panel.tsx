@@ -950,15 +950,22 @@ export function CodingRightPanel({
                   visible={open && isActive}
                   showHeader={isActive}
                   headerTabs={headerTabs}
+                  aliveTabIds={aliveTabIds}
+                  onFocusTab={focusTab}
+                  onCloseTab={closeTab}
                   onRunCommand={
                     tab.project
-                      ? (title, command) =>
+                      ? (title, command) => {
+                          const termTabId = crypto.randomUUID();
                           openFeature("terminal", {
+                            id: termTabId,
                             project: tab.project,
                             title,
                             command,
                             activate: false,
-                          })
+                          });
+                          return termTabId;
+                        }
                       : undefined
                   }
                   onOpenUrl={(url) =>

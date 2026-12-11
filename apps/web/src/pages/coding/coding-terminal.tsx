@@ -12,6 +12,9 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "../../components/ui/dropdown-menu.tsx";
+import { readBrowserPrefs } from "../../lib/coding/browser-prefs.ts";
+import { browserRequests } from "../../lib/coding/panel-requests.ts";
+import { extractBufferLineHttpLinks } from "../../lib/coding/terminal-links.ts";
 import {
   TERMINAL_CURSOR_STYLE_LABEL_KEYS as cursorStyleLabelKeys,
   TERMINAL_CURSOR_STYLE_OPTIONS as cursorStyleOptions,
@@ -20,6 +23,7 @@ import {
   useTerminalSettings,
 } from "../../lib/coding/terminal-prefs.ts";
 import {
+  openInChrome,
   type TerminalEvent,
   terminalResize,
   terminalStart,
@@ -27,6 +31,7 @@ import {
   terminalWrite,
 } from "../../lib/desktop.ts";
 import { formatLocaleNumber, useT } from "../../lib/i18n/index.ts";
+import { isDesktop } from "../../lib/platform.ts";
 import { type CodingPanelControls, CodingPanelHeader } from "./coding-panel-header.tsx";
 
 type TerminalStatus =
@@ -183,6 +188,40 @@ function TerminalSession({
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
+    const linkProvider = terminal.registerLinkProvider({
+      provideLinks(bufferLineNumber, callback) {
+        const line = terminal.buffer.active.getLine(bufferLineNumber - 1);
+        if (!line) {
+          callback(undefined);
+          return;
+        }
+        const hits = extractBufferLineHttpLinks(line);
+        if (hits.length === 0) {
+          callback(undefined);
+          return;
+        }
+        callback(
+          hits.map((hit) => ({
+            text: hit.url,
+            range: {
+              start: { x: hit.startCol, y: bufferLineNumber },
+              end: { x: hit.endCol, y: bufferLineNumber },
+            },
+            activate(_event, text) {
+              if (isDesktop) {
+                if (readBrowserPrefs().openLinksInBrowser) {
+                  browserRequests.send({ url: text, ...(project ? { project } : {}) });
+                } else {
+                  void openInChrome(text).catch(() => {});
+                }
+                return;
+              }
+              window.open(text, "_blank", "noopener,noreferrer");
+            },
+          })),
+        );
+      },
+    });
     terminal.open(element);
     terminalRef.current = terminal;
     const theme = () => {
@@ -262,6 +301,7 @@ function TerminalSession({
       });
     return () => {
       disposed = true;
+      linkProvider.dispose();
       observer.disconnect();
       themeObserver.disconnect();
       colorScheme.removeEventListener("change", theme);

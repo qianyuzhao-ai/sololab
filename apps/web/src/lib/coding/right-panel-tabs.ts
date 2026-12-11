@@ -127,7 +127,7 @@ export function openRightPanelFeature(
       return replaceActiveBlankOrAppend(
         prev,
         {
-          id: createId(),
+          id: options?.id ?? createId(),
           kind: "terminal",
           project: targetProject,
           title: options?.title,

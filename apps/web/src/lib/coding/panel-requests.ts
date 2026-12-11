@@ -32,7 +32,7 @@ export type TerminalRequest = { project: string; title: string; command: string 
 export const terminalRequests = mailbox<TerminalRequest>();
 
 /** 在内置浏览器里新开一个标签。 */
-export type BrowserRequest = { url: string };
+export type BrowserRequest = { url: string; project?: string };
 export const browserRequests = mailbox<BrowserRequest>();
 
 /** 在文件面板里打开项目里的一个文件，可以带行号。 */

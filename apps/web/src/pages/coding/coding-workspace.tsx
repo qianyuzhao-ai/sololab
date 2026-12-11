@@ -2190,7 +2190,10 @@ export function CodingWorkspace({
     return browserRequests.subscribe((request) => {
       setRightPanelOpen(true);
       setRightExpanded(false);
-      rightPanelContent.current?.openFeature("browser", { url: request.url });
+      rightPanelContent.current?.openFeature("browser", {
+        url: request.url,
+        ...(request.project ? { project: request.project } : {}),
+      });
       return true;
     });
   }, []);
