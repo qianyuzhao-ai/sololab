@@ -1118,9 +1118,20 @@ function registerIpc() {
   handle(channels.browserGo, (_event, id: unknown, delta: unknown) =>
     browsers.go(string(id), number(delta)),
   );
-  handle(channels.browserReload, (_event, id: unknown) => browsers.reload(string(id)));
+  handle(channels.browserReload, (_event, id: unknown, ignoreCache: unknown) =>
+    browsers.reload(string(id), ignoreCache === true),
+  );
+  handle(channels.browserStop, (_event, id: unknown) => browsers.stop(string(id)));
+  handle(channels.browserSetZoom, (_event, id: unknown, factor: unknown) =>
+    browsers.setZoom(string(id), number(factor)),
+  );
+  handle(channels.browserToggleDevTools, (_event, id: unknown) =>
+    browsers.toggleDevTools(string(id)),
+  );
   handle(channels.browserClose, (_event, id: unknown) => browsers.close(string(id)));
-  handle(channels.browserClearData, () => browsers.clearData());
+  handle(channels.browserClearData, (_event, origin: unknown) =>
+    browsers.clearData(typeof origin === "string" && origin.trim() ? origin : undefined),
+  );
   handle(channels.browserPortOpen, (_event, port: unknown) => portOpen(number(port)));
   handle(channels.browserOpenInChrome, (_event, url: unknown) => openInChrome(string(url)));
 

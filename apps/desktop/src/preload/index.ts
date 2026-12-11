@@ -229,13 +229,16 @@ const api: DesktopApi = {
     captureSnapshot: (id) => invoke(channels.browserCaptureSnapshot, id),
     navigate: (id, url) => invoke(channels.browserNavigate, id, url),
     go: (id, delta) => invoke(channels.browserGo, id, delta),
-    reload: (id) => invoke(channels.browserReload, id),
+    reload: (id, ignoreCache) => invoke(channels.browserReload, id, ignoreCache === true),
+    stop: (id) => invoke(channels.browserStop, id),
+    setZoom: (id, factor) => invoke(channels.browserSetZoom, id, factor),
+    toggleDevTools: (id) => invoke(channels.browserToggleDevTools, id),
     async close(id) {
       browsers.get(id)?.();
       browsers.delete(id);
       await invoke(channels.browserClose, id);
     },
-    clearData: () => invoke(channels.browserClearData),
+    clearData: (origin) => invoke(channels.browserClearData, origin),
     portOpen: (port) => invoke(channels.browserPortOpen, port),
     openInChrome: (url) => invoke(channels.browserOpenInChrome, url),
     onControl: (listener) => on<BrowserControlEvent>(channels.browserControl, listener),

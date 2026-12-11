@@ -10,6 +10,7 @@ import {
   Plus,
   RotateCw,
   Server,
+  X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
@@ -64,6 +65,9 @@ import {
   browserReload,
   browserSetBounds,
   browserSetVisible,
+  browserSetZoom,
+  browserStop,
+  browserToggleDevTools,
   createWorkspaceDirectory,
   openInChrome,
   portOpen,
@@ -112,6 +116,9 @@ export function CodingBrowserPanel({
   const [url, setUrl] = useState(initialUrl ?? "");
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(Boolean(initialUrl));
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
+  const [zoomFactor, setZoomFactor] = useState(1);
   const [errors, setErrors] = useState<ConsoleError[]>([]);
   const [address, setAddress] = useState(initialUrl ?? "");
   const [error, setError] = useState<string>();
@@ -154,14 +161,29 @@ export function CodingBrowserPanel({
   const openUrlRef = useRef(openUrl);
   openUrlRef.current = openUrl;
 
-  const reloadPage = () => {
+  const reloadPage = (ignoreCache = false) => {
     if (!url) return;
     setError(undefined);
     setLoadError(undefined);
     setLoading(true);
     if (created.current) {
-      void browserReload(tabId).catch(() => setError(t("coding.browser.openFailed")));
+      void browserReload(tabId, ignoreCache).catch(() => setError(t("coding.browser.openFailed")));
     }
+  };
+
+  const stopLoading = () => {
+    setLoading(false);
+    if (created.current) {
+      void browserStop(tabId).catch(() => {});
+    }
+  };
+
+  const changeZoom = (nextFactor: number) => {
+    if (!created.current) return;
+    const clamped = Math.max(0.25, Math.min(3, Math.round(nextFactor * 100) / 100));
+    void browserSetZoom(tabId, clamped)
+      .then((applied) => setZoomFactor(applied))
+      .catch(() => {});
   };
 
   const lastInitialUrl = useRef(initialUrl);
@@ -177,6 +199,8 @@ export function CodingBrowserPanel({
       setUrl(event.url);
       setLoading(event.loading);
       setAddress(event.url);
+      if (typeof event.canGoBack === "boolean") setCanGoBack(event.canGoBack);
+      if (typeof event.canGoForward === "boolean") setCanGoForward(event.canGoForward);
       if (event.loading) setLoadError(undefined);
     } else if (event.type === "loadFailed") {
       setLoading(false);
@@ -188,6 +212,8 @@ export function CodingBrowserPanel({
       });
     } else if (event.type === "title") {
       setTitle(event.title || "");
+    } else if (event.type === "zoom") {
+      setZoomFactor(event.factor);
     } else if (event.type === "consoleError") {
       setErrors((previous) => appendConsoleError(previous, event.error));
     } else if (event.type === "consoleCleared") {
@@ -241,26 +267,34 @@ export function CodingBrowserPanel({
     };
   }, [tabId]);
 
-  // 每帧对一次：显示在占位区域上；有浮层叠到浏览器区域上时先截定格底图垫底再藏原生视图，避免白屏；初次展开有宽度时创建原生视图。
+  // 按需同步位置与浮层遮挡：后台标签不跑任何轮询；可见标签只在容器伸缩、滚动或页面弹窗变化时合并到下一帧同步一次。
   useEffect(() => {
     if (!isDesktop) return;
+    const hasLiveTarget = Boolean(visible && url && !loadError);
+    if (!hasLiveTarget) {
+      if (created.current) {
+        visibilityControllerRef.current?.sync({ mode: "hidden" });
+      }
+      return;
+    }
+
     let frame = 0;
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
+    let remainingFollowUps = 0;
+
+    const syncNow = () => {
       const rect = placeholder.current?.getBoundingClientRect();
       const targetRect =
         rect && rect.width > 0 && rect.height > 0 ? viewportRect(rect, prefs.viewport) : undefined;
       const blocked = Boolean(targetRect && isRectBlockedByOverlays(targetRect));
-      const hasLivePage = Boolean(visible && url && targetRect && !loadError);
       if (!created.current) {
-        if (hasLivePage && !blocked && targetRect) {
+        if (targetRect && !blocked) {
           openNativeRef.current?.(targetRect);
         }
         return;
       }
       const controller = visibilityControllerRef.current;
       if (!controller) return;
-      if (!hasLivePage || !targetRect) {
+      if (!targetRect) {
         controller.sync({ mode: "hidden" });
       } else if (blocked) {
         controller.sync({
@@ -276,8 +310,49 @@ export function CodingBrowserPanel({
         });
       }
     };
-    tick();
-    return () => cancelAnimationFrame(frame);
+
+    const runScheduled = () => {
+      frame = 0;
+      syncNow();
+      if (remainingFollowUps > 0) {
+        remainingFollowUps -= 1;
+        frame = requestAnimationFrame(runScheduled);
+      }
+    };
+
+    const scheduleSync = (followUps = 0) => {
+      if (followUps > remainingFollowUps) remainingFollowUps = followUps;
+      if (frame === 0) {
+        frame = requestAnimationFrame(runScheduled);
+      }
+    };
+
+    syncNow();
+    scheduleSync(1);
+
+    const resizeObserver = new ResizeObserver(() => scheduleSync(2));
+    if (placeholder.current) resizeObserver.observe(placeholder.current);
+    resizeObserver.observe(document.documentElement);
+
+    const onViewportChange = () => scheduleSync(1);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+
+    const mutationObserver = new MutationObserver(() => scheduleSync(1));
+    mutationObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state", "open", "hidden", "role", "style", "class"],
+    });
+
+    return () => {
+      if (frame !== 0) cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
   }, [visible, url, prefs.viewport, loadError]);
 
   const navigate = (input: string) => {
@@ -410,6 +485,28 @@ export function CodingBrowserPanel({
                 <DropdownMenuItem
                   disabled={!url}
                   onSelect={() => {
+                    if (url) reloadPage(true);
+                  }}
+                >
+                  {t("coding.browser.hardReload")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!url}
+                  onSelect={() => {
+                    if (url && created.current) {
+                      void run(
+                        () => browserToggleDevTools(tabId),
+                        t("coding.browser.devToolsFailed"),
+                      );
+                    }
+                  }}
+                >
+                  {t("coding.browser.devTools")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={!url}
+                  onSelect={() => {
                     if (url)
                       void run(() => openInChrome(url), t("coding.browser.openInChromeFailed"));
                   }}
@@ -458,6 +555,35 @@ export function CodingBrowserPanel({
                     </DropdownMenuRadioGroup>
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={!url}>
+                    {t("coding.browser.zoom")}
+                    <span className="flex-1 pl-4 text-right text-muted-foreground tabular-nums">
+                      {Math.round(zoomFactor * 100)}%
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuItem
+                      disabled={!url || zoomFactor >= 3}
+                      onSelect={() => changeZoom(zoomFactor + 0.1)}
+                    >
+                      {t("coding.browser.zoomIn")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={!url || zoomFactor <= 0.25}
+                      onSelect={() => changeZoom(zoomFactor - 0.1)}
+                    >
+                      {t("coding.browser.zoomOut")}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={!url || zoomFactor === 1}
+                      onSelect={() => changeZoom(1)}
+                    >
+                      {t("coding.browser.zoomReset")}
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
                 <DropdownMenuSeparator />
                 <DropdownMenuCheckboxItem
                   checked={prefs.openLinksInBrowser}
@@ -469,13 +595,32 @@ export function CodingBrowserPanel({
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
+                  disabled={!url}
+                  onSelect={() => {
+                    if (url)
+                      void browserClearData(url)
+                        .then(() => {
+                          reloadPage(true);
+                        })
+                        .catch((reason: unknown) =>
+                          setError(
+                            reason instanceof Error || typeof reason === "string"
+                              ? String(reason instanceof Error ? reason.message : reason)
+                              : t("coding.browser.clearDataFailed"),
+                          ),
+                        );
+                  }}
+                >
+                  {t("coding.browser.clearSiteData")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   variant="destructive"
                   disabled={!url}
                   onSelect={() => {
                     if (url)
                       void browserClearData()
                         .then(() => {
-                          reloadPage();
+                          reloadPage(true);
                         })
                         .catch((reason: unknown) =>
                           setError(
@@ -499,7 +644,8 @@ export function CodingBrowserPanel({
             variant="ghost"
             className="text-muted-foreground hover:text-foreground"
             aria-label={t("coding.browser.back")}
-            disabled={!url}
+            title={t("coding.browser.back")}
+            disabled={!url || !canGoBack}
             onClick={() => {
               setLoadError(undefined);
               void browserGo(tabId, -1);
@@ -513,7 +659,8 @@ export function CodingBrowserPanel({
             variant="ghost"
             className="text-muted-foreground hover:text-foreground"
             aria-label={t("coding.browser.forward")}
-            disabled={!url}
+            title={t("coding.browser.forward")}
+            disabled={!url || !canGoForward}
             onClick={() => {
               setLoadError(undefined);
               void browserGo(tabId, 1);
@@ -521,17 +668,32 @@ export function CodingBrowserPanel({
           >
             <ArrowRight aria-hidden="true" />
           </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            className="text-muted-foreground hover:text-foreground"
-            aria-label={t("coding.browser.reload")}
-            disabled={!url}
-            onClick={reloadPage}
-          >
-            <RotateCw aria-hidden="true" />
-          </Button>
+          {loading && created.current ? (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={t("coding.browser.stop")}
+              title={t("coding.browser.stop")}
+              onClick={stopLoading}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={t("coding.browser.reload")}
+              title={t("coding.browser.reloadTitle")}
+              disabled={!url}
+              onClick={(event) => reloadPage(event.shiftKey)}
+            >
+              <RotateCw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
+            </Button>
+          )}
           <form
             className="flex min-w-0 flex-1"
             onSubmit={(event) => {
@@ -652,7 +814,7 @@ export function CodingBrowserPanel({
               url={loadError.url}
               description={loadError.description}
               code={loadError.code}
-              onReload={reloadPage}
+              onReload={() => reloadPage(true)}
               onOpenInChrome={() =>
                 void run(() => openInChrome(loadError.url), t("coding.browser.openInChromeFailed"))
               }

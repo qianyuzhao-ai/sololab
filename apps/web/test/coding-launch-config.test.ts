@@ -48,6 +48,14 @@ describe("launch.json", () => {
   it("地址栏输入补全成网址", () => {
     expect(normalizeAddress("localhost:5173/login")).toBe("http://localhost:5173/login");
     expect(normalizeAddress("3000")).toBe("http://localhost:3000/");
+    expect(normalizeAddress(":3000")).toBe("http://localhost:3000/");
+    expect(normalizeAddress(":5173/dashboard")).toBe("http://localhost:5173/dashboard");
+    expect(normalizeAddress("3000/api/health")).toBe("http://localhost:3000/api/health");
+    expect(normalizeAddress("app.localhost:3000/settings")).toBe(
+      "http://app.localhost:3000/settings",
+    );
+    expect(normalizeAddress("demo.local:8080")).toBe("http://demo.local:8080");
+    expect(normalizeAddress("70000")).toBeUndefined();
     expect(normalizeAddress("example.com")).toBe("https://example.com");
     expect(normalizeAddress("http://a.test")).toBe("http://a.test");
     expect(normalizeAddress("随便写写")).toBeUndefined();

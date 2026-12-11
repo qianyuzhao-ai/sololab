@@ -383,7 +383,13 @@ export type ConsoleError = {
 
 /** 内置浏览器推给界面的事件。 */
 export type BrowserEvent =
-  | { type: "load"; url: string; loading: boolean }
+  | {
+      type: "load";
+      url: string;
+      loading: boolean;
+      canGoBack?: boolean;
+      canGoForward?: boolean;
+    }
   /** 主框架加载失败（例如本地服务尚未就绪或连接被断开），界面据此展示失败提示与重试按钮。 */
   | { type: "loadFailed"; url: string; code: number; description: string; message: string }
   | { type: "title"; title: string }
@@ -391,7 +397,9 @@ export type BrowserEvent =
   | { type: "newTab"; url: string }
   | { type: "consoleError"; error: ConsoleError }
   /** 页面跳走了（不是页内跳转），之前的报错清空。 */
-  | { type: "consoleCleared" };
+  | { type: "consoleCleared" }
+  /** 页面缩放比例变化（0.25 ~ 3）。 */
+  | { type: "zoom"; factor: number };
 
 /** 主进程（如 MCP）要求界面打开、切换或关闭内置浏览器标签的控制事件。 */
 export type BrowserControlEvent =
@@ -836,10 +844,13 @@ export interface DesktopApi {
     navigate(id: string, url: string): Promise<void>;
     /** 后退（-1）、前进（1）。 */
     go(id: string, delta: -1 | 1): Promise<void>;
-    reload(id: string): Promise<void>;
+    reload(id: string, ignoreCache?: boolean): Promise<void>;
+    stop(id: string): Promise<void>;
+    setZoom(id: string, factor: number): Promise<number>;
+    toggleDevTools(id: string): Promise<boolean>;
     close(id: string): Promise<void>;
-    /** 清掉内置浏览器的 cookie、缓存和网站数据。 */
-    clearData(): Promise<void>;
+    /** 清掉内置浏览器的 cookie、缓存和网站数据；传 origin 时仅清理指定站点。 */
+    clearData(origin?: string): Promise<void>;
     /** 本机这个端口有没有服务在听。 */
     portOpen(port: number): Promise<boolean>;
     /** 用 Chrome 打开，没装就用系统默认浏览器。 */
@@ -1145,6 +1156,9 @@ export const channels = {
   browserNavigate: "browser:navigate",
   browserGo: "browser:go",
   browserReload: "browser:reload",
+  browserStop: "browser:stop",
+  browserSetZoom: "browser:set-zoom",
+  browserToggleDevTools: "browser:toggle-devtools",
   browserClose: "browser:close",
   browserClearData: "browser:clear-data",
   browserPortOpen: "browser:port-open",

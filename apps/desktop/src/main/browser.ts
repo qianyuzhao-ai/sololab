@@ -11,7 +11,17 @@
 
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
-import { type BrowserWindow, type Rectangle, session, shell, WebContentsView } from "electron";
+import {
+  type BrowserWindow,
+  type ContextMenuParams,
+  clipboard,
+  Menu,
+  type MenuItemConstructorOptions,
+  type Rectangle,
+  session,
+  shell,
+  WebContentsView,
+} from "electron";
 import type { BrowserControlEvent, BrowserEvent, BrowserRect } from "../shared/api.ts";
 import { BrowserFocusGuard } from "./browser-focus-guard.ts";
 import {
@@ -36,6 +46,7 @@ import {
   buildTypeElementScript,
   parseKeyCombo,
 } from "./browser-page-scripts.ts";
+import { getMainLocale } from "./locale.ts";
 
 const PARTITION = "persist:browser";
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -56,16 +67,57 @@ const TRANSIENT_LOOPBACK_ERROR_CODES = new Set([
   -324, // ERR_EMPTY_RESPONSE
 ]);
 const CONNECTION_REFUSED_ERROR_CODE = -102; // ERR_CONNECTION_REFUSED
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+const LOOPBACK_DEV_PERMISSIONS = new Set([
+  "clipboard-sanitized-write",
+  "clipboard-read",
+  "media",
+  "notifications",
+  "fullscreen",
+]);
+export const MIN_BROWSER_ZOOM = 0.25;
+export const MAX_BROWSER_ZOOM = 3;
 
-/** 判断网址是不是本机回环地址（localhost / 127.0.0.1 / [::1]）。 */
+/** 判断网址是不是本机开发回环地址（localhost / 127.0.0.1 / [::1] / *.localhost / *.local）。 */
 export function isLoopbackUrl(url: string): boolean {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
-    return LOOPBACK_HOSTS.has(hostname) || hostname.endsWith(".localhost");
+    return (
+      LOOPBACK_HOSTS.has(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local")
+    );
   } catch {
     return false;
   }
+}
+
+/** 判断是不是合法的 http/https 网址。 */
+export function isHttpUrl(url: string): boolean {
+  try {
+    const protocol = new URL(url).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 判断内置浏览器是否放行某项网页权限：
+ * - 外网页面只放行写剪贴板（点复制按钮能用），摄像头、定位、通知一律拦住；
+ * - 本机开发回环页面额外放行读剪贴板、音视频媒体、通知与全屏，方便本地联调功能。
+ */
+export function isAllowedBrowserPermission(permission: string, requestingUrl?: string): boolean {
+  if (permission === "clipboard-sanitized-write") return true;
+  if (requestingUrl && isLoopbackUrl(requestingUrl)) {
+    return LOOPBACK_DEV_PERMISSIONS.has(permission);
+  }
+  return false;
+}
+
+/** 把缩放比例限制在 25% ~ 300% 之间并保留两位小数。 */
+export function clampZoomFactor(factor: number): number {
+  if (!Number.isFinite(factor)) return 1;
+  const clamped = Math.max(MIN_BROWSER_ZOOM, Math.min(MAX_BROWSER_ZOOM, factor));
+  return Math.round(clamped * 100) / 100;
 }
 
 /**
@@ -144,12 +196,15 @@ function browserSession() {
   const browser = session.fromPartition(PARTITION);
   if (!sessionReady) {
     sessionReady = true;
-    browser.setPermissionRequestHandler((_contents, permission, callback) =>
-      callback(permission === "clipboard-sanitized-write"),
-    );
-    browser.setPermissionCheckHandler(
-      (_contents, permission) => permission === "clipboard-sanitized-write",
-    );
+    browser.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const reqUrl = details?.requestingUrl || (contents.isDestroyed() ? "" : contents.getURL());
+      callback(isAllowedBrowserPermission(permission, reqUrl));
+    });
+    browser.setPermissionCheckHandler((contents, permission, requestingOrigin) => {
+      const reqUrl =
+        requestingOrigin || (contents && !contents.isDestroyed() ? contents.getURL() : "");
+      return isAllowedBrowserPermission(permission, reqUrl);
+    });
   }
   return browser;
 }
@@ -311,13 +366,57 @@ export class Browsers implements BrowserMcpController {
     }
   }
 
-  reload(id: string): void {
+  reload(id: string, ignoreCache = false): void {
     const entry = this.#entry(id);
     const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     const hadLoadError = Boolean(entry.lastLoadError);
     this.#prepareNavigation(entry);
-    this.#reloadContents(entry, hadLoadError);
+    this.#reloadContents(entry, hadLoadError, ignoreCache);
     if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
+  }
+
+  stop(id: string): void {
+    const entry = this.#views.get(id);
+    if (!entry) return;
+    this.#clearRetryTimer(entry);
+    entry.loopbackRetryCount = 0;
+    const contents = entry.view.webContents;
+    if (!contents.isDestroyed() && contents.isLoading()) {
+      contents.stop();
+    }
+    entry.loading = false;
+    const currentUrl = currentPageUrl(contents, entry.url);
+    entry.url = currentUrl;
+    entry.onEvent?.({
+      type: "load",
+      url: currentUrl,
+      loading: false,
+      ...this.#historyFlags(contents),
+    });
+    this.#notifyLoadWaiters(entry, { type: "load" });
+  }
+
+  setZoom(id: string, factor: number): number {
+    const entry = this.#entry(id);
+    const next = clampZoomFactor(factor);
+    const contents = entry.view.webContents;
+    if (!contents.isDestroyed()) {
+      contents.setZoomFactor(next);
+    }
+    entry.onEvent?.({ type: "zoom", factor: next });
+    return next;
+  }
+
+  toggleDevTools(id: string): boolean {
+    const entry = this.#entry(id);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return false;
+    if (contents.isDevToolsOpened()) {
+      contents.closeDevTools();
+      return false;
+    }
+    contents.openDevTools({ mode: "detach", activate: true });
+    return true;
   }
 
   close(id: string): void {
@@ -330,6 +429,9 @@ export class Browsers implements BrowserMcpController {
     this.#notifyLoadWaiters(entry, { type: "closed" });
     this.#window()?.contentView.removeChildView(entry.view);
     if (!entry.view.webContents.isDestroyed()) {
+      if (entry.view.webContents.isDevToolsOpened()) {
+        entry.view.webContents.closeDevTools();
+      }
       entry.view.webContents.close();
     }
   }
@@ -339,9 +441,16 @@ export class Browsers implements BrowserMcpController {
     this.#focusGuard.dispose();
   }
 
-  /** 清掉内置浏览器的 cookie、缓存和网站数据。只清 persist:browser，不碰 App 自己的。 */
-  async clearData(): Promise<void> {
+  /** 清掉内置浏览器的 cookie、缓存和网站数据；传 origin 时只清对应站点，保留其它网站的登录态。 */
+  async clearData(origin?: string): Promise<void> {
     const browser = browserSession();
+    const trimmed = origin?.trim();
+    if (trimmed) {
+      const parsed = new URL(parseUrl(trimmed));
+      await browser.clearStorageData({ origin: parsed.origin });
+      await browser.clearCache();
+      return;
+    }
     await browser.clearStorageData();
     await browser.clearCache();
   }
@@ -851,7 +960,12 @@ export class Browsers implements BrowserMcpController {
     const emitLoad = (loading: boolean) => {
       const currentUrl = currentPageUrl(contents, entry.url);
       entry.url = currentUrl;
-      entry.onEvent?.({ type: "load", url: currentUrl, loading });
+      entry.onEvent?.({
+        type: "load",
+        url: currentUrl,
+        loading,
+        ...this.#historyFlags(contents),
+      });
     };
 
     contents.on("did-start-loading", () => {
@@ -990,12 +1104,197 @@ export class Browsers implements BrowserMcpController {
         event.preventDefault();
       }
     });
+    // 本地开发常用的自签名 HTTPS（如 mkcert / next --experimental-https）仅对本机回环放行，外网保持严格校验证书。
+    contents.on("certificate-error", (event, certUrl, _error, _certificate, callback) => {
+      if (isLoopbackUrl(certUrl)) {
+        event.preventDefault();
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+    contents.on("zoom-changed", (_event, zoomDirection) => {
+      if (contents.isDestroyed()) return;
+      const delta = zoomDirection === "in" ? 0.1 : -0.1;
+      const next = clampZoomFactor(contents.getZoomFactor() + delta);
+      contents.setZoomFactor(next);
+      entry.onEvent?.({ type: "zoom", factor: next });
+    });
+    contents.on("context-menu", (_event, params) => {
+      this.#popupContextMenu(entry, params);
+    });
     contents.setWindowOpenHandler(({ url: next }) => {
-      entry.onEvent?.({ type: "newTab", url: next });
+      if (isHttpUrl(next)) {
+        entry.onEvent?.({ type: "newTab", url: next });
+      }
       return { action: "deny" };
     });
 
     return entry;
+  }
+
+  #historyFlags(contents: WebContentsView["webContents"]): {
+    canGoBack: boolean;
+    canGoForward: boolean;
+  } {
+    if (contents.isDestroyed()) {
+      return { canGoBack: false, canGoForward: false };
+    }
+    return {
+      canGoBack: contents.navigationHistory.canGoBack(),
+      canGoForward: contents.navigationHistory.canGoForward(),
+    };
+  }
+
+  #popupContextMenu(entry: BrowserTabEntry, params: ContextMenuParams): void {
+    const window = this.#window();
+    const contents = entry.view.webContents;
+    if (!window || window.isDestroyed() || contents.isDestroyed()) return;
+
+    const zh = getMainLocale() === "zh-CN";
+    const items: MenuItemConstructorOptions[] = [];
+
+    if (params.linkURL && isHttpUrl(params.linkURL)) {
+      const linkUrl = params.linkURL;
+      items.push(
+        {
+          label: zh ? "在新标签页中打开链接" : "Open Link in New Tab",
+          click: () => entry.onEvent?.({ type: "newTab", url: linkUrl }),
+        },
+        {
+          label: zh ? "复制链接地址" : "Copy Link Address",
+          click: () => clipboard.writeText(linkUrl),
+        },
+        { type: "separator" },
+      );
+    }
+
+    if (params.mediaType === "image" && params.srcURL) {
+      const srcUrl = params.srcURL;
+      if (isHttpUrl(srcUrl)) {
+        items.push({
+          label: zh ? "在新标签页中打开图片" : "Open Image in New Tab",
+          click: () => entry.onEvent?.({ type: "newTab", url: srcUrl }),
+        });
+      }
+      items.push(
+        {
+          label: zh ? "复制图片" : "Copy Image",
+          click: () => {
+            if (!contents.isDestroyed()) contents.copyImageAt(params.x, params.y);
+          },
+        },
+        {
+          label: zh ? "复制图片地址" : "Copy Image Address",
+          click: () => clipboard.writeText(srcUrl),
+        },
+        { type: "separator" },
+      );
+    }
+
+    if (params.isEditable) {
+      items.push(
+        {
+          label: zh ? "撤销" : "Undo",
+          enabled: params.editFlags.canUndo,
+          click: () => !contents.isDestroyed() && contents.undo(),
+        },
+        {
+          label: zh ? "重做" : "Redo",
+          enabled: params.editFlags.canRedo,
+          click: () => !contents.isDestroyed() && contents.redo(),
+        },
+        { type: "separator" },
+        {
+          label: zh ? "剪切" : "Cut",
+          enabled: params.editFlags.canCut,
+          click: () => !contents.isDestroyed() && contents.cut(),
+        },
+        {
+          label: zh ? "复制" : "Copy",
+          enabled: params.editFlags.canCopy,
+          click: () => !contents.isDestroyed() && contents.copy(),
+        },
+        {
+          label: zh ? "粘贴" : "Paste",
+          enabled: params.editFlags.canPaste,
+          click: () => !contents.isDestroyed() && contents.paste(),
+        },
+        {
+          label: zh ? "全选" : "Select All",
+          enabled: params.editFlags.canSelectAll,
+          click: () => !contents.isDestroyed() && contents.selectAll(),
+        },
+        { type: "separator" },
+      );
+    } else if (params.selectionText.trim().length > 0) {
+      items.push(
+        {
+          label: zh ? "复制" : "Copy",
+          click: () => !contents.isDestroyed() && contents.copy(),
+        },
+        { type: "separator" },
+      );
+    }
+
+    const { canGoBack, canGoForward } = this.#historyFlags(contents);
+    const pageUrl = currentPageUrl(contents, entry.url);
+    items.push(
+      {
+        label: zh ? "后退" : "Back",
+        enabled: canGoBack,
+        click: () => {
+          if (this.#views.has(entry.id)) this.go(entry.id, -1);
+        },
+      },
+      {
+        label: zh ? "前进" : "Forward",
+        enabled: canGoForward,
+        click: () => {
+          if (this.#views.has(entry.id)) this.go(entry.id, 1);
+        },
+      },
+      {
+        label: zh ? "重新加载" : "Reload",
+        click: () => {
+          if (this.#views.has(entry.id)) this.reload(entry.id, false);
+        },
+      },
+      {
+        label: zh ? "硬刷新（忽略缓存）" : "Hard Reload (Ignore Cache)",
+        click: () => {
+          if (this.#views.has(entry.id)) this.reload(entry.id, true);
+        },
+      },
+      { type: "separator" },
+      {
+        label: zh ? "复制页面 URL" : "Copy Page URL",
+        enabled: isHttpUrl(pageUrl),
+        click: () => {
+          if (pageUrl) clipboard.writeText(pageUrl);
+        },
+      },
+      {
+        label: zh ? "在 Google Chrome 中打开" : "Open in Google Chrome",
+        enabled: isHttpUrl(pageUrl),
+        click: () => {
+          if (isHttpUrl(pageUrl)) void openInChrome(pageUrl).catch(() => {});
+        },
+      },
+      { type: "separator" },
+      {
+        label: zh ? "检查元素" : "Inspect Element",
+        click: () => {
+          if (contents.isDestroyed()) return;
+          if (!contents.isDevToolsOpened()) {
+            contents.openDevTools({ mode: "detach", activate: true });
+          }
+          contents.inspectElement(params.x, params.y);
+        },
+      },
+    );
+
+    Menu.buildFromTemplate(items).popup({ window });
   }
 
   #pushConsole(entry: BrowserTabEntry, message: BrowserConsoleMessage): void {
@@ -1006,8 +1305,18 @@ export class Browsers implements BrowserMcpController {
   }
 
   #replayToUi(entry: BrowserTabEntry, onEvent: (event: BrowserEvent) => void): void {
-    const currentUrl = currentPageUrl(entry.view.webContents, entry.url);
-    onEvent({ type: "load", url: currentUrl, loading: entry.loading });
+    const contents = entry.view.webContents;
+    const currentUrl = currentPageUrl(contents, entry.url);
+    onEvent({
+      type: "load",
+      url: currentUrl,
+      loading: entry.loading,
+      ...this.#historyFlags(contents),
+    });
+    if (!contents.isDestroyed()) {
+      const factor = clampZoomFactor(contents.getZoomFactor());
+      if (factor !== 1) onEvent({ type: "zoom", factor });
+    }
     if (entry.lastLoadFailure) {
       onEvent({
         type: "loadFailed",
@@ -1039,12 +1348,16 @@ export class Browsers implements BrowserMcpController {
     entry.retryTimer = undefined;
   }
 
-  #reloadContents(entry: BrowserTabEntry, hadLoadError: boolean): void {
+  #reloadContents(entry: BrowserTabEntry, hadLoadError: boolean, ignoreCache = false): void {
     const contents = entry.view.webContents;
     if (contents.isDestroyed()) return;
     const rawUrl = contents.getURL();
     if (shouldReloadViaLoadUrl(rawUrl, hadLoadError) && entry.url) {
       void contents.loadURL(entry.url).catch(() => {});
+      return;
+    }
+    if (ignoreCache) {
+      contents.reloadIgnoringCache();
       return;
     }
     contents.reload();

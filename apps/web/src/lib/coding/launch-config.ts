@@ -107,14 +107,26 @@ export function serverUrl(server: Pick<LaunchServer, "port">) {
   return `http://localhost:${server.port}/`;
 }
 
-/** 地址栏里的输入变成网址：没写协议的补上，localhost 和 IP 用 http，其余用 https。 */
+/** 地址栏里的输入变成网址：没写协议的补上，localhost / *.localhost / *.local / IP / 纯端口用 http，其余用 https。 */
 export function normalizeAddress(input: string): string | undefined {
   const text = input.trim();
   if (!text) return undefined;
   if (/^https?:\/\//i.test(text)) return text;
-  if (/^\d+$/.test(text)) return `http://localhost:${text}/`;
-  if (/^(localhost|127\.0\.0\.1|\[::1\]|\d+\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(text))
+  const portMatch = /^:?(\d{1,5})(\/.*)?$/.exec(text);
+  if (portMatch) {
+    const port = Number(portMatch[1]);
+    if (port >= 1 && port <= 65535) {
+      return `http://localhost:${port}${portMatch[2] || "/"}`;
+    }
+    return undefined;
+  }
+  if (
+    /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|\d+\.\d+\.\d+\.\d+|[^\s/:]+\.(?:localhost|local))(:\d+)?(\/|$)/i.test(
+      text,
+    )
+  ) {
     return `http://${text}`;
+  }
   if (/^[^\s/]+\.[^\s/]+/.test(text)) return `https://${text}`;
   return undefined;
 }
