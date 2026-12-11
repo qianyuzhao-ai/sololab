@@ -5,6 +5,7 @@ import type {
   BrowserRect,
   BrowserReducedMotion,
   ConsoleError,
+  NetworkError,
 } from "@sololab/desktop/api";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -69,8 +70,11 @@ import {
 } from "../../lib/coding/browser-visibility.ts";
 import {
   appendConsoleError,
+  appendNetworkError,
   errorLocation,
-  formatConsoleErrors,
+  formatPageDiagnostics,
+  networkOutcomeBadge,
+  type PageDiagnosticItem,
 } from "../../lib/coding/console-errors.ts";
 import {
   detectPackageManagerFromFiles,
@@ -182,6 +186,7 @@ export function CodingBrowserPanel({
   const [pickingElement, setPickingElement] = useState(false);
   const [capturingChatShot, setCapturingChatShot] = useState(false);
   const [errors, setErrors] = useState<ConsoleError[]>([]);
+  const [networkErrors, setNetworkErrors] = useState<NetworkError[]>([]);
   const [address, setAddress] = useState(initialUrl ?? "");
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<{
@@ -221,6 +226,7 @@ export function CodingBrowserPanel({
     setTitle("");
     setLoading(true);
     setErrors([]);
+    setNetworkErrors([]);
     if (created.current) {
       void browserNavigate(tabId, nextUrl).catch(() => setError(t("coding.browser.openFailed")));
     }
@@ -420,8 +426,11 @@ export function CodingBrowserPanel({
       sendPickedElementRef.current(event.element);
     } else if (event.type === "consoleError") {
       setErrors((previous) => appendConsoleError(previous, event.error));
+    } else if (event.type === "networkError") {
+      setNetworkErrors((previous) => appendNetworkError(previous, event.error));
     } else if (event.type === "consoleCleared") {
       setErrors([]);
+      setNetworkErrors([]);
     } else if (onOpenUrlRef.current) {
       onOpenUrlRef.current(event.url);
     } else {
@@ -615,6 +624,7 @@ export function CodingBrowserPanel({
     setUrl(nextUrl);
     setLoading(true);
     setErrors([]);
+    setNetworkErrors([]);
     if (!created.current) setTitle("");
     setAddress(nextUrl);
     if (created.current) {
@@ -1099,16 +1109,20 @@ export function CodingBrowserPanel({
           </form>
           {/* 地址栏右侧工具区：放报错、点选元素、截图、视口外观与本机服务等浏览器工具，右上角只留通用控制按钮。 */}
           <div className="flex shrink-0 items-center gap-1">
-            {errors.length > 0 && (
-              <ConsoleErrors
-                errors={errors}
+            {(errors.length > 0 || networkErrors.length > 0) && (
+              <PageErrorsPopover
+                consoleErrors={errors}
+                networkErrors={networkErrors}
                 onSend={(selected) =>
                   composerRequests.send({
                     ...(project ? { project } : {}),
-                    text: formatConsoleErrors(selected),
+                    text: formatPageDiagnostics(selected),
                   })
                 }
-                onClear={() => setErrors([])}
+                onClear={() => {
+                  setErrors([]);
+                  setNetworkErrors([]);
+                }}
               />
             )}
             <Button
@@ -1444,25 +1458,39 @@ export function CodingBrowserPanel({
 }
 
 /**
- * 地址栏右边的报错角标：显示当前页面的报错数，点开是列表。
- * 「发给 Codex」只是填进输入框，不直接发：要不要打断 Codex 手上的活，由人决定。
- * 弹出层是 dialog，开着的时候原生网页视图会藏起来（见上面的 OVERLAY），不会挡住它。
+ * 地址栏右边的页面异常角标：同时收纳控制台 error 与失败的接口/资源请求（HTTP 4xx/5xx、网络断连）。
+ * 「发给 AI」只是把整理好的异常填进聊天输入框，发不发由人确认。
  */
-function ConsoleErrors({
-  errors,
+function PageErrorsPopover({
+  consoleErrors,
+  networkErrors,
   onSend,
   onClear,
 }: {
-  errors: ConsoleError[];
-  onSend: (errors: ConsoleError[]) => void;
+  consoleErrors: ConsoleError[];
+  networkErrors: NetworkError[];
+  onSend: (items: PageDiagnosticItem[]) => void;
   onClear: () => void;
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
-  const send = (selected: ConsoleError[]) => {
+  const [filter, setFilter] = useState<"all" | "console" | "network">("all");
+
+  const allItems: PageDiagnosticItem[] = [
+    ...consoleErrors.map((error): PageDiagnosticItem => ({ kind: "console", error })),
+    ...networkErrors.map((error): PageDiagnosticItem => ({ kind: "network", error })),
+  ].sort((a, b) => a.error.at - b.error.at);
+
+  const visibleItems =
+    filter === "all" ? allItems : allItems.filter((item) => item.kind === filter);
+  const totalCount = allItems.length;
+
+  const send = (selected: PageDiagnosticItem[]) => {
+    if (selected.length === 0) return;
     onSend(selected);
     setOpen(false);
   };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -1470,11 +1498,11 @@ function ConsoleErrors({
           type="button"
           size="sm"
           variant="ghost"
-          aria-label={t("coding.browser.errorsAria", { count: errors.length })}
+          aria-label={t("coding.browser.errorsAria", { count: totalCount })}
           className="h-7 shrink-0 gap-1 rounded-lg border border-status-error/25 bg-status-error-subtle px-2 text-xs font-medium text-status-error hover:bg-status-error/15 hover:text-status-error"
         >
           <CircleAlert aria-hidden="true" className="size-3.5" />
-          <span className="tabular-nums">{errors.length}</span>
+          <span className="tabular-nums">{totalCount}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-96 flex-col gap-2.5 p-2.5">
@@ -1491,38 +1519,99 @@ function ConsoleErrors({
           >
             {t("coding.browser.clearErrors")}
           </Button>
-          <Button type="button" size="sm" className="h-7 text-xs" onClick={() => send(errors)}>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 text-xs"
+            disabled={visibleItems.length === 0}
+            onClick={() => send(visibleItems)}
+          >
             {t("coding.browser.sendAllToAi")}
           </Button>
         </div>
+        {consoleErrors.length > 0 && networkErrors.length > 0 && (
+          <div className="flex items-center gap-1 px-1">
+            {(
+              [
+                ["all", `${t("coding.browser.errorsTabAll")} (${totalCount})`],
+                ["console", `${t("coding.browser.errorsTabConsole")} (${consoleErrors.length})`],
+                ["network", `${t("coding.browser.errorsTabNetwork")} (${networkErrors.length})`],
+              ] as const
+            ).map(([key, label]) => (
+              <Button
+                key={key}
+                type="button"
+                size="sm"
+                variant={filter === key ? "secondary" : "ghost"}
+                className="h-6 px-2 text-xs font-normal"
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        )}
         <ul
           aria-label={t("coding.browser.errorsTitle")}
           className="flex max-h-80 flex-col gap-1.5 overflow-y-auto"
         >
-          {errors.map((error, index) => {
-            const location = errorLocation(error);
+          {visibleItems.map((item, index) => {
+            if (item.kind === "console") {
+              const location = errorLocation(item.error);
+              return (
+                <li
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后追加或整体清空。
+                  key={`c-${index}`}
+                  className="flex items-start gap-2 rounded-lg border border-status-error/20 bg-status-error-subtle/70 p-2.5 transition-colors hover:bg-status-error-subtle"
+                >
+                  <div data-selectable className="min-w-0 flex-1">
+                    <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap text-foreground">
+                      {item.error.message}
+                    </p>
+                    {location && (
+                      <p className="m-0 mt-1 truncate text-[11px] text-muted-foreground">
+                        {location}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0 text-xs"
+                    onClick={() => send([item])}
+                  >
+                    {t("coding.browser.sendToAi")}
+                  </Button>
+                </li>
+              );
+            }
+
             return (
               <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后加或整体清空，下标就是稳定的。
-                key={index}
+                // biome-ignore lint/suspicious/noArrayIndexKey: 报错只会往后追加或整体清空。
+                key={`n-${index}`}
                 className="flex items-start gap-2 rounded-lg border border-status-error/20 bg-status-error-subtle/70 p-2.5 transition-colors hover:bg-status-error-subtle"
               >
                 <div data-selectable className="min-w-0 flex-1">
-                  <p className="m-0 line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap text-foreground">
-                    {error.message}
+                  <div className="mb-1 flex items-center gap-1.5">
+                    <span className="rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-destructive">
+                      {networkOutcomeBadge(item.error)}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {item.error.resourceType} · {item.error.durationMs}ms
+                    </span>
+                  </div>
+                  <p className="m-0 line-clamp-2 font-mono text-xs break-all text-foreground">
+                    {item.error.url}
                   </p>
-                  {location && (
-                    <p className="m-0 mt-1 truncate text-[11px] text-muted-foreground">
-                      {location}
-                    </p>
-                  )}
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   className="shrink-0 text-xs"
-                  onClick={() => send([error])}
+                  onClick={() => send([item])}
                 >
                   {t("coding.browser.sendToAi")}
                 </Button>

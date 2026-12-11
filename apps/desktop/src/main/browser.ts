@@ -51,6 +51,7 @@ import {
   type BrowserEvaluateResult,
   type BrowserMcpController,
   type BrowserNavigateAction,
+  type BrowserNetworkEntry,
   type BrowserScreenshotResult,
   type BrowserScrollResult,
   type BrowserSnapshotResult,
@@ -65,6 +66,7 @@ import {
   buildSnapshotScript,
   buildTypeElementScript,
   parseKeyCombo,
+  shouldSurfaceNetworkError,
 } from "./browser-page-scripts.ts";
 import { getMainLocale } from "./locale.ts";
 
@@ -73,6 +75,8 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** 页面里点链接、跳转时允许的协议。about:blank、blob、data 是网页自己会用到的。 */
 const NAVIGABLE = new Set(["http:", "https:", "about:", "blob:", "data:"]);
 const MAX_CONSOLE_MESSAGES = 200;
+const MAX_NETWORK_ENTRIES = 200;
+const MAX_INFLIGHT_REQUESTS = 1000;
 const DEFAULT_VIEW_BOUNDS: BrowserRect = { x: 0, y: 0, width: 1280, height: 800 };
 const UI_OPEN_HANDOFF_MS = 500;
 /**
@@ -235,9 +239,31 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
   });
 }
 
-let sessionReady = false;
+type RawSessionNetworkEvent = {
+  webContentsId: number;
+  method: string;
+  url: string;
+  resourceType: string;
+  status?: number;
+  errorText?: string;
+  failed: boolean;
+  durationMs: number;
+  at: number;
+};
 
-/** 浏览器分区的权限设置，只做一次。 */
+type InflightRequestMeta = {
+  webContentsId?: number;
+  method: string;
+  url: string;
+  resourceType: string;
+  startedAt: number;
+};
+
+let sessionReady = false;
+const networkObservers = new Set<(event: RawSessionNetworkEvent) => void>();
+const inflightRequests = new Map<number, InflightRequestMeta>();
+
+/** 浏览器分区的权限与网络请求观察设置，只做一次。 */
 function browserSession() {
   const browser = session.fromPartition(PARTITION);
   if (!sessionReady) {
@@ -250,6 +276,62 @@ function browserSession() {
       const reqUrl =
         requestingOrigin || (contents && !contents.isDestroyed() ? contents.getURL() : "");
       return isAllowedBrowserPermission(permission, reqUrl);
+    });
+
+    browser.webRequest.onBeforeRequest((details, callback) => {
+      callback({});
+      if (!details.url.startsWith("http://") && !details.url.startsWith("https://")) return;
+      if (inflightRequests.size >= MAX_INFLIGHT_REQUESTS) {
+        const oldestKey = inflightRequests.keys().next().value;
+        if (oldestKey !== undefined) inflightRequests.delete(oldestKey);
+      }
+      inflightRequests.set(details.id, {
+        webContentsId: details.webContentsId,
+        method: details.method || "GET",
+        url: details.url,
+        resourceType: details.resourceType || "other",
+        startedAt: Date.now(),
+      });
+    });
+
+    browser.webRequest.onCompleted((details) => {
+      const started = inflightRequests.get(details.id);
+      inflightRequests.delete(details.id);
+      const webContentsId = details.webContentsId ?? started?.webContentsId;
+      if (webContentsId === undefined) return;
+      if (!details.url.startsWith("http://") && !details.url.startsWith("https://")) return;
+      const now = Date.now();
+      const event: RawSessionNetworkEvent = {
+        webContentsId,
+        method: details.method || started?.method || "GET",
+        url: details.url,
+        resourceType: details.resourceType || started?.resourceType || "other",
+        status: details.statusCode,
+        failed: details.statusCode >= 400,
+        durationMs: Math.max(0, now - (started?.startedAt ?? now)),
+        at: now,
+      };
+      for (const observer of networkObservers) observer(event);
+    });
+
+    browser.webRequest.onErrorOccurred((details) => {
+      const started = inflightRequests.get(details.id);
+      inflightRequests.delete(details.id);
+      const webContentsId = details.webContentsId ?? started?.webContentsId;
+      if (webContentsId === undefined) return;
+      if (!details.url.startsWith("http://") && !details.url.startsWith("https://")) return;
+      const now = Date.now();
+      const event: RawSessionNetworkEvent = {
+        webContentsId,
+        method: details.method || started?.method || "GET",
+        url: details.url,
+        resourceType: details.resourceType || started?.resourceType || "other",
+        errorText: details.error,
+        failed: details.error !== "net::ERR_ABORTED",
+        durationMs: Math.max(0, now - (started?.startedAt ?? now)),
+        at: now,
+      };
+      for (const observer of networkObservers) observer(event);
     });
   }
   return browser;
@@ -270,6 +352,7 @@ type BrowserLoadFailure = {
 
 type BrowserTabEntry = {
   id: string;
+  contentsId: number;
   view: WebContentsView;
   url: string;
   title: string;
@@ -287,6 +370,7 @@ type BrowserTabEntry = {
   lastActiveAt: number;
   onEvent?: (event: BrowserEvent) => void;
   consoleMessages: BrowserConsoleMessage[];
+  networkEntries: BrowserNetworkEntry[];
   createdByMcp: boolean;
   loadWaiters: Set<(signal: LoadSignal) => void>;
   disposeFocusGuard?: () => void;
@@ -296,8 +380,41 @@ export class Browsers implements BrowserMcpController {
   readonly #window: () => BrowserWindow | undefined;
   readonly #onControl?: (event: BrowserControlEvent) => void;
   readonly #views = new Map<string, BrowserTabEntry>();
+  readonly #viewsByContentsId = new Map<number, BrowserTabEntry>();
   readonly #pendingUiOpens = new Map<string, () => void>();
   readonly #focusGuard: BrowserFocusGuard;
+  readonly #onNetworkEvent = (raw: RawSessionNetworkEvent) => {
+    const entry = this.#viewsByContentsId.get(raw.webContentsId);
+    if (!entry) return;
+    const pageUrl = currentPageUrl(entry.view.webContents, entry.url);
+    const item: BrowserNetworkEntry = {
+      method: raw.method,
+      url: raw.url,
+      resourceType: raw.resourceType,
+      ...(raw.status !== undefined ? { status: raw.status } : {}),
+      ...(raw.errorText ? { errorText: raw.errorText } : {}),
+      failed: raw.failed,
+      durationMs: raw.durationMs,
+      pageUrl,
+      at: raw.at,
+    };
+    this.#pushNetwork(entry, item);
+    if (shouldSurfaceNetworkError(item)) {
+      entry.onEvent?.({
+        type: "networkError",
+        error: {
+          method: item.method,
+          url: item.url,
+          resourceType: item.resourceType,
+          ...(item.status !== undefined ? { status: item.status } : {}),
+          ...(item.errorText ? { errorText: item.errorText } : {}),
+          durationMs: item.durationMs,
+          pageUrl: item.pageUrl,
+          at: item.at,
+        },
+      });
+    }
+  };
 
   constructor(
     window: () => BrowserWindow | undefined,
@@ -306,6 +423,7 @@ export class Browsers implements BrowserMcpController {
     this.#window = window;
     this.#onControl = onControl;
     this.#focusGuard = new BrowserFocusGuard(window);
+    networkObservers.add(this.#onNetworkEvent);
   }
 
   open(id: string, url: string, rect: BrowserRect, onEvent: (event: BrowserEvent) => void): void {
@@ -612,6 +730,7 @@ export class Browsers implements BrowserMcpController {
     this.#clearRetryTimer(entry);
     entry.disposeFocusGuard?.();
     this.#views.delete(id);
+    this.#viewsByContentsId.delete(entry.contentsId);
     this.#notifyLoadWaiters(entry, { type: "closed" });
     this.#window()?.contentView.removeChildView(entry.view);
     if (!entry.view.webContents.isDestroyed()) {
@@ -629,6 +748,7 @@ export class Browsers implements BrowserMcpController {
 
   closeAll(): void {
     for (const id of [...this.#views.keys()]) this.close(id);
+    networkObservers.delete(this.#onNetworkEvent);
     this.#focusGuard.dispose();
   }
 
@@ -1157,6 +1277,7 @@ export class Browsers implements BrowserMcpController {
     });
     const entry: BrowserTabEntry = {
       id,
+      contentsId: view.webContents.id,
       view,
       url: initialUrl,
       title: "",
@@ -1171,10 +1292,12 @@ export class Browsers implements BrowserMcpController {
       lastActiveAt: Date.now(),
       onEvent,
       consoleMessages: [],
+      networkEntries: [],
       createdByMcp,
       loadWaiters: new Set(),
     };
     this.#views.set(id, entry);
+    this.#viewsByContentsId.set(entry.contentsId, entry);
 
     const contents = view.webContents;
     entry.disposeFocusGuard = this.#focusGuard.trackTab(id, contents);
@@ -1312,6 +1435,7 @@ export class Browsers implements BrowserMcpController {
           entry.loopbackRetryCount = 0;
         }
         entry.consoleMessages = [];
+        entry.networkEntries = [];
         entry.domReady = false;
         entry.lastLoadError = undefined;
         entry.lastLoadFailure = undefined;
@@ -1632,6 +1756,13 @@ export class Browsers implements BrowserMcpController {
     }
   }
 
+  #pushNetwork(entry: BrowserTabEntry, item: BrowserNetworkEntry): void {
+    entry.networkEntries.push(item);
+    if (entry.networkEntries.length > MAX_NETWORK_ENTRIES) {
+      entry.networkEntries.splice(0, entry.networkEntries.length - MAX_NETWORK_ENTRIES);
+    }
+  }
+
   #replayToUi(entry: BrowserTabEntry, onEvent: (event: BrowserEvent) => void): void {
     const contents = entry.view.webContents;
     const currentUrl = currentPageUrl(contents, entry.url);
@@ -1666,6 +1797,22 @@ export class Browsers implements BrowserMcpController {
           ...(msg.line && { line: msg.line }),
           pageUrl: msg.pageUrl,
           at: msg.at,
+        },
+      });
+    }
+    for (const net of entry.networkEntries) {
+      if (!shouldSurfaceNetworkError(net)) continue;
+      onEvent({
+        type: "networkError",
+        error: {
+          method: net.method,
+          url: net.url,
+          resourceType: net.resourceType,
+          ...(net.status !== undefined ? { status: net.status } : {}),
+          ...(net.errorText ? { errorText: net.errorText } : {}),
+          durationMs: net.durationMs,
+          pageUrl: net.pageUrl,
+          at: net.at,
         },
       });
     }
@@ -1881,7 +2028,11 @@ export class Browsers implements BrowserMcpController {
     const contents = entry.view.webContents;
     const url = currentPageUrl(contents, entry.url);
     const title = entry.title || (contents.isDestroyed() ? "" : contents.getTitle());
-    const errorCount = entry.consoleMessages.filter((item) => item.level === "error").length;
+    const consoleErrors = entry.consoleMessages.filter((item) => item.level === "error").length;
+    const networkErrors = entry.networkEntries.filter((item) =>
+      shouldSurfaceNetworkError(item),
+    ).length;
+    const errorCount = consoleErrors + networkErrors;
     return {
       id: entry.id,
       url,

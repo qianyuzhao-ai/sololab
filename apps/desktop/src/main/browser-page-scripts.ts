@@ -28,6 +28,18 @@ export type BrowserConsoleMessage = {
   at: number;
 };
 
+export type BrowserNetworkEntry = {
+  method: string;
+  url: string;
+  resourceType: string;
+  status?: number;
+  errorText?: string;
+  failed: boolean;
+  durationMs: number;
+  pageUrl: string;
+  at: number;
+};
+
 export type BrowserNavigateAction = "goto" | "back" | "forward" | "reload";
 
 export type BrowserWaitUntil = "load" | "domcontentloaded" | "none";
@@ -866,4 +878,61 @@ export function formatConsoleEntries(
     return `[${entry.level}] ${entry.message}${loc}`;
   });
   return `标签页 ${tabId}（${url}）最近 ${entries.length}/${totalCount} 条控制台消息：\n${lines.join("\n")}`;
+}
+
+const IGNORED_NETWORK_ERRORS = new Set([
+  "net::ERR_ABORTED",
+  "net::ERR_BLOCKED_BY_CLIENT",
+  "net::ERR_CACHE_MISS",
+]);
+
+/**
+ * 判断一条失败的网络请求是否值得推到界面报错角标：
+ * - 过滤掉路由切换或 AbortController 主动取消的 ERR_ABORTED；
+ * - 过滤掉开发服务常见的默认 /favicon.ico 404 噪音；
+ * - 其余 HTTP 4xx/5xx 与网络断连全部保留。
+ */
+export function shouldSurfaceNetworkError(entry: {
+  url: string;
+  resourceType: string;
+  status?: number;
+  errorText?: string;
+}): boolean {
+  if (!entry.url.startsWith("http://") && !entry.url.startsWith("https://")) {
+    return false;
+  }
+  if (entry.errorText) {
+    return !IGNORED_NETWORK_ERRORS.has(entry.errorText);
+  }
+  if (typeof entry.status === "number" && entry.status >= 400) {
+    if (entry.status === 404) {
+      try {
+        if (new URL(entry.url).pathname === "/favicon.ico") return false;
+      } catch {}
+    }
+    return true;
+  }
+  return false;
+}
+
+/** 格式化标签页收集的网络请求记录供 Agent 排查接口报错。 */
+export function formatNetworkEntries(
+  tabId: string,
+  url: string,
+  entries: BrowserNetworkEntry[],
+  totalCount: number,
+): string {
+  if (entries.length === 0) {
+    return `标签页 ${tabId}（${url || "空"}）暂无匹配的网络请求记录（共记录 ${totalCount} 条）。`;
+  }
+  const lines = entries.map((item) => {
+    const outcome = item.errorText
+      ? item.errorText
+      : item.status !== undefined
+        ? String(item.status)
+        : "pending";
+    const flag = item.failed ? "✗" : "✓";
+    return `${flag} [${outcome}] ${item.method} ${item.url} (${item.resourceType}, ${item.durationMs}ms)`;
+  });
+  return `标签页 ${tabId}（${url}）最近 ${entries.length}/${totalCount} 条网络请求：\n${lines.join("\n")}`;
 }

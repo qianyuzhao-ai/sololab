@@ -381,6 +381,18 @@ export type ConsoleError = {
   at: number;
 };
 
+/** 内置浏览器里捕获到的网络请求报错（HTTP 4xx/5xx 或网络失败，已过滤主动取消与 favicon 404 噪音）。 */
+export type NetworkError = {
+  method: string;
+  url: string;
+  resourceType: string;
+  status?: number;
+  errorText?: string;
+  durationMs: number;
+  pageUrl: string;
+  at: number;
+};
+
 export type BrowserColorScheme = "auto" | "light" | "dark";
 export type BrowserReducedMotion = "auto" | "reduce" | "no-preference";
 
@@ -454,6 +466,7 @@ export type BrowserEvent =
   /** 网页要开新窗口（target=_blank、window.open），交给界面开成新标签。 */
   | { type: "newTab"; url: string }
   | { type: "consoleError"; error: ConsoleError }
+  | { type: "networkError"; error: NetworkError }
   /** 页面跳走了（不是页内跳转），之前的报错清空。 */
   | { type: "consoleCleared" }
   /** 页面缩放比例变化（0.25 ~ 3）。 */
