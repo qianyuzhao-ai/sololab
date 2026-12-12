@@ -7,6 +7,7 @@ import type {
 } from "@sololab/desktop/api";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Brain,
   ChevronDown,
   ChevronRight,
@@ -16,6 +17,7 @@ import {
   Plug,
   RefreshCw,
   Sparkles,
+  Terminal,
   Wrench,
 } from "lucide-react";
 import { useState } from "react";
@@ -71,6 +73,7 @@ export type CodingContextBudgetSectionProps = {
   onProbeAllEnabledMcps?: () => void;
   onProbeBuiltin?: (id: BuiltinMcpId) => void;
   onProbeExternal?: (id: string) => void;
+  onProbeCli?: (id: string) => void;
   onToggleBuiltin?: (id: BuiltinMcpId, enabled: boolean) => void;
   onToggleExternal?: (id: string, enabled: boolean) => void;
   onToggleSkill?: (id: string, enabled: boolean) => void;
@@ -94,6 +97,7 @@ export function CodingContextBudgetSection({
   onProbeAllEnabledMcps,
   onProbeBuiltin,
   onProbeExternal,
+  onProbeCli,
   onToggleBuiltin,
   onToggleExternal,
   onToggleSkill,
@@ -624,34 +628,56 @@ export function CodingContextBudgetSection({
                 </p>
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                  {enabledServers.map((server) => (
-                    <McpServerRow
-                      key={server.key}
-                      server={server}
-                      expanded={expandedServerKeys.has(server.key)}
-                      probing={probingIds.has(server.key)}
-                      busy={
-                        server.source === "builtin" && server.builtinId
-                          ? busyBuiltinIds.has(server.builtinId)
-                          : busyExternalIds.has(server.id)
-                      }
-                      onToggleExpand={() => toggleServerTools(server.key)}
-                      onProbe={() => {
-                        if (server.source === "builtin" && server.builtinId) {
-                          onProbeBuiltin?.(server.builtinId);
-                        } else if (server.source === "external") {
-                          onProbeExternal?.(server.id);
+                  {enabledServers.map((server) => {
+                    const isReadOnlyCli = Boolean(server.readOnly || server.source === "cli");
+                    const canProbeRow =
+                      server.source === "builtin"
+                        ? Boolean(server.builtinId && onProbeBuiltin)
+                        : server.source === "external"
+                          ? Boolean(onProbeExternal)
+                          : server.transport === "stdio" && Boolean(onProbeCli);
+                    return (
+                      <McpServerRow
+                        key={server.key}
+                        server={server}
+                        expanded={expandedServerKeys.has(server.key)}
+                        probing={probingIds.has(server.key)}
+                        busy={
+                          server.source === "builtin" && server.builtinId
+                            ? busyBuiltinIds.has(server.builtinId)
+                            : server.source === "external"
+                              ? busyExternalIds.has(server.id)
+                              : false
                         }
-                      }}
-                      onToggleEnabled={(checked) => {
-                        if (server.source === "builtin" && server.builtinId) {
-                          onToggleBuiltin?.(server.builtinId, checked);
-                        } else if (server.source === "external") {
-                          onToggleExternal?.(server.id, checked);
+                        onToggleExpand={() => toggleServerTools(server.key)}
+                        onProbe={
+                          canProbeRow
+                            ? () => {
+                                if (server.source === "builtin" && server.builtinId) {
+                                  onProbeBuiltin?.(server.builtinId);
+                                } else if (server.source === "external") {
+                                  onProbeExternal?.(server.id);
+                                } else if (server.source === "cli") {
+                                  onProbeCli?.(server.id);
+                                }
+                              }
+                            : undefined
                         }
-                      }}
-                    />
-                  ))}
+                        onToggleEnabled={
+                          isReadOnlyCli
+                            ? undefined
+                            : (checked) => {
+                                if (server.source === "builtin" && server.builtinId) {
+                                  onToggleBuiltin?.(server.builtinId, checked);
+                                } else if (server.source === "external") {
+                                  onToggleExternal?.(server.id, checked);
+                                }
+                              }
+                        }
+                        onRevealPath={onRevealPath}
+                      />
+                    );
+                  })}
                 </ul>
               )}
 
@@ -672,27 +698,37 @@ export function CodingContextBudgetSection({
                   </CollapsibleTrigger>
                   <CollapsibleContent className="pt-1.5">
                     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                      {disabledServers.map((server) => (
-                        <McpServerRow
-                          key={server.key}
-                          server={server}
-                          expanded={expandedServerKeys.has(server.key)}
-                          probing={probingIds.has(server.key)}
-                          busy={
-                            server.source === "builtin" && server.builtinId
-                              ? busyBuiltinIds.has(server.builtinId)
-                              : busyExternalIds.has(server.id)
-                          }
-                          onToggleExpand={() => toggleServerTools(server.key)}
-                          onToggleEnabled={(checked) => {
-                            if (server.source === "builtin" && server.builtinId) {
-                              onToggleBuiltin?.(server.builtinId, checked);
-                            } else if (server.source === "external") {
-                              onToggleExternal?.(server.id, checked);
+                      {disabledServers.map((server) => {
+                        const isReadOnlyCli = Boolean(server.readOnly || server.source === "cli");
+                        return (
+                          <McpServerRow
+                            key={server.key}
+                            server={server}
+                            expanded={expandedServerKeys.has(server.key)}
+                            probing={probingIds.has(server.key)}
+                            busy={
+                              server.source === "builtin" && server.builtinId
+                                ? busyBuiltinIds.has(server.builtinId)
+                                : server.source === "external"
+                                  ? busyExternalIds.has(server.id)
+                                  : false
                             }
-                          }}
-                        />
-                      ))}
+                            onToggleExpand={() => toggleServerTools(server.key)}
+                            onToggleEnabled={
+                              isReadOnlyCli
+                                ? undefined
+                                : (checked) => {
+                                    if (server.source === "builtin" && server.builtinId) {
+                                      onToggleBuiltin?.(server.builtinId, checked);
+                                    } else if (server.source === "external") {
+                                      onToggleExternal?.(server.id, checked);
+                                    }
+                                  }
+                            }
+                            onRevealPath={onRevealPath}
+                          />
+                        );
+                      })}
                     </ul>
                   </CollapsibleContent>
                 </Collapsible>
@@ -948,6 +984,7 @@ function McpServerRow({
   onToggleExpand,
   onProbe,
   onToggleEnabled,
+  onRevealPath,
 }: {
   server: ContextMcpServerItem;
   expanded: boolean;
@@ -956,9 +993,13 @@ function McpServerRow({
   onToggleExpand: () => void;
   onProbe?: () => void;
   onToggleEnabled?: (enabled: boolean) => void;
+  onRevealPath?: (targetPath: string) => void;
 }) {
   const { t } = useT();
   const canExpand = server.probed && server.tools.length > 0;
+  const isCli = server.source === "cli" || Boolean(server.readOnly);
+  const configPath = server.configPath;
+
   return (
     <li
       className={`overflow-hidden rounded-lg border border-border/65 bg-background transition-colors ${
@@ -979,21 +1020,36 @@ function McpServerRow({
                 expanded ? "rotate-90" : ""
               }`}
             />
+          ) : isCli ? (
+            <Terminal aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           ) : (
             <Plug aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           )}
           <span className="truncate text-sm font-medium text-foreground">{server.name}</span>
-          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
-            {server.source === "builtin"
-              ? t("plugins.budget.sourceBuiltin")
-              : t("plugins.budget.sourceExternal")}
-          </Badge>
+          {server.source === "cli" ? (
+            <Badge
+              variant="outline"
+              className="shrink-0 border-status-progress/30 bg-status-progress-subtle px-1.5 py-0 text-[10px] font-normal text-status-progress"
+            >
+              {t("plugins.budget.sourceCli", {
+                source: server.sourceLabel || "CLI",
+              })}
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
+              {server.source === "builtin"
+                ? t("plugins.budget.sourceBuiltin")
+                : t("plugins.budget.sourceExternal")}
+            </Badge>
+          )}
           <span className="truncate text-xs text-muted-foreground">
             {server.probed
               ? t("plugins.context.popover.serverToolsCount", { count: server.toolCount })
-              : server.enabled
-                ? t("plugins.budget.serverPendingProbe")
-                : t("plugins.budget.serverNotProbed")}
+              : isCli && server.enabled && server.transport !== "stdio"
+                ? t("plugins.budget.serverCliManaged")
+                : server.enabled
+                  ? t("plugins.budget.serverPendingProbe")
+                  : t("plugins.budget.serverNotProbed")}
           </span>
         </button>
 
@@ -1027,13 +1083,33 @@ function McpServerRow({
           <span className="min-w-14 text-right font-mono text-xs tabular-nums text-foreground">
             {server.probed ? formatApproxTokens(server.tokens) : "—"}
           </span>
-          {onToggleEnabled && (
-            <Switch
-              aria-label={t("plugins.budget.enableMcpAria", { name: server.name })}
-              checked={server.enabled}
-              disabled={busy}
-              onCheckedChange={onToggleEnabled}
-            />
+          {isCli ? (
+            configPath && onRevealPath ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                title={t("plugins.cli.revealConfigTitle", { path: configPath })}
+                onClick={() => onRevealPath(configPath)}
+                className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <span>{t("plugins.cli.revealConfigBtn")}</span>
+                <ArrowUpRight aria-hidden="true" className="size-3" />
+              </Button>
+            ) : (
+              <span className="px-1.5 text-[11px] text-muted-foreground">
+                {t("plugins.cli.readOnlyTag")}
+              </span>
+            )
+          ) : (
+            onToggleEnabled && (
+              <Switch
+                aria-label={t("plugins.budget.enableMcpAria", { name: server.name })}
+                checked={server.enabled}
+                disabled={busy}
+                onCheckedChange={onToggleEnabled}
+              />
+            )
           )}
         </div>
       </div>

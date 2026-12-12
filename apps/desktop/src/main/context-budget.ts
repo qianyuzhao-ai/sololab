@@ -189,7 +189,7 @@ export class ContextBudgetService {
     const [rulesSection, skillsSnapshot, mcpSnapshot] = await Promise.all([
       this.#collectRules(normalizedProject),
       this.#skillManager.snapshot(),
-      this.#mcpManager.snapshot(),
+      this.#mcpManager.snapshot(normalizedProject ?? undefined),
     ]);
 
     const cachedProbes = mcpSnapshot.cachedProbes ?? {};
@@ -245,6 +245,34 @@ export class ContextBudgetService {
           tools,
         };
       }),
+      ...(mcpSnapshot.cliServers ?? []).map((cli): ContextMcpServerItem => {
+        const key = `cli:${cli.id}`;
+        const probe = cachedProbes[key];
+        const tools = [...(probe?.tools ?? [])].sort(
+          (a, b) => (b.estimatedTokens ?? 0) - (a.estimatedTokens ?? 0),
+        );
+        const tokens =
+          probe?.estimatedTokens ??
+          tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+        return {
+          key,
+          id: cli.id,
+          name: cli.name,
+          source: "cli",
+          sourceLabel: cli.sourceLabel,
+          configPath: cli.configPath,
+          readOnly: true,
+          transport: cli.transport,
+          enabled: cli.enabled,
+          running: cli.enabled,
+          probed: Boolean(probe?.ok),
+          ...(probe?.probedAt ? { probedAt: probe.probedAt } : {}),
+          toolCount: tools.length,
+          tokens,
+          instructionsTokens: probe?.instructionsTokens ?? 0,
+          tools,
+        };
+      }),
     ];
 
     mcpServers.sort((a, b) => {
@@ -256,8 +284,17 @@ export class ContextBudgetService {
 
     const enabledServers = mcpServers.filter((item) => item.enabled);
     const probedEnabledServers = enabledServers.filter((item) => item.probed);
-    const mcpTotalTokens = probedEnabledServers.reduce((sum, item) => sum + item.tokens, 0);
-    const mcpTotalTools = probedEnabledServers.reduce((sum, item) => sum + item.toolCount, 0);
+    // 同名 MCP（例如同时配在 SoloLab External 与 CLI 原生配置中）建会话时只会注入一份，汇总预算时按名称去重避免重复扣减。
+    const seenBudgetServerNames = new Set<string>();
+    let mcpTotalTokens = 0;
+    let mcpTotalTools = 0;
+    for (const item of probedEnabledServers) {
+      const dedupeKey = (item.builtinId ?? item.name).trim().toLowerCase();
+      if (seenBudgetServerNames.has(dedupeKey)) continue;
+      seenBudgetServerNames.add(dedupeKey);
+      mcpTotalTokens += item.tokens;
+      mcpTotalTools += item.toolCount;
+    }
 
     // Skills 与 MCP 工具共享 20K tokens 上限；MCP 占满后超出的 Skill 自动略过。
     const availableSkillBudgetTokens = Math.max(

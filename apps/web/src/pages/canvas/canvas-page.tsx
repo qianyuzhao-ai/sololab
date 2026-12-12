@@ -7,7 +7,7 @@ import type {
   CanvasSummary,
 } from "@sololab/desktop/api";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Check, PanelLeft, Pencil, PenTool, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Pencil, PenTool, Plus, Trash2 } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -22,13 +22,11 @@ import {
 } from "../../components/ui/alert-dialog.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Input } from "../../components/ui/input.tsx";
-import { Kbd, KbdGroup } from "../../components/ui/kbd.tsx";
 import { Spinner } from "../../components/ui/spinner.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import { t as translate, useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { cn } from "../../lib/utils.ts";
-import { SidebarFooterBar, SidebarTopBar, useShell } from "../app-shell.tsx";
+import { SidebarFooterBar, useShell, WindowTopBar } from "../app-shell.tsx";
 import {
   runSerializedCanvasSave,
   subscribeCanvasSaved,
@@ -60,56 +58,6 @@ export function writeLastCanvasId(id: string | undefined): void {
   }
 }
 
-/**
- * 独立画布页收起侧栏后的左上悬浮胶囊：
- * 让画布本身通顶铺满窗口（不占 44px 实心横栏），桌面端在红绿灯区域保留透明可拖动区，
- * 右侧紧跟「展开侧栏 + 返回」浮岛胶囊，材质与 Excalidraw 浮岛保持一致。
- */
-function FloatingCollapsedCanvasChrome() {
-  const { setSidebarOpen } = useShell();
-  const { t } = useT();
-
-  return (
-    <div className="pointer-events-none absolute top-0 left-0 z-20 flex h-11 items-center pl-2.5 select-none">
-      {isDesktop && <div data-drag-region className="pointer-events-auto h-full w-17 shrink-0" />}
-      <div className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-border bg-popover/95 p-0.5 shadow-elevation-default backdrop-blur-sm [&_svg]:stroke-[1.6]">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("shell.expandSidebar")}
-              className="size-7 text-muted-foreground hover:bg-accent hover:text-foreground"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <PanelLeft />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" align="start">
-            {t("shell.expandSidebar")}
-            <KbdGroup>
-              <Kbd>⌘</Kbd>
-              <Kbd>[</Kbd>
-            </KbdGroup>
-          </TooltipContent>
-        </Tooltip>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          asChild
-        >
-          <Link to="/">
-            <ArrowLeft className="size-3.5" />
-            {t("shell.nav.back")}
-          </Link>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function BoardLoadingFallback() {
   const { t } = useT();
   return (
@@ -124,14 +72,32 @@ function BoardLoadingFallback() {
 
 export function CanvasPage() {
   const { sidebarOpen } = useShell();
+  const { t } = useT();
   const navigate = useNavigate();
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 bg-sidebar">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WindowTopBar
+        sidebarWidth={260}
+        leftExtra={
+          !sidebarOpen ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              asChild
+            >
+              <Link to="/">
+                <ArrowLeft className="size-3.5" />
+                {t("shell.nav.back")}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
       <CanvasWorkspace
         sidebarOpen={sidebarOpen}
         sidebarClassName="w-65"
-        topBar={<SidebarTopBar />}
         onBack={() => void navigate({ to: "/" })}
         footer={<SidebarFooterBar />}
         framed
@@ -239,7 +205,6 @@ function BrowserPreviewCanvas({
   framed: boolean;
 }) {
   const { t } = useT();
-  const floatingChrome = framed && !sidebarOpen;
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       {sidebarOpen && (
@@ -247,8 +212,8 @@ function BrowserPreviewCanvas({
           data-surface="sidebar"
           aria-label={t("canvas.sidebarAria")}
           className={cn(
-            "flex shrink-0 flex-col bg-sidebar text-sidebar-foreground",
-            !framed && "border-r border-border",
+            "flex shrink-0 flex-col text-sidebar-foreground",
+            !framed && "border-r border-border bg-sidebar",
             sidebarClassName,
           )}
         >
@@ -286,10 +251,10 @@ function BrowserPreviewCanvas({
       <section
         className={cn(
           "relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
-          framed && sidebarOpen && "my-1.5 mr-1.5 rounded-xl border border-border",
+          framed && "rounded-xl border border-border",
+          framed && (sidebarOpen ? "mr-1.5 mb-1.5" : "mx-1.5 mb-1.5"),
         )}
       >
-        {floatingChrome && <FloatingCollapsedCanvasChrome />}
         <div className="relative flex min-h-0 flex-1">
           <Suspense fallback={<BoardLoadingFallback />}>
             <ExcalidrawBoard
@@ -299,7 +264,6 @@ function BrowserPreviewCanvas({
               initialFiles={{}}
               visible={visible}
               compact={compact}
-              floatingChrome={floatingChrome}
               viewModeEnabled={viewModeEnabled}
               refreshKey={`${sidebarOpen}:${compact}:${String(refreshKey ?? "")}`}
               onSceneChange={() => {}}
@@ -341,7 +305,6 @@ function DesktopCanvasWorkspace({
   framed: boolean;
 }) {
   const { t } = useT();
-  const floatingChrome = framed && !sidebarOpen;
   const [instanceId] = useState(() => crypto.randomUUID());
   const [list, setList] = useState<CanvasSummary[]>();
   const [selectedId, setSelectedId] = useState<string | undefined>(
@@ -678,8 +641,8 @@ function DesktopCanvasWorkspace({
           data-surface="sidebar"
           aria-label={t("canvas.sidebarAria")}
           className={cn(
-            "flex shrink-0 flex-col bg-sidebar text-sidebar-foreground",
-            !framed && "border-r border-border",
+            "flex shrink-0 flex-col text-sidebar-foreground",
+            !framed && "border-r border-border bg-sidebar",
             sidebarClassName,
           )}
         >
@@ -824,10 +787,10 @@ function DesktopCanvasWorkspace({
       <section
         className={cn(
           "relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
-          framed && sidebarOpen && "my-1.5 mr-1.5 rounded-xl border border-border",
+          framed && "rounded-xl border border-border",
+          framed && (sidebarOpen ? "mr-1.5 mb-1.5" : "mx-1.5 mb-1.5"),
         )}
       >
-        {floatingChrome && <FloatingCollapsedCanvasChrome />}
         <div className="relative flex min-h-0 flex-1">
           {activeDoc ? (
             <Suspense fallback={<BoardLoadingFallback />}>
@@ -840,7 +803,6 @@ function DesktopCanvasWorkspace({
                 externalSync={externalSync}
                 visible={visible}
                 compact={compact}
-                floatingChrome={floatingChrome}
                 viewModeEnabled={viewModeEnabled}
                 refreshKey={`${sidebarOpen}:${compact}:${String(refreshKey ?? "")}`}
                 onSceneChange={handleSceneChange}

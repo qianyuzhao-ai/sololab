@@ -2,7 +2,9 @@ import type { ConsoleError } from "@sololab/desktop/api";
 import { describe, expect, it } from "vitest";
 import {
   appendConsoleError,
+  appendNetworkError,
   formatConsoleErrors,
+  formatPageDiagnostics,
   MAX_CONSOLE_ERRORS,
 } from "../src/lib/coding/console-errors.ts";
 
@@ -68,5 +70,27 @@ describe("浏览器报错发给 Codex", () => {
     }
     expect(errors).toHaveLength(MAX_CONSOLE_ERRORS);
     expect(errors[0]?.message).toBe("5");
+  });
+
+  it("支持把接口 HTTP 4xx/5xx 与网络断连同控制台异常合并发给 AI", () => {
+    const netError = {
+      method: "POST",
+      url: "http://localhost:3000/api/checkout",
+      resourceType: "xhr",
+      status: 500,
+      durationMs: 42,
+      pageUrl: "http://localhost:5173/",
+      at: 10,
+    };
+    const netList = appendNetworkError([], netError);
+    expect(netList).toEqual([netError]);
+    const combined = formatPageDiagnostics([
+      { kind: "console", error: error("Checkout failed") },
+      { kind: "network", error: netError },
+    ]);
+    expect(combined).toContain("1. Checkout failed");
+    expect(combined).toContain(
+      "2. [网络请求 HTTP 500] POST http://localhost:3000/api/checkout (xhr, 42ms)",
+    );
   });
 });

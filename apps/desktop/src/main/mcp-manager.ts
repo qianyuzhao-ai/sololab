@@ -13,7 +13,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type McpServer, withLoopbackNoProxy } from "@sololab/agent-protocol";
 import { z } from "zod";
-import type { AgentMcpStatus } from "../shared/agent.ts";
+import type { AgentMcpStatus, AgentPreset, AgentPresetId } from "../shared/agent.ts";
 import {
   BUILTIN_MCP_IDS,
   type BuiltinMcpId,
@@ -31,6 +31,7 @@ import {
 } from "../shared/mcp.ts";
 import { estimateMcpToolTokens, estimateTokens } from "../shared/token-estimate.ts";
 import { buildAugmentedPath, resolveBinaryPath } from "./agent-config.ts";
+import { type CliMcpScanResult, scanEnabledCliMcps } from "./cli-mcp-scanner.ts";
 import {
   hasExplicitAuthorizationHeader,
   McpOAuthManager,
@@ -60,6 +61,10 @@ export type McpManagerOptions = {
   clientInfo?: { name: string; version: string };
   builtinProbeTimeoutMs?: number;
   externalProbeTimeoutMs?: number;
+  /** 可选：读取当前已启用的 ACP Agent 预设列表，用于只读扫描对应的本机 CLI MCP。 */
+  getEnabledAgentPresets?: () => Promise<readonly Pick<AgentPreset, "id" | "name">[]>;
+  /** 测试用：覆盖用户主目录。 */
+  homeDir?: string;
 };
 
 const BUILTIN_ID_SET = new Set<string>(BUILTIN_MCP_IDS);
@@ -436,6 +441,10 @@ export class McpManager {
   readonly #clientInfo: { name: string; version: string };
   readonly #builtinProbeTimeoutMs: number;
   readonly #externalProbeTimeoutMs: number;
+  readonly #getEnabledAgentPresets:
+    | (() => Promise<readonly Pick<AgentPreset, "id" | "name">[]>)
+    | undefined;
+  readonly #homeDir: string | undefined;
   #writes: Promise<void> = Promise.resolve();
   #cacheWrites: Promise<void> = Promise.resolve();
   #startupPromise: Promise<void> | undefined;
@@ -457,6 +466,8 @@ export class McpManager {
     this.#builtinProbeTimeoutMs = options.builtinProbeTimeoutMs ?? DEFAULT_BUILTIN_PROBE_TIMEOUT_MS;
     this.#externalProbeTimeoutMs =
       options.externalProbeTimeoutMs ?? DEFAULT_EXTERNAL_PROBE_TIMEOUT_MS;
+    this.#getEnabledAgentPresets = options.getEnabledAgentPresets;
+    this.#homeDir = options.homeDir;
     for (const entry of options.builtins) {
       this.#builtins.set(entry.id, entry);
       this.#builtinOrder.push(entry.id);
@@ -466,6 +477,11 @@ export class McpManager {
   subscribe(listener: (event: McpEvent) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** 外部依赖（例如已启用的 ACP Agent 列表）变更时主动广播刷新。 */
+  notifyChanged(): void {
+    this.#emitChanged();
   }
 
   /** 按持久化配置启动所有已启用的内置 MCP；单服务失败不影响其余服务。 */
@@ -502,14 +518,15 @@ export class McpManager {
     return this.#builtins.get(id)?.server.url;
   }
 
-  async snapshot(): Promise<McpSnapshot> {
+  async snapshot(projectPath?: string): Promise<McpSnapshot> {
     if (this.#startupPromise) {
       await this.#startupPromise.catch(() => {});
     }
-    const [config, oauthStatuses, cachedProbes] = await Promise.all([
+    const [config, oauthStatuses, cliScan, rawCache] = await Promise.all([
       this.#readConfig(),
       this.#oauth.getAllStatuses(),
-      this.getCachedProbes(),
+      this.#scanCli(projectPath),
+      this.#readProbeCache(),
     ]);
     const builtins: BuiltinMcpInfo[] = this.#builtinOrder.map((id) => {
       const entry = this.#builtins.get(id);
@@ -524,9 +541,30 @@ export class McpManager {
         ...(error ? { error } : {}),
       };
     });
+
+    const validKeys = new Set<string>(this.#builtinOrder);
+    for (const item of config.externals) {
+      validKeys.add(`ext:${item.id}`);
+    }
+    for (const cliItem of cliScan.servers) {
+      validKeys.add(`cli:${cliItem.id}`);
+    }
+    const cachedProbes: Record<string, McpProbeResult> = {};
+    for (const [key, entry] of Object.entries(rawCache.entries)) {
+      if (validKeys.has(key)) {
+        cachedProbes[key] = entry;
+      }
+    }
+    // CLI 本机工具缓存实时反映磁盘最新 Schema，优先覆盖旧缓存。
+    for (const [key, entry] of Object.entries(cliScan.cachedProbes)) {
+      cachedProbes[key] = entry;
+    }
+
     return {
       builtins,
       externals: config.externals.map((item) => this.#cloneExternal(item, oauthStatuses)),
+      cliServers: cliScan.servers,
+      scannedAgents: cliScan.scannedAgents,
       cachedProbes,
     };
   }
@@ -717,6 +755,41 @@ export class McpManager {
     return result;
   }
 
+  /**
+   * 探测或读取已启用 CLI Agent 配置中的 MCP 工具列表：
+   * - 若 CLI 本机已落盘工具 Schema 缓存（如 Antigravity），直接返回该缓存；
+   * - 若为本地 stdio 服务，在主进程拉起只读探测并写入探测缓存；
+   * - 若为远程 HTTP/SSE 服务且无本机缓存，提示由对应 CLI 托管 OAuth 授权，不越权直连。
+   */
+  async probeCli(id: string, projectPath?: string): Promise<McpProbeResult> {
+    const targetId = id.trim();
+    if (!targetId) throw new Error("CLI MCP id 不能为空");
+    const cliScan = await this.#scanCli(projectPath);
+    const server = cliScan.servers.find((item) => item.id === targetId);
+    if (!server) throw new Error("找不到指定的 CLI MCP 服务");
+
+    const cachedFromCli = cliScan.cachedProbes[`cli:${server.id}`];
+    if (cachedFromCli?.ok) {
+      return cachedFromCli;
+    }
+
+    const stdioSpec = cliScan.stdioSpecs.get(server.id);
+    if (!stdioSpec) {
+      return {
+        ok: false,
+        latencyMs: 0,
+        tools: [],
+        error: "该远程 MCP 的连接与授权由 CLI 托管，SoloLab 不直接发起远程探测",
+      };
+    }
+
+    const result = await this.#probeServerSpec(stdioSpec);
+    if (result.ok) {
+      await this.#setCachedProbe(`cli:${server.id}`, result).catch(() => {});
+    }
+    return result;
+  }
+
   async probeInput(rawInput: unknown): Promise<McpProbeResult> {
     const input = validateExternalMcpInput(rawInput);
     return this.#probeServerSpec(input);
@@ -748,12 +821,19 @@ export class McpManager {
     return result;
   }
 
-  /** 读取本地持久化的 MCP 探测缓存（仅返回当前仍存在的内置或外部服务条目）。 */
-  async getCachedProbes(): Promise<Record<string, McpProbeResult>> {
-    const [cache, config] = await Promise.all([this.#readProbeCache(), this.#readConfig()]);
+  /** 读取本地持久化的 MCP 探测缓存（仅返回当前仍存在的内置、外部或已启用 CLI 服务条目）。 */
+  async getCachedProbes(projectPath?: string): Promise<Record<string, McpProbeResult>> {
+    const [cache, config, cliScan] = await Promise.all([
+      this.#readProbeCache(),
+      this.#readConfig(),
+      this.#scanCli(projectPath),
+    ]);
     const validKeys = new Set<string>(this.#builtinOrder);
     for (const item of config.externals) {
       validKeys.add(`ext:${item.id}`);
+    }
+    for (const cliItem of cliScan.servers) {
+      validKeys.add(`cli:${cliItem.id}`);
     }
     const result: Record<string, McpProbeResult> = {};
     for (const [key, entry] of Object.entries(cache.entries)) {
@@ -761,16 +841,25 @@ export class McpManager {
         result[key] = entry;
       }
     }
+    for (const [key, entry] of Object.entries(cliScan.cachedProbes)) {
+      result[key] = entry;
+    }
     return result;
   }
 
   /** 汇总当前已启用且已缓存探测结果的 MCP 工具总估算 Token（纯本地读取，不拉起进程）。 */
   async getEnabledEstimatedTokens(): Promise<number> {
-    const [config, cached] = await Promise.all([this.#readConfig(), this.getCachedProbes()]);
+    const [config, cliScan, rawCache] = await Promise.all([
+      this.#readConfig(),
+      this.#scanCli(),
+      this.#readProbeCache(),
+    ]);
     let total = 0;
+    const countedNames = new Set<string>();
     for (const builtinId of this.#builtinOrder) {
       if (!config.builtins[builtinId]) continue;
-      const probe = cached[builtinId];
+      countedNames.add(builtinId.toLowerCase());
+      const probe = rawCache.entries[builtinId];
       if (!probe?.ok) continue;
       total +=
         probe.estimatedTokens ??
@@ -778,8 +867,22 @@ export class McpManager {
     }
     for (const external of config.externals) {
       if (!external.enabled) continue;
-      const probe = cached[`ext:${external.id}`];
+      const lower = external.name.toLowerCase();
+      if (countedNames.has(lower)) continue;
+      const probe = rawCache.entries[`ext:${external.id}`];
       if (!probe?.ok) continue;
+      countedNames.add(lower);
+      total +=
+        probe.estimatedTokens ??
+        probe.tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
+    }
+    for (const cli of cliScan.servers) {
+      if (!cli.enabled) continue;
+      const lower = cli.name.toLowerCase();
+      if (countedNames.has(lower)) continue;
+      const probe = cliScan.cachedProbes[`cli:${cli.id}`] ?? rawCache.entries[`cli:${cli.id}`];
+      if (!probe?.ok) continue;
+      countedNames.add(lower);
       total +=
         probe.estimatedTokens ??
         probe.tools.reduce((sum, tool) => sum + (tool.estimatedTokens ?? 0), 0);
@@ -853,6 +956,74 @@ export class McpManager {
         transport: item.transport,
         ...(item.description ? { description: item.description } : {}),
       }));
+  }
+
+  /** 给 `agent.status().localMcps` 提供的已启用 CLI 原生 MCP 状态摘要。 */
+  async getEnabledCliStatuses(projectPath?: string): Promise<AgentMcpStatus[]> {
+    const cliScan = await this.#scanCli(projectPath);
+    const seen = new Set<string>();
+    const statuses: AgentMcpStatus[] = [];
+    for (const item of cliScan.servers) {
+      if (!item.enabled) continue;
+      const key = item.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      statuses.push({
+        name: item.name,
+        running: true,
+        url: item.transport === "stdio" ? null : (item.url ?? null),
+        source: "cli" as const,
+        transport: item.transport,
+        sourceLabel: item.sourceLabel,
+        presetIds: [...item.presetIds],
+        configPath: item.configPath,
+      });
+    }
+    return statuses;
+  }
+
+  /** 返回指定 ACP Agent 已在 CLI 原生配置中启用的 MCP 名称集合（小写），供建会话时跳过同名重复注入。 */
+  async getEnabledCliServerNamesForPreset(
+    presetId: AgentPresetId,
+    projectPath?: string,
+  ): Promise<Set<string>> {
+    const cliScan = await this.#scanCli(projectPath);
+    const names = new Set<string>();
+    for (const item of cliScan.servers) {
+      if (!item.enabled) continue;
+      if (item.presetIds.includes(presetId)) {
+        names.add(item.name.toLowerCase());
+      }
+    }
+    return names;
+  }
+
+  async #scanCli(projectPath?: string): Promise<CliMcpScanResult> {
+    if (!this.#getEnabledAgentPresets) {
+      return {
+        servers: [],
+        scannedAgents: [],
+        cachedProbes: {},
+        stdioSpecs: new Map(),
+      };
+    }
+    try {
+      const enabledPresets = await this.#getEnabledAgentPresets();
+      const builtinUrls = this.#builtinOrder.map((id) => this.#builtins.get(id)?.server.url);
+      return await scanEnabledCliMcps({
+        enabledPresets,
+        projectPath,
+        builtinUrls,
+        homeDir: this.#homeDir,
+      });
+    } catch {
+      return {
+        servers: [],
+        scannedAgents: [],
+        cachedProbes: {},
+        stdioSpecs: new Map(),
+      };
+    }
   }
 
   async #probeServerSpec(

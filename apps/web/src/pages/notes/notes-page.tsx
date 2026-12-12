@@ -6,8 +6,8 @@ import {
   type PageSearchHit,
   type PageTreeNode,
 } from "@sololab/desktop/api";
-import { useNavigate } from "@tanstack/react-router";
-import { NotebookText } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, NotebookText } from "lucide-react";
 import {
   type ReactNode,
   type Ref,
@@ -43,12 +43,7 @@ import {
   usePreferences,
 } from "../../lib/preferences.ts";
 import { cn } from "../../lib/utils.ts";
-import {
-  CollapsedSidebarHeaderLead,
-  SidebarFooterBar,
-  SidebarTopBar,
-  useShell,
-} from "../app-shell.tsx";
+import { SidebarFooterBar, useShell, WindowTopBar } from "../app-shell.tsx";
 import { NoteEditor, type NoteEditorHandle } from "./note-editor.tsx";
 import { collectNoteLinkTargets } from "./note-link.tsx";
 import type { NoteHeading } from "./note-outline.ts";
@@ -149,13 +144,41 @@ export function NotesPage() {
 
 function NotesPageContent() {
   const { sidebarOpen } = useShell();
+  const { t } = useT();
   const navigate = useNavigate();
+  const [initialSidebarWidth] = useState(readSidebarWidth);
+  const sidebarWidthRef = useRef(initialSidebarWidth);
+  const topBarSidebarSlotRef = useRef<HTMLDivElement>(null);
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 bg-sidebar">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WindowTopBar
+        sidebarWidth={sidebarWidthRef.current}
+        sidebarSlotRef={topBarSidebarSlotRef}
+        leftExtra={
+          !sidebarOpen ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              asChild
+            >
+              <Link to="/">
+                <ArrowLeft className="size-3.5" />
+                {t("shell.nav.back")}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
       <NotesWorkspace
         sidebarOpen={sidebarOpen}
         resizable
-        topBar={<SidebarTopBar />}
+        onSidebarWidthChange={(width) => {
+          sidebarWidthRef.current = width;
+          if (topBarSidebarSlotRef.current) {
+            topBarSidebarSlotRef.current.style.width = `${width}px`;
+          }
+        }}
         onBack={() => void navigate({ to: "/" })}
         footer={<SidebarFooterBar />}
         framed
@@ -184,6 +207,8 @@ export function NotesWorkspace({
   onBack,
   footer,
   framed = false,
+  headerActions,
+  onSidebarWidthChange,
 }: {
   sidebarOpen: boolean;
   /** 列表放左边还是右边，只在不拖宽的窄面板里生效。 */
@@ -212,6 +237,10 @@ export function NotesWorkspace({
   footer?: ReactNode;
   /** 独立页面时将右侧正文包进圆角浮层卡片中。 */
   framed?: boolean;
+  /** 嵌入右侧栏时，挂在笔记顶栏最右侧的面板按钮（如 @引用、列表开关）。 */
+  headerActions?: ReactNode;
+  /** 左栏拖拽调整宽度时回传当前像素宽度，用于对齐顶栏折叠按钮。 */
+  onSidebarWidthChange?: (width: number) => void;
 }) {
   const { t, locale } = useT();
   const [instanceId] = useState(() => crypto.randomUUID());
@@ -421,7 +450,7 @@ export function NotesWorkspace({
 
   const sidebar = (
     <NotesSidebar
-      className={resizable ? "w-full" : sidebarClassName}
+      className={cn(resizable ? "w-full" : sidebarClassName, framed && "bg-transparent")}
       tree={tree}
       selectedId={view === "page" ? selected : undefined}
       query={query}
@@ -458,14 +487,10 @@ export function NotesWorkspace({
     <section
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground",
-        framed && sidebarOpen && "my-1.5 mr-1.5 rounded-xl border border-border",
+        framed && "rounded-xl border border-border",
+        framed && (sidebarOpen ? "mr-1.5 mb-1.5" : "mx-1.5 mb-1.5"),
       )}
     >
-      {framed && !sidebarOpen && (
-        <header data-drag-region className="flex h-11 shrink-0 items-center gap-2 px-3 select-none">
-          <CollapsedSidebarHeaderLead showBack />
-        </header>
-      )}
       {error && (
         <Alert variant="destructive" className="m-4 w-auto">
           <AlertDescription>{error}</AlertDescription>
@@ -482,6 +507,7 @@ export function NotesWorkspace({
             select(id);
           }}
           onPurge={(id) => desktop().pages.purge(id)}
+          headerActions={headerActions}
         />
       ) : view === "library" ? (
         <NotesLibraryPage
@@ -491,6 +517,7 @@ export function NotesWorkspace({
           onCreate={(parentId) => void create(parentId)}
           onRequestMove={setMoving}
           onRemove={(id) => void remove(id)}
+          headerActions={headerActions}
         />
       ) : selected && trail ? (
         <NotePane
@@ -509,21 +536,29 @@ export function NotesWorkspace({
           onMissing={() => select(undefined)}
           onError={setError}
           onOpenExternalLink={onOpenExternalLink}
+          headerActions={headerActions}
         />
       ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <NotebookText />
-            </EmptyMedia>
-            <EmptyTitle>{t("notes.empty.title")}</EmptyTitle>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" onClick={() => void create()}>
-              {t("notes.newPage")}
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {headerActions && (
+            <header className="flex h-11 shrink-0 items-center justify-end gap-1 border-b border-border/60 px-4">
+              {headerActions}
+            </header>
+          )}
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <NotebookText />
+              </EmptyMedia>
+              <EmptyTitle>{t("notes.empty.title")}</EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" onClick={() => void create()}>
+                {t("notes.newPage")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </div>
       )}
     </section>
   );
@@ -558,6 +593,7 @@ export function NotesWorkspace({
               onResize={({ inPixels }) => {
                 const width = Math.round(inPixels);
                 if (width < SIDEBAR_WIDTH.min || width > SIDEBAR_WIDTH.max) return;
+                onSidebarWidthChange?.(width);
                 try {
                   localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width));
                 } catch {
@@ -602,6 +638,7 @@ function NotePane({
   onMissing,
   onError,
   onOpenExternalLink,
+  headerActions,
 }: {
   id: string;
   instanceId: string;
@@ -619,6 +656,7 @@ function NotePane({
   onMissing: () => void;
   onError: (message: string | undefined) => void;
   onOpenExternalLink?: (url: string) => void;
+  headerActions?: ReactNode;
 }) {
   const { t, locale } = useT();
   const { notesContentWidth } = usePreferences();
@@ -788,6 +826,7 @@ function NotePane({
       loadBacklinks={loadBacklinks}
       wordCount={bodyWordCount + countNoteText(title)}
       contentWidth={notesContentWidth}
+      headerActions={headerActions}
       onContentWidthChange={(width) => {
         try {
           setPreferences({ notesContentWidth: width });

@@ -349,10 +349,9 @@ function ChatPaneHeader({
   return (
     <header
       data-pane-header
-      data-drag-region
       className={cn(
         "flex shrink-0 items-center gap-1.5 bg-background px-3 select-none",
-        compactHeader ? "h-9 pb-1.5" : "h-11",
+        compactHeader ? "h-10" : "h-11",
         isFocused ? "text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >

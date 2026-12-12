@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import {
@@ -75,6 +75,7 @@ export function NotesLibraryPage({
   onCreate,
   onRequestMove,
   onRemove,
+  headerActions,
 }: {
   tree: PageTreeNode[];
   onSelect: (id: string) => void;
@@ -82,6 +83,8 @@ export function NotesLibraryPage({
   onCreate: (parentId?: string) => void;
   onRequestMove: (id: string) => void;
   onRemove: (id: string) => void;
+  /** 外层容器（如 Coding 右侧笔记面板）附加在顶栏最右侧的按钮。 */
+  headerActions?: ReactNode;
 }) {
   const { t, locale } = useT();
   const [query, setQuery] = useState("");
@@ -126,10 +129,13 @@ export function NotesLibraryPage({
             {t("notes.library.totalCount", { count: totalCount })}
           </span>
         </div>
-        <Button variant="outline" size="sm" onClick={() => onCreate()}>
-          <SquarePen aria-hidden="true" className="size-3.5" />
-          {t("notes.newPage")}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => onCreate()}>
+            <SquarePen aria-hidden="true" className="size-3.5" />
+            {t("notes.newPage")}
+          </Button>
+          {headerActions && <div className="flex shrink-0 items-center gap-1">{headerActions}</div>}
+        </div>
       </header>
       <ScrollShadow className="flex-1" aria-label={t("notes.library.scrollAria")}>
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-6 pt-6 pb-10">

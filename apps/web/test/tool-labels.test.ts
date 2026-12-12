@@ -13,6 +13,9 @@ describe("工具的显示", () => {
     expect(toolLabel("mcp__sololab_canvas__canvas_add_elements")).toBe("追加画布元素");
     expect(toolLabel("browser_open")).toBe("打开网页");
     expect(toolLabel("mcp__sololab_browser__browser_snapshot")).toBe("读取页面快照");
+    expect(toolLabel("mcp__sololab_browser__browser_hover")).toBe("悬停页面元素");
+    expect(toolLabel("mcp__sololab_browser__browser_resize")).toBe("切换视口与网页主题");
+    expect(toolLabel("mcp__sololab_browser__browser_network")).toBe("读取网络请求");
     expect(toolLabel("sololab_browser/browser_evaluate")).toBe("执行页面脚本");
     expect(toolLabel("update_steps")).toBe("更新执行计划");
     expect(toolLabel("update_plan")).toBe("更新执行计划");

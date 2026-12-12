@@ -37,11 +37,14 @@ const NAME_KEYS: Record<string, MessageKey> = {
   browser_snapshot: "coding.tool.name.browserSnapshot",
   browser_screenshot: "coding.tool.name.browserScreenshot",
   browser_click: "coding.tool.name.browserClick",
+  browser_hover: "coding.tool.name.browserHover",
+  browser_resize: "coding.tool.name.browserResize",
   browser_type: "coding.tool.name.browserType",
   browser_press_key: "coding.tool.name.browserPressKey",
   browser_scroll: "coding.tool.name.browserScroll",
   browser_wait: "coding.tool.name.browserWait",
   browser_console: "coding.tool.name.browserConsole",
+  browser_network: "coding.tool.name.browserNetwork",
   browser_evaluate: "coding.tool.name.browserEvaluate",
   ask_question: "coding.tool.name.askQuestion",
   AskUserQuestion: "coding.tool.name.askQuestion",
@@ -75,7 +78,7 @@ const NOTES_MCP_TOOL_RE =
 const CANVAS_MCP_TOOL_RE =
   /^(?:mcp__?)?sololab_canvas(?:__|[_:/.])(canvas_(?:list|read|create|set_elements|add_elements|update_elements|delete_elements|rename))$/i;
 const BROWSER_MCP_TOOL_RE =
-  /^(?:mcp__?)?sololab_browser(?:__|[_:/.])(browser_(?:list_tabs|open|select_tab|close_tab|navigate|snapshot|screenshot|click|type|press_key|scroll|wait|console|evaluate))$/i;
+  /^(?:mcp__?)?sololab_browser(?:__|[_:/.])(browser_(?:list_tabs|open|select_tab|close_tab|navigate|snapshot|screenshot|click|hover|resize|type|press_key|scroll|wait|console|network|evaluate))$/i;
 
 function resolveLabel(name: string, fallback: string): string {
   const key = NAME_KEYS[name];

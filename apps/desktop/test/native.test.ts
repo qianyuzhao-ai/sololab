@@ -6,6 +6,9 @@ import type { TerminalEvent } from "../src/shared/api.ts";
 // browser.ts 引用了 electron；测试只用到它不碰 electron 的几个函数。
 vi.mock("electron", () => ({}));
 const {
+  clampZoomFactor,
+  isAllowedBrowserPermission,
+  isHttpUrl,
   isLoopbackUrl,
   loopbackRetryDelayMs,
   parseUrl,
@@ -112,6 +115,27 @@ describe("内置浏览器的小工具", () => {
     expect(shouldReloadViaLoadUrl("chrome-error://chromewebdata/", false)).toBe(true);
     expect(shouldReloadViaLoadUrl("http://localhost:3000/", true)).toBe(true);
     expect(shouldReloadViaLoadUrl("http://localhost:3000/", false)).toBe(false);
+  });
+
+  it("权限放行与缩放比例边界：外网只准写剪贴板，本机回环额外放行本地调试权限", () => {
+    expect(isHttpUrl("https://example.com")).toBe(true);
+    expect(isHttpUrl("about:blank")).toBe(false);
+    expect(isHttpUrl("mailto:a@b.com")).toBe(false);
+    expect(isLoopbackUrl("http://my-app.local:5173/")).toBe(true);
+
+    expect(isAllowedBrowserPermission("clipboard-sanitized-write", "https://example.com")).toBe(
+      true,
+    );
+    expect(isAllowedBrowserPermission("media", "https://example.com")).toBe(false);
+    expect(isAllowedBrowserPermission("clipboard-read", "https://example.com")).toBe(false);
+    expect(isAllowedBrowserPermission("media", "http://localhost:5173/")).toBe(true);
+    expect(isAllowedBrowserPermission("clipboard-read", "http://app.localhost:3000/")).toBe(true);
+    expect(isAllowedBrowserPermission("geolocation", "http://localhost:5173/")).toBe(false);
+
+    expect(clampZoomFactor(1)).toBe(1);
+    expect(clampZoomFactor(0.05)).toBe(0.25);
+    expect(clampZoomFactor(9)).toBe(3);
+    expect(clampZoomFactor(Number.NaN)).toBe(1);
   });
 });
 

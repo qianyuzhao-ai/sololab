@@ -205,12 +205,7 @@ describe("CodingFilesPanel 常见图像、PDF 与音视频预览", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingFilesPanel
-              project={hoisted.projectRoot}
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingFilesPanel project={hoisted.projectRoot} />
           </QueryClientProvider>,
         );
       });
@@ -307,12 +302,7 @@ describe("CodingFilesPanel 常见图像、PDF 与音视频预览", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingFilesPanel
-              project={hoisted.projectRoot}
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingFilesPanel project={hoisted.projectRoot} />
           </QueryClientProvider>,
         );
       });

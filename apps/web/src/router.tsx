@@ -29,16 +29,21 @@ import { AISettingsPage } from "./pages/settings/ai-settings-page.tsx";
 import { CodingArchivedSettingsPage } from "./pages/settings/coding-archived-page.tsx";
 import { CodingGeneralPage } from "./pages/settings/coding-general-page.tsx";
 import { CodingEditorSettingsPage } from "./pages/settings/coding-settings-page.tsx";
+import { ContextBudgetSettingsPage } from "./pages/settings/context-budget-settings-page.tsx";
 import { GeneralPage } from "./pages/settings/general-page.tsx";
+import { McpSettingsPage } from "./pages/settings/mcp-settings-page.tsx";
 import { MemoryPage } from "./pages/settings/memory-page.tsx";
 import { ScreenshotPage } from "./pages/settings/screenshot-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
+import { SkillsSettingsPage } from "./pages/settings/skills-settings-page.tsx";
 import { UsageSettingsPage } from "./pages/settings/usage-settings-page.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
     /** 打开设置前在哪个页面，关掉设置时回到那里。 */
     settingsReturnTo?: string;
+    /** 从 Coding 工作台跳转至「上下文占用」设置页时携带的当前项目路径。 */
+    contextProjectPath?: string;
   }
 }
 
@@ -229,6 +234,24 @@ const memoryRoute = createRoute({
   component: MemoryPage,
 });
 
+const mcpSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/mcp",
+  component: McpSettingsPage,
+});
+
+const skillsSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/skills",
+  component: SkillsSettingsPage,
+});
+
+const contextBudgetSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/context",
+  component: ContextBudgetSettingsPage,
+});
+
 const codingSettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/coding",
@@ -328,6 +351,9 @@ export const router = createRouter({
       aiSettingsRoute,
       voiceRoute,
       memoryRoute,
+      mcpSettingsRoute,
+      skillsSettingsRoute,
+      contextBudgetSettingsRoute,
       codingSettingsRoute,
       codingGeneralSettingsRoute,
       codingEditorSettingsRoute,

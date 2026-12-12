@@ -1018,71 +1018,10 @@ export function CodingGitPanel({
         {showHeader && (
           <CodingPanelHeader
             title="Git"
-            closeLabel={t("git.panel.closeRightPanel")}
             {...controls}
             tabs={
               headerTabs ??
               (overview?.isGitRepo ? <GitHeaderLabel overview={overview} /> : undefined)
-            }
-            actions={
-              <>
-                {isGitRepo && !activeDiff && (
-                  <>
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={t("git.panel.toggleBranchesAria")}
-                      aria-pressed={branchesToggleActive}
-                      title={t("git.panel.toggleBranchesTitle")}
-                      className={cn(
-                        "text-muted-foreground hover:text-foreground",
-                        branchesToggleActive && "bg-accent text-foreground",
-                      )}
-                      onClick={toggleBranches}
-                    >
-                      <PanelLeft aria-hidden="true" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={t("git.panel.toggleDetailAria")}
-                      aria-pressed={prefs.detailOpen}
-                      title={
-                        prefs.detailOpen
-                          ? t("git.panel.hideDetailTitle")
-                          : t("git.panel.showDetailTitle")
-                      }
-                      className={cn(
-                        "text-muted-foreground hover:text-foreground",
-                        prefs.detailOpen && "bg-accent text-foreground",
-                      )}
-                      onClick={() => setPref("detailOpen", !prefs.detailOpen)}
-                    >
-                      {layoutMode === "narrow" ? (
-                        <PanelBottom aria-hidden="true" />
-                      ) : (
-                        <PanelRight aria-hidden="true" />
-                      )}
-                    </Button>
-                  </>
-                )}
-                {project && (
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-foreground"
-                    aria-label={t("git.panel.refreshAria")}
-                    title={t("common.refresh")}
-                    disabled={isRefreshing}
-                    onClick={handleRefreshAll}
-                  >
-                    <RefreshCw aria-hidden="true" className={cn(isRefreshing && "animate-spin")} />
-                  </Button>
-                )}
-              </>
             }
             menu={
               <>
@@ -1172,6 +1111,60 @@ export function CodingGitPanel({
                 },
               });
             }}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t("git.panel.toggleBranchesAria")}
+                  aria-pressed={branchesToggleActive}
+                  title={t("git.panel.toggleBranchesTitle")}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    branchesToggleActive && "bg-accent text-foreground",
+                  )}
+                  onClick={toggleBranches}
+                >
+                  <PanelLeft aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t("git.panel.toggleDetailAria")}
+                  aria-pressed={prefs.detailOpen}
+                  title={
+                    prefs.detailOpen
+                      ? t("git.panel.hideDetailTitle")
+                      : t("git.panel.showDetailTitle")
+                  }
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    prefs.detailOpen && "bg-accent text-foreground",
+                  )}
+                  onClick={() => setPref("detailOpen", !prefs.detailOpen)}
+                >
+                  {layoutMode === "narrow" ? (
+                    <PanelBottom aria-hidden="true" />
+                  ) : (
+                    <PanelRight aria-hidden="true" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={t("git.panel.refreshAria")}
+                  title={t("common.refresh")}
+                  disabled={isRefreshing}
+                  onClick={handleRefreshAll}
+                >
+                  <RefreshCw aria-hidden="true" className={cn(isRefreshing && "animate-spin")} />
+                </Button>
+              </>
+            }
           />
         )}
 
