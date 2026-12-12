@@ -158,9 +158,8 @@ export function CodingCanvasPanel({
             sidebarOpen={listOpen}
             sidebarClassName="w-52 border-border/60"
             visible={visible}
-            compact={!controls.expanded}
+            compact
             viewModeEnabled={viewMode}
-            refreshKey={controls.expanded}
             initialCanvasId={lastCanvasIdRef.current}
             avoidCanvasIds={avoidCanvasIds}
             onSelectedChange={(canvas) => {

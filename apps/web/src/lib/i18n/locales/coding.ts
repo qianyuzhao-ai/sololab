@@ -61,8 +61,6 @@ export const codingZhCN = {
   "coding.panelPosition.right": "右侧",
   "coding.panelHeader.close": "关闭{title}",
   "coding.panelHeader.collapseRight": "收起右边栏",
-  "coding.panelHeader.exitFullscreen": "退出全屏",
-  "coding.panelHeader.fullscreen": "全屏",
   "coding.panelHeader.moreAria": "{title}更多操作",
   "coding.panelHeader.more": "更多",
 
@@ -955,8 +953,6 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.panelPosition.right": "Right",
   "coding.panelHeader.close": "Close {title}",
   "coding.panelHeader.collapseRight": "Collapse right panel",
-  "coding.panelHeader.exitFullscreen": "Exit full screen",
-  "coding.panelHeader.fullscreen": "Full screen",
   "coding.panelHeader.moreAria": "More {title} actions",
   "coding.panelHeader.more": "More",
 

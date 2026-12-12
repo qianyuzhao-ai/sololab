@@ -682,7 +682,6 @@ export function CodingWorkspace({
 
   // 右侧面板状态。
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
-  const [rightExpanded, setRightExpanded] = useState(false);
   const [activeRightTabKind, setActiveRightTabKind] = useState<RightTabKind>("blank");
   const rightPanelContent = useRef<CodingRightPanelHandle>(null);
   const rightPanelWidth = useRef(0);
@@ -698,13 +697,11 @@ export function CodingWorkspace({
     pathname,
     activeSessionId: active?.sessionId,
     visibleSessionIds,
-    rightExpanded,
   });
   uiViewRef.current = {
     pathname,
     activeSessionId: active?.sessionId,
     visibleSessionIds,
-    rightExpanded,
   };
   const allSessionsRef = useRef<AgentSessionInfo[]>([]);
   const sessionPresetByIdRef = useRef(new Map<string, AgentPresetId>());
@@ -1353,7 +1350,6 @@ export function CodingWorkspace({
 
   const jumpToSession = useCallback(
     (targetSessionId: string): boolean => {
-      setRightExpanded(false);
       setUnreadSessionIds((current) => markSessionRead(current, targetSessionId));
       const existingPane = findPaneBySessionId(workspaceRef.current, targetSessionId);
       if (existingPane) {
@@ -1397,11 +1393,11 @@ export function CodingWorkspace({
   }, [allSessions, jumpToSession]);
 
   useEffect(() => {
-    if (!isDesktop || pathname !== "/" || rightExpanded || visibleSessionIds.size === 0) return;
+    if (!isDesktop || pathname !== "/" || visibleSessionIds.size === 0) return;
     for (const sid of visibleSessionIds) {
       void dismissDesktopNotification({ sessionId: sid }).catch(() => {});
     }
-  }, [pathname, rightExpanded, visibleSessionIds]);
+  }, [pathname, visibleSessionIds]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -2095,17 +2091,14 @@ export function CodingWorkspace({
 
     const offComposer = composerRequests.subscribe((request) => {
       if (!request.text && !request.attachments?.length) return false;
-      setRightExpanded(false);
       alignTargetPane(request.project);
       return false;
     });
     const offAttachment = attachmentRequests.subscribe((request) => {
-      setRightExpanded(false);
       alignTargetPane(request.project);
       return false;
     });
     const offMention = mentionRequests.subscribe(() => {
-      setRightExpanded(false);
       alignTargetPane(null);
       return false;
     });
@@ -2145,25 +2138,14 @@ export function CodingWorkspace({
       sidebarApplied.current = false;
       setSidebarOpen(false);
     }
-    if (rightPanelVisible && !rightExpanded && layout["coding-right-sidebar"] === 0) {
+    if (rightPanelVisible && layout["coding-right-sidebar"] === 0) {
       rightApplied.current = false;
-      hideRightPanel();
+      setRightPanelOpen(false);
     }
   }
 
-  function hideRightPanel() {
-    setRightPanelOpen(false);
-    setRightExpanded(false);
-  }
-
   const toggleRightPanel = useCallback(() => {
-    setRightPanelOpen((open) => {
-      if (open) {
-        setRightExpanded(false);
-        return false;
-      }
-      return true;
-    });
+    setRightPanelOpen((open) => !open);
   }, []);
 
   useEffect(() => {
@@ -2173,7 +2155,6 @@ export function CodingWorkspace({
 
   function openRightFeature(kind: Exclude<RightTabKind, "blank">, options?: OpenFeatureOptions) {
     setRightPanelOpen(true);
-    setRightExpanded(false);
     rightPanelContent.current?.openFeature(kind, options);
   }
 
@@ -2183,7 +2164,6 @@ export function CodingWorkspace({
       if (event.type === "openTab") {
         if (event.activate) {
           setRightPanelOpen(true);
-          setRightExpanded(false);
         }
         rightPanelContent.current?.openFeature("browser", {
           id: event.tabId,
@@ -2192,7 +2172,6 @@ export function CodingWorkspace({
         });
       } else if (event.type === "focusTab") {
         setRightPanelOpen(true);
-        setRightExpanded(false);
         const focused = rightPanelContent.current?.focusTab(event.tabId);
         if (!focused) {
           rightPanelContent.current?.openFeature("browser", {
@@ -2211,7 +2190,6 @@ export function CodingWorkspace({
     if (!isDesktop) return;
     return browserRequests.subscribe((request) => {
       setRightPanelOpen(true);
-      setRightExpanded(false);
       rightPanelContent.current?.openFeature("browser", {
         url: request.url,
         ...(request.project ? { project: request.project } : {}),
@@ -3042,7 +3020,6 @@ export function CodingWorkspace({
         onAuthRequired={onAuthRequired}
         canCreateDraft={Boolean(paneDraft)}
         isFocused={isFocused}
-        hideTurnNav={rightExpanded}
         onOpenGitCommit={() => openRightFeature("git", { initialView: "uncommitted" })}
         onOpenWorktreeProject={(path) => selectProjectInPane(pane.id, path)}
         onOpenContextBudget={() => openProjectContextBudget(paneProject)}
@@ -3172,10 +3149,10 @@ export function CodingWorkspace({
           onWidthChange={syncSidebarWidth}
         >
           <aside
-            inert={rightExpanded || !sidebarOpen}
+            inert={!sidebarOpen}
             aria-label={t("coding.workspace.sidebarAria")}
             data-surface="sidebar"
-            className={`isolate flex h-full min-h-0 flex-col ${rightExpanded ? "invisible" : ""}`}
+            className="isolate flex h-full min-h-0 flex-col"
           >
             <header className="flex shrink-0 flex-col gap-0.5 px-2.5 pt-0.5 pb-2.5">
               <Button
@@ -3307,27 +3284,22 @@ export function CodingWorkspace({
 
         <ResizableHandle
           aria-label={t("coding.workspace.resizeLeftAria")}
-          disabled={rightExpanded || !sidebarOpen}
-          className={
-            sidebarOpen && !rightExpanded
-              ? "w-1.5 cursor-col-resize bg-transparent"
-              : "invisible w-0"
-          }
+          disabled={!sidebarOpen}
+          className={sidebarOpen ? "w-1.5 cursor-col-resize bg-transparent" : "invisible w-0"}
         />
 
         <ResizablePanel
           id="coding-main"
-          inert={rightExpanded}
           minSize={MAIN_MIN_WIDTH}
           className={`isolate flex min-w-0 bg-transparent text-foreground ${
             sidebarOpen
-              ? rightPanelVisible && !rightExpanded
+              ? rightPanelVisible
                 ? "pb-1.5"
                 : "pr-1.5 pb-1.5"
-              : rightPanelVisible && !rightExpanded
+              : rightPanelVisible
                 ? "pb-1.5 pl-1.5"
                 : "px-1.5 pb-1.5"
-          } ${rightExpanded ? "invisible" : ""}`}
+          }`}
         >
           <div className="relative flex min-h-0 min-w-0 flex-1">
             <div
@@ -3397,8 +3369,8 @@ export function CodingWorkspace({
         <ResizableHandle
           variant="gap"
           aria-label={t("coding.workspace.resizeRightAria")}
-          disabled={rightExpanded || !rightPanelVisible}
-          className={rightPanelVisible && !rightExpanded ? undefined : "invisible w-0"}
+          disabled={!rightPanelVisible}
+          className={rightPanelVisible ? undefined : "invisible w-0"}
         />
 
         <ResizablePanel
@@ -3406,13 +3378,10 @@ export function CodingWorkspace({
           panelRef={rightPanel}
           inert={!rightPanelVisible}
           className={
-            rightExpanded
-              ? "absolute inset-0 z-30 overflow-hidden bg-background text-foreground"
-              : rightPanelVisible
-                ? "mr-1.5 mb-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
-                : "invisible"
+            rightPanelVisible
+              ? "mr-1.5 mb-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+              : "invisible"
           }
-          style={rightExpanded ? { maxWidth: "none", maxHeight: "none" } : undefined}
           collapsible
           collapsedSize={0}
           defaultSize={0}
@@ -3426,10 +3395,8 @@ export function CodingWorkspace({
           <CodingRightPanel
             panelRef={rightPanelContent}
             open={rightPanelVisible}
-            expanded={rightExpanded}
             currentProject={currentProject}
             titlebar={null}
-            onToggleExpand={() => setRightExpanded((value) => !value)}
             onActiveTabKindChange={setActiveRightTabKind}
             onOpenInTerminal={(targetProject, dir) =>
               openRightFeature("terminal", {

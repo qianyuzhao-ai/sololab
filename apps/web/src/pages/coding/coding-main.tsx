@@ -285,8 +285,6 @@ type CodingMainProps = {
   onOpenWorktreeProject?: (path: string) => void;
   /** 从上下文占用弹层跳转至项目上下文预算管理页。 */
   onOpenContextBudget?: () => void;
-  /** 右侧面板全屏盖住聊天区时隐藏左侧轮次导航圆点。 */
-  hideTurnNav?: boolean;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -350,7 +348,6 @@ function CodingMainContent({
   onOpenGitCommit,
   onOpenWorktreeProject,
   onOpenContextBudget,
-  hideTurnNav = false,
 }: CodingMainProps) {
   const { t, locale } = useT();
   const intlLocale = locale === "en" ? "en-US" : "zh-CN";
@@ -1485,9 +1482,7 @@ function CodingMainContent({
         </p>
       )}
       <MessageScroller className="size-auto flex-1">
-        {!hideTurnNav && (
-          <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
-        )}
+        <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label={t("coding.main.chatViewportAria")}

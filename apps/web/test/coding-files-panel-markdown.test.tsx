@@ -204,11 +204,7 @@ describe("CodingFilesPanel Markdown 源码/预览切换", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingFilesPanel
-              project={hoisted.projectRoot}
-              expanded={false}
-              onToggleExpand={() => {}}
-            />
+            <CodingFilesPanel project={hoisted.projectRoot} />
           </QueryClientProvider>,
         );
       });
@@ -275,11 +271,7 @@ describe("CodingFilesPanel Markdown 源码/预览切换", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingFilesPanel
-              project={hoisted.projectRoot}
-              expanded={false}
-              onToggleExpand={() => {}}
-            />
+            <CodingFilesPanel project={hoisted.projectRoot} />
           </QueryClientProvider>,
         );
       });
@@ -328,11 +320,7 @@ describe("CodingFilesPanel Markdown 源码/预览切换", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingFilesPanel
-              project={hoisted.projectRoot}
-              expanded={false}
-              onToggleExpand={() => {}}
-            />
+            <CodingFilesPanel project={hoisted.projectRoot} />
           </QueryClientProvider>,
         );
       });

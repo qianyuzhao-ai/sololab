@@ -1,4 +1,4 @@
-import { Ellipsis, Maximize2, Minimize2 } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../components/ui/button.tsx";
@@ -9,13 +9,9 @@ import {
 } from "../../components/ui/dropdown-menu.tsx";
 import { SidebarHeader } from "../../components/ui/sidebar.tsx";
 import { useT } from "../../lib/i18n/index.ts";
-import { isDesktop } from "../../lib/platform.ts";
-import { cn } from "../../lib/utils.ts";
 
 export type CodingPanelControls = {
-  expanded: boolean;
   titlebar?: HTMLDivElement | null;
-  onToggleExpand: () => void;
 };
 
 export function CodingPanelHeader({
@@ -24,8 +20,6 @@ export function CodingPanelHeader({
   tabs,
   actions,
   menu,
-  expanded,
-  onToggleExpand,
 }: CodingPanelControls & {
   title: string;
   tabs?: ReactNode;
@@ -34,58 +28,38 @@ export function CodingPanelHeader({
   menu?: ReactNode;
 }) {
   const { t } = useT();
-  const ExpandIcon = expanded ? Minimize2 : Maximize2;
-  const expandLabel = expanded
-    ? t("coding.panelHeader.exitFullscreen")
-    : t("coding.panelHeader.fullscreen");
-  // 停靠态紧贴全宽 44px 顶部窗口栏下方，顶栏用 40px 与左侧聊天卡片标题栏保持齐平。
-  const compactHeader = !expanded;
-  const avoidTrafficLights = expanded && isDesktop && !titlebar;
   const header = (
     <SidebarHeader
-      data-drag-region={titlebar || expanded ? "" : undefined}
-      className={cn(
-        "shrink-0 flex-row items-center justify-between gap-1.5 pr-2.5",
-        avoidTrafficLights ? "pl-20" : "pl-2",
-        compactHeader ? "h-10 py-1" : "h-11 py-0",
-      )}
+      data-drag-region={titlebar ? "" : undefined}
+      className="h-10 shrink-0 flex-row items-center justify-between gap-1.5 py-1 pr-2.5 pl-2"
     >
       <div className="flex min-w-0 items-center gap-1.5">
         {tabs ?? <h2 className="min-w-0 truncate text-[13px] font-medium">{title}</h2>}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        {actions}
-        {menu && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="text-muted-foreground hover:text-foreground"
-                aria-label={t("coding.panelHeader.moreAria", { title })}
-                title={t("coding.panelHeader.more")}
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-max">
-              {menu}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          className="text-muted-foreground hover:text-foreground"
-          aria-label={expandLabel}
-          title={expandLabel}
-          onClick={onToggleExpand}
-        >
-          <ExpandIcon aria-hidden="true" />
-        </Button>
-      </div>
+      {(actions || menu) && (
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {actions}
+          {menu && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label={t("coding.panelHeader.moreAria", { title })}
+                  title={t("coding.panelHeader.more")}
+                >
+                  <Ellipsis aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-max">
+                {menu}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
     </SidebarHeader>
   );
   return titlebar ? createPortal(header, titlebar) : header;

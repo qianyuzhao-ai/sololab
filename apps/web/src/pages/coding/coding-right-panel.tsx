@@ -134,19 +134,15 @@ function revealTab(trigger: HTMLButtonElement | null) {
 export function CodingRightPanel({
   panelRef,
   open,
-  expanded,
   currentProject,
   titlebar,
-  onToggleExpand,
   onOpenInTerminal,
   onActiveTabKindChange,
 }: {
   panelRef?: Ref<CodingRightPanelHandle>;
   open: boolean;
-  expanded: boolean;
   currentProject?: string;
   titlebar: HTMLDivElement | null;
-  onToggleExpand: () => void;
   onOpenInTerminal: (project: string, dir: string) => void;
   onActiveTabKindChange?: (kind: RightTabKind) => void;
 }) {
@@ -777,9 +773,7 @@ export function CodingRightPanel({
   );
 
   const controls: CodingPanelControls = {
-    expanded,
     titlebar,
-    onToggleExpand,
   };
 
   return (

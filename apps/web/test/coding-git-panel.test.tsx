@@ -300,7 +300,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
+            <CodingGitPanel project="/repo/sololab" />
           </QueryClientProvider>,
         );
       });
@@ -442,7 +442,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
+            <CodingGitPanel project="/repo/sololab" />
           </QueryClientProvider>,
         );
       });
@@ -551,12 +551,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel
-              project="/repo/sololab"
-              initialView="uncommitted"
-              expanded={false}
-              onToggleExpand={() => {}}
-            />
+            <CodingGitPanel project="/repo/sololab" initialView="uncommitted" />
           </QueryClientProvider>,
         );
       });
@@ -639,7 +634,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
+            <CodingGitPanel project="/repo/sololab" />
           </QueryClientProvider>,
         );
       });
@@ -701,7 +696,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
+            <CodingGitPanel project="/repo/sololab" />
           </QueryClientProvider>,
         );
       });
@@ -784,7 +779,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
+            <CodingGitPanel project="/repo/sololab" />
           </QueryClientProvider>,
         );
       });
