@@ -3430,7 +3430,6 @@ export function CodingWorkspace({
             currentProject={currentProject}
             titlebar={null}
             onToggleExpand={() => setRightExpanded((value) => !value)}
-            onClose={hideRightPanel}
             onActiveTabKindChange={setActiveRightTabKind}
             onOpenInTerminal={(targetProject, dir) =>
               openRightFeature("terminal", {

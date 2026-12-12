@@ -1018,7 +1018,6 @@ export function CodingGitPanel({
         {showHeader && (
           <CodingPanelHeader
             title="Git"
-            closeLabel={t("git.panel.closeRightPanel")}
             {...controls}
             tabs={
               headerTabs ??

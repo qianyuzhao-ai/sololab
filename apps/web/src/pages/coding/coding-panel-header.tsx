@@ -1,4 +1,4 @@
-import { Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
+import { Ellipsis, Maximize2, Minimize2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../components/ui/button.tsx";
@@ -16,29 +16,24 @@ export type CodingPanelControls = {
   expanded: boolean;
   titlebar?: HTMLDivElement | null;
   onToggleExpand: () => void;
-  onClose: () => void;
 };
 
 export function CodingPanelHeader({
   title,
   titlebar,
-  closeLabel,
   tabs,
   actions,
   menu,
   expanded,
   onToggleExpand,
-  onClose,
 }: CodingPanelControls & {
   title: string;
-  closeLabel?: string;
   tabs?: ReactNode;
   /** 放在「更多」按钮左边的面板专属按钮。 */
   actions?: ReactNode;
   menu?: ReactNode;
 }) {
   const { t } = useT();
-  const resolvedCloseLabel = closeLabel ?? t("coding.panelHeader.close", { title });
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
   const expandLabel = expanded
     ? t("coding.panelHeader.exitFullscreen")
@@ -89,17 +84,6 @@ export function CodingPanelHeader({
           onClick={onToggleExpand}
         >
           <ExpandIcon aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          className="text-muted-foreground hover:text-foreground"
-          aria-label={resolvedCloseLabel}
-          title={resolvedCloseLabel}
-          onClick={onClose}
-        >
-          <X aria-hidden="true" />
         </Button>
       </div>
     </SidebarHeader>

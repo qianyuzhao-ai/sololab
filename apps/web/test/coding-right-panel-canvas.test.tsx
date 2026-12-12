@@ -204,7 +204,6 @@ describe("CodingRightPanel 画布功能页", () => {
               currentProject={undefined}
               titlebar={null}
               onToggleExpand={() => {}}
-              onClose={() => {}}
               onOpenInTerminal={() => {}}
             />
           </QueryClientProvider>,
@@ -280,7 +279,6 @@ describe("CodingRightPanel 画布功能页", () => {
               currentProject={undefined}
               titlebar={null}
               onToggleExpand={() => {}}
-              onClose={() => {}}
               onOpenInTerminal={() => {}}
             />
           </QueryClientProvider>,
@@ -355,7 +353,6 @@ describe("CodingRightPanel 画布功能页", () => {
               currentProject={undefined}
               titlebar={null}
               onToggleExpand={() => {}}
-              onClose={() => {}}
               onOpenInTerminal={() => {}}
             />
           </QueryClientProvider>,

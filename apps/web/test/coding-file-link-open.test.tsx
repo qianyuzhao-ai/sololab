@@ -143,12 +143,7 @@ describe("Markdown 文件链接与右侧文件面板联动", () => {
           <QueryClientProvider client={queryClient}>
             <div onClickCapture={handleClickCapture}>
               <Markdown text="修改见 [demo.ts](file:///repo/src/lib/demo.ts#L4)" />
-              <CodingFilesPanel
-                project="/repo"
-                expanded={false}
-                onToggleExpand={() => {}}
-                onClose={() => {}}
-              />
+              <CodingFilesPanel project="/repo" expanded={false} onToggleExpand={() => {}} />
             </div>
           </QueryClientProvider>,
         );

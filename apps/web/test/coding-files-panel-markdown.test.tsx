@@ -208,7 +208,6 @@ describe("CodingFilesPanel Markdown 源码/预览切换", () => {
               project={hoisted.projectRoot}
               expanded={false}
               onToggleExpand={() => {}}
-              onClose={() => {}}
             />
           </QueryClientProvider>,
         );
@@ -280,7 +279,6 @@ describe("CodingFilesPanel Markdown 源码/预览切换", () => {
               project={hoisted.projectRoot}
               expanded={false}
               onToggleExpand={() => {}}
-              onClose={() => {}}
             />
           </QueryClientProvider>,
         );
@@ -334,7 +332,6 @@ describe("CodingFilesPanel Markdown 源码/预览切换", () => {
               project={hoisted.projectRoot}
               expanded={false}
               onToggleExpand={() => {}}
-              onClose={() => {}}
             />
           </QueryClientProvider>,
         );

@@ -62,7 +62,6 @@ export default function CodingTerminal({
   const header = showHeader ? (
     <CodingPanelHeader
       title={t("coding.terminal.title")}
-      closeLabel={t("coding.panelHeader.collapseRight")}
       {...controls}
       tabs={headerTabs}
       menu={

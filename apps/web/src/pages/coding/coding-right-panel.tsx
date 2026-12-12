@@ -138,7 +138,6 @@ export function CodingRightPanel({
   currentProject,
   titlebar,
   onToggleExpand,
-  onClose,
   onOpenInTerminal,
   onActiveTabKindChange,
 }: {
@@ -148,7 +147,6 @@ export function CodingRightPanel({
   currentProject?: string;
   titlebar: HTMLDivElement | null;
   onToggleExpand: () => void;
-  onClose: () => void;
   onOpenInTerminal: (project: string, dir: string) => void;
   onActiveTabKindChange?: (kind: RightTabKind) => void;
 }) {
@@ -782,7 +780,6 @@ export function CodingRightPanel({
     expanded,
     titlebar,
     onToggleExpand,
-    onClose,
   };
 
   return (
@@ -1055,17 +1052,9 @@ function LoadingTabFallback({
   headerTabs: ReactNode;
   children: string;
 } & CodingPanelControls) {
-  const { t } = useT();
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {showHeader && (
-        <CodingPanelHeader
-          title={title}
-          closeLabel={t("coding.panelHeader.collapseRight")}
-          tabs={headerTabs}
-          {...controls}
-        />
-      )}
+      {showHeader && <CodingPanelHeader title={title} tabs={headerTabs} {...controls} />}
       <p role="status" className="p-3 text-sm text-muted-foreground">
         {children}
       </p>
@@ -1146,12 +1135,7 @@ function RightPanelLauncher({
       className="flex h-full min-h-0 flex-col bg-background"
     >
       {showHeader && (
-        <CodingPanelHeader
-          title={t("coding.rightPanel.title")}
-          closeLabel={t("coding.panelHeader.collapseRight")}
-          tabs={headerTabs}
-          {...controls}
-        />
+        <CodingPanelHeader title={t("coding.rightPanel.title")} tabs={headerTabs} {...controls} />
       )}
       <div className="@container flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
         <div className="flex w-full max-w-lg flex-col gap-3.5">

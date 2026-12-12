@@ -140,7 +140,6 @@ export function CodingNotesPanel({
         {showHeader && (
           <CodingPanelHeader
             title={t("coding.notesPanel.title")}
-            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={
               headerTabs ??

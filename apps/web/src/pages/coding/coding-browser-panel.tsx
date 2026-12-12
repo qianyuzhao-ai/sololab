@@ -809,7 +809,6 @@ export function CodingBrowserPanel({
         {showHeader && (
           <CodingPanelHeader
             title={t("coding.browser.title")}
-            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={headerTabs}
             menu={

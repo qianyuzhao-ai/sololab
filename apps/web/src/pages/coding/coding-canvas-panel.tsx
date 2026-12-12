@@ -59,7 +59,6 @@ export function CodingCanvasPanel({
         {showHeader && (
           <CodingPanelHeader
             title={t("coding.canvasPanel.title")}
-            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={
               headerTabs ??

@@ -378,7 +378,6 @@ export function CodingFilesPanel({
         {showHeader && (
           <CodingPanelHeader
             title={t("coding.files.title")}
-            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={headerTabs}
             menu={

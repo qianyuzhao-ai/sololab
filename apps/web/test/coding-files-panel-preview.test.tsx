@@ -209,7 +209,6 @@ describe("CodingFilesPanel 常见图像、PDF 与音视频预览", () => {
               project={hoisted.projectRoot}
               expanded={false}
               onToggleExpand={() => {}}
-              onClose={() => {}}
             />
           </QueryClientProvider>,
         );
@@ -311,7 +310,6 @@ describe("CodingFilesPanel 常见图像、PDF 与音视频预览", () => {
               project={hoisted.projectRoot}
               expanded={false}
               onToggleExpand={() => {}}
-              onClose={() => {}}
             />
           </QueryClientProvider>,
         );

@@ -300,12 +300,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel
-              project="/repo/sololab"
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
           </QueryClientProvider>,
         );
       });
@@ -447,12 +442,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel
-              project="/repo/sololab"
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
           </QueryClientProvider>,
         );
       });
@@ -566,7 +556,6 @@ describe("CodingGitPanel 完整交互", () => {
               initialView="uncommitted"
               expanded={false}
               onToggleExpand={() => {}}
-              onClose={() => {}}
             />
           </QueryClientProvider>,
         );
@@ -650,12 +639,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel
-              project="/repo/sololab"
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
           </QueryClientProvider>,
         );
       });
@@ -717,12 +701,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel
-              project="/repo/sololab"
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
           </QueryClientProvider>,
         );
       });
@@ -805,12 +784,7 @@ describe("CodingGitPanel 完整交互", () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <CodingGitPanel
-              project="/repo/sololab"
-              expanded={false}
-              onToggleExpand={() => {}}
-              onClose={() => {}}
-            />
+            <CodingGitPanel project="/repo/sololab" expanded={false} onToggleExpand={() => {}} />
           </QueryClientProvider>,
         );
       });
