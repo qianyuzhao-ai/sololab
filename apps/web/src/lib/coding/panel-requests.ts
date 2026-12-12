@@ -32,7 +32,7 @@ export type TerminalRequest = { project: string; title: string; command: string 
 export const terminalRequests = mailbox<TerminalRequest>();
 
 /** 在内置浏览器里新开一个标签。 */
-export type BrowserRequest = { url: string };
+export type BrowserRequest = { url: string; project?: string };
 export const browserRequests = mailbox<BrowserRequest>();
 
 /** 在文件面板里打开项目里的一个文件，可以带行号。 */
@@ -51,7 +51,11 @@ export const attachmentRequests = mailbox<AttachmentRequest>();
  * 往当前会话的输入框里填一段字（比如浏览器的报错），由人看过再发。
  * project 给了就只填给那个项目的会话；不给就填给现在开着的会话（笔记不属于任何项目）。
  */
-export type ComposerRequest = { project?: string; text: string };
+export type ComposerRequest = {
+  project?: string;
+  text: string;
+  attachments?: { path: string; kind: "file" | "folder" | "image" }[];
+};
 export const composerRequests = mailbox<ComposerRequest>();
 
 /** 把本地 MCP 或具体笔记挂到当前会话输入框上方的 `@` 标签里。 */

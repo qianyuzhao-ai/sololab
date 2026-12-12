@@ -4,8 +4,12 @@
  */
 import type {
   AttachmentKind,
+  BrowserChatCaptureResult,
   BrowserControlEvent,
+  BrowserEmulationInput,
+  BrowserEmulationState,
   BrowserEvent,
+  BrowserPickedElement,
   BrowserRect,
   DesktopNotificationClickEvent,
   DesktopNotificationInput,
@@ -178,17 +182,48 @@ export function browserGo(id: string, delta: -1 | 1): Promise<void> {
   return desktop().browser.go(id, delta);
 }
 
-export function browserReload(id: string): Promise<void> {
-  return desktop().browser.reload(id);
+export function browserReload(id: string, ignoreCache?: boolean): Promise<void> {
+  return desktop().browser.reload(id, ignoreCache);
+}
+
+export function browserStop(id: string): Promise<void> {
+  return desktop().browser.stop(id);
+}
+
+export function browserSetZoom(id: string, factor: number): Promise<number> {
+  return desktop().browser.setZoom(id, factor);
+}
+
+export function browserSetEmulation(
+  id: string,
+  input: BrowserEmulationInput,
+): Promise<BrowserEmulationState> {
+  return desktop().browser.setEmulation(id, input);
+}
+
+export function browserToggleDevTools(id: string): Promise<boolean> {
+  return desktop().browser.toggleDevTools(id);
+}
+
+export function browserPickElement(id: string): Promise<BrowserPickedElement | null> {
+  return desktop().browser.pickElement(id);
+}
+
+export function browserCancelPickElement(id: string): Promise<void> {
+  return desktop().browser.cancelPickElement(id);
+}
+
+export function browserCaptureForChat(id: string): Promise<BrowserChatCaptureResult> {
+  return desktop().browser.captureForChat(id);
 }
 
 export function browserClose(id: string): Promise<void> {
   return desktop().browser.close(id);
 }
 
-/** 清掉内置浏览器的 cookie 和网站数据（整个浏览器分区，不碰 App 自己的数据）。 */
-export function browserClearData(): Promise<void> {
-  return desktop().browser.clearData();
+/** 清掉内置浏览器的 cookie 和网站数据；传 origin 时仅清理对应站点，否则清理整个浏览器分区。 */
+export function browserClearData(origin?: string): Promise<void> {
+  return desktop().browser.clearData(origin);
 }
 
 /** 本机这个端口有没有服务在听。查不了就当没有。 */

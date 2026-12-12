@@ -56,11 +56,17 @@ export type ContextSkillItem = {
 };
 
 export type ContextMcpServerItem = {
-  /** 与缓存探测和前端 `probes` 一致的键：内置为 id，外部为 `ext:<id>`。 */
+  /** 与缓存探测和前端 `probes` 一致的键：内置为 id，外部为 `ext:<id>`，CLI 原生为 `cli:<id>`。 */
   key: string;
   id: string;
   name: string;
-  source: "builtin" | "external";
+  source: "builtin" | "external" | "cli";
+  /** CLI 原生 MCP 的来源说明，如 `Antigravity · figma`、`Claude Code`。 */
+  sourceLabel?: string;
+  /** CLI 原生 MCP 的配置文件路径，用于在预算明细行直接点击定位。 */
+  configPath?: string;
+  /** 是否为只读项（CLI 原生 MCP 在 SoloLab 内不提供启停开关）。 */
+  readOnly?: boolean;
   builtinId?: BuiltinMcpId;
   transport: "http" | ExternalMcpTransport;
   enabled: boolean;

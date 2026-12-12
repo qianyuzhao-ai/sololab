@@ -378,40 +378,8 @@ export function CodingFilesPanel({
         {showHeader && (
           <CodingPanelHeader
             title={t("coding.files.title")}
-            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={headerTabs}
-            actions={
-              <>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label={t("coding.files.collapseAll")}
-                  title={t("coding.files.collapseAll")}
-                  disabled={!expanded.size}
-                  onClick={() => setExpanded(new Set())}
-                >
-                  <ChevronsDownUp aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t("coding.files.fileTree")}
-                  aria-pressed={prefs.treeOpen}
-                  title={t("coding.files.fileTree")}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground",
-                    prefs.treeOpen && "bg-accent text-foreground",
-                  )}
-                  onClick={() => setPref("treeOpen", !prefs.treeOpen)}
-                >
-                  <List aria-hidden="true" />
-                </Button>
-              </>
-            }
             menu={
               <>
                 <DropdownMenuItem onSelect={focusFilter}>
@@ -523,47 +491,81 @@ export function CodingFilesPanel({
             }
           />
         )}
+        <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 px-2">
+          {tabs.length ? (
+            <div
+              role="tablist"
+              aria-label={t("coding.files.openTabsAria")}
+              className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+            >
+              {tabs.map((tab) => (
+                <FileTabButton
+                  key={tab.path}
+                  tab={tab}
+                  active={tab.path === active}
+                  dirty={dirty.has(tab.path)}
+                  onSelect={() => setActive(tab.path)}
+                  onPin={() => pinTab(tab.path)}
+                  onClose={() => void closeTab(tab.path)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1" />
+          )}
+          {/* 文件面板工具区：放全部折叠、文件树开关等按钮，右上角只留通用控制按钮。 */}
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={t("coding.files.collapseAll")}
+              title={t("coding.files.collapseAll")}
+              disabled={!expanded.size}
+              onClick={() => setExpanded(new Set())}
+            >
+              <ChevronsDownUp aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t("coding.files.fileTree")}
+              aria-pressed={prefs.treeOpen}
+              title={t("coding.files.fileTree")}
+              className={cn(
+                "text-muted-foreground hover:text-foreground",
+                prefs.treeOpen && "bg-accent text-foreground",
+              )}
+              onClick={() => setPref("treeOpen", !prefs.treeOpen)}
+            >
+              <List aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
         <div className="@container relative flex min-h-0 flex-1">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {tabs.length ? (
-              <>
-                <div
-                  role="tablist"
-                  aria-label={t("coding.files.openTabsAria")}
-                  className="no-scrollbar flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/60 px-2"
-                >
-                  {tabs.map((tab) => (
-                    <FileTabButton
-                      key={tab.path}
-                      tab={tab}
-                      active={tab.path === active}
-                      dirty={dirty.has(tab.path)}
-                      onSelect={() => setActive(tab.path)}
-                      onPin={() => pinTab(tab.path)}
-                      onClose={() => void closeTab(tab.path)}
-                    />
-                  ))}
-                </div>
-                {tabs.map((tab) => (
-                  <FileEditor
-                    key={tab.path}
-                    project={project}
-                    path={tab.path}
-                    visible={tab.path === active}
-                    options={editorOptions}
-                    autoSave={prefs.autoSave}
-                    defaultMarkdownView={prefs.markdownView}
-                    onMarkdownViewChange={(mode) => setPref("markdownView", mode)}
-                    reveal={reveal[tab.path]}
-                    onEdit={pinTab}
-                    onDirtyChange={setTabDirty}
-                    registerSave={(save) => {
-                      if (save) savers.current.set(tab.path, save);
-                      else savers.current.delete(tab.path);
-                    }}
-                  />
-                ))}
-              </>
+              tabs.map((tab) => (
+                <FileEditor
+                  key={tab.path}
+                  project={project}
+                  path={tab.path}
+                  visible={tab.path === active}
+                  options={editorOptions}
+                  autoSave={prefs.autoSave}
+                  defaultMarkdownView={prefs.markdownView}
+                  onMarkdownViewChange={(mode) => setPref("markdownView", mode)}
+                  reveal={reveal[tab.path]}
+                  onEdit={pinTab}
+                  onDirtyChange={setTabDirty}
+                  registerSave={(save) => {
+                    if (save) savers.current.set(tab.path, save);
+                    else savers.current.delete(tab.path);
+                  }}
+                />
+              ))
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
                 <div className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-surface-elevated/60 text-muted-foreground">

@@ -7,8 +7,10 @@ import {
   type BrowserMcpController,
   type BrowserTabInfo,
   formatConsoleEntries,
+  formatNetworkEntries,
   formatSnapshotText,
   parseKeyCombo,
+  shouldSurfaceNetworkError,
 } from "../src/main/browser-page-scripts.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -97,6 +99,23 @@ function createFakeController() {
       title: "提交成功",
       clicked: { x: 100, y: 200, tag: "button", text: "登录" },
     })),
+    hover: vi.fn(async () => ({
+      tabId: "tab-1",
+      url: "https://example.com",
+      title: "示例页面",
+      hovered: { x: 100, y: 200, tag: "button", text: "登录" },
+    })),
+    resizeViewport: vi.fn(async ({ width, height, colorScheme }) => ({
+      tabId: "tab-1",
+      url: "https://example.com",
+      mode: "emulated" as const,
+      width: width ?? 390,
+      height: height ?? 844,
+      scale: 0.85,
+      mobile: true,
+      colorScheme: colorScheme ?? ("dark" as const),
+      reducedMotion: "auto" as const,
+    })),
     typeText: vi.fn(async ({ text, submit }) => ({
       tabId: "tab-1",
       url: "https://example.com",
@@ -134,6 +153,23 @@ function createFakeController() {
           line: 12,
           pageUrl: "https://example.com",
           at: 1000,
+        },
+      ],
+      totalCount: 1,
+    })),
+    readNetwork: vi.fn(async () => ({
+      tabId: "tab-1",
+      url: "https://example.com",
+      entries: [
+        {
+          method: "POST",
+          url: "https://example.com/api/login",
+          resourceType: "xhr",
+          status: 500,
+          failed: true,
+          durationMs: 36,
+          pageUrl: "https://example.com",
+          at: 1050,
         },
       ],
       totalCount: 1,
@@ -233,11 +269,52 @@ describe("内置浏览器页面脚本工具", () => {
     );
     expect(consoleText).toContain("最近 1/3 条控制台消息");
     expect(consoleText).toContain("[error] Failed to fetch (main.ts:9)");
+
+    expect(
+      shouldSurfaceNetworkError({
+        url: "http://localhost:3000/favicon.ico",
+        resourceType: "image",
+        status: 404,
+      }),
+    ).toBe(false);
+    expect(
+      shouldSurfaceNetworkError({
+        url: "http://localhost:3000/api/user",
+        resourceType: "xhr",
+        errorText: "net::ERR_ABORTED",
+      }),
+    ).toBe(false);
+    expect(
+      shouldSurfaceNetworkError({
+        url: "http://localhost:3000/api/user",
+        resourceType: "xhr",
+        status: 500,
+      }),
+    ).toBe(true);
+
+    const netText = formatNetworkEntries(
+      "t1",
+      "http://localhost:3000",
+      [
+        {
+          method: "GET",
+          url: "http://localhost:3000/api/user",
+          resourceType: "xhr",
+          status: 500,
+          failed: true,
+          durationMs: 25,
+          pageUrl: "http://localhost:3000",
+          at: 2,
+        },
+      ],
+      1,
+    );
+    expect(netText).toContain("✗ [500] GET http://localhost:3000/api/user (xhr, 25ms)");
   });
 });
 
 describe("内置浏览器的 MCP 服务", () => {
-  it("暴露完整 14 个工具，支持打开、快照、截图、交互与调试", async () => {
+  it("暴露完整 17 个工具，支持打开、快照、截图、悬停、视口切换、交互与控制台/网络调试", async () => {
     const { controller, client, call } = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
@@ -245,10 +322,13 @@ describe("内置浏览器的 MCP 服务", () => {
       "browser_close_tab",
       "browser_console",
       "browser_evaluate",
+      "browser_hover",
       "browser_list_tabs",
       "browser_navigate",
+      "browser_network",
       "browser_open",
       "browser_press_key",
+      "browser_resize",
       "browser_screenshot",
       "browser_scroll",
       "browser_select_tab",
@@ -303,6 +383,15 @@ describe("内置浏览器的 MCP 服务", () => {
     expect(clicked.isError).toBe(false);
     expect(clicked.text).toContain("已点击");
 
+    const hovered = await call("browser_hover", { ref: "e2" });
+    expect(hovered.isError).toBe(false);
+    expect(hovered.text).toContain("已悬停在");
+
+    const resized = await call("browser_resize", { preset: "mobile", color_scheme: "dark" });
+    expect(resized.isError).toBe(false);
+    expect(resized.text).toContain("390x844");
+    expect(resized.text).toContain("主题=dark");
+
     const typed = await call("browser_type", { ref: "e1", text: "hello", submit: true });
     expect(typed.isError).toBe(false);
     expect(typed.text).toContain("已按回车提交");
@@ -322,6 +411,10 @@ describe("内置浏览器的 MCP 服务", () => {
     const consoleRes = await call("browser_console", { level: "error" });
     expect(consoleRes.isError).toBe(false);
     expect(consoleRes.text).toContain("Uncaught ReferenceError");
+
+    const networkRes = await call("browser_network", { only_errors: true, resource_type: "fetch" });
+    expect(networkRes.isError).toBe(false);
+    expect(networkRes.text).toContain("[500] POST https://example.com/api/login");
 
     const evalRes = await call("browser_evaluate", { expression: "document.title" });
     expect(evalRes.isError).toBe(false);

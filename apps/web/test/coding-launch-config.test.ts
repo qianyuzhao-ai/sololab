@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  detectPackageManagerFromFiles,
+  detectPackageServers,
   normalizeAddress,
   parseLaunchConfig,
+  removeLaunchServer,
   serializeLaunchConfig,
   serverCommand,
   splitCommandLine,
@@ -48,6 +51,14 @@ describe("launch.json", () => {
   it("地址栏输入补全成网址", () => {
     expect(normalizeAddress("localhost:5173/login")).toBe("http://localhost:5173/login");
     expect(normalizeAddress("3000")).toBe("http://localhost:3000/");
+    expect(normalizeAddress(":3000")).toBe("http://localhost:3000/");
+    expect(normalizeAddress(":5173/dashboard")).toBe("http://localhost:5173/dashboard");
+    expect(normalizeAddress("3000/api/health")).toBe("http://localhost:3000/api/health");
+    expect(normalizeAddress("app.localhost:3000/settings")).toBe(
+      "http://app.localhost:3000/settings",
+    );
+    expect(normalizeAddress("demo.local:8080")).toBe("http://demo.local:8080");
+    expect(normalizeAddress("70000")).toBeUndefined();
     expect(normalizeAddress("example.com")).toBe("https://example.com");
     expect(normalizeAddress("http://a.test")).toBe("http://a.test");
     expect(normalizeAddress("随便写写")).toBeUndefined();
@@ -96,5 +107,54 @@ describe("launch.json", () => {
       }),
     );
     expect(fresh.configurations).toHaveLength(1);
+
+    const renamed = JSON.parse(
+      upsertLaunchServer(
+        original,
+        {
+          name: "web",
+          runtimeExecutable: "pnpm",
+          runtimeArgs: ["dev:web"],
+          port: 4000,
+        },
+        "dev",
+      ),
+    );
+    expect(renamed.configurations[0]).toMatchObject({
+      name: "web",
+      port: 4000,
+      autoPort: true,
+    });
+
+    const removed = JSON.parse(removeLaunchServer(JSON.stringify(renamed), "web"));
+    expect(removed.extra).toBe(true);
+    expect(removed.configurations).toEqual([{ name: "怪条目", type: "node" }]);
+  });
+
+  it("自动识别项目锁文件与 package.json 里的常见 Web 开发脚本和端口", () => {
+    expect(detectPackageManagerFromFiles(["package.json", "yarn.lock"])).toBe("yarn");
+    expect(detectPackageManagerFromFiles(["package.json", "bun.lock"])).toBe("bun");
+    expect(detectPackageManagerFromFiles(["package.json", "package-lock.json"])).toBe("npm");
+    expect(detectPackageManagerFromFiles(["package.json"])).toBe("pnpm");
+
+    const detected = detectPackageServers(
+      JSON.stringify({
+        packageManager: "pnpm@10.0.0",
+        scripts: {
+          dev: "vite",
+          "dev:desktop": "concurrently vite electron",
+          storybook: "storybook dev -p 6008 --no-open",
+          preview: "vite preview --port 4200",
+          build: "vite build",
+          test: "vitest run",
+          lint: "biome check",
+        },
+      }),
+    );
+    expect(detected).toEqual([
+      { name: "dev", runtimeExecutable: "pnpm", runtimeArgs: ["dev"], port: 5173 },
+      { name: "storybook", runtimeExecutable: "pnpm", runtimeArgs: ["storybook"], port: 6008 },
+      { name: "preview", runtimeExecutable: "pnpm", runtimeArgs: ["preview"], port: 4200 },
+    ]);
   });
 });

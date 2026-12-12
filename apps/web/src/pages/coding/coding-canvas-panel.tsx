@@ -59,7 +59,6 @@ export function CodingCanvasPanel({
         {showHeader && (
           <CodingPanelHeader
             title={t("coding.canvasPanel.title")}
-            closeLabel={t("coding.panelHeader.collapseRight")}
             {...controls}
             tabs={
               headerTabs ??
@@ -69,69 +68,6 @@ export function CodingCanvasPanel({
                   <span className="truncate">{title}</span>
                 </h2>
               ) : undefined)
-            }
-            actions={
-              <>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label={t("coding.canvasPanel.mentionAria")}
-                  title={t("coding.canvasPanel.mentionTitle")}
-                  disabled={!isDesktop || !current}
-                  onClick={() => {
-                    // 把当前画布作为 @ 内联标签插入到输入框正文，发送时自动带上画布 id 让 Agent 走画布 MCP 读写。
-                    if (current) {
-                      mentionRequests.send({
-                        kind: "canvas",
-                        id: current.id,
-                        title: current.title,
-                      });
-                    }
-                  }}
-                >
-                  <MessageSquareQuote aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={
-                    viewMode
-                      ? t("coding.canvasPanel.previewDisable")
-                      : t("coding.canvasPanel.previewEnable")
-                  }
-                  aria-pressed={viewMode}
-                  title={
-                    viewMode
-                      ? t("coding.canvasPanel.previewDisable")
-                      : t("coding.canvasPanel.previewEnable")
-                  }
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground",
-                    viewMode && "bg-accent text-foreground",
-                  )}
-                  onClick={() => setViewMode((enabled) => !enabled)}
-                >
-                  <Eye aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t("coding.canvasPanel.list")}
-                  aria-pressed={listOpen}
-                  title={t("coding.canvasPanel.list")}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground",
-                    listOpen && "bg-accent text-foreground",
-                  )}
-                  onClick={() => setListOpen((open) => !open)}
-                >
-                  <List aria-hidden="true" />
-                </Button>
-              </>
             }
             menu={
               <DropdownMenuItem
@@ -145,15 +81,85 @@ export function CodingCanvasPanel({
             }
           />
         )}
+        {/* 画布面板工具栏：展示当前画布标题，右侧放 @引用、只读预览、画布列表等控制按钮。 */}
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5">
+          <div
+            className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-foreground"
+            title={title ?? t("coding.canvasPanel.title")}
+          >
+            <PenTool aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{title ?? t("coding.canvasPanel.title")}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={t("coding.canvasPanel.mentionAria")}
+              title={t("coding.canvasPanel.mentionTitle")}
+              disabled={!isDesktop || !current}
+              onClick={() => {
+                // 把当前画布作为 @ 内联标签插入到输入框正文，发送时自动带上画布 id 让 Agent 走画布 MCP 读写。
+                if (current) {
+                  mentionRequests.send({
+                    kind: "canvas",
+                    id: current.id,
+                    title: current.title,
+                  });
+                }
+              }}
+            >
+              <MessageSquareQuote aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={
+                viewMode
+                  ? t("coding.canvasPanel.previewDisable")
+                  : t("coding.canvasPanel.previewEnable")
+              }
+              aria-pressed={viewMode}
+              title={
+                viewMode
+                  ? t("coding.canvasPanel.previewDisable")
+                  : t("coding.canvasPanel.previewEnable")
+              }
+              className={cn(
+                "text-muted-foreground hover:text-foreground",
+                viewMode && "bg-accent text-foreground",
+              )}
+              onClick={() => setViewMode((enabled) => !enabled)}
+            >
+              <Eye aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t("coding.canvasPanel.list")}
+              aria-pressed={listOpen}
+              title={t("coding.canvasPanel.list")}
+              className={cn(
+                "text-muted-foreground hover:text-foreground",
+                listOpen && "bg-accent text-foreground",
+              )}
+              onClick={() => setListOpen((open) => !open)}
+            >
+              <List aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
         {/* 切到独立画布页时这里不渲染：Coding 页只是藏起来没卸载，切回来时按本标签记住的画布重读最新内容。 */}
         {module === "coding" && (
           <CanvasWorkspace
             sidebarOpen={listOpen}
             sidebarClassName="w-52 border-border/60"
             visible={visible}
-            compact={!controls.expanded}
+            compact
             viewModeEnabled={viewMode}
-            refreshKey={controls.expanded}
             initialCanvasId={lastCanvasIdRef.current}
             avoidCanvasIds={avoidCanvasIds}
             onSelectedChange={(canvas) => {

@@ -14,6 +14,7 @@ import {
   type BrowserMcpController,
   type BrowserScreenshotResult,
   formatConsoleEntries,
+  formatNetworkEntries,
   formatSnapshotText,
 } from "./browser-page-scripts.ts";
 
@@ -29,9 +30,9 @@ const INSTRUCTIONS = `这是用户在 SoloLab Coding 工作台右侧栏里的内
 
 建议配合方式：
 - 先调 browser_list_tabs 看已有标签页；没有想看的页面时调 browser_open 打开网址（会自动在右侧栏展开）。
-- 看页面结构与交互元素优先用 browser_snapshot：它会返回页面文本以及每个可见可交互元素的编号（[e1]、[e2]…）；确认视觉排版、样式或图像内容时再调 browser_screenshot。
-- 点击、输入或滚动时优先传 browser_snapshot 返回的 ref（如 "e3"）；只有没有 ref 时再用 CSS selector 或像素坐标。
-- 页面出问题或接口报错时，先调 browser_console 查看控制台日志和加载失败信息，再用 browser_evaluate 读取需要进一步检查的 DOM 或状态。`;
+- 看页面结构与交互元素优先用 browser_snapshot：它会返回页面文本以及每个可见可交互元素的编号（[e1]、[e2]…，自动穿透开放 Shadow DOM 与同源 iframe）；确认视觉排版、样式或图像内容时再调 browser_screenshot。
+- 点击、悬停、输入或滚动时优先传 browser_snapshot 返回的 ref（如 "e3"）；需要验证响应式断点（如 320 / 390 / 768 / 1280）或网页浅色/深色主题时调 browser_resize。
+- 页面出问题或接口报错时，先调 browser_console 查看控制台报错、调 browser_network 查看失败的 HTTP 请求，再用 browser_evaluate 读取需要进一步检查的 DOM 或状态。`;
 
 type ToolContent =
   | { type: "text"; text: string }
@@ -349,6 +350,112 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
   );
 
   server.registerTool(
+    "browser_hover",
+    {
+      title: "悬停页面元素",
+      description: `${PREFIX}把鼠标移动到 ref（来自 browser_snapshot）、CSS selector 或视口坐标 (x, y) 上悬停，用于触发 Tooltip、下拉菜单或 :hover 悬浮样式。`,
+      inputSchema: {
+        tab_id: tabIdSchema,
+        ref: z.string().optional().describe("来自 browser_snapshot 的元素引用，如 e3"),
+        selector: z.string().optional().describe("CSS 选择器"),
+        x: z.number().optional().describe("视口 X 坐标（像素，与 y 成对使用）"),
+        y: z.number().optional().describe("视口 Y 坐标（像素，与 x 成对使用）"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
+    },
+    (args) =>
+      result(async () => {
+        const res = await getController().hover({
+          tabId: args.tab_id,
+          ref: args.ref,
+          selector: args.selector,
+          x: args.x,
+          y: args.y,
+        });
+        const label = res.hovered.text
+          ? `「${res.hovered.text}」`
+          : res.hovered.tag
+            ? `<${res.hovered.tag}>`
+            : "";
+        return `已悬停在 ${label} (${res.hovered.x}, ${res.hovered.y})，当前页面：${res.url}`;
+      }),
+  );
+
+  server.registerTool(
+    "browser_resize",
+    {
+      title: "切换视口尺寸与网页主题",
+      description: `${PREFIX}切换标签页的真实 CSS 视口尺寸（支持响应式/手机/平板/桌面预设或自定义宽高，窄侧栏内自动等比缩放）及网页独立深浅色（prefers-color-scheme）、减弱动画模拟。`,
+      inputSchema: {
+        tab_id: tabIdSchema,
+        preset: z
+          .enum(["responsive", "mobile-sm", "mobile", "tablet", "desktop", "wide"])
+          .optional()
+          .describe(
+            "预设尺寸：responsive（跟随面板）、mobile-sm（320x568）、mobile（390x844）、tablet（768x1024）、desktop（1280x800）、wide（1440x900）",
+          ),
+        width: z
+          .number()
+          .int()
+          .min(200)
+          .max(7680)
+          .optional()
+          .describe("自定义视口宽度（像素，需与 height 同时传入）"),
+        height: z
+          .number()
+          .int()
+          .min(200)
+          .max(7680)
+          .optional()
+          .describe("自定义视口高度（像素，需与 width 同时传入）"),
+        mobile: z
+          .boolean()
+          .optional()
+          .describe("是否模拟移动端触屏与移动 UA（未传时按宽度自动推断）"),
+        color_scheme: z
+          .enum(["auto", "light", "dark"])
+          .optional()
+          .describe("独立模拟网页 prefers-color-scheme：auto、light 或 dark"),
+        reduced_motion: z
+          .enum(["auto", "reduce", "no-preference"])
+          .optional()
+          .describe("独立模拟网页 prefers-reduced-motion"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      result(async () => {
+        const res = await getController().resizeViewport({
+          tabId: args.tab_id,
+          preset: args.preset,
+          width: args.width,
+          height: args.height,
+          mobile: args.mobile,
+          colorScheme: args.color_scheme,
+          reducedMotion: args.reduced_motion,
+        });
+        const extras = [
+          res.mode === "emulated" ? (res.mobile ? "移动端触屏" : "桌面端") : "响应式",
+          res.scale < 0.995 ? `缩放 ${Math.round(res.scale * 100)}%` : "",
+          res.colorScheme !== "auto" ? `主题=${res.colorScheme}` : "",
+          res.reducedMotion !== "auto" ? `动画=${res.reducedMotion}` : "",
+        ]
+          .filter(Boolean)
+          .join("，");
+        return `已调整标签页 ${res.tabId} 视口为 ${res.width}x${res.height}（${extras}）`;
+      }),
+  );
+
+  server.registerTool(
     "browser_type",
     {
       title: "输入文本或选择选项",
@@ -510,6 +617,43 @@ function buildServer(getController: () => BrowserMcpController): McpServer {
           clear: args.clear,
         });
         return formatConsoleEntries(res.tabId, res.url, res.entries, res.totalCount);
+      }),
+  );
+
+  server.registerTool(
+    "browser_network",
+    {
+      title: "读取网络请求记录",
+      description: `${PREFIX}读取标签页收集的 HTTP 网络请求与接口失败报错（状态码、耗时、资源类型与网络错误）。`,
+      inputSchema: {
+        tab_id: tabIdSchema,
+        only_errors: z
+          .boolean()
+          .optional()
+          .describe("是否只看失败请求（HTTP 4xx/5xx 或网络断连），默认 false"),
+        resource_type: z
+          .string()
+          .optional()
+          .describe("可选资源类型过滤，如 xhr / fetch / script / stylesheet / mainFrame"),
+        limit: z.number().int().positive().optional().describe("最多返回最近几条，默认 50"),
+        clear: z.boolean().optional().describe("读取后是否清空网络请求缓存，默认 false"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      result(async () => {
+        const res = await getController().readNetwork({
+          tabId: args.tab_id,
+          onlyErrors: args.only_errors,
+          resourceType: args.resource_type,
+          limit: args.limit,
+          clear: args.clear,
+        });
+        return formatNetworkEntries(res.tabId, res.url, res.entries, res.totalCount);
       }),
   );
 

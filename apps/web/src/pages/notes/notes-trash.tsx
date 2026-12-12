@@ -1,6 +1,6 @@
 import type { TrashedPage } from "@sololab/desktop/api";
 import { Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ScrollShadow } from "../../components/scroll-shadow.tsx";
 import {
   AlertDialog,
@@ -54,6 +54,7 @@ export function NotesTrashPage({
   revision,
   onRestore,
   onPurge,
+  headerActions,
 }: {
   load: () => Promise<TrashedPage[]>;
   /** 外面的页面一有变化就换一个值（比如直接传页面树），这里跟着重新查。 */
@@ -61,6 +62,8 @@ export function NotesTrashPage({
   onRestore: (id: string) => Promise<void>;
   /** 彻底删除，回不来。这里已经问过确认了。 */
   onPurge: (id: string) => Promise<void>;
+  /** 外层容器（如 Coding 右侧笔记面板）附加在顶栏最右侧的按钮。 */
+  headerActions?: ReactNode;
 }) {
   const { t, locale } = useT();
   // undefined 是还在查，null 是没查出来。
@@ -94,8 +97,9 @@ export function NotesTrashPage({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-11 shrink-0 items-center border-b border-border/60 px-4">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4">
         <h1 className="text-sm font-medium">{t("notes.trash.title")}</h1>
+        {headerActions && <div className="flex shrink-0 items-center gap-1">{headerActions}</div>}
       </header>
       <ScrollShadow className="flex-1" aria-label={t("notes.trash.title")}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 pt-10 pb-10">

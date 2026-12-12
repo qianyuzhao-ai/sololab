@@ -20,6 +20,7 @@ export function NotePaneLayout({
   wordCount = 0,
   contentWidth,
   onContentWidthChange,
+  headerActions,
   children,
 }: {
   /** 从最外层到当前页：前面是上级页面，最后一个是当前页。 */
@@ -34,6 +35,8 @@ export function NotePaneLayout({
   wordCount?: number;
   contentWidth?: ContentWidth;
   onContentWidthChange?: (width: ContentWidth) => void;
+  /** 外层容器（如 Coding 右侧笔记面板）附加在顶栏最右侧的按钮。 */
+  headerActions?: ReactNode;
   children: ReactNode;
 }) {
   const { t, locale } = useT();
@@ -61,6 +64,7 @@ export function NotePaneLayout({
           />
           {loadBacklinks && <NoteBacklinksButton load={loadBacklinks} onSelect={onSelect} />}
           {onExport && <NoteExportButton onExport={onExport} />}
+          {headerActions}
         </div>
       </header>
       <div className="flex min-h-0 flex-1">

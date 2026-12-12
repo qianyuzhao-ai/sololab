@@ -20,7 +20,6 @@ export type CodingUiViewState = {
   pathname: string;
   activeSessionId?: string;
   visibleSessionIds?: ReadonlySet<string>;
-  rightExpanded: boolean;
 };
 
 const MAX_NOTIFICATION_BODY_CHARS = 120;
@@ -31,9 +30,9 @@ function truncateText(text: string, maxLength: number): string {
   return `${text.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
 }
 
-/** 只有主窗口在 Coding 页、没被右侧全屏盖住且目标会话正显示在任一聊天窗格时，才算用户在当前对话框。 */
+/** 只有主窗口在 Coding 页且目标会话正显示在任一聊天窗格时，才算用户在当前对话框。 */
 export function isSessionVisibleInUi(sessionId: string, view: CodingUiViewState): boolean {
-  if (!sessionId || view.pathname !== "/" || view.rightExpanded) return false;
+  if (!sessionId || view.pathname !== "/") return false;
   if (view.visibleSessionIds) return view.visibleSessionIds.has(sessionId);
   return view.activeSessionId === sessionId;
 }

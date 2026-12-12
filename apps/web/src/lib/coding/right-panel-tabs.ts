@@ -127,7 +127,7 @@ export function openRightPanelFeature(
       return replaceActiveBlankOrAppend(
         prev,
         {
-          id: createId(),
+          id: options?.id ?? createId(),
           kind: "terminal",
           project: targetProject,
           title: options?.title,
@@ -205,6 +205,12 @@ export function openRightPanelFeature(
             : tab,
         ),
       };
+    }
+    if (!forceNew && !options?.url) {
+      const existing = prev.tabs.find(
+        (tab): tab is Extract<RightTab, { kind: "browser" }> => tab.kind === "browser",
+      );
+      if (existing) return focusExistingTab(prev, existing.id, activate);
     }
     return replaceActiveBlankOrAppend(
       prev,

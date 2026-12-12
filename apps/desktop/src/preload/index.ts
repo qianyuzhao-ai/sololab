@@ -229,13 +229,20 @@ const api: DesktopApi = {
     captureSnapshot: (id) => invoke(channels.browserCaptureSnapshot, id),
     navigate: (id, url) => invoke(channels.browserNavigate, id, url),
     go: (id, delta) => invoke(channels.browserGo, id, delta),
-    reload: (id) => invoke(channels.browserReload, id),
+    reload: (id, ignoreCache) => invoke(channels.browserReload, id, ignoreCache === true),
+    stop: (id) => invoke(channels.browserStop, id),
+    setZoom: (id, factor) => invoke(channels.browserSetZoom, id, factor),
+    setEmulation: (id, input) => invoke(channels.browserSetEmulation, id, input),
+    toggleDevTools: (id) => invoke(channels.browserToggleDevTools, id),
+    pickElement: (id) => invoke(channels.browserPickElement, id),
+    cancelPickElement: (id) => invoke(channels.browserCancelPickElement, id),
+    captureForChat: (id) => invoke(channels.browserCaptureForChat, id),
     async close(id) {
       browsers.get(id)?.();
       browsers.delete(id);
       await invoke(channels.browserClose, id);
     },
-    clearData: () => invoke(channels.browserClearData),
+    clearData: (origin) => invoke(channels.browserClearData, origin),
     portOpen: (port) => invoke(channels.browserPortOpen, port),
     openInChrome: (url) => invoke(channels.browserOpenInChrome, url),
     onControl: (listener) => on<BrowserControlEvent>(channels.browserControl, listener),
@@ -384,7 +391,7 @@ const api: DesktopApi = {
     onEvent: (listener) => on<UpdateState>(channels.updaterEvent, listener),
   },
   mcp: {
-    snapshot: () => invoke(channels.mcpSnapshot),
+    snapshot: (projectPath) => invoke(channels.mcpSnapshot, projectPath),
     setBuiltinEnabled: (id, enabled) => invoke(channels.mcpSetBuiltinEnabled, id, enabled),
     restartBuiltin: (id) => invoke(channels.mcpRestartBuiltin, id),
     probeBuiltin: (id) => invoke(channels.mcpProbeBuiltin, id),
@@ -394,6 +401,7 @@ const api: DesktopApi = {
     removeExternal: (id) => invoke(channels.mcpRemoveExternal, id),
     importExternals: (inputs) => invoke(channels.mcpImportExternals, inputs),
     probeExternal: (id) => invoke(channels.mcpProbeExternal, id),
+    probeCli: (id, projectPath) => invoke(channels.mcpProbeCli, id, projectPath),
     probeInput: (input) => invoke(channels.mcpProbeInput, input),
     authorizeRemote: (input) => invoke(channels.mcpAuthorizeRemote, input),
     cancelAuthorize: (url) => invoke(channels.mcpCancelAuthorize, url),

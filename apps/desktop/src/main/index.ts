@@ -213,12 +213,15 @@ const browsers = new Browsers(
 const browserMcp = new BrowserMcp(() => browsers);
 const BROWSER_MCP_PORT = app.isPackaged ? 47827 : 47828;
 
-/** 统一管理 4 个内置 MCP 与用户接入的外部 MCP。 */
+const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
+
+/** 统一管理 4 个内置 MCP、用户接入的外部 MCP 以及只读发现已启用 CLI Agent 的 MCP。 */
 const mcpManager = new McpManager({
   file: join(app.getPath("userData"), "mcp-config.json"),
   oauthFile: join(app.getPath("userData"), "mcp-oauth.json"),
   openExternal: (url) => shell.openExternal(url),
   clientInfo: { name: "sololab", version: app.getVersion() },
+  getEnabledAgentPresets: async () => (await agentConfig.load()).enabledPresets,
   builtins: [
     { id: "sololab_notes", preferredPort: NOTES_MCP_PORT, server: notesMcp },
     { id: "sololab_memory", preferredPort: MEMORY_MCP_PORT, server: memoryMcp },
@@ -236,7 +239,6 @@ const contextBudget = new ContextBudgetService({
   memoryStore: memories,
 });
 
-const agentConfig = new AgentConfigStore(join(app.getPath("userData"), "agent-config.json"));
 const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agent-projects.json"));
 const agentSessionStates = new AgentSessionsStateStore(
   join(app.getPath("userData"), "agent-sessions.json"),
@@ -285,6 +287,9 @@ const agentCenter = new AgentCenter({
   getBrowserMcpUrl: () => mcpManager.getBuiltinUrl("sololab_browser"),
   getExternalMcpServers: () => mcpManager.getEnabledExternalAcpServers(),
   getExternalMcpStatuses: () => mcpManager.getEnabledExternalStatuses(),
+  getCliMcpStatuses: () => mcpManager.getEnabledCliStatuses(),
+  getCliMcpNamesForPreset: (presetId, cwd) =>
+    mcpManager.getEnabledCliServerNamesForPreset(presetId, cwd),
   getMemoryPrompt: () => memories.promptContext(),
   getSkillsPrompt: () => skillManager.promptContext(),
   usageTracker,
@@ -909,7 +914,11 @@ function registerIpc() {
   );
   handle(channels.agentGetConfig, () => runAgentOutcome(() => agentCenter.getConfig()));
   handle(channels.agentSaveConfig, (_event, input: unknown) =>
-    runAgentOutcome(() => agentCenter.saveConfig(input)),
+    runAgentOutcome(async () => {
+      const saved = await agentCenter.saveConfig(input);
+      mcpManager.notifyChanged();
+      return saved;
+    }),
   );
   handle(channels.agentProbe, (_event, presetId: unknown) =>
     runAgentOutcome(() => agentCenter.probeAgent(optionalPresetId(presetId))),
@@ -1109,9 +1118,44 @@ function registerIpc() {
   handle(channels.browserGo, (_event, id: unknown, delta: unknown) =>
     browsers.go(string(id), number(delta)),
   );
-  handle(channels.browserReload, (_event, id: unknown) => browsers.reload(string(id)));
+  handle(channels.browserReload, (_event, id: unknown, ignoreCache: unknown) =>
+    browsers.reload(string(id), ignoreCache === true),
+  );
+  handle(channels.browserStop, (_event, id: unknown) => browsers.stop(string(id)));
+  handle(channels.browserSetZoom, (_event, id: unknown, factor: unknown) =>
+    browsers.setZoom(string(id), number(factor)),
+  );
+  handle(channels.browserSetEmulation, (_event, id: unknown, input: unknown) => {
+    const obj = optionalRecord(input);
+    return browsers.setEmulation(string(id), {
+      ...(obj.width === null || typeof obj.width === "number" ? { width: obj.width } : {}),
+      ...(obj.height === null || typeof obj.height === "number" ? { height: obj.height } : {}),
+      ...(typeof obj.fitScale === "number" ? { fitScale: obj.fitScale } : {}),
+      ...(typeof obj.mobile === "boolean" ? { mobile: obj.mobile } : {}),
+      ...(obj.colorScheme === "auto" || obj.colorScheme === "light" || obj.colorScheme === "dark"
+        ? { colorScheme: obj.colorScheme }
+        : {}),
+      ...(obj.reducedMotion === "auto" ||
+      obj.reducedMotion === "reduce" ||
+      obj.reducedMotion === "no-preference"
+        ? { reducedMotion: obj.reducedMotion }
+        : {}),
+    });
+  });
+  handle(channels.browserToggleDevTools, (_event, id: unknown) =>
+    browsers.toggleDevTools(string(id)),
+  );
+  handle(channels.browserPickElement, (_event, id: unknown) => browsers.pickElement(string(id)));
+  handle(channels.browserCancelPickElement, (_event, id: unknown) =>
+    browsers.cancelPickElement(string(id)),
+  );
+  handle(channels.browserCaptureForChat, (_event, id: unknown) =>
+    browsers.captureForChat(string(id)),
+  );
   handle(channels.browserClose, (_event, id: unknown) => browsers.close(string(id)));
-  handle(channels.browserClearData, () => browsers.clearData());
+  handle(channels.browserClearData, (_event, origin: unknown) =>
+    browsers.clearData(typeof origin === "string" && origin.trim() ? origin : undefined),
+  );
   handle(channels.browserPortOpen, (_event, port: unknown) => portOpen(number(port)));
   handle(channels.browserOpenInChrome, (_event, url: unknown) => openInChrome(string(url)));
 
@@ -1626,7 +1670,11 @@ function registerIpc() {
   handle(channels.updaterQuitAndInstall, () => appUpdater.quitAndInstall());
 
   // ---- 插件与 MCP ----
-  handle(channels.mcpSnapshot, () => mcpManager.snapshot());
+  handle(channels.mcpSnapshot, (_event, projectPath: unknown) =>
+    mcpManager.snapshot(
+      typeof projectPath === "string" && projectPath.trim() ? projectPath : undefined,
+    ),
+  );
   handle(channels.mcpSetBuiltinEnabled, (_event, id: unknown, enabled: unknown) => {
     if (typeof enabled !== "boolean") throw new Error("enabled 必须是布尔值");
     return mcpManager.setBuiltinEnabled(builtinMcpId(id), enabled);
@@ -1653,6 +1701,12 @@ function registerIpc() {
     return mcpManager.importExternals(inputs);
   });
   handle(channels.mcpProbeExternal, (_event, id: unknown) => mcpManager.probeExternal(string(id)));
+  handle(channels.mcpProbeCli, (_event, id: unknown, projectPath: unknown) =>
+    mcpManager.probeCli(
+      string(id),
+      typeof projectPath === "string" && projectPath.trim() ? projectPath : undefined,
+    ),
+  );
   handle(channels.mcpProbeInput, (_event, input: unknown) => mcpManager.probeInput(input));
   handle(channels.mcpAuthorizeRemote, (_event, input: unknown) =>
     mcpManager.authorizeRemote(input),

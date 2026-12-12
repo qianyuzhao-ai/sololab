@@ -134,21 +134,17 @@ function revealTab(trigger: HTMLButtonElement | null) {
 export function CodingRightPanel({
   panelRef,
   open,
-  expanded,
   currentProject,
   titlebar,
-  onToggleExpand,
-  onClose,
   onOpenInTerminal,
+  onActiveTabKindChange,
 }: {
   panelRef?: Ref<CodingRightPanelHandle>;
   open: boolean;
-  expanded: boolean;
   currentProject?: string;
   titlebar: HTMLDivElement | null;
-  onToggleExpand: () => void;
-  onClose: () => void;
   onOpenInTerminal: (project: string, dir: string) => void;
+  onActiveTabKindChange?: (kind: RightTabKind) => void;
 }) {
   const { t } = useT();
   const [state, setState] = useState<RightPanelState>(() => {
@@ -195,6 +191,12 @@ export function CodingRightPanel({
     }
     prevOffsetsRef.current = offsets;
   }, []);
+
+  const activeTabKind: RightTabKind =
+    state.tabs.find((tab) => tab.id === state.activeTabId)?.kind ?? "blank";
+  useEffect(() => {
+    onActiveTabKindChange?.(activeTabKind);
+  }, [activeTabKind, onActiveTabKindChange]);
 
   // 切到某个标签时把它滚进视野（拖拽中不主动滚，免得打架）。
   useEffect(() => {
@@ -771,10 +773,7 @@ export function CodingRightPanel({
   );
 
   const controls: CodingPanelControls = {
-    expanded,
     titlebar,
-    onToggleExpand,
-    onClose,
   };
 
   return (
@@ -950,15 +949,22 @@ export function CodingRightPanel({
                   visible={open && isActive}
                   showHeader={isActive}
                   headerTabs={headerTabs}
+                  aliveTabIds={aliveTabIds}
+                  onFocusTab={focusTab}
+                  onCloseTab={closeTab}
                   onRunCommand={
                     tab.project
-                      ? (title, command) =>
+                      ? (title, command) => {
+                          const termTabId = crypto.randomUUID();
                           openFeature("terminal", {
+                            id: termTabId,
                             project: tab.project,
                             title,
                             command,
                             activate: false,
-                          })
+                          });
+                          return termTabId;
+                        }
                       : undefined
                   }
                   onOpenUrl={(url) =>
@@ -1040,17 +1046,9 @@ function LoadingTabFallback({
   headerTabs: ReactNode;
   children: string;
 } & CodingPanelControls) {
-  const { t } = useT();
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {showHeader && (
-        <CodingPanelHeader
-          title={title}
-          closeLabel={t("coding.panelHeader.collapseRight")}
-          tabs={headerTabs}
-          {...controls}
-        />
-      )}
+      {showHeader && <CodingPanelHeader title={title} tabs={headerTabs} {...controls} />}
       <p role="status" className="p-3 text-sm text-muted-foreground">
         {children}
       </p>
@@ -1131,12 +1129,7 @@ function RightPanelLauncher({
       className="flex h-full min-h-0 flex-col bg-background"
     >
       {showHeader && (
-        <CodingPanelHeader
-          title={t("coding.rightPanel.title")}
-          closeLabel={t("coding.panelHeader.collapseRight")}
-          tabs={headerTabs}
-          {...controls}
-        />
+        <CodingPanelHeader title={t("coding.rightPanel.title")} tabs={headerTabs} {...controls} />
       )}
       <div className="@container flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
         <div className="flex w-full max-w-lg flex-col gap-3.5">

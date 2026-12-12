@@ -9,18 +9,52 @@
  * - 页面的所有控制台消息和加载失败都会记在对应标签里，error 级别还会推给界面角标。
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
-import { type BrowserWindow, type Rectangle, session, shell, WebContentsView } from "electron";
-import type { BrowserControlEvent, BrowserEvent, BrowserRect } from "../shared/api.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  app,
+  type BrowserWindow,
+  type ContextMenuParams,
+  clipboard,
+  Menu,
+  type MenuItemConstructorOptions,
+  type Rectangle,
+  session,
+  shell,
+  WebContentsView,
+} from "electron";
+import type {
+  BrowserChatCaptureResult,
+  BrowserColorScheme,
+  BrowserControlEvent,
+  BrowserEmulationInput,
+  BrowserEmulationState,
+  BrowserEvent,
+  BrowserPickedElement,
+  BrowserRect,
+  BrowserReducedMotion,
+} from "../shared/api.ts";
+import {
+  buildCancelElementPickerScript,
+  buildInspectPointElementScript,
+  buildStartElementPickerScript,
+  type RawPickerResult,
+} from "./browser-element-picker.ts";
 import { BrowserFocusGuard } from "./browser-focus-guard.ts";
 import {
   type BrowserClickResult,
   type BrowserConsoleLevel,
   type BrowserConsoleMessage,
   type BrowserEvaluateResult,
+  type BrowserHoverResult,
   type BrowserMcpController,
   type BrowserNavigateAction,
+  type BrowserNetworkEntry,
+  type BrowserResizePreset,
+  type BrowserResizeResult,
   type BrowserScreenshotResult,
   type BrowserScrollResult,
   type BrowserSnapshotResult,
@@ -35,13 +69,17 @@ import {
   buildSnapshotScript,
   buildTypeElementScript,
   parseKeyCombo,
+  shouldSurfaceNetworkError,
 } from "./browser-page-scripts.ts";
+import { getMainLocale } from "./locale.ts";
 
 const PARTITION = "persist:browser";
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 /** 页面里点链接、跳转时允许的协议。about:blank、blob、data 是网页自己会用到的。 */
 const NAVIGABLE = new Set(["http:", "https:", "about:", "blob:", "data:"]);
 const MAX_CONSOLE_MESSAGES = 200;
+const MAX_NETWORK_ENTRIES = 200;
+const MAX_INFLIGHT_REQUESTS = 1000;
 const DEFAULT_VIEW_BOUNDS: BrowserRect = { x: 0, y: 0, width: 1280, height: 800 };
 const UI_OPEN_HANDOFF_MS = 500;
 /**
@@ -56,16 +94,83 @@ const TRANSIENT_LOOPBACK_ERROR_CODES = new Set([
   -324, // ERR_EMPTY_RESPONSE
 ]);
 const CONNECTION_REFUSED_ERROR_CODE = -102; // ERR_CONNECTION_REFUSED
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+const LOOPBACK_DEV_PERMISSIONS = new Set([
+  "clipboard-sanitized-write",
+  "clipboard-read",
+  "media",
+  "notifications",
+  "fullscreen",
+]);
+export const MIN_BROWSER_ZOOM = 0.25;
+export const MAX_BROWSER_ZOOM = 3;
+export const MIN_EMULATION_SIZE = 200;
+export const MAX_EMULATION_SIZE = 7680;
+export const MIN_EMULATION_SCALE = 0.15;
+const MOBILE_USER_AGENT =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
-/** 判断网址是不是本机回环地址（localhost / 127.0.0.1 / [::1]）。 */
+const DEFAULT_EMULATION_STATE: BrowserEmulationState = {
+  mode: "responsive",
+  width: null,
+  height: null,
+  scale: 1,
+  mobile: false,
+  colorScheme: "auto",
+  reducedMotion: "auto",
+};
+
+export function clampEmulationDimension(value: number): number {
+  if (!Number.isFinite(value)) return 390;
+  return Math.max(MIN_EMULATION_SIZE, Math.min(MAX_EMULATION_SIZE, Math.round(value)));
+}
+
+export function clampEmulationScale(scale: number): number {
+  if (!Number.isFinite(scale)) return 1;
+  const clamped = Math.max(MIN_EMULATION_SCALE, Math.min(1, scale));
+  return Math.round(clamped * 1000) / 1000;
+}
+
+/** 判断网址是不是本机开发回环地址（localhost / 127.0.0.1 / [::1] / *.localhost / *.local）。 */
 export function isLoopbackUrl(url: string): boolean {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
-    return LOOPBACK_HOSTS.has(hostname) || hostname.endsWith(".localhost");
+    return (
+      LOOPBACK_HOSTS.has(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local")
+    );
   } catch {
     return false;
   }
+}
+
+/** 判断是不是合法的 http/https 网址。 */
+export function isHttpUrl(url: string): boolean {
+  try {
+    const protocol = new URL(url).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 判断内置浏览器是否放行某项网页权限：
+ * - 外网页面只放行写剪贴板（点复制按钮能用），摄像头、定位、通知一律拦住；
+ * - 本机开发回环页面额外放行读剪贴板、音视频媒体、通知与全屏，方便本地联调功能。
+ */
+export function isAllowedBrowserPermission(permission: string, requestingUrl?: string): boolean {
+  if (permission === "clipboard-sanitized-write") return true;
+  if (requestingUrl && isLoopbackUrl(requestingUrl)) {
+    return LOOPBACK_DEV_PERMISSIONS.has(permission);
+  }
+  return false;
+}
+
+/** 把缩放比例限制在 25% ~ 300% 之间并保留两位小数。 */
+export function clampZoomFactor(factor: number): number {
+  if (!Number.isFinite(factor)) return 1;
+  const clamped = Math.max(MIN_BROWSER_ZOOM, Math.min(MAX_BROWSER_ZOOM, factor));
+  return Math.round(clamped * 100) / 100;
 }
 
 /**
@@ -137,19 +242,100 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
   });
 }
 
-let sessionReady = false;
+type RawSessionNetworkEvent = {
+  webContentsId: number;
+  method: string;
+  url: string;
+  resourceType: string;
+  status?: number;
+  errorText?: string;
+  failed: boolean;
+  durationMs: number;
+  at: number;
+};
 
-/** 浏览器分区的权限设置，只做一次。 */
+type InflightRequestMeta = {
+  webContentsId?: number;
+  method: string;
+  url: string;
+  resourceType: string;
+  startedAt: number;
+};
+
+let sessionReady = false;
+const networkObservers = new Set<(event: RawSessionNetworkEvent) => void>();
+const inflightRequests = new Map<number, InflightRequestMeta>();
+
+/** 浏览器分区的权限与网络请求观察设置，只做一次。 */
 function browserSession() {
   const browser = session.fromPartition(PARTITION);
   if (!sessionReady) {
     sessionReady = true;
-    browser.setPermissionRequestHandler((_contents, permission, callback) =>
-      callback(permission === "clipboard-sanitized-write"),
-    );
-    browser.setPermissionCheckHandler(
-      (_contents, permission) => permission === "clipboard-sanitized-write",
-    );
+    browser.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const reqUrl = details?.requestingUrl || (contents.isDestroyed() ? "" : contents.getURL());
+      callback(isAllowedBrowserPermission(permission, reqUrl));
+    });
+    browser.setPermissionCheckHandler((contents, permission, requestingOrigin) => {
+      const reqUrl =
+        requestingOrigin || (contents && !contents.isDestroyed() ? contents.getURL() : "");
+      return isAllowedBrowserPermission(permission, reqUrl);
+    });
+
+    browser.webRequest.onBeforeRequest((details, callback) => {
+      callback({});
+      if (!details.url.startsWith("http://") && !details.url.startsWith("https://")) return;
+      if (inflightRequests.size >= MAX_INFLIGHT_REQUESTS) {
+        const oldestKey = inflightRequests.keys().next().value;
+        if (oldestKey !== undefined) inflightRequests.delete(oldestKey);
+      }
+      inflightRequests.set(details.id, {
+        webContentsId: details.webContentsId,
+        method: details.method || "GET",
+        url: details.url,
+        resourceType: details.resourceType || "other",
+        startedAt: Date.now(),
+      });
+    });
+
+    browser.webRequest.onCompleted((details) => {
+      const started = inflightRequests.get(details.id);
+      inflightRequests.delete(details.id);
+      const webContentsId = details.webContentsId ?? started?.webContentsId;
+      if (webContentsId === undefined) return;
+      if (!details.url.startsWith("http://") && !details.url.startsWith("https://")) return;
+      const now = Date.now();
+      const event: RawSessionNetworkEvent = {
+        webContentsId,
+        method: details.method || started?.method || "GET",
+        url: details.url,
+        resourceType: details.resourceType || started?.resourceType || "other",
+        status: details.statusCode,
+        failed: details.statusCode >= 400,
+        durationMs: Math.max(0, now - (started?.startedAt ?? now)),
+        at: now,
+      };
+      for (const observer of networkObservers) observer(event);
+    });
+
+    browser.webRequest.onErrorOccurred((details) => {
+      const started = inflightRequests.get(details.id);
+      inflightRequests.delete(details.id);
+      const webContentsId = details.webContentsId ?? started?.webContentsId;
+      if (webContentsId === undefined) return;
+      if (!details.url.startsWith("http://") && !details.url.startsWith("https://")) return;
+      const now = Date.now();
+      const event: RawSessionNetworkEvent = {
+        webContentsId,
+        method: details.method || started?.method || "GET",
+        url: details.url,
+        resourceType: details.resourceType || started?.resourceType || "other",
+        errorText: details.error,
+        failed: details.error !== "net::ERR_ABORTED",
+        durationMs: Math.max(0, now - (started?.startedAt ?? now)),
+        at: now,
+      };
+      for (const observer of networkObservers) observer(event);
+    });
   }
   return browser;
 }
@@ -169,6 +355,7 @@ type BrowserLoadFailure = {
 
 type BrowserTabEntry = {
   id: string;
+  contentsId: number;
   view: WebContentsView;
   url: string;
   title: string;
@@ -180,9 +367,13 @@ type BrowserTabEntry = {
   retryTimer?: NodeJS.Timeout;
   visible: boolean;
   bounds: BrowserRect;
+  emulation: BrowserEmulationState;
+  defaultUserAgent: string;
+  mobileUaApplied: boolean;
   lastActiveAt: number;
   onEvent?: (event: BrowserEvent) => void;
   consoleMessages: BrowserConsoleMessage[];
+  networkEntries: BrowserNetworkEntry[];
   createdByMcp: boolean;
   loadWaiters: Set<(signal: LoadSignal) => void>;
   disposeFocusGuard?: () => void;
@@ -192,8 +383,41 @@ export class Browsers implements BrowserMcpController {
   readonly #window: () => BrowserWindow | undefined;
   readonly #onControl?: (event: BrowserControlEvent) => void;
   readonly #views = new Map<string, BrowserTabEntry>();
+  readonly #viewsByContentsId = new Map<number, BrowserTabEntry>();
   readonly #pendingUiOpens = new Map<string, () => void>();
   readonly #focusGuard: BrowserFocusGuard;
+  readonly #onNetworkEvent = (raw: RawSessionNetworkEvent) => {
+    const entry = this.#viewsByContentsId.get(raw.webContentsId);
+    if (!entry) return;
+    const pageUrl = currentPageUrl(entry.view.webContents, entry.url);
+    const item: BrowserNetworkEntry = {
+      method: raw.method,
+      url: raw.url,
+      resourceType: raw.resourceType,
+      ...(raw.status !== undefined ? { status: raw.status } : {}),
+      ...(raw.errorText ? { errorText: raw.errorText } : {}),
+      failed: raw.failed,
+      durationMs: raw.durationMs,
+      pageUrl,
+      at: raw.at,
+    };
+    this.#pushNetwork(entry, item);
+    if (shouldSurfaceNetworkError(item)) {
+      entry.onEvent?.({
+        type: "networkError",
+        error: {
+          method: item.method,
+          url: item.url,
+          resourceType: item.resourceType,
+          ...(item.status !== undefined ? { status: item.status } : {}),
+          ...(item.errorText ? { errorText: item.errorText } : {}),
+          durationMs: item.durationMs,
+          pageUrl: item.pageUrl,
+          at: item.at,
+        },
+      });
+    }
+  };
 
   constructor(
     window: () => BrowserWindow | undefined,
@@ -202,6 +426,7 @@ export class Browsers implements BrowserMcpController {
     this.#window = window;
     this.#onControl = onControl;
     this.#focusGuard = new BrowserFocusGuard(window);
+    networkObservers.add(this.#onNetworkEvent);
   }
 
   open(id: string, url: string, rect: BrowserRect, onEvent: (event: BrowserEvent) => void): void {
@@ -249,7 +474,27 @@ export class Browsers implements BrowserMcpController {
   setBounds(id: string, rect: BrowserRect): void {
     const entry = this.#entry(id);
     entry.bounds = { ...rect };
-    entry.view.setBounds(toBounds(rect));
+    const normalized = toBounds(rect);
+    entry.view.setBounds(normalized);
+    if (
+      entry.emulation.mode === "emulated" &&
+      entry.emulation.width &&
+      entry.emulation.height &&
+      !entry.view.webContents.isDestroyed()
+    ) {
+      const fit = clampEmulationScale(
+        Math.min(
+          1,
+          normalized.width / entry.emulation.width,
+          normalized.height / entry.emulation.height,
+        ),
+      );
+      if (Math.abs(fit - entry.emulation.scale) >= 0.005) {
+        entry.emulation = { ...entry.emulation, scale: fit };
+        this.#applyDeviceMetrics(entry);
+        entry.onEvent?.({ type: "emulation", state: entry.emulation });
+      }
+    }
   }
 
   setVisible(id: string, visible: boolean): void {
@@ -311,13 +556,174 @@ export class Browsers implements BrowserMcpController {
     }
   }
 
-  reload(id: string): void {
+  reload(id: string, ignoreCache = false): void {
     const entry = this.#entry(id);
     const shouldRestoreFocus = this.#focusGuard.captureMainFocus();
     const hadLoadError = Boolean(entry.lastLoadError);
     this.#prepareNavigation(entry);
-    this.#reloadContents(entry, hadLoadError);
+    this.#reloadContents(entry, hadLoadError, ignoreCache);
     if (shouldRestoreFocus) this.#focusGuard.scheduleRestoreMainFocus("browser");
+  }
+
+  stop(id: string): void {
+    const entry = this.#views.get(id);
+    if (!entry) return;
+    this.#clearRetryTimer(entry);
+    entry.loopbackRetryCount = 0;
+    const contents = entry.view.webContents;
+    if (!contents.isDestroyed() && contents.isLoading()) {
+      contents.stop();
+    }
+    entry.loading = false;
+    const currentUrl = currentPageUrl(contents, entry.url);
+    entry.url = currentUrl;
+    entry.onEvent?.({
+      type: "load",
+      url: currentUrl,
+      loading: false,
+      ...this.#historyFlags(contents),
+    });
+    this.#notifyLoadWaiters(entry, { type: "load" });
+  }
+
+  setZoom(id: string, factor: number): number {
+    const entry = this.#entry(id);
+    const next = clampZoomFactor(factor);
+    const contents = entry.view.webContents;
+    if (!contents.isDestroyed()) {
+      contents.setZoomFactor(next);
+    }
+    entry.onEvent?.({ type: "zoom", factor: next });
+    return next;
+  }
+
+  async setEmulation(id: string, input: BrowserEmulationInput): Promise<BrowserEmulationState> {
+    const entry = this.#entry(id);
+    const prev = entry.emulation;
+
+    let width: number | null = prev.width;
+    let height: number | null = prev.height;
+    if (input.width === null || input.height === null) {
+      width = null;
+      height = null;
+    } else {
+      if (typeof input.width === "number") width = clampEmulationDimension(input.width);
+      if (typeof input.height === "number") height = clampEmulationDimension(input.height);
+    }
+
+    const isEmulated = width !== null && height !== null;
+    const mobile =
+      width !== null && height !== null
+        ? typeof input.mobile === "boolean"
+          ? input.mobile
+          : prev.mode === "emulated"
+            ? prev.mobile
+            : width <= 820
+        : false;
+    const colorScheme: BrowserColorScheme = input.colorScheme ?? prev.colorScheme;
+    const reducedMotion: BrowserReducedMotion = input.reducedMotion ?? prev.reducedMotion;
+
+    let scale = 1;
+    if (isEmulated && width && height) {
+      if (typeof input.fitScale === "number") {
+        scale = clampEmulationScale(input.fitScale);
+      } else if (entry.bounds.width > 0 && entry.bounds.height > 0) {
+        scale = clampEmulationScale(
+          Math.min(1, entry.bounds.width / width, entry.bounds.height / height),
+        );
+      }
+    }
+
+    entry.emulation = {
+      mode: isEmulated ? "emulated" : "responsive",
+      width: isEmulated ? width : null,
+      height: isEmulated ? height : null,
+      scale,
+      mobile,
+      colorScheme,
+      reducedMotion,
+    };
+
+    await this.#applyEmulation(entry);
+    entry.onEvent?.({ type: "emulation", state: entry.emulation });
+    return entry.emulation;
+  }
+
+  toggleDevTools(id: string): boolean {
+    const entry = this.#entry(id);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return false;
+    if (contents.isDevToolsOpened()) {
+      contents.closeDevTools();
+      return false;
+    }
+    contents.openDevTools({ mode: "detach", activate: true });
+    return true;
+  }
+
+  async pickElement(id: string): Promise<BrowserPickedElement | null> {
+    const entry = this.#entry(id);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    const zh = getMainLocale() === "zh-CN";
+    const hintText = zh
+      ? "点击选择要发给 AI 的元素 · 按 Esc 取消"
+      : "Click an element to send to AI · Press Esc to cancel";
+
+    // 点选期间允许网页临时接键盘（以便按 Esc 退出），结束后由聊天输入框重新获焦。
+    contents.focus();
+    let raw: RawPickerResult;
+    try {
+      raw = (await contents.executeJavaScript(
+        buildStartElementPickerScript({ hintText }),
+        true,
+      )) as RawPickerResult;
+    } catch {
+      return null;
+    }
+    if (!raw || raw.cancelled) return null;
+
+    // 等一帧让页面把高亮遮罩层彻底卸掉，再截局部干净画面。
+    await sleep(35);
+    return this.#finalizePickedElement(entry, raw);
+  }
+
+  async cancelPickElement(id: string): Promise<void> {
+    const entry = this.#views.get(id);
+    if (!entry || entry.view.webContents.isDestroyed()) return;
+    await entry.view.webContents
+      .executeJavaScript(buildCancelElementPickerScript(), true)
+      .catch(() => {});
+  }
+
+  async captureForChat(id: string): Promise<BrowserChatCaptureResult> {
+    const entry = this.#entry(id);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    const image = await withTimeout(
+      contents.capturePage(undefined, { stayHidden: !entry.visible }),
+      10_000,
+      "页面截图超时，请稍后重试",
+    );
+    if (image.isEmpty()) {
+      throw new Error("页面当前画面为空，请稍后重试");
+    }
+    const png = image.toPNG();
+    const path = await this.#saveTempBrowserPng("browser-shot", png);
+    const size = image.getSize();
+    return {
+      path,
+      pageUrl: currentPageUrl(contents, entry.url),
+      pageTitle: entry.title || contents.getTitle() || undefined,
+      width: size.width,
+      height: size.height,
+      viewportWidth:
+        entry.emulation.mode === "emulated" ? entry.emulation.width : entry.bounds.width,
+      viewportHeight:
+        entry.emulation.mode === "emulated" ? entry.emulation.height : entry.bounds.height,
+    };
   }
 
   close(id: string): void {
@@ -327,21 +733,38 @@ export class Browsers implements BrowserMcpController {
     this.#clearRetryTimer(entry);
     entry.disposeFocusGuard?.();
     this.#views.delete(id);
+    this.#viewsByContentsId.delete(entry.contentsId);
     this.#notifyLoadWaiters(entry, { type: "closed" });
     this.#window()?.contentView.removeChildView(entry.view);
     if (!entry.view.webContents.isDestroyed()) {
+      if (entry.view.webContents.debugger.isAttached()) {
+        try {
+          entry.view.webContents.debugger.detach();
+        } catch {}
+      }
+      if (entry.view.webContents.isDevToolsOpened()) {
+        entry.view.webContents.closeDevTools();
+      }
       entry.view.webContents.close();
     }
   }
 
   closeAll(): void {
     for (const id of [...this.#views.keys()]) this.close(id);
+    networkObservers.delete(this.#onNetworkEvent);
     this.#focusGuard.dispose();
   }
 
-  /** 清掉内置浏览器的 cookie、缓存和网站数据。只清 persist:browser，不碰 App 自己的。 */
-  async clearData(): Promise<void> {
+  /** 清掉内置浏览器的 cookie、缓存和网站数据；传 origin 时只清对应站点，保留其它网站的登录态。 */
+  async clearData(origin?: string): Promise<void> {
     const browser = browserSession();
+    const trimmed = origin?.trim();
+    if (trimmed) {
+      const parsed = new URL(parseUrl(trimmed));
+      await browser.clearStorageData({ origin: parsed.origin });
+      await browser.clearCache();
+      return;
+    }
     await browser.clearStorageData();
     await browser.clearCache();
   }
@@ -570,19 +993,46 @@ export class Browsers implements BrowserMcpController {
     }
 
     const button = input.button ?? "left";
+    const scale = entry.emulation.mode === "emulated" ? entry.emulation.scale : 1;
+    const viewX = Math.max(0, Math.round(x * scale));
+    const viewY = Math.max(0, Math.round(y * scale));
     await this.#focusGuard.runWithSyntheticFocus(entry.id, true, async () => {
-      contents.sendInputEvent({ type: "mouseMove", x, y });
-      contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseMove", x: viewX, y: viewY });
+      contents.sendInputEvent({
+        type: "mouseDown",
+        x: viewX,
+        y: viewY,
+        button,
+        clickCount: 1,
+      });
       await sleep(20);
       if (!contents.isDestroyed()) {
-        contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 1 });
+        contents.sendInputEvent({
+          type: "mouseUp",
+          x: viewX,
+          y: viewY,
+          button,
+          clickCount: 1,
+        });
       }
       if (input.doubleClick && !contents.isDestroyed()) {
         await sleep(20);
-        contents.sendInputEvent({ type: "mouseDown", x, y, button, clickCount: 2 });
+        contents.sendInputEvent({
+          type: "mouseDown",
+          x: viewX,
+          y: viewY,
+          button,
+          clickCount: 2,
+        });
         await sleep(20);
         if (!contents.isDestroyed()) {
-          contents.sendInputEvent({ type: "mouseUp", x, y, button, clickCount: 2 });
+          contents.sendInputEvent({
+            type: "mouseUp",
+            x: viewX,
+            y: viewY,
+            button,
+            clickCount: 2,
+          });
         }
       }
     });
@@ -593,6 +1043,160 @@ export class Browsers implements BrowserMcpController {
       url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
       title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
       clicked: { x, y, ...(tag ? { tag } : {}), ...(text ? { text } : {}) },
+    };
+  }
+
+  async hover(input: {
+    tabId?: string;
+    ref?: string;
+    selector?: string;
+    x?: number;
+    y?: number;
+  }): Promise<BrowserHoverResult> {
+    const entry = this.#resolveTab(input.tabId);
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("标签页已关闭");
+
+    let x: number;
+    let y: number;
+    let tag: string | undefined;
+    let text: string | undefined;
+
+    if (input.ref?.trim() || input.selector?.trim()) {
+      const resolved = await this.#exec<
+        | { found: false; reason: string }
+        | {
+            found: true;
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            tag: string;
+            disabled: boolean;
+            text: string;
+          }
+      >(
+        entry,
+        buildResolveElementCenterScript({
+          ref: input.ref?.trim(),
+          selector: input.selector?.trim(),
+        }),
+      );
+      if (!resolved.found) throw new Error(resolved.reason);
+      x = resolved.x;
+      y = resolved.y;
+      tag = resolved.tag;
+      text = resolved.text || undefined;
+    } else if (typeof input.x === "number" && typeof input.y === "number") {
+      if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || input.x < 0 || input.y < 0) {
+        throw new Error("悬停坐标无效");
+      }
+      x = Math.round(input.x);
+      y = Math.round(input.y);
+    } else {
+      throw new Error("悬停需要提供 ref、selector 或 x/y 坐标");
+    }
+
+    const scale = entry.emulation.mode === "emulated" ? entry.emulation.scale : 1;
+    const viewX = Math.max(0, Math.round(x * scale));
+    const viewY = Math.max(0, Math.round(y * scale));
+    await this.#focusGuard.runWithSyntheticFocus(entry.id, false, async () => {
+      contents.sendInputEvent({ type: "mouseMove", x: viewX, y: viewY });
+    });
+    await sleep(80);
+
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      title: contents.isDestroyed() ? entry.title : entry.title || contents.getTitle(),
+      hovered: { x, y, ...(tag ? { tag } : {}), ...(text ? { text } : {}) },
+    };
+  }
+
+  async resizeViewport(input: {
+    tabId?: string;
+    preset?: BrowserResizePreset;
+    width?: number;
+    height?: number;
+    mobile?: boolean;
+    colorScheme?: BrowserColorScheme;
+    reducedMotion?: BrowserReducedMotion;
+  }): Promise<BrowserResizeResult> {
+    const entry = this.#resolveTab(input.tabId);
+    let width: number | null | undefined;
+    let height: number | null | undefined;
+    let mobile = input.mobile;
+
+    if (input.preset) {
+      if (input.preset === "responsive") {
+        width = null;
+        height = null;
+        mobile = false;
+      } else if (input.preset === "mobile-sm") {
+        width = 320;
+        height = 568;
+        mobile = mobile ?? true;
+      } else if (input.preset === "mobile") {
+        width = 390;
+        height = 844;
+        mobile = mobile ?? true;
+      } else if (input.preset === "tablet") {
+        width = 768;
+        height = 1024;
+        mobile = mobile ?? true;
+      } else if (input.preset === "desktop") {
+        width = 1280;
+        height = 800;
+        mobile = mobile ?? false;
+      } else if (input.preset === "wide") {
+        width = 1440;
+        height = 900;
+        mobile = mobile ?? false;
+      }
+    } else if (typeof input.width === "number" || typeof input.height === "number") {
+      if (typeof input.width !== "number" || typeof input.height !== "number") {
+        throw new Error("自定义视口尺寸必须同时提供 width 和 height");
+      }
+      width = input.width;
+      height = input.height;
+    } else if (!input.colorScheme && !input.reducedMotion) {
+      throw new Error("请提供 preset、width+height 或 color_scheme / reduced_motion");
+    }
+
+    // 后台未挂载 UI 的标签没有占位容器驱动 bounds，直接同步底层视图尺寸以保证截图分辨率一致。
+    if (!entry.onEvent) {
+      if (width === null && height === null) {
+        entry.bounds = { ...DEFAULT_VIEW_BOUNDS };
+        entry.view.setBounds(toBounds(DEFAULT_VIEW_BOUNDS));
+      } else if (typeof width === "number" && typeof height === "number") {
+        const w = clampEmulationDimension(width);
+        const h = clampEmulationDimension(height);
+        entry.bounds = { x: 0, y: 0, width: w, height: h };
+        entry.view.setBounds(toBounds(entry.bounds));
+      }
+    }
+
+    const state = await this.setEmulation(entry.id, {
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(!entry.onEvent ? { fitScale: 1 } : {}),
+      ...(mobile !== undefined ? { mobile } : {}),
+      ...(input.colorScheme ? { colorScheme: input.colorScheme } : {}),
+      ...(input.reducedMotion ? { reducedMotion: input.reducedMotion } : {}),
+    });
+    await sleep(60);
+
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      mode: state.mode,
+      width: state.width ?? entry.bounds.width,
+      height: state.height ?? entry.bounds.height,
+      scale: state.scale,
+      mobile: state.mobile,
+      colorScheme: state.colorScheme,
+      reducedMotion: state.reducedMotion,
     };
   }
 
@@ -790,6 +1394,47 @@ export class Browsers implements BrowserMcpController {
     };
   }
 
+  async readNetwork(input?: {
+    tabId?: string;
+    onlyErrors?: boolean;
+    resourceType?: string;
+    limit?: number;
+    clear?: boolean;
+  }): Promise<{
+    tabId: string;
+    url: string;
+    entries: BrowserNetworkEntry[];
+    totalCount: number;
+  }> {
+    const entry = this.#resolveTab(input?.tabId);
+    const limit = Math.max(1, Math.min(MAX_NETWORK_ENTRIES, Math.round(input?.limit ?? 50)));
+    const wantedType = input?.resourceType?.trim().toLowerCase();
+    const filtered = entry.networkEntries.filter((item) => {
+      if (input?.onlyErrors && !item.failed) return false;
+      if (wantedType && wantedType !== "all") {
+        const actual = item.resourceType.toLowerCase();
+        if (wantedType === "fetch" || wantedType === "xhr") {
+          if (actual !== "xhr" && actual !== "fetch") return false;
+        } else if (actual !== wantedType) {
+          return false;
+        }
+      }
+      return true;
+    });
+    const entries = filtered.slice(-limit);
+    const totalCount = filtered.length;
+    if (input?.clear) {
+      entry.networkEntries = [];
+    }
+    const contents = entry.view.webContents;
+    return {
+      tabId: entry.id,
+      url: contents.isDestroyed() ? entry.url : contents.getURL() || entry.url,
+      entries,
+      totalCount,
+    };
+  }
+
   async evaluate(input: {
     tabId?: string;
     expression: string;
@@ -830,6 +1475,7 @@ export class Browsers implements BrowserMcpController {
     });
     const entry: BrowserTabEntry = {
       id,
+      contentsId: view.webContents.id,
       view,
       url: initialUrl,
       title: "",
@@ -838,20 +1484,30 @@ export class Browsers implements BrowserMcpController {
       loopbackRetryCount: 0,
       visible: !createdByMcp,
       bounds: { ...rect },
+      emulation: { ...DEFAULT_EMULATION_STATE },
+      defaultUserAgent: view.webContents.getUserAgent(),
+      mobileUaApplied: false,
       lastActiveAt: Date.now(),
       onEvent,
       consoleMessages: [],
+      networkEntries: [],
       createdByMcp,
       loadWaiters: new Set(),
     };
     this.#views.set(id, entry);
+    this.#viewsByContentsId.set(entry.contentsId, entry);
 
     const contents = view.webContents;
     entry.disposeFocusGuard = this.#focusGuard.trackTab(id, contents);
     const emitLoad = (loading: boolean) => {
       const currentUrl = currentPageUrl(contents, entry.url);
       entry.url = currentUrl;
-      entry.onEvent?.({ type: "load", url: currentUrl, loading });
+      entry.onEvent?.({
+        type: "load",
+        url: currentUrl,
+        loading,
+        ...this.#historyFlags(contents),
+      });
     };
 
     contents.on("did-start-loading", () => {
@@ -977,6 +1633,7 @@ export class Browsers implements BrowserMcpController {
           entry.loopbackRetryCount = 0;
         }
         entry.consoleMessages = [];
+        entry.networkEntries = [];
         entry.domReady = false;
         entry.lastLoadError = undefined;
         entry.lastLoadFailure = undefined;
@@ -990,12 +1647,304 @@ export class Browsers implements BrowserMcpController {
         event.preventDefault();
       }
     });
+    // 本地开发常用的自签名 HTTPS（如 mkcert / next --experimental-https）仅对本机回环放行，外网保持严格校验证书。
+    contents.on("certificate-error", (event, certUrl, _error, _certificate, callback) => {
+      if (isLoopbackUrl(certUrl)) {
+        event.preventDefault();
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+    contents.on("zoom-changed", (_event, zoomDirection) => {
+      if (contents.isDestroyed()) return;
+      const delta = zoomDirection === "in" ? 0.1 : -0.1;
+      const next = clampZoomFactor(contents.getZoomFactor() + delta);
+      contents.setZoomFactor(next);
+      entry.onEvent?.({ type: "zoom", factor: next });
+    });
+    contents.on("context-menu", (_event, params) => {
+      this.#popupContextMenu(entry, params);
+    });
     contents.setWindowOpenHandler(({ url: next }) => {
-      entry.onEvent?.({ type: "newTab", url: next });
+      if (isHttpUrl(next)) {
+        entry.onEvent?.({ type: "newTab", url: next });
+      }
       return { action: "deny" };
     });
 
     return entry;
+  }
+
+  #historyFlags(contents: WebContentsView["webContents"]): {
+    canGoBack: boolean;
+    canGoForward: boolean;
+  } {
+    if (contents.isDestroyed()) {
+      return { canGoBack: false, canGoForward: false };
+    }
+    return {
+      canGoBack: contents.navigationHistory.canGoBack(),
+      canGoForward: contents.navigationHistory.canGoForward(),
+    };
+  }
+
+  #popupContextMenu(entry: BrowserTabEntry, params: ContextMenuParams): void {
+    const window = this.#window();
+    const contents = entry.view.webContents;
+    if (!window || window.isDestroyed() || contents.isDestroyed()) return;
+
+    const zh = getMainLocale() === "zh-CN";
+    const items: MenuItemConstructorOptions[] = [];
+
+    if (params.linkURL && isHttpUrl(params.linkURL)) {
+      const linkUrl = params.linkURL;
+      items.push(
+        {
+          label: zh ? "在新标签页中打开链接" : "Open Link in New Tab",
+          click: () => entry.onEvent?.({ type: "newTab", url: linkUrl }),
+        },
+        {
+          label: zh ? "复制链接地址" : "Copy Link Address",
+          click: () => clipboard.writeText(linkUrl),
+        },
+        { type: "separator" },
+      );
+    }
+
+    if (params.mediaType === "image" && params.srcURL) {
+      const srcUrl = params.srcURL;
+      if (isHttpUrl(srcUrl)) {
+        items.push({
+          label: zh ? "在新标签页中打开图片" : "Open Image in New Tab",
+          click: () => entry.onEvent?.({ type: "newTab", url: srcUrl }),
+        });
+      }
+      items.push(
+        {
+          label: zh ? "复制图片" : "Copy Image",
+          click: () => {
+            if (!contents.isDestroyed()) contents.copyImageAt(params.x, params.y);
+          },
+        },
+        {
+          label: zh ? "复制图片地址" : "Copy Image Address",
+          click: () => clipboard.writeText(srcUrl),
+        },
+        { type: "separator" },
+      );
+    }
+
+    if (params.isEditable) {
+      items.push(
+        {
+          label: zh ? "撤销" : "Undo",
+          enabled: params.editFlags.canUndo,
+          click: () => !contents.isDestroyed() && contents.undo(),
+        },
+        {
+          label: zh ? "重做" : "Redo",
+          enabled: params.editFlags.canRedo,
+          click: () => !contents.isDestroyed() && contents.redo(),
+        },
+        { type: "separator" },
+        {
+          label: zh ? "剪切" : "Cut",
+          enabled: params.editFlags.canCut,
+          click: () => !contents.isDestroyed() && contents.cut(),
+        },
+        {
+          label: zh ? "复制" : "Copy",
+          enabled: params.editFlags.canCopy,
+          click: () => !contents.isDestroyed() && contents.copy(),
+        },
+        {
+          label: zh ? "粘贴" : "Paste",
+          enabled: params.editFlags.canPaste,
+          click: () => !contents.isDestroyed() && contents.paste(),
+        },
+        {
+          label: zh ? "全选" : "Select All",
+          enabled: params.editFlags.canSelectAll,
+          click: () => !contents.isDestroyed() && contents.selectAll(),
+        },
+        { type: "separator" },
+      );
+    } else if (params.selectionText.trim().length > 0) {
+      items.push(
+        {
+          label: zh ? "复制" : "Copy",
+          click: () => !contents.isDestroyed() && contents.copy(),
+        },
+        { type: "separator" },
+      );
+    }
+
+    const { canGoBack, canGoForward } = this.#historyFlags(contents);
+    const pageUrl = currentPageUrl(contents, entry.url);
+    items.push(
+      {
+        label: zh ? "后退" : "Back",
+        enabled: canGoBack,
+        click: () => {
+          if (this.#views.has(entry.id)) this.go(entry.id, -1);
+        },
+      },
+      {
+        label: zh ? "前进" : "Forward",
+        enabled: canGoForward,
+        click: () => {
+          if (this.#views.has(entry.id)) this.go(entry.id, 1);
+        },
+      },
+      {
+        label: zh ? "重新加载" : "Reload",
+        click: () => {
+          if (this.#views.has(entry.id)) this.reload(entry.id, false);
+        },
+      },
+      {
+        label: zh ? "硬刷新（忽略缓存）" : "Hard Reload (Ignore Cache)",
+        click: () => {
+          if (this.#views.has(entry.id)) this.reload(entry.id, true);
+        },
+      },
+      { type: "separator" },
+      {
+        label: zh ? "复制页面 URL" : "Copy Page URL",
+        enabled: isHttpUrl(pageUrl),
+        click: () => {
+          if (pageUrl) clipboard.writeText(pageUrl);
+        },
+      },
+      {
+        label: zh ? "在 Google Chrome 中打开" : "Open in Google Chrome",
+        enabled: isHttpUrl(pageUrl),
+        click: () => {
+          if (isHttpUrl(pageUrl)) void openInChrome(pageUrl).catch(() => {});
+        },
+      },
+      { type: "separator" },
+      {
+        label: zh ? "将此元素发给 AI" : "Send Element to AI",
+        click: () => {
+          void this.#inspectPointForChat(entry, params.x, params.y);
+        },
+      },
+      {
+        label: zh ? "检查元素" : "Inspect Element",
+        click: () => {
+          if (contents.isDestroyed()) return;
+          if (!contents.isDevToolsOpened()) {
+            contents.openDevTools({ mode: "detach", activate: true });
+          }
+          contents.inspectElement(params.x, params.y);
+        },
+      },
+    );
+
+    Menu.buildFromTemplate(items).popup({ window });
+  }
+
+  async #inspectPointForChat(entry: BrowserTabEntry, viewX: number, viewY: number): Promise<void> {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const scale =
+      entry.emulation.mode === "emulated" && entry.emulation.scale > 0 ? entry.emulation.scale : 1;
+    const clientX = Math.round(viewX / scale);
+    const clientY = Math.round(viewY / scale);
+    try {
+      const raw = (await contents.executeJavaScript(
+        buildInspectPointElementScript(clientX, clientY),
+        true,
+      )) as RawPickerResult;
+      if (!raw || raw.cancelled) return;
+      const picked = await this.#finalizePickedElement(entry, raw);
+      entry.onEvent?.({ type: "elementPicked", element: picked });
+    } catch {
+      // 页面刚跳走或销毁时忽略。
+    }
+  }
+
+  async #finalizePickedElement(
+    entry: BrowserTabEntry,
+    raw: Exclude<RawPickerResult, { cancelled: true }>,
+  ): Promise<BrowserPickedElement> {
+    const contents = entry.view.webContents;
+    const pageUrl = currentPageUrl(contents, entry.url);
+    const pageTitle =
+      entry.title || (contents.isDestroyed() ? undefined : contents.getTitle() || undefined);
+
+    let screenshotPath: string | undefined;
+    if (!contents.isDestroyed() && raw.rect.width > 0 && raw.rect.height > 0) {
+      try {
+        const fullImage = await withTimeout(
+          contents.capturePage(undefined, { stayHidden: !entry.visible }),
+          3000,
+          "元素截图超时",
+        );
+        if (!fullImage.isEmpty()) {
+          const imgSize = fullImage.getSize();
+          const ratioX = raw.viewportWidth > 0 ? imgSize.width / raw.viewportWidth : 1;
+          const ratioY = raw.viewportHeight > 0 ? imgSize.height / raw.viewportHeight : 1;
+          const pad = 12;
+          const cropX = Math.max(0, Math.floor((raw.rect.x - pad) * ratioX));
+          const cropY = Math.max(0, Math.floor((raw.rect.y - pad) * ratioY));
+          const cropRight = Math.min(
+            imgSize.width,
+            Math.ceil((raw.rect.x + raw.rect.width + pad) * ratioX),
+          );
+          const cropBottom = Math.min(
+            imgSize.height,
+            Math.ceil((raw.rect.y + raw.rect.height + pad) * ratioY),
+          );
+          const cropWidth = cropRight - cropX;
+          const cropHeight = cropBottom - cropY;
+          if (cropWidth >= 4 && cropHeight >= 4) {
+            const cropped = fullImage.crop({
+              x: cropX,
+              y: cropY,
+              width: cropWidth,
+              height: cropHeight,
+            });
+            screenshotPath = await this.#saveTempBrowserPng("browser-element", cropped.toPNG());
+          }
+        }
+      } catch {
+        // 截图失败不阻断文本样式上下文发送。
+      }
+    }
+
+    return {
+      pageUrl,
+      ...(pageTitle ? { pageTitle } : {}),
+      tag: raw.tag,
+      ...(raw.id ? { id: raw.id } : {}),
+      classes: raw.classes,
+      selector: raw.selector,
+      ...(raw.role ? { role: raw.role } : {}),
+      ...(raw.ariaLabel ? { ariaLabel: raw.ariaLabel } : {}),
+      ...(raw.text ? { text: raw.text } : {}),
+      htmlPreview: raw.htmlPreview,
+      rect: raw.rect,
+      styles: raw.styles,
+      ...(raw.componentName ? { componentName: raw.componentName } : {}),
+      ...(raw.sourceFile ? { sourceFile: raw.sourceFile } : {}),
+      ...(raw.sourceLine ? { sourceLine: raw.sourceLine } : {}),
+      ...(screenshotPath ? { screenshotPath } : {}),
+    };
+  }
+
+  async #saveTempBrowserPng(prefix: string, pngBytes: Buffer): Promise<string> {
+    const dir =
+      typeof app?.getPath === "function"
+        ? join(app.getPath("userData"), "pasted-images")
+        : join(tmpdir(), "sololab-browser-shots");
+    await mkdir(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const filePath = join(dir, `${prefix}-${stamp}-${randomBytes(4).toString("hex")}.png`);
+    await writeFile(filePath, pngBytes, { mode: 0o600 });
+    return filePath;
   }
 
   #pushConsole(entry: BrowserTabEntry, message: BrowserConsoleMessage): void {
@@ -1005,9 +1954,27 @@ export class Browsers implements BrowserMcpController {
     }
   }
 
+  #pushNetwork(entry: BrowserTabEntry, item: BrowserNetworkEntry): void {
+    entry.networkEntries.push(item);
+    if (entry.networkEntries.length > MAX_NETWORK_ENTRIES) {
+      entry.networkEntries.splice(0, entry.networkEntries.length - MAX_NETWORK_ENTRIES);
+    }
+  }
+
   #replayToUi(entry: BrowserTabEntry, onEvent: (event: BrowserEvent) => void): void {
-    const currentUrl = currentPageUrl(entry.view.webContents, entry.url);
-    onEvent({ type: "load", url: currentUrl, loading: entry.loading });
+    const contents = entry.view.webContents;
+    const currentUrl = currentPageUrl(contents, entry.url);
+    onEvent({
+      type: "load",
+      url: currentUrl,
+      loading: entry.loading,
+      ...this.#historyFlags(contents),
+    });
+    if (!contents.isDestroyed()) {
+      const factor = clampZoomFactor(contents.getZoomFactor());
+      if (factor !== 1) onEvent({ type: "zoom", factor });
+    }
+    onEvent({ type: "emulation", state: entry.emulation });
     if (entry.lastLoadFailure) {
       onEvent({
         type: "loadFailed",
@@ -1031,6 +1998,96 @@ export class Browsers implements BrowserMcpController {
         },
       });
     }
+    for (const net of entry.networkEntries) {
+      if (!shouldSurfaceNetworkError(net)) continue;
+      onEvent({
+        type: "networkError",
+        error: {
+          method: net.method,
+          url: net.url,
+          resourceType: net.resourceType,
+          ...(net.status !== undefined ? { status: net.status } : {}),
+          ...(net.errorText ? { errorText: net.errorText } : {}),
+          durationMs: net.durationMs,
+          pageUrl: net.pageUrl,
+          at: net.at,
+        },
+      });
+    }
+  }
+
+  #applyDeviceMetrics(entry: BrowserTabEntry): void {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const state = entry.emulation;
+    if (state.mode === "emulated" && state.width && state.height) {
+      contents.enableDeviceEmulation({
+        screenPosition: state.mobile ? "mobile" : "desktop",
+        screenSize: { width: state.width, height: state.height },
+        viewPosition: { x: 0, y: 0 },
+        deviceScaleFactor: state.mobile ? 2 : 0,
+        viewSize: { width: state.width, height: state.height },
+        scale: state.scale,
+      });
+    } else {
+      contents.disableDeviceEmulation();
+    }
+  }
+
+  async #applyEmulation(entry: BrowserTabEntry): Promise<void> {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const state = entry.emulation;
+
+    const wantMobileUa = state.mode === "emulated" && state.mobile;
+    if (wantMobileUa && !entry.mobileUaApplied) {
+      contents.setUserAgent(MOBILE_USER_AGENT);
+      entry.mobileUaApplied = true;
+    } else if (!wantMobileUa && entry.mobileUaApplied) {
+      contents.setUserAgent(entry.defaultUserAgent);
+      entry.mobileUaApplied = false;
+    }
+
+    this.#applyDeviceMetrics(entry);
+
+    const needsCdp = wantMobileUa || state.colorScheme !== "auto" || state.reducedMotion !== "auto";
+    if (!needsCdp && !contents.debugger.isAttached()) return;
+
+    if (!contents.debugger.isAttached()) {
+      try {
+        contents.debugger.attach("1.3");
+      } catch {
+        return;
+      }
+    }
+
+    await contents.debugger
+      .sendCommand("Emulation.setTouchEmulationEnabled", {
+        enabled: wantMobileUa,
+        maxTouchPoints: wantMobileUa ? 5 : 0,
+      })
+      .catch(() => {});
+
+    await contents.debugger
+      .sendCommand("Emulation.setEmulatedMedia", {
+        features: [
+          {
+            name: "prefers-color-scheme",
+            value: state.colorScheme === "auto" ? "" : state.colorScheme,
+          },
+          {
+            name: "prefers-reduced-motion",
+            value: state.reducedMotion === "auto" ? "" : state.reducedMotion,
+          },
+        ],
+      })
+      .catch(() => {});
+
+    if (!needsCdp && contents.debugger.isAttached()) {
+      try {
+        contents.debugger.detach();
+      } catch {}
+    }
   }
 
   #clearRetryTimer(entry: BrowserTabEntry): void {
@@ -1039,12 +2096,16 @@ export class Browsers implements BrowserMcpController {
     entry.retryTimer = undefined;
   }
 
-  #reloadContents(entry: BrowserTabEntry, hadLoadError: boolean): void {
+  #reloadContents(entry: BrowserTabEntry, hadLoadError: boolean, ignoreCache = false): void {
     const contents = entry.view.webContents;
     if (contents.isDestroyed()) return;
     const rawUrl = contents.getURL();
     if (shouldReloadViaLoadUrl(rawUrl, hadLoadError) && entry.url) {
       void contents.loadURL(entry.url).catch(() => {});
+      return;
+    }
+    if (ignoreCache) {
+      contents.reloadIgnoringCache();
       return;
     }
     contents.reload();
@@ -1165,7 +2226,11 @@ export class Browsers implements BrowserMcpController {
     const contents = entry.view.webContents;
     const url = currentPageUrl(contents, entry.url);
     const title = entry.title || (contents.isDestroyed() ? "" : contents.getTitle());
-    const errorCount = entry.consoleMessages.filter((item) => item.level === "error").length;
+    const consoleErrors = entry.consoleMessages.filter((item) => item.level === "error").length;
+    const networkErrors = entry.networkEntries.filter((item) =>
+      shouldSurfaceNetworkError(item),
+    ).length;
+    const errorCount = consoleErrors + networkErrors;
     return {
       id: entry.id,
       url,

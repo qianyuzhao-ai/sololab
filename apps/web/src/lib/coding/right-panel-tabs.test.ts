@@ -284,18 +284,30 @@ describe("right-panel-tabs", () => {
     expect(formatGitTabLabel(newGit.tabs, "git-1")).toBe("Git 1");
     expect(formatGitTabLabel(newGit.tabs, "t-3")).toBe("Git 2");
 
-    // 浏览器空白标签在 forceNew 时不复用，而是开新标签。
+    // 浏览器在普通快捷打开（无 url 且无 forceNew）时优先聚焦已有浏览器标签；forceNew 时则开新标签。
     const browserBase: RightPanelState = {
-      tabs: [{ id: "br-1", kind: "browser", project: "/repo/a" }],
-      activeTabId: "br-1",
+      tabs: [
+        { id: "br-1", kind: "browser", project: "/repo/a" },
+        { id: "git-1", kind: "git", refreshNonce: 1 },
+      ],
+      activeTabId: "git-1",
     };
+    const reusedBrowser = openRightPanelFeature(
+      browserBase,
+      "browser",
+      { project: "/repo/a" },
+      nextId,
+    );
+    expect(reusedBrowser.tabs).toHaveLength(2);
+    expect(reusedBrowser.activeTabId).toBe("br-1");
+
     const newBrowser = openRightPanelFeature(
       browserBase,
       "browser",
       { project: "/repo/a", url: "http://localhost:3000", forceNew: true },
       nextId,
     );
-    expect(newBrowser.tabs).toHaveLength(2);
+    expect(newBrowser.tabs).toHaveLength(3);
     expect(newBrowser.activeTabId).toBe("t-4");
   });
 });

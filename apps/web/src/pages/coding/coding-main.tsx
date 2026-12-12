@@ -285,8 +285,6 @@ type CodingMainProps = {
   onOpenWorktreeProject?: (path: string) => void;
   /** 从上下文占用弹层跳转至项目上下文预算管理页。 */
   onOpenContextBudget?: () => void;
-  /** 右侧面板全屏盖住聊天区时隐藏左侧轮次导航圆点。 */
-  hideTurnNav?: boolean;
 };
 
 export function CodingMain(props: CodingMainProps) {
@@ -350,7 +348,6 @@ function CodingMainContent({
   onOpenGitCommit,
   onOpenWorktreeProject,
   onOpenContextBudget,
-  hideTurnNav = false,
 }: CodingMainProps) {
   const { t, locale } = useT();
   const intlLocale = locale === "en" ? "en-US" : "zh-CN";
@@ -1073,17 +1070,38 @@ function CodingMainContent({
   useEffect(() => {
     if (!hasComposer || !isFocused) return;
     return composerRequests.subscribe((request) => {
-      if (!request.text) return false;
+      if (!request.text && !request.attachments?.length) return false;
       if (request.project !== undefined && request.project !== project) return false;
-      const prevText = draftRef.current;
-      const nextText = prevText.trim() ? `${prevText.trimEnd()}\n\n${request.text}` : request.text;
-      const nextTokens = remapComposerTokensForTextEdit(prevText, tokensRef.current, nextText);
-      draftRef.current = nextText;
-      tokensRef.current = nextTokens;
-      cursorPosRef.current = nextText.length;
-      setDraft(nextText);
-      setTokens(nextTokens);
-      setCursorPos(nextText.length);
+      if (request.attachments?.length) {
+        const incoming = request.attachments;
+        setAttachments((current) => {
+          const existing = new Set(current.map(({ path }) => path));
+          return [
+            ...current,
+            ...incoming
+              .filter(({ path }) => {
+                if (existing.has(path)) return false;
+                existing.add(path);
+                return true;
+              })
+              .map(({ path, kind }) => ({ path, kind, name: path.split("/").pop() || path })),
+          ];
+        });
+        setActionError(undefined);
+      }
+      if (request.text) {
+        const prevText = draftRef.current;
+        const nextText = prevText.trim()
+          ? `${prevText.trimEnd()}\n\n${request.text}`
+          : request.text;
+        const nextTokens = remapComposerTokensForTextEdit(prevText, tokensRef.current, nextText);
+        draftRef.current = nextText;
+        tokensRef.current = nextTokens;
+        cursorPosRef.current = nextText.length;
+        setDraft(nextText);
+        setTokens(nextTokens);
+        setCursorPos(nextText.length);
+      }
       setComposerCursorOffset(undefined);
       setComposerFocus((value) => value + 1);
       return true;
@@ -1464,9 +1482,7 @@ function CodingMainContent({
         </p>
       )}
       <MessageScroller className="size-auto flex-1">
-        {!hideTurnNav && (
-          <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
-        )}
+        <CodingTurnNav items={turnNavItems} viewportRef={viewportRef} onSelect={jumpToTurn} />
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label={t("coding.main.chatViewportAria")}

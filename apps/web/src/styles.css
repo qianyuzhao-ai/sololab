@@ -1449,7 +1449,7 @@
  * 下面是 Mac App 的交互习惯，不是 token，所以保留。
  * 放在 layer 外，覆盖组件自带的选择工具类。本地浏览器里不挂 data-platform，不生效。
  */
-/* 只有窗口外框露出 Electron vibrancy；内部侧栏和主区保持实色。 */
+/* 窗口外框与全高侧栏透过 Electron vibrancy；右侧主内容区与内嵌面板保持实色。 */
 :root[data-platform="macos"],
 :root[data-platform="macos"] body,
 :root[data-platform="macos"] [data-workspace-frame],

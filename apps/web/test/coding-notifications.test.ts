@@ -10,36 +10,13 @@ import {
 import type { AgentTurn } from "../src/lib/coding/session-reducer.ts";
 
 describe("coding notifications", () => {
-  it("仅在 Coding 首页、无右侧全屏遮挡且停留在目标会话时判定为当前可见", () => {
+  it("仅在 Coding 首页且停留在目标会话时判定为当前可见", () => {
+    expect(isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: "s1" })).toBe(true);
+    expect(isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: "s2" })).toBe(false);
+    expect(isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: undefined })).toBe(false);
+    expect(isSessionVisibleInUi("s1", { pathname: "/notes", activeSessionId: "s1" })).toBe(false);
     expect(
-      isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: "s1", rightExpanded: false }),
-    ).toBe(true);
-    expect(
-      isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: "s2", rightExpanded: false }),
-    ).toBe(false);
-    expect(
-      isSessionVisibleInUi("s1", {
-        pathname: "/",
-        activeSessionId: undefined,
-        rightExpanded: false,
-      }),
-    ).toBe(false);
-    expect(
-      isSessionVisibleInUi("s1", {
-        pathname: "/notes",
-        activeSessionId: "s1",
-        rightExpanded: false,
-      }),
-    ).toBe(false);
-    expect(
-      isSessionVisibleInUi("s1", {
-        pathname: "/settings/general",
-        activeSessionId: "s1",
-        rightExpanded: false,
-      }),
-    ).toBe(false);
-    expect(
-      isSessionVisibleInUi("s1", { pathname: "/", activeSessionId: "s1", rightExpanded: true }),
+      isSessionVisibleInUi("s1", { pathname: "/settings/general", activeSessionId: "s1" }),
     ).toBe(false);
 
     // 多分屏可见会话集合：任意已打开窗格里的会话都视为当前可见
@@ -49,7 +26,6 @@ describe("coding notifications", () => {
         pathname: "/",
         activeSessionId: "s1",
         visibleSessionIds: visible,
-        rightExpanded: false,
       }),
     ).toBe(true);
     expect(
@@ -57,7 +33,6 @@ describe("coding notifications", () => {
         pathname: "/",
         activeSessionId: "s1",
         visibleSessionIds: visible,
-        rightExpanded: false,
       }),
     ).toBe(true);
     expect(
@@ -65,15 +40,6 @@ describe("coding notifications", () => {
         pathname: "/",
         activeSessionId: "s1",
         visibleSessionIds: visible,
-        rightExpanded: false,
-      }),
-    ).toBe(false);
-    expect(
-      isSessionVisibleInUi("s2", {
-        pathname: "/",
-        activeSessionId: "s1",
-        visibleSessionIds: visible,
-        rightExpanded: true,
       }),
     ).toBe(false);
   });
