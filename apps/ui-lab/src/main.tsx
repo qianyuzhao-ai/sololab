@@ -1,17 +1,6 @@
-import "@/lib/preferences.ts";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { initAutoHideScrollbars } from "@/lib/scrollbar.ts";
-import { UiLabApp } from "./app.tsx";
-import "./styles.css";
+import { installMockDesktop } from "./mock-desktop/index.ts";
 
-initAutoHideScrollbars();
+// 必须在动态加载任何 apps/web 模块前同步挂载 window.sololab，确保 platform.ts 的 isDesktop === true
+installMockDesktop();
 
-const root = document.getElementById("root");
-if (!root) throw new Error("找不到 #root 节点");
-
-createRoot(root).render(
-  <StrictMode>
-    <UiLabApp />
-  </StrictMode>,
-);
+void import("./boot.tsx");
