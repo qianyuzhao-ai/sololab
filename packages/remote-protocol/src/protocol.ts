@@ -148,14 +148,99 @@ export type RemotePingResponse = {
   protocolVersion: number;
 };
 
-/** 二期 APNs 锁屏通知与灵动岛（Live Activities）预留的推送设备令牌结构。 */
+/** 二期 APNs 锁屏通知与灵动岛（Live Activities）设备令牌注册结构。 */
 export const remoteDevicePushRegistrationSchema = z.object({
   apnsEnvironment: z.enum(["sandbox", "production"]).optional(),
-  apnsDeviceToken: z.string().trim().min(16).max(512).optional(),
-  liveActivityPushToStartToken: z.string().trim().min(16).max(512).optional(),
+  apnsDeviceToken: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-fA-F]{32,512}$/, "APNs 设备 Token 必须是十六进制字符串")
+    .optional(),
+  liveActivityPushToStartToken: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-fA-F]{32,512}$/, "灵动岛 Push-to-Start Token 必须是十六进制字符串")
+    .optional(),
 });
 
 export type RemoteDevicePushRegistration = z.infer<typeof remoteDevicePushRegistrationSchema>;
+
+/** 单会话活跃灵动岛的 Push-to-Update 令牌上报入参（传 null 表示该灵动岛已关闭）。 */
+export const remoteSessionLiveActivityTokenSchema = z.object({
+  activityPushToken: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-fA-F]{32,512}$/, "灵动岛更新 Token 必须是十六进制字符串")
+    .nullable(),
+  apnsEnvironment: z.enum(["sandbox", "production"]).optional(),
+});
+
+export type RemoteSessionLiveActivityTokenRequest = z.infer<
+  typeof remoteSessionLiveActivityTokenSchema
+>;
+
+/** iOS 锁屏交互式审批通知分类与按钮动作常量（前后端与原生通知扩展严格对齐）。 */
+export const SOLOLAB_PERMISSION_CATEGORY = "SOLOLAB_PERMISSION";
+export const SOLOLAB_ACTION_ALLOW_ONCE = "ALLOW_ONCE";
+export const SOLOLAB_ACTION_ALLOW_ALWAYS = "ALLOW_ALWAYS";
+export const SOLOLAB_ACTION_REJECT = "REJECT";
+
+/** iOS ActivityKit `ActivityAttributes` 类型名（与 Swift Widget 扩展里的结构体名严格一致）。 */
+export const SOLOLAB_LIVE_ACTIVITY_ATTRIBUTES_TYPE = "SoloLabTaskAttributes";
+
+export type SoloLabLiveActivityAttributes = {
+  sessionId: string;
+  hostName: string;
+  projectName: string;
+};
+
+export type SoloLabLiveActivityPhase = "running" | "approval" | "completed" | "failed";
+
+export type SoloLabLiveActivityContentState = {
+  title: string;
+  phase: SoloLabLiveActivityPhase;
+  stepText: string;
+  completedSteps: number;
+  totalSteps: number;
+};
+
+/** 附带在 APNs `aps` 同级 `sololab` 字段下的业务路由载荷，供锁屏快捷审批与点击深链跳转使用。 */
+export type SoloLabNotificationData =
+  | {
+      kind: "permission";
+      sessionId: string;
+      cwd?: string;
+      presetId?: string;
+      requestId: string;
+      allowOnceOptionId?: string;
+      allowAlwaysOptionId?: string;
+    }
+  | {
+      kind: "turnFinished";
+      sessionId: string;
+      cwd?: string;
+      presetId?: string;
+      outcome: "completed" | "failed";
+    }
+  | {
+      kind: "test";
+    };
+
+/** 无状态云端推送中继（如自建 Cloudflare Worker）接收的转发信封。 */
+export const remotePushRelayRequestSchema = z.object({
+  environment: z.enum(["sandbox", "production"]),
+  pushType: z.enum(["alert", "liveactivity"]),
+  topic: z.string().trim().min(3).max(256),
+  deviceToken: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-fA-F]{32,512}$/),
+  priority: z.union([z.literal(5), z.literal(10)]),
+  collapseId: z.string().trim().min(1).max(128).optional(),
+  payload: z.record(z.string(), z.unknown()),
+});
+
+export type RemotePushRelayRequest = z.infer<typeof remotePushRelayRequestSchema>;
 
 export type RemoteAgentInstanceSummary = {
   presetId: string;

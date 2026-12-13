@@ -5,6 +5,8 @@ import {
   createRemoteSessionSnapshot,
   normalizeRemoteBaseUrl,
   parsePairingInput,
+  remoteDevicePushRegistrationSchema,
+  remoteSessionLiveActivityTokenSchema,
   stripInjectedSystemTags,
 } from "../src/index.ts";
 
@@ -29,6 +31,27 @@ describe("remote-protocol 配对链接与地址校验", () => {
   it("允许本机模拟器使用 http://127.0.0.1，拒绝非回环明文 http", () => {
     expect(normalizeRemoteBaseUrl("http://127.0.0.1:17890/")).toBe("http://127.0.0.1:17890");
     expect(() => normalizeRemoteBaseUrl("http://192.168.1.5:17890")).toThrow(/https:\/\//);
+  });
+
+  it("严格校验 APNs 与灵动岛十六进制设备令牌格式", () => {
+    const validHex = "a1b2c3d4".repeat(8);
+    expect(
+      remoteDevicePushRegistrationSchema.safeParse({
+        apnsEnvironment: "sandbox",
+        apnsDeviceToken: validHex,
+        liveActivityPushToStartToken: validHex,
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteDevicePushRegistrationSchema.safeParse({
+        apnsDeviceToken: "not-a-hex-token-with-spaces!!",
+      }).success,
+    ).toBe(false);
+    expect(
+      remoteSessionLiveActivityTokenSchema.safeParse({
+        activityPushToken: null,
+      }).success,
+    ).toBe(true);
   });
 });
 
