@@ -1,0 +1,8 @@
+/*
+ * 直接引入主应用的样式入口，保证 Tailwind v4、颜色 Token、Markdown 排版和滚动条样式完全一致。
+ * 额外把 apps/web/src 和本子项目的 src 都加入扫描源，避免跨目录组件漏掉工具类。
+ */
+@import "../../web/src/styles.css";
+
+@source "../../web/src";
+@source ".";

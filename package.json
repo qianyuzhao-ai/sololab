@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @sololab/web dev",
+    "dev:ui": "pnpm --filter @sololab/ui-lab dev",
     "dev:desktop": "concurrently -n web,desktop -c green,magenta \"pnpm --filter @sololab/web dev\" \"pnpm --filter @sololab/desktop dev\"",
     "storybook": "pnpm --filter @sololab/web storybook",
     "lint": "biome check .",
