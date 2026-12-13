@@ -5,6 +5,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuPortal,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
@@ -15,6 +16,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -61,12 +63,16 @@ function renderContextAction(action: RowAction): ReactNode {
         <ContextMenuSubTrigger disabled={disabled}>
           {Icon && <Icon />} {label}
         </ContextMenuSubTrigger>
-        <ContextMenuSubContent
-          data-menu-kind="row-action"
-          className="w-max min-w-44 whitespace-nowrap"
-        >
-          {children.map(renderContextAction)}
-        </ContextMenuSubContent>
+        <ContextMenuPortal>
+          <ContextMenuSubContent
+            data-menu-kind="row-action"
+            sideOffset={4}
+            alignOffset={-5}
+            className="z-51 w-max min-w-44 whitespace-nowrap"
+          >
+            {children.map(renderContextAction)}
+          </ContextMenuSubContent>
+        </ContextMenuPortal>
       </ContextMenuSub>
     ) : (
       <ContextMenuItem
@@ -109,12 +115,16 @@ function renderDropdownAction(action: RowAction): ReactNode {
         <DropdownMenuSubTrigger disabled={disabled}>
           {Icon && <Icon />} {label}
         </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent
-          data-menu-kind="row-action"
-          className="w-max min-w-44 whitespace-nowrap"
-        >
-          {children.map(renderDropdownAction)}
-        </DropdownMenuSubContent>
+        <DropdownMenuPortal>
+          <DropdownMenuSubContent
+            data-menu-kind="row-action"
+            sideOffset={4}
+            alignOffset={-5}
+            className="z-51 w-max min-w-44 whitespace-nowrap"
+          >
+            {children.map(renderDropdownAction)}
+          </DropdownMenuSubContent>
+        </DropdownMenuPortal>
       </DropdownMenuSub>
     ) : (
       <DropdownMenuItem
