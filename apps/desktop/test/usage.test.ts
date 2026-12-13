@@ -9,6 +9,7 @@ import {
   formatQuotaExecError,
   parseAgyUsageJson,
   parseCodexRateLimits,
+  parseGrokBilling,
   UsageQuotaService,
 } from "../src/main/usage-quota.ts";
 import { UsageStore } from "../src/main/usage-store.ts";
@@ -677,5 +678,107 @@ describe("UsageQuotaService", () => {
     // 本次运行已校验通过后，再次刷新不重复探测。
     await service.refresh();
     expect(probeCalls).toBe(1);
+  });
+
+  it("解析 Grok Build _x.ai/billing 载荷（周周期套餐、月周期与预付余额）", () => {
+    const weekly = parseGrokBilling({
+      config: {
+        creditUsagePercent: 46.0,
+        currentPeriod: {
+          type: "USAGE_PERIOD_TYPE_WEEKLY",
+          start: "2026-12-08T07:35:21.446+00:00",
+          end: "2026-12-15T07:35:21.446+00:00",
+        },
+        prepaidBalance: { val: 0 },
+        isUnifiedBillingUser: true,
+      },
+      subscription_tier: "SuperGrok Lite",
+    });
+    expect(weekly.planLabel).toBe("SuperGrok Lite");
+    expect(weekly.prepaidBalanceUsd).toBeUndefined();
+    expect(weekly.groups).toHaveLength(1);
+    expect(weekly.groups[0]?.name).toBe("Grok");
+    expect(weekly.groups[0]?.buckets[0]).toEqual({
+      id: "grok-credit-10080m",
+      name: "Weekly Limit",
+      window: "weekly",
+      windowDurationMins: 10080,
+      remainingFraction: 0.54,
+      resetTime: "2026-12-15T07:35:21.446Z",
+    });
+
+    const monthly = parseGrokBilling({
+      config: {
+        creditUsagePercent: 25,
+        currentPeriod: {
+          type: "USAGE_PERIOD_TYPE_MONTHLY",
+          start: "2026-12-01T00:00:00Z",
+          end: "2026-12-31T00:00:00Z",
+        },
+        prepaidBalance: { val: 1250 },
+      },
+      subscription_tier: "SuperGrok Heavy",
+    });
+    expect(monthly.planLabel).toBe("SuperGrok Heavy");
+    expect(monthly.prepaidBalanceUsd).toBe(12.5);
+    expect(monthly.groups[0]?.buckets[0]).toEqual({
+      id: "grok-credit-43200m",
+      name: "Monthly Limit",
+      window: "custom",
+      windowDurationMins: 43200,
+      remainingFraction: 0.75,
+      resetTime: "2026-12-31T00:00:00.000Z",
+    });
+  });
+
+  it("多 Agent 模式下并行拉取 Grok Build 配额，并优先复用在线长连接", async () => {
+    let liveCalls = 0;
+    const service = new UsageQuotaService({
+      getEnabledProviders: async () => ["agy", "grok"],
+      execQuota: async () => sampleJson,
+      readGrokBilling: async () => {
+        liveCalls += 1;
+        return {
+          config: {
+            creditUsagePercent: 46,
+            currentPeriod: {
+              type: "USAGE_PERIOD_TYPE_WEEKLY",
+              start: "2026-12-08T07:35:21.446+00:00",
+              end: "2026-12-15T07:35:21.446+00:00",
+            },
+            prepaidBalance: { val: 500 },
+          },
+          subscription_tier: "SuperGrok Lite",
+        };
+      },
+    });
+
+    const snap = await service.refresh();
+    expect(liveCalls).toBe(1);
+    const grok = snap.providers?.find((p) => p.providerId === "grok");
+    expect(grok?.name).toBe("Grok Build");
+    expect(grok?.planLabel).toBe("SuperGrok Lite");
+    expect(grok?.prepaidBalanceUsd).toBe(5);
+    expect(grok?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.54, 4);
+  });
+
+  it("Grok Build 配额拉取遇到未登录与超时错误时映射为可读提示", async () => {
+    const authService = new UsageQuotaService({
+      getEnabledProviders: async () => ["grok"],
+      execGrokQuota: async () => {
+        throw new Error("HTTP 401 unauthorized");
+      },
+    });
+    const authSnap = await authService.refresh();
+    expect(authSnap.providers?.[0]?.error).toContain("grok login");
+
+    const timeoutService = new UsageQuotaService({
+      getEnabledProviders: async () => ["grok"],
+      execGrokQuota: async () => {
+        throw new Error("Timed out fetching Grok Build billing");
+      },
+    });
+    const timeoutSnap = await timeoutService.refresh();
+    expect(timeoutSnap.providers?.[0]?.error).toContain("超时");
   });
 });

@@ -197,6 +197,10 @@ export const MAIN_MESSAGES_ZH_CN = {
   "quota.codex.timeout": "获取 Codex 配额超时，请稍后重试",
   "quota.codex.execFailed": "获取 Codex 配额失败：{detail}",
   "quota.codex.authRequired": "Codex 尚未登录，请在终端运行 codex login",
+  "quota.grok.cliMissing": "未找到 grok CLI，请先安装并运行 grok login",
+  "quota.grok.timeout": "获取 Grok Build 配额超时，请稍后重试",
+  "quota.grok.execFailed": "获取 Grok Build 配额失败：{detail}",
+  "quota.grok.authRequired": "Grok Build 尚未登录，请在终端运行 grok login",
   "usage.pricing.fallback": "其他模型（默认兜底）",
 
   // AI 设置、笔记 AI 与语音
@@ -491,6 +495,10 @@ export const MAIN_MESSAGES_EN: Record<MainMessageKey, string> = {
   "quota.codex.timeout": "Timed out fetching Codex quota. Please try again later.",
   "quota.codex.execFailed": "Failed to fetch Codex quota: {detail}",
   "quota.codex.authRequired": "Codex is not signed in. Run codex login in Terminal first.",
+  "quota.grok.cliMissing": "grok CLI not found. Install and run grok login first.",
+  "quota.grok.timeout": "Timed out fetching Grok Build quota. Please try again later.",
+  "quota.grok.execFailed": "Failed to fetch Grok Build quota: {detail}",
+  "quota.grok.authRequired": "Grok Build is not signed in. Run grok login in Terminal first.",
   "usage.pricing.fallback": "Other models (fallback)",
 
   // AI settings, Notes AI & Voice

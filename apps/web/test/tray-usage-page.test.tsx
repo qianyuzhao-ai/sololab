@@ -262,4 +262,50 @@ describe("TrayUsagePage", () => {
     expect(host.textContent).toContain("30d");
     expect(host.textContent).toContain("100%");
   });
+
+  it("展示 Grok Build 套餐配额与可选预付余额", async () => {
+    const reset7d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    hoisted.getQuota.mockResolvedValue({
+      groups: [],
+      fetchedAt: 2000,
+      syncing: false,
+      providers: [
+        {
+          providerId: "grok",
+          name: "Grok Build",
+          planLabel: "SuperGrok Lite",
+          prepaidBalanceUsd: 12.5,
+          groups: [
+            {
+              name: "Grok",
+              buckets: [
+                {
+                  id: "grok-credit-10080m",
+                  name: "Weekly Limit",
+                  window: "weekly",
+                  windowDurationMins: 10080,
+                  remainingFraction: 0.54,
+                  resetTime: reset7d,
+                },
+              ],
+            },
+          ],
+          fetchedAt: 2000,
+          syncing: false,
+        },
+      ],
+    });
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("Grok Build");
+    expect(host.textContent).toContain("SuperGrok Lite");
+    expect(host.textContent).toContain("Grok·7d");
+    expect(host.textContent).toContain("54%");
+    expect(host.textContent).toContain("预付余额");
+    expect(host.textContent).toContain("$12.50");
+  });
 });

@@ -1,7 +1,7 @@
 /**
  * macOS 菜单栏用量 Popover 页面（`/tray/usage`）。
  *
- * 采用高信息密度的单行紧凑排版，支持多 Agent 配额（Antigravity + Codex）并列展示：
+ * 采用高信息密度的单行紧凑排版，支持多 Agent 配额（Antigravity + Codex + Grok Build）并列展示：
  * - 每个已启用 Agent 独立展示图标、名称、订阅套餐与柔和配额卡片（名称 · 周期 / 短倒计时 / 迷你进度条 / 剩余百分比）；
  * - 底部左侧保留「用量详情」，右侧收起「截屏」和「立即刷新」两个轻量图标按钮。
  */
@@ -21,6 +21,7 @@ import {
   formatRemainingPercent,
   formatResetCountdown,
   formatResetCountdownCompact,
+  formatUsd,
   quotaGroupShortTitle,
   quotaGroupTitle,
   quotaWindowLabel,
@@ -163,6 +164,13 @@ function ProviderQuotaSection({
       bucket,
     })),
   );
+  const prepaidBalanceUsd =
+    typeof provider.prepaidBalanceUsd === "number" &&
+    Number.isFinite(provider.prepaidBalanceUsd) &&
+    provider.prepaidBalanceUsd > 0
+      ? provider.prepaidBalanceUsd
+      : null;
+  const hasContent = rows.length > 0 || prepaidBalanceUsd !== null;
 
   return (
     <section className="flex flex-col gap-2">
@@ -191,11 +199,11 @@ function ProviderQuotaSection({
         <p className="m-0 rounded-xl bg-surface-subtle px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
           {provider.unavailableReason}
         </p>
-      ) : provider.error && !rows.length ? (
+      ) : provider.error && !hasContent ? (
         <p className="m-0 rounded-xl border border-status-error/35 bg-status-error-subtle px-3 py-2.5 text-xs leading-relaxed text-status-error">
           {provider.error}
         </p>
-      ) : !rows.length ? (
+      ) : !hasContent ? (
         <p className="m-0 rounded-xl bg-surface-subtle px-3 py-4 text-center text-xs text-muted-foreground">
           {loadingInitial || provider.syncing
             ? t("tray.loadingQuota")
@@ -221,6 +229,18 @@ function ProviderQuotaSection({
                 nowMs={nowMs}
               />
             ))}
+            {prepaidBalanceUsd !== null && (
+              <div
+                className={`col-span-4 flex items-center justify-between gap-2 ${
+                  rows.length > 0 ? "mt-0.5 border-t border-border/50 pt-2" : ""
+                }`}
+              >
+                <span className="text-xs text-muted-foreground">{t("tray.prepaidBalance")}</span>
+                <span className="font-mono text-xs font-medium text-foreground tabular-nums">
+                  {formatUsd(prepaidBalanceUsd)}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}

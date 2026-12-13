@@ -4,7 +4,7 @@
 
 export type QuotaWindow = "5h" | "weekly" | "custom";
 
-export type QuotaProviderId = "agy" | "codex";
+export type QuotaProviderId = "agy" | "codex" | "grok";
 
 export type QuotaBucket = {
   id: string;
@@ -28,8 +28,10 @@ export type ProviderQuotaSnapshot = {
   providerId: QuotaProviderId;
   name: string;
   groups: QuotaGroup[];
-  /** 服务端自动识别的可读套餐名（如 Antigravity 的 Ultra / Pro，Codex 的 Free / Plus / Pro）。 */
+  /** 服务端自动识别的可读套餐名（如 Antigravity 的 Ultra / Pro，Codex 的 Free / Plus / Pro，Grok 的 SuperGrok Lite）。 */
   planLabel?: string;
+  /** 可选：预付余额（美元），例如 Grok Build 账号充值余额；仅在 > 0 时展示。 */
+  prepaidBalanceUsd?: number;
   /** 拉取时间戳（毫秒），未拉取过时为 0。 */
   fetchedAt: number;
   /** 正在拉取中。 */
@@ -52,7 +54,7 @@ export type QuotaSnapshot = {
   error?: string;
   /** CLI 未安装等不可用提示。 */
   unavailableReason?: string;
-  /** 多 Agent 聚合配额列表（如 Antigravity + Codex）；缺省时前端按单 Antigravity 视图兜底。 */
+  /** 多 Agent 聚合配额列表（如 Antigravity + Codex + Grok Build）；缺省时前端按单 Antigravity 视图兜底。 */
   providers?: ProviderQuotaSnapshot[];
 };
 

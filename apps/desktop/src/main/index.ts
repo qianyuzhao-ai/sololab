@@ -248,9 +248,9 @@ const usageTracker = new UsageTracker(usageStore);
 const usageQuota = new UsageQuotaService({
   getEnabledProviders: async () => {
     const snapshot = await agentConfig.load();
-    const providers: Array<"agy" | "codex"> = [];
+    const providers: Array<"agy" | "codex" | "grok"> = [];
     for (const preset of snapshot.enabledPresets) {
-      if (preset.id === "agy" || preset.id === "codex") {
+      if (preset.id === "agy" || preset.id === "codex" || preset.id === "grok") {
         providers.push(preset.id);
       }
     }
@@ -264,7 +264,12 @@ const usageQuota = new UsageQuotaService({
     const snapshot = await agentConfig.load();
     return snapshot.config.overrides?.codex?.command?.trim() || "codex";
   },
+  getGrokCommand: async () => {
+    const snapshot = await agentConfig.load();
+    return snapshot.config.overrides?.grok?.command?.trim() || "grok";
+  },
   readCodexRateLimits: () => agentCenter.readCodexRateLimits(),
+  readGrokBilling: (signal) => agentCenter.readGrokBilling(signal),
   initialAgyPlanLabel: usageStore.getAgyPlanLabel(),
   probeAgyPlanLabel: () => agentCenter.probeAgyPlanLabel(),
 });

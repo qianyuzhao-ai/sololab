@@ -45,6 +45,7 @@ describe("usage-format", () => {
     expect(quotaGroupShortTitle("Claude and GPT models", "en")).toBe("Third-party");
     expect(quotaGroupShortTitle("Codex", "zh-CN", "codex")).toBe("Codex");
     expect(quotaGroupShortTitle("GPT-6-Luna", "zh-CN", "codex")).toBe("GPT-6-Luna");
+    expect(quotaGroupShortTitle("Grok", "zh-CN", "grok")).toBe("Grok");
     expect(quotaWindowShortLabel("5h")).toBe("5h");
     expect(quotaWindowShortLabel("weekly")).toBe("7d");
     expect(quotaWindowShortLabel("custom", 43200)).toBe("30d");

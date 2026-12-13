@@ -17,7 +17,7 @@ export function quotaGroupTitle(
   locale: AppLocale = getLocale(),
   providerId?: QuotaProviderId,
 ): string {
-  if (providerId === "codex") return name;
+  if (providerId === "codex" || providerId === "grok") return name;
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
@@ -32,7 +32,7 @@ export function quotaGroupShortTitle(
   locale: AppLocale = getLocale(),
   providerId?: QuotaProviderId,
 ): string {
-  if (providerId === "codex") return name;
+  if (providerId === "codex" || providerId === "grok") return name;
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {

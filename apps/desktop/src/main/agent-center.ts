@@ -1580,6 +1580,28 @@ export class AgentCenter {
     return bridge.readRateLimits();
   }
 
+  /** 若 Grok Build 的 ACP 长连接正在运行，直接复用该连接调 `_x.ai/billing` 查询套餐与配额。 */
+  async readGrokBilling(signal?: AbortSignal): Promise<unknown | undefined> {
+    const slot = this.#slots.get("grok");
+    if (!slot?.bridge.running || !slot.client || slot.client.closed || !slot.initialized) {
+      return undefined;
+    }
+    const timeoutSignal = AbortSignal.timeout(15_000);
+    const reqSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    try {
+      return await slot.client.request(
+        "_x.ai/billing",
+        {},
+        { cancellationSignal: reqSignal, stopWaitingOnCancel: true },
+      );
+    } catch (error) {
+      if (!signal?.aborted && timeoutSignal.aborted) {
+        throw new Error("Timed out reading Grok Build billing");
+      }
+      throw error;
+    }
+  }
+
   /**
    * 主动探测 Antigravity 订阅套餐标签（供菜单栏配额冷启动或首次刷新自动识别）。
    * `agy usage --json` 与 `initialize` 不返回套餐等级，因此复用现有 `agy acp` 长连接，
