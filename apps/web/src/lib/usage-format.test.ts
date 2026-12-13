@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   formatRemainingPercent,
   formatResetCountdown,
+  formatResetCountdownCompact,
   formatSpeed,
   formatTokens,
   formatTtft,
   formatUsd,
+  quotaGroupShortTitle,
+  quotaWindowShortLabel,
   remainingTimeRatio,
 } from "./usage-format.ts";
 
@@ -32,6 +35,23 @@ describe("usage-format", () => {
 
     expect(remainingTimeRatio("5h", "2026-12-04T10:30:00Z", now)).toBeCloseTo(0.5, 4);
     expect(remainingTimeRatio("5h", null, now)).toBeNull();
+  });
+
+  it("格式化菜单栏紧凑标签与短倒计时", () => {
+    const now = Date.parse("2026-12-04T08:00:00Z");
+    expect(quotaGroupShortTitle("Gemini Models", "zh-CN")).toBe("Gemini");
+    expect(quotaGroupShortTitle("Claude and GPT models", "zh-CN")).toBe("第三方");
+    expect(quotaGroupShortTitle("Claude and GPT models", "en")).toBe("Third-party");
+    expect(quotaWindowShortLabel("5h")).toBe("5h");
+    expect(quotaWindowShortLabel("weekly")).toBe("7d");
+
+    expect(formatResetCountdownCompact(null, now)).toBe("");
+    expect(formatResetCountdownCompact("2026-12-04T07:58:00Z", now, "zh-CN")).toBe("待刷新");
+    expect(formatResetCountdownCompact("2026-12-04T07:58:00Z", now, "en")).toBe("Stale");
+    expect(formatResetCountdownCompact("2026-12-04T08:00:30Z", now)).toBe("<1m");
+    expect(formatResetCountdownCompact("2026-12-04T08:57:00Z", now)).toBe("57m");
+    expect(formatResetCountdownCompact("2026-12-04T17:08:00Z", now)).toBe("9h 8m");
+    expect(formatResetCountdownCompact("2026-12-06T22:00:00Z", now)).toBe("2d 14h");
   });
 
   it("格式化 Token、金额、TTFT 与输出速度", () => {

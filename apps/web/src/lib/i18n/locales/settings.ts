@@ -435,10 +435,12 @@ export const settingsZhCN = {
 
   // 用量格式化与热力图 + 更新 + 语音基础错误
   "usage.group.thirdParty": "第三方模型",
+  "usage.group.thirdPartyShort": "第三方",
   "usage.window.5h": "5 小时",
   "usage.window.weekly": "本周",
   "usage.reset.unused": "本周期未使用",
   "usage.reset.stale": "周期已重置，待刷新",
+  "usage.reset.staleShort": "待刷新",
   "usage.reset.soon": "即将重置",
   "usage.reset.daysHours": "重置倒计时 {days}天 {hours}小时",
   "usage.reset.days": "重置倒计时 {days}天",
@@ -937,10 +939,12 @@ export const settingsEn = {
 
   // 用量格式化与热力图 + 更新 + 语音基础错误
   "usage.group.thirdParty": "Third-party Models",
+  "usage.group.thirdPartyShort": "Third-party",
   "usage.window.5h": "5 Hours",
   "usage.window.weekly": "Weekly",
   "usage.reset.unused": "Unused this cycle",
   "usage.reset.stale": "Cycle reset — refresh needed",
+  "usage.reset.staleShort": "Stale",
   "usage.reset.soon": "Resets soon",
   "usage.reset.daysHours": "Resets in {days}d {hours}h",
   "usage.reset.days": "Resets in {days}d",
