@@ -2,6 +2,7 @@ import type { AgentPresetId, AgentSessionInfo } from "@sololab/desktop/api";
 import {
   Archive,
   ArchiveRestore,
+  ChevronDown,
   Columns2,
   EllipsisVertical,
   Folder,
@@ -98,6 +99,8 @@ export function CodingSidebarList({
   onRefresh: () => void;
 }) {
   const { t } = useT();
+  const [pinnedSectionOpen, setPinnedSectionOpen] = useState(true);
+  const [projectsSectionOpen, setProjectsSectionOpen] = useState(true);
   const [expandedMoreGroups, setExpandedMoreGroups] = useState<Set<string>>(() => new Set());
   const [projectDropTarget, setProjectDropTarget] = useState<{
     path: string;
@@ -369,12 +372,22 @@ export function CodingSidebarList({
     <section aria-label={viewModel.headerTitle} className="flex min-w-0 flex-col gap-1">
       {(pinnedSessions.length > 0 || pinnedGroups.length > 0) && (
         <div className="mb-2 flex min-w-0 flex-col gap-1">
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1">
-            <h2 className="truncate text-[11.5px] font-medium text-text-tertiary">
-              {t("coding.sidebar.status.pinned")}
-            </h2>
+          <div className="flex h-8 items-center justify-between gap-2 pr-0.5 pl-2.5">
+            <button
+              type="button"
+              aria-expanded={pinnedSectionOpen}
+              onClick={() => setPinnedSectionOpen((open) => !open)}
+              className="inline-flex min-w-0 items-center gap-1 rounded-md py-1 text-[13px] font-medium text-text-tertiary transition-colors hover:text-sidebar-accent-foreground"
+            >
+              <span className="truncate">{t("coding.sidebar.status.pinned")}</span>
+              <ChevronDown
+                className={`size-3.5 shrink-0 transition-transform duration-150 ${
+                  pinnedSectionOpen ? "" : "-rotate-90"
+                }`}
+              />
+            </button>
           </div>
-          {pinnedSessions.length > 0 && (
+          {pinnedSectionOpen && pinnedSessions.length > 0 && (
             <ul
               aria-label={t("coding.sidebar.status.pinned")}
               className="flex min-w-0 flex-col gap-0.5"
@@ -453,7 +466,7 @@ export function CodingSidebarList({
               })}
             </ul>
           )}
-          {pinnedGroups.length > 0 && (
+          {pinnedSectionOpen && pinnedGroups.length > 0 && (
             <ul
               aria-label={t("coding.sidebar.status.pinned")}
               className="flex min-w-0 flex-col gap-1"
@@ -464,11 +477,21 @@ export function CodingSidebarList({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 px-2.5 py-1">
+      <div className="group/section-header flex h-8 items-center justify-between gap-2 pr-0.5 pl-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h2 className="truncate text-[11.5px] font-medium text-text-tertiary">
-            {viewModel.headerTitle}
-          </h2>
+          <button
+            type="button"
+            aria-expanded={projectsSectionOpen}
+            onClick={() => setProjectsSectionOpen((open) => !open)}
+            className="inline-flex min-w-0 items-center gap-1 rounded-md py-1 text-[13px] font-medium text-text-tertiary transition-colors hover:text-sidebar-accent-foreground"
+          >
+            <span className="truncate">{viewModel.headerTitle}</span>
+            <ChevronDown
+              className={`size-3.5 shrink-0 transition-transform duration-150 ${
+                projectsSectionOpen ? "" : "-rotate-90"
+              }`}
+            />
+          </button>
           {prefs.archivedOnly && (
             <button
               type="button"
@@ -481,7 +504,7 @@ export function CodingSidebarList({
             </button>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/section-header:opacity-100 group-focus-within/section-header:opacity-100 has-[[data-state=open]]:opacity-100">
           <Button
             variant="ghost"
             size="icon-xs"
@@ -505,36 +528,45 @@ export function CodingSidebarList({
         </div>
       </div>
 
-      {loadingProjects && viewModel.groups.length === 0 && (
-        <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-          {t("coding.sidebar.loadingProjects")}
-        </p>
-      )}
-      {!loadingProjects && loadingSessions && viewModel.groups.length === 0 && (
-        <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
-          {t("coding.sidebar.loadingSessions")}
-        </p>
-      )}
-      {sessionsError && viewModel.totalSessionCount === 0 && (
-        <div className="flex flex-col items-start gap-1 px-2.5 py-1">
-          <p role="alert" className="text-sm text-destructive">
-            {t("coding.sidebar.loadError")}
-          </p>
-          <Button size="sm" variant="outline" onClick={onRetrySessions}>
-            {t("common.retry")}
-          </Button>
-        </div>
-      )}
-      {!loadingProjects && !loadingSessions && !sessionsError && viewModel.groups.length === 0 && (
-        <p className="px-2.5 py-1 text-sm text-muted-foreground">
-          {prefs.archivedOnly ? t("coding.sidebar.emptyArchived") : t("coding.sidebar.emptyAll")}
-        </p>
-      )}
+      {projectsSectionOpen && (
+        <>
+          {loadingProjects && viewModel.groups.length === 0 && (
+            <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+              {t("coding.sidebar.loadingProjects")}
+            </p>
+          )}
+          {!loadingProjects && loadingSessions && viewModel.groups.length === 0 && (
+            <p role="status" className="px-2.5 py-1 text-sm text-muted-foreground">
+              {t("coding.sidebar.loadingSessions")}
+            </p>
+          )}
+          {sessionsError && viewModel.totalSessionCount === 0 && (
+            <div className="flex flex-col items-start gap-1 px-2.5 py-1">
+              <p role="alert" className="text-sm text-destructive">
+                {t("coding.sidebar.loadError")}
+              </p>
+              <Button size="sm" variant="outline" onClick={onRetrySessions}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
+          {!loadingProjects &&
+            !loadingSessions &&
+            !sessionsError &&
+            viewModel.groups.length === 0 && (
+              <p className="px-2.5 py-1 text-sm text-muted-foreground">
+                {prefs.archivedOnly
+                  ? t("coding.sidebar.emptyArchived")
+                  : t("coding.sidebar.emptyAll")}
+              </p>
+            )}
 
-      {regularGroups.length > 0 && (
-        <ul aria-label={t("coding.sidebar.groupsAria")} className="flex min-w-0 flex-col gap-1">
-          {regularGroups.map((group) => renderGroupItem(group))}
-        </ul>
+          {regularGroups.length > 0 && (
+            <ul aria-label={t("coding.sidebar.groupsAria")} className="flex min-w-0 flex-col gap-1">
+              {regularGroups.map((group) => renderGroupItem(group))}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );
@@ -650,7 +682,7 @@ function GroupHeaderRow({
         )}
       </Button>
       {(actions.length > 0 || onNewChat) && (
-        <div className="flex shrink-0 items-center pr-1 opacity-0 group-hover/project:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
+        <div className="flex shrink-0 items-center pr-0.5 opacity-0 group-hover/project:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100">
           {actions.length > 0 && (
             <RowMenuButton
               actions={actions}
@@ -824,8 +856,8 @@ function SidebarSessionRow({
           </Button>
 
           {/* 右侧：平时显示装饰/相对时间，hover 时只显示置顶/取消置顶与归档/恢复，其余操作由右键菜单触发 */}
-          <div className="flex shrink-0 items-center pr-2">
-            <div className="flex items-center gap-1.5 group-hover/thread:hidden group-has-[:focus-visible]/thread:hidden">
+          <div className="flex shrink-0 items-center">
+            <div className="flex items-center gap-1.5 pr-2 group-hover/thread:hidden group-has-[:focus-visible]/thread:hidden">
               {prefs.decorations.agentBadge && item.presetId && (
                 <AgentIcon presetId={item.presetId} className="size-3 opacity-75" />
               )}
@@ -842,7 +874,7 @@ function SidebarSessionRow({
               )}
             </div>
 
-            <div className="hidden items-center group-hover/thread:flex group-has-[:focus-visible]/thread:flex">
+            <div className="hidden items-center pr-0.5 group-hover/thread:flex group-has-[:focus-visible]/thread:flex">
               {(() => {
                 const pinAction = actions.find((action) => action.key === "pin-session");
                 if (!pinAction?.onSelect) return null;
