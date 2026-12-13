@@ -401,12 +401,12 @@ describe("desktop 远程操控网关与隧道辅助", () => {
         "X-SoloLab-Client": "ios",
       },
     });
+    ws.on("message", (raw) => {
+      frames.push(JSON.parse(raw.toString("utf8")) as RemoteServerFrame);
+    });
     await new Promise<void>((resolve, reject) => {
       ws.once("open", () => resolve());
       ws.once("error", reject);
-    });
-    ws.on("message", (raw) => {
-      frames.push(JSON.parse(raw.toString("utf8")) as RemoteServerFrame);
     });
 
     ws.send(JSON.stringify({ type: "subscribe.session", sessionId: "sess-1" }));

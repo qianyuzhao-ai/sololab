@@ -431,6 +431,7 @@ const api: DesktopApi = {
     saveSettings: (input) => invoke(channels.remoteSaveSettings, input),
     createPairingTicket: () => invoke(channels.remoteCreatePairingTicket),
     revokeDevice: (deviceId) => invoke(channels.remoteRevokeDevice, deviceId),
+    testPush: () => invoke(channels.remoteTestPush),
     onEvent: (listener) => on<RemoteControlEvent>(channels.remoteEvent, listener),
   },
 };

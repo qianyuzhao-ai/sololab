@@ -331,6 +331,19 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
       tunnelMode: "quick",
       namedTunnelHostname: "",
       hasNamedTunnelToken: false,
+      apns: {
+        mode: "disabled",
+        environment: "sandbox",
+        bundleId: "com.sololab.mobile",
+        teamId: "",
+        keyId: "",
+        hasP8Key: false,
+        relayUrl: "",
+        hasRelayToken: false,
+        notifyOnPermission: true,
+        notifyOnTurnFinish: true,
+        liveActivitiesEnabled: true,
+      },
     },
     gatewayRunning: false,
     gatewayPort: null,
@@ -350,7 +363,8 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
         pairedAt: NOW,
         lastSeenAt: NOW,
         online: true,
-        pushRegistered: false,
+        pushRegistered: true,
+        liveActivityCapable: true,
       },
     ],
   };
@@ -1174,6 +1188,29 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
           input.namedTunnelToken !== undefined
             ? Boolean(input.namedTunnelToken.trim())
             : remoteSnapshot.settings.hasNamedTunnelToken;
+        const prevApns = remoteSnapshot.settings.apns;
+        const apns = input.apns
+          ? {
+              mode: input.apns.mode ?? prevApns.mode,
+              environment: input.apns.environment ?? prevApns.environment,
+              bundleId: input.apns.bundleId ?? prevApns.bundleId,
+              teamId: input.apns.teamId ?? prevApns.teamId,
+              keyId: input.apns.keyId ?? prevApns.keyId,
+              hasP8Key:
+                input.apns.p8Key !== undefined
+                  ? Boolean(input.apns.p8Key.trim())
+                  : prevApns.hasP8Key,
+              relayUrl: input.apns.relayUrl ?? prevApns.relayUrl,
+              hasRelayToken:
+                input.apns.relayToken !== undefined
+                  ? Boolean(input.apns.relayToken.trim())
+                  : prevApns.hasRelayToken,
+              notifyOnPermission: input.apns.notifyOnPermission ?? prevApns.notifyOnPermission,
+              notifyOnTurnFinish: input.apns.notifyOnTurnFinish ?? prevApns.notifyOnTurnFinish,
+              liveActivitiesEnabled:
+                input.apns.liveActivitiesEnabled ?? prevApns.liveActivitiesEnabled,
+            }
+          : prevApns;
         remoteSnapshot = {
           ...remoteSnapshot,
           settings: {
@@ -1183,6 +1220,7 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
             tunnelMode,
             namedTunnelHostname,
             hasNamedTunnelToken,
+            apns,
           },
           gatewayRunning: enabled,
           gatewayPort: enabled ? port : null,
@@ -1216,6 +1254,9 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
         };
         emitRemote();
         return remoteSnapshot;
+      },
+      async testPush() {
+        return { sentCount: 1, failedCount: 0, errors: [] };
       },
       onEvent(listener) {
         remoteListeners.add(listener);

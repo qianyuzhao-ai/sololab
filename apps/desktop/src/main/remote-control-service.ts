@@ -1,5 +1,5 @@
 /**
- * 远程操控总协调器：统一编排配置存储、127.0.0.1 网关、cloudflared 隧道与系统防休眠保活。
+ * 远程操控总协调器：统一编排配置存储、127.0.0.1 网关、cloudflared 隧道、防休眠保活与 APNs / 灵动岛推送调度。
  */
 import type {
   CloudflaredProbeResult,
@@ -7,10 +7,12 @@ import type {
   RemoteControlSettingsInput,
   RemoteControlSnapshot,
   RemotePairingTicketView,
+  RemoteTestPushResult,
 } from "../shared/remote-control.ts";
 import type { AgentCenter } from "./agent-center.ts";
 import type { AgentProjectsStore } from "./agent-projects.ts";
 import { CloudflaredTunnelManager, probeCloudflared } from "./cloudflared-tunnel.ts";
+import { RemoteActivityPublisher } from "./remote-activity-publisher.ts";
 import type { RemoteControlStore } from "./remote-control-store.ts";
 import { RemoteGateway } from "./remote-gateway.ts";
 import { RemoteSessionMirror } from "./remote-session-mirror.ts";
@@ -26,6 +28,7 @@ export class RemoteControlService {
   readonly #mirror: RemoteSessionMirror;
   readonly #gateway: RemoteGateway;
   readonly #tunnel: CloudflaredTunnelManager;
+  readonly #publisher: RemoteActivityPublisher;
   readonly #sleepBlocker: SleepBlockerAdapter;
   readonly #listeners = new Set<(event: RemoteControlEvent) => void>();
   #sleepBlockerId: number | null = null;
@@ -48,8 +51,17 @@ export class RemoteControlService {
       agentCenter: options.agentCenter,
       projectsStore: options.projectsStore,
       mirror: this.#mirror,
+      onSessionLiveActivityToken: (params) => this.#publisher.registerSessionActivityToken(params),
       hostName: options.hostName,
       onStateChange: () => this.#scheduleNotify(),
+    });
+    this.#publisher = new RemoteActivityPublisher({
+      store: options.store,
+      agentCenter: options.agentCenter,
+      mirror: this.#mirror,
+      hostName: options.hostName,
+      isDeviceWatchingSession: (deviceId, sessionId) =>
+        this.#gateway.isDeviceWatchingSession(deviceId, sessionId),
     });
     this.#tunnel = new CloudflaredTunnelManager({
       onChange: () => this.#scheduleNotify(),
@@ -132,8 +144,15 @@ export class RemoteControlService {
     return snap;
   }
 
+  async sendTestPush(): Promise<RemoteTestPushResult> {
+    const res = await this.#publisher.sendTestPush();
+    this.#scheduleNotify();
+    return res;
+  }
+
   async shutdown(): Promise<void> {
     this.#syncSleepBlocker(false);
+    this.#publisher.dispose();
     await Promise.allSettled([this.#tunnel.stop(), this.#gateway.stop()]);
     this.#mirror.dispose();
     this.#listeners.clear();

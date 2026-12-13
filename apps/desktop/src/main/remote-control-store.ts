@@ -4,9 +4,16 @@
  * 安全原则：
  * - 手机配对成功后拿到的 256-bit Bearer Token 只给手机看一次，Mac 磁盘上只存它的 SHA-256 哈希；
  * - 每次请求鉴权时用 `crypto.timingSafeEqual` 做定长哈希对比，防时序侧信道；
- * - 固定域名隧道（Named Tunnel）的 Cloudflare Tunnel Token 存进 macOS 系统钥匙串，不落 JSON 明文。
+ * - Cloudflare Tunnel Token、苹果 APNs `.p8` 私钥与推送中继 Token 统一存进 macOS 系统钥匙串
+ *   （其中多行 `.p8` 私钥先做 Base64URL 单行编码再进 `security` CLI，避开换行符限制）。
  */
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
@@ -18,6 +25,8 @@ import {
 import { z } from "zod";
 import type {
   PairedRemoteDeviceView,
+  RemoteApnsEnvironment,
+  RemoteApnsMode,
   RemoteControlSettings,
   RemoteControlSettingsInput,
   RemoteTunnelMode,
@@ -25,7 +34,10 @@ import type {
 import type { NotesAISecrets } from "./notes-ai-keychain.ts";
 
 const KEYCHAIN_TUNNEL_TOKEN_ACCOUNT = "remote-named-tunnel-token";
+const KEYCHAIN_APNS_P8_ACCOUNT = "remote-apns-p8-key";
+const KEYCHAIN_APNS_RELAY_TOKEN_ACCOUNT = "remote-apns-relay-token";
 const LAST_SEEN_PERSIST_INTERVAL_MS = 60_000;
+const DEFAULT_IOS_BUNDLE_ID = "com.sololab.mobile";
 
 export type StoredPairedDevice = {
   deviceId: string;
@@ -36,12 +48,25 @@ export type StoredPairedDevice = {
   pushRegistration?: RemoteDevicePushRegistration;
 };
 
+type StoredApnsConfig = {
+  mode: RemoteApnsMode;
+  environment: RemoteApnsEnvironment;
+  bundleId: string;
+  teamId: string;
+  keyId: string;
+  relayUrl: string;
+  notifyOnPermission: boolean;
+  notifyOnTurnFinish: boolean;
+  liveActivitiesEnabled: boolean;
+};
+
 type StoredRemoteControlFile = {
   enabled: boolean;
   preventSleep: boolean;
   port: number;
   tunnelMode: RemoteTunnelMode;
   namedTunnelHostname: string;
+  apns: StoredApnsConfig;
   devices: StoredPairedDevice[];
 };
 
@@ -54,12 +79,39 @@ const storedPairedDeviceSchema = z.object({
   pushRegistration: remoteDevicePushRegistrationSchema.optional(),
 });
 
+const defaultApnsConfig = (): StoredApnsConfig => ({
+  mode: "disabled",
+  environment: "sandbox",
+  bundleId: DEFAULT_IOS_BUNDLE_ID,
+  teamId: "",
+  keyId: "",
+  relayUrl: "",
+  notifyOnPermission: true,
+  notifyOnTurnFinish: true,
+  liveActivitiesEnabled: true,
+});
+
+const storedApnsSchema = z
+  .object({
+    mode: z.enum(["disabled", "direct", "relay"]).default("disabled"),
+    environment: z.enum(["sandbox", "production"]).default("sandbox"),
+    bundleId: z.string().default(DEFAULT_IOS_BUNDLE_ID),
+    teamId: z.string().default(""),
+    keyId: z.string().default(""),
+    relayUrl: z.string().default(""),
+    notifyOnPermission: z.boolean().default(true),
+    notifyOnTurnFinish: z.boolean().default(true),
+    liveActivitiesEnabled: z.boolean().default(true),
+  })
+  .default(() => defaultApnsConfig());
+
 const storedFileSchema = z.object({
   enabled: z.boolean().default(false),
   preventSleep: z.boolean().default(true),
   port: z.number().int().min(1024).max(65535).default(DEFAULT_REMOTE_PORT),
   tunnelMode: z.enum(["quick", "named"]).default("quick"),
   namedTunnelHostname: z.string().default(""),
+  apns: storedApnsSchema,
   devices: z.array(storedPairedDeviceSchema).default([]),
 });
 
@@ -74,9 +126,47 @@ function defaultStoredConfig(): StoredRemoteControlFile {
     port: DEFAULT_REMOTE_PORT,
     tunnelMode: "quick",
     namedTunnelHostname: "",
+    apns: defaultApnsConfig(),
     devices: [],
   };
 }
+
+/** 校验并规范化用户粘贴的 Apple `.p8` ECDSA P-256 私钥 PEM 文本。 */
+export function normalizeApnsP8Pem(raw: string): string {
+  const trimmed = raw.replace(/\r\n?/g, "\n").trim();
+  if (!trimmed) throw new Error("APNs .p8 私钥不能为空");
+  const pem = trimmed.includes("-----BEGIN PRIVATE KEY-----")
+    ? trimmed
+    : `-----BEGIN PRIVATE KEY-----\n${trimmed}\n-----END PRIVATE KEY-----`;
+  try {
+    const keyObj = createPrivateKey({ key: pem, format: "pem" });
+    if (keyObj.asymmetricKeyType !== "ec") {
+      throw new Error("密钥类型不是椭圆曲线（EC P-256）");
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`APNs .p8 私钥无法解析：${detail}`);
+  }
+  return pem;
+}
+
+export type ResolvedApnsCredentials =
+  | { mode: "disabled" }
+  | {
+      mode: "direct";
+      environment: RemoteApnsEnvironment;
+      bundleId: string;
+      teamId: string;
+      keyId: string;
+      p8Pem: string;
+    }
+  | {
+      mode: "relay";
+      environment: RemoteApnsEnvironment;
+      bundleId: string;
+      relayUrl: string;
+      relayToken?: string;
+    };
 
 export class RemoteControlStore {
   readonly #filePath: string;
@@ -84,8 +174,9 @@ export class RemoteControlStore {
   #data: StoredRemoteControlFile = defaultStoredConfig();
   #loaded = false;
   #loading: Promise<void> | undefined;
-  #hasTunnelToken = false;
   #cachedTunnelToken: string | undefined;
+  #cachedApnsP8Pem: string | undefined;
+  #cachedRelayToken: string | undefined;
   readonly #lastPersistedSeenMs = new Map<string, number>();
 
   constructor(options: { filePath: string; secrets: NotesAISecrets }) {
@@ -111,14 +202,33 @@ export class RemoteControlStore {
     } catch {
       this.#data = defaultStoredConfig();
     }
-    try {
-      const token = await this.#secrets.read(KEYCHAIN_TUNNEL_TOKEN_ACCOUNT);
-      this.#cachedTunnelToken = token?.trim() || undefined;
-      this.#hasTunnelToken = Boolean(this.#cachedTunnelToken);
-    } catch {
-      this.#cachedTunnelToken = undefined;
-      this.#hasTunnelToken = false;
+
+    const readSecretSafe = async (account: string): Promise<string | undefined> => {
+      try {
+        return (await this.#secrets.read(account))?.trim() || undefined;
+      } catch {
+        return undefined;
+      }
+    };
+
+    const [tunnelToken, encodedP8, relayToken] = await Promise.all([
+      readSecretSafe(KEYCHAIN_TUNNEL_TOKEN_ACCOUNT),
+      readSecretSafe(KEYCHAIN_APNS_P8_ACCOUNT),
+      readSecretSafe(KEYCHAIN_APNS_RELAY_TOKEN_ACCOUNT),
+    ]);
+
+    this.#cachedTunnelToken = tunnelToken;
+    this.#cachedRelayToken = relayToken;
+    if (encodedP8) {
+      try {
+        this.#cachedApnsP8Pem = Buffer.from(encodedP8, "base64url").toString("utf8");
+      } catch {
+        this.#cachedApnsP8Pem = undefined;
+      }
+    } else {
+      this.#cachedApnsP8Pem = undefined;
     }
+
     this.#loaded = true;
   }
 
@@ -138,7 +248,20 @@ export class RemoteControlStore {
       port: this.#data.port,
       tunnelMode: this.#data.tunnelMode,
       namedTunnelHostname: this.#data.namedTunnelHostname,
-      hasNamedTunnelToken: this.#hasTunnelToken,
+      hasNamedTunnelToken: Boolean(this.#cachedTunnelToken),
+      apns: {
+        mode: this.#data.apns.mode,
+        environment: this.#data.apns.environment,
+        bundleId: this.#data.apns.bundleId || DEFAULT_IOS_BUNDLE_ID,
+        teamId: this.#data.apns.teamId,
+        keyId: this.#data.apns.keyId,
+        hasP8Key: Boolean(this.#cachedApnsP8Pem),
+        relayUrl: this.#data.apns.relayUrl,
+        hasRelayToken: Boolean(this.#cachedRelayToken),
+        notifyOnPermission: this.#data.apns.notifyOnPermission,
+        notifyOnTurnFinish: this.#data.apns.notifyOnTurnFinish,
+        liveActivitiesEnabled: this.#data.apns.liveActivitiesEnabled,
+      },
     };
   }
 
@@ -147,9 +270,42 @@ export class RemoteControlStore {
     return this.#cachedTunnelToken;
   }
 
+  async resolveApnsCredentials(): Promise<ResolvedApnsCredentials> {
+    await this.ensureLoaded();
+    const apns = this.#data.apns;
+    const bundleId = apns.bundleId.trim() || DEFAULT_IOS_BUNDLE_ID;
+    if (apns.mode === "direct") {
+      if (!apns.teamId || !apns.keyId || !this.#cachedApnsP8Pem) {
+        return { mode: "disabled" };
+      }
+      return {
+        mode: "direct",
+        environment: apns.environment,
+        bundleId,
+        teamId: apns.teamId,
+        keyId: apns.keyId,
+        p8Pem: this.#cachedApnsP8Pem,
+      };
+    }
+    if (apns.mode === "relay") {
+      if (!apns.relayUrl) return { mode: "disabled" };
+      return {
+        mode: "relay",
+        environment: apns.environment,
+        bundleId,
+        relayUrl: apns.relayUrl,
+        ...(this.#cachedRelayToken ? { relayToken: this.#cachedRelayToken } : {}),
+      };
+    }
+    return { mode: "disabled" };
+  }
+
   async saveSettings(input: RemoteControlSettingsInput): Promise<RemoteControlSettings> {
     await this.ensureLoaded();
-    const next: StoredRemoteControlFile = { ...this.#data };
+    const next: StoredRemoteControlFile = {
+      ...this.#data,
+      apns: { ...this.#data.apns },
+    };
 
     if (input.enabled !== undefined) {
       next.enabled = Boolean(input.enabled);
@@ -185,14 +341,98 @@ export class RemoteControlStore {
       if (!trimmedToken) {
         await this.#secrets.delete?.(KEYCHAIN_TUNNEL_TOKEN_ACCOUNT);
         this.#cachedTunnelToken = undefined;
-        this.#hasTunnelToken = false;
       } else {
         if (/[\r\n\0]/.test(trimmedToken)) {
           throw new Error("Tunnel Token 格式不合法");
         }
         await this.#secrets.write(KEYCHAIN_TUNNEL_TOKEN_ACCOUNT, trimmedToken);
         this.#cachedTunnelToken = trimmedToken;
-        this.#hasTunnelToken = true;
+      }
+    }
+
+    if (input.apns) {
+      const a = input.apns;
+      if (a.mode !== undefined) {
+        if (a.mode !== "disabled" && a.mode !== "direct" && a.mode !== "relay") {
+          throw new Error("不支持的 APNs 推送模式");
+        }
+        next.apns.mode = a.mode;
+      }
+      if (a.environment !== undefined) {
+        if (a.environment !== "sandbox" && a.environment !== "production") {
+          throw new Error("不支持的 APNs 环境");
+        }
+        next.apns.environment = a.environment;
+      }
+      if (a.bundleId !== undefined) {
+        next.apns.bundleId = a.bundleId.trim() || DEFAULT_IOS_BUNDLE_ID;
+      }
+      if (a.teamId !== undefined) {
+        const tid = a.teamId.trim().toUpperCase();
+        if (tid && !/^[A-Z0-9]{10}$/.test(tid)) {
+          throw new Error("Apple Team ID 应为 10 位字母或数字");
+        }
+        next.apns.teamId = tid;
+      }
+      if (a.keyId !== undefined) {
+        const kid = a.keyId.trim().toUpperCase();
+        if (kid && !/^[A-Z0-9]{10}$/.test(kid)) {
+          throw new Error("APNs Key ID 应为 10 位字母或数字");
+        }
+        next.apns.keyId = kid;
+      }
+      if (a.relayUrl !== undefined) {
+        const rawRelay = a.relayUrl.trim();
+        if (!rawRelay) {
+          next.apns.relayUrl = "";
+        } else {
+          const withScheme = /^https?:\/\//i.test(rawRelay) ? rawRelay : `https://${rawRelay}`;
+          next.apns.relayUrl = normalizeRemoteBaseUrl(withScheme);
+        }
+      }
+      if (a.notifyOnPermission !== undefined) {
+        next.apns.notifyOnPermission = Boolean(a.notifyOnPermission);
+      }
+      if (a.notifyOnTurnFinish !== undefined) {
+        next.apns.notifyOnTurnFinish = Boolean(a.notifyOnTurnFinish);
+      }
+      if (a.liveActivitiesEnabled !== undefined) {
+        next.apns.liveActivitiesEnabled = Boolean(a.liveActivitiesEnabled);
+      }
+
+      if (a.p8Key !== undefined) {
+        const rawP8 = a.p8Key.trim();
+        if (!rawP8) {
+          await this.#secrets.delete?.(KEYCHAIN_APNS_P8_ACCOUNT);
+          this.#cachedApnsP8Pem = undefined;
+        } else {
+          const normalizedPem = normalizeApnsP8Pem(rawP8);
+          const encoded = Buffer.from(normalizedPem, "utf8").toString("base64url");
+          await this.#secrets.write(KEYCHAIN_APNS_P8_ACCOUNT, encoded);
+          this.#cachedApnsP8Pem = normalizedPem;
+        }
+      }
+
+      if (a.relayToken !== undefined) {
+        const trimmedRelayToken = a.relayToken.trim();
+        if (!trimmedRelayToken) {
+          await this.#secrets.delete?.(KEYCHAIN_APNS_RELAY_TOKEN_ACCOUNT);
+          this.#cachedRelayToken = undefined;
+        } else {
+          if (/[\r\n\0]/.test(trimmedRelayToken)) {
+            throw new Error("Relay Token 格式不合法");
+          }
+          await this.#secrets.write(KEYCHAIN_APNS_RELAY_TOKEN_ACCOUNT, trimmedRelayToken);
+          this.#cachedRelayToken = trimmedRelayToken;
+        }
+      }
+
+      if (next.apns.mode === "direct") {
+        if (!next.apns.teamId || !next.apns.keyId || !this.#cachedApnsP8Pem) {
+          throw new Error("开启本机直推 APNs 时，需完整填写 Team ID、Key ID 与 .p8 私钥");
+        }
+      } else if (next.apns.mode === "relay" && !next.apns.relayUrl) {
+        throw new Error("开启推送中继模式时，请填写推送中继 HTTPS 地址");
       }
     }
 
@@ -200,7 +440,7 @@ export class RemoteControlStore {
       if (!next.namedTunnelHostname) {
         throw new Error("使用固定域名隧道时，请先填写绑定的 https:// 域名");
       }
-      if (!this.#hasTunnelToken) {
+      if (!this.#cachedTunnelToken) {
         throw new Error("使用固定域名隧道时，请先填写 Cloudflare Tunnel Token");
       }
     }
@@ -301,6 +541,34 @@ export class RemoteControlStore {
     return true;
   }
 
+  /** 当 APNs 返回 410 Unregistered 时自动清理已失效的设备推送令牌。 */
+  async clearInvalidPushToken(deviceId: string, badToken: string): Promise<void> {
+    await this.ensureLoaded();
+    let changed = false;
+    const devices = this.#data.devices.map((item) => {
+      if (item.deviceId !== deviceId || !item.pushRegistration) return item;
+      const nextReg = { ...item.pushRegistration };
+      if (nextReg.apnsDeviceToken === badToken) {
+        delete nextReg.apnsDeviceToken;
+        changed = true;
+      }
+      if (nextReg.liveActivityPushToStartToken === badToken) {
+        delete nextReg.liveActivityPushToStartToken;
+        changed = true;
+      }
+      return changed ? { ...item, pushRegistration: nextReg } : item;
+    });
+    if (changed) {
+      this.#data = { ...this.#data, devices };
+      await this.#persist().catch(() => {});
+    }
+  }
+
+  async listStoredDevices(): Promise<StoredPairedDevice[]> {
+    await this.ensureLoaded();
+    return [...this.#data.devices];
+  }
+
   async listDevices(onlineDeviceIds: ReadonlySet<string>): Promise<PairedRemoteDeviceView[]> {
     await this.ensureLoaded();
     return this.#data.devices.map((item) => ({
@@ -309,10 +577,8 @@ export class RemoteControlStore {
       pairedAt: item.pairedAt,
       lastSeenAt: item.lastSeenAt,
       online: onlineDeviceIds.has(item.deviceId),
-      pushRegistered: Boolean(
-        item.pushRegistration?.apnsDeviceToken ||
-          item.pushRegistration?.liveActivityPushToStartToken,
-      ),
+      pushRegistered: Boolean(item.pushRegistration?.apnsDeviceToken),
+      liveActivityCapable: Boolean(item.pushRegistration?.liveActivityPushToStartToken),
       ...(item.pushRegistration ? { pushRegistration: item.pushRegistration } : {}),
     }));
   }

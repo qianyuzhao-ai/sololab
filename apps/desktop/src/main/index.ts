@@ -1838,6 +1838,10 @@ function registerIpc() {
   handle(channels.remoteProbeCloudflared, () => remoteControl.probeCloudflared());
   handle(channels.remoteSaveSettings, (_event, input: unknown) => {
     const obj = record(input, "远程操控配置参数不对");
+    const apnsObj =
+      obj.apns && typeof obj.apns === "object" && !Array.isArray(obj.apns)
+        ? (obj.apns as Record<string, unknown>)
+        : undefined;
     return remoteControl.saveSettings({
       ...(obj.enabled !== undefined ? { enabled: Boolean(obj.enabled) } : {}),
       ...(obj.preventSleep !== undefined ? { preventSleep: Boolean(obj.preventSleep) } : {}),
@@ -1851,12 +1855,44 @@ function registerIpc() {
       ...(obj.namedTunnelToken !== undefined
         ? { namedTunnelToken: string(obj.namedTunnelToken) }
         : {}),
+      ...(apnsObj
+        ? {
+            apns: {
+              ...(apnsObj.mode === "disabled" ||
+              apnsObj.mode === "direct" ||
+              apnsObj.mode === "relay"
+                ? { mode: apnsObj.mode }
+                : {}),
+              ...(apnsObj.environment === "sandbox" || apnsObj.environment === "production"
+                ? { environment: apnsObj.environment }
+                : {}),
+              ...(apnsObj.bundleId !== undefined ? { bundleId: string(apnsObj.bundleId) } : {}),
+              ...(apnsObj.teamId !== undefined ? { teamId: string(apnsObj.teamId) } : {}),
+              ...(apnsObj.keyId !== undefined ? { keyId: string(apnsObj.keyId) } : {}),
+              ...(apnsObj.p8Key !== undefined ? { p8Key: string(apnsObj.p8Key) } : {}),
+              ...(apnsObj.relayUrl !== undefined ? { relayUrl: string(apnsObj.relayUrl) } : {}),
+              ...(apnsObj.relayToken !== undefined
+                ? { relayToken: string(apnsObj.relayToken) }
+                : {}),
+              ...(apnsObj.notifyOnPermission !== undefined
+                ? { notifyOnPermission: Boolean(apnsObj.notifyOnPermission) }
+                : {}),
+              ...(apnsObj.notifyOnTurnFinish !== undefined
+                ? { notifyOnTurnFinish: Boolean(apnsObj.notifyOnTurnFinish) }
+                : {}),
+              ...(apnsObj.liveActivitiesEnabled !== undefined
+                ? { liveActivitiesEnabled: Boolean(apnsObj.liveActivitiesEnabled) }
+                : {}),
+            },
+          }
+        : {}),
     });
   });
   handle(channels.remoteCreatePairingTicket, () => remoteControl.createPairingTicket());
   handle(channels.remoteRevokeDevice, (_event, deviceId: unknown) =>
     remoteControl.revokeDevice(string(deviceId)),
   );
+  handle(channels.remoteTestPush, () => remoteControl.sendTestPush());
 }
 
 // 界面传来的参数都要检查类型，别信它。

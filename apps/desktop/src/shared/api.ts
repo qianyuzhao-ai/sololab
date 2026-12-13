@@ -40,11 +40,16 @@ import type {
 import type {
   CloudflaredProbeResult,
   PairedRemoteDeviceView,
+  RemoteApnsEnvironment,
+  RemoteApnsMode,
+  RemoteApnsSettings,
+  RemoteApnsSettingsInput,
   RemoteControlEvent,
   RemoteControlSettings,
   RemoteControlSettingsInput,
   RemoteControlSnapshot,
   RemotePairingTicketView,
+  RemoteTestPushResult,
   RemoteTunnelMode,
   RemoteTunnelState,
 } from "./remote-control.ts";
@@ -371,11 +376,16 @@ export { VOICE_BUILTIN_MODELS } from "./voice.ts";
 export type {
   CloudflaredProbeResult,
   PairedRemoteDeviceView,
+  RemoteApnsEnvironment,
+  RemoteApnsMode,
+  RemoteApnsSettings,
+  RemoteApnsSettingsInput,
   RemoteControlEvent,
   RemoteControlSettings,
   RemoteControlSettingsInput,
   RemoteControlSnapshot,
   RemotePairingTicketView,
+  RemoteTestPushResult,
   RemoteTunnelMode,
   RemoteTunnelState,
 };
@@ -1191,6 +1201,7 @@ export interface DesktopApi {
     saveSettings(input: RemoteControlSettingsInput): Promise<RemoteControlSnapshot>;
     createPairingTicket(): Promise<RemotePairingTicketView>;
     revokeDevice(deviceId: string): Promise<RemoteControlSnapshot>;
+    testPush(): Promise<RemoteTestPushResult>;
     onEvent(listener: (event: RemoteControlEvent) => void): () => void;
   };
 }
@@ -1420,5 +1431,6 @@ export const channels = {
   remoteSaveSettings: "remote:save-settings",
   remoteCreatePairingTicket: "remote:create-pairing-ticket",
   remoteRevokeDevice: "remote:revoke-device",
+  remoteTestPush: "remote:test-push",
   remoteEvent: "remote:event",
 } as const;

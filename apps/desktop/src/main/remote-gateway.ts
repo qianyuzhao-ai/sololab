@@ -33,6 +33,7 @@ import {
   remotePairClaimRequestSchema,
   remotePromptRequestSchema,
   remoteRespondPermissionRequestSchema,
+  remoteSessionLiveActivityTokenSchema,
   remoteSetConfigRequestSchema,
   remoteSetModeRequestSchema,
 } from "@sololab/remote-protocol";
@@ -137,6 +138,12 @@ export type RemoteGatewayDeps = {
   agentCenter: AgentCenter;
   projectsStore: Pick<AgentProjectsStore, "list">;
   mirror: RemoteSessionMirror;
+  onSessionLiveActivityToken?: (params: {
+    deviceId: string;
+    sessionId: string;
+    token: string | null;
+    environment?: "sandbox" | "production";
+  }) => void;
   hostName?: string;
   onStateChange?: () => void;
 };
@@ -172,6 +179,20 @@ export class RemoteGateway {
       }
     }
     return ids;
+  }
+
+  /** 判断某台手机当前是否正通过 WebSocket 打开并盯着指定会话，用于避免前台重复弹推送。 */
+  isDeviceWatchingSession(deviceId: string, sessionId: string): boolean {
+    for (const client of this.#clients) {
+      if (
+        client.deviceId === deviceId &&
+        client.ws.readyState === WebSocket.OPEN &&
+        client.subscribedSessions.has(sessionId)
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async start(port: number): Promise<number> {
@@ -373,6 +394,20 @@ export class RemoteGateway {
         const sessionId = decodeURIComponent(sessionMatch[1] ?? "");
         const action = sessionMatch[2];
         await this.#handleSessionAction(sessionId, action ?? "", req, res);
+        return;
+      }
+
+      const liveActMatch = /^\/api\/v1\/sessions\/([^/]+)\/live-activity-token$/.exec(path);
+      if (method === "PUT" && liveActMatch) {
+        const sessionId = decodeURIComponent(liveActMatch[1] ?? "");
+        const body = remoteSessionLiveActivityTokenSchema.parse(await readJsonBody(req));
+        this.#deps.onSessionLiveActivityToken?.({
+          deviceId: device.deviceId,
+          sessionId,
+          token: body.activityPushToken,
+          environment: body.apnsEnvironment ?? device.pushRegistration?.apnsEnvironment,
+        });
+        sendJson(res, 200, { ok: true });
         return;
       }
 
