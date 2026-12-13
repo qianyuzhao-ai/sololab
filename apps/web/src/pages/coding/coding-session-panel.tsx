@@ -442,9 +442,12 @@ export function CodingSessionPanel({
                     }
                   }
                 };
-                const metaBadge = [subagent.typeName, subagent.model].filter(Boolean).join(" · ");
+                const metaBadge = [subagent.typeName, subagent.model, subagent.workspace]
+                  .filter(Boolean)
+                  .join(" · ");
                 const previewText =
                   subagent.childActivity?.activeLabel ||
+                  subagent.stateDetail ||
                   subagent.prompt ||
                   t("coding.sessionPanel.subagentRunningFallback");
                 return (

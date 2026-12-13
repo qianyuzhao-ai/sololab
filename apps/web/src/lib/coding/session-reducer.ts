@@ -1311,10 +1311,14 @@ export function applySessionUpdate(
       const childId = typeof update.sessionId === "string" ? update.sessionId.trim() : "";
       if (!childId) return state;
       const previous = state.subagents?.[childId];
+      const resolvedUpdatedAtMs =
+        metaTimes.completedAtMs ??
+        metaTimes.startedAtMs ??
+        (isLive ? nowMs : previous?.updatedAtMs);
       const nextSnapshot: AcpSubagentSnapshot = {
         ...(previous ?? { sessionId: childId }),
         sessionId: childId,
-        ...(isLive ? { updatedAtMs: nowMs } : {}),
+        ...(resolvedUpdatedAtMs !== undefined ? { updatedAtMs: resolvedUpdatedAtMs } : {}),
       };
       if (update.title !== undefined) {
         nextSnapshot.title = update.title === null ? undefined : update.title.trim() || undefined;

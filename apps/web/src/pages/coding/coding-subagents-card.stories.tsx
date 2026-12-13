@@ -77,6 +77,9 @@ export const ParallelWithChildActivity: Story = {
         typeName: "research",
         model: "flash_lite",
         workspace: "branch",
+        workspacePaths: ["/Users/hugo/.gemini/antigravity-cli/worktrees/sub-2"],
+        transcriptPath:
+          "/Users/hugo/.gemini/antigravity-cli/brain/child-sess-2/.system_generated/logs/transcript.jsonl",
         status: "completed",
         startedAtMs: NOW - 23_000,
         completedAtMs: NOW - 11_000,
