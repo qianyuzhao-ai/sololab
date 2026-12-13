@@ -180,6 +180,7 @@ import {
   movePane,
   openDraftInPane,
   openSessionInPane,
+  type SplitLayoutNode,
   type SplitPosition,
   type SplitWorkspaceState,
   setEmptyInPane,
@@ -200,7 +201,7 @@ import { t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { getPreferences, usePreferences } from "../../lib/preferences.ts";
-import { SidebarFooterBar, useShell, WindowTopBar } from "../app-shell.tsx";
+import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
 import {
@@ -221,6 +222,18 @@ import type { RowAction } from "./row-actions.tsx";
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
 const MAIN_MIN_WIDTH = "320px";
+
+/** 找到分屏树最左上角的窗格 ID，用于左栏收起时承接红绿灯避让与左栏开关按钮。 */
+function findTopLeftPaneId(node: SplitLayoutNode): string {
+  if (node.type === "leaf") return node.paneId;
+  return findTopLeftPaneId(node.children[0]);
+}
+
+/** 找到分屏树最右上角的窗格 ID，用于放置右侧栏开关按钮。 */
+function findTopRightPaneId(node: SplitLayoutNode): string {
+  if (node.type === "leaf") return node.paneId;
+  return findTopRightPaneId(node.direction === "horizontal" ? node.children[1] : node.children[0]);
+}
 
 function readSidebarWidth() {
   try {
@@ -308,7 +321,6 @@ export function CodingWorkspace({
 
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
-  const topBarSidebarSlotRef = useRef<HTMLDivElement>(null);
   const sidebarPanel = useRef<PanelImperativeHandle>(null);
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
@@ -1024,9 +1036,6 @@ export function CodingWorkspace({
 
   function syncSidebarWidth(width: number) {
     sidebarWidth.current = width;
-    if (topBarSidebarSlotRef.current) {
-      topBarSidebarSlotRef.current.style.width = `${width}px`;
-    }
   }
 
   const expandProject = useCallback((path: string) => {
@@ -3013,16 +3022,42 @@ export function CodingWorkspace({
   };
 
   const isSplit = countPanes(workspace.root) > 1;
+  const topLeftPaneId = findTopLeftPaneId(workspace.root);
+  const topRightPaneId = findTopRightPaneId(workspace.root);
   const cardHeaderHeightClass = "h-10";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
-  const topBarLeftExtra = !sidebarOpen ? (
+  const leftSidebarToggleButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
+          className="text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+        >
+          <SidebarToggleIcon side="left" open={sidebarOpen} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>[</Kbd>
+        </KbdGroup>
+      </TooltipContent>
+    </Tooltip>
+  );
+
+  const collapsedNewChatButton = (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
           size="icon-sm"
-          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-label={t("coding.workspace.newChat")}
           disabled={busy}
           onClick={() => openDraft(null)}
@@ -3032,9 +3067,9 @@ export function CodingWorkspace({
       </TooltipTrigger>
       <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
     </Tooltip>
-  ) : null;
+  );
 
-  const topBarRightActions = (
+  const rightSidebarToggleButton = (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -3044,7 +3079,7 @@ export function CodingWorkspace({
           aria-label={
             rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")
           }
-          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={toggleRightPanel}
         >
           <SidebarToggleIcon side="right" open={rightPanelVisible} />
@@ -3065,12 +3100,6 @@ export function CodingWorkspace({
       className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
-      <WindowTopBar
-        sidebarWidth={sidebarWidth.current}
-        sidebarSlotRef={topBarSidebarSlotRef}
-        leftExtra={topBarLeftExtra}
-        rightActions={topBarRightActions}
-      />
       <ResizablePanelGroup
         orientation="horizontal"
         className="min-h-0 min-w-0 flex-1"
@@ -3087,6 +3116,17 @@ export function CodingWorkspace({
             data-surface="sidebar"
             className="isolate flex h-full min-h-0 flex-col"
           >
+            {/* 左栏顶部 44px 窗口拖拽区：左栏开关按钮固定在红绿灯右侧（x = 80px） */}
+            <div
+              data-drag-region
+              className={`flex h-11 shrink-0 items-center select-none ${
+                isDesktop ? "pl-20" : "pl-2.5"
+              }`}
+            >
+              <div className="flex shrink-0 items-center gap-1" data-no-drag>
+                {leftSidebarToggleButton}
+              </div>
+            </div>
             <header className="flex shrink-0 flex-col gap-0.5 px-2.5 pt-0.5 pb-2.5">
               <Button
                 variant="ghost"
@@ -3231,11 +3271,11 @@ export function CodingWorkspace({
           className={`isolate flex min-w-0 bg-transparent text-foreground ${
             sidebarOpen
               ? rightPanelVisible
-                ? "pb-1.5"
-                : "pr-1.5 pb-1.5"
+                ? "py-1.5"
+                : "py-1.5 pr-1.5"
               : rightPanelVisible
-                ? "pb-1.5 pl-1.5"
-                : "px-1.5 pb-1.5"
+                ? "py-1.5 pl-1.5"
+                : "p-1.5"
           }`}
         >
           <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -3251,8 +3291,17 @@ export function CodingWorkspace({
                 compactHeader
                 singlePaneHeader={
                   <header
-                    className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
+                    data-drag-region
+                    className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 pr-2.5 select-none ${
+                      !sidebarOpen ? (isDesktop ? "pl-[73px]" : "pl-2.5") : "pl-3.5"
+                    }`}
                   >
+                    {!sidebarOpen && (
+                      <div className="flex shrink-0 items-center gap-1" data-no-drag>
+                        {leftSidebarToggleButton}
+                        {collapsedNewChatButton}
+                      </div>
+                    )}
                     {activeTitle && (
                       <div className="flex min-w-0 items-center gap-1.5">
                         {currentProject && (
@@ -3274,7 +3323,24 @@ export function CodingWorkspace({
                         </span>
                       </div>
                     )}
+                    <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
+                      {rightSidebarToggleButton}
+                    </div>
                   </header>
+                }
+                renderPaneHeaderLead={(pane) =>
+                  !sidebarOpen && pane.id === topLeftPaneId ? (
+                    <div
+                      className={`flex shrink-0 items-center gap-1 ${isDesktop ? "pl-15" : ""}`}
+                      data-no-drag
+                    >
+                      {leftSidebarToggleButton}
+                      {collapsedNewChatButton}
+                    </div>
+                  ) : null
+                }
+                renderPaneHeaderActions={(pane) =>
+                  pane.id === topRightPaneId ? rightSidebarToggleButton : null
                 }
                 draggingPayload={draggingPayload}
                 canSplitDrag={canSplitDrag}
@@ -3316,7 +3382,7 @@ export function CodingWorkspace({
           inert={!rightPanelVisible}
           className={
             rightPanelVisible
-              ? "mr-1.5 mb-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+              ? "my-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
               : "invisible"
           }
           collapsible
