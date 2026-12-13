@@ -1,8 +1,9 @@
 /**
  * macOS 菜单栏用量 Popover 页面（`/tray/usage`）。
  *
- * 采用高信息密度的单行紧凑排版，支持多 Agent 配额（Antigravity + Codex + Grok Build）并列展示：
+ * 采用高信息密度的单行紧凑排版，支持多源配额与余额（Antigravity + Codex + Grok Build + DeepSeek）并列展示：
  * - 每个已启用 Agent 独立展示图标、名称、订阅套餐与柔和配额卡片（名称 · 周期 / 短倒计时 / 迷你进度条 / 剩余百分比）；
+ * - 余额型服务商（如 DeepSeek）采用单行紧凑布局展示图标、名称与账户余额；
  * - 底部左侧保留「用量详情」，右侧收起「截屏」和「立即刷新」两个轻量图标按钮。
  */
 import type {
@@ -18,6 +19,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import {
+  formatCurrencyAmount,
   formatRemainingPercent,
   formatResetCountdown,
   formatResetCountdownCompact,
@@ -142,6 +144,90 @@ function normalizeProviders(quota: QuotaSnapshot | null): ProviderQuotaSnapshot[
       unavailableReason: quota.unavailableReason,
     },
   ];
+}
+
+function BalanceProviderSection({
+  provider,
+  desktopEnabled,
+  loadingInitial,
+}: {
+  provider: ProviderQuotaSnapshot;
+  desktopEnabled: boolean;
+  loadingInitial: boolean;
+}) {
+  const { t } = useT();
+  const hasBalancePayload = provider.balances !== undefined;
+  const allBalances = provider.balances ?? [];
+  const positiveBalances = allBalances.filter((item) => item.totalBalance > 0);
+  const displayBalances = positiveBalances.length > 0 ? positiveBalances : allBalances.slice(0, 1);
+  const formattedBalance = displayBalances
+    .map((item) => formatCurrencyAmount(item.totalBalance, item.currency))
+    .join(" · ");
+  const isDepleted =
+    provider.balanceAvailable === false ||
+    (hasBalancePayload && allBalances.every((item) => item.totalBalance <= 0));
+
+  const tooltipParts = displayBalances.map((item) => {
+    const total = formatCurrencyAmount(item.totalBalance, item.currency);
+    if (item.toppedUpBalance !== undefined && item.grantedBalance !== undefined) {
+      const breakdown = t("tray.balanceBreakdown", {
+        toppedUp: formatCurrencyAmount(item.toppedUpBalance, item.currency),
+        granted: formatCurrencyAmount(item.grantedBalance, item.currency),
+      });
+      return `${total} (${breakdown})`;
+    }
+    return total;
+  });
+  const rowTooltip =
+    tooltipParts.length > 0
+      ? `${provider.name} · ${t("tray.balance")} ${tooltipParts.join(" / ")}`
+      : undefined;
+
+  return (
+    <section className="flex flex-col gap-1.5">
+      <div title={rowTooltip} className="flex items-center justify-between gap-2 px-0.5 py-0.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <AgentIcon presetId={provider.providerId} className="size-4 shrink-0" />
+          <h1 className="m-0 truncate text-[13px] font-semibold tracking-tight text-foreground">
+            {provider.name}
+          </h1>
+        </div>
+        {desktopEnabled && (
+          <div className="flex shrink-0 items-baseline gap-1.5">
+            {hasBalancePayload ? (
+              <>
+                <span className="text-xs text-muted-foreground">{t("tray.balance")}</span>
+                <span
+                  className={`font-mono text-xs font-medium tabular-nums ${
+                    isDepleted ? "text-status-error" : "text-foreground"
+                  }`}
+                >
+                  {formattedBalance || t("tray.balanceUnavailable")}
+                </span>
+              </>
+            ) : loadingInitial || provider.syncing ? (
+              <span className="text-[11px] text-muted-foreground">{t("tray.syncing")}</span>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      {desktopEnabled && provider.error && (
+        <p
+          role={hasBalancePayload ? "status" : undefined}
+          className={
+            hasBalancePayload
+              ? "m-0 rounded-lg border border-status-warning/35 bg-status-warning-subtle px-2.5 py-1.5 text-[11px] leading-snug text-status-warning"
+              : "m-0 rounded-xl border border-status-error/35 bg-status-error-subtle px-3 py-2.5 text-xs leading-relaxed text-status-error"
+          }
+        >
+          {hasBalancePayload
+            ? t("tray.refreshFailedCached", { error: provider.error })
+            : provider.error}
+        </p>
+      )}
+    </section>
+  );
 }
 
 function ProviderQuotaSection({
@@ -270,15 +356,24 @@ export function TrayUsagePanel({
       className="flex w-full flex-col gap-2.5 bg-popover px-3 pt-3 pb-2 text-popover-foreground outline-none select-none"
     >
       <div className="flex flex-col gap-3">
-        {providers.map((provider) => (
-          <ProviderQuotaSection
-            key={provider.providerId}
-            provider={provider}
-            nowMs={nowMs}
-            desktopEnabled={desktopEnabled}
-            loadingInitial={loadingInitial}
-          />
-        ))}
+        {providers.map((provider) =>
+          provider.providerId === "deepseek" ? (
+            <BalanceProviderSection
+              key={provider.providerId}
+              provider={provider}
+              desktopEnabled={desktopEnabled}
+              loadingInitial={loadingInitial}
+            />
+          ) : (
+            <ProviderQuotaSection
+              key={provider.providerId}
+              provider={provider}
+              nowMs={nowMs}
+              desktopEnabled={desktopEnabled}
+              loadingInitial={loadingInitial}
+            />
+          ),
+        )}
       </div>
 
       <footer className="flex items-center justify-between border-t border-border/60 pt-1.5">

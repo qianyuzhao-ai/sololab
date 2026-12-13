@@ -201,6 +201,10 @@ export const MAIN_MESSAGES_ZH_CN = {
   "quota.grok.timeout": "获取 Grok Build 配额超时，请稍后重试",
   "quota.grok.execFailed": "获取 Grok Build 配额失败：{detail}",
   "quota.grok.authRequired": "Grok Build 尚未登录，请在终端运行 grok login",
+  "quota.deepseek.timeout": "获取 DeepSeek 余额超时，请稍后重试",
+  "quota.deepseek.authFailed": "DeepSeek API Key 无效或已失效，请在「设置 → AI」检查",
+  "quota.deepseek.execFailed": "获取 DeepSeek 余额失败：{detail}",
+  "quota.deepseek.invalidPayload": "DeepSeek 余额接口返回格式异常",
   "usage.pricing.fallback": "其他模型（默认兜底）",
 
   // AI 设置、笔记 AI 与语音
@@ -499,6 +503,10 @@ export const MAIN_MESSAGES_EN: Record<MainMessageKey, string> = {
   "quota.grok.timeout": "Timed out fetching Grok Build quota. Please try again later.",
   "quota.grok.execFailed": "Failed to fetch Grok Build quota: {detail}",
   "quota.grok.authRequired": "Grok Build is not signed in. Run grok login in Terminal first.",
+  "quota.deepseek.timeout": "Timed out fetching DeepSeek balance. Please try again later.",
+  "quota.deepseek.authFailed": "DeepSeek API key is invalid or expired. Check Settings → AI.",
+  "quota.deepseek.execFailed": "Failed to fetch DeepSeek balance: {detail}",
+  "quota.deepseek.invalidPayload": "Unexpected response format from DeepSeek balance API",
   "usage.pricing.fallback": "Other models (fallback)",
 
   // AI settings, Notes AI & Voice

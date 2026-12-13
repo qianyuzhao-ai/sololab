@@ -308,4 +308,84 @@ describe("TrayUsagePage", () => {
     expect(host.textContent).toContain("预付余额");
     expect(host.textContent).toContain("$12.50");
   });
+
+  it("以紧凑单行展示 DeepSeek 余额，并过滤零余额币种与展示错误缓存提示", async () => {
+    hoisted.getQuota.mockResolvedValue({
+      groups: [],
+      fetchedAt: 2000,
+      syncing: false,
+      providers: [
+        {
+          providerId: "deepseek",
+          name: "DeepSeek",
+          groups: [],
+          balanceAvailable: true,
+          balances: [
+            {
+              currency: "CNY",
+              totalBalance: 36.73,
+              grantedBalance: 0,
+              toppedUpBalance: 36.73,
+            },
+            {
+              currency: "USD",
+              totalBalance: 0,
+              grantedBalance: 0,
+              toppedUpBalance: 0,
+            },
+          ],
+          fetchedAt: 2000,
+          syncing: false,
+        },
+      ],
+    });
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("DeepSeek");
+    expect(host.textContent).toContain("余额");
+    expect(host.textContent).toContain("¥36.73");
+    expect(host.textContent).not.toContain("$0.00");
+    const rowWithTooltip = host.querySelector("[title*='¥36.73']");
+    expect(rowWithTooltip?.getAttribute("title")).toContain("充值 ¥36.73 · 赠金 ¥0.00");
+
+    // 推送一次带缓存的失败状态，应保留余额并展示告警条
+    await act(async () => {
+      for (const listener of hoisted.listeners) {
+        listener({
+          kind: "quotaUpdated",
+          quota: {
+            groups: [],
+            fetchedAt: 2000,
+            syncing: false,
+            providers: [
+              {
+                providerId: "deepseek",
+                name: "DeepSeek",
+                groups: [],
+                balanceAvailable: true,
+                balances: [
+                  {
+                    currency: "CNY",
+                    totalBalance: 36.73,
+                    grantedBalance: 0,
+                    toppedUpBalance: 36.73,
+                  },
+                ],
+                error: "获取 DeepSeek 余额超时，请稍后重试",
+                fetchedAt: 2000,
+                syncing: false,
+              },
+            ],
+          },
+        });
+      }
+    });
+
+    expect(host.textContent).toContain("¥36.73");
+    expect(host.textContent).toContain("刷新失败，当前显示上次缓存：获取 DeepSeek 余额超时");
+  });
 });

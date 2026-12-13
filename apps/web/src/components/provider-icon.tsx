@@ -208,6 +208,8 @@ export function AgentIcon({
       return <OpenAIIcon className={className} />;
     case "pi":
       return <PiIcon className={className} />;
+    case "deepseek":
+      return <DeepSeekIcon className={className} />;
     default:
       return <Cpu aria-hidden="true" className={cn("size-3.5 shrink-0", className)} />;
   }

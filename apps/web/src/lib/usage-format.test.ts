@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatCurrencyAmount,
   formatRemainingPercent,
   formatResetCountdown,
   formatResetCountdownCompact,
@@ -78,6 +79,14 @@ describe("usage-format", () => {
     expect(formatUsd(0)).toBe("$0.00");
     expect(formatUsd(0.0042)).toBe("$0.0042");
     expect(formatUsd(24.57)).toBe("$24.57");
+
+    expect(formatCurrencyAmount(36.73, "CNY")).toBe("¥36.73");
+    expect(formatCurrencyAmount(0, "CNY")).toBe("¥0.00");
+    expect(formatCurrencyAmount(1234.5, "CNY")).toBe("¥1,234.50");
+    expect(formatCurrencyAmount(-0.05, "CNY")).toBe("-¥0.05");
+    expect(formatCurrencyAmount(12.5, "USD")).toBe("$12.50");
+    expect(formatCurrencyAmount(9.99, "EUR")).toBe("€9.99");
+    expect(formatCurrencyAmount(10, "JPY")).toBe("JPY 10.00");
 
     expect(formatTtft(null)).toBe("—");
     expect(formatTtft(650)).toBe("650 ms");

@@ -1,11 +1,12 @@
 /**
- * 多 Agent 官方配额查询服务（Antigravity + Codex + Grok Build）。
+ * 多源官方配额与余额查询服务（Antigravity + Codex + Grok Build + DeepSeek）。
  *
  * - Antigravity：通过本机官方 `agy usage --json` 拉取 5 小时 / 本周剩余配额与重置时间；
  * - Codex：优先复用运行中的 `CodexAcpBridge` 调用 `account/rateLimits/read`（并接收 `account/rateLimits/updated` 实时推送），
  *   未连接时按需临时拉起 `codex app-server --stdio` 读取后立即关闭；
  * - Grok Build：优先复用运行中的 Grok ACP 长连接调用 `_x.ai/billing`，
  *   未连接时按需临时拉起 `grok agent stdio` 查询套餐与剩余配额后立即关闭；
+ * - DeepSeek：复用「设置 → AI」里保存的官方 DeepSeek API Key，直连 `https://api.deepseek.com/user/balance` 查询账户余额；
  * - 不触碰任何 OAuth token 或非公开本地接口；
  * - 并发刷新自动合并（single-flight），多源并行拉取且各自完成即推送，互不阻塞。
  */
@@ -14,6 +15,7 @@ import { tmpdir } from "node:os";
 import { AcpClient, AgentRpcError, type LineTransport } from "@sololab/agent-protocol";
 import type {
   ProviderQuotaSnapshot,
+  QuotaBalanceItem,
   QuotaBucket,
   QuotaGroup,
   QuotaProviderId,
@@ -46,10 +48,19 @@ class GrokCliMissingError extends Error {
   }
 }
 
+class DeepSeekAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeepSeekAuthError";
+  }
+}
+
 // agy usage --json 每次冷启动 language server 及已启用的 MCP 常需 20~30 秒，15 秒会把正常刷新强杀。
 const QUOTA_TIMEOUT_MS = 60_000;
 const CODEX_QUOTA_TIMEOUT_MS = 15_000;
 const GROK_QUOTA_TIMEOUT_MS = 15_000;
+const DEEPSEEK_QUOTA_TIMEOUT_MS = 10_000;
+const DEEPSEEK_BALANCE_URL = "https://api.deepseek.com/user/balance";
 const DEFAULT_POLL_MS = 5 * 60 * 1000;
 const DEFAULT_STALE_MS = 60 * 1000;
 
@@ -62,6 +73,7 @@ const PROVIDER_DISPLAY_NAMES: Record<QuotaProviderId, string> = {
   agy: "Antigravity",
   codex: "Codex",
   grok: "Grok Build",
+  deepseek: "DeepSeek",
 };
 
 type RawUsageBucket = {
@@ -410,6 +422,67 @@ export function parseGrokBilling(raw: unknown): {
   };
 }
 
+function parseDecimalNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+/**
+ * 判断 DeepSeek 的 Base URL 是否指向官方接口（允许根路径或 `/v1`）。
+ * 第三方中转站通常不实现 `/user/balance`，只在官方域名时启用余额监控。
+ */
+export function isOfficialDeepSeekBaseUrl(baseURL: string): boolean {
+  try {
+    const parsed = new URL(baseURL.trim());
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.hostname.toLowerCase() !== "api.deepseek.com") return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+    return normalizedPath === "" || normalizedPath === "/v1";
+  } catch {
+    return false;
+  }
+}
+
+/** 解析 DeepSeek 官方 `GET /user/balance` 返回的账户可用状态与各币种余额。 */
+export function parseDeepSeekBalance(raw: unknown): {
+  balances: QuotaBalanceItem[];
+  balanceAvailable: boolean;
+} {
+  if (!isRecord(raw) || !Array.isArray(raw.balance_infos)) {
+    throw new Error(mt("quota.deepseek.invalidPayload"));
+  }
+
+  const balances: QuotaBalanceItem[] = [];
+  for (const item of raw.balance_infos) {
+    if (!isRecord(item)) continue;
+    const currency = typeof item.currency === "string" ? item.currency.trim().toUpperCase() : "";
+    const totalBalance = parseDecimalNumber(item.total_balance);
+    if (!currency || totalBalance === undefined) continue;
+    const grantedBalance = parseDecimalNumber(item.granted_balance);
+    const toppedUpBalance = parseDecimalNumber(item.topped_up_balance);
+    balances.push({
+      currency,
+      totalBalance,
+      ...(grantedBalance !== undefined ? { grantedBalance } : {}),
+      ...(toppedUpBalance !== undefined ? { toppedUpBalance } : {}),
+    });
+  }
+
+  const balanceAvailable =
+    typeof raw.is_available === "boolean"
+      ? raw.is_available
+      : balances.some((item) => item.totalBalance > 0);
+
+  return { balances, balanceAvailable };
+}
+
 function extractRpcErrorDetail(error: unknown): string {
   if (error instanceof AgentRpcError) {
     if (typeof error.data === "string" && error.data.trim()) {
@@ -515,10 +588,14 @@ export type UsageQuotaOptions = {
   execCodexQuota?: () => Promise<unknown>;
   /** 测试用：替换实际查询 Grok Build 配额的函数。 */
   execGrokQuota?: () => Promise<unknown>;
+  /** 测试用：替换实际查询 DeepSeek 余额的函数。 */
+  execDeepSeekBalance?: () => Promise<unknown>;
   /** 可选：优先复用运行中的内置 Codex 桥接查询配额，未运行时返回 undefined。 */
   readCodexRateLimits?: () => Promise<unknown | undefined>;
   /** 可选：优先复用运行中的 Grok Build ACP 长连接查询配额，未运行时返回 undefined。 */
   readGrokBilling?: (signal?: AbortSignal) => Promise<unknown | undefined>;
+  /** 可选：读取「设置 → AI」里保存的官方 DeepSeek 凭据，未配置或非官方地址时返回 undefined。 */
+  getDeepSeekCredentials?: () => Promise<{ baseURL: string; apiKey: string } | undefined>;
   /** 可选：自定义 `agy` 可执行路径（若用户在 ACP 配置里改过）。 */
   getCommand?: () => Promise<string>;
   /** 可选：自定义 `codex` 可执行路径（若用户在 ACP 配置里改过）。 */
@@ -540,6 +617,8 @@ export type UsageQuotaOptions = {
   codexTimeoutMs?: number;
   /** 单次拉取 Grok Build 配额的超时毫秒数（默认 15 秒）。 */
   grokTimeoutMs?: number;
+  /** 单次拉取 DeepSeek 余额的超时毫秒数（默认 10 秒）。 */
+  deepseekTimeoutMs?: number;
 };
 
 export class UsageQuotaService {
@@ -572,6 +651,7 @@ export class UsageQuotaService {
       return {
         ...entry,
         ...(planLabel ? { planLabel } : {}),
+        ...(entry.balances ? { balances: entry.balances.map((item) => ({ ...item })) } : {}),
         groups: cloneGroups(entry.groups),
       };
     });
@@ -734,6 +814,12 @@ export class UsageQuotaService {
       this.#activeProviders = enabled;
 
       if (changed) {
+        const enabledSet = new Set(enabled);
+        for (const cachedId of Array.from(this.#providerSnapshots.keys())) {
+          if (!enabledSet.has(cachedId)) {
+            this.#providerSnapshots.delete(cachedId);
+          }
+        }
         for (const id of enabled) {
           const current = this.#providerSnapshots.get(id) ?? makeEmptyProviderSnapshot(id);
           this.#providerSnapshots.set(id, { ...current, syncing: true, error: undefined });
@@ -770,7 +856,10 @@ export class UsageQuotaService {
       const raw = await this.#options.getEnabledProviders();
       const filtered: QuotaProviderId[] = [];
       for (const id of raw) {
-        if ((id === "agy" || id === "codex" || id === "grok") && !filtered.includes(id)) {
+        if (
+          (id === "agy" || id === "codex" || id === "grok" || id === "deepseek") &&
+          !filtered.includes(id)
+        ) {
           filtered.push(id);
         }
       }
@@ -811,7 +900,7 @@ export class UsageQuotaService {
           fetchedAt: this.#now(),
           syncing: false,
         });
-      } else {
+      } else if (providerId === "grok") {
         const raw = this.#options.execGrokQuota
           ? await this.#options.execGrokQuota()
           : await this.#fetchGrokBilling(signal);
@@ -824,6 +913,20 @@ export class UsageQuotaService {
           ...(parsed.prepaidBalanceUsd !== undefined
             ? { prepaidBalanceUsd: parsed.prepaidBalanceUsd }
             : {}),
+          fetchedAt: this.#now(),
+          syncing: false,
+        });
+      } else {
+        const raw = this.#options.execDeepSeekBalance
+          ? await this.#options.execDeepSeekBalance()
+          : await this.#fetchDeepSeekBalance(signal);
+        const parsed = parseDeepSeekBalance(raw);
+        this.#providerSnapshots.set("deepseek", {
+          providerId: "deepseek",
+          name: PROVIDER_DISPLAY_NAMES.deepseek,
+          groups: [],
+          balances: parsed.balances,
+          balanceAvailable: parsed.balanceAvailable,
           fetchedAt: this.#now(),
           syncing: false,
         });
@@ -865,7 +968,7 @@ export class UsageQuotaService {
           error: unavailable ? undefined : formatted,
           unavailableReason: unavailable ? formatted : undefined,
         });
-      } else {
+      } else if (providerId === "grok") {
         const rawMessage = extractRpcErrorDetail(error);
         const unavailable =
           error instanceof GrokCliMissingError ||
@@ -887,6 +990,24 @@ export class UsageQuotaService {
           syncing: false,
           error: unavailable ? undefined : formatted,
           unavailableReason: unavailable ? formatted : undefined,
+        });
+      } else {
+        const rawMessage = error instanceof Error ? error.message : String(error);
+        const isTimeout =
+          (error instanceof Error && error.name === "TimeoutError") ||
+          rawMessage.includes("超时") ||
+          rawMessage.toLowerCase().includes("timed out");
+        const formatted =
+          error instanceof DeepSeekAuthError
+            ? error.message
+            : isTimeout
+              ? mt("quota.deepseek.timeout")
+              : mt("quota.deepseek.execFailed", { detail: rawMessage });
+        this.#providerSnapshots.set("deepseek", {
+          ...prev,
+          syncing: false,
+          error: formatted,
+          unavailableReason: undefined,
         });
       }
     } finally {
@@ -1077,6 +1198,68 @@ export class UsageQuotaService {
       signal.removeEventListener("abort", onAbort);
       client.close("Grok Build 配额查询完成");
       await bridge.stop("Grok Build 配额查询完成").catch(() => {});
+    }
+  }
+
+  async #fetchDeepSeekBalance(signal: AbortSignal): Promise<unknown> {
+    const creds = await this.#options.getDeepSeekCredentials?.();
+    if (!creds?.apiKey.trim() || !isOfficialDeepSeekBaseUrl(creds.baseURL)) {
+      throw new DeepSeekAuthError(mt("quota.deepseek.authFailed"));
+    }
+
+    const timeoutMs = this.#options.deepseekTimeoutMs ?? DEEPSEEK_QUOTA_TIMEOUT_MS;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const reqSignal = AbortSignal.any([signal, timeoutSignal]);
+
+    let response: Response;
+    try {
+      response = await fetch(DEEPSEEK_BALANCE_URL, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${creds.apiKey}`,
+        },
+        signal: reqSignal,
+      });
+    } catch (error) {
+      if (!signal.aborted && timeoutSignal.aborted) {
+        throw new Error("Timed out fetching DeepSeek balance");
+      }
+      throw error;
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      throw new DeepSeekAuthError(mt("quota.deepseek.authFailed"));
+    }
+
+    const text = await response.text().catch(() => "");
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      if (text.trim()) {
+        try {
+          const parsed = JSON.parse(text) as unknown;
+          if (isRecord(parsed)) {
+            if (
+              isRecord(parsed.error) &&
+              typeof parsed.error.message === "string" &&
+              parsed.error.message.trim()
+            ) {
+              detail = parsed.error.message.trim();
+            } else if (typeof parsed.message === "string" && parsed.message.trim()) {
+              detail = parsed.message.trim();
+            }
+          }
+        } catch {
+          // 非 JSON 错误体直接回退到 HTTP 状态码。
+        }
+      }
+      throw new Error(detail);
+    }
+
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new Error(mt("quota.deepseek.invalidPayload"));
     }
   }
 

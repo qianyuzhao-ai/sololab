@@ -194,6 +194,26 @@ export function formatUsd(amount: number): string {
   return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** 按币种格式化账户余额（支持 CNY / USD 等多币种与负余额）。 */
+export function formatCurrencyAmount(amount: number, currency: string): string {
+  const sign = amount < 0 ? "-" : "";
+  const abs = Math.abs(amount);
+  const formatted =
+    abs === 0
+      ? "0.00"
+      : abs < 0.01
+        ? abs.toFixed(4)
+        : abs < 1000
+          ? abs.toFixed(2)
+          : abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const code = currency.trim().toUpperCase();
+  if (code === "CNY" || code === "RMB") return `${sign}¥${formatted}`;
+  if (code === "USD") return `${sign}$${formatted}`;
+  if (code === "EUR") return `${sign}€${formatted}`;
+  return code ? `${sign}${code} ${formatted}` : `${sign}${formatted}`;
+}
+
 export function formatTtft(ms: number | null): string {
   if (ms === null || !Number.isFinite(ms)) return "—";
   if (ms < 1000) return `${Math.round(ms)} ms`;

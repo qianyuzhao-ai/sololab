@@ -1,14 +1,16 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { extractAgyPlanLabelFromMeta } from "../src/main/agent-center.ts";
 import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
 import {
   formatCodexPlanLabel,
   formatQuotaExecError,
+  isOfficialDeepSeekBaseUrl,
   parseAgyUsageJson,
   parseCodexRateLimits,
+  parseDeepSeekBalance,
   parseGrokBilling,
   UsageQuotaService,
 } from "../src/main/usage-quota.ts";
@@ -780,5 +782,131 @@ describe("UsageQuotaService", () => {
     });
     const timeoutSnap = await timeoutService.refresh();
     expect(timeoutSnap.providers?.[0]?.error).toContain("超时");
+  });
+
+  it("识别 DeepSeek 官方域名并解析 /user/balance 余额响应", () => {
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/v1")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/v1/")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("http://api.deepseek.com")).toBe(false);
+    expect(isOfficialDeepSeekBaseUrl("https://proxy.example.com/v1")).toBe(false);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/custom")).toBe(false);
+    expect(isOfficialDeepSeekBaseUrl("not-a-url")).toBe(false);
+
+    const parsed = parseDeepSeekBalance({
+      is_available: true,
+      balance_infos: [
+        {
+          currency: "CNY",
+          total_balance: "36.73",
+          granted_balance: "0.00",
+          topped_up_balance: "36.73",
+        },
+        {
+          currency: "usd",
+          total_balance: "5.20",
+          granted_balance: "1.20",
+          topped_up_balance: "4.00",
+        },
+      ],
+    });
+    expect(parsed.balanceAvailable).toBe(true);
+    expect(parsed.balances).toEqual([
+      {
+        currency: "CNY",
+        totalBalance: 36.73,
+        grantedBalance: 0,
+        toppedUpBalance: 36.73,
+      },
+      {
+        currency: "USD",
+        totalBalance: 5.2,
+        grantedBalance: 1.2,
+        toppedUpBalance: 4,
+      },
+    ]);
+
+    const emptyParsed = parseDeepSeekBalance({
+      is_available: false,
+      balance_infos: [],
+    });
+    expect(emptyParsed.balanceAvailable).toBe(false);
+    expect(emptyParsed.balances).toEqual([]);
+
+    expect(() => parseDeepSeekBalance({ is_available: true })).toThrow(/格式异常|Unexpected/);
+  });
+
+  it("启用 DeepSeek 时直连官方 /user/balance 并在清除密钥后自动移除", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      let enabled: Array<"agy" | "deepseek"> = ["agy", "deepseek"];
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            is_available: true,
+            balance_infos: [
+              {
+                currency: "CNY",
+                total_balance: "36.73",
+                granted_balance: "0.00",
+                topped_up_balance: "36.73",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+      const service = new UsageQuotaService({
+        getEnabledProviders: async () => enabled,
+        execQuota: async () => sampleJson,
+        getDeepSeekCredentials: async () => ({
+          baseURL: "https://api.deepseek.com",
+          apiKey: "sk-test-deepseek",
+        }),
+      });
+
+      const snap = await service.refresh();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] ?? [];
+      expect(url).toBe("https://api.deepseek.com/user/balance");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+        "Bearer sk-test-deepseek",
+      );
+
+      const deepseek = snap.providers?.find((p) => p.providerId === "deepseek");
+      expect(deepseek?.name).toBe("DeepSeek");
+      expect(deepseek?.balanceAvailable).toBe(true);
+      expect(deepseek?.balances).toEqual([
+        {
+          currency: "CNY",
+          totalBalance: 36.73,
+          grantedBalance: 0,
+          toppedUpBalance: 36.73,
+        },
+      ]);
+
+      // 401 时映射为可读的 API Key 失效提示
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Authentication Fails" } }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const authFailedSnap = await service.refresh();
+      const failedDeepSeek = authFailedSnap.providers?.find((p) => p.providerId === "deepseek");
+      expect(failedDeepSeek?.error).toContain("API Key");
+      // 刷新失败时仍保留上次成功的余额缓存
+      expect(failedDeepSeek?.balances?.[0]?.totalBalance).toBe(36.73);
+
+      // 清除 Key 后不再出现在菜单栏列表中
+      enabled = ["agy"];
+      const afterClear = await service.refresh();
+      expect(afterClear.providers?.some((p) => p.providerId === "deepseek")).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -4,7 +4,18 @@
 
 export type QuotaWindow = "5h" | "weekly" | "custom";
 
-export type QuotaProviderId = "agy" | "codex" | "grok";
+export type QuotaProviderId = "agy" | "codex" | "grok" | "deepseek";
+
+export type QuotaBalanceItem = {
+  /** 币种代码（如 "CNY" / "USD"）。 */
+  currency: string;
+  /** 当前可用总余额（充值 + 赠金）。 */
+  totalBalance: number;
+  /** 赠金余额（可选）。 */
+  grantedBalance?: number;
+  /** 充值余额（可选）。 */
+  toppedUpBalance?: number;
+};
 
 export type QuotaBucket = {
   id: string;
@@ -32,6 +43,10 @@ export type ProviderQuotaSnapshot = {
   planLabel?: string;
   /** 可选：预付余额（美元），例如 Grok Build 账号充值余额；仅在 > 0 时展示。 */
   prepaidBalanceUsd?: number;
+  /** 可选：多币种账户余额列表（例如 DeepSeek 官方 `/user/balance`）。 */
+  balances?: QuotaBalanceItem[];
+  /** 可选：账户当前是否可用（例如 DeepSeek `is_available`）。 */
+  balanceAvailable?: boolean;
   /** 拉取时间戳（毫秒），未拉取过时为 0。 */
   fetchedAt: number;
   /** 正在拉取中。 */
