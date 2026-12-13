@@ -204,6 +204,7 @@ import { getPreferences, usePreferences } from "../../lib/preferences.ts";
 import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingPanelTrailingContext } from "./coding-panel-header.tsx";
 import {
   CodingRightPanel,
   type CodingRightPanelHandle,
@@ -3323,9 +3324,11 @@ export function CodingWorkspace({
                         </span>
                       </div>
                     )}
-                    <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
-                      {rightSidebarToggleButton}
-                    </div>
+                    {!rightPanelVisible && (
+                      <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
+                        {rightSidebarToggleButton}
+                      </div>
+                    )}
                   </header>
                 }
                 renderPaneHeaderLead={(pane) =>
@@ -3340,7 +3343,7 @@ export function CodingWorkspace({
                   ) : null
                 }
                 renderPaneHeaderActions={(pane) =>
-                  pane.id === topRightPaneId ? rightSidebarToggleButton : null
+                  !rightPanelVisible && pane.id === topRightPaneId ? rightSidebarToggleButton : null
                 }
                 draggingPayload={draggingPayload}
                 canSplitDrag={canSplitDrag}
@@ -3395,20 +3398,22 @@ export function CodingWorkspace({
             rightPanelWidth.current = inPixels;
           }}
         >
-          <CodingRightPanel
-            panelRef={rightPanelContent}
-            open={rightPanelVisible}
-            currentProject={currentProject}
-            titlebar={null}
-            onActiveTabKindChange={setActiveRightTabKind}
-            onOpenInTerminal={(targetProject, dir) =>
-              openRightFeature("terminal", {
-                project: targetProject,
-                title: dir.split("/").filter(Boolean).at(-1) ?? t("coding.workspace.terminal"),
-                command: `cd ${shellQuote(dir)}`,
-              })
-            }
-          />
+          <CodingPanelTrailingContext value={rightSidebarToggleButton}>
+            <CodingRightPanel
+              panelRef={rightPanelContent}
+              open={rightPanelVisible}
+              currentProject={currentProject}
+              titlebar={null}
+              onActiveTabKindChange={setActiveRightTabKind}
+              onOpenInTerminal={(targetProject, dir) =>
+                openRightFeature("terminal", {
+                  project: targetProject,
+                  title: dir.split("/").filter(Boolean).at(-1) ?? t("coding.workspace.terminal"),
+                  command: `cd ${shellQuote(dir)}`,
+                })
+              }
+            />
+          </CodingPanelTrailingContext>
         </ResizablePanel>
       </ResizablePanelGroup>
 
