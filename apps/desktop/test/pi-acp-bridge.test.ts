@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -804,5 +804,14 @@ describe("AgentCenter + Pi 预设集成", () => {
           e.notification.update.sessionUpdate === "user_message_chunk",
       ),
     ).toBe(true);
+
+    // 物理删除 hist-1：停掉对应 pi rpc 进程并从磁盘移除 .jsonl，再次列出不再出现
+    const histFile = (await findPiSessionFile("hist-1", sessionsDir))?.sessionFile;
+    expect(histFile && existsSync(histFile)).toBe(true);
+    const deleteRes = await center.deleteSession({ sessionId: "hist-1", presetId: "pi" });
+    expect(deleteRes).toEqual({ mode: "deleted" });
+    expect(histFile && existsSync(histFile)).toBe(false);
+    const listedAfterDelete = await center.listSessions({ presetId: "pi", cwd: dir });
+    expect(listedAfterDelete.sessions.map((s) => s.sessionId)).not.toContain("hist-1");
   });
 });

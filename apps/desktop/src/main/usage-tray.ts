@@ -135,6 +135,9 @@ export class UsageTrayController {
       fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
+      // macOS 用非激活 panel 窗口，在全屏应用里点菜单栏弹窗时只显示面板而不激活 SoloLab 主应用，
+      // 避免触发系统把当前全屏 Space 切回主窗口所在的桌面；同时不在 Mission Control 里露面。
+      ...(process.platform === "darwin" ? { type: "panel", hiddenInMissionControl: true } : {}),
       vibrancy: "popover",
       visualEffectState: "active",
       transparent: true,
@@ -147,6 +150,8 @@ export class UsageTrayController {
         nodeIntegration: false,
       },
     });
+    // 置顶层级设为 pop-up-menu，确保全屏应用下也能稳定浮在最上层（低于截屏的 screen-saver 层）。
+    window.setAlwaysOnTop(true, "pop-up-menu");
     // macOS 下调用 setVisibleOnAllWorkspaces 默认会把整个进程切换为 UIElementApplication，
     // 导致主窗口激活时顶栏仍停留在上一个 App 的菜单、SoloLab 菜单栏和 Dock 行为异常；
     // 传入 skipTransformProcessType: true 保持正常前台应用进程类型。
@@ -164,6 +169,14 @@ export class UsageTrayController {
     void window.loadURL(this.#options.getUrl());
     this.#window = window;
     return window;
+  }
+
+  #showPopoverWindow(window: BrowserWindow): void {
+    if (window.isDestroyed()) return;
+    // 用 showInactive() 而不是 show()，配合 type: "panel" 窗口在全屏 Space 上原位浮出而不激活主应用；
+    // 随后 focus() 只让 panel 本身成为 key window，以保证点击外部仍能触发 blur 自动收起。
+    window.showInactive();
+    window.focus();
   }
 
   #togglePopover(): void {
@@ -192,14 +205,10 @@ export class UsageTrayController {
     this.#options.onOpen?.();
     if (window.webContents.isLoading()) {
       window.once("ready-to-show", () => {
-        if (!window.isDestroyed()) {
-          window.show();
-          window.focus();
-        }
+        this.#showPopoverWindow(window);
       });
     } else {
-      window.show();
-      window.focus();
+      this.#showPopoverWindow(window);
     }
   }
 }

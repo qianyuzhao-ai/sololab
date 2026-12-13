@@ -745,6 +745,15 @@ describe("CodexAcpBridge 协议桥接与集成", () => {
     expect(summary.totalTokens).toBe(1500);
     expect(summary.byPreset[0]?.presetId).toBe("codex");
     expect(events.some((e) => e.kind === "sessionUpdate" && e.presetId === "codex")).toBe(true);
+
+    // 删除 Codex 会话：走 thread/delete 物理删除，列表不再出现且历史用量统计完整保留
+    const delRes = await center.deleteSession({ presetId: "codex", sessionId: session.sessionId });
+    expect(delRes).toEqual({ mode: "deleted" });
+    const afterList = await center.listSessions({ presetId: "codex" });
+    expect(afterList.sessions.map((item) => item.sessionId)).not.toContain(session.sessionId);
+    const summaryAfterDelete = usageStore.summary("all");
+    expect(summaryAfterDelete.requests).toBe(1);
+    expect(summaryAfterDelete.totalTokens).toBe(1500);
   });
 
   it("probe 可通过可执行假 codex CLI 探测版本", async () => {

@@ -39,6 +39,7 @@ import {
   type DesktopNotificationKind,
   isLocalePreference,
   type NoteBlock,
+  type QuotaProviderId,
   type RequestPermissionOutcome,
   type ScreenshotSettings,
   type ThemeSource,
@@ -129,12 +130,13 @@ import {
   testScreenshotTranslateConnection,
   translateScreenshot,
 } from "./screenshot-translate.ts";
+import { SessionPastedImagesStore } from "./session-pasted-images.ts";
 import { loadShellPath } from "./shell-path.ts";
 import { SkillManager } from "./skill-manager.ts";
 import { Terminals } from "./terminal.ts";
 import { ThreadOrigins } from "./thread-origins.ts";
 import { listModelPrices } from "./usage-pricing.ts";
-import { UsageQuotaService } from "./usage-quota.ts";
+import { isOfficialDeepSeekBaseUrl, UsageQuotaService } from "./usage-quota.ts";
 import { UsageStore } from "./usage-store.ts";
 import { UsageTracker } from "./usage-tracker.ts";
 import { UsageTrayController } from "./usage-tray.ts";
@@ -243,18 +245,29 @@ const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agen
 const agentSessionStates = new AgentSessionsStateStore(
   join(app.getPath("userData"), "agent-sessions.json"),
 );
+const sessionPastedImages = new SessionPastedImagesStore(
+  join(app.getPath("userData"), "pasted-images"),
+);
 const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
 const usageTracker = new UsageTracker(usageStore);
 const usageQuota = new UsageQuotaService({
   getEnabledProviders: async () => {
     const snapshot = await agentConfig.load();
-    const providers: Array<"agy" | "codex"> = [];
+    const providers: QuotaProviderId[] = [];
     for (const preset of snapshot.enabledPresets) {
-      if (preset.id === "agy" || preset.id === "codex") {
+      if (preset.id === "agy" || preset.id === "codex" || preset.id === "grok") {
         providers.push(preset.id);
       }
     }
-    return providers.length > 0 ? providers : ["agy"];
+    if (providers.length === 0) {
+      providers.push("agy");
+    }
+    const ai = await aiSettings.load().catch(() => undefined);
+    const deepseek = ai?.providers.deepseek;
+    if (deepseek?.hasKey && isOfficialDeepSeekBaseUrl(deepseek.baseURL)) {
+      providers.push("deepseek");
+    }
+    return providers;
   },
   getCommand: async () => {
     const snapshot = await agentConfig.load();
@@ -264,7 +277,21 @@ const usageQuota = new UsageQuotaService({
     const snapshot = await agentConfig.load();
     return snapshot.config.overrides?.codex?.command?.trim() || "codex";
   },
+  getGrokCommand: async () => {
+    const snapshot = await agentConfig.load();
+    return snapshot.config.overrides?.grok?.command?.trim() || "grok";
+  },
   readCodexRateLimits: () => agentCenter.readCodexRateLimits(),
+  readGrokBilling: (signal) => agentCenter.readGrokBilling(signal),
+  getDeepSeekCredentials: async () => {
+    try {
+      const creds = await aiSettings.resolveProviderCredentials("deepseek");
+      if (!isOfficialDeepSeekBaseUrl(creds.baseURL)) return undefined;
+      return { baseURL: creds.baseURL, apiKey: creds.apiKey };
+    } catch {
+      return undefined;
+    }
+  },
   initialAgyPlanLabel: usageStore.getAgyPlanLabel(),
   probeAgyPlanLabel: () => agentCenter.probeAgyPlanLabel(),
 });
@@ -297,6 +324,7 @@ const agentCenter = new AgentCenter({
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
   sessionStates: agentSessionStates,
+  pastedImages: sessionPastedImages,
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => mcpManager.getBuiltinUrl("sololab_notes"),
   getMemoryMcpUrl: () => mcpManager.getBuiltinUrl("sololab_memory"),
@@ -783,6 +811,12 @@ function registerIpc() {
       }),
     );
   });
+  handle(channels.agentListDeletedSessions, () =>
+    runAgentOutcome(() => agentCenter.listDeletedSessions()),
+  );
+  handle(channels.agentPurgeDeletedSessions, () =>
+    runAgentOutcome(() => agentCenter.purgeDeletedSessions()),
+  );
   handle(channels.agentPrompt, (_event, params: unknown) => {
     const obj = record(params, "发送消息参数不对");
     if (!Array.isArray(obj.prompt)) throw new Error("prompt 必须是内容块数组");
@@ -952,10 +986,24 @@ function registerIpc() {
 
   // ---- 统一 AI 模型配置 ----
   handle(channels.aiSettings, () => aiSettings.load());
-  handle(channels.aiSaveSettings, (_event, input: unknown) => aiSettings.save(input));
-  handle(channels.aiClearProviderKey, (_event, provider: unknown) =>
-    aiSettings.clearProviderKey(aiProviderId(provider)),
-  );
+  handle(channels.aiSaveSettings, async (_event, input: unknown) => {
+    const saved = await aiSettings.save(input);
+    const obj = optionalRecord(input);
+    const singleProvider = optionalRecord(obj.provider);
+    const providersMap = optionalRecord(obj.providers);
+    if (singleProvider.id === "deepseek" || providersMap.deepseek !== undefined) {
+      void usageQuota.refresh();
+    }
+    return saved;
+  });
+  handle(channels.aiClearProviderKey, async (_event, provider: unknown) => {
+    const id = aiProviderId(provider);
+    const saved = await aiSettings.clearProviderKey(id);
+    if (id === "deepseek") {
+      void usageQuota.refresh();
+    }
+    return saved;
+  });
   handle(channels.aiTest, (_event, feature: unknown) => runAITest(aiTestFeature(feature)));
 
   // ---- 截屏与图内翻译 ----
@@ -1064,6 +1112,9 @@ function registerIpc() {
       },
       notes: { provider, model: string(obj.model) },
     });
+    if (provider === "deepseek") {
+      void usageQuota.refresh();
+    }
     return aiSettings.loadNotesCompat();
   });
 

@@ -103,9 +103,29 @@ export const settingsZhCN = {
   "settings.archived.deleteAria": "删除 {title}",
   "settings.archived.deleteTitle": "删除对话",
   "settings.archived.deleteConfirmTitle": "删除对话？",
-  "settings.archived.deleteConfirmDesc": "「{title}」将从 SoloLab 中永久移除，此操作无法撤销。",
-  "settings.archived.deletedToast": "已永久删除对话",
+  "settings.archived.deleteConfirmDesc":
+    "「{title}」将从本机彻底删除以释放磁盘空间（历史用量统计仍会保留），此操作无法撤销。",
+  "settings.archived.deletedToast": "已彻底删除对话",
+  "settings.archived.deletedHiddenToast": "底层 Agent 暂不支持物理删除，已从工作台隐藏",
   "settings.archived.deleteError": "无法删除对话。",
+  "settings.archived.purgeDeleted.title": "清理历史已删除记录",
+  "settings.archived.purgeDeleted.descWithCount":
+    "当前有 {count} 条旧版本遗留或此前仅隐藏的已删除会话记录。一键清理将调用对应 Agent 彻底删除其磁盘文件以释放空间，并保留历史用量统计。",
+  "settings.archived.purgeDeleted.descEmpty":
+    "当前没有遗留的隐藏删除记录。新删除的对话已默认调用底层 Agent 彻底清理，并保留历史用量统计。",
+  "settings.archived.purgeDeleted.action": "一键清理 ({count})",
+  "settings.archived.purgeDeleted.emptyAction": "无需清理",
+  "settings.archived.purgeDeleted.running": "正在清理…",
+  "settings.archived.purgeDeleted.confirmTitle": "彻底清理 {count} 条历史已删除记录？",
+  "settings.archived.purgeDeleted.confirmDesc":
+    "SoloLab 将逐条调用对应 Agent 物理删除这些历史记录的磁盘文件并清空本地黑名单，历史用量统计会完整保留。若个别 Agent 暂不支持真删除，对应条目会继续保持隐藏。",
+  "settings.archived.purgeDeleted.confirmAction": "开始清理",
+  "settings.archived.purgeDeleted.successToast": "已彻底清理 {deleted} 条历史删除记录",
+  "settings.archived.purgeDeleted.partialToast":
+    "已彻底清理 {deleted} 条，另有 {remaining} 条因底层不支持或失败仍保留隐藏",
+  "settings.archived.purgeDeleted.noneDeletedToast":
+    "{remaining} 条记录因底层暂不支持物理删除或清理失败，仍保留隐藏",
+  "settings.archived.purgeDeleted.errorToast": "清理历史删除记录失败，请稍后重试。",
   "settings.archived.group.localStorage": "本地存储",
   "settings.archived.localStorage.title": "纯本地数据目录",
   "settings.archived.localStorage.description":
@@ -591,9 +611,30 @@ export const settingsEn = {
   "settings.archived.deleteTitle": "Delete chat",
   "settings.archived.deleteConfirmTitle": "Delete chat permanently?",
   "settings.archived.deleteConfirmDesc":
-    '"{title}" will be permanently removed from SoloLab. This cannot be undone.',
-  "settings.archived.deletedToast": "Chat deleted permanently",
+    '"{title}" will be permanently deleted from disk to free space (usage history is preserved). This cannot be undone.',
+  "settings.archived.deletedToast": "Chat permanently deleted",
+  "settings.archived.deletedHiddenToast":
+    "This agent does not support disk deletion yet; chat hidden from SoloLab",
   "settings.archived.deleteError": "Could not delete chat.",
+  "settings.archived.purgeDeleted.title": "Clean up previously deleted records",
+  "settings.archived.purgeDeleted.descWithCount":
+    "{count} previously deleted chats are still only hidden in the local list. Clean them up to delete their files from disk via each agent while keeping usage stats.",
+  "settings.archived.purgeDeleted.descEmpty":
+    "No legacy hidden deletion records left. Newly deleted chats are removed from disk automatically while preserving usage history.",
+  "settings.archived.purgeDeleted.action": "Clean up ({count})",
+  "settings.archived.purgeDeleted.emptyAction": "Up to date",
+  "settings.archived.purgeDeleted.running": "Cleaning up…",
+  "settings.archived.purgeDeleted.confirmTitle": "Permanently delete {count} hidden records?",
+  "settings.archived.purgeDeleted.confirmDesc":
+    "SoloLab will ask each agent to permanently remove these chats from disk and clear the local hide list. Usage history is preserved. Agents without disk delete support will stay hidden.",
+  "settings.archived.purgeDeleted.confirmAction": "Clean up now",
+  "settings.archived.purgeDeleted.successToast": "Permanently deleted {deleted} legacy records",
+  "settings.archived.purgeDeleted.partialToast":
+    "Deleted {deleted} records; {remaining} stayed hidden (unsupported or failed)",
+  "settings.archived.purgeDeleted.noneDeletedToast":
+    "{remaining} records could not be deleted from disk and stayed hidden",
+  "settings.archived.purgeDeleted.errorToast":
+    "Could not clean up legacy deleted records. Please try again.",
   "settings.archived.group.localStorage": "Local Storage",
   "settings.archived.localStorage.title": "Local-first data directory",
   "settings.archived.localStorage.description":

@@ -17,7 +17,7 @@ export function quotaGroupTitle(
   locale: AppLocale = getLocale(),
   providerId?: QuotaProviderId,
 ): string {
-  if (providerId === "codex") return name;
+  if (providerId === "codex" || providerId === "grok") return name;
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
@@ -32,7 +32,7 @@ export function quotaGroupShortTitle(
   locale: AppLocale = getLocale(),
   providerId?: QuotaProviderId,
 ): string {
-  if (providerId === "codex") return name;
+  if (providerId === "codex" || providerId === "grok") return name;
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
@@ -192,6 +192,26 @@ export function formatUsd(amount: number): string {
   if (value < 0.01) return `$${value.toFixed(4)}`;
   if (value < 1000) return `$${value.toFixed(2)}`;
   return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** 按币种格式化账户余额（支持 CNY / USD 等多币种与负余额）。 */
+export function formatCurrencyAmount(amount: number, currency: string): string {
+  const sign = amount < 0 ? "-" : "";
+  const abs = Math.abs(amount);
+  const formatted =
+    abs === 0
+      ? "0.00"
+      : abs < 0.01
+        ? abs.toFixed(4)
+        : abs < 1000
+          ? abs.toFixed(2)
+          : abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const code = currency.trim().toUpperCase();
+  if (code === "CNY" || code === "RMB") return `${sign}¥${formatted}`;
+  if (code === "USD") return `${sign}$${formatted}`;
+  if (code === "EUR") return `${sign}€${formatted}`;
+  return code ? `${sign}${code} ${formatted}` : `${sign}${formatted}`;
 }
 
 export function formatTtft(ms: number | null): string {

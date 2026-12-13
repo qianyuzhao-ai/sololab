@@ -1,10 +1,12 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 // renderer-protocol.ts 引用了 electron；这里只测不碰 electron 的两个函数。
 vi.mock("electron", () => ({}));
 const { isAppProtocolUrl, resolveAppPath } = await import("../src/main/renderer-protocol.ts");
-const { mergePath, parseShellPath } = await import("../src/main/shell-path.ts");
+const { mergePath, parseShellPath, readShellPath } = await import("../src/main/shell-path.ts");
 
 describe("app://sololab/ 协议", () => {
   const root = "/Applications/SoloLab.app/Contents/Resources/renderer";
@@ -38,7 +40,7 @@ describe("app://sololab/ 协议", () => {
 describe("登录 shell 的 PATH", () => {
   it("从带杂音的输出里取出 PATH", () => {
     expect(
-      parseShellPath("欢迎回来！\n__SOLOLAB_PATH__/opt/homebrew/bin:/usr/bin__SOLOLAB_PATH__"),
+      parseShellPath("欢迎回来！\n__SOLOLAB_PATH__/opt/homebrew/bin:/usr/bin\n__SOLOLAB_PATH__"),
     ).toBe("/opt/homebrew/bin:/usr/bin");
     expect(parseShellPath("没有标记")).toBeUndefined();
     expect(parseShellPath("__SOLOLAB_PATH____SOLOLAB_PATH__")).toBeUndefined();
@@ -49,6 +51,59 @@ describe("登录 shell 的 PATH", () => {
       "/opt/homebrew/bin:/usr/bin:/bin",
     );
     expect(mergePath("/a", undefined)).toBe("/a");
+  });
+
+  it("真实拉起 shell 时能正确取出 PATH（不会被标记拼坏变量名）", async () => {
+    const customDir = "/tmp/sololab-shell-path-probe-bin";
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${customDir}:/usr/bin:/bin`,
+    };
+    const shPath = await readShellPath({ shell: "/bin/sh", env });
+    expect(shPath).toBeTruthy();
+    expect(shPath?.split(":")).toContain(customDir);
+
+    if (existsSync("/bin/zsh")) {
+      const fakeHome = mkdtempSync(join(tmpdir(), "sololab-zsh-home-"));
+      try {
+        const zshBinDir = join(fakeHome, ".nvm", "versions", "node", "v24.0.0", "bin");
+        writeFileSync(join(fakeHome, ".zshrc"), `export PATH="${zshBinDir}:$PATH"\n`);
+        const zshPath = await readShellPath({
+          shell: "/bin/zsh",
+          env: {
+            HOME: fakeHome,
+            ZDOTDIR: fakeHome,
+            PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+          },
+        });
+        expect(zshPath).toBeTruthy();
+        expect(zshPath?.split(":")).toContain(zshBinDir);
+      } finally {
+        rmSync(fakeHome, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("交互登录 shell 失败时会退回非交互登录 shell 兜底", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-fake-shell-"));
+    try {
+      const fakeShell = join(dir, "fake-shell.sh");
+      writeFileSync(
+        fakeShell,
+        ["#!/bin/sh", 'if [ "$1" = "-ilc" ]; then', "  exit 1", "fi", 'exec /bin/sh -c "$2"'].join(
+          "\n",
+        ),
+      );
+      chmodSync(fakeShell, 0o755);
+
+      const path = await readShellPath({
+        shell: fakeShell,
+        env: { PATH: "/custom/fallback/bin:/usr/bin:/bin" },
+      });
+      expect(path).toBe("/custom/fallback/bin:/usr/bin:/bin");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

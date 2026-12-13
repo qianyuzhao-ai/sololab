@@ -1,28 +1,28 @@
 /**
  * Coding 工作台本地会话状态持久化（userData/agent-sessions.json）。
  *
- * 标准 ACP 协议没有 `session/archive` 和 `session/delete`，因此由 SoloLab 主进程统一维护两张本地集合：
+ * 由 SoloLab 主进程统一维护三张本地集合：
  * - `archived`：可逆归档，从 Coding 侧栏移出并在设置页管理，恢复前禁止继续发送消息；
- * - `deleted`：不可逆永久隐藏，删除时尽力调 `session/close` 并记录于此，确保不会死灰复燃。
+ * - `deleted`：黑名单兜底，仅当底层 Agent 暂不支持物理删除（或删除失败）时记入此处，防止列表死灰复燃；
+ * - `meta`：会话本地元数据（重命名、置顶、最后提问时间）。
  *
  * 所有键按 `${presetId}:${sessionId}` 隔离，避免跨 Agent 的会话 ID 碰撞。
  * 写文件采用临时文件原子改名，损坏或缺失时优雅回退为空状态。
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { AgentPresetId, AgentSessionMeta, ArchivedAgentSession } from "../shared/agent.ts";
+import type {
+  AgentPresetId,
+  AgentSessionMeta,
+  ArchivedAgentSession,
+  DeletedAgentSession,
+} from "../shared/agent.ts";
 
 const VALID_PRESET_IDS = new Set<AgentPresetId>(["agy", "grok", "codex", "claude", "pi", "custom"]);
 
-type DeletedSessionEntry = {
-  presetId: AgentPresetId;
-  sessionId: string;
-  deletedAt: string;
-};
-
 type StoredSessionStates = {
   archived: Record<string, ArchivedAgentSession>;
-  deleted: Record<string, DeletedSessionEntry>;
+  deleted: Record<string, DeletedAgentSession>;
   meta: Record<string, AgentSessionMeta>;
 };
 
@@ -64,9 +64,9 @@ function parseArchived(raw: unknown): Record<string, ArchivedAgentSession> {
   return result;
 }
 
-function parseDeleted(raw: unknown): Record<string, DeletedSessionEntry> {
+function parseDeleted(raw: unknown): Record<string, DeletedAgentSession> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-  const result: Record<string, DeletedSessionEntry> = {};
+  const result: Record<string, DeletedAgentSession> = {};
   for (const item of Object.values(raw as Record<string, unknown>)) {
     if (typeof item !== "object" || item === null) continue;
     const obj = item as Record<string, unknown>;
@@ -133,6 +133,25 @@ export class AgentSessionsStateStore {
     return Object.values(state.archived)
       .map((item) => ({ ...item }))
       .sort((a, b) => Date.parse(b.archivedAt) - Date.parse(a.archivedAt));
+  }
+
+  /** 返回所有停留在本地隐藏黑名单中的已删除会话（按删除时间倒序）。 */
+  async listDeleted(): Promise<DeletedAgentSession[]> {
+    const state = await this.#load();
+    return Object.values(state.deleted)
+      .map((item) => ({ ...item }))
+      .sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt));
+  }
+
+  /** 按规范化目录路径查询已归档会话，供删除项目时逐条走真删除流程。 */
+  async listArchivedByCwd(
+    canonicalTargetKey: string,
+    canonicalize: (raw: string) => string,
+  ): Promise<ArchivedAgentSession[]> {
+    const state = await this.#load();
+    return Object.values(state.archived)
+      .filter((entry) => Boolean(entry.cwd && canonicalize(entry.cwd) === canonicalTargetKey))
+      .map((entry) => ({ ...entry }));
   }
 
   /** 返回在 Coding 活跃侧栏中应隐藏的复合键集合（已归档 + 已删除）。 */
@@ -214,7 +233,7 @@ export class AgentSessionsStateStore {
     return removed;
   }
 
-  /** 永久标记为已删除（同时移出 archived 与 meta）。 */
+  /** 永久标记为已删除（同时移出 archived 与 meta；仅当底层不支持真删除时作为黑名单兜底）。 */
   async markDeleted(presetId: AgentPresetId, sessionId: string): Promise<void> {
     const trimmed = sessionId.trim();
     if (!trimmed) throw new Error("会话 ID 不能为空");
@@ -232,6 +251,35 @@ export class AgentSessionsStateStore {
     });
     this.#writes = run.catch(() => {});
     await run;
+  }
+
+  /** 彻底从本地状态中抹除该会话（同时清理 archived、deleted 与 meta，不再写入黑名单）。 */
+  async purge(presetId: AgentPresetId, sessionId: string): Promise<boolean> {
+    const trimmed = sessionId.trim();
+    if (!trimmed) return false;
+    const key = sessionStateKey(presetId, trimmed);
+    let changed = false;
+    const run = this.#writes.then(async () => {
+      const state = await this.#load();
+      if (key in state.archived) {
+        delete state.archived[key];
+        changed = true;
+      }
+      if (key in state.deleted) {
+        delete state.deleted[key];
+        changed = true;
+      }
+      if (key in state.meta) {
+        delete state.meta[key];
+        changed = true;
+      }
+      if (changed) {
+        await this.#persist(state);
+      }
+    });
+    this.#writes = run.catch(() => {});
+    await run;
+    return changed;
   }
 
   /** 返回所有会话的本地元数据（重命名、置顶、最后提问时间）。 */

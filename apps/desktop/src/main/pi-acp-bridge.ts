@@ -9,7 +9,7 @@
  */
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -703,6 +703,8 @@ export class PiAcpBridge implements AgentProcessBridge {
         return this.#handleForkSession(isRecord(params) ? params : {});
       case AGENT_METHODS.session_close:
         return this.#handleCloseSession(isRecord(params) ? params : {});
+      case AGENT_METHODS.session_delete:
+        return this.#handleDeleteSession(isRecord(params) ? params : {});
       case AGENT_METHODS.session_set_config_option:
         return this.#handleSetConfigOption(isRecord(params) ? params : {});
       case AGENT_METHODS.session_set_mode:
@@ -787,6 +789,7 @@ export class PiAcpBridge implements AgentProcessBridge {
           fork: {},
           resume: {},
           close: {},
+          delete: {},
           systemPrompt: {},
         },
       },
@@ -1053,6 +1056,31 @@ export class PiAcpBridge implements AgentProcessBridge {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
     if (sessionId) {
       await this.#evictSession(sessionId, "会话已关闭");
+    }
+    return {};
+  }
+
+  async #handleDeleteSession(params: Record<string, unknown>) {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+    if (!sessionId) {
+      throw new AcpBridgeRpcError(-32602, "缺少 sessionId");
+    }
+    const knownFile =
+      this.#sessions.get(sessionId)?.sessionFile ?? this.#knownSessions.get(sessionId)?.sessionFile;
+    // 先停掉对应 pi rpc 子进程，避免删文件后进程继续落盘。
+    await this.#evictSession(sessionId, "会话已删除");
+    this.#knownSessions.delete(sessionId);
+
+    const sessionFile =
+      knownFile ?? (await findPiSessionFile(sessionId, this.#resolveSessionsDir()))?.sessionFile;
+    if (sessionFile) {
+      try {
+        await unlink(sessionFile);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          throw error;
+        }
+      }
     }
     return {};
   }

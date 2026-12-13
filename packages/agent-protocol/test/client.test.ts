@@ -90,7 +90,7 @@ describe("AcpClient", () => {
             agentInfo: { name: "FakeACP", version: "1.0.0" },
             agentCapabilities: {
               loadSession: true,
-              sessionCapabilities: { list: {}, fork: {}, close: {} },
+              sessionCapabilities: { list: {}, fork: {}, close: {}, delete: {} },
             },
           },
         });
@@ -251,6 +251,11 @@ describe("AcpClient", () => {
 
       if (method === "session/close") {
         pair.serverSend({ jsonrpc: "2.0", id: msg.id, result: {} });
+        return;
+      }
+
+      if (method === "session/delete") {
+        pair.serverSend({ jsonrpc: "2.0", id: msg.id, result: {} });
       }
     });
 
@@ -315,6 +320,9 @@ describe("AcpClient", () => {
 
     await client.closeSession({ sessionId: "sess-1" });
     expect(receivedMethods).toContain("session/close");
+
+    await client.deleteSession({ sessionId: "sess-1" });
+    expect(receivedMethods).toContain("session/delete");
 
     client.close();
     expect(client.closed).toBe(true);

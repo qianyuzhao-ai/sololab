@@ -1957,6 +1957,16 @@ export function CodingWorkspace({
     }
     if (options.clearDraft) {
       clearComposerDraft(composerDraftKey({ sessionId: target.sessionId }));
+      setUnreadSessionIds((current) => markSessionRead(current, target.sessionId));
+      setSidebarViewPrefs((prev) => {
+        if (!prev.manualSessionOrder.includes(target.sessionId)) return prev;
+        const next = {
+          ...prev,
+          manualSessionOrder: prev.manualSessionOrder.filter((id) => id !== target.sessionId),
+        };
+        writeSidebarViewPrefs(next);
+        return next;
+      });
     }
     removeSessionSnapshot(targetPresetId, target.sessionId);
     removeSessionSentImages(targetPresetId, target.sessionId);
@@ -2016,12 +2026,19 @@ export function CodingWorkspace({
     if (isSessionRunning(state)) {
       await api.cancel({ sessionId: target.sessionId, presetId: targetPresetId }).catch(() => {});
     }
-    await api.deleteSession({ sessionId: target.sessionId, presetId: targetPresetId });
+    const result = await api.deleteSession({
+      sessionId: target.sessionId,
+      presetId: targetPresetId,
+    });
     cleanupLocalSession(target, { clearDraft: true });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] }),
       queryClient.invalidateQueries({ queryKey: ["agent", "archived-sessions"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent", "deleted-sessions"] }),
     ]);
+    if (result?.mode === "hidden") {
+      toast.info(t("coding.workspace.deleteSessionHiddenToast"));
+    }
   }
 
   // 右侧面板状态派生（与之前完全一致）。

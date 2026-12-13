@@ -1,14 +1,17 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { extractAgyPlanLabelFromMeta } from "../src/main/agent-center.ts";
 import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
 import {
   formatCodexPlanLabel,
   formatQuotaExecError,
+  isOfficialDeepSeekBaseUrl,
   parseAgyUsageJson,
   parseCodexRateLimits,
+  parseDeepSeekBalance,
+  parseGrokBilling,
   UsageQuotaService,
 } from "../src/main/usage-quota.ts";
 import { UsageStore } from "../src/main/usage-store.ts";
@@ -677,5 +680,233 @@ describe("UsageQuotaService", () => {
     // 本次运行已校验通过后，再次刷新不重复探测。
     await service.refresh();
     expect(probeCalls).toBe(1);
+  });
+
+  it("解析 Grok Build _x.ai/billing 载荷（周周期套餐、月周期与预付余额）", () => {
+    const weekly = parseGrokBilling({
+      config: {
+        creditUsagePercent: 46.0,
+        currentPeriod: {
+          type: "USAGE_PERIOD_TYPE_WEEKLY",
+          start: "2026-12-08T07:35:21.446+00:00",
+          end: "2026-12-15T07:35:21.446+00:00",
+        },
+        prepaidBalance: { val: 0 },
+        isUnifiedBillingUser: true,
+      },
+      subscription_tier: "SuperGrok Lite",
+    });
+    expect(weekly.planLabel).toBe("SuperGrok Lite");
+    expect(weekly.prepaidBalanceUsd).toBeUndefined();
+    expect(weekly.groups).toHaveLength(1);
+    expect(weekly.groups[0]?.name).toBe("Grok");
+    expect(weekly.groups[0]?.buckets[0]).toEqual({
+      id: "grok-credit-10080m",
+      name: "Weekly Limit",
+      window: "weekly",
+      windowDurationMins: 10080,
+      remainingFraction: 0.54,
+      resetTime: "2026-12-15T07:35:21.446Z",
+    });
+
+    const monthly = parseGrokBilling({
+      config: {
+        creditUsagePercent: 25,
+        currentPeriod: {
+          type: "USAGE_PERIOD_TYPE_MONTHLY",
+          start: "2026-12-01T00:00:00Z",
+          end: "2026-12-31T00:00:00Z",
+        },
+        prepaidBalance: { val: 1250 },
+      },
+      subscription_tier: "SuperGrok Heavy",
+    });
+    expect(monthly.planLabel).toBe("SuperGrok Heavy");
+    expect(monthly.prepaidBalanceUsd).toBe(12.5);
+    expect(monthly.groups[0]?.buckets[0]).toEqual({
+      id: "grok-credit-43200m",
+      name: "Monthly Limit",
+      window: "custom",
+      windowDurationMins: 43200,
+      remainingFraction: 0.75,
+      resetTime: "2026-12-31T00:00:00.000Z",
+    });
+  });
+
+  it("多 Agent 模式下并行拉取 Grok Build 配额，并优先复用在线长连接", async () => {
+    let liveCalls = 0;
+    const service = new UsageQuotaService({
+      getEnabledProviders: async () => ["agy", "grok"],
+      execQuota: async () => sampleJson,
+      readGrokBilling: async () => {
+        liveCalls += 1;
+        return {
+          config: {
+            creditUsagePercent: 46,
+            currentPeriod: {
+              type: "USAGE_PERIOD_TYPE_WEEKLY",
+              start: "2026-12-08T07:35:21.446+00:00",
+              end: "2026-12-15T07:35:21.446+00:00",
+            },
+            prepaidBalance: { val: 500 },
+          },
+          subscription_tier: "SuperGrok Lite",
+        };
+      },
+    });
+
+    const snap = await service.refresh();
+    expect(liveCalls).toBe(1);
+    const grok = snap.providers?.find((p) => p.providerId === "grok");
+    expect(grok?.name).toBe("Grok Build");
+    expect(grok?.planLabel).toBe("SuperGrok Lite");
+    expect(grok?.prepaidBalanceUsd).toBe(5);
+    expect(grok?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.54, 4);
+  });
+
+  it("Grok Build 配额拉取遇到未登录与超时错误时映射为可读提示", async () => {
+    const authService = new UsageQuotaService({
+      getEnabledProviders: async () => ["grok"],
+      execGrokQuota: async () => {
+        throw new Error("HTTP 401 unauthorized");
+      },
+    });
+    const authSnap = await authService.refresh();
+    expect(authSnap.providers?.[0]?.error).toContain("grok login");
+
+    const timeoutService = new UsageQuotaService({
+      getEnabledProviders: async () => ["grok"],
+      execGrokQuota: async () => {
+        throw new Error("Timed out fetching Grok Build billing");
+      },
+    });
+    const timeoutSnap = await timeoutService.refresh();
+    expect(timeoutSnap.providers?.[0]?.error).toContain("超时");
+  });
+
+  it("识别 DeepSeek 官方域名并解析 /user/balance 余额响应", () => {
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/v1")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/v1/")).toBe(true);
+    expect(isOfficialDeepSeekBaseUrl("http://api.deepseek.com")).toBe(false);
+    expect(isOfficialDeepSeekBaseUrl("https://proxy.example.com/v1")).toBe(false);
+    expect(isOfficialDeepSeekBaseUrl("https://api.deepseek.com/custom")).toBe(false);
+    expect(isOfficialDeepSeekBaseUrl("not-a-url")).toBe(false);
+
+    const parsed = parseDeepSeekBalance({
+      is_available: true,
+      balance_infos: [
+        {
+          currency: "CNY",
+          total_balance: "36.73",
+          granted_balance: "0.00",
+          topped_up_balance: "36.73",
+        },
+        {
+          currency: "usd",
+          total_balance: "5.20",
+          granted_balance: "1.20",
+          topped_up_balance: "4.00",
+        },
+      ],
+    });
+    expect(parsed.balanceAvailable).toBe(true);
+    expect(parsed.balances).toEqual([
+      {
+        currency: "CNY",
+        totalBalance: 36.73,
+        grantedBalance: 0,
+        toppedUpBalance: 36.73,
+      },
+      {
+        currency: "USD",
+        totalBalance: 5.2,
+        grantedBalance: 1.2,
+        toppedUpBalance: 4,
+      },
+    ]);
+
+    const emptyParsed = parseDeepSeekBalance({
+      is_available: false,
+      balance_infos: [],
+    });
+    expect(emptyParsed.balanceAvailable).toBe(false);
+    expect(emptyParsed.balances).toEqual([]);
+
+    expect(() => parseDeepSeekBalance({ is_available: true })).toThrow(/格式异常|Unexpected/);
+  });
+
+  it("启用 DeepSeek 时直连官方 /user/balance 并在清除密钥后自动移除", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      let enabled: Array<"agy" | "deepseek"> = ["agy", "deepseek"];
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            is_available: true,
+            balance_infos: [
+              {
+                currency: "CNY",
+                total_balance: "36.73",
+                granted_balance: "0.00",
+                topped_up_balance: "36.73",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+      const service = new UsageQuotaService({
+        getEnabledProviders: async () => enabled,
+        execQuota: async () => sampleJson,
+        getDeepSeekCredentials: async () => ({
+          baseURL: "https://api.deepseek.com",
+          apiKey: "sk-test-deepseek",
+        }),
+      });
+
+      const snap = await service.refresh();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] ?? [];
+      expect(url).toBe("https://api.deepseek.com/user/balance");
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+        "Bearer sk-test-deepseek",
+      );
+
+      const deepseek = snap.providers?.find((p) => p.providerId === "deepseek");
+      expect(deepseek?.name).toBe("DeepSeek");
+      expect(deepseek?.balanceAvailable).toBe(true);
+      expect(deepseek?.balances).toEqual([
+        {
+          currency: "CNY",
+          totalBalance: 36.73,
+          grantedBalance: 0,
+          toppedUpBalance: 36.73,
+        },
+      ]);
+
+      // 401 时映射为可读的 API Key 失效提示
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Authentication Fails" } }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const authFailedSnap = await service.refresh();
+      const failedDeepSeek = authFailedSnap.providers?.find((p) => p.providerId === "deepseek");
+      expect(failedDeepSeek?.error).toContain("API Key");
+      // 刷新失败时仍保留上次成功的余额缓存
+      expect(failedDeepSeek?.balances?.[0]?.totalBalance).toBe(36.73);
+
+      // 清除 Key 后不再出现在菜单栏列表中
+      enabled = ["agy"];
+      const afterClear = await service.refresh();
+      expect(afterClear.providers?.some((p) => p.providerId === "deepseek")).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -746,6 +746,13 @@ export function createMockAgentApi(): AgentApi {
           delete sessionMeta[key];
         }
       }
+      return { mode: "deleted" };
+    },
+    async listDeletedSessions() {
+      return [];
+    },
+    async purgeDeletedSessions() {
+      return { total: 0, deletedCount: 0, remainingCount: 0, failed: [] };
     },
     async prompt({ sessionId, prompt, presetId }) {
       const targetPreset = presetId ?? activePresetId;
