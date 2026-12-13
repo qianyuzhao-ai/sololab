@@ -43,9 +43,24 @@
       "groupName": "Tailwind"
     },
     {
-      "description": "React 和类型定义一起升",
+      "description": "React 和类型定义一起升（仅桌面与 Web）",
+      "matchFileNames": ["apps/web/**", "apps/desktop/**", "apps/ui-lab/**"],
       "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
       "groupName": "React"
+    },
+    {
+      "description": "移动端 Expo SDK 与配套的 React Native / React 统一按兼容矩阵分组升级",
+      "matchFileNames": ["apps/mobile/**"],
+      "matchPackageNames": [
+        "expo",
+        "expo-*",
+        "@expo/**",
+        "react",
+        "react-native",
+        "react-native-*",
+        "@types/react"
+      ],
+      "groupName": "Expo Mobile"
     },
     {
       "description": "GitHub Actions 的升级合成一个 PR",

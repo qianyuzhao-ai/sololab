@@ -14,7 +14,11 @@
       "!**/generated",
       "!apps/web/src/lib/utils.ts",
       "!apps/web/src/lib/highlighter.tsx",
-      "!apps/desktop/resources/*.icon"
+      "!apps/desktop/resources/*.icon",
+      "!apps/mobile/.expo",
+      "!apps/mobile/ios",
+      "!apps/mobile/android",
+      "!apps/mobile/expo-env.d.ts"
     ]
   },
   "formatter": {

@@ -12,7 +12,7 @@ import type {
   SessionConfigOption,
   SessionModeState,
   StopReason,
-} from "@sololab/agent-protocol";
+} from "@sololab/agent-protocol/types";
 import { z } from "zod";
 import type { RemoteSessionEvent, RemoteSessionSnapshot } from "./session-state.ts";
 

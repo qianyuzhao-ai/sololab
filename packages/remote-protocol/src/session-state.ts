@@ -18,7 +18,7 @@ import type {
   ToolCallStatus,
   ToolKind,
   UsageUpdate,
-} from "@sololab/agent-protocol";
+} from "@sololab/agent-protocol/types";
 
 const MEMORY_TAG_OPEN = "<sololab_memory>";
 const SKILLS_TAG_OPEN = "<sololab_skills>";
