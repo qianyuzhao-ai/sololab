@@ -290,9 +290,14 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
     polishModel: "qwen-turbo",
     hasKey: true,
   };
-  const updateState: UpdateState = {
+  let updateState: UpdateState = {
     phase: "idle",
     currentVersion: "3.1.1-ui-lab",
+  };
+  const updaterListeners = new Set<(state: UpdateState) => void>();
+  const emitUpdater = (next: UpdateState) => {
+    updateState = next;
+    for (const listener of updaterListeners) listener(updateState);
   };
 
   const quotaSnapshot: QuotaSnapshot = {
@@ -835,11 +840,18 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
         return updateState;
       },
       async check() {
+        emitUpdater({ phase: "checking", currentVersion: updateState.currentVersion });
+        window.setTimeout(() => {
+          emitUpdater({ phase: "not-available", currentVersion: updateState.currentVersion });
+        }, 650);
         return updateState;
       },
       async quitAndInstall() {},
-      onEvent() {
-        return () => {};
+      onEvent(listener) {
+        updaterListeners.add(listener);
+        return () => {
+          updaterListeners.delete(listener);
+        };
       },
     },
     mcp: {
