@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { AgentOutputPrototype } from "./agent-output/prototype.tsx";
+import { AppShellPrototype } from "./app-shell/prototype.tsx";
 
 export type PrototypeStatus = "baseline" | "draft" | "review";
 
@@ -19,6 +20,14 @@ export type PrototypeEntry = {
  * 审查确认后再把改动还原到 apps/web，做到实验区和正式代码完全隔离。
  */
 export const PROTOTYPES: PrototypeEntry[] = [
+  {
+    id: "app-shell",
+    title: "整体界面框架与外壳",
+    summary: "1:1 复刻顶栏、三栏可拖拽布局、圆角浮卡、分屏、右侧多标签与底部输入框",
+    status: "draft",
+    targetHint: "apps/web/src/pages/app-shell.tsx",
+    component: AppShellPrototype,
+  },
   {
     id: "agent-output",
     title: "Agent 输出与对话流",

@@ -1,0 +1,24 @@
+/*
+ * 整体外壳实验样式覆写区。
+ * 以后调整窗口外框、毛玻璃、侧栏、圆角、阴影或边框层次时，
+ * 可以直接在这里写局部规则或覆写 CSS 变量，不碰 apps/web/src/styles.css。
+ */
+
+.ui-lab-shell-stage {
+  position: relative;
+}
+
+/* 拟真桌面壁纸模式：用来在浏览器里预览窗口投影、圆角与浅/深色半透明外框层次 */
+.ui-lab-wallpaper-frame {
+  background:
+    radial-gradient(circle at 18% 22%, oklch(0.76 0.08 245 / 0.35), transparent 46%),
+    radial-gradient(circle at 82% 76%, oklch(0.72 0.09 305 / 0.28), transparent 48%),
+    linear-gradient(135deg, oklch(0.92 0.01 250), oklch(0.86 0.015 260));
+}
+
+.dark .ui-lab-wallpaper-frame {
+  background:
+    radial-gradient(circle at 18% 22%, oklch(0.34 0.07 250 / 0.45), transparent 46%),
+    radial-gradient(circle at 82% 76%, oklch(0.32 0.08 310 / 0.38), transparent 48%),
+    linear-gradient(135deg, oklch(0.18 0.01 255), oklch(0.12 0.012 265));
+}

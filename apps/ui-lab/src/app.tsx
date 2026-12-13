@@ -1,4 +1,12 @@
-import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
+import {
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -28,6 +36,7 @@ const FONT_SIZE_LABELS = {
 export function UiLabApp() {
   const prefs = usePreferences();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [immersive, setImmersive] = useState(false);
   const [macPlatformMode, setMacPlatformMode] = useState(false);
   const [activeId, setActiveId] = useState(() => {
     const hash = window.location.hash.replace(/^#/, "");
@@ -45,6 +54,15 @@ export function UiLabApp() {
     };
   }, [macPlatformMode]);
 
+  useEffect(() => {
+    if (!immersive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setImmersive(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [immersive]);
+
   const activePrototype = PROTOTYPES.find((item) => item.id === activeId) ?? PROTOTYPES[0];
   const ActiveComponent = activePrototype?.component;
 
@@ -52,6 +70,24 @@ export function UiLabApp() {
     setActiveId(id);
     window.history.replaceState(null, "", `#${id}`);
   };
+
+  if (immersive) {
+    return (
+      <div className="relative h-screen w-screen overflow-hidden bg-background text-foreground">
+        {ActiveComponent ? <ActiveComponent /> : null}
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => setImmersive(false)}
+          className="fixed right-3 bottom-3 z-50 shadow-md backdrop-blur-sm"
+          title="退出沉浸预览（Esc）"
+        >
+          <Minimize2 className="size-3" />
+          退出沉浸
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
@@ -138,6 +174,17 @@ export function UiLabApp() {
             title="给 <html> 挂载 data-platform='macos'，模拟 Mac 端文本禁选与光标行为"
           >
             Mac 样式
+          </Button>
+
+          {/* 沉浸全屏预览：隐藏实验台外框，方便无干扰审视窗口整体框架 */}
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => setImmersive(true)}
+            title="隐藏实验台顶栏与目录，全屏审视当前原型（按 Esc 退出）"
+          >
+            <Maximize2 className="size-3" />
+            沉浸
           </Button>
 
           {/* 主题切换 */}
