@@ -2991,7 +2991,8 @@ export function CodingWorkspace({
   const isSplit = countPanes(workspace.root) > 1;
   const topLeftPaneId = findTopLeftPaneId(workspace.root);
   const topRightPaneId = findTopRightPaneId(workspace.root);
-  const cardHeaderHeightClass = "h-10";
+  // 卡片顶边位于 y = 7px（6px 外边距 + 1px 边框），40px 顶栏底部留 10px，使 30px 控件区圆心精确落在 y = 22px，与红绿灯和展开态左栏开关齐平
+  const cardHeaderHeightClass = "h-10 pt-0 pb-2.5";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
   const inlineRenameSessionId = inlineRename?.info.sessionId;

@@ -35,7 +35,7 @@ export function CodingPanelHeader({
   const header = (
     <SidebarHeader
       data-drag-region=""
-      className="h-10 shrink-0 flex-row items-center justify-between gap-1.5 py-1 pr-2.5 pl-2"
+      className="h-10 shrink-0 flex-row items-center justify-between gap-1.5 pt-0 pr-2.5 pb-2.5 pl-2"
     >
       <div className="flex min-w-0 items-center gap-1.5" data-no-drag>
         {tabs ?? <h2 className="min-w-0 truncate text-[13px] font-medium">{title}</h2>}

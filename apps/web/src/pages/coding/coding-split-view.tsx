@@ -351,7 +351,7 @@ function ChatPaneHeader({
       data-pane-header
       className={cn(
         "flex shrink-0 items-center gap-1.5 bg-background px-3 select-none",
-        compactHeader ? "h-10" : "h-11",
+        compactHeader ? "h-10 pt-0 pb-2.5" : "h-11",
         isFocused ? "text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >
