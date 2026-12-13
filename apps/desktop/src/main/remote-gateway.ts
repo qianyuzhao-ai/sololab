@@ -117,6 +117,14 @@ class HttpError extends Error {
   }
 }
 
+function isUnauthenticatedBrowserRequest(req: IncomingMessage): boolean {
+  if (!req.headers.origin) return false;
+  const hasAuth =
+    typeof req.headers.authorization === "string" && req.headers.authorization.trim().length > 0;
+  const hasNativeHeader = req.headers["x-sololab-client"] === "ios";
+  return !hasAuth && !hasNativeHeader;
+}
+
 function extractBearerToken(req: IncomingMessage): string | null {
   const header = req.headers.authorization;
   if (typeof header !== "string") return null;
@@ -307,7 +315,7 @@ export class RemoteGateway {
 
   async #handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
-      if (req.headers.origin) {
+      if (isUnauthenticatedBrowserRequest(req)) {
         throw new HttpError(403, "拒绝来自网页浏览器的跨域请求");
       }
       const method = req.method ?? "GET";
@@ -536,7 +544,7 @@ export class RemoteGateway {
     socket: import("node:stream").Duplex,
     head: Buffer,
   ): Promise<void> {
-    if (req.headers.origin) {
+    if (isUnauthenticatedBrowserRequest(req)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;

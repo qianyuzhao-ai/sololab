@@ -392,10 +392,14 @@ describe("desktop 远程操控网关与隧道辅助", () => {
     expect(opened.snapshot.hydrated).toBe(true);
     expect(opened.snapshot.turns[0]?.items[0]?.text).toBe("之前的问题");
 
-    // 5. WebSocket 连接、订阅会话实时流、审批工具权限与设备解绑踢下线
+    // 5. WebSocket 连接（模拟 iOS SocketRocket 自动附带 Origin 头 + Bearer Token）、订阅会话实时流、审批工具权限与设备解绑踢下线
     const frames: RemoteServerFrame[] = [];
     const ws = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws`, {
-      headers: { Authorization: `Bearer ${claimed.accessToken}` },
+      headers: {
+        Authorization: `Bearer ${claimed.accessToken}`,
+        Origin: "https://demo.trycloudflare.com",
+        "X-SoloLab-Client": "ios",
+      },
     });
     await new Promise<void>((resolve, reject) => {
       ws.once("open", () => resolve());
