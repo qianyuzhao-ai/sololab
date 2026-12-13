@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SidebarToggleIcon } from "../components/sidebar-toggle-icons.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Kbd, KbdGroup } from "../components/ui/kbd.tsx";
 import {
@@ -191,7 +192,7 @@ export function WindowTopBar({
             shortcut="["
             onClick={() => setSidebarOpen(!sidebarOpen)}
           >
-            <PanelLeft />
+            <SidebarToggleIcon side="left" open={sidebarOpen} />
           </ShellButton>
           {leftExtra}
         </div>

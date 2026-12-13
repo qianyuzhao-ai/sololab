@@ -28,7 +28,6 @@ import {
   Mail,
   MailOpen,
   NotebookText,
-  PanelRight,
   Pencil,
   PenTool,
   Pin,
@@ -52,6 +51,7 @@ import {
 } from "react";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
+import { SidebarToggleIcon } from "../../components/sidebar-toggle-icons.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -3044,15 +3044,10 @@ export function CodingWorkspace({
           aria-label={
             rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")
           }
-          aria-pressed={rightPanelVisible}
-          className={
-            rightPanelVisible
-              ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          }
+          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           onClick={toggleRightPanel}
         >
-          <PanelRight />
+          <SidebarToggleIcon side="right" open={rightPanelVisible} />
         </Button>
       </TooltipTrigger>
       <TooltipContent>
