@@ -128,15 +128,42 @@ export function NotesPage() {
   const { t } = useT();
   if (!isDesktop) {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <NotebookText />
-          </EmptyMedia>
-          <EmptyTitle>{t("notes.desktopOnly.title")}</EmptyTitle>
-          <EmptyDescription>{t("notes.desktopOnly.description")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <WindowTopBar
+          leftExtra={
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              asChild
+            >
+              <Link to="/">
+                <ArrowLeft className="size-3.5" />
+                {t("shell.nav.back")}
+              </Link>
+            </Button>
+          }
+        />
+        <section className="mx-1.5 mb-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground">
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <NotebookText />
+              </EmptyMedia>
+              <EmptyTitle>{t("notes.desktopOnly.title")}</EmptyTitle>
+              <EmptyDescription>{t("notes.desktopOnly.description")}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" asChild>
+                <Link to="/">
+                  <ArrowLeft className="size-3.5" />
+                  {t("shell.nav.back")}
+                </Link>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </section>
+      </main>
     );
   }
   return <NotesPageContent />;

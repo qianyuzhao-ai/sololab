@@ -119,7 +119,8 @@ describe("TrayUsagePage", () => {
       await Promise.resolve();
     });
 
-    expect(host.textContent).toContain("剩余 70%");
+    expect(host.textContent).toContain("Gemini·5h");
+    expect(host.textContent).toContain("70%");
     expect(host.textContent).toContain(
       "刷新失败，当前显示上次缓存：获取 Antigravity 配额超时，请稍后重试",
     );
@@ -152,10 +153,10 @@ describe("TrayUsagePage", () => {
       await Promise.resolve();
     });
 
-    expect(host.textContent).toContain("剩余 70%");
+    expect(host.textContent).toContain("70%");
 
-    const refreshButton = Array.from(host.querySelectorAll("button")).find((btn) =>
-      btn.textContent?.includes("立即刷新"),
+    const refreshButton = Array.from(host.querySelectorAll("button")).find(
+      (btn) => btn.getAttribute("aria-label") === "立即刷新",
     );
     expect(refreshButton).toBeTruthy();
 
@@ -165,7 +166,7 @@ describe("TrayUsagePage", () => {
     });
 
     expect(hoisted.refreshQuota).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain("剩余 96%");
+    expect(host.textContent).toContain("96%");
   });
 
   it("同 fetchedAt 的 syncing 事件先到时，不会被晚到的 getQuota 覆盖回非同步状态", async () => {

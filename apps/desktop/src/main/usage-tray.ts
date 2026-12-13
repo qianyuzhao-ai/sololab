@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { BrowserWindow, nativeImage, screen, Tray } from "electron";
 import type { AppLocale } from "../shared/locale.ts";
 
-const POPOVER_WIDTH = 308;
-const INITIAL_POPOVER_HEIGHT = 420;
-const MIN_POPOVER_HEIGHT = 160;
+const POPOVER_WIDTH = 320;
+const INITIAL_POPOVER_HEIGHT = 230;
+const MIN_POPOVER_HEIGHT = 120;
 
 /**
  * 由 `resources/sololab-logo.icon/Assets/Avatar.svg` 生成的 36×36（@2x，逻辑 18×18）单色抗锯齿 Template PNG。
