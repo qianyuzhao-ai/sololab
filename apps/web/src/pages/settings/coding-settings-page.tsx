@@ -21,7 +21,7 @@ import { useT } from "../../lib/i18n/index.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
 import { useSettingsHeaderAction, useSettingsUnsavedGuard } from "./settings-layout.tsx";
 
-export const ADAPTED_AGENT_PRESET_IDS: readonly AgentPresetId[] = ["agy", "grok", "pi"];
+export const ADAPTED_AGENT_PRESET_IDS: readonly AgentPresetId[] = ["agy", "grok", "codex", "pi"];
 const ADAPTED_PRESET_SET = new Set<AgentPresetId>(ADAPTED_AGENT_PRESET_IDS);
 
 export function isAdaptedAgentPreset(id: AgentPresetId): boolean {
@@ -44,6 +44,7 @@ function normalizeAdaptedSelection(
 const INSTALL_COMMANDS: Partial<Record<AgentPresetId, string>> = {
   agy: "curl -fsSL https://antigravity.google/install.sh | bash",
   grok: "curl -fsSL https://x.ai/cli/install.sh | bash",
+  codex: "npm install -g @openai/codex",
   pi: "curl -fsSL https://pi.dev/install.sh | sh",
 };
 

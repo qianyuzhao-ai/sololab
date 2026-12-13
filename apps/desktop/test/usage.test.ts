@@ -2,10 +2,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { extractAgyPlanLabelFromMeta } from "../src/main/agent-center.ts";
 import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
 import {
+  formatCodexPlanLabel,
   formatQuotaExecError,
   parseAgyUsageJson,
+  parseCodexRateLimits,
   UsageQuotaService,
 } from "../src/main/usage-quota.ts";
 import { UsageStore } from "../src/main/usage-store.ts";
@@ -123,16 +126,21 @@ describe("UsageStore", () => {
     expect(week.byModel[0]?.modelId).toBe("Claude Opus 5.5");
   });
 
-  it("持久化并恢复菜单栏与订阅等级设置", () => {
+  it("持久化并恢复菜单栏开关与自动识别的 Antigravity 套餐标签", () => {
     const { dir, store } = makeStore();
-    expect(store.getSettings()).toEqual({ menuBarEnabled: true, subscriptionTier: "ultra" });
+    expect(store.getSettings()).toEqual({ menuBarEnabled: true });
+    expect(store.getAgyPlanLabel()).toBeUndefined();
 
-    const saved = store.saveSettings({ menuBarEnabled: false, subscriptionTier: "pro" });
-    expect(saved).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+    const saved = store.saveSettings({ menuBarEnabled: false });
+    expect(saved).toEqual({ menuBarEnabled: false });
+
+    store.setAgyPlanLabel("Ultra");
+    expect(store.getAgyPlanLabel()).toBe("Ultra");
 
     const reopened = new UsageStore(dir);
     stores.push(reopened);
-    expect(reopened.getSettings()).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+    expect(reopened.getSettings()).toEqual({ menuBarEnabled: false });
+    expect(reopened.getAgyPlanLabel()).toBe("Ultra");
   });
 
   it("支持按 presetId / modelId 筛选 summary 与 recentTurns，并返回全库 availablePresets / availableModels", () => {
@@ -518,5 +526,156 @@ describe("UsageQuotaService", () => {
     now = Date.parse("2026-12-04T08:06:30Z");
     await service.refreshIfStale();
     expect(calls).toBe(2);
+  });
+
+  it("解析 Codex 免费套餐（30 天周期）与 Plus/Pro（5h + 7d）配额并映射套餐标签", () => {
+    expect(formatCodexPlanLabel("free")).toBe("Free");
+    expect(formatCodexPlanLabel("plus")).toBe("Plus");
+    expect(formatCodexPlanLabel("pro")).toBe("Pro");
+    expect(formatCodexPlanLabel("unknown")).toBeUndefined();
+
+    const freeParsed = parseCodexRateLimits({
+      rateLimits: {
+        limitId: "codex",
+        limitName: null,
+        primary: {
+          usedPercent: 25,
+          windowDurationMins: 43200,
+          resetsAt: 1799745952,
+        },
+        secondary: null,
+        planType: "free",
+      },
+    });
+    expect(freeParsed.planLabel).toBe("Free");
+    expect(freeParsed.groups).toHaveLength(1);
+    expect(freeParsed.groups[0]?.name).toBe("Codex");
+    expect(freeParsed.groups[0]?.buckets).toEqual([
+      {
+        id: "codex-primary-43200m",
+        name: "Primary Limit",
+        window: "custom",
+        windowDurationMins: 43200,
+        remainingFraction: 0.75,
+        resetTime: new Date(1799745952 * 1000).toISOString(),
+      },
+    ]);
+
+    const proParsed = parseCodexRateLimits({
+      rateLimitsByLimitId: {
+        codex: {
+          limitId: "codex",
+          limitName: null,
+          primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 1799000000 },
+          secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1799500000 },
+          planType: "pro",
+        },
+      },
+    });
+    expect(proParsed.planLabel).toBe("Pro");
+    expect(proParsed.groups[0]?.buckets.map((b) => [b.window, b.remainingFraction])).toEqual([
+      ["5h", 0.9],
+      ["weekly", 0.6],
+    ]);
+  });
+
+  it("多 Agent 模式下并行拉取 Antigravity 与 Codex 配额，并支持实时 rateLimits 推送", async () => {
+    let now = 1_700_000_000_000;
+    const service = new UsageQuotaService({
+      now: () => now,
+      getEnabledProviders: async () => ["agy", "codex"],
+      execQuota: async () => {
+        throw new Error("未找到 agy CLI");
+      },
+      execCodexQuota: async () => ({
+        rateLimits: {
+          limitId: "codex",
+          primary: { usedPercent: 12, windowDurationMins: 43200, resetsAt: 1799745952 },
+          secondary: null,
+          planType: "free",
+        },
+      }),
+    });
+
+    const snap = await service.refresh();
+    expect(snap.providers).toHaveLength(2);
+    const agy = snap.providers?.find((p) => p.providerId === "agy");
+    const codex = snap.providers?.find((p) => p.providerId === "codex");
+    expect(agy?.unavailableReason).toContain("未找到 agy");
+    expect(codex?.planLabel).toBe("Free");
+    expect(codex?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.88, 4);
+
+    // 收到 Codex 实时推送后立即更新配额
+    now += 5000;
+    service.updateCodexRateLimits({
+      rateLimits: {
+        limitId: "codex",
+        primary: { usedPercent: 30, windowDurationMins: 43200, resetsAt: 1799745952 },
+        secondary: null,
+        planType: "free",
+      },
+    });
+    const updated = service.snapshot();
+    const updatedCodex = updated.providers?.find((p) => p.providerId === "codex");
+    expect(updatedCodex?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.7, 4);
+    expect(updatedCodex?.fetchedAt).toBe(now);
+  });
+
+  it("自动识别并更新 Antigravity 套餐标签（含冷启动缓存与运行时更新）", async () => {
+    expect(
+      extractAgyPlanLabelFromMeta({
+        antigravity: { tier: { id: "g1-ultra-tier", name: "Google AI Ultra" } },
+      }),
+    ).toBe("Ultra");
+    expect(
+      extractAgyPlanLabelFromMeta({
+        antigravity: { tier: { id: "g1-pro-tier", name: "Google AI Pro" } },
+      }),
+    ).toBe("Pro");
+    expect(
+      extractAgyPlanLabelFromMeta({
+        antigravity: { tier: { id: "standard-tier", name: "Google AI Individual" } },
+      }),
+    ).toBe("Individual");
+    expect(extractAgyPlanLabelFromMeta(undefined)).toBeUndefined();
+
+    const service = new UsageQuotaService({
+      initialAgyPlanLabel: "Ultra",
+      execQuota: async () => sampleJson,
+    });
+
+    await service.refresh();
+    expect(service.snapshot().planLabel).toBe("Ultra");
+    expect(service.snapshot().providers?.[0]?.planLabel).toBe("Ultra");
+
+    service.updateAgyPlanLabel("Pro");
+    expect(service.snapshot().planLabel).toBe("Pro");
+    expect(service.snapshot().providers?.[0]?.planLabel).toBe("Pro");
+  });
+
+  it("冷启动无缓存时在刷新 Antigravity 配额期间自动触发一次套餐探测并推送更新", async () => {
+    let probeCalls = 0;
+    const snapshots: string[] = [];
+    const service = new UsageQuotaService({
+      execQuota: async () => sampleJson,
+      probeAgyPlanLabel: async () => {
+        probeCalls += 1;
+        return "Ultra";
+      },
+    });
+    service.subscribe((snap) => {
+      if (snap.planLabel) snapshots.push(snap.planLabel);
+    });
+
+    await service.refresh();
+    await Promise.resolve();
+    expect(probeCalls).toBe(1);
+    expect(service.snapshot().planLabel).toBe("Ultra");
+    expect(service.snapshot().providers?.[0]?.planLabel).toBe("Ultra");
+    expect(snapshots).toContain("Ultra");
+
+    // 本次运行已校验通过后，再次刷新不重复探测。
+    await service.refresh();
+    expect(probeCalls).toBe(1);
   });
 });

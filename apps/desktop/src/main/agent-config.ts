@@ -50,11 +50,11 @@ export const BUILTIN_AGENT_PRESETS: readonly AgentPreset[] = [
   },
   {
     id: "codex",
-    name: "Codex ACP",
+    name: "Codex",
     get description() {
       return mt("agent.preset.codex.desc");
     },
-    command: "codex-acp",
+    command: "codex",
     args: [],
     loginCommand: "codex login",
     versionArgs: ["--version"],
@@ -420,7 +420,19 @@ export class AgentConfigStore {
           typeof record.overrides === "object" &&
           !Array.isArray(record.overrides)
         ) {
-          delete (record.overrides as Record<string, unknown>).gemini;
+          const overrides = record.overrides as Record<string, unknown>;
+          delete overrides.gemini;
+          // 清理旧版曾指向第三方 codex-acp 的残留覆写，统一改走内置 Codex 桥接。
+          const codexOverride = overrides.codex;
+          if (
+            codexOverride &&
+            typeof codexOverride === "object" &&
+            !Array.isArray(codexOverride) &&
+            typeof (codexOverride as Record<string, unknown>).command === "string" &&
+            (codexOverride as Record<string, unknown>).command === "codex-acp"
+          ) {
+            delete overrides.codex;
+          }
         }
       }
       const parsed = configSchema.safeParse(rawJson);

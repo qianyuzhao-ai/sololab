@@ -8,6 +8,7 @@ import {
   formatTtft,
   formatUsd,
   quotaGroupShortTitle,
+  quotaWindowLabel,
   quotaWindowShortLabel,
   remainingTimeRatio,
 } from "./usage-format.ts";
@@ -42,8 +43,21 @@ describe("usage-format", () => {
     expect(quotaGroupShortTitle("Gemini Models", "zh-CN")).toBe("Gemini");
     expect(quotaGroupShortTitle("Claude and GPT models", "zh-CN")).toBe("第三方");
     expect(quotaGroupShortTitle("Claude and GPT models", "en")).toBe("Third-party");
+    expect(quotaGroupShortTitle("Codex", "zh-CN", "codex")).toBe("Codex");
+    expect(quotaGroupShortTitle("GPT-6-Luna", "zh-CN", "codex")).toBe("GPT-6-Luna");
     expect(quotaWindowShortLabel("5h")).toBe("5h");
     expect(quotaWindowShortLabel("weekly")).toBe("7d");
+    expect(quotaWindowShortLabel("custom", 43200)).toBe("30d");
+    expect(quotaWindowLabel("custom", "zh-CN", 43200)).toBe("30 天");
+    expect(quotaWindowLabel("custom", "en", 43200)).toBe("30 Days");
+    expect(
+      remainingTimeRatio(
+        "custom",
+        new Date(now + 15 * 24 * 60 * 60 * 1000).toISOString(),
+        now,
+        43200,
+      ),
+    ).toBeCloseTo(0.5, 4);
 
     expect(formatResetCountdownCompact(null, now)).toBe("");
     expect(formatResetCountdownCompact("2026-12-04T07:58:00Z", now, "zh-CN")).toBe("待刷新");

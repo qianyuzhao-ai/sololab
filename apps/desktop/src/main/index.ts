@@ -246,10 +246,27 @@ const agentSessionStates = new AgentSessionsStateStore(
 const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
 const usageTracker = new UsageTracker(usageStore);
 const usageQuota = new UsageQuotaService({
+  getEnabledProviders: async () => {
+    const snapshot = await agentConfig.load();
+    const providers: Array<"agy" | "codex"> = [];
+    for (const preset of snapshot.enabledPresets) {
+      if (preset.id === "agy" || preset.id === "codex") {
+        providers.push(preset.id);
+      }
+    }
+    return providers.length > 0 ? providers : ["agy"];
+  },
   getCommand: async () => {
     const snapshot = await agentConfig.load();
     return snapshot.config.overrides?.agy?.command?.trim() || "agy";
   },
+  getCodexCommand: async () => {
+    const snapshot = await agentConfig.load();
+    return snapshot.config.overrides?.codex?.command?.trim() || "codex";
+  },
+  readCodexRateLimits: () => agentCenter.readCodexRateLimits(),
+  initialAgyPlanLabel: usageStore.getAgyPlanLabel(),
+  probeAgyPlanLabel: () => agentCenter.probeAgyPlanLabel(),
 });
 const usageTray = new UsageTrayController({
   getUrl: () => new URL("tray/usage", rendererUrl ?? APP_URL).toString(),
@@ -294,6 +311,11 @@ const agentCenter = new AgentCenter({
   getSkillsPrompt: () => skillManager.promptContext(),
   usageTracker,
   piExtensionDir: join(app.getPath("userData"), "pi-bridge"),
+  onCodexRateLimitsUpdated: (payload) => usageQuota.updateCodexRateLimits(payload),
+  onAgyPlanLabelDetected: (label) => {
+    usageStore.setAgyPlanLabel(label);
+    usageQuota.updateAgyPlanLabel(label);
+  },
 });
 
 /** 中心的事件攒一帧再发给界面。 */
@@ -917,6 +939,9 @@ function registerIpc() {
     runAgentOutcome(async () => {
       const saved = await agentCenter.saveConfig(input);
       mcpManager.notifyChanged();
+      if (usageStore.getSettings().menuBarEnabled) {
+        void usageQuota.refresh();
+      }
       return saved;
     }),
   );
