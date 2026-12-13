@@ -4,12 +4,16 @@
 
 export type SubscriptionTier = "ultra" | "pro" | "free" | "none";
 
-export type QuotaWindow = "5h" | "weekly";
+export type QuotaWindow = "5h" | "weekly" | "custom";
+
+export type QuotaProviderId = "agy" | "codex";
 
 export type QuotaBucket = {
   id: string;
   name: string;
   window: QuotaWindow;
+  /** 可选：服务端上报的窗口时长（分钟，例如 300=5h、10080=7d、43200=30d）。 */
+  windowDurationMins?: number;
   /** 剩余比例，范围 0~1。 */
   remainingFraction: number;
   /** 重置时间（ISO 字符串）；本周期未使用时为 null。 */
@@ -20,6 +24,24 @@ export type QuotaGroup = {
   name: string;
   description?: string;
   buckets: QuotaBucket[];
+};
+
+export type ProviderQuotaSnapshot = {
+  providerId: QuotaProviderId;
+  name: string;
+  groups: QuotaGroup[];
+  /** 若官方 CLI 返回了枚举订阅等级则优先使用；否则由前端按设置项展示。 */
+  tier?: SubscriptionTier;
+  /** 服务端上报的可读套餐名（如 Codex 的 Free / Plus / Pro / Team）。 */
+  planLabel?: string;
+  /** 拉取时间戳（毫秒），未拉取过时为 0。 */
+  fetchedAt: number;
+  /** 正在拉取中。 */
+  syncing: boolean;
+  /** 最近一次拉取失败的错误信息。 */
+  error?: string;
+  /** CLI 未安装等不可用提示。 */
+  unavailableReason?: string;
 };
 
 export type QuotaSnapshot = {
@@ -34,6 +56,8 @@ export type QuotaSnapshot = {
   error?: string;
   /** CLI 未安装等不可用提示。 */
   unavailableReason?: string;
+  /** 多 Agent 聚合配额列表（如 Antigravity + Codex）；缺省时前端按单 Antigravity 视图兜底。 */
+  providers?: ProviderQuotaSnapshot[];
 };
 
 export type UsageSettings = {

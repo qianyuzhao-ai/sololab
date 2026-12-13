@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
 import {
+  formatCodexPlanLabel,
   formatQuotaExecError,
   parseAgyUsageJson,
+  parseCodexRateLimits,
   UsageQuotaService,
 } from "../src/main/usage-quota.ts";
 import { UsageStore } from "../src/main/usage-store.ts";
@@ -518,5 +520,98 @@ describe("UsageQuotaService", () => {
     now = Date.parse("2026-12-04T08:06:30Z");
     await service.refreshIfStale();
     expect(calls).toBe(2);
+  });
+
+  it("解析 Codex 免费套餐（30 天周期）与 Plus/Pro（5h + 7d）配额并映射套餐标签", () => {
+    expect(formatCodexPlanLabel("free")).toBe("Free");
+    expect(formatCodexPlanLabel("plus")).toBe("Plus");
+    expect(formatCodexPlanLabel("pro")).toBe("Pro");
+    expect(formatCodexPlanLabel("unknown")).toBeUndefined();
+
+    const freeParsed = parseCodexRateLimits({
+      rateLimits: {
+        limitId: "codex",
+        limitName: null,
+        primary: {
+          usedPercent: 25,
+          windowDurationMins: 43200,
+          resetsAt: 1799745952,
+        },
+        secondary: null,
+        planType: "free",
+      },
+    });
+    expect(freeParsed.planLabel).toBe("Free");
+    expect(freeParsed.groups).toHaveLength(1);
+    expect(freeParsed.groups[0]?.name).toBe("Codex");
+    expect(freeParsed.groups[0]?.buckets).toEqual([
+      {
+        id: "codex-primary-43200m",
+        name: "Primary Limit",
+        window: "custom",
+        windowDurationMins: 43200,
+        remainingFraction: 0.75,
+        resetTime: new Date(1799745952 * 1000).toISOString(),
+      },
+    ]);
+
+    const proParsed = parseCodexRateLimits({
+      rateLimitsByLimitId: {
+        codex: {
+          limitId: "codex",
+          limitName: null,
+          primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 1799000000 },
+          secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1799500000 },
+          planType: "pro",
+        },
+      },
+    });
+    expect(proParsed.planLabel).toBe("Pro");
+    expect(proParsed.groups[0]?.buckets.map((b) => [b.window, b.remainingFraction])).toEqual([
+      ["5h", 0.9],
+      ["weekly", 0.6],
+    ]);
+  });
+
+  it("多 Agent 模式下并行拉取 Antigravity 与 Codex 配额，并支持实时 rateLimits 推送", async () => {
+    let now = 1_700_000_000_000;
+    const service = new UsageQuotaService({
+      now: () => now,
+      getEnabledProviders: async () => ["agy", "codex"],
+      execQuota: async () => {
+        throw new Error("未找到 agy CLI");
+      },
+      execCodexQuota: async () => ({
+        rateLimits: {
+          limitId: "codex",
+          primary: { usedPercent: 12, windowDurationMins: 43200, resetsAt: 1799745952 },
+          secondary: null,
+          planType: "free",
+        },
+      }),
+    });
+
+    const snap = await service.refresh();
+    expect(snap.providers).toHaveLength(2);
+    const agy = snap.providers?.find((p) => p.providerId === "agy");
+    const codex = snap.providers?.find((p) => p.providerId === "codex");
+    expect(agy?.unavailableReason).toContain("未找到 agy");
+    expect(codex?.planLabel).toBe("Free");
+    expect(codex?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.88, 4);
+
+    // 收到 Codex 实时推送后立即更新配额
+    now += 5000;
+    service.updateCodexRateLimits({
+      rateLimits: {
+        limitId: "codex",
+        primary: { usedPercent: 30, windowDurationMins: 43200, resetsAt: 1799745952 },
+        secondary: null,
+        planType: "free",
+      },
+    });
+    const updated = service.snapshot();
+    const updatedCodex = updated.providers?.find((p) => p.providerId === "codex");
+    expect(updatedCodex?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.7, 4);
+    expect(updatedCodex?.fetchedAt).toBe(now);
   });
 });

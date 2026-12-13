@@ -169,6 +169,8 @@ export type AgentCenterOptions = {
   piExtensionDir?: string;
   /** 测试用：覆盖 Pi 会话目录。 */
   piSessionsDir?: string;
+  /** 可选：Codex 服务端推送实时配额变更通知时的回调。 */
+  onCodexRateLimitsUpdated?: (payload: unknown) => void;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
   restartDelaysMs?: number[];
   stableMs?: number;
@@ -1525,6 +1527,13 @@ export class AgentCenter {
     return [];
   }
 
+  /** 若内置 Codex 桥接正在运行，直接复用该长连接查询配额，避免重复拉起子进程。 */
+  async readCodexRateLimits(): Promise<unknown | undefined> {
+    const bridge = this.#slots.get("codex")?.bridge;
+    if (!(bridge instanceof CodexAcpBridge) || !bridge.running) return undefined;
+    return bridge.readRateLimits();
+  }
+
   getConfig(): Promise<AgentConfigSnapshot> {
     return this.#options.config.load();
   }
@@ -1629,6 +1638,7 @@ export class AgentCenter {
                 title: this.#options.clientInfo.title ?? undefined,
                 version: this.#options.clientInfo.version,
               },
+              onRateLimitsUpdated: this.#options.onCodexRateLimitsUpdated,
             })
           : new AgentBridge({ onMessage, onClose });
     const slot: AgentSlot = {

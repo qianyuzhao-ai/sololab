@@ -119,6 +119,8 @@ export type CodexAcpBridgeOptions = {
   clientInfo?: { name: string; title?: string; version: string };
   /** 可选：覆盖模型目录刷新的最小时间间隔（毫秒），测试用。 */
   modelCatalogTtlMs?: number;
+  /** 可选：Codex 服务端推送实时配额变更通知时回调（供菜单栏用量即时刷新）。 */
+  onRateLimitsUpdated?: (payload: unknown) => void;
 };
 
 type CodexModelCatalogEntry = {
@@ -418,6 +420,13 @@ export class CodexAcpBridge implements AgentProcessBridge {
 
   stderr(): string[] {
     return [...this.#stderr];
+  }
+
+  /** 直接复用当前运行中的 `codex app-server` 读取最新账户配额，未运行时返回 undefined。 */
+  async readRateLimits(): Promise<unknown | undefined> {
+    const proc = this.#proc;
+    if (!this.#running || !proc?.running) return undefined;
+    return proc.request("account/rateLimits/read", {}, { timeoutMs: 15_000 });
   }
 
   start(prepare: () => Promise<AgentLaunch>): Promise<void> {
@@ -1668,6 +1677,12 @@ export class CodexAcpBridge implements AgentProcessBridge {
     // 账号/登录状态变化属于无 threadId 的全局通知，立即强制刷新模型目录并同步给活跃会话。
     if (method === "account/updated" || method === "account/login/completed") {
       void this.#refreshModelCatalog({ force: true, broadcast: true });
+      return;
+    }
+
+    // 实时配额更新通知（无 threadId），顺手推给菜单栏用量服务。
+    if (method === "account/rateLimits/updated" && isRecord(params)) {
+      this.#events.onRateLimitsUpdated?.(params);
       return;
     }
 

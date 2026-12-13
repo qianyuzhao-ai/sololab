@@ -98,3 +98,42 @@ export const EmptyLoading: Story = {
     quota: null,
   },
 };
+
+export const WithCodex: Story = {
+  args: {
+    quota: {
+      ...sampleQuota,
+      providers: [
+        {
+          providerId: "agy",
+          name: "Antigravity",
+          groups: sampleQuota.groups,
+          fetchedAt: sampleQuota.fetchedAt,
+          syncing: false,
+        },
+        {
+          providerId: "codex",
+          name: "Codex",
+          planLabel: "Free",
+          groups: [
+            {
+              name: "Codex",
+              buckets: [
+                {
+                  id: "codex-primary-43200m",
+                  name: "Primary Limit",
+                  window: "custom",
+                  windowDurationMins: 43200,
+                  remainingFraction: 0.92,
+                  resetTime: new Date(NOW_MS + 18 * 24 * 60 * 60 * 1000).toISOString(),
+                },
+              ],
+            },
+          ],
+          fetchedAt: sampleQuota.fetchedAt,
+          syncing: false,
+        },
+      ],
+    },
+  },
+};

@@ -193,6 +193,10 @@ export const MAIN_MESSAGES_ZH_CN = {
   "quota.unknownError": "未知错误",
   "quota.execFailed": "获取 Antigravity 配额失败：{detail}",
   "quota.cliMissing": "未找到 agy CLI，请先安装并登录 Antigravity CLI",
+  "quota.codex.cliMissing": "未找到 codex CLI，请先安装并运行 codex login",
+  "quota.codex.timeout": "获取 Codex 配额超时，请稍后重试",
+  "quota.codex.execFailed": "获取 Codex 配额失败：{detail}",
+  "quota.codex.authRequired": "Codex 尚未登录，请在终端运行 codex login",
   "usage.pricing.fallback": "其他模型（默认兜底）",
 
   // AI 设置、笔记 AI 与语音
@@ -483,6 +487,10 @@ export const MAIN_MESSAGES_EN: Record<MainMessageKey, string> = {
   "quota.unknownError": "Unknown error",
   "quota.execFailed": "Failed to fetch Antigravity quota: {detail}",
   "quota.cliMissing": "agy CLI not found. Install and sign in to Antigravity CLI first.",
+  "quota.codex.cliMissing": "codex CLI not found. Install and run codex login first.",
+  "quota.codex.timeout": "Timed out fetching Codex quota. Please try again later.",
+  "quota.codex.execFailed": "Failed to fetch Codex quota: {detail}",
+  "quota.codex.authRequired": "Codex is not signed in. Run codex login in Terminal first.",
   "usage.pricing.fallback": "Other models (fallback)",
 
   // AI settings, Notes AI & Voice

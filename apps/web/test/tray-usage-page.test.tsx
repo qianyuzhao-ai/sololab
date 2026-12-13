@@ -200,4 +200,70 @@ describe("TrayUsagePage", () => {
 
     expect(host.textContent).toContain("正在同步…");
   });
+
+  it("多 Agent 配额同时展示 Antigravity 与 Codex（含 30d 周期与 Free 套餐标签）", async () => {
+    const reset30d = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
+    hoisted.getQuota.mockResolvedValue({
+      groups: [],
+      fetchedAt: 2000,
+      syncing: false,
+      providers: [
+        {
+          providerId: "agy",
+          name: "Antigravity",
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                {
+                  id: "gemini-5h",
+                  name: "Five Hour Limit Remaining",
+                  window: "5h",
+                  windowDurationMins: 300,
+                  remainingFraction: 0.85,
+                  resetTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+                },
+              ],
+            },
+          ],
+          fetchedAt: 2000,
+          syncing: false,
+        },
+        {
+          providerId: "codex",
+          name: "Codex",
+          planLabel: "Free",
+          groups: [
+            {
+              name: "Codex",
+              buckets: [
+                {
+                  id: "codex-primary-43200m",
+                  name: "Primary Limit",
+                  window: "custom",
+                  windowDurationMins: 43200,
+                  remainingFraction: 1,
+                  resetTime: reset30d,
+                },
+              ],
+            },
+          ],
+          fetchedAt: 2000,
+          syncing: false,
+        },
+      ],
+    });
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("Antigravity");
+    expect(host.textContent).toContain("Ultra");
+    expect(host.textContent).toContain("Codex");
+    expect(host.textContent).toContain("Free");
+    expect(host.textContent).toContain("30d");
+    expect(host.textContent).toContain("100%");
+  });
 });
