@@ -20,6 +20,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
+  ChevronDown,
   Columns2,
   Copy,
   Folder,
@@ -218,7 +219,7 @@ import {
 } from "./coding-sidebar-dialogs.tsx";
 import { CodingSidebarList } from "./coding-sidebar-list.tsx";
 import { CHAT_DRAG_MIME, type ChatDragPayload, CodingSplitView } from "./coding-split-view.tsx";
-import type { RowAction } from "./row-actions.tsx";
+import { type RowAction, RowDropdownMenu } from "./row-actions.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
@@ -3028,6 +3029,38 @@ export function CodingWorkspace({
   const cardHeaderHeightClass = "h-10";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
+  const activeSessionItem = useMemo((): SidebarSessionItem | undefined => {
+    if (!active) return undefined;
+    for (const group of sidebarViewModel.groups) {
+      const matched = group.sessions.find((item) => item.info.sessionId === active.sessionId);
+      if (matched) return matched;
+    }
+    const archivedEntry = archivedSessions.find((s) => s.sessionId === active.sessionId);
+    const meta = findSessionMeta({ sessionId: active.sessionId, presetId: active.presetId });
+    const info: AgentSessionInfo = activeInfo ?? {
+      sessionId: active.sessionId,
+      cwd: active.cwd,
+      title: archivedEntry?.title ?? null,
+      updatedAt: archivedEntry?.updatedAt ?? null,
+      presetId: active.presetId,
+    };
+    return {
+      info,
+      archived: Boolean(archivedEntry),
+      archivedAt: archivedEntry?.archivedAt,
+      projectPath: currentProject,
+      pinned: Boolean(meta?.pinned),
+      pinnedAtMs: meta?.pinnedAt ? Date.parse(meta.pinnedAt) || 0 : 0,
+      autoPinned: false,
+      effectiveUpdatedMs: info.updatedAt ? Date.parse(info.updatedAt) || 0 : 0,
+      effectivePromptMs: 0,
+      relativeTime: "",
+      presetId: active.presetId,
+    };
+  }, [active, activeInfo, archivedSessions, currentProject, findSessionMeta, sidebarViewModel]);
+
+  const activeSessionActions = activeSessionItem ? sessionActions(activeSessionItem) : [];
+
   const leftSidebarToggleButton = (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -3303,27 +3336,26 @@ export function CodingWorkspace({
                         {collapsedNewChatButton}
                       </div>
                     )}
-                    {activeTitle && (
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        {currentProject && (
-                          <>
-                            <Folder
+                    {activeTitle &&
+                      (activeSessionActions.length > 0 ? (
+                        <RowDropdownMenu actions={activeSessionActions} align="start">
+                          <button
+                            type="button"
+                            data-no-drag
+                            className="inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent aria-expanded:bg-accent"
+                          >
+                            <span className="truncate">{activeTitle}</span>
+                            <ChevronDown
                               aria-hidden="true"
                               className="size-3.5 shrink-0 text-text-tertiary"
                             />
-                            <span className="shrink-0 text-[13px] text-text-tertiary">
-                              {projectName(currentProject)}
-                            </span>
-                            <span aria-hidden="true" className="text-[13px] text-text-placeholder">
-                              /
-                            </span>
-                          </>
-                        )}
-                        <span className="truncate text-[13px] font-medium text-foreground">
+                          </button>
+                        </RowDropdownMenu>
+                      ) : (
+                        <span className="truncate px-1.5 text-[13px] font-medium text-foreground">
                           {activeTitle}
                         </span>
-                      </div>
-                    )}
+                      ))}
                     {!rightPanelVisible && (
                       <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
                         {rightSidebarToggleButton}
