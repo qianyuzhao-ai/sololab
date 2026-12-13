@@ -358,6 +358,12 @@ function handleRequest(id, method, params = {}) {
       return;
     }
 
+    case "thread/delete": {
+      threads.delete(params.threadId);
+      send({ jsonrpc: "2.0", id, result: {} });
+      return;
+    }
+
     case "thread/settings/update": {
       const thread = threads.get(params.threadId);
       if (thread) {

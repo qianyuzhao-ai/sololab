@@ -892,7 +892,9 @@ export const codingZhCN = {
   "coding.workspace.resizeRightAria": "调整右侧面板宽度",
   "coding.workspace.terminal": "终端",
   "coding.workspace.deleteDialogTitle": "删除对话？",
-  "coding.workspace.deleteDialogDesc": "「{title}」将从 SoloLab 中永久移除，此操作无法撤销。",
+  "coding.workspace.deleteDialogDesc":
+    "「{title}」将从本机彻底删除以释放磁盘空间（历史用量统计仍会保留），此操作无法撤销。",
+  "coding.workspace.deleteSessionHiddenToast": "底层 Agent 暂不支持物理删除，已从工作台隐藏",
   "coding.workspace.deleteSessionError": "无法删除对话。",
   "coding.workspace.deleteProjectError": "无法删除项目。",
   "coding.workspace.renameSessionError": "无法重命名对话。",
@@ -1802,7 +1804,9 @@ export const codingEn: Record<CodingMessageKey, string> = {
   "coding.workspace.terminal": "Terminal",
   "coding.workspace.deleteDialogTitle": "Delete chat?",
   "coding.workspace.deleteDialogDesc":
-    '"{title}" will be permanently removed from SoloLab. This cannot be undone.',
+    '"{title}" will be permanently deleted from disk to free space (usage history is preserved). This cannot be undone.',
+  "coding.workspace.deleteSessionHiddenToast":
+    "This agent does not support disk deletion yet; chat hidden from SoloLab",
   "coding.workspace.deleteSessionError": "Could not delete chat.",
   "coding.workspace.deleteProjectError": "Could not remove project.",
   "coding.workspace.renameSessionError": "Could not rename chat.",

@@ -309,6 +309,31 @@ export type AgentDeleteSessionParams = {
   presetId?: AgentPresetId;
 };
 
+/** 删除会话的执行结果：deleted 表示底层已物理删除，hidden 表示底层暂不支持真删而回退到本地隐藏。 */
+export type AgentDeleteSessionResult = {
+  mode: "deleted" | "hidden";
+};
+
+/** 历史遗留或因底层不支持真删而留在本地黑名单中的会话记录。 */
+export type DeletedAgentSession = {
+  sessionId: SessionId;
+  presetId: AgentPresetId;
+  deletedAt: string;
+};
+
+export type AgentPurgeDeletedFailure = {
+  sessionId: SessionId;
+  presetId: AgentPresetId;
+  reason: string;
+};
+
+export type AgentPurgeDeletedSessionsResult = {
+  total: number;
+  deletedCount: number;
+  remainingCount: number;
+  failed: AgentPurgeDeletedFailure[];
+};
+
 export type AgentPromptParams = {
   sessionId: SessionId;
   prompt: AgentPromptInput[];
@@ -435,8 +460,12 @@ export interface AgentApi {
   archiveSession(params: AgentArchiveSessionParams): Promise<ArchivedAgentSession>;
   /** 取消归档会话：恢复回 Coding 侧栏对应项目或「最近」列表。 */
   unarchiveSession(params: AgentUnarchiveSessionParams): Promise<void>;
-  /** 删除会话：若所属 Agent 支持 session/close 则尽力关闭，并记入本地永久隐藏列表。 */
-  deleteSession(params: AgentDeleteSessionParams): Promise<void>;
+  /** 删除会话：优先调用底层真删除（ACP session/delete 或 CLI 子命令），不支持时回退到本地隐藏。 */
+  deleteSession(params: AgentDeleteSessionParams): Promise<AgentDeleteSessionResult>;
+  /** 列出仍停留在本地隐藏黑名单中的历史已删除会话记录。 */
+  listDeletedSessions(): Promise<DeletedAgentSession[]>;
+  /** 尝试对存量黑名单会话逐条执行底层物理删除，释放磁盘空间。 */
+  purgeDeletedSessions(): Promise<AgentPurgeDeletedSessionsResult>;
   prompt(params: AgentPromptParams): Promise<PromptResponse>;
   cancel(params: AgentCancelParams): Promise<void>;
   setConfigOption(params: AgentSetConfigOptionParams): Promise<SetSessionConfigOptionResponse>;

@@ -194,6 +194,20 @@ export function writeSidebarViewPrefs(prefs: SidebarViewPrefs, storage?: Storage
   }
 }
 
+/** 删除会话时同步剔除持久化的手动排序残留 ID。 */
+export function removeSessionFromManualOrder(sessionId: string, storage?: Storage): void {
+  if (!sessionId) return;
+  const prefs = readSidebarViewPrefs(storage);
+  if (!prefs.manualSessionOrder.includes(sessionId)) return;
+  writeSidebarViewPrefs(
+    {
+      ...prefs,
+      manualSessionOrder: prefs.manualSessionOrder.filter((id) => id !== sessionId),
+    },
+    storage,
+  );
+}
+
 export function hasActiveSidebarFilters(prefs: SidebarViewPrefs): boolean {
   return (
     prefs.archivedOnly || prefs.filters.lastActivity !== "any" || prefs.filters.agent !== "all"

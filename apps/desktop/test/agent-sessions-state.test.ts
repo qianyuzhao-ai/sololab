@@ -129,4 +129,38 @@ describe("AgentSessionsStateStore", () => {
     expect(await reloaded.isDeleted("codex", "p1-arch-2")).toBe(true);
     expect((await reloaded.listMeta())[sessionStateKey("agy", "p1-arch-1")]).toBeUndefined();
   });
+
+  it("supports listDeleted, purge and listArchivedByCwd", async () => {
+    const file = await makeTempFile();
+    const store = new AgentSessionsStateStore(file);
+
+    await store.archive({
+      presetId: "agy",
+      sessionId: "a1",
+      cwd: "/Users/demo/repo/",
+    });
+    await store.updateMeta({ presetId: "agy", sessionId: "a1", customTitle: "保留测试" });
+    await store.markDeleted("codex", "d1");
+    await store.markDeleted("pi", "d2");
+
+    const byCwd = await store.listArchivedByCwd("/Users/demo/repo", (raw) =>
+      raw.replace(/\/+$/, ""),
+    );
+    expect(byCwd.map((item) => item.sessionId)).toEqual(["a1"]);
+
+    const deletedList = await store.listDeleted();
+    expect(deletedList.map((item) => item.sessionId).sort()).toEqual(["d1", "d2"]);
+
+    // purge 同时移除 archived/deleted/meta，不再写入黑名单
+    expect(await store.purge("agy", "a1")).toBe(true);
+    expect(await store.purge("codex", "d1")).toBe(true);
+    expect(await store.purge("codex", "missing")).toBe(false);
+
+    const reloaded = new AgentSessionsStateStore(file);
+    expect(await reloaded.listArchived()).toEqual([]);
+    expect((await reloaded.listMeta())[sessionStateKey("agy", "a1")]).toBeUndefined();
+    expect(await reloaded.isDeleted("agy", "a1")).toBe(false);
+    expect(await reloaded.isDeleted("codex", "d1")).toBe(false);
+    expect((await reloaded.listDeleted()).map((item) => item.sessionId)).toEqual(["d2"]);
+  });
 });

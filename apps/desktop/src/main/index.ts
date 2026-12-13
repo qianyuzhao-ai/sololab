@@ -129,6 +129,7 @@ import {
   testScreenshotTranslateConnection,
   translateScreenshot,
 } from "./screenshot-translate.ts";
+import { SessionPastedImagesStore } from "./session-pasted-images.ts";
 import { loadShellPath } from "./shell-path.ts";
 import { SkillManager } from "./skill-manager.ts";
 import { Terminals } from "./terminal.ts";
@@ -243,6 +244,9 @@ const agentProjects = new AgentProjectsStore(join(app.getPath("userData"), "agen
 const agentSessionStates = new AgentSessionsStateStore(
   join(app.getPath("userData"), "agent-sessions.json"),
 );
+const sessionPastedImages = new SessionPastedImagesStore(
+  join(app.getPath("userData"), "pasted-images"),
+);
 const usageStore = new UsageStore(join(app.getPath("userData"), "usage"));
 const usageTracker = new UsageTracker(usageStore);
 const usageQuota = new UsageQuotaService({
@@ -302,6 +306,7 @@ const agentCenter = new AgentCenter({
   clientInfo: { name: "sololab", title: "SoloLab", version: app.getVersion() },
   origins: new ThreadOrigins(join(app.getPath("userData"), "agent-thread-origins.json")),
   sessionStates: agentSessionStates,
+  pastedImages: sessionPastedImages,
   defaultCwd: join(app.getPath("userData"), "agent-scratch"),
   getNotesMcpUrl: () => mcpManager.getBuiltinUrl("sololab_notes"),
   getMemoryMcpUrl: () => mcpManager.getBuiltinUrl("sololab_memory"),
@@ -788,6 +793,12 @@ function registerIpc() {
       }),
     );
   });
+  handle(channels.agentListDeletedSessions, () =>
+    runAgentOutcome(() => agentCenter.listDeletedSessions()),
+  );
+  handle(channels.agentPurgeDeletedSessions, () =>
+    runAgentOutcome(() => agentCenter.purgeDeletedSessions()),
+  );
   handle(channels.agentPrompt, (_event, params: unknown) => {
     const obj = record(params, "发送消息参数不对");
     if (!Array.isArray(obj.prompt)) throw new Error("prompt 必须是内容块数组");
