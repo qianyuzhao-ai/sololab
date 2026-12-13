@@ -1,7 +1,7 @@
 /**
  * 拉起本机 ACP Agent 子进程（默认 `agy acp`），按行转发 stdio NDJSON。
  *
- * 与 CodexBridge 同等严谨的进程管理约束：
+ * 进程管理约束：
  * - 单例进程管理，重复 start 不重复拉起；
  * - 每条出站消息必须是单行且不超过 8 MB；
  * - stderr 环形缓冲只保留最近 500 行；

@@ -78,6 +78,7 @@ import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
 import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
+import { cloneCodexModes, CodexAcpBridge } from "./codex-acp-bridge.ts";
 import { mt } from "./i18n/index.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
@@ -284,6 +285,7 @@ export function extractInitialModes(
 ): SessionModeState | undefined {
   if (!initialized) return undefined;
   if (presetId === "grok") return cloneGrokModes("default");
+  if (presetId === "codex") return cloneCodexModes("default");
   if (presetId === "pi") return clonePiModes("default");
   return undefined;
 }
@@ -1618,7 +1620,17 @@ export class AgentCenter {
             extensionDir: this.#options.piExtensionDir,
             sessionsDir: this.#options.piSessionsDir,
           })
-        : new AgentBridge({ onMessage, onClose });
+        : presetId === "codex"
+          ? new CodexAcpBridge({
+              onMessage,
+              onClose,
+              clientInfo: {
+                name: this.#options.clientInfo.name,
+                title: this.#options.clientInfo.title ?? undefined,
+                version: this.#options.clientInfo.version,
+              },
+            })
+          : new AgentBridge({ onMessage, onClose });
     const slot: AgentSlot = {
       presetId,
       bridge,

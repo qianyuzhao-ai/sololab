@@ -4,7 +4,7 @@
 
 当前处于 **v2.x** 系列（已发布 v2.1.0），包含：
 
-- **Coding 工作台**：基于标准 ACP 协议（默认接本机官方 Antigravity CLI `agy acp`，支持切换 `codex-acp`、`claude-code-acp`、内置 Pi Coding Agent RPC→ACP 桥接及其他 ACP Agent），带终端、内置浏览器、Git 分支管理、执行计划与桌面通知。
+- **Coding 工作台**：基于标准 ACP 协议（默认接本机官方 Antigravity CLI `agy acp`，支持切换 Grok Build、内置 Codex App-Server→ACP 桥接、内置 Pi Coding Agent RPC→ACP 桥接及其他 ACP Agent），带终端、内置浏览器、Git 分支管理、执行计划与桌面通知。
 - **本地笔记、画布与记忆**：SQLite + BlockNote 笔记（带独立 AI）、Excalidraw 画布、跨项目个人记忆中心。
 - **插件、MCP 与 Skills**：独立插件页，内置 4 个本机 MCP（`sololab_browser` / `sololab_canvas` / `sololab_memory` / `sololab_notes`），支持外部 stdio/HTTP MCP（含 OAuth 2.1）与全局 `~/.agents/skills`。
 - **语音与截屏**：AudioWorklet 实时流式语音转写、全局截屏标注与原位文字翻译。
