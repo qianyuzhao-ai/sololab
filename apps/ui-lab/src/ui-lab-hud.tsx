@@ -145,6 +145,26 @@ export function UiLabHud() {
                 </Button>
               </div>
 
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">菜单风格</span>
+                <div className="flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+                  <Button
+                    size="xs"
+                    variant={prefs.menuStyle === "system" ? "secondary" : "ghost"}
+                    onClick={() => setPreferences({ menuStyle: "system" })}
+                  >
+                    跟随系统
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant={prefs.menuStyle === "sololab" ? "secondary" : "ghost"}
+                    onClick={() => setPreferences({ menuStyle: "sololab" })}
+                  >
+                    SoloLab
+                  </Button>
+                </div>
+              </div>
+
               {/* 同名影子覆写状态与一键对比 */}
               <div className="mt-2.5 border-t border-border/60 pt-2.5">
                 <div className="flex items-center justify-between gap-2">

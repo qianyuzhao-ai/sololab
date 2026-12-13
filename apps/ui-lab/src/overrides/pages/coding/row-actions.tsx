@@ -36,6 +36,8 @@ export type RowAction = {
   separatorBefore?: boolean;
   /** 可选勾选态（主要用于排序、分组等选项子菜单）。 */
   checked?: boolean;
+  /** 可选右侧灰色快捷键提示文字（例如 R / P / A）。 */
+  shortcut?: string;
   /** 可选二级子菜单（例如 Copy > / Fork > / Split >）。 */
   children?: RowAction[];
 };
@@ -50,6 +52,7 @@ function renderContextAction(action: RowAction): ReactNode {
     destructive,
     separatorBefore,
     checked,
+    shortcut,
     children,
   } = action;
   const content =
@@ -58,7 +61,10 @@ function renderContextAction(action: RowAction): ReactNode {
         <ContextMenuSubTrigger disabled={disabled}>
           {Icon && <Icon />} {label}
         </ContextMenuSubTrigger>
-        <ContextMenuSubContent className="w-max min-w-40 whitespace-nowrap">
+        <ContextMenuSubContent
+          data-menu-kind="row-action"
+          className="w-max min-w-44 whitespace-nowrap"
+        >
           {children.map(renderContextAction)}
         </ContextMenuSubContent>
       </ContextMenuSub>
@@ -70,6 +76,9 @@ function renderContextAction(action: RowAction): ReactNode {
       >
         {Icon && <Icon />}
         <span className="flex-1">{label}</span>
+        {shortcut && (
+          <span className="ml-4 font-sans text-xs text-muted-foreground/80">{shortcut}</span>
+        )}
         {checked && <Check className="ml-2 size-3.5" />}
       </ContextMenuItem>
     );
@@ -91,6 +100,7 @@ function renderDropdownAction(action: RowAction): ReactNode {
     destructive,
     separatorBefore,
     checked,
+    shortcut,
     children,
   } = action;
   const content =
@@ -99,7 +109,10 @@ function renderDropdownAction(action: RowAction): ReactNode {
         <DropdownMenuSubTrigger disabled={disabled}>
           {Icon && <Icon />} {label}
         </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="w-max min-w-40 whitespace-nowrap">
+        <DropdownMenuSubContent
+          data-menu-kind="row-action"
+          className="w-max min-w-44 whitespace-nowrap"
+        >
           {children.map(renderDropdownAction)}
         </DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -111,6 +124,9 @@ function renderDropdownAction(action: RowAction): ReactNode {
       >
         {Icon && <Icon />}
         <span className="flex-1">{label}</span>
+        {shortcut && (
+          <span className="ml-4 font-sans text-xs text-muted-foreground/80">{shortcut}</span>
+        )}
         {checked && <Check className="ml-2 size-3.5" />}
       </DropdownMenuItem>
     );
@@ -147,6 +163,7 @@ export function RowContextMenu({
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent
+        data-menu-kind="row-action"
         onCloseAutoFocus={keepInlineRenameFocus}
         className="w-max min-w-44 whitespace-nowrap"
       >
@@ -188,6 +205,7 @@ export function RowMenuButton({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        data-menu-kind="row-action"
         onCloseAutoFocus={keepInlineRenameFocus}
         className="w-max min-w-44 whitespace-nowrap"
       >
@@ -218,6 +236,7 @@ export function RowDropdownMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}
+        data-menu-kind="row-action"
         onCloseAutoFocus={(event) => {
           keepInlineRenameFocus(event);
           onCloseAutoFocus?.(event);
