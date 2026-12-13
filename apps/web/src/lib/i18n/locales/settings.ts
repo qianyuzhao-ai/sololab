@@ -551,6 +551,44 @@ export const settingsZhCN = {
   "settings.remote.toast.copied": "已复制到剪贴板",
   "settings.remote.toast.saved": "远程操控设置已更新",
   "settings.remote.toast.revoked": "已移除设备并断开连接",
+  "settings.remote.devices.pushReady": "推送已就绪",
+  "settings.remote.devices.liveActivityReady": "灵动岛已就绪",
+  "settings.remote.group.apns": "锁屏推送与灵动岛（APNs）",
+  "settings.remote.apns.test": "发送测试推送",
+  "settings.remote.apns.testing": "推送中…",
+  "settings.remote.apns.testSuccess": "已成功向 {count} 台设备发送测试推送",
+  "settings.remote.apns.mode.title": "推送发送方式",
+  "settings.remote.apns.mode.description":
+    "自用编译安装可选「本机直推」（Mac 用 .p8 私钥直连苹果 APNs，零云端服务器）；也可接入自建无状态中继。",
+  "settings.remote.apns.mode.disabled": "关闭",
+  "settings.remote.apns.mode.direct": "本机直推",
+  "settings.remote.apns.mode.relay": "推送中继",
+  "settings.remote.apns.env.title": "APNs 环境",
+  "settings.remote.apns.env.description":
+    "Xcode / expo run:ios 直装真机选「开发 Sandbox」；TestFlight 或正式包选「正式 Production」。",
+  "settings.remote.apns.env.sandbox": "开发 Sandbox",
+  "settings.remote.apns.env.production": "正式 Production",
+  "settings.remote.apns.bundleId.title": "iOS Bundle ID",
+  "settings.remote.apns.teamId.title": "Apple Team ID（10 位）",
+  "settings.remote.apns.keyId.title": "APNs Key ID（10 位）",
+  "settings.remote.apns.p8.title": "APNs .p8 私钥（存入系统钥匙串）",
+  "settings.remote.apns.p8.savedPlaceholder": "已加密保存在 macOS 系统钥匙串（留空则保持不变）",
+  "settings.remote.apns.p8.emptyPlaceholder":
+    "粘贴 AuthKey_XXXXXXXXXX.p8 文件完整内容（-----BEGIN PRIVATE KEY----- ...）",
+  "settings.remote.apns.relayUrl.title": "无状态推送中继地址",
+  "settings.remote.apns.relayToken.title": "中继鉴权 Token（可选）",
+  "settings.remote.apns.relayToken.savedPlaceholder": "已保存在钥匙串（留空不修改）",
+  "settings.remote.apns.relayToken.emptyPlaceholder": "可选 Bearer Token",
+  "settings.remote.apns.save": "保存推送密钥与模式",
+  "settings.remote.apns.notifyPermission.title": "需要权限审批时发锁屏交互通知",
+  "settings.remote.apns.notifyPermission.description":
+    "长按锁屏通知即可直接点击「允许一次」「始终允许」或「拒绝」，无需解锁进入 App。",
+  "settings.remote.apns.notifyFinish.title": "任务完成或报错时发锁屏通知",
+  "settings.remote.apns.notifyFinish.description":
+    "仅在手机锁屏或未打开对应会话时推送，前台盯着会话时不重复打扰。",
+  "settings.remote.apns.liveActivity.title": "启用灵动岛与锁屏实时活动（Live Activities）",
+  "settings.remote.apns.liveActivity.description":
+    "在锁屏卡片与灵动岛上实时同步当前执行步骤、Plan 进度与审批等待状态（需原生构建包）。",
 } as const;
 
 export type SettingsMessageKey = keyof typeof settingsZhCN;
@@ -1134,6 +1172,45 @@ export const settingsEn = {
   "settings.remote.toast.copied": "Copied to clipboard",
   "settings.remote.toast.saved": "Remote control settings updated",
   "settings.remote.toast.revoked": "Device removed and disconnected",
+  "settings.remote.devices.pushReady": "Push Ready",
+  "settings.remote.devices.liveActivityReady": "Live Activity",
+  "settings.remote.group.apns": "Lock-Screen Push & Dynamic Island (APNs)",
+  "settings.remote.apns.test": "Send test push",
+  "settings.remote.apns.testing": "Sending…",
+  "settings.remote.apns.testSuccess": "Sent test push to {count} device(s)",
+  "settings.remote.apns.mode.title": "Push delivery mode",
+  "settings.remote.apns.mode.description":
+    "Direct mode signs with your .p8 key locally and pushes straight to Apple APNs with zero cloud servers; Relay forwards through a custom stateless worker.",
+  "settings.remote.apns.mode.disabled": "Off",
+  "settings.remote.apns.mode.direct": "Direct APNs",
+  "settings.remote.apns.mode.relay": "Push Relay",
+  "settings.remote.apns.env.title": "APNs environment",
+  "settings.remote.apns.env.description":
+    "Use Sandbox for Xcode / expo run:ios builds; use Production for TestFlight or App Store builds.",
+  "settings.remote.apns.env.sandbox": "Sandbox",
+  "settings.remote.apns.env.production": "Production",
+  "settings.remote.apns.bundleId.title": "iOS Bundle ID",
+  "settings.remote.apns.teamId.title": "Apple Team ID (10 chars)",
+  "settings.remote.apns.keyId.title": "APNs Key ID (10 chars)",
+  "settings.remote.apns.p8.title": "APNs .p8 Private Key (stored in Keychain)",
+  "settings.remote.apns.p8.savedPlaceholder":
+    "Saved securely in macOS Keychain (leave blank to keep)",
+  "settings.remote.apns.p8.emptyPlaceholder":
+    "Paste full contents of AuthKey_XXXXXXXXXX.p8 (-----BEGIN PRIVATE KEY----- ...)",
+  "settings.remote.apns.relayUrl.title": "Stateless Push Relay URL",
+  "settings.remote.apns.relayToken.title": "Relay Bearer Token (optional)",
+  "settings.remote.apns.relayToken.savedPlaceholder": "Saved in Keychain (leave blank to keep)",
+  "settings.remote.apns.relayToken.emptyPlaceholder": "Optional Bearer token",
+  "settings.remote.apns.save": "Save push config",
+  "settings.remote.apns.notifyPermission.title": "Interactive lock-screen approval alerts",
+  "settings.remote.apns.notifyPermission.description":
+    "Long-press the lock-screen notification to Allow Once, Always Allow, or Reject without opening the app.",
+  "settings.remote.apns.notifyFinish.title": "Notify when task completes or fails",
+  "settings.remote.apns.notifyFinish.description":
+    "Sent only when your iPhone is locked or not actively viewing that session.",
+  "settings.remote.apns.liveActivity.title": "Dynamic Island & Live Activities",
+  "settings.remote.apns.liveActivity.description":
+    "Streams current step, Plan progress, and approval status to the Lock Screen and Dynamic Island (requires native build).",
 } as const satisfies Record<SettingsMessageKey, string>;
 
 export const settingsMessages: Record<AppLocale, Record<SettingsMessageKey, string>> = {
