@@ -8,7 +8,6 @@
  * 在真 Electron 客户端落地时可替换为系统原生 Menu.popup()，在浏览器 UI Lab 中以此样式高保真预览。
  * -------------------------------------------------------------------------- */
 html[data-menu-style="system"] [data-menu-kind="row-action"] {
-  min-width: 11.5rem;
   padding: 5px;
   border-radius: 14px;
   background-color: rgba(245, 245, 247, 0.78);

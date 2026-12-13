@@ -2149,7 +2149,7 @@ function CodingMainContent({
                                             data-menu-kind="row-action"
                                             sideOffset={6}
                                             alignOffset={-5}
-                                            className="z-51 w-max min-w-44 whitespace-nowrap"
+                                            className="z-51 w-max min-w-30 whitespace-nowrap"
                                           >
                                             <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
                                               {t("coding.main.thoughtLevel")}
@@ -2168,7 +2168,7 @@ function CodingMainContent({
                                                       stop.value,
                                                     )
                                                   }
-                                                  className="justify-between gap-6"
+                                                  className="justify-between gap-4"
                                                 >
                                                   <span
                                                     className={
@@ -2287,7 +2287,7 @@ function CodingMainContent({
                                                     data-menu-kind="row-action"
                                                     sideOffset={6}
                                                     alignOffset={-5}
-                                                    className="z-51 w-max min-w-44 whitespace-nowrap"
+                                                    className="z-51 w-max min-w-30 whitespace-nowrap"
                                                   >
                                                     <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
                                                       {t("coding.main.thoughtLevel")}
@@ -2306,7 +2306,7 @@ function CodingMainContent({
                                                               stop.value,
                                                             )
                                                           }
-                                                          className="justify-between gap-6"
+                                                          className="justify-between gap-4"
                                                         >
                                                           <span
                                                             className={
