@@ -25,7 +25,7 @@ import type {
   SidebarViewModel,
   SidebarViewPrefs,
 } from "../../lib/coding/sidebar-view.ts";
-import { useT } from "../../lib/i18n/index.ts";
+import { useLocale, useT } from "../../lib/i18n/index.ts";
 import { CodingSidebarViewMenu } from "./coding-sidebar-view-menu.tsx";
 import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx";
 
@@ -99,8 +99,11 @@ export function CodingSidebarList({
   onRefresh: () => void;
 }) {
   const { t } = useT();
+  const locale = useLocale();
+  const recentTitle = locale === "en" ? "Recent" : "最近";
   const [pinnedSectionOpen, setPinnedSectionOpen] = useState(true);
   const [projectsSectionOpen, setProjectsSectionOpen] = useState(true);
+  const [recentSectionOpen, setRecentSectionOpen] = useState(true);
   const [expandedMoreGroups, setExpandedMoreGroups] = useState<Set<string>>(() => new Set());
   const [projectDropTarget, setProjectDropTarget] = useState<{
     path: string;
@@ -159,9 +162,80 @@ export function CodingSidebarList({
   const pinnedGroups = extractPinnedSection
     ? dedupedGroups.filter((group) => group.kind === "project" && group.pinned)
     : [];
-  const regularGroups = extractPinnedSection
-    ? dedupedGroups.filter((group) => !(group.kind === "project" && group.pinned))
-    : dedupedGroups;
+  // 无项目对话不再作为文件夹分组收纳在「项目」里，而是拆成下方独立的「最近」平铺分区。
+  const recentGroup = dedupedGroups.find((group) => group.kind === "projectless");
+  const regularGroups = dedupedGroups.filter(
+    (group) =>
+      group.kind !== "projectless" &&
+      !(extractPinnedSection && group.kind === "project" && group.pinned),
+  );
+
+  const renderSessionRow = (
+    item: SidebarSessionItem,
+    options: { keyPrefix: string; indent: boolean; hidePinIcon?: boolean },
+  ) => {
+    const sActions = sessionActions(item);
+    const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
+    const sDrop =
+      sessionDropTarget?.sessionId === item.info.sessionId ? sessionDropTarget.position : undefined;
+    return (
+      <SidebarSessionRow
+        key={`${options.keyPrefix}:${item.presetId ?? ""}:${item.info.sessionId}`}
+        item={item}
+        title={resolveSessionTitle(item)}
+        subtitle={subtitle}
+        prefs={prefs}
+        active={activeSessionId === item.info.sessionId}
+        openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
+        indent={options.indent}
+        hidePinIcon={options.hidePinIcon}
+        disabled={disabled}
+        dropPosition={sDrop}
+        actions={sActions}
+        onOpen={() => onOpenSession(item)}
+        onQuickArchive={() => onQuickArchive(item.info)}
+        onQuickUnarchive={() => onQuickUnarchive(item.info)}
+        onDragStart={(event) => {
+          if (canReorderSessions) {
+            event.dataTransfer.setData(SESSION_ORDER_DRAG_MIME, item.info.sessionId);
+          }
+          onDragSessionStart?.(item, event);
+        }}
+        onDragEnd={() => {
+          setSessionDropTarget(null);
+          onDragSessionEnd?.();
+        }}
+        onDragOver={(event) => {
+          if (!canReorderSessions || !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)) {
+            return;
+          }
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const rect = event.currentTarget.getBoundingClientRect();
+          const position = event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+          setSessionDropTarget({ sessionId: item.info.sessionId, position });
+        }}
+        onDragLeave={() => {
+          if (sessionDropTarget?.sessionId === item.info.sessionId) {
+            setSessionDropTarget(null);
+          }
+        }}
+        onDrop={(event) => {
+          if (!canReorderSessions || !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)) {
+            return;
+          }
+          event.preventDefault();
+          const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
+          const position = sessionDropTarget?.position ?? "before";
+          setSessionDropTarget(null);
+          onDragSessionEnd?.();
+          if (fromId && fromId !== item.info.sessionId) {
+            onReorderSession(fromId, item.info.sessionId, position);
+          }
+        }}
+      />
+    );
+  };
 
   const renderGroupItem = (group: SidebarGroup, hidePinIcon = false) => {
     const isFlat = group.kind === "flat";
@@ -270,77 +344,12 @@ export function CodingSidebarList({
                 aria-label={t("coding.sidebar.groupSessionsAria", { label: group.label })}
                 className="flex min-w-0 flex-col gap-0.5"
               >
-                {visibleSessions.map((item) => {
-                  const sActions = sessionActions(item);
-                  const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
-                  const sDrop =
-                    sessionDropTarget?.sessionId === item.info.sessionId
-                      ? sessionDropTarget.position
-                      : undefined;
-                  return (
-                    <SidebarSessionRow
-                      key={`${item.archived ? "arch" : "act"}:${item.presetId ?? ""}:${item.info.sessionId}`}
-                      item={item}
-                      title={resolveSessionTitle(item)}
-                      subtitle={subtitle}
-                      prefs={prefs}
-                      active={activeSessionId === item.info.sessionId}
-                      openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
-                      indent={!isFlat}
-                      disabled={disabled}
-                      dropPosition={sDrop}
-                      actions={sActions}
-                      onOpen={() => onOpenSession(item)}
-                      onQuickArchive={() => onQuickArchive(item.info)}
-                      onQuickUnarchive={() => onQuickUnarchive(item.info)}
-                      onDragStart={(event) => {
-                        if (canReorderSessions) {
-                          event.dataTransfer.setData(SESSION_ORDER_DRAG_MIME, item.info.sessionId);
-                        }
-                        onDragSessionStart?.(item, event);
-                      }}
-                      onDragEnd={() => {
-                        setSessionDropTarget(null);
-                        onDragSessionEnd?.();
-                      }}
-                      onDragOver={(event) => {
-                        if (
-                          !canReorderSessions ||
-                          !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                        ) {
-                          return;
-                        }
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = "move";
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        const position =
-                          event.clientY - rect.top < rect.height / 2 ? "before" : "after";
-                        setSessionDropTarget({ sessionId: item.info.sessionId, position });
-                      }}
-                      onDragLeave={() => {
-                        if (sessionDropTarget?.sessionId === item.info.sessionId) {
-                          setSessionDropTarget(null);
-                        }
-                      }}
-                      onDrop={(event) => {
-                        if (
-                          !canReorderSessions ||
-                          !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                        ) {
-                          return;
-                        }
-                        event.preventDefault();
-                        const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
-                        const position = sessionDropTarget?.position ?? "before";
-                        setSessionDropTarget(null);
-                        onDragSessionEnd?.();
-                        if (fromId && fromId !== item.info.sessionId) {
-                          onReorderSession(fromId, item.info.sessionId, position);
-                        }
-                      }}
-                    />
-                  );
-                })}
+                {visibleSessions.map((item) =>
+                  renderSessionRow(item, {
+                    keyPrefix: item.archived ? "arch" : "act",
+                    indent: !isFlat,
+                  }),
+                )}
               </ul>
             )}
 
@@ -372,7 +381,7 @@ export function CodingSidebarList({
     <section aria-label={viewModel.headerTitle} className="flex min-w-0 flex-col gap-1">
       {(pinnedSessions.length > 0 || pinnedGroups.length > 0) && (
         <div className="mb-2 flex min-w-0 flex-col gap-1">
-          <div className="flex h-8 items-center justify-between gap-2 pr-0.5 pl-2.5">
+          <div className="group/section-header flex h-8 items-center justify-between gap-2 pr-0.5 pl-2.5">
             <button
               type="button"
               aria-expanded={pinnedSectionOpen}
@@ -381,8 +390,10 @@ export function CodingSidebarList({
             >
               <span className="truncate">{t("coding.sidebar.status.pinned")}</span>
               <ChevronDown
-                className={`size-3.5 shrink-0 transition-transform duration-150 ${
-                  pinnedSectionOpen ? "" : "-rotate-90"
+                className={`size-3.5 shrink-0 transition-[opacity,transform] duration-150 ${
+                  pinnedSectionOpen
+                    ? "opacity-0 group-hover/section-header:opacity-100 group-focus-within/section-header:opacity-100"
+                    : "-rotate-90 opacity-80 group-hover/section-header:opacity-100"
                 }`}
               />
             </button>
@@ -392,78 +403,9 @@ export function CodingSidebarList({
               aria-label={t("coding.sidebar.status.pinned")}
               className="flex min-w-0 flex-col gap-0.5"
             >
-              {pinnedSessions.map((item) => {
-                const sActions = sessionActions(item);
-                const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
-                const sDrop =
-                  sessionDropTarget?.sessionId === item.info.sessionId
-                    ? sessionDropTarget.position
-                    : undefined;
-                return (
-                  <SidebarSessionRow
-                    key={`pinned:${item.presetId ?? ""}:${item.info.sessionId}`}
-                    item={item}
-                    title={resolveSessionTitle(item)}
-                    subtitle={subtitle}
-                    prefs={prefs}
-                    active={activeSessionId === item.info.sessionId}
-                    openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
-                    indent={false}
-                    hidePinIcon
-                    disabled={disabled}
-                    dropPosition={sDrop}
-                    actions={sActions}
-                    onOpen={() => onOpenSession(item)}
-                    onQuickArchive={() => onQuickArchive(item.info)}
-                    onQuickUnarchive={() => onQuickUnarchive(item.info)}
-                    onDragStart={(event) => {
-                      if (canReorderSessions) {
-                        event.dataTransfer.setData(SESSION_ORDER_DRAG_MIME, item.info.sessionId);
-                      }
-                      onDragSessionStart?.(item, event);
-                    }}
-                    onDragEnd={() => {
-                      setSessionDropTarget(null);
-                      onDragSessionEnd?.();
-                    }}
-                    onDragOver={(event) => {
-                      if (
-                        !canReorderSessions ||
-                        !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                      ) {
-                        return;
-                      }
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = "move";
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      const position =
-                        event.clientY - rect.top < rect.height / 2 ? "before" : "after";
-                      setSessionDropTarget({ sessionId: item.info.sessionId, position });
-                    }}
-                    onDragLeave={() => {
-                      if (sessionDropTarget?.sessionId === item.info.sessionId) {
-                        setSessionDropTarget(null);
-                      }
-                    }}
-                    onDrop={(event) => {
-                      if (
-                        !canReorderSessions ||
-                        !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                      ) {
-                        return;
-                      }
-                      event.preventDefault();
-                      const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
-                      const position = sessionDropTarget?.position ?? "before";
-                      setSessionDropTarget(null);
-                      onDragSessionEnd?.();
-                      if (fromId && fromId !== item.info.sessionId) {
-                        onReorderSession(fromId, item.info.sessionId, position);
-                      }
-                    }}
-                  />
-                );
-              })}
+              {pinnedSessions.map((item) =>
+                renderSessionRow(item, { keyPrefix: "pinned", indent: false, hidePinIcon: true }),
+              )}
             </ul>
           )}
           {pinnedSectionOpen && pinnedGroups.length > 0 && (
@@ -487,8 +429,10 @@ export function CodingSidebarList({
           >
             <span className="truncate">{viewModel.headerTitle}</span>
             <ChevronDown
-              className={`size-3.5 shrink-0 transition-transform duration-150 ${
-                projectsSectionOpen ? "" : "-rotate-90"
+              className={`size-3.5 shrink-0 transition-[opacity,transform] duration-150 ${
+                projectsSectionOpen
+                  ? "opacity-0 group-hover/section-header:opacity-100 group-focus-within/section-header:opacity-100 group-has-[[data-state=open]]/section-header:opacity-100"
+                  : "-rotate-90 opacity-80 group-hover/section-header:opacity-100"
               }`}
             />
           </button>
@@ -568,6 +512,103 @@ export function CodingSidebarList({
           )}
         </>
       )}
+
+      {recentGroup &&
+        recentGroup.sessions.length > 0 &&
+        (() => {
+          const isShowingAllRecent = expandedMoreGroups.has(recentGroup.id);
+          let visibleRecent = isShowingAllRecent
+            ? recentGroup.sessions
+            : recentGroup.sessions.slice(0, DEFAULT_VISIBLE_SESSIONS);
+          let hiddenRecentCount = Math.max(0, recentGroup.sessions.length - visibleRecent.length);
+          if (!isShowingAllRecent && activeSessionId) {
+            const activeIndex = recentGroup.sessions.findIndex(
+              (item) => item.info.sessionId === activeSessionId,
+            );
+            if (activeIndex >= DEFAULT_VISIBLE_SESSIONS) {
+              visibleRecent = recentGroup.sessions;
+              hiddenRecentCount = 0;
+            }
+          }
+          return (
+            <div className="mt-2 flex min-w-0 flex-col gap-1">
+              <div className="group/section-header flex h-8 items-center justify-between gap-2 pr-0.5 pl-2.5">
+                <button
+                  type="button"
+                  aria-expanded={recentSectionOpen}
+                  onClick={() => setRecentSectionOpen((open) => !open)}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-md py-1 text-[13px] font-medium text-text-tertiary transition-colors hover:text-sidebar-accent-foreground"
+                >
+                  <span className="truncate">{recentTitle}</span>
+                  <ChevronDown
+                    className={`size-3.5 shrink-0 transition-[opacity,transform] duration-150 ${
+                      recentSectionOpen
+                        ? "opacity-0 group-hover/section-header:opacity-100 group-focus-within/section-header:opacity-100 group-has-[[data-state=open]]/section-header:opacity-100"
+                        : "-rotate-90 opacity-80 group-hover/section-header:opacity-100"
+                    }`}
+                  />
+                </button>
+                <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/section-header:opacity-100 group-focus-within/section-header:opacity-100 has-[[data-state=open]]:opacity-100">
+                  <CodingSidebarViewMenu
+                    prefs={prefs}
+                    onChange={onChangePrefs}
+                    availableAgents={availableAgents}
+                    unreadCount={unreadCount}
+                    disabled={disabled}
+                    onMarkAllRead={onMarkAllRead}
+                    onRefresh={onRefresh}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-text-tertiary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    aria-label={t("coding.sidebar.newChatInGroup", { label: recentTitle })}
+                    title={t("coding.sidebar.newChatDragTitle")}
+                    disabled={disabled}
+                    draggable={!disabled && Boolean(onNewChatDragStart)}
+                    onDragStart={
+                      onNewChatDragStart ? (event) => onNewChatDragStart(null, event) : undefined
+                    }
+                    onDragEnd={onNewChatDragEnd}
+                    onClick={() => onNewChatInProject(null)}
+                  >
+                    <SquarePen />
+                  </Button>
+                </div>
+              </div>
+              {recentSectionOpen && (
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <ul aria-label={recentTitle} className="flex min-w-0 flex-col gap-0.5">
+                    {visibleRecent.map((item) =>
+                      renderSessionRow(item, {
+                        keyPrefix: item.archived ? "recent-arch" : "recent",
+                        indent: false,
+                      }),
+                    )}
+                  </ul>
+                  {hiddenRecentCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleShowMore(recentGroup.id)}
+                      className="w-full rounded-lg px-2.5 py-1 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    >
+                      {t("coding.sidebar.showMore", { count: hiddenRecentCount })}
+                    </button>
+                  )}
+                  {isShowingAllRecent && recentGroup.sessions.length > DEFAULT_VISIBLE_SESSIONS && (
+                    <button
+                      type="button"
+                      onClick={() => toggleShowMore(recentGroup.id)}
+                      className="w-full rounded-lg px-2.5 py-1 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    >
+                      {t("coding.sidebar.collapse")}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
     </section>
   );
 }

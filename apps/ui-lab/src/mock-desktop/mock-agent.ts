@@ -401,6 +401,20 @@ if (existsSync(candidate)) return candidate;
     },
     { sessionUpdate: "usage_update", used: 18_500, size: 200_000 },
   ],
+  "sess-recent-scratch": [
+    {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "帮我顺手梳理下 macOS 侧边栏分区的折叠交互细节。" },
+    },
+    {
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: "建议把「已置顶」「项目」「最近」统一做成平级可折叠分区：默认只保留安静的分区标题，鼠标悬停时再同步浮现折叠箭头与快捷按钮。",
+      },
+    },
+    { sessionUpdate: "usage_update", used: 6_400, size: 200_000 },
+  ],
 };
 
 export function createMockAgentApi(): AgentApi {
@@ -463,6 +477,13 @@ export function createMockAgentApi(): AgentApi {
       title: "盘点深浅色 Oreo 黑白灰语义色阶",
       updatedAt: new Date(NOW - 2 * DAY).toISOString(),
       presetId: "claude",
+    },
+    {
+      sessionId: "sess-recent-scratch",
+      cwd: SCRATCH_CWD,
+      title: "侧边栏分区折叠与悬停交互梳理",
+      updatedAt: new Date(NOW - 12 * MIN).toISOString(),
+      presetId: "agy",
     },
   ];
 
