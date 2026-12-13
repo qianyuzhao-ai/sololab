@@ -394,6 +394,8 @@ export type UsageQuotaOptions = {
   getEnabledProviders?: () => Promise<QuotaProviderId[]>;
   /** 可选：上次从 Antigravity 会话自动识别并缓存的套餐标签（如 Ultra / Pro）。 */
   initialAgyPlanLabel?: string;
+  /** 可选：当尚未识别或本次运行尚未校对 Antigravity 套餐标签时，主动向 `agy acp` 探测一次。 */
+  probeAgyPlanLabel?: () => Promise<string | undefined>;
   now?: () => number;
   pollIntervalMs?: number;
   staleMs?: number;
@@ -410,6 +412,8 @@ export class UsageQuotaService {
   readonly #providerSnapshots = new Map<QuotaProviderId, ProviderQuotaSnapshot>();
   #activeProviders: QuotaProviderId[] = ["agy"];
   #agyPlanLabel: string | undefined;
+  #agyPlanVerified = false;
+  #agyPlanProbeInFlight: Promise<void> | undefined;
   #inFlight: Promise<QuotaSnapshot> | undefined;
   #pollTimer: NodeJS.Timeout | undefined;
   #activeAbort: AbortController | undefined;
@@ -482,7 +486,9 @@ export class UsageQuotaService {
   /** 接收从 Antigravity 会话自动识别出的套餐标签，立即同步给菜单栏。 */
   updateAgyPlanLabel(planLabel: string): void {
     const trimmed = planLabel.trim();
-    if (!trimmed || trimmed === this.#agyPlanLabel) return;
+    if (!trimmed) return;
+    this.#agyPlanVerified = true;
+    if (trimmed === this.#agyPlanLabel) return;
     this.#agyPlanLabel = trimmed;
     const existing = this.#providerSnapshots.get("agy");
     if (existing) {
@@ -492,6 +498,24 @@ export class UsageQuotaService {
       });
     }
     this.#emit();
+  }
+
+  #triggerAgyPlanProbe(): void {
+    const probe = this.#options.probeAgyPlanLabel;
+    if (!probe || this.#agyPlanProbeInFlight) return;
+    if (this.#agyPlanVerified && this.#agyPlanLabel) return;
+    this.#agyPlanProbeInFlight = (async () => {
+      try {
+        const label = await probe();
+        if (label?.trim()) {
+          this.updateAgyPlanLabel(label);
+        }
+      } catch {
+        // 探测失败静默忽略，不影响配额数值显示；后续打开会话或下次刷新仍会自动补全。
+      } finally {
+        this.#agyPlanProbeInFlight = undefined;
+      }
+    })();
   }
 
   /** 接收运行中的 Codex App-Server 实时推送的 `account/rateLimits/updated`，即时更新菜单栏。 */
@@ -623,6 +647,8 @@ export class UsageQuotaService {
     const prev = this.#providerSnapshots.get(providerId) ?? makeEmptyProviderSnapshot(providerId);
     try {
       if (providerId === "agy") {
+        // 与配额拉取并行在后台自动探测/校对一次 Antigravity 套餐标签，不阻塞配额展示。
+        this.#triggerAgyPlanProbe();
         const stdout = this.#options.execQuota
           ? await this.#options.execQuota()
           : await this.#execAgyUsage(signal);

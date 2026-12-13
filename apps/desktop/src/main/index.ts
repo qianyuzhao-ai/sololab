@@ -266,6 +266,7 @@ const usageQuota = new UsageQuotaService({
   },
   readCodexRateLimits: () => agentCenter.readCodexRateLimits(),
   initialAgyPlanLabel: usageStore.getAgyPlanLabel(),
+  probeAgyPlanLabel: () => agentCenter.probeAgyPlanLabel(),
 });
 const usageTray = new UsageTrayController({
   getUrl: () => new URL("tray/usage", rendererUrl ?? APP_URL).toString(),

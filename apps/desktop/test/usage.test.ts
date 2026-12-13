@@ -652,4 +652,30 @@ describe("UsageQuotaService", () => {
     expect(service.snapshot().planLabel).toBe("Pro");
     expect(service.snapshot().providers?.[0]?.planLabel).toBe("Pro");
   });
+
+  it("冷启动无缓存时在刷新 Antigravity 配额期间自动触发一次套餐探测并推送更新", async () => {
+    let probeCalls = 0;
+    const snapshots: string[] = [];
+    const service = new UsageQuotaService({
+      execQuota: async () => sampleJson,
+      probeAgyPlanLabel: async () => {
+        probeCalls += 1;
+        return "Ultra";
+      },
+    });
+    service.subscribe((snap) => {
+      if (snap.planLabel) snapshots.push(snap.planLabel);
+    });
+
+    await service.refresh();
+    await Promise.resolve();
+    expect(probeCalls).toBe(1);
+    expect(service.snapshot().planLabel).toBe("Ultra");
+    expect(service.snapshot().providers?.[0]?.planLabel).toBe("Ultra");
+    expect(snapshots).toContain("Ultra");
+
+    // 本次运行已校验通过后，再次刷新不重复探测。
+    await service.refresh();
+    expect(probeCalls).toBe(1);
+  });
 });
