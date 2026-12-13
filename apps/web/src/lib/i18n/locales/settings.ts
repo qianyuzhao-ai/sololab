@@ -534,6 +534,8 @@ export const settingsZhCN = {
   "settings.remote.group.pairing": "手机配对",
   "settings.remote.pair.description":
     "生成 120 秒有效的一次性高熵配对码，用 iOS 客户端扫码或通用剪贴板一键粘贴连接。",
+  "settings.remote.pair.waitTunnel":
+    "请先开启远程操控，并等待上方 Cloudflare Tunnel 状态变为「运行中（https://...）」后再生成真机配对二维码。",
   "settings.remote.pair.generate": "配对新手机",
   "settings.remote.pair.regenerate": "重新生成配对码",
   "settings.remote.pair.expiresIn": "剩余 {seconds} 秒有效（单次使用）",
@@ -1115,6 +1117,8 @@ export const settingsEn = {
   "settings.remote.group.pairing": "Pair iOS Device",
   "settings.remote.pair.description":
     "Generates a single-use 120-second pairing code. Scan with the iOS app or paste via Universal Clipboard.",
+  "settings.remote.pair.waitTunnel":
+    "Enable Remote Control and wait until Cloudflare Tunnel reaches Running (https://...) before generating a phone QR code.",
   "settings.remote.pair.generate": "Pair new iPhone",
   "settings.remote.pair.regenerate": "Regenerate code",
   "settings.remote.pair.expiresIn": "Expires in {seconds}s (single-use)",

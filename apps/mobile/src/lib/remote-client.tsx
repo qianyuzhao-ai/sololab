@@ -147,17 +147,28 @@ class RemoteConnectionController {
     }
 
     const fallbackName = Platform.OS === "ios" ? "iPhone" : "SoloLab Mobile";
-    const claimRes = await fetch(`${parsed.baseUrl}/api/v1/pair/claim`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-SoloLab-Client": "ios",
-      },
-      body: JSON.stringify({
-        secret: parsed.secret,
-        deviceName: deviceName?.trim() || fallbackName,
-      }),
-    });
+    let claimRes: Response;
+    try {
+      claimRes = await fetch(`${parsed.baseUrl}/api/v1/pair/claim`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-SoloLab-Client": "ios",
+        },
+        body: JSON.stringify({
+          secret: parsed.secret,
+          deviceName: deviceName?.trim() || fallbackName,
+        }),
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(parsed.baseUrl)) {
+        throw new Error(
+          "当前配对码指向本机回环地址 (127.0.0.1)，仅支持 Mac 本机模拟器，iPhone 真机无法访问。请确认 Mac 端已安装 cloudflared 且隧道状态显示「运行中 (https://...)」后重新生成配对二维码。",
+        );
+      }
+      throw new Error(`无法连接到隧道地址（${parsed.baseUrl}）：${detail}`);
+    }
 
     const data = (await claimRes.json().catch(() => ({}))) as Partial<RemotePairClaimResponse> & {
       error?: string;

@@ -423,17 +423,51 @@ export function RemoteSettingsPage() {
       <SettingsGroup title={t("settings.remote.group.pairing")}>
         <SettingRow
           title={t("settings.remote.group.pairing")}
-          description={t("settings.remote.pair.description")}
+          description={
+            tunnelPublicUrl && tunnelState === "running"
+              ? t("settings.remote.pair.description")
+              : t("settings.remote.pair.waitTunnel")
+          }
         >
-          <Button
-            type="button"
-            size="sm"
-            disabled={!snapshot.gatewayRunning || busy}
-            onClick={() => void handleGenerateTicket()}
-          >
-            <QrCode className="size-3.5" />
-            {ticket ? t("settings.remote.pair.regenerate") : t("settings.remote.pair.generate")}
-          </Button>
+          <div className="flex items-center gap-2">
+            {snapshot.gatewayRunning && (!tunnelPublicUrl || tunnelState !== "running") && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const created = await desktop().remote.createPairingTicket();
+                    await copyText("pair-local", created.localPairingUri);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {copiedKey === "pair-local" ? (
+                  <Check className="size-3.5" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+                {t("settings.remote.pair.copyLocalLink")}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                !snapshot.gatewayRunning || !tunnelPublicUrl || tunnelState !== "running" || busy
+              }
+              onClick={() => void handleGenerateTicket()}
+            >
+              <QrCode className="size-3.5" />
+              {ticket ? t("settings.remote.pair.regenerate") : t("settings.remote.pair.generate")}
+            </Button>
+          </div>
         </SettingRow>
 
         {ticket && qrDataUrl && (

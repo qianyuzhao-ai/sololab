@@ -97,7 +97,17 @@ export class RemoteControlService {
   }
 
   async probeCloudflared(): Promise<RemoteControlSnapshot> {
-    const snap = await this.snapshot({ refreshProbe: true });
+    this.#cachedCloudflared = await probeCloudflared();
+    const settings = await this.#store.getSettings();
+    if (
+      settings.enabled &&
+      this.#cachedCloudflared.installed &&
+      this.#tunnel.state !== "running" &&
+      this.#tunnel.state !== "starting"
+    ) {
+      await this.#applyRuntimeState();
+    }
+    const snap = await this.snapshot();
     this.#emitSnapshot(snap);
     return snap;
   }

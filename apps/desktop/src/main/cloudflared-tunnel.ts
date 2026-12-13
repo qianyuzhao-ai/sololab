@@ -2,13 +2,17 @@
  * 托管本机 `cloudflared` 子进程，把 `127.0.0.1:<port>` 的本地网关通过出站 HTTP/2 隧道暴露成 HTTPS / WSS。
  *
  * 设计要点：
- * - 强制加 `--protocol http2`，避开 UDP / QUIC 在部分运营商或代理环境下的断流问题；
- * - Named Tunnel 的密钥通过环境变量 `TUNNEL_TOKEN` 传给子进程，不放进命令行参数，防止 `ps` 泄露；
- * - Quick Tunnel 启动后实时解析日志里的 `https://*.trycloudflare.com` 域名并通知上层；
- * - 子进程放入独立进程组（`detached: true`），退出时先 SIGTERM、超时兜底 SIGKILL 整组清理。
+ * - 强制加 `--protocol http2`，避开 UDP / QUIC 在部分运营商环境下的断流问题；
+ * - 自动兼容 Clash / Surge / Mihomo 等 TUN Fake-IP（`198.18.0.0/15`）透明代理环境：
+ *   一旦检测到 `region1.v2.argotunnel.com` 被解析为 Fake-IP（代理节点通常会拦截 7844 端口导致隧道假启动），
+ *   自动改用公共 DNS 解析 Cloudflare 真实边缘 IP，并通过 `--edge-bind-address` 绑定本机物理网卡直连 7844 端口；
+ * - 必须等日志真正出现 `Registered tunnel connection` 才将状态标为 `running`，防止隧道尚未连通就提前展示二维码；
+ * - Named Tunnel 密钥通过环境变量 `TUNNEL_TOKEN` 注入，不出现在命令行参数中。
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { lookup, Resolver } from "node:dns/promises";
 import { existsSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { promisify } from "node:util";
 import { withLoopbackNoProxy } from "@sololab/agent-protocol";
 import type {
@@ -22,8 +26,13 @@ const execFileAsync = promisify(execFile);
 
 const FALLBACK_CLOUDFLARED_PATHS = [
   "/opt/homebrew/bin/cloudflared",
+  "/opt/homebrew/opt/cloudflared/bin/cloudflared",
   "/usr/local/bin/cloudflared",
+  "/usr/local/opt/cloudflared/bin/cloudflared",
 ] as const;
+
+/** Cloudflare Tunnel 官方固定 Anycast 边缘 IP 兜底表（公共 DNS 查询超时时使用）。 */
+const FALLBACK_CLOUDFLARE_EDGE_IPS = ["198.41.192.7", "198.41.200.13"] as const;
 
 const MAX_LOG_LINES = 200;
 const MAX_RESTART_ATTEMPTS = 5;
@@ -31,7 +40,109 @@ const STABLE_RESET_MS = 60_000;
 const STOP_TIMEOUT_MS = 2_500;
 
 const QUICK_TUNNEL_URL_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i;
-const NAMED_TUNNEL_READY_RE = /Registered tunnel connection|Connection [0-9a-f-]+ registered/i;
+const TUNNEL_REGISTERED_RE = /Registered tunnel connection|Connection [0-9a-f-]+ registered/i;
+const PRECHECK_HARD_FAIL_RE = /precheck complete hard_fail=true/i;
+
+/** 判断 IPv4 是否属于 RFC 2544 / Clash / Surge 常用的 Fake-IP 网段 `198.18.0.0/15`。 */
+export function isFakeIpAddress(ip: string): boolean {
+  const parts = ip.trim().split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  return parts[0] === 198 && (parts[1] === 18 || parts[1] === 19);
+}
+
+/** 获取本机物理局域网网卡（如 en0 / en1）的 IPv4 地址，用于绕开 utun 透明代理虚拟网卡。 */
+export function findPhysicalLanIpv4(): string | null {
+  const nets = networkInterfaces();
+  const preferredNames = ["en0", "en1", "en2", "eth0"];
+
+  const pickFromList = (name: string): string | null => {
+    const entries = nets[name];
+    if (!entries) return null;
+    for (const entry of entries) {
+      if (entry.family !== "IPv4" || entry.internal) continue;
+      if (isFakeIpAddress(entry.address)) continue;
+      if (entry.address.startsWith("169.254.")) continue;
+      // 避开 Tailscale 等 CGNAT 100.64.0.0/10 虚拟地址
+      const octets = entry.address.split(".").map(Number);
+      if (octets[0] === 100 && (octets[1] ?? 0) >= 64 && (octets[1] ?? 0) <= 127) continue;
+      return entry.address;
+    }
+    return null;
+  };
+
+  for (const name of preferredNames) {
+    const hit = pickFromList(name);
+    if (hit) return hit;
+  }
+
+  for (const name of Object.keys(nets)) {
+    if (/^(lo|utun|tun|tap|bridge|awdl|llw|gif|stf)/i.test(name)) continue;
+    const hit = pickFromList(name);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+type EdgeBypassConfig = {
+  bindAddress: string | null;
+  edgeEndpoints: string[];
+};
+
+/**
+ * 检测本机是否开启了劫持 `argotunnel.com` 的 Fake-IP 代理。
+ * 若检测到（或调用方显式要求强制直连），通过纯净公共 DNS 解析真实边缘节点 IP 并绑定物理网卡。
+ */
+async function resolveEdgeBypassIfNeeded(forceBypass: boolean): Promise<EdgeBypassConfig | null> {
+  let needsBypass = forceBypass;
+  if (!needsBypass) {
+    try {
+      const sys = await lookup("region1.v2.argotunnel.com", { family: 4 });
+      if (isFakeIpAddress(sys.address)) {
+        needsBypass = true;
+      }
+    } catch {
+      needsBypass = true;
+    }
+  }
+  if (!needsBypass) return null;
+
+  const resolver = new Resolver();
+  resolver.setServers(["223.5.5.5", "119.29.29.29", "1.1.1.1"]);
+
+  const ips = new Set<string>();
+  const resolveWithTimeout = async (host: string) => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const list = await Promise.race([
+        resolver.resolve4(host),
+        new Promise<string[]>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("dns timeout")), 2_500);
+        }),
+      ]);
+      for (const ip of list) {
+        if (!isFakeIpAddress(ip)) ips.add(ip);
+      }
+    } catch {
+      // 忽略单个域名超时，后面有固定 Anycast IP 兜底。
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  await Promise.all([
+    resolveWithTimeout("region1.v2.argotunnel.com"),
+    resolveWithTimeout("region2.v2.argotunnel.com"),
+  ]);
+
+  const selectedIps = ips.size > 0 ? [...ips].slice(0, 4) : [...FALLBACK_CLOUDFLARE_EDGE_IPS];
+
+  return {
+    bindAddress: findPhysicalLanIpv4(),
+    edgeEndpoints: selectedIps.map((ip) => `${ip}:7844`),
+  };
+}
 
 /** 从 cloudflared 输出行里提取临时隧道的 trycloudflare.com 公网地址。 */
 export function extractQuickTunnelUrl(line: string): string | null {
@@ -48,6 +159,10 @@ export async function probeCloudflared(): Promise<CloudflaredProbeResult> {
     const found = stdout.trim().split("\n")[0]?.trim();
     if (found) resolvedPath = found;
   } catch {
+    // PATH 未包含 Homebrew 时走常见安装路径兜底。
+  }
+
+  if (!resolvedPath) {
     for (const candidate of FALLBACK_CLOUDFLARED_PATHS) {
       if (existsSync(candidate)) {
         resolvedPath = candidate;
@@ -100,6 +215,9 @@ export class CloudflaredTunnelManager {
   readonly #onChange: () => void;
   #state: RemoteTunnelState = "stopped";
   #publicUrl: string | null = null;
+  #pendingQuickUrl: string | null = null;
+  #registered = false;
+  #forceDirectBypass = false;
   #error: string | undefined;
   #logs: string[] = [];
   #child: ChildProcess | null = null;
@@ -134,6 +252,7 @@ export class CloudflaredTunnelManager {
     this.#stopping = false;
     this.#activeOptions = options;
     this.#restartAttempts = 0;
+    this.#forceDirectBypass = false;
     this.#logs = [];
     await this.#spawnTunnel(options);
   }
@@ -153,6 +272,8 @@ export class CloudflaredTunnelManager {
     }
     this.#state = "stopped";
     this.#publicUrl = null;
+    this.#pendingQuickUrl = null;
+    this.#registered = false;
     this.#error = undefined;
     this.#onChange();
   }
@@ -169,10 +290,19 @@ export class CloudflaredTunnelManager {
 
     this.#state = "starting";
     this.#publicUrl = options.mode === "named" ? options.hostname : null;
+    this.#pendingQuickUrl = null;
+    this.#registered = false;
     this.#error = undefined;
     this.#onChange();
 
-    const args = this.#buildArgs(options);
+    const bypass = await resolveEdgeBypassIfNeeded(this.#forceDirectBypass);
+    if (bypass) {
+      this.#appendLog(
+        `[sololab] 检测到 TUN / Fake-IP 代理环境，启用物理网卡直连 Cloudflare 边缘节点 (${bypass.bindAddress ?? "default"} -> ${bypass.edgeEndpoints[0] ?? ""})`,
+      );
+    }
+
+    const args = this.#buildArgs(options, bypass);
     const baseEnv = withLoopbackNoProxy(process.env);
     const env: NodeJS.ProcessEnv =
       options.mode === "named" ? { ...baseEnv, TUNNEL_TOKEN: options.tunnelToken } : baseEnv;
@@ -216,18 +346,20 @@ export class CloudflaredTunnelManager {
     });
   }
 
-  #buildArgs(options: TunnelStartOptions): string[] {
-    if (options.mode === "quick") {
-      return [
-        "tunnel",
-        "--protocol",
-        "http2",
-        "--no-autoupdate",
-        "--url",
-        `http://127.0.0.1:${options.localPort}`,
-      ];
+  #buildArgs(options: TunnelStartOptions, bypass: EdgeBypassConfig | null): string[] {
+    const common = ["tunnel", "--protocol", "http2", "--no-autoupdate"];
+    if (bypass?.bindAddress) {
+      common.push("--edge-bind-address", bypass.bindAddress);
     }
-    return ["tunnel", "--protocol", "http2", "--no-autoupdate", "run"];
+    if (bypass && bypass.edgeEndpoints.length > 0) {
+      for (const ep of bypass.edgeEndpoints) {
+        common.push("--edge", ep);
+      }
+    }
+    if (options.mode === "quick") {
+      return [...common, "--url", `http://127.0.0.1:${options.localPort}`];
+    }
+    return [...common, "run"];
   }
 
   #handleLogLine(line: string, mode: RemoteTunnelMode): void {
@@ -237,14 +369,45 @@ export class CloudflaredTunnelManager {
 
     if (mode === "quick") {
       const detectedUrl = extractQuickTunnelUrl(trimmed);
-      if (detectedUrl && this.#publicUrl !== detectedUrl) {
-        this.#publicUrl = detectedUrl;
-        this.#markRunning();
+      if (detectedUrl) {
+        this.#pendingQuickUrl = detectedUrl;
+        if (this.#registered) {
+          this.#publicUrl = detectedUrl;
+          this.#markRunning();
+        }
         return;
       }
-    } else if (this.#state === "starting" && NAMED_TUNNEL_READY_RE.test(trimmed)) {
-      this.#markRunning();
+    }
+
+    if (TUNNEL_REGISTERED_RE.test(trimmed)) {
+      this.#registered = true;
+      if (mode === "quick") {
+        if (this.#pendingQuickUrl) {
+          this.#publicUrl = this.#pendingQuickUrl;
+          this.#markRunning();
+        }
+      } else {
+        this.#markRunning();
+      }
       return;
+    }
+
+    if (!this.#registered && PRECHECK_HARD_FAIL_RE.test(trimmed)) {
+      // 如果常规路由没通过 7844 端口自检，立刻标记启用物理网卡直连模式重拉一次。
+      if (!this.#forceDirectBypass && this.#activeOptions && this.#child) {
+        this.#forceDirectBypass = true;
+        const currentChild = this.#child;
+        this.#child = null;
+        void this.#terminateChild(currentChild).then(() => {
+          if (!this.#stopping && this.#activeOptions) {
+            void this.#spawnTunnel(this.#activeOptions);
+          }
+        });
+        return;
+      }
+      this.#state = "error";
+      this.#error = "无法连接 Cloudflare 边缘 7844 端口，请检查防火墙或网络设置";
+      this.#onChange();
     }
   }
 

@@ -6,7 +6,7 @@ import { parsePairingInput, type RemoteServerFrame } from "@sololab/remote-proto
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import type { AgentCenter } from "../src/main/agent-center.ts";
-import { extractQuickTunnelUrl } from "../src/main/cloudflared-tunnel.ts";
+import { extractQuickTunnelUrl, isFakeIpAddress } from "../src/main/cloudflared-tunnel.ts";
 import type { NotesAISecrets } from "../src/main/notes-ai-keychain.ts";
 import { RemoteControlStore } from "../src/main/remote-control-store.ts";
 import { RemoteGateway } from "../src/main/remote-gateway.ts";
@@ -245,10 +245,13 @@ describe("desktop 远程操控网关与隧道辅助", () => {
     }
   });
 
-  it("能从 cloudflared 日志提取 trycloudflare 临时域名", () => {
+  it("能从 cloudflared 日志提取 trycloudflare 临时域名并识别 Fake-IP 网段", () => {
     const line = "2026-12-14T04:00:00Z INF |  https://gentle-river-solo-42.trycloudflare.com  |";
     expect(extractQuickTunnelUrl(line)).toBe("https://gentle-river-solo-42.trycloudflare.com");
     expect(extractQuickTunnelUrl("2026-12-14T04:00:00Z INF Starting tunnel")).toBeNull();
+    expect(isFakeIpAddress("198.18.0.77")).toBe(true);
+    expect(isFakeIpAddress("198.19.255.1")).toBe(true);
+    expect(isFakeIpAddress("198.41.192.7")).toBe(false);
   });
 
   it("设备 Token 只在磁盘保存 SHA-256 哈希，不保存明文", async () => {
