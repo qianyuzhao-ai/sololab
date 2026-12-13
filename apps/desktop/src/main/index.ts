@@ -20,6 +20,7 @@ import {
   Notification,
   nativeImage,
   nativeTheme,
+  powerSaveBlocker,
   session,
   shell,
   systemPreferences,
@@ -117,6 +118,8 @@ import { readNoteExportImage, saveNoteExport } from "./notes-export.ts";
 import { NotesMcp } from "./notes-mcp.ts";
 import { NotesStore } from "./notes-store.ts";
 import { DesktopNotificationManager } from "./notifications.ts";
+import { RemoteControlService } from "./remote-control-service.ts";
+import { RemoteControlStore } from "./remote-control-store.ts";
 import {
   APP_URL,
   handleAppProtocol,
@@ -356,6 +359,21 @@ let unsubscribeAgentUi: (() => void) | undefined;
 
 const terminals = new Terminals();
 const fileWatchers = new FileWatchers();
+
+const remoteControlStore = new RemoteControlStore({
+  filePath: join(app.getPath("userData"), "remote-control.json"),
+  secrets: new NotesAIKeychain(`${app.getName()}.remote`),
+});
+const remoteControl = new RemoteControlService({
+  store: remoteControlStore,
+  agentCenter,
+  projectsStore: agentProjects,
+  sleepBlocker: {
+    start: () => powerSaveBlocker.start("prevent-app-suspension"),
+    stop: (id) => powerSaveBlocker.stop(id),
+    isStarted: (id) => powerSaveBlocker.isStarted(id),
+  },
+});
 /** 给界面推事件。窗口没了就算了。 */
 function sendToUi(channel: string, message: unknown) {
   const contents = mainWindow?.webContents;
@@ -1814,6 +1832,31 @@ function registerIpc() {
   handle(channels.contextBudgetSnapshot, (_event, projectPath: unknown) =>
     contextBudget.snapshot(optionalString(projectPath)),
   );
+
+  // ---- 远程操控（127.0.0.1 网关 + cloudflared 隧道 + 防自动休眠） ----
+  handle(channels.remoteSnapshot, () => remoteControl.snapshot());
+  handle(channels.remoteProbeCloudflared, () => remoteControl.probeCloudflared());
+  handle(channels.remoteSaveSettings, (_event, input: unknown) => {
+    const obj = record(input, "远程操控配置参数不对");
+    return remoteControl.saveSettings({
+      ...(obj.enabled !== undefined ? { enabled: Boolean(obj.enabled) } : {}),
+      ...(obj.preventSleep !== undefined ? { preventSleep: Boolean(obj.preventSleep) } : {}),
+      ...(obj.port !== undefined ? { port: number(obj.port) } : {}),
+      ...(obj.tunnelMode === "quick" || obj.tunnelMode === "named"
+        ? { tunnelMode: obj.tunnelMode }
+        : {}),
+      ...(obj.namedTunnelHostname !== undefined
+        ? { namedTunnelHostname: string(obj.namedTunnelHostname) }
+        : {}),
+      ...(obj.namedTunnelToken !== undefined
+        ? { namedTunnelToken: string(obj.namedTunnelToken) }
+        : {}),
+    });
+  });
+  handle(channels.remoteCreatePairingTicket, () => remoteControl.createPairingTicket());
+  handle(channels.remoteRevokeDevice, (_event, deviceId: unknown) =>
+    remoteControl.revokeDevice(string(deviceId)),
+  );
 }
 
 // 界面传来的参数都要检查类型，别信它。
@@ -2039,7 +2082,11 @@ if (!app.requestSingleInstanceLock()) {
     void pages.purgeExpired().catch((error) => console.error("清理笔记废纸篓失败：", error));
     mcpManager.subscribe((event) => sendToUi(channels.mcpEvent, event));
     skillManager.subscribe((event) => sendToUi(channels.skillsEvent, event));
+    remoteControl.subscribe((event) => sendToUi(channels.remoteEvent, event));
     void mcpManager.startEnabledBuiltins();
+    void remoteControl.startIfEnabled().catch((error) => {
+      console.error("自动启动远程操控网关失败：", error);
+    });
     // 与窗口加载并行预热 ACP Agent，减少打开 Coding 工作台时的握手等待。
     void agentCenter.connect().catch(() => {});
     createWindow();
@@ -2110,7 +2157,11 @@ function prepareForQuit(): Promise<void> {
       let timer: NodeJS.Timeout | undefined;
       try {
         await Promise.race([
-          Promise.allSettled([mcpManager.stopAllBuiltins(), agentCenter.shutdown()]),
+          Promise.allSettled([
+            mcpManager.stopAllBuiltins(),
+            agentCenter.shutdown(),
+            remoteControl.shutdown(),
+          ]),
           new Promise<void>((resolve) => {
             timer = setTimeout(resolve, QUIT_CLEANUP_TIMEOUT_MS);
           }),

@@ -233,8 +233,9 @@ export const remotePromptRequestSchema = z.object({
 export type RemotePromptRequest = z.infer<typeof remotePromptRequestSchema>;
 
 export type RemotePromptResponse = {
+  accepted: true;
   turnId: string;
-  stopReason: StopReason;
+  stopReason?: StopReason;
 };
 
 export const remoteCancelRequestSchema = z.object({

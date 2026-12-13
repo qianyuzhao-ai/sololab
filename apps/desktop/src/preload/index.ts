@@ -19,6 +19,7 @@ import {
   type MemoryEvent,
   type NotesAIEvent,
   type PagesEvent,
+  type RemoteControlEvent,
   type ScreenshotSettings,
   type SkillEvent,
   type TerminalEvent,
@@ -423,6 +424,14 @@ const api: DesktopApi = {
   },
   contextBudget: {
     snapshot: (projectPath) => invoke(channels.contextBudgetSnapshot, projectPath),
+  },
+  remote: {
+    snapshot: () => invoke(channels.remoteSnapshot),
+    probeCloudflared: () => invoke(channels.remoteProbeCloudflared),
+    saveSettings: (input) => invoke(channels.remoteSaveSettings, input),
+    createPairingTicket: () => invoke(channels.remoteCreatePairingTicket),
+    revokeDevice: (deviceId) => invoke(channels.remoteRevokeDevice, deviceId),
+    onEvent: (listener) => on<RemoteControlEvent>(channels.remoteEvent, listener),
   },
 };
 

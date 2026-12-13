@@ -14,6 +14,8 @@ import type {
   Page,
   PageTreeNode,
   QuotaSnapshot,
+  RemoteControlEvent,
+  RemoteControlSnapshot,
   ScreenshotSettings,
   SkillDetail,
   SkillEntry,
@@ -319,6 +321,43 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
         ],
       },
     ],
+  };
+
+  let remoteSnapshot: RemoteControlSnapshot = {
+    settings: {
+      enabled: false,
+      preventSleep: true,
+      port: 17890,
+      tunnelMode: "quick",
+      namedTunnelHostname: "",
+      hasNamedTunnelToken: false,
+    },
+    gatewayRunning: false,
+    gatewayPort: null,
+    sleepBlockingActive: false,
+    cloudflared: {
+      installed: true,
+      resolvedPath: "/opt/homebrew/bin/cloudflared",
+      version: "cloudflared version 2026.10.1",
+    },
+    tunnelState: "stopped",
+    tunnelPublicUrl: null,
+    tunnelLogs: [],
+    devices: [
+      {
+        deviceId: "mock-iphone-1",
+        name: "Hugo 的 iPhone",
+        pairedAt: NOW,
+        lastSeenAt: NOW,
+        online: true,
+        pushRegistered: false,
+      },
+    ],
+  };
+  const remoteListeners = new Set<(event: RemoteControlEvent) => void>();
+  const emitRemote = () => {
+    const event: RemoteControlEvent = { kind: "changed", snapshot: remoteSnapshot };
+    for (const listener of remoteListeners) listener(event);
   };
 
   return {
@@ -1115,6 +1154,72 @@ export function createMockServices(): Omit<DesktopApi, "agent" | "files"> {
             })),
           },
         };
+      },
+    },
+    remote: {
+      async snapshot() {
+        return remoteSnapshot;
+      },
+      async probeCloudflared() {
+        return remoteSnapshot;
+      },
+      async saveSettings(input) {
+        const enabled = input.enabled ?? remoteSnapshot.settings.enabled;
+        const preventSleep = input.preventSleep ?? remoteSnapshot.settings.preventSleep;
+        const tunnelMode = input.tunnelMode ?? remoteSnapshot.settings.tunnelMode;
+        const port = input.port ?? remoteSnapshot.settings.port;
+        const namedTunnelHostname =
+          input.namedTunnelHostname ?? remoteSnapshot.settings.namedTunnelHostname;
+        const hasNamedTunnelToken =
+          input.namedTunnelToken !== undefined
+            ? Boolean(input.namedTunnelToken.trim())
+            : remoteSnapshot.settings.hasNamedTunnelToken;
+        remoteSnapshot = {
+          ...remoteSnapshot,
+          settings: {
+            enabled,
+            preventSleep,
+            port,
+            tunnelMode,
+            namedTunnelHostname,
+            hasNamedTunnelToken,
+          },
+          gatewayRunning: enabled,
+          gatewayPort: enabled ? port : null,
+          sleepBlockingActive: enabled && preventSleep,
+          tunnelState: enabled ? "running" : "stopped",
+          tunnelPublicUrl: enabled
+            ? tunnelMode === "named" && namedTunnelHostname
+              ? namedTunnelHostname
+              : "https://sololab-demo.trycloudflare.com"
+            : null,
+        };
+        emitRemote();
+        return remoteSnapshot;
+      },
+      async createPairingTicket() {
+        const baseUrl = remoteSnapshot.tunnelPublicUrl ?? "http://127.0.0.1:17890";
+        const expiresAt = new Date(Date.now() + 120_000).toISOString();
+        return {
+          pairingUri: `sololab://pair?v=1&url=${encodeURIComponent(baseUrl)}&secret=mock_secret_token_12345678&exp=${encodeURIComponent(expiresAt)}`,
+          localPairingUri: `sololab://pair?v=1&url=${encodeURIComponent("http://127.0.0.1:17890")}&secret=mock_secret_token_12345678&exp=${encodeURIComponent(expiresAt)}`,
+          qrSvg:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><rect x="10" y="10" width="30" height="30" fill="#000"/><rect x="60" y="10" width="30" height="30" fill="#000"/><rect x="10" y="60" width="30" height="30" fill="#000"/><rect x="50" y="50" width="25" height="25" fill="#000"/></svg>',
+          baseUrl,
+          expiresAt,
+        };
+      },
+      async revokeDevice(deviceId) {
+        remoteSnapshot = {
+          ...remoteSnapshot,
+          devices: remoteSnapshot.devices.filter((d) => d.deviceId !== deviceId),
+        };
+        emitRemote();
+        return remoteSnapshot;
+      },
+      onEvent(listener) {
+        remoteListeners.add(listener);
+        return () => remoteListeners.delete(listener);
       },
     },
   };

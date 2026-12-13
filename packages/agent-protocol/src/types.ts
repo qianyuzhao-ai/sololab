@@ -287,7 +287,7 @@ export type PendingPermission = {
   meta?: Record<string, unknown> | null;
 };
 
-/** AgentCenter 推给订阅方（界面、后续 personal agent 等）的事件。 */
+/** AgentCenter 推给订阅方（界面、远程操控网关、后续 personal agent 等）的事件。 */
 export type AgentEvent =
   | { kind: "sessionUpdate"; presetId?: string; notification: SessionNotification }
   | { kind: "permissionRequested"; presetId?: string; permission: PendingPermission }
@@ -299,4 +299,49 @@ export type AgentEvent =
       reason: "responded" | "cancelled" | "closed";
     }
   | { kind: "stateChanged"; presetId?: string; state: AgentConnectionState; reason?: string }
-  | { kind: "authRequired"; presetId?: string; message: string; data?: unknown };
+  | { kind: "authRequired"; presetId?: string; message: string; data?: unknown }
+  | {
+      kind: "sessionCreated";
+      presetId?: string;
+      sessionId: SessionId;
+      cwd: string;
+      origin?: "desktop" | "remote";
+      configOptions?: SessionConfigOption[] | null;
+      modes?: SessionModeState | null;
+    }
+  | {
+      kind: "sessionLoadStarted";
+      presetId?: string;
+      sessionId: SessionId;
+      cwd: string;
+      origin?: "desktop" | "remote";
+    }
+  | {
+      kind: "sessionLoadFinished";
+      presetId?: string;
+      sessionId: SessionId;
+      cwd: string;
+      origin?: "desktop" | "remote";
+      configOptions?: SessionConfigOption[] | null;
+      modes?: SessionModeState | null;
+    }
+  | {
+      kind: "promptStarted";
+      presetId?: string;
+      sessionId: SessionId;
+      turnId: string;
+      origin: "desktop" | "remote";
+      text: string;
+      imageCount?: number;
+    }
+  | {
+      kind: "promptFinished";
+      presetId?: string;
+      sessionId: SessionId;
+      turnId: string;
+      origin: "desktop" | "remote";
+      ok: boolean;
+      stopReason?: StopReason;
+      error?: string;
+      cancelled?: boolean;
+    };

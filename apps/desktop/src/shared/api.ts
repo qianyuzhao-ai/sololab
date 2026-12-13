@@ -38,6 +38,17 @@ import type {
   DesktopNotificationResult,
 } from "./notifications.ts";
 import type {
+  CloudflaredProbeResult,
+  PairedRemoteDeviceView,
+  RemoteControlEvent,
+  RemoteControlSettings,
+  RemoteControlSettingsInput,
+  RemoteControlSnapshot,
+  RemotePairingTicketView,
+  RemoteTunnelMode,
+  RemoteTunnelState,
+} from "./remote-control.ts";
+import type {
   ScreenshotCapturePayload,
   ScreenshotPermissionStatus,
   ScreenshotSaveResult,
@@ -357,6 +368,17 @@ export type {
   VoiceStreamEvent,
 } from "./voice.ts";
 export { VOICE_BUILTIN_MODELS } from "./voice.ts";
+export type {
+  CloudflaredProbeResult,
+  PairedRemoteDeviceView,
+  RemoteControlEvent,
+  RemoteControlSettings,
+  RemoteControlSettingsInput,
+  RemoteControlSnapshot,
+  RemotePairingTicketView,
+  RemoteTunnelMode,
+  RemoteTunnelState,
+};
 
 /**
  * 预加载脚本挂在 `window.sololab` 上的接口。界面只能通过它用本机能力，碰不到 Node。
@@ -1162,6 +1184,15 @@ export interface DesktopApi {
   contextBudget: {
     snapshot(projectPath?: string): Promise<ContextBudgetSnapshot>;
   };
+  /** 远程操控（127.0.0.1 本地网关 + cloudflared 出站隧道 + 防自动休眠 + 扫码配对设备管理）。 */
+  remote: {
+    snapshot(): Promise<RemoteControlSnapshot>;
+    probeCloudflared(): Promise<RemoteControlSnapshot>;
+    saveSettings(input: RemoteControlSettingsInput): Promise<RemoteControlSnapshot>;
+    createPairingTicket(): Promise<RemotePairingTicketView>;
+    revokeDevice(deviceId: string): Promise<RemoteControlSnapshot>;
+    onEvent(listener: (event: RemoteControlEvent) => void): () => void;
+  };
 }
 
 /** IPC 频道名。只在主进程和预加载脚本里用。 */
@@ -1384,4 +1415,10 @@ export const channels = {
   skillsRemove: "skills:remove",
   skillsEvent: "skills:event",
   contextBudgetSnapshot: "context-budget:snapshot",
+  remoteSnapshot: "remote:snapshot",
+  remoteProbeCloudflared: "remote:probe-cloudflared",
+  remoteSaveSettings: "remote:save-settings",
+  remoteCreatePairingTicket: "remote:create-pairing-ticket",
+  remoteRevokeDevice: "remote:revoke-device",
+  remoteEvent: "remote:event",
 } as const;

@@ -12,6 +12,7 @@
  * - 检测到 ACP `auth_required`（-32000）错误时推送带 `presetId` 的 `authRequired` 事件，引导用户用官方 CLI 登录。
  */
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, isAbsolute, resolve } from "node:path";
@@ -1198,6 +1199,7 @@ export class AgentCenter {
   async newSession(
     params: AgentNewSessionParams = {},
     origin: ThreadOrigin = "user",
+    clientOrigin: "desktop" | "remote" = "desktop",
   ): Promise<AgentNewSessionResult> {
     const targetPresetId = params.presetId ?? (await this.#defaultPresetId());
     const { client, presetId } = await this.#ensureClient(targetPresetId);
@@ -1252,15 +1254,34 @@ export class AgentCenter {
         : response.modes;
     this.#recordSessionMode(response.sessionId, response.configOptions, modes);
     this.#recordSessionMcpServers(response.sessionId, mcpServers, nativeCliNames);
+    this.#emit({
+      kind: "sessionCreated",
+      presetId,
+      sessionId: response.sessionId,
+      cwd,
+      origin: clientOrigin,
+      configOptions: response.configOptions,
+      modes: modes ?? null,
+    });
     return { ...response, ...(modes ? { modes } : {}), cwd, presetId };
   }
 
-  async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
+  async loadSession(
+    params: AgentLoadSessionParams,
+    clientOrigin: "desktop" | "remote" = "desktop",
+  ): Promise<LoadSessionResponse> {
     this.#suppressedProbeSessions.delete(params.sessionId);
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     const { client, presetId } = await this.#ensureClient(targetPresetId);
     const { mcpServers, nativeCliNames } = await this.#mcpServers(presetId, params.cwd);
     this.#lastContextUsage.delete(params.sessionId);
+    this.#emit({
+      kind: "sessionLoadStarted",
+      presetId,
+      sessionId: params.sessionId,
+      cwd: params.cwd,
+      origin: clientOrigin,
+    });
     const response = await this.#runRpc(presetId, () =>
       client.loadSession({
         sessionId: params.sessionId,
@@ -1284,6 +1305,15 @@ export class AgentCenter {
         : response.modes;
     this.#recordSessionMode(params.sessionId, response.configOptions, modes);
     this.#recordSessionMcpServers(params.sessionId, mcpServers, nativeCliNames);
+    this.#emit({
+      kind: "sessionLoadFinished",
+      presetId,
+      sessionId: params.sessionId,
+      cwd: params.cwd,
+      origin: clientOrigin,
+      configOptions: response.configOptions,
+      modes: modes ?? null,
+    });
     return modes ? { ...response, modes } : response;
   }
 
@@ -1578,7 +1608,12 @@ export class AgentCenter {
     this.#injectedSkillsBySession.delete(sessionId);
   }
 
-  async prompt(params: AgentPromptParams): Promise<PromptResponse> {
+  async prompt(
+    params: AgentPromptParams,
+    meta?: { origin?: "desktop" | "remote"; turnId?: string },
+  ): Promise<PromptResponse> {
+    const promptOrigin = meta?.origin ?? "desktop";
+    const turnId = meta?.turnId?.trim() || randomUUID();
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     if (this.#options.sessionStates) {
       if (await this.#options.sessionStates.isArchived(targetPresetId, params.sessionId)) {
@@ -1600,6 +1635,13 @@ export class AgentCenter {
         ?.record(sessionStateKey(presetId, params.sessionId), localImagePaths)
         .catch(() => {});
     }
+    const userText = params.prompt
+      .filter((item): item is Extract<AgentPromptInput, { type: "text" }> => item.type === "text")
+      .map((item) => item.text)
+      .join("\n");
+    const imageCount = params.prompt.filter(
+      (item) => item.type === "localImage" || item.type === "image",
+    ).length;
     const blocks = await resolvePromptBlocks(params.prompt);
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
     const needsMemoryBlock =
@@ -1616,6 +1658,15 @@ export class AgentCenter {
         ? [{ type: "text" as const, text: wrapInjectedSkillsBlock(skillsPrompt) }]
         : []),
     ];
+    this.#emit({
+      kind: "promptStarted",
+      presetId,
+      sessionId: params.sessionId,
+      turnId,
+      origin: promptOrigin,
+      text: userText,
+      ...(imageCount > 0 ? { imageCount } : {}),
+    });
     const finish = this.#options.usageTracker?.beginPrompt(params.sessionId, presetId);
     try {
       const response = await this.#runRpc(presetId, () =>
@@ -1632,9 +1683,29 @@ export class AgentCenter {
       }
       finish?.(response);
       this.#emitPromptContextUsage(presetId, params.sessionId, response);
+      this.#emit({
+        kind: "promptFinished",
+        presetId,
+        sessionId: params.sessionId,
+        turnId,
+        origin: promptOrigin,
+        ok: true,
+        stopReason: response.stopReason,
+        cancelled: response.stopReason === "cancelled",
+      });
       return response;
     } catch (error) {
       finish?.();
+      const message = error instanceof Error ? error.message : String(error);
+      this.#emit({
+        kind: "promptFinished",
+        presetId,
+        sessionId: params.sessionId,
+        turnId,
+        origin: promptOrigin,
+        ok: false,
+        error: message,
+      });
       throw error;
     }
   }
