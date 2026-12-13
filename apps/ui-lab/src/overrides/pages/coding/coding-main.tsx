@@ -2012,7 +2012,7 @@ function CodingMainContent({
                       side="top"
                       align="start"
                       data-menu-kind="row-action"
-                      className="w-max min-w-40"
+                      className="w-max min-w-0"
                     >
                       <DropdownMenuRadioGroup
                         value={selectedAgentId ?? ""}
@@ -2084,7 +2084,7 @@ function CodingMainContent({
                       side="top"
                       align="start"
                       data-menu-kind="row-action"
-                      className="max-h-96 w-max min-w-56 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
+                      className="max-h-96 w-max min-w-0 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
                     >
                       {model && (
                         <>
@@ -2126,20 +2126,22 @@ function CodingMainContent({
                                             modelName={entry.name}
                                             presetId={selectedAgentId}
                                           />
-                                          <span
-                                            className={
-                                              isSelected
-                                                ? "whitespace-nowrap font-medium text-foreground"
-                                                : "whitespace-nowrap"
-                                            }
-                                          >
-                                            {entry.name}
-                                          </span>
-                                          {isSelected && currentThoughtOption && (
-                                            <span className="whitespace-nowrap text-muted-foreground">
-                                              {formatThoughtLevelLabel(currentThoughtOption)}
+                                          <span className="flex items-center gap-1.5 pr-2 whitespace-nowrap">
+                                            <span
+                                              className={
+                                                isSelected
+                                                  ? "font-medium text-foreground"
+                                                  : undefined
+                                              }
+                                            >
+                                              {entry.name}
                                             </span>
-                                          )}
+                                            {isSelected && currentThoughtOption && (
+                                              <span className="text-muted-foreground">
+                                                {formatThoughtLevelLabel(currentThoughtOption)}
+                                              </span>
+                                            )}
+                                          </span>
                                           {isSelected && (
                                             <Check className="ml-auto size-3.5 shrink-0 group-data-[highlighted]/model-sub:hidden group-data-[state=open]/model-sub:hidden" />
                                           )}
@@ -2149,7 +2151,7 @@ function CodingMainContent({
                                             data-menu-kind="row-action"
                                             sideOffset={6}
                                             alignOffset={-5}
-                                            className="z-51 w-max min-w-30 whitespace-nowrap"
+                                            className="z-51 w-max min-w-24 whitespace-nowrap"
                                           >
                                             <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
                                               {t("coding.main.thoughtLevel")}
@@ -2268,16 +2270,24 @@ function CodingMainContent({
                                                     modelName={variantLabel}
                                                     presetId={selectedAgentId}
                                                   />
-                                                  <span className="whitespace-nowrap">
-                                                    {variantLabel}
-                                                  </span>
-                                                  {isChildSelected && currentThoughtOption && (
-                                                    <span className="whitespace-nowrap text-muted-foreground">
-                                                      {formatThoughtLevelLabel(
-                                                        currentThoughtOption,
-                                                      )}
+                                                  <span className="flex items-center gap-1.5 pr-2 whitespace-nowrap">
+                                                    <span
+                                                      className={
+                                                        isChildSelected
+                                                          ? "font-medium text-foreground"
+                                                          : undefined
+                                                      }
+                                                    >
+                                                      {variantLabel}
                                                     </span>
-                                                  )}
+                                                    {isChildSelected && currentThoughtOption && (
+                                                      <span className="text-muted-foreground">
+                                                        {formatThoughtLevelLabel(
+                                                          currentThoughtOption,
+                                                        )}
+                                                      </span>
+                                                    )}
+                                                  </span>
                                                   {isChildSelected && (
                                                     <Check className="ml-auto size-3.5 shrink-0 group-data-[highlighted]/model-sub:hidden group-data-[state=open]/model-sub:hidden" />
                                                   )}
@@ -2287,7 +2297,7 @@ function CodingMainContent({
                                                     data-menu-kind="row-action"
                                                     sideOffset={6}
                                                     alignOffset={-5}
-                                                    className="z-51 w-max min-w-30 whitespace-nowrap"
+                                                    className="z-51 w-max min-w-24 whitespace-nowrap"
                                                   >
                                                     <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
                                                       {t("coding.main.thoughtLevel")}
