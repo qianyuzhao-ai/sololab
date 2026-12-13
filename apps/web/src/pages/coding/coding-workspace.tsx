@@ -880,21 +880,94 @@ export function CodingWorkspace({
     }
   }, [connectResult.pendingPermissions, notifyPermission]);
 
-  // 订阅 ACP session/update 批量事件流，同时捕捉权限审批请求发出桌面通知。
+  // 订阅 ACP session/update 批量事件流，同时捕捉权限审批请求发出桌面通知，并同步移动端远程发起的提问与会话变更。
   useEffect(
     () =>
       api.onEvents((events) => {
+        let shouldInvalidateSessions = false;
         for (const event of events) {
           if (event.kind === "permissionRequested") {
             notifyPermission(event.permission);
+          } else if (event.kind === "sessionCreated" && event.origin === "remote") {
+            shouldInvalidateSessions = true;
           }
         }
-        const updates = events.filter((event) => event.kind === "sessionUpdate");
-        if (!updates.length) return;
+        if (shouldInvalidateSessions) {
+          void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+        }
+
+        const hasTimelineEvents = events.some(
+          (event) =>
+            event.kind === "sessionUpdate" ||
+            (event.kind === "sessionLoadStarted" && event.origin === "remote") ||
+            (event.kind === "sessionLoadFinished" && event.origin === "remote") ||
+            (event.kind === "promptStarted" && event.origin === "remote") ||
+            (event.kind === "promptFinished" && event.origin === "remote"),
+        );
+        if (!hasTimelineEvents) return;
+
         const now = Date.now();
         setSessions((current) => {
           let next = current;
-          for (const event of updates) {
+          const ensureCloned = () => {
+            if (next === current) next = { ...current };
+          };
+
+          for (const event of events) {
+            if (event.kind === "sessionLoadStarted" && event.origin === "remote") {
+              const existing = next[event.sessionId];
+              if (existing) {
+                ensureCloned();
+                next[event.sessionId] = resetSessionTimeline(existing);
+              }
+              continue;
+            }
+            if (event.kind === "sessionLoadFinished" && event.origin === "remote") {
+              const existing = next[event.sessionId];
+              if (existing) {
+                ensureCloned();
+                next[event.sessionId] = finishSessionReplay(
+                  applySessionMetadata(existing, {
+                    configOptions: event.configOptions ?? undefined,
+                    modes: event.modes,
+                  }),
+                );
+              }
+              continue;
+            }
+            if (event.kind === "promptStarted" && event.origin === "remote") {
+              const base = next[event.sessionId] ?? createSessionState();
+              ensureCloned();
+              next[event.sessionId] = startLocalTurn(base, {
+                id: event.turnId,
+                blocks: [{ type: "text", text: event.text }],
+              });
+              continue;
+            }
+            if (event.kind === "promptFinished" && event.origin === "remote") {
+              const base = next[event.sessionId];
+              if (base) {
+                ensureCloned();
+                next[event.sessionId] = finishLocalTurn(
+                  base,
+                  event.turnId,
+                  event.ok
+                    ? {
+                        ok: true,
+                        response: { stopReason: event.stopReason ?? "end_turn" },
+                      }
+                    : {
+                        ok: false,
+                        error: event.error ?? "Remote prompt failed",
+                        cancelled: event.cancelled,
+                      },
+                );
+              }
+              void queryClient.invalidateQueries({ queryKey: ["agent", "sessions"] });
+              continue;
+            }
+            if (event.kind !== "sessionUpdate") continue;
+
             const sid = event.notification.sessionId;
             if (event.notification.update.sessionUpdate === "available_commands_update") {
               const ownerId = (event.presetId as AgentPresetId | undefined) ?? defaultPresetId;
@@ -914,14 +987,14 @@ export function CodingWorkspace({
               event.notification._meta,
             );
             if (updated !== prev) {
-              if (next === current) next = { ...current };
+              ensureCloned();
               next[sid] = updated;
             }
           }
           return next;
         });
       }),
-    [api, defaultPresetId, notifyPermission, rememberConfigTemplate],
+    [api, defaultPresetId, notifyPermission, queryClient, rememberConfigTemplate],
   );
 
   // 统一计算项目分组、每个项目下的会话（严格按 cwd 匹配并倒序）以及侧栏投影视图。

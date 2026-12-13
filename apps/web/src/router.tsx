@@ -34,6 +34,7 @@ import { ContextBudgetSettingsPage } from "./pages/settings/context-budget-setti
 import { GeneralPage } from "./pages/settings/general-page.tsx";
 import { McpSettingsPage } from "./pages/settings/mcp-settings-page.tsx";
 import { MemoryPage } from "./pages/settings/memory-page.tsx";
+import { RemoteSettingsPage } from "./pages/settings/remote-settings-page.tsx";
 import { ScreenshotPage } from "./pages/settings/screenshot-page.tsx";
 import { SettingsLayout } from "./pages/settings/settings-layout.tsx";
 import { SkillsSettingsPage } from "./pages/settings/skills-settings-page.tsx";
@@ -285,6 +286,12 @@ const codingArchivedSettingsRoute = createRoute({
   component: CodingArchivedSettingsPage,
 });
 
+const remoteSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/remote",
+  component: RemoteSettingsPage,
+});
+
 const aboutSettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/about",
@@ -366,6 +373,7 @@ export const router = createRouter({
       codingEditorSettingsRoute,
       codingUsageSettingsRoute,
       codingArchivedSettingsRoute,
+      remoteSettingsRoute,
       aboutSettingsRoute,
       notesAISettingsRoute,
     ]),

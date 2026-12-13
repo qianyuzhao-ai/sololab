@@ -13,6 +13,7 @@ import {
   Puzzle,
   Scissors,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
 } from "lucide-react";
 import {
@@ -53,6 +54,7 @@ export type SettingsRoutePath =
   | "/settings/coding/editor"
   | "/settings/coding/usage"
   | "/settings/coding/archived"
+  | "/settings/remote"
   | "/settings/about";
 
 export const SETTINGS_CLOSE_REQUEST_EVENT = "sololab:settings-close-request";
@@ -165,6 +167,11 @@ const NAV_SECTIONS: NavSection[] = [
         to: "/settings/coding/archived",
         labelKey: "settings.layout.nav.codingArchived",
         icon: Archive,
+      },
+      {
+        to: "/settings/remote",
+        labelKey: "settings.layout.nav.remote",
+        icon: Smartphone,
       },
     ],
   },
