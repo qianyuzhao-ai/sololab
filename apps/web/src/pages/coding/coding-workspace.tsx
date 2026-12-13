@@ -2991,8 +2991,9 @@ export function CodingWorkspace({
   const isSplit = countPanes(workspace.root) > 1;
   const topLeftPaneId = findTopLeftPaneId(workspace.root);
   const topRightPaneId = findTopRightPaneId(workspace.root);
-  // 卡片顶边位于 y = 7px（6px 外边距 + 1px 边框），40px 顶栏底部留 10px，使 30px 控件区圆心精确落在 y = 22px，与红绿灯和展开态左栏开关齐平
-  const cardHeaderHeightClass = "h-10 pt-0 pb-2.5";
+  // 卡片顶边位于 y = 7px（6px 外边距 + 1px 边框），40px 顶栏垂直居中时圆心落在 y = 27px，
+  // 既给标签页与按钮留出 6~7px 顶部呼吸间距，又与红绿灯（y=21, 圆心 27px）和展开态左栏开关齐平
+  const cardHeaderHeightClass = "h-10";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
   const inlineRenameSessionId = inlineRename?.info.sessionId;
@@ -3151,11 +3152,11 @@ export function CodingWorkspace({
             data-surface="sidebar"
             className="isolate flex h-full min-h-0 flex-col"
           >
-            {/* 左栏顶部 44px 窗口拖拽区：左栏开关按钮固定在红绿灯右侧（x = 80px） */}
+            {/* 左栏顶部窗口拖拽区：pt-1.5 补齐卡片顶部 6px 外边距，使左栏开关圆心落在 (82px, 27px)，与红绿灯和收起态完全齐平 */}
             <div
               data-drag-region
-              className={`flex h-11 shrink-0 items-center select-none ${
-                isDesktop ? "pl-20" : "pl-2.5"
+              className={`flex h-12 shrink-0 items-center pt-1.5 select-none ${
+                isDesktop ? "pl-[82px]" : "pl-2.5"
               }`}
             >
               <div className="flex shrink-0 items-center gap-1" data-no-drag>
@@ -3328,7 +3329,7 @@ export function CodingWorkspace({
                   <header
                     data-drag-region
                     className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 pr-2.5 select-none ${
-                      !sidebarOpen ? (isDesktop ? "pl-[73px]" : "pl-2.5") : "pl-3.5"
+                      !sidebarOpen ? (isDesktop ? "pl-[75px]" : "pl-2.5") : "pl-3.5"
                     }`}
                   >
                     {!sidebarOpen && (
@@ -3404,7 +3405,7 @@ export function CodingWorkspace({
                 renderPaneHeaderLead={(pane) =>
                   !sidebarOpen && pane.id === topLeftPaneId ? (
                     <div
-                      className={`flex shrink-0 items-center gap-1 ${isDesktop ? "pl-15" : ""}`}
+                      className={`flex shrink-0 items-center gap-1 ${isDesktop ? "pl-[63px]" : ""}`}
                       data-no-drag
                     >
                       {leftSidebarToggleButton}

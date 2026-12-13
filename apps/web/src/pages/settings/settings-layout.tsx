@@ -300,7 +300,7 @@ export function SettingsLayout() {
               className="flex w-60 shrink-0 flex-col px-2.5 pb-2.5 select-none"
             >
               {/* 顶部 macOS 红绿灯安全区 + 窗口拖拽区 */}
-              <div data-drag-region className={isDesktop ? "h-11 shrink-0" : "h-3 shrink-0"} />
+              <div data-drag-region className={isDesktop ? "h-12 shrink-0" : "h-3 shrink-0"} />
 
               {/* 返回工作台按钮 */}
               <button

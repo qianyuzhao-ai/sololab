@@ -179,11 +179,11 @@ export function WindowTopBar({
     <div
       data-drag-region
       data-surface="sidebar"
-      className="flex h-11 shrink-0 items-center justify-between gap-2 pr-2 select-none"
+      className="flex h-12 shrink-0 items-center justify-between gap-2 pt-1.5 pr-2 select-none"
     >
       <div
         className={`flex h-full shrink-0 items-center justify-start gap-1 ${
-          isDesktop ? "pl-20" : "pl-2.5"
+          isDesktop ? "pl-[82px]" : "pl-2.5"
         }`}
       >
         <div className="flex shrink-0 items-center gap-1" data-no-drag>
