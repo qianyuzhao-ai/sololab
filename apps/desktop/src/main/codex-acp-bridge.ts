@@ -734,7 +734,8 @@ export class CodexAcpBridge implements AgentProcessBridge {
     this.#models = normalizeModelCatalog(modelsData);
 
     const cfg = isRecord(configRes) && isRecord(configRes.config) ? configRes.config : {};
-    const configuredModel = typeof cfg.model === "string" && cfg.model.trim() ? cfg.model.trim() : "";
+    const configuredModel =
+      typeof cfg.model === "string" && cfg.model.trim() ? cfg.model.trim() : "";
     const configuredEffort =
       typeof cfg.model_reasoning_effort === "string" && cfg.model_reasoning_effort.trim()
         ? cfg.model_reasoning_effort.trim()
@@ -757,7 +758,9 @@ export class CodexAcpBridge implements AgentProcessBridge {
       const efforts = entry.supportedReasoningEfforts;
       const hasEfforts = efforts.length > 0;
       const defaultEffort =
-        entry.model === this.#defaultModel && this.#defaultEffort && efforts.includes(this.#defaultEffort)
+        entry.model === this.#defaultModel &&
+        this.#defaultEffort &&
+        efforts.includes(this.#defaultEffort)
           ? this.#defaultEffort
           : entry.defaultReasoningEffort && efforts.includes(entry.defaultReasoningEffort)
             ? entry.defaultReasoningEffort
@@ -783,8 +786,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
       };
     });
 
-    const version =
-      parseVersionFromUserAgent(initResult.userAgent) ?? cliVersion ?? "unknown";
+    const version = parseVersionFromUserAgent(initResult.userAgent) ?? cliVersion ?? "unknown";
 
     return {
       protocolVersion: 1,
@@ -1330,10 +1332,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
     }
   }
 
-  async #runReview(
-    session: ManagedCodexSession,
-    instructions?: string,
-  ): Promise<PromptResponse> {
+  async #runReview(session: ManagedCodexSession, instructions?: string): Promise<PromptResponse> {
     const proc = this.#requireProc();
     const turn = this.#createActiveTurn(session);
     const settledPromise = new Promise<void>((resolve, reject) => {
@@ -1346,11 +1345,13 @@ export class CodexAcpBridge implements AgentProcessBridge {
       const reviewRes = await proc.request("review/start", {
         threadId: session.threadId,
         delivery: "inline",
-        target: instructions
-          ? { type: "custom", instructions }
-          : { type: "uncommittedChanges" },
+        target: instructions ? { type: "custom", instructions } : { type: "uncommittedChanges" },
       });
-      if (isRecord(reviewRes) && isRecord(reviewRes.turn) && typeof reviewRes.turn.id === "string") {
+      if (
+        isRecord(reviewRes) &&
+        isRecord(reviewRes.turn) &&
+        typeof reviewRes.turn.id === "string"
+      ) {
         turn.codexTurnId = reviewRes.turn.id;
       }
     } catch (error) {
@@ -1768,7 +1769,9 @@ export class CodexAcpBridge implements AgentProcessBridge {
                   (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
                 )
               : [];
-            const text = (summaryParts.length > 0 ? summaryParts : contentParts).join("\n\n").trim();
+            const text = (summaryParts.length > 0 ? summaryParts : contentParts)
+              .join("\n\n")
+              .trim();
             if (text) {
               this.#emitSessionUpdate(threadId, {
                 sessionUpdate: "agent_thought_chunk",
@@ -1887,8 +1890,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
               ? errObj.message.trim()
               : (turn.errorMessage ?? "Codex 执行失败");
           turn.errorMessage = message;
-          turn.isAuthError =
-            turn.isAuthError || isCodexAuthError(message, errObj?.codexErrorInfo);
+          turn.isAuthError = turn.isAuthError || isCodexAuthError(message, errObj?.codexErrorInfo);
         } else {
           turn.stopReason = "end_turn";
         }
@@ -1971,7 +1973,8 @@ export class CodexAcpBridge implements AgentProcessBridge {
         : typeof params.callId === "string" && params.callId
           ? params.callId
           : `codex-cmd-${rpcId}`;
-    const reason = typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined;
+    const reason =
+      typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined;
 
     const toolCall: ToolCallUpdate = {
       toolCallId,
@@ -2030,7 +2033,8 @@ export class CodexAcpBridge implements AgentProcessBridge {
         : typeof params.callId === "string" && params.callId
           ? params.callId
           : `codex-file-${rpcId}`;
-    const reason = typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined;
+    const reason =
+      typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined;
     const grantRoot =
       typeof params.grantRoot === "string" && params.grantRoot.trim()
         ? params.grantRoot.trim()
@@ -2084,7 +2088,8 @@ export class CodexAcpBridge implements AgentProcessBridge {
 
     const toolCallId =
       typeof params.itemId === "string" && params.itemId ? params.itemId : `codex-perm-${rpcId}`;
-    const reason = typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined;
+    const reason =
+      typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined;
 
     const toolCall: ToolCallUpdate = {
       toolCallId,
@@ -2113,9 +2118,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
         .respondToServerRequest(rpcId, { permissions: requestedPermissions, scope: "session" })
         .catch(() => {});
     } else {
-      await proc
-        .respondToServerRequest(rpcId, { permissions: {}, scope: "turn" })
-        .catch(() => {});
+      await proc.respondToServerRequest(rpcId, { permissions: {}, scope: "turn" }).catch(() => {});
     }
   }
 
@@ -2158,7 +2161,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
       });
     }
 
-    if (!isBlocking || !session || !session.activeTurn || questions.length === 0) {
+    if (!isBlocking || !session?.activeTurn || questions.length === 0) {
       await proc.respondToServerRequest(rpcId, { answers: {} }).catch(() => {});
       return;
     }

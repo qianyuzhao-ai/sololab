@@ -10,7 +10,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentCenter } from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
-import { cloneCodexModes, CodexAcpBridge } from "../src/main/codex-acp-bridge.ts";
+import { CodexAcpBridge, cloneCodexModes } from "../src/main/codex-acp-bridge.ts";
 import {
   buildCodexDeveloperInstructions,
   convertAcpMcpServersToCodexConfig,
@@ -273,7 +273,7 @@ describe("codex-items 纯函数转换", () => {
       q2: { answers: ["是"] },
     });
 
-    expect(parseCodexUserInputAnswers("就用 SQLite 吧", [questions[0]!])).toEqual({
+    expect(parseCodexUserInputAnswers("就用 SQLite 吧", questions.slice(0, 1))).toEqual({
       q1: { answers: ["就用 SQLite 吧"] },
     });
   });
@@ -684,7 +684,7 @@ describe("CodexAcpBridge 协议桥接与集成", () => {
     });
     expect(reply.stopReason).toBe("end_turn");
 
-    const summary = usageStore.summary();
+    const summary = usageStore.summary("all");
     expect(summary.requests).toBe(1);
     expect(summary.totalTokens).toBe(1500);
     expect(summary.byPreset[0]?.presetId).toBe("codex");

@@ -92,7 +92,8 @@ export const MAIN_MESSAGES_ZH_CN = {
   // Agent 预设、模式、命令与 Pi 桥接
   "agent.preset.agy.desc": "本机官方 Antigravity CLI（默认，使用 Google AI Ultra 订阅）",
   "agent.preset.grok.desc": "xAI 官方 Grok Build CLI（使用 X / SuperGrok 订阅）",
-  "agent.preset.codex.desc": "本机官方 OpenAI Codex CLI（内置 App-Server 桥接，支持原生 MCP 与 Plan 模式）",
+  "agent.preset.codex.desc":
+    "本机官方 OpenAI Codex CLI（内置 App-Server 桥接，支持原生 MCP 与 Plan 模式）",
   "agent.preset.claude.desc": "Anthropic Claude Code ACP 适配器",
   "agent.preset.pi.desc": "本机官方 Pi CLI（内置 RPC 桥接，支持多服务商与原生 MCP）",
   "agent.preset.custom.name": "自定义 ACP Agent",

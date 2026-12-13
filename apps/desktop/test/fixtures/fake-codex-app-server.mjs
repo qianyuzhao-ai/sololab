@@ -75,7 +75,9 @@ threads.set("hist-thread-1", {
           command: "cat src/auth.ts",
           cwd: "/repo/demo",
           status: "completed",
-          commandActions: [{ type: "read", command: "cat src/auth.ts", name: "auth.ts", path: "src/auth.ts" }],
+          commandActions: [
+            { type: "read", command: "cat src/auth.ts", name: "auth.ts", path: "src/auth.ts" },
+          ],
           aggregatedOutput: "export function login() {}",
           exitCode: 0,
           durationMs: 12,
@@ -372,13 +374,21 @@ function handleRequest(id, method, params = {}) {
       send({
         jsonrpc: "2.0",
         id,
-        result: { turn: { id: turnId, items: [], status: "inProgress", error: null }, reviewThreadId: threadId },
+        result: {
+          turn: { id: turnId, items: [], status: "inProgress", error: null },
+          reviewThreadId: threadId,
+        },
       });
       setTimeout(() => {
         send({
           jsonrpc: "2.0",
           method: "item/agentMessage/delta",
-          params: { threadId, turnId, itemId: `rev-${turnId}`, delta: `审查完成（${instructions}）` },
+          params: {
+            threadId,
+            turnId,
+            itemId: `rev-${turnId}`,
+            delta: `审查完成（${instructions}）`,
+          },
         });
         send({
           jsonrpc: "2.0",
@@ -455,7 +465,11 @@ async function runTurnScenario(threadId, thread, turnId, text, params) {
           id: turnId,
           items: [],
           status: "failed",
-          error: { message: "Not logged in", codexErrorInfo: "unauthorized", additionalDetails: null },
+          error: {
+            message: "Not logged in",
+            codexErrorInfo: "unauthorized",
+            additionalDetails: null,
+          },
         },
       },
     });
@@ -491,7 +505,12 @@ async function runTurnScenario(threadId, thread, turnId, text, params) {
     send({
       jsonrpc: "2.0",
       method: "item/agentMessage/delta",
-      params: { threadId, turnId, itemId: `msg-${turnId}`, delta: `CMD_DECISION:${JSON.stringify(res.decision)}` },
+      params: {
+        threadId,
+        turnId,
+        itemId: `msg-${turnId}`,
+        delta: `CMD_DECISION:${JSON.stringify(res.decision)}`,
+      },
     });
     send({
       jsonrpc: "2.0",
@@ -577,7 +596,13 @@ async function runTurnScenario(threadId, thread, turnId, text, params) {
   send({
     jsonrpc: "2.0",
     method: "item/reasoning/summaryTextDelta",
-    params: { threadId, turnId, itemId: `reason-${turnId}`, delta: "正在分析任务需求", summaryIndex: 0 },
+    params: {
+      threadId,
+      turnId,
+      itemId: `reason-${turnId}`,
+      delta: "正在分析任务需求",
+      summaryIndex: 0,
+    },
   });
 
   send({
@@ -672,7 +697,11 @@ async function runTurnScenario(threadId, thread, turnId, text, params) {
         tool: "notes_list",
         status: "completed",
         arguments: {},
-        result: { content: [{ type: "text", text: "note-1" }], structuredContent: null, _meta: null },
+        result: {
+          content: [{ type: "text", text: "note-1" }],
+          structuredContent: null,
+          _meta: null,
+        },
         error: null,
         durationMs: 8,
       },

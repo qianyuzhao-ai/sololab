@@ -78,7 +78,7 @@ import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
 import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
-import { cloneCodexModes, CodexAcpBridge } from "./codex-acp-bridge.ts";
+import { CodexAcpBridge, cloneCodexModes } from "./codex-acp-bridge.ts";
 import { mt } from "./i18n/index.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";

@@ -737,9 +737,7 @@ export function mapCodexItemToToolUpdate(
       update: buildToolSessionUpdate(phase, {
         toolCallId: id,
         name: "view_image",
-        title: target
-          ? mt("codex.tool.imageView", { target })
-          : mt("codex.tool.imageViewDefault"),
+        title: target ? mt("codex.tool.imageView", { target }) : mt("codex.tool.imageViewDefault"),
         kind: "read",
         status: phase === "start" ? "in_progress" : "completed",
         locations: absPath ? [{ path: absPath }] : [],
@@ -797,7 +795,11 @@ function userInputItemToAcpBlocks(rawContent: unknown): ContentBlock[] {
         blocks.push({ type: "image", mimeType: match[1], data: match[2] });
       }
     } else if (entry.type === "localImage" && typeof entry.path === "string" && entry.path.trim()) {
-      blocks.push({ type: "resource_link", uri: `file://${entry.path.trim()}`, name: basename(entry.path.trim()) });
+      blocks.push({
+        type: "resource_link",
+        uri: `file://${entry.path.trim()}`,
+        name: basename(entry.path.trim()),
+      });
     }
   }
   return blocks;
