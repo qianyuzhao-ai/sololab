@@ -431,7 +431,8 @@ function createWindow() {
     show: false,
     // 隐藏系统标题栏，红绿灯放在界面自己画的标题栏里（高 43px，按钮竖直居中）。
     titleBarStyle: "hidden",
-    trafficLightPosition: { x: 14, y: 15 },
+    // 12px 红绿灯放在 (16, 21)，圆心落在 y = 27px，与顶部 6px 留白 + 40px 卡片顶栏严格同一水平线
+    trafficLightPosition: { x: 16, y: 21 },
     ...(process.platform === "darwin"
       ? {
           vibrancy: "under-window" as const,

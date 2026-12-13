@@ -25,6 +25,7 @@ import { AppShell, useActiveModule } from "./pages/app-shell.tsx";
 import { CanvasPage } from "./pages/canvas/canvas-page.tsx";
 import { CodingPage } from "./pages/coding/coding-page.tsx";
 import { NotesPage } from "./pages/notes/notes-page.tsx";
+import { AboutPage } from "./pages/settings/about-page.tsx";
 import { AISettingsPage } from "./pages/settings/ai-settings-page.tsx";
 import { CodingArchivedSettingsPage } from "./pages/settings/coding-archived-page.tsx";
 import { CodingGeneralPage } from "./pages/settings/coding-general-page.tsx";
@@ -284,6 +285,12 @@ const codingArchivedSettingsRoute = createRoute({
   component: CodingArchivedSettingsPage,
 });
 
+const aboutSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/about",
+  component: AboutPage,
+});
+
 const notesAISettingsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/notes/ai",
@@ -359,6 +366,7 @@ export const router = createRouter({
       codingEditorSettingsRoute,
       codingUsageSettingsRoute,
       codingArchivedSettingsRoute,
+      aboutSettingsRoute,
       notesAISettingsRoute,
     ]),
   ]),

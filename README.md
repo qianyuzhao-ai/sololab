@@ -37,7 +37,7 @@ pnpm dev:desktop
 | -------------------- | ------------------------------------------------------------------------------------- |
 | `pnpm dev:desktop`   | 同时启动网页前端和 Mac 客户端（Electron）                                             |
 | `pnpm dev`           | 只启动网页前端（http://localhost:5173，浏览器里无 ACP Agent、终端、内置浏览器等能力） |
-| `pnpm storybook`     | 启动组件展示页（http://localhost:6006）                                               |
+| `pnpm dev:ui`        | 启动独立 UI 交互实验台（http://localhost:5174，内置模拟数据与影子覆写预览）           |
 | `pnpm check:pr`      | PR 前全套本地检查（版本一致、Biome、类型检查、单元测试、网页与桌面端构建）            |
 | `pnpm version:bump`  | 一键同步升级 `apps/desktop` 与 `apps/web` 版本号（如 `pnpm version:bump minor`）      |
 | `pnpm release:local` | 本机自用打包签名并安装到「应用程序」（需本机钥匙串已安装 Developer ID 证书）          |

@@ -272,6 +272,217 @@ describe("coding subagent helpers", () => {
       allDone: false,
     });
   });
+
+  it("解析 agy invoke_subagent 真实混合文本回执（log_absolute_uri / workspace_uris）与批量 Subagents / Count 展开", () => {
+    const items: AgentTimelineItem[] = [
+      {
+        id: "tool-agy-batch",
+        type: "toolCall",
+        toolCallId: "tc-agy-batch",
+        name: "invoke_subagent",
+        title: "Run invoke_subagent",
+        status: "completed",
+        startedAtMs: 1_700_000_000_000,
+        completedAtMs: 1_700_000_000_250,
+        rawInput: {
+          Subagents: [
+            {
+              TypeName: "research",
+              Role: "Shard Auditor",
+              Prompt: "检查子模块依赖",
+              Model: "flash",
+              Workspace: "branch",
+              Count: 2,
+            },
+          ],
+        },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: [
+                "Created the following subagents:",
+                JSON.stringify([
+                  {
+                    conversation_id: "agy-conv-1",
+                    log_absolute_uri:
+                      "file:///Users/hugo/.gemini/antigravity-cli/brain/agy-conv-1/.system_generated/logs/transcript.jsonl",
+                    workspace_uris: [
+                      "file:///Users/hugo/Library/Application%20Support/SoloLab/worktree-1",
+                    ],
+                  },
+                  {
+                    conversation_id: "agy-conv-2",
+                    log_absolute_uri:
+                      "file:///Users/hugo/.gemini/antigravity-cli/brain/agy-conv-2/.system_generated/logs/transcript.jsonl",
+                    workspace_uris: [
+                      "file:///Users/hugo/Library/Application%20Support/SoloLab/worktree-2",
+                    ],
+                  },
+                ]),
+                "The subagents will send you a message when they have completed their task or require guidance. There is no need to poll for their responses.",
+              ].join("\n"),
+            },
+          },
+        ],
+        locations: [],
+      },
+    ];
+
+    const parsed = extractTurnSubagents(items, { isRunning: true });
+    expect(parsed.consumedItemIds.has("tool-agy-batch")).toBe(true);
+    expect(parsed.subagents).toHaveLength(2);
+    expect(parsed.subagents[0]).toMatchObject({
+      id: "agy-conv-1",
+      sessionId: "agy-conv-1",
+      role: "Shard Auditor [1/2]",
+      typeName: "research",
+      model: "flash",
+      workspace: "branch",
+      workspacePaths: ["/Users/hugo/Library/Application Support/SoloLab/worktree-1"],
+      transcriptPath:
+        "/Users/hugo/.gemini/antigravity-cli/brain/agy-conv-1/.system_generated/logs/transcript.jsonl",
+      prompt: "[Worker 1 of 2]\n检查子模块依赖",
+      status: "running",
+    });
+    // 已提取出结构化启动元数据后，不再残留面向 LLM 的英文启动回执
+    expect(parsed.subagents[0]?.launchNote).toBeUndefined();
+    expect(parsed.subagents[0]?.output).toBeUndefined();
+    expect(parsed.subagents[1]?.role).toBe("Shard Auditor [2/2]");
+    expect(parsed.subagents[1]?.workspacePaths).toEqual([
+      "/Users/hugo/Library/Application Support/SoloLab/worktree-2",
+    ]);
+  });
+
+  it("解析 manage_subagents(Action: list) 的实时 state、stateDetail、transcript 并提取子会话 send_message 汇报", () => {
+    const childState: AgentSessionState = {
+      ...createSessionState({ hydrated: true }),
+      turns: [
+        {
+          id: "ct-report",
+          status: "completed",
+          items: [
+            {
+              id: "ct-read",
+              type: "toolCall",
+              toolCallId: "c-read",
+              name: "read_file",
+              title: "Read package.json",
+              kind: "read",
+              status: "completed",
+              startedAtMs: 1_700_000_001_000,
+              completedAtMs: 1_700_000_005_000,
+              content: [],
+              locations: [],
+            },
+            {
+              id: "ct-send",
+              type: "toolCall",
+              toolCallId: "c-send",
+              name: "send_message",
+              title: "向子智能体发消息",
+              kind: "other",
+              status: "completed",
+              startedAtMs: 1_700_000_018_000,
+              completedAtMs: 1_700_000_020_000,
+              rawInput: {
+                Recipient: "parent-conv",
+                Message: "已完成依赖核查：共 3 个包可安全升级。",
+              },
+              content: [],
+              locations: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const items: AgentTimelineItem[] = [
+      {
+        id: "tool-spawn-a",
+        type: "toolCall",
+        toolCallId: "tc-a",
+        name: "invoke_subagent",
+        title: "Run invoke_subagent",
+        status: "completed",
+        startedAtMs: 1_700_000_000_000,
+        completedAtMs: 1_700_000_000_300,
+        rawInput: { TypeName: "research", Role: "Dep Checker", Prompt: "检查依赖" },
+        rawOutput: 'Created the following subagents:\n[{"conversation_id":"conv-a"}]',
+        content: [],
+        locations: [],
+      },
+      {
+        id: "tool-spawn-b",
+        type: "toolCall",
+        toolCallId: "tc-b",
+        name: "invoke_subagent",
+        title: "Run invoke_subagent",
+        status: "completed",
+        startedAtMs: 1_700_000_000_100,
+        completedAtMs: 1_700_000_000_400,
+        rawInput: { TypeName: "self", Role: "Build Verifier", Prompt: "跑构建验证" },
+        rawOutput: 'Created the following subagents:\n[{"conversation_id":"conv-b"}]',
+        content: [],
+        locations: [],
+      },
+      {
+        id: "tool-list",
+        type: "toolCall",
+        toolCallId: "tc-list",
+        name: "manage_subagents",
+        title: "Run manage_subagents",
+        status: "completed",
+        rawInput: { Action: "list" },
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: `You have 2 active subagent(s):\n${JSON.stringify([
+                {
+                  role: "Dep Checker",
+                  type: "research",
+                  conversationId: "conv-a",
+                  transcript:
+                    "file:///Users/hugo/.gemini/antigravity-cli/brain/conv-a/transcript.jsonl",
+                  state: "idle",
+                  lastStepTime: "2023-11-14T22:13:40Z",
+                },
+                {
+                  role: "Build Verifier",
+                  type: "self",
+                  conversationId: "conv-b",
+                  state: "waiting_for_input",
+                  stateDetail: "run_command: pnpm build",
+                },
+              ])}`,
+            },
+          },
+        ],
+        locations: [],
+      },
+    ];
+
+    const res = extractTurnSubagents(items, {
+      isRunning: true,
+      childSessions: { "conv-a": childState },
+    });
+    expect(res.consumedItemIds.has("tool-list")).toBe(true);
+    expect(res.subagents[0]).toMatchObject({
+      id: "conv-a",
+      status: "completed",
+      transcriptPath: "/Users/hugo/.gemini/antigravity-cli/brain/conv-a/transcript.jsonl",
+      output: "已完成依赖核查：共 3 个包可安全升级。",
+      completedAtMs: 1_700_000_020_000,
+    });
+    expect(res.subagents[1]).toMatchObject({
+      id: "conv-b",
+      status: "waiting",
+      stateDetail: "run_command: pnpm build",
+    });
+  });
 });
 
 describe("CodingSubagentsCard、CodingTimeline 与 CodingSessionPanel 渲染", () => {

@@ -130,6 +130,14 @@ function MetaPill({ children, title }: { children: string; title?: string }) {
   );
 }
 
+function trimTrailingSlashes(raw: string): string {
+  return raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
+}
+
+function compactHomePath(raw: string): string {
+  return raw.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+}
+
 function SubagentRow({
   subagent,
   liveNowMs,
@@ -175,15 +183,37 @@ function SubagentRow({
   const canCancel = Boolean(
     isActive && subagent.sessionId && subagent.childActivity?.canCancel && onCancelSubagent,
   );
+  const activeActivityLabel = subagent.childActivity?.activeLabel ?? subagent.stateDetail;
+  const normalizedBaseDir = baseDir ? trimTrailingSlashes(baseDir.trim()) : "";
+  const displayWorkspacePaths = (subagent.workspacePaths ?? []).filter((p) => {
+    const cleaned = trimTrailingSlashes(p.trim());
+    if (!cleaned) return false;
+    // 显式指定了隔离工作区（如 branch / share）时始终展示路径；默认 inherit 时仅展示与当前项目不同的路径。
+    return Boolean(subagent.workspace) || cleaned !== normalizedBaseDir;
+  });
+  const showStateDetailBlock = Boolean(
+    subagent.stateDetail &&
+      subagent.stateDetail !== subagent.error &&
+      subagent.stateDetail !== subagent.childActivity?.activeLabel,
+  );
   const hasDetail = Boolean(
     subagent.prompt ||
       subagent.output ||
       subagent.error ||
       subagent.launchNote ||
+      showStateDetailBlock ||
+      displayWorkspacePaths.length > 0 ||
+      subagent.transcriptPath ||
       subagent.followUps.length > 0 ||
       (subagent.childActivity && subagent.childActivity.recentSteps.length > 0) ||
       isActive,
   );
+
+  const workspaceTooltip = subagent.workspace
+    ? displayWorkspacePaths.length > 0
+      ? `${t("coding.subagent.meta.workspace", { value: subagent.workspace })} (${displayWorkspacePaths.join(", ")})`
+      : t("coding.subagent.meta.workspace", { value: subagent.workspace })
+    : undefined;
 
   const rowSummary = (
     <>
@@ -212,20 +242,25 @@ function SubagentRow({
           {subagent.model}
         </MetaPill>
       )}
-      {subagent.workspace && (
-        <MetaPill title={t("coding.subagent.meta.workspace", { value: subagent.workspace })}>
-          {subagent.workspace}
-        </MetaPill>
-      )}
-      {isActive && subagent.childActivity?.activeLabel && (
+      {subagent.workspace && <MetaPill title={workspaceTooltip}>{subagent.workspace}</MetaPill>}
+      {(isActive || isWaiting) && activeActivityLabel && (
         <span
           className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline"
-          title={subagent.childActivity.activeLabel}
+          title={activeActivityLabel}
         >
-          · {subagent.childActivity.activeLabel}
+          · {activeActivityLabel}
         </span>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
+        {!isActive &&
+          !isWaiting &&
+          subagent.childActivity &&
+          subagent.childActivity.stepCount > 0 && (
+            <span className="hidden text-xs text-muted-foreground/80 sm:inline">
+              {t("coding.subagent.meta.steps", { count: subagent.childActivity.stepCount })}
+              {rightStatusLabel ? " ·" : ""}
+            </span>
+          )}
         {rightStatusLabel && (
           <span
             className={cn(
@@ -291,6 +326,54 @@ function SubagentRow({
             data-selectable
             className="flex flex-col gap-3 border-t border-border/50 bg-muted/20 px-3.5 py-3 text-xs"
           >
+            {(displayWorkspacePaths.length > 0 ||
+              subagent.transcriptPath ||
+              showStateDetailBlock) && (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-xs">
+                {showStateDetailBlock && subagent.stateDetail && (
+                  <div className="flex items-baseline gap-2">
+                    <span className="shrink-0 font-medium text-muted-foreground">
+                      {t("coding.subagent.stateDetailHeading")}
+                    </span>
+                    <span className="min-w-0 break-words font-mono text-foreground/90">
+                      {subagent.stateDetail}
+                    </span>
+                  </div>
+                )}
+                {displayWorkspacePaths.map((wsPath) => (
+                  <div key={wsPath} className="flex items-center gap-2">
+                    <span className="shrink-0 font-medium text-muted-foreground">
+                      {t("coding.subagent.workspacePathHeading")}
+                    </span>
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-foreground/85"
+                      title={wsPath}
+                    >
+                      {compactHomePath(wsPath)}
+                    </span>
+                    <CopyTextButton text={wsPath} label={t("coding.subagent.copyWorkspacePath")} />
+                  </div>
+                ))}
+                {subagent.transcriptPath && (
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 font-medium text-muted-foreground">
+                      {t("coding.subagent.transcriptHeading")}
+                    </span>
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-muted-foreground"
+                      title={subagent.transcriptPath}
+                    >
+                      {compactHomePath(subagent.transcriptPath)}
+                    </span>
+                    <CopyTextButton
+                      text={subagent.transcriptPath}
+                      label={t("coding.subagent.copyTranscriptPath")}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             {subagent.prompt && (
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-muted-foreground">

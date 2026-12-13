@@ -76,6 +76,7 @@ import { wrapInjectedSkillsBlock } from "../shared/skills.ts";
 import { AgentBridge, type AgentLaunch, type AgentProcessBridge } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
+import { AgySubagentWatcher } from "./agy-subagent-watcher.ts";
 import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
 import { CodexAcpBridge, cloneCodexModes } from "./codex-acp-bridge.ts";
@@ -933,12 +934,21 @@ export class AgentCenter {
   readonly #pending = new Map<string, PendingPermissionEntry>();
   /** 后台探测 Antigravity 套餐标签时临时静默的会话 ID，避免无意义通知推送到界面。 */
   readonly #suppressedProbeSessions = new Set<string>();
+  readonly #agySubagentWatcher: AgySubagentWatcher;
   #agyPlanProbeInFlight: Promise<string | undefined> | undefined;
   #nextPermissionId = 1;
   #shuttingDown = false;
 
   constructor(options: AgentCenterOptions) {
     this.#options = options;
+    this.#agySubagentWatcher = new AgySubagentWatcher({
+      onNotification: (parentSessionId, childSessionId, notification) => {
+        if (this.#shuttingDown || this.#suppressedProbeSessions.has(parentSessionId)) return;
+        this.#subagentParents.set(childSessionId, parentSessionId);
+        this.#sessionOwners.set(childSessionId, "agy");
+        this.#emit({ kind: "sessionUpdate", presetId: "agy", notification });
+      },
+    });
   }
 
   /**
@@ -1347,6 +1357,7 @@ export class AgentCenter {
   }
 
   #cleanupSessionMemory(sessionId: string): void {
+    this.#agySubagentWatcher.stopParentSession(sessionId);
     this.#sessionOwners.delete(sessionId);
     this.#sessionModelIds.delete(sessionId);
     this.#grokSessionModes.delete(sessionId);
@@ -1684,6 +1695,7 @@ export class AgentCenter {
 
   async shutdown(): Promise<void> {
     this.#shuttingDown = true;
+    this.#agySubagentWatcher.stopAll();
     const shutdowns: Promise<void>[] = [];
     for (const slot of this.#slots.values()) {
       clearTimeout(slot.restartTimer);
@@ -1926,6 +1938,9 @@ export class AgentCenter {
       }
       this.#options.usageTracker?.onSessionUpdate(notification);
       this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
+      if (slot.presetId === "agy") {
+        this.#agySubagentWatcher.observeSessionUpdate(notification, launchPreset.args);
+      }
       this.#maybeEmitMetaContextUsage(slot, notification);
     });
 
@@ -2029,6 +2044,9 @@ export class AgentCenter {
   }
 
   #onSlotClosed(slot: AgentSlot, reason: string): void {
+    if (slot.presetId === "agy") {
+      this.#agySubagentWatcher.stopAll();
+    }
     for (const listener of slot.transport.closes) listener(reason);
     slot.client = undefined;
     slot.initialized = undefined;

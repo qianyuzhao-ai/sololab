@@ -231,7 +231,7 @@ v3.0 去掉了旧的 44px 左侧功能栏，把全部导航统一收进一根 `2
 
 ## 7. 基础组件与浮层规范
 
-`apps/web/src/components/ui/` 和 `apps/web/src/hooks/` 已收归项目自有维护并纳入 Biome 检查。**需要改基础视觉时直接改这里的原语组件，不再在业务层套壳覆盖样式。** 新增通用业务组件放 `apps/web/src/components/` 并附带 `*.stories.tsx`。
+`apps/web/src/components/ui/` 和 `apps/web/src/hooks/` 已收归项目自有维护并纳入 Biome 检查。**需要改基础视觉时直接改这里的原语组件，不再在业务层套壳覆盖样式。** 新增通用业务组件放 `apps/web/src/components/`，界面样式与交互调整优先在 `apps/ui-lab` 中实时预览验收。
 
 ### 7.1 菜单与下拉（DropdownMenu / ContextMenu / Select / Command / Popover）
 

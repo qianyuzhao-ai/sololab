@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SidebarToggleIcon } from "../components/sidebar-toggle-icons.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Kbd, KbdGroup } from "../components/ui/kbd.tsx";
 import {
@@ -156,20 +157,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 /**
  * 全宽 44px 顶部窗口外框栏：
- * - 左栏展开时，折叠按钮停在左侧栏宽度最右缘（与旧版 `SidebarTopBar` 位置一致），并随拖拽实时对齐；
- * - 左栏收起时，展开按钮退到 macOS 红黄绿交通灯右侧（桌面端 `pl-20`），可附带额外左侧控件；
+ * - 左栏开关按钮固定在 macOS 红黄绿交通灯右侧（桌面端 `pl-20`），展开或收起左栏时位置保持不变，方便原地连续点击；
  * - 中间留白作为原生窗口拖拽区（`data-drag-region`）；
  * - 右侧放置页面级常驻操作区（如 Coding 的右侧栏快捷功能按钮与常驻开关）。
  */
 export function WindowTopBar({
-  sidebarWidth,
-  sidebarSlotRef,
+  sidebarWidth: _sidebarWidth,
+  sidebarSlotRef: _sidebarSlotRef,
   leftExtra,
   rightActions,
 }: {
-  /** 左栏展开时的像素宽度，用来把折叠按钮贴齐到左侧栏右边缘。 */
+  /** 保留入参签名兼容各页面调用，固定位置方案不再随侧栏宽度移动按钮。 */
   sidebarWidth?: number;
-  /** 左栏拖拽调整宽度时同步更新顶栏左槽宽度的 ref，避免拖拽过程中触发重渲染。 */
   sidebarSlotRef?: Ref<HTMLDivElement>;
   leftExtra?: ReactNode;
   rightActions?: ReactNode;
@@ -180,14 +179,12 @@ export function WindowTopBar({
     <div
       data-drag-region
       data-surface="sidebar"
-      className="flex h-11 shrink-0 items-center justify-between gap-2 pr-2 select-none"
+      className="flex h-12 shrink-0 items-center justify-between gap-2 pt-1.5 pr-2 select-none"
     >
       <div
-        ref={sidebarOpen ? sidebarSlotRef : undefined}
-        style={sidebarOpen && sidebarWidth ? { width: `${sidebarWidth}px` } : undefined}
-        className={`flex h-full shrink-0 items-center ${
-          sidebarOpen ? "justify-end pr-2.5" : "justify-start gap-1"
-        } ${isDesktop ? "pl-20" : "pl-2.5"}`}
+        className={`flex h-full shrink-0 items-center justify-start gap-1 ${
+          isDesktop ? "pl-[82px]" : "pl-2.5"
+        }`}
       >
         <div className="flex shrink-0 items-center gap-1" data-no-drag>
           <ShellButton
@@ -195,7 +192,7 @@ export function WindowTopBar({
             shortcut="["
             onClick={() => setSidebarOpen(!sidebarOpen)}
           >
-            <PanelLeft />
+            <SidebarToggleIcon side="left" open={sidebarOpen} />
           </ShellButton>
           {leftExtra}
         </div>

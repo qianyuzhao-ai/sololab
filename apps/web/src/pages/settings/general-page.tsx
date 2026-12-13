@@ -21,6 +21,7 @@ import {
   type CodingFontSize,
   type ContentWidth,
   getCodingFontSizeOption,
+  type MenuStyle,
   type Preferences,
   type ScrollbarVisibility,
   setPreferences,
@@ -211,6 +212,37 @@ export function GeneralPage() {
               ))}
             </SelectContent>
           </Select>
+        </SettingRow>
+
+        <SettingRow
+          title={t("settings.general.menuStyle.title")}
+          description={t("settings.general.menuStyle.description")}
+        >
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label={t("settings.general.menuStyle.title")}
+            value={preferences.menuStyle}
+            onValueChange={(nextStyle) =>
+              nextStyle && change({ menuStyle: nextStyle as MenuStyle })
+            }
+          >
+            {(
+              [
+                ["system", t("settings.general.menuStyle.system")],
+                ["sololab", t("settings.general.menuStyle.sololab")],
+              ] as const
+            ).map(([value, label]) => (
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                aria-label={label}
+                className="h-7 px-2.5 text-xs"
+              >
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </SettingRow>
       </SettingsGroup>
 
