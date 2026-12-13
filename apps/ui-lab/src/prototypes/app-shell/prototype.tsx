@@ -241,28 +241,8 @@ export function AppShellPrototype() {
           )}
         </div>
 
-        {/* 右侧 6 个工具快捷按钮 + 竖线 + 右栏开关（复刻 CodingWorkspace） */}
+        {/* 右侧：仅保留右栏开关 */}
         <div className="flex items-center gap-0.5">
-          {RIGHT_TOOL_ORDER.map((toolId) => {
-            const meta = RIGHT_TOOL_META[toolId];
-            const Icon = meta.icon;
-            const active = rightOpen && activeRightTool === toolId;
-            return (
-              <Button
-                key={toolId}
-                size="icon-sm"
-                variant="ghost"
-                aria-pressed={active}
-                data-active={active ? "true" : undefined}
-                onClick={() => handleOpenRightTool(toolId)}
-                title={meta.label}
-                className={active ? "bg-sidebar-accent text-sidebar-accent-foreground" : undefined}
-              >
-                <Icon className="size-4" />
-              </Button>
-            );
-          })}
-          <span className="mx-1 h-4 w-px bg-sidebar-border" />
           <Button
             size="icon-sm"
             variant="ghost"
