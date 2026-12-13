@@ -81,10 +81,10 @@ const PRICE_RULES: readonly PriceRule[] = [
     match: /grok/i,
     price: { inputPerM: 2.0, outputPerM: 6.0, cachedReadPerM: 0.5, cachedWritePerM: 2.0 },
   },
-  // OpenAI GPT / o 系列
+  // OpenAI GPT / Codex / o 系列
   {
-    label: "OpenAI GPT-5 / 4.1 / o3 / o4",
-    match: /gpt-5|gpt-4\.1|o3|o4/i,
+    label: "OpenAI GPT-6 / GPT-5 / Codex / o3 / o4",
+    match: /gpt-6|gpt-5|gpt-4\.1|codex|o3|o4/i,
     price: { inputPerM: 2.5, outputPerM: 10.0, cachedReadPerM: 0.25, cachedWritePerM: 2.5 },
   },
   {

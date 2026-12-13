@@ -1,0 +1,15 @@
+/*
+ * 直接引入主应用真实样式入口，并在其后引入 overrides.css（用于随手做全局 CSS 变量或样式实验）。
+ * 同时扫描 apps/web/src 和本子项目的 src（含 src/overrides），确保所有 Tailwind 工具类都能生成。
+ */
+@import "../../web/src/styles.css";
+@import "./overrides.css";
+
+@source "../../web/src";
+@source ".";
+
+/* 浏览器里没有 Electron 原生 vibrancy 毛玻璃底板，补上 --sidebar 底色防止深色模式透出浏览器默认白底 */
+html:root[data-platform="macos"],
+html:root[data-platform="macos"] body {
+  background-color: var(--sidebar);
+}

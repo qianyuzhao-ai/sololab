@@ -76,8 +76,10 @@ import { wrapInjectedSkillsBlock } from "../shared/skills.ts";
 import { AgentBridge, type AgentLaunch, type AgentProcessBridge } from "./agent-bridge.ts";
 import type { AgentConfigStore } from "./agent-config.ts";
 import { type AgentSessionsStateStore, sessionStateKey } from "./agent-sessions-state.ts";
+import { AgySubagentWatcher } from "./agy-subagent-watcher.ts";
 import { BROWSER_MCP_NAME } from "./browser-mcp.ts";
 import { CANVAS_MCP_NAME } from "./canvas-mcp.ts";
+import { CodexAcpBridge, cloneCodexModes } from "./codex-acp-bridge.ts";
 import { mt } from "./i18n/index.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
@@ -168,6 +170,10 @@ export type AgentCenterOptions = {
   piExtensionDir?: string;
   /** 测试用：覆盖 Pi 会话目录。 */
   piSessionsDir?: string;
+  /** 可选：Codex 服务端推送实时配额变更通知时的回调。 */
+  onCodexRateLimitsUpdated?: (payload: unknown) => void;
+  /** 可选：从 Antigravity 会话 `_meta.antigravity.tier` 自动识别出套餐标签时的回调。 */
+  onAgyPlanLabelDetected?: (planLabel: string) => void;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
   restartDelaysMs?: number[];
   stableMs?: number;
@@ -284,12 +290,39 @@ export function extractInitialModes(
 ): SessionModeState | undefined {
   if (!initialized) return undefined;
   if (presetId === "grok") return cloneGrokModes("default");
+  if (presetId === "codex") return cloneCodexModes("default");
   if (presetId === "pi") return clonePiModes("default");
   return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 从 Antigravity CLI（`agy acp`）的 `_meta.antigravity.tier` 提取简洁的套餐标签
+ * （例如 `Google AI Ultra` → `Ultra`、`g1-pro-tier` → `Pro`）。
+ */
+export function extractAgyPlanLabelFromMeta(meta: unknown): string | undefined {
+  if (!isRecord(meta)) return undefined;
+  const agy = meta.antigravity;
+  if (!isRecord(agy)) return undefined;
+  const tier = agy.tier;
+  if (!isRecord(tier)) return undefined;
+
+  const rawName = typeof tier.name === "string" ? tier.name.trim() : "";
+  const rawId = typeof tier.id === "string" ? tier.id.trim() : "";
+  const combined = `${rawName} ${rawId}`.toLowerCase();
+
+  if (/\bultra\b|ultra[-_]tier/.test(combined)) return "Ultra";
+  if (/\bpro\b|pro[-_]tier/.test(combined)) return "Pro";
+  if (/\bfree\b|free[-_]tier/.test(combined)) return "Free";
+
+  if (rawName) {
+    const shortened = rawName.replace(/^google\s+(?:one\s+)?ai\s+/i, "").trim();
+    return shortened || rawName;
+  }
+  return undefined;
 }
 
 const MEMORY_MCP_TOOL_NAME_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
@@ -899,11 +932,23 @@ export class AgentCenter {
   readonly #toolCallsById = new Map<string, ToolCallSnapshot>();
   readonly #listeners = new Set<(event: AgentEvent) => void>();
   readonly #pending = new Map<string, PendingPermissionEntry>();
+  /** 后台探测 Antigravity 套餐标签时临时静默的会话 ID，避免无意义通知推送到界面。 */
+  readonly #suppressedProbeSessions = new Set<string>();
+  readonly #agySubagentWatcher: AgySubagentWatcher;
+  #agyPlanProbeInFlight: Promise<string | undefined> | undefined;
   #nextPermissionId = 1;
   #shuttingDown = false;
 
   constructor(options: AgentCenterOptions) {
     this.#options = options;
+    this.#agySubagentWatcher = new AgySubagentWatcher({
+      onNotification: (parentSessionId, childSessionId, notification) => {
+        if (this.#shuttingDown || this.#suppressedProbeSessions.has(parentSessionId)) return;
+        this.#subagentParents.set(childSessionId, parentSessionId);
+        this.#sessionOwners.set(childSessionId, "agy");
+        this.#emit({ kind: "sessionUpdate", presetId: "agy", notification });
+      },
+    });
   }
 
   /**
@@ -1114,6 +1159,7 @@ export class AgentCenter {
       this.#injectedSkillsBySession.set(response.sessionId, skillsPrompt);
     }
     this.#sessionOwners.set(response.sessionId, presetId);
+    this.#reportAgyPlanLabel(presetId, response._meta);
     this.#recordSessionModels(
       presetId,
       response.sessionId,
@@ -1132,6 +1178,7 @@ export class AgentCenter {
   }
 
   async loadSession(params: AgentLoadSessionParams): Promise<LoadSessionResponse> {
+    this.#suppressedProbeSessions.delete(params.sessionId);
     const targetPresetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
     const { client, presetId } = await this.#ensureClient(targetPresetId);
     const { mcpServers, nativeCliNames } = await this.#mcpServers(presetId, params.cwd);
@@ -1145,6 +1192,7 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(params.sessionId, presetId);
+    this.#reportAgyPlanLabel(presetId, response._meta);
     this.#recordSessionModels(
       presetId,
       params.sessionId,
@@ -1177,6 +1225,7 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(response.sessionId, presetId);
+    this.#reportAgyPlanLabel(presetId, response._meta);
     this.#recordSessionModels(
       presetId,
       response.sessionId,
@@ -1308,6 +1357,7 @@ export class AgentCenter {
   }
 
   #cleanupSessionMemory(sessionId: string): void {
+    this.#agySubagentWatcher.stopParentSession(sessionId);
     this.#sessionOwners.delete(sessionId);
     this.#sessionModelIds.delete(sessionId);
     this.#grokSessionModes.delete(sessionId);
@@ -1523,6 +1573,65 @@ export class AgentCenter {
     return [];
   }
 
+  /** 若内置 Codex 桥接正在运行，直接复用该长连接查询配额，避免重复拉起子进程。 */
+  async readCodexRateLimits(): Promise<unknown | undefined> {
+    const bridge = this.#slots.get("codex")?.bridge;
+    if (!(bridge instanceof CodexAcpBridge) || !bridge.running) return undefined;
+    return bridge.readRateLimits();
+  }
+
+  /**
+   * 主动探测 Antigravity 订阅套餐标签（供菜单栏配额冷启动或首次刷新自动识别）。
+   * `agy usage --json` 与 `initialize` 不返回套餐等级，因此复用现有 `agy acp` 长连接，
+   * 对一条已有历史会话调用无消息回放、不新建磁盘目录的 `session/resume` 读取 `_meta.antigravity.tier`。
+   */
+  probeAgyPlanLabel(): Promise<string | undefined> {
+    if (this.#agyPlanProbeInFlight) return this.#agyPlanProbeInFlight;
+    const run = (async (): Promise<string | undefined> => {
+      if (this.#shuttingDown) return undefined;
+      const snapshot = await this.#options.config.load();
+      if (!snapshot.enabledPresets.some((preset) => preset.id === "agy")) {
+        return undefined;
+      }
+      const { client } = await this.#ensureClient("agy");
+      const caps = this.#slots.get("agy")?.initialized?.agentCapabilities?.sessionCapabilities;
+      if (!caps?.list || !caps?.resume) return undefined;
+
+      const listed = await this.#runRpc("agy", () => client.listSessions({}));
+      const target =
+        listed.sessions.find((session) => !this.#sessionModelIds.has(session.sessionId)) ??
+        listed.sessions[0];
+      if (!target) return undefined;
+
+      const shouldSuppress = !this.#sessionModelIds.has(target.sessionId);
+      if (shouldSuppress) {
+        this.#suppressedProbeSessions.add(target.sessionId);
+      }
+      try {
+        const resumed = await this.#runRpc("agy", () =>
+          client.resumeSession({
+            sessionId: target.sessionId,
+            cwd: target.cwd || this.#scratchCwd(),
+            mcpServers: [],
+          }),
+        );
+        this.#reportAgyPlanLabel("agy", resumed._meta);
+        return extractAgyPlanLabelFromMeta(resumed._meta);
+      } finally {
+        if (shouldSuppress) {
+          const timer = setTimeout(() => {
+            this.#suppressedProbeSessions.delete(target.sessionId);
+          }, 1_000);
+          timer.unref?.();
+        }
+      }
+    })().finally(() => {
+      this.#agyPlanProbeInFlight = undefined;
+    });
+    this.#agyPlanProbeInFlight = run;
+    return run;
+  }
+
   getConfig(): Promise<AgentConfigSnapshot> {
     return this.#options.config.load();
   }
@@ -1586,6 +1695,7 @@ export class AgentCenter {
 
   async shutdown(): Promise<void> {
     this.#shuttingDown = true;
+    this.#agySubagentWatcher.stopAll();
     const shutdowns: Promise<void>[] = [];
     for (const slot of this.#slots.values()) {
       clearTimeout(slot.restartTimer);
@@ -1618,7 +1728,18 @@ export class AgentCenter {
             extensionDir: this.#options.piExtensionDir,
             sessionsDir: this.#options.piSessionsDir,
           })
-        : new AgentBridge({ onMessage, onClose });
+        : presetId === "codex"
+          ? new CodexAcpBridge({
+              onMessage,
+              onClose,
+              clientInfo: {
+                name: this.#options.clientInfo.name,
+                title: this.#options.clientInfo.title ?? undefined,
+                version: this.#options.clientInfo.version,
+              },
+              onRateLimitsUpdated: this.#options.onCodexRateLimitsUpdated,
+            })
+          : new AgentBridge({ onMessage, onClose });
     const slot: AgentSlot = {
       presetId,
       bridge,
@@ -1770,6 +1891,7 @@ export class AgentCenter {
     });
 
     client.onSessionUpdate((notification) => {
+      if (this.#suppressedProbeSessions.has(notification.sessionId)) return;
       this.#sessionOwners.set(notification.sessionId, slot.presetId);
       if (notification.update.sessionUpdate === "subagent_update") {
         const childId = notification.update.sessionId;
@@ -1816,6 +1938,9 @@ export class AgentCenter {
       }
       this.#options.usageTracker?.onSessionUpdate(notification);
       this.#emit({ kind: "sessionUpdate", presetId: slot.presetId, notification });
+      if (slot.presetId === "agy") {
+        this.#agySubagentWatcher.observeSessionUpdate(notification, launchPreset.args);
+      }
       this.#maybeEmitMetaContextUsage(slot, notification);
     });
 
@@ -1905,6 +2030,7 @@ export class AgentCenter {
 
     slot.initialized = initialized;
     slot.preset = launchPreset;
+    this.#reportAgyPlanLabel(slot.presetId, initialized._meta);
     slot.modelContextSizes.clear();
     if (isRecord(initialized._meta) && isRecord(initialized._meta.modelState)) {
       extractModelContextSizesFromRaw(
@@ -1918,6 +2044,9 @@ export class AgentCenter {
   }
 
   #onSlotClosed(slot: AgentSlot, reason: string): void {
+    if (slot.presetId === "agy") {
+      this.#agySubagentWatcher.stopAll();
+    }
     for (const listener of slot.transport.closes) listener(reason);
     slot.client = undefined;
     slot.initialized = undefined;
@@ -2172,6 +2301,14 @@ export class AgentCenter {
       pendingPermissions: this.pendingPermissions(),
       scratchCwd: this.#scratchCwd(),
     };
+  }
+
+  #reportAgyPlanLabel(presetId: AgentPresetId, meta: unknown): void {
+    if (presetId !== "agy" || !this.#options.onAgyPlanLabelDetected) return;
+    const label = extractAgyPlanLabelFromMeta(meta);
+    if (label) {
+      this.#options.onAgyPlanLabelDetected(label);
+    }
   }
 
   #setSlotState(slot: AgentSlot, state: AgentConnectionState, reason?: string): void {

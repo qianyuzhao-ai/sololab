@@ -8,7 +8,6 @@
  * 4. 底部多 Tab 明细表（请求日志 / 按 Agent / 按模型 / 定价），菜单栏设置收进右上角弹出层。
  */
 import type {
-  SubscriptionTier,
   UsageDailyPoint,
   UsagePriceItem,
   UsageRange,
@@ -311,39 +310,7 @@ export function UsageSettingsPage() {
                 {t("settings.usage.menuBarDesc")}
               </span>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <Select
-                disabled={!settings.menuBarEnabled}
-                value={settings.subscriptionTier}
-                onValueChange={(value) =>
-                  value &&
-                  void updateSettings({
-                    subscriptionTier: value as SubscriptionTier,
-                  })
-                }
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-label={t("settings.usage.tierBadge")}
-                  className="w-32 bg-background text-xs font-medium dark:bg-background"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper" align="end">
-                  <SelectItem value="ultra" className="text-xs">
-                    Ultra
-                  </SelectItem>
-                  <SelectItem value="pro" className="text-xs">
-                    Pro
-                  </SelectItem>
-                  <SelectItem value="free" className="text-xs">
-                    Free
-                  </SelectItem>
-                  <SelectItem value="none" className="text-xs">
-                    {t("settings.usage.tierNone")}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="flex shrink-0 items-center">
               <Switch
                 aria-label={t("settings.usage.menuBarToggle")}
                 checked={settings.menuBarEnabled}

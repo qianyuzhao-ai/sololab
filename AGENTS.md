@@ -4,7 +4,7 @@
 
 当前处于 **v2.x** 系列（已发布 v2.1.0），包含：
 
-- **Coding 工作台**：基于标准 ACP 协议（默认接本机官方 Antigravity CLI `agy acp`，支持切换 `codex-acp`、`claude-code-acp`、内置 Pi Coding Agent RPC→ACP 桥接及其他 ACP Agent），带终端、内置浏览器、Git 分支管理、执行计划与桌面通知。
+- **Coding 工作台**：基于标准 ACP 协议（默认接本机官方 Antigravity CLI `agy acp`，支持切换 Grok Build、内置 Codex App-Server→ACP 桥接、内置 Pi Coding Agent RPC→ACP 桥接及其他 ACP Agent），带终端、内置浏览器、Git 分支管理、执行计划与桌面通知。
 - **本地笔记、画布与记忆**：SQLite + BlockNote 笔记（带独立 AI）、Excalidraw 画布、跨项目个人记忆中心。
 - **插件、MCP 与 Skills**：独立插件页，内置 4 个本机 MCP（`sololab_browser` / `sololab_canvas` / `sololab_memory` / `sololab_notes`），支持外部 stdio/HTTP MCP（含 OAuth 2.1）与全局 `~/.agents/skills`。
 - **语音与截屏**：AudioWorklet 实时流式语音转写、全局截屏标注与原位文字翻译。
@@ -19,7 +19,7 @@
 
 ## 代码与依赖规范
 
-- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，Storybook 等工具还不兼容）。
+- 用 pnpm 管理 monorepo。Node 22 以上，TypeScript 6.0（先别升 7，部分周边工具还不兼容）。
 - 新装依赖一律写死版本号：`pnpm add --save-exact`。
 - 新依赖选发布满两周的版本，太新的先不用。依赖升级交给 Renovate（`renovate.json`），规则保持一致。
 - 相对路径 import 要带 `.ts` 后缀（比如 `./messages.ts`），这样 Node 能直接运行 TS 文件。
@@ -33,7 +33,7 @@
 - `pnpm install`：装依赖（同时通过 `prepare` 启用 `.githooks/pre-push` 本地推送前检查）
 - `pnpm dev:desktop`：启动网页前端和 Mac 客户端（Electron）。别和 `pnpm dev` 同时开，端口会撞
 - `pnpm dev`：只启动网页前端（http://localhost:5173），在浏览器里看界面用（无 ACP Agent、终端等本机能力）
-- `pnpm storybook`：启动组件展示页（http://localhost:6006）
+- `pnpm dev:ui`：启动独立 UI 实验台（http://localhost:5174），通过影子覆写与模拟桌面 API 在浏览器里快速迭代界面与交互
 - `pnpm lint` / `pnpm lint:fix`：Biome 代码与格式检查 / 自动修复
 - `pnpm typecheck`：所有子项目跑类型检查
 - `pnpm test`：所有子项目跑单元测试
@@ -62,5 +62,5 @@
 - 业务组件优先用 shadcn 语义色：`background`、`foreground`、`primary`、`muted`、`accent`、`destructive`、`border`……语义色里没有的（比如 diff 增删改、警告）用 Tailwind 自带色板并配 `dark:`（增 `text-green-600 dark:text-green-400`，删 `text-red-600 dark:text-red-400`，改/警告 `text-amber-600 dark:text-amber-400`），不要写死颜色值。
 - 深浅色靠 `<html>` 上的 `.dark` class 切换（`src/lib/preferences.ts` 负责加减），危险按钮用 `bg-destructive text-white`。
 - Mac App 启动时会挂 `data-platform="macos"`，禁止选择界面标签；全局滚动条统一为极简细条（自动隐藏）样式；可用按钮和菜单项统一用手形光标。消息等需要复制的正文容器加 `data-selectable`，输入框默认可选，不要给整块侧栏或工具栏加该标记。
-- 新增界面样式前先找现有组件及其变体；新写的通用组件放 `apps/web/src/components/` 并附带 `*.stories.tsx`。
+- 新增界面样式前先找现有组件及其变体；新写的通用组件放 `apps/web/src/components/`，界面交互实验优先在 `apps/ui-lab` 预览验证。
 - `apps/web/src/components/ui/`（及 `src/hooks/`）已收归项目自有基础组件并纳入 Biome 检查，调整视觉样式时直接修改对应组件，不再额外套一层；仅 `src/lib/utils.ts`、`src/lib/highlighter.tsx` 保持上游排除。如再跑 `shadcn add`，检查 `package.json` 把新加依赖改回满两周、写死的版本。

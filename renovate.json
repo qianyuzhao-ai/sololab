@@ -17,7 +17,7 @@
   },
   "packageRules": [
     {
-      "description": "TypeScript 先留在 6.x：7.0 去掉了老的 JS 编程接口，Storybook 等工具还不兼容",
+      "description": "TypeScript 先留在 6.x：7.0 去掉了老的 JS 编程接口，部分周边工具还不兼容",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
     },
@@ -41,11 +41,6 @@
       "description": "Tailwind 的几个包版本必须一致",
       "matchPackageNames": ["tailwindcss", "@tailwindcss/**"],
       "groupName": "Tailwind"
-    },
-    {
-      "description": "Storybook 的几个包版本必须一致",
-      "matchPackageNames": ["storybook", "@storybook/**"],
-      "groupName": "Storybook"
     },
     {
       "description": "React 和类型定义一起升",

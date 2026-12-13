@@ -1,24 +1,23 @@
 /**
  * 用量与配额界面的纯格式化与计算函数（菜单栏 Popover 与设置用量页共用）。
  */
-import type { AppLocale, QuotaWindow, SubscriptionTier } from "@sololab/desktop/api";
+import type { AppLocale, QuotaProviderId, QuotaWindow } from "@sololab/desktop/api";
 import { getLocale, tFor } from "./i18n/index.ts";
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-const WINDOW_DURATION_MS: Record<QuotaWindow, number> = {
+const WINDOW_DURATION_MS: Partial<Record<QuotaWindow, number>> = {
   "5h": 5 * HOUR_MS,
   weekly: 7 * DAY_MS,
 };
 
-export function tierLabel(tier: SubscriptionTier | undefined): string | null {
-  if (tier === "ultra") return "Ultra";
-  if (tier === "pro") return "Pro";
-  if (tier === "free") return "Free";
-  return null;
-}
-
-export function quotaGroupTitle(name: string, locale: AppLocale = getLocale()): string {
+export function quotaGroupTitle(
+  name: string,
+  locale: AppLocale = getLocale(),
+  providerId?: QuotaProviderId,
+): string {
+  if (providerId === "codex") return name;
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
@@ -28,7 +27,12 @@ export function quotaGroupTitle(name: string, locale: AppLocale = getLocale()): 
 }
 
 /** 菜单栏紧凑行用的短分组名，避免单行排版被长标题挤占。 */
-export function quotaGroupShortTitle(name: string, locale: AppLocale = getLocale()): string {
+export function quotaGroupShortTitle(
+  name: string,
+  locale: AppLocale = getLocale(),
+  providerId?: QuotaProviderId,
+): string {
+  if (providerId === "codex") return name;
   const lower = name.toLowerCase();
   if (lower.includes("gemini")) return "Gemini";
   if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
@@ -37,13 +41,51 @@ export function quotaGroupShortTitle(name: string, locale: AppLocale = getLocale
   return name;
 }
 
-export function quotaWindowLabel(window: QuotaWindow, locale: AppLocale = getLocale()): string {
-  return tFor(locale, window === "5h" ? "usage.window.5h" : "usage.window.weekly");
+export function quotaWindowLabel(
+  window: QuotaWindow,
+  locale: AppLocale = getLocale(),
+  windowDurationMins?: number,
+): string {
+  if (window === "5h" || windowDurationMins === 300) {
+    return tFor(locale, "usage.window.5h");
+  }
+  if (window === "weekly" || windowDurationMins === 10080) {
+    return tFor(locale, "usage.window.weekly");
+  }
+  if (
+    typeof windowDurationMins === "number" &&
+    Number.isFinite(windowDurationMins) &&
+    windowDurationMins > 0
+  ) {
+    const mins = Math.round(windowDurationMins);
+    if (mins >= 1440 && mins % 1440 === 0) {
+      return tFor(locale, "usage.window.days", { days: mins / 1440 });
+    }
+    if (mins >= 60 && mins % 60 === 0) {
+      return tFor(locale, "usage.window.hours", { hours: mins / 60 });
+    }
+    return tFor(locale, "usage.window.minutes", { minutes: mins });
+  }
+  return tFor(locale, "usage.window.weekly");
 }
 
-/** 菜单栏紧凑行用的短周期标记（5h / 7d）。 */
-export function quotaWindowShortLabel(window: QuotaWindow): string {
-  return window === "5h" ? "5h" : "7d";
+/** 菜单栏紧凑行用的短周期标记（如 5h / 7d / 30d）。 */
+export function quotaWindowShortLabel(window: QuotaWindow, windowDurationMins?: number): string {
+  if (
+    typeof windowDurationMins === "number" &&
+    Number.isFinite(windowDurationMins) &&
+    windowDurationMins > 0
+  ) {
+    const mins = Math.round(windowDurationMins);
+    if (mins >= 1440 && mins % 1440 === 0) return `${mins / 1440}d`;
+    if (mins >= 60 && mins % 60 === 0) return `${mins / 60}h`;
+    if (mins >= 1440) return `${Math.round(mins / 1440)}d`;
+    if (mins >= 60) return `${Math.round(mins / 60)}h`;
+    return `${mins}m`;
+  }
+  if (window === "5h") return "5h";
+  if (window === "weekly") return "7d";
+  return "—";
 }
 
 export function formatRemainingPercent(fraction: number): number {
@@ -58,13 +100,21 @@ export function remainingTimeRatio(
   window: QuotaWindow,
   resetTime: string | null,
   nowMs: number,
+  windowDurationMins?: number,
 ): number | null {
   if (!resetTime) return null;
   const resetMs = Date.parse(resetTime);
   if (!Number.isFinite(resetMs)) return null;
+  const durationMs =
+    typeof windowDurationMins === "number" &&
+    Number.isFinite(windowDurationMins) &&
+    windowDurationMins > 0
+      ? windowDurationMins * MINUTE_MS
+      : WINDOW_DURATION_MS[window];
+  if (!durationMs) return null;
   const remainingMs = resetMs - nowMs;
   if (remainingMs <= 0) return 0;
-  return Math.min(1, Math.max(0, remainingMs / WINDOW_DURATION_MS[window]));
+  return Math.min(1, Math.max(0, remainingMs / durationMs));
 }
 
 export function formatResetCountdown(

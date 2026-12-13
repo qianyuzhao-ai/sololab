@@ -20,7 +20,7 @@ export const APP_SCHEME = "app";
 export const APP_HOST = "sololab";
 export const APP_URL = `${APP_SCHEME}://${APP_HOST}/`;
 
-/** 界面不连外网（图片除外）；Codex、终端这些都走 IPC。 */
+/** 界面不连外网（图片除外）；ACP Agent、终端这些都走 IPC。 */
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",

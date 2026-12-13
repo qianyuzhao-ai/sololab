@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client", "node"],
+    // 让 src/overrides 下的覆写文件保留原有的相对路径 import 时，能无缝回退解析到 ../web/src
+    "rootDirs": ["./src/overrides", "../web/src"],
+    "paths": {
+      "@/*": ["./src/overrides/*", "../web/src/*"],
+      "@lab/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "vite.config.ts"]
+}

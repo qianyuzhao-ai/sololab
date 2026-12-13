@@ -327,11 +327,12 @@ export {
 export type { UpdatePhase, UpdateState } from "./updater.ts";
 export type {
   ActiveUsageTask,
+  ProviderQuotaSnapshot,
   QuotaBucket,
   QuotaGroup,
+  QuotaProviderId,
   QuotaSnapshot,
   QuotaWindow,
-  SubscriptionTier,
   UsageDailyPoint,
   UsageEvent,
   UsageFilter,

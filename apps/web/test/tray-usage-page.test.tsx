@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DesktopApi, QuotaSnapshot, UsageEvent, UsageSettings } from "@sololab/desktop/api";
+import type { DesktopApi, QuotaSnapshot, UsageEvent } from "@sololab/desktop/api";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,6 @@ const hoisted = vi.hoisted(() => {
   const listeners = new Set<(event: UsageEvent) => void>();
   const getQuota = vi.fn<() => Promise<QuotaSnapshot>>();
   const refreshQuota = vi.fn<() => Promise<QuotaSnapshot>>();
-  const settings = vi.fn<() => Promise<UsageSettings>>();
   const resizeTray = vi.fn<(height: number) => Promise<void>>();
   const openDetails = vi.fn<() => Promise<void>>();
   const startScreenshot = vi.fn<() => Promise<void>>();
@@ -18,7 +17,6 @@ const hoisted = vi.hoisted(() => {
     usage: {
       getQuota,
       refreshQuota,
-      settings,
       resizeTray,
       openDetails,
       onEvent: vi.fn((listener: (event: UsageEvent) => void) => {
@@ -35,7 +33,6 @@ const hoisted = vi.hoisted(() => {
     listeners,
     getQuota,
     refreshQuota,
-    settings,
     resizeTray,
     openDetails,
     startScreenshot,
@@ -87,11 +84,9 @@ describe("TrayUsagePage", () => {
     hoisted.listeners.clear();
     hoisted.getQuota.mockReset();
     hoisted.refreshQuota.mockReset();
-    hoisted.settings.mockReset();
     hoisted.resizeTray.mockReset();
     hoisted.openDetails.mockReset();
     hoisted.startScreenshot.mockReset();
-    hoisted.settings.mockResolvedValue({ menuBarEnabled: true, subscriptionTier: "ultra" });
     hoisted.resizeTray.mockResolvedValue(undefined);
 
     host = document.createElement("div");
@@ -199,5 +194,72 @@ describe("TrayUsagePage", () => {
     });
 
     expect(host.textContent).toContain("正在同步…");
+  });
+
+  it("多 Agent 配额同时展示 Antigravity 与 Codex（含 30d 周期与 Free 套餐标签）", async () => {
+    const reset30d = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
+    hoisted.getQuota.mockResolvedValue({
+      groups: [],
+      fetchedAt: 2000,
+      syncing: false,
+      providers: [
+        {
+          providerId: "agy",
+          name: "Antigravity",
+          planLabel: "Ultra",
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                {
+                  id: "gemini-5h",
+                  name: "Five Hour Limit Remaining",
+                  window: "5h",
+                  windowDurationMins: 300,
+                  remainingFraction: 0.85,
+                  resetTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+                },
+              ],
+            },
+          ],
+          fetchedAt: 2000,
+          syncing: false,
+        },
+        {
+          providerId: "codex",
+          name: "Codex",
+          planLabel: "Free",
+          groups: [
+            {
+              name: "Codex",
+              buckets: [
+                {
+                  id: "codex-primary-43200m",
+                  name: "Primary Limit",
+                  window: "custom",
+                  windowDurationMins: 43200,
+                  remainingFraction: 1,
+                  resetTime: reset30d,
+                },
+              ],
+            },
+          ],
+          fetchedAt: 2000,
+          syncing: false,
+        },
+      ],
+    });
+
+    await act(async () => {
+      root.render(<TrayUsagePage />);
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).toContain("Antigravity");
+    expect(host.textContent).toContain("Ultra");
+    expect(host.textContent).toContain("Codex");
+    expect(host.textContent).toContain("Free");
+    expect(host.textContent).toContain("30d");
+    expect(host.textContent).toContain("100%");
   });
 });

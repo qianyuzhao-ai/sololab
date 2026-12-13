@@ -5,6 +5,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuPortal,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
@@ -15,6 +16,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -36,6 +38,8 @@ export type RowAction = {
   separatorBefore?: boolean;
   /** 可选勾选态（主要用于排序、分组等选项子菜单）。 */
   checked?: boolean;
+  /** 可选右侧灰色快捷键提示文字（例如 R / P / A）。 */
+  shortcut?: string;
   /** 可选二级子菜单（例如 Copy > / Fork > / Split >）。 */
   children?: RowAction[];
 };
@@ -50,6 +54,7 @@ function renderContextAction(action: RowAction): ReactNode {
     destructive,
     separatorBefore,
     checked,
+    shortcut,
     children,
   } = action;
   const content =
@@ -58,9 +63,16 @@ function renderContextAction(action: RowAction): ReactNode {
         <ContextMenuSubTrigger disabled={disabled}>
           {Icon && <Icon />} {label}
         </ContextMenuSubTrigger>
-        <ContextMenuSubContent className="w-max min-w-40 whitespace-nowrap">
-          {children.map(renderContextAction)}
-        </ContextMenuSubContent>
+        <ContextMenuPortal>
+          <ContextMenuSubContent
+            data-menu-kind="row-action"
+            sideOffset={4}
+            alignOffset={-5}
+            className="z-51 w-max min-w-44 whitespace-nowrap"
+          >
+            {children.map(renderContextAction)}
+          </ContextMenuSubContent>
+        </ContextMenuPortal>
       </ContextMenuSub>
     ) : (
       <ContextMenuItem
@@ -70,6 +82,9 @@ function renderContextAction(action: RowAction): ReactNode {
       >
         {Icon && <Icon />}
         <span className="flex-1">{label}</span>
+        {shortcut && (
+          <span className="ml-4 font-sans text-xs text-muted-foreground/80">{shortcut}</span>
+        )}
         {checked && <Check className="ml-2 size-3.5" />}
       </ContextMenuItem>
     );
@@ -91,6 +106,7 @@ function renderDropdownAction(action: RowAction): ReactNode {
     destructive,
     separatorBefore,
     checked,
+    shortcut,
     children,
   } = action;
   const content =
@@ -99,9 +115,16 @@ function renderDropdownAction(action: RowAction): ReactNode {
         <DropdownMenuSubTrigger disabled={disabled}>
           {Icon && <Icon />} {label}
         </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="w-max min-w-40 whitespace-nowrap">
-          {children.map(renderDropdownAction)}
-        </DropdownMenuSubContent>
+        <DropdownMenuPortal>
+          <DropdownMenuSubContent
+            data-menu-kind="row-action"
+            sideOffset={4}
+            alignOffset={-5}
+            className="z-51 w-max min-w-44 whitespace-nowrap"
+          >
+            {children.map(renderDropdownAction)}
+          </DropdownMenuSubContent>
+        </DropdownMenuPortal>
       </DropdownMenuSub>
     ) : (
       <DropdownMenuItem
@@ -111,6 +134,9 @@ function renderDropdownAction(action: RowAction): ReactNode {
       >
         {Icon && <Icon />}
         <span className="flex-1">{label}</span>
+        {shortcut && (
+          <span className="ml-4 font-sans text-xs text-muted-foreground/80">{shortcut}</span>
+        )}
         {checked && <Check className="ml-2 size-3.5" />}
       </DropdownMenuItem>
     );
@@ -120,6 +146,15 @@ function renderDropdownAction(action: RowAction): ReactNode {
       {content}
     </RowItem>
   );
+}
+
+function keepInlineRenameFocus(event: Event) {
+  if (
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.dataset.inlineRenameInput === "true"
+  ) {
+    event.preventDefault();
+  }
 }
 
 /** 右键这一行时弹出同样的操作。children 必须是能接 ref 的单个元素。 */
@@ -137,7 +172,11 @@ export function RowContextMenu({
       <ContextMenuTrigger asChild disabled={disabled || !actions.length}>
         {children}
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-max min-w-44 whitespace-nowrap">
+      <ContextMenuContent
+        data-menu-kind="row-action"
+        onCloseAutoFocus={keepInlineRenameFocus}
+        className="w-max min-w-44 whitespace-nowrap"
+      >
         {actions.map(renderContextAction)}
       </ContextMenuContent>
     </ContextMenu>
@@ -174,7 +213,46 @@ export function RowMenuButton({
           <TriggerIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-max min-w-44 whitespace-nowrap">
+      <DropdownMenuContent
+        align="end"
+        data-menu-kind="row-action"
+        onCloseAutoFocus={keepInlineRenameFocus}
+        className="w-max min-w-44 whitespace-nowrap"
+      >
+        {actions.map(renderDropdownAction)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** 用自定义触发元素弹出与行尾「…」菜单完全一致的下拉操作菜单（如点击聊天顶栏标题）。 */
+export function RowDropdownMenu({
+  actions,
+  align = "start",
+  disabled = false,
+  onCloseAutoFocus,
+  children,
+}: {
+  actions: RowAction[];
+  align?: "start" | "center" | "end";
+  disabled?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={disabled || !actions.length}>
+        {children}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align={align}
+        data-menu-kind="row-action"
+        onCloseAutoFocus={(event) => {
+          keepInlineRenameFocus(event);
+          onCloseAutoFocus?.(event);
+        }}
+        className="w-max min-w-44 whitespace-nowrap"
+      >
         {actions.map(renderDropdownAction)}
       </DropdownMenuContent>
     </DropdownMenu>
