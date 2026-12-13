@@ -182,6 +182,7 @@ export function CodingSidebarList({
                   active={activeSessionId === item.info.sessionId}
                   openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
                   indent={false}
+                  hidePinIcon
                   disabled={disabled}
                   dropPosition={sDrop}
                   actions={sActions}
@@ -681,6 +682,7 @@ function SidebarSessionRow({
   active,
   openInSplit,
   indent,
+  hidePinIcon = false,
   disabled,
   dropPosition,
   actions,
@@ -700,6 +702,7 @@ function SidebarSessionRow({
   active: boolean;
   openInSplit: boolean;
   indent: boolean;
+  hidePinIcon?: boolean;
   disabled: boolean;
   dropPosition?: "before" | "after";
   actions: RowAction[];
@@ -773,7 +776,7 @@ function SidebarSessionRow({
               />
             ) : null}
 
-            {item.pinned && (
+            {item.pinned && !hidePinIcon && (
               <Pin
                 aria-label={t("coding.sidebar.pinnedChatAria")}
                 className="size-3 shrink-0 text-text-tertiary"

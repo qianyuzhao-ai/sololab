@@ -478,7 +478,7 @@ export function createMockAgentApi(): AgentApi {
   ];
 
   const sessionMeta: Record<string, AgentSessionMeta> = {
-    "sess-full-workflow": {
+    "agy:sess-full-workflow": {
       presetId: "agy",
       sessionId: "sess-full-workflow",
       pinned: true,
@@ -718,7 +718,11 @@ export function createMockAgentApi(): AgentApi {
     async deleteSession({ sessionId }) {
       activeSessions = activeSessions.filter((s) => s.sessionId !== sessionId);
       archivedSessions = archivedSessions.filter((s) => s.sessionId !== sessionId);
-      delete sessionMeta[sessionId];
+      for (const key of Object.keys(sessionMeta)) {
+        if (sessionMeta[key]?.sessionId === sessionId) {
+          delete sessionMeta[key];
+        }
+      }
     },
     async prompt({ sessionId, prompt, presetId }) {
       const targetPreset = presetId ?? activePresetId;
@@ -795,8 +799,10 @@ export function createMockAgentApi(): AgentApi {
       return { ...sessionMeta };
     },
     async updateSessionMeta(params) {
-      const existing = sessionMeta[params.sessionId] ?? {
-        presetId: params.presetId ?? activePresetId,
+      const targetPresetId = params.presetId ?? activePresetId;
+      const key = `${targetPresetId}:${params.sessionId}`;
+      const existing = sessionMeta[key] ?? {
+        presetId: targetPresetId,
         sessionId: params.sessionId,
       };
       const updated: AgentSessionMeta = {
@@ -812,7 +818,11 @@ export function createMockAgentApi(): AgentApi {
           : {}),
         ...(params.lastPromptAt !== undefined ? { lastPromptAt: params.lastPromptAt } : {}),
       };
-      sessionMeta[params.sessionId] = updated;
+      if (updated.customTitle || updated.pinned || updated.lastPromptAt) {
+        sessionMeta[key] = updated;
+      } else {
+        delete sessionMeta[key];
+      }
       return updated;
     },
     async listProjects() {
