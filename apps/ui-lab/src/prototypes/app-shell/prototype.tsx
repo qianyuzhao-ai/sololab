@@ -1,32 +1,79 @@
+import type {
+  AgentPresetId,
+  AgentSessionInfo,
+  AgentSessionMeta,
+  ArchivedAgentSession,
+  RequestPermissionOutcome,
+} from "@sololab/desktop/api";
 import {
+  Archive,
+  ArchiveRestore,
   Camera,
-  ChevronDown,
-  ChevronRight,
   Columns2,
   Folder,
-  FolderPlus,
-  GitBranch,
   NotebookPen,
   PenTool,
-  Plus,
+  Pin,
+  PinOff,
   Settings,
-  SlidersHorizontal,
-  Sparkles,
   SquarePen,
-  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Composer } from "@/components/composer.tsx";
+import { type DragEvent, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable.tsx";
-import { codingContentWidthClass, usePreferences } from "@/lib/preferences.ts";
-import { CodingTimeline } from "@/pages/coding/coding-timeline.tsx";
-import { MOCK_PROJECTS, MOCK_SESSIONS, type MockSession, type RightToolId } from "./mock-data.ts";
-import { RIGHT_TOOL_META, RIGHT_TOOL_ORDER, RightPanelPreview } from "./right-panel-preview.tsx";
+import { projectDisplayName } from "@/lib/coding/project-grouping.ts";
+import {
+  buildSidebarViewModel,
+  DEFAULT_SIDEBAR_VIEW_PREFS,
+  reorderList,
+  type SidebarSessionItem,
+  type SidebarViewPrefs,
+} from "@/lib/coding/sidebar-view.ts";
+import {
+  type ChatPane,
+  closePane,
+  collapseToSinglePane,
+  countPanes,
+  createInitialWorkspace,
+  type DropZone,
+  getFocusedPane,
+  getVisibleSessionIds,
+  MAX_SPLIT_PANES,
+  movePane,
+  openDraftInPane,
+  openSessionInPane,
+  type SplitWorkspaceState,
+  setFocusedPane,
+  splitPane,
+  updateBranchSizes,
+  updatePaneDraft,
+} from "@/lib/coding/split-layout.ts";
+import { CodingSidebarList } from "@/pages/coding/coding-sidebar-list.tsx";
+import {
+  CHAT_DRAG_MIME,
+  type ChatDragPayload,
+  CodingSplitView,
+  type PaneMeta,
+} from "@/pages/coding/coding-split-view.tsx";
+import type { RowAction } from "@/pages/coding/row-actions.tsx";
+import { CodingPaneView } from "./coding-pane-view.tsx";
+import {
+  MOCK_ACTIVE_SESSIONS,
+  MOCK_AGENT_LABELS,
+  MOCK_ARCHIVED_SESSIONS,
+  MOCK_AVAILABLE_AGENTS,
+  MOCK_PROJECT_GIT_META,
+  MOCK_PROJECTS,
+  MOCK_SESSION_APPROVALS,
+  MOCK_SESSION_META,
+  MOCK_SESSION_STATES,
+  type RightToolId,
+} from "./mock-data.ts";
+import { RightPanelView, type RightTab } from "./right-panel-preview.tsx";
 import { SidebarLeftIcon, SidebarRightIcon } from "./shell-icons.tsx";
 import "./shell.css";
 
@@ -34,170 +81,436 @@ type FrameMode = "fill" | "macos-window";
 type MainModule = "coding" | "notes" | "canvas";
 
 /**
- * 1:1 复刻 SoloLab 主窗口外壳（AppShell + WindowTopBar + CodingWorkspace 三栏框架）。
- * 改外壳布局、圆角、外框留白、导航结构或配色层次时直接改这个目录，完全不碰 apps/web。
+ * 1:1 复刻 SoloLab 主窗口外壳，并完整接入 Coding 页面的真实组件：
+ * - 左栏：CodingSidebarList（真实项目分组、筛选、排序、归档、置顶、拖拽分屏）
+ * - 中栏：CodingSplitView（真实单屏/分屏/拖拽落区）+ CodingPaneView（MessageScroller、CodingTurnNav、CodingTimeline、Composer、Slash/Mention、ContextPopover）
+ * - 右栏：CodingPanelHeader（真实标签栏）+ RightPanelLauncher + DiffFileSection + FileTreeRow
  */
 export function AppShellPrototype() {
-  const prefs = usePreferences();
+  const idSeq = useRef(10);
+  const nextId = (prefix: string) => {
+    idSeq.current += 1;
+    return `${prefix}-${idSeq.current}`;
+  };
 
-  // 外壳交互状态（与 apps/web 保持一致）
+  // 外壳控制态
   const [frameMode, setFrameMode] = useState<FrameMode>("fill");
   const [showTrafficLights, setShowTrafficLights] = useState(true);
   const [activeModule, setActiveModule] = useState<MainModule>("coding");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const [splitMode, setSplitMode] = useState(false);
 
-  // 左侧项目折叠与会话选中状态
-  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
-  const [activeSessionId, setActiveSessionId] = useState<string>(
-    MOCK_SESSIONS[0]?.id ?? "sess-shell",
+  // 左侧栏真实投影引擎状态
+  const [sidebarPrefs, setSidebarPrefs] = useState<SidebarViewPrefs>(DEFAULT_SIDEBAR_VIEW_PREFS);
+  const [projects] = useState(MOCK_PROJECTS);
+  const [pinnedProjects, setPinnedProjects] = useState<string[]>(["/Users/hugo/Developer/sololab"]);
+  const [manualProjectOrder, setManualProjectOrder] = useState<string[]>(() =>
+    MOCK_PROJECTS.map((item) => item.path),
   );
-  const [secondarySessionId] = useState<string>(MOCK_SESSIONS[1]?.id ?? "sess-refactor");
+  const [activeSessions, setActiveSessions] = useState<AgentSessionInfo[]>(MOCK_ACTIVE_SESSIONS);
+  const [archivedSessions, setArchivedSessions] =
+    useState<ArchivedAgentSession[]>(MOCK_ARCHIVED_SESSIONS);
+  const [sessionMeta, setSessionMeta] =
+    useState<Record<string, AgentSessionMeta>>(MOCK_SESSION_META);
+  const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(
+    () => new Set(["sess-markdown"]),
+  );
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
+    () =>
+      new Set([
+        "project:/Users/hugo/Developer/sololab",
+        "project:/Users/hugo/Developer/design-kit",
+        "repo:/Users/hugo/Developer/sololab",
+        "repo:/Users/hugo/Developer/design-kit",
+        "agent:agy",
+        "agent:codex",
+        "agent:claude",
+        "status:approval",
+        "status:running",
+        "status:unread",
+        "status:pinned",
+        "status:other",
+      ]),
+  );
+
+  // 中栏真实分屏工作区状态
+  const [workspace, setWorkspace] = useState<SplitWorkspaceState>(() =>
+    createInitialWorkspace({
+      id: "pane-1",
+      content: {
+        kind: "session",
+        sessionId: "sess-shell",
+        cwd: "/Users/hugo/Developer/sololab",
+        project: "/Users/hugo/Developer/sololab",
+        presetId: "agy",
+      },
+    }),
+  );
+  const [draggingPayload, setDraggingPayload] = useState<ChatDragPayload | null>(null);
+  const [resolvedPermissionIds, setResolvedPermissionIds] = useState<Set<string>>(() => new Set());
+  const [sessionStates, setSessionStates] = useState(MOCK_SESSION_STATES);
 
   // 右侧多标签页状态
-  const [rightTabs, setRightTabs] = useState<RightToolId[]>(["terminal", "git", "files"]);
-  const [activeRightTool, setActiveRightTool] = useState<RightToolId>("terminal");
+  const [rightTabs, setRightTabs] = useState<RightTab[]>([
+    { id: "tab-git", kind: "git" },
+    { id: "tab-files", kind: "files" },
+    { id: "tab-terminal", kind: "terminal" },
+  ]);
+  const [activeRightTabId, setActiveRightTabId] = useState<string>("tab-git");
 
-  // 底部输入框草稿
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
+  const pendingApprovalSessionIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const [sessionId, list] of Object.entries(MOCK_SESSION_APPROVALS)) {
+      if (list.some((item) => !resolvedPermissionIds.has(item.requestId))) {
+        ids.add(sessionId);
+      }
+    }
+    return ids;
+  }, [resolvedPermissionIds]);
 
-  const activeSession = useMemo(
-    () => MOCK_SESSIONS.find((s) => s.id === activeSessionId) ?? MOCK_SESSIONS[0],
-    [activeSessionId],
+  const sidebarSessionSummaries = useMemo(() => {
+    const map: Record<string, { title?: string; updatedAt?: string; isRunning?: boolean }> = {};
+    for (const [sessionId, state] of Object.entries(sessionStates)) {
+      const running = state.turns.some((turn) => turn.status === "inProgress");
+      map[sessionId] = { isRunning: running };
+    }
+    return map;
+  }, [sessionStates]);
+
+  const viewModel = useMemo(
+    () =>
+      buildSidebarViewModel({
+        prefs: sidebarPrefs,
+        savedProjects: projects,
+        pinnedProjects,
+        manualProjectOrder,
+        activeSessions,
+        archivedSessions,
+        sessionMeta,
+        sessionStates: sidebarSessionSummaries,
+        pendingApprovalSessionIds,
+        unreadSessionIds,
+        projectGitMeta: MOCK_PROJECT_GIT_META,
+        agentLabels: MOCK_AGENT_LABELS,
+      }),
+    [
+      activeSessions,
+      archivedSessions,
+      manualProjectOrder,
+      pendingApprovalSessionIds,
+      pinnedProjects,
+      projects,
+      sessionMeta,
+      sidebarPrefs,
+      sidebarSessionSummaries,
+      unreadSessionIds,
+    ],
   );
-  const secondarySession = useMemo(
-    () => MOCK_SESSIONS.find((s) => s.id === secondarySessionId) ?? MOCK_SESSIONS[1],
-    [secondarySessionId],
-  );
-  const activeProject = useMemo(
-    () => MOCK_PROJECTS.find((p) => p.id === activeSession?.projectId) ?? MOCK_PROJECTS[0],
-    [activeSession],
-  );
 
-  const contentWidthClass = codingContentWidthClass(prefs.codingContentWidth);
+  const focusedPane = getFocusedPane(workspace);
+  const activeSessionId =
+    focusedPane?.content.kind === "session" ? focusedPane.content.sessionId : undefined;
+  const openInSplitIds = useMemo(() => getVisibleSessionIds(workspace), [workspace]);
+  const paneCount = countPanes(workspace.root);
+  const isSplit = paneCount > 1;
+  const canSplitDrag = paneCount < MAX_SPLIT_PANES;
 
-  const handleOpenRightTool = (tool: RightToolId) => {
-    setRightTabs((prev) => (prev.includes(tool) ? prev : [...prev, tool]));
-    setActiveRightTool(tool);
-    setRightOpen(true);
+  const findSessionInfo = (
+    sessionId: string,
+  ): { title?: string | null; presetId?: AgentPresetId } | undefined =>
+    activeSessions.find((s) => s.sessionId === sessionId) ??
+    archivedSessions.find((s) => s.sessionId === sessionId);
+
+  const openSession = (item: SidebarSessionItem) => {
+    setActiveModule("coding");
+    setUnreadSessionIds((prev) => {
+      if (!prev.has(item.info.sessionId)) return prev;
+      const next = new Set(prev);
+      next.delete(item.info.sessionId);
+      return next;
+    });
+    setWorkspace(
+      (prev) =>
+        openSessionInPane(prev, prev.focusedPaneId, {
+          sessionId: item.info.sessionId,
+          cwd: item.info.cwd,
+          project: item.projectPath,
+          presetId: item.presetId,
+        }).state,
+    );
   };
 
-  const handleCloseRightTab = (tool: RightToolId) => {
-    setRightTabs((prev) => {
-      const next = prev.filter((item) => item !== tool);
-      if (next.length === 0) {
-        setRightOpen(false);
-        return ["terminal"];
+  const openNewDraft = (projectPath: string | null) => {
+    setActiveModule("coding");
+    setWorkspace((prev) =>
+      openDraftInPane(prev, prev.focusedPaneId, {
+        key: nextId("draft"),
+        project: projectPath,
+        presetId: "agy",
+      }),
+    );
+  };
+
+  const toggleSplitPreview = () => {
+    setActiveModule("coding");
+    setWorkspace((prev) => {
+      if (countPanes(prev.root) > 1) {
+        return collapseToSinglePane(prev, prev.focusedPaneId);
       }
-      if (activeRightTool === tool) {
-        setActiveRightTool(next[next.length - 1] ?? "terminal");
-      }
-      return next;
+      const secondSession =
+        activeSessions.find((s) => s.sessionId !== activeSessionId) ?? activeSessions[0];
+      if (!secondSession) return prev;
+      return splitPane(
+        prev,
+        prev.focusedPaneId,
+        "right",
+        {
+          id: nextId("pane"),
+          content: {
+            kind: "session",
+            sessionId: secondSession.sessionId,
+            cwd: secondSession.cwd,
+            project: secondSession.cwd,
+            presetId: secondSession.presetId,
+          },
+        },
+        nextId("split"),
+      );
     });
   };
 
-  const renderChatPane = (session: MockSession | undefined, compactHeader: boolean) => {
-    if (!session) return null;
-    const project = MOCK_PROJECTS.find((p) => p.id === session.projectId);
-    return (
-      <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-background">
-        {/* 单屏 / 分屏卡片顶栏（与 apps/web 保持 h-10 = 40px） */}
-        <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3.5 text-xs">
-          <div className="flex min-w-0 items-center gap-1.5">
-            {compactHeader ? (
-              <span
-                className={`size-1.5 shrink-0 rounded-full ${
-                  session.status === "running" ? "bg-status-progress" : "bg-muted-foreground/40"
-                }`}
-              />
-            ) : (
-              <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-            )}
-            <span className="shrink-0 font-medium text-muted-foreground">{project?.name}</span>
-            <span className="text-muted-foreground/50">/</span>
-            <span className="truncate font-medium text-foreground">{session.title}</span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <span className="hidden items-center gap-1 rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground sm:inline-flex">
-              <GitBranch className="size-3" />
-              {session.branch}
-            </span>
-            {!compactHeader && (
-              <Button
-                size="icon-xs"
-                variant={splitMode ? "secondary" : "ghost"}
-                onClick={() => setSplitMode((prev) => !prev)}
-                title="切换单屏 / 左右分屏"
-              >
-                <Columns2 className="size-3.5" />
-              </Button>
-            )}
-          </div>
-        </header>
-
-        {/* 中央对话流 + 底部悬浮输入区 */}
-        <section
-          data-coding-text-scale=""
-          className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
-        >
-          <div className="coding-message-viewport min-h-0 flex-1 overflow-y-auto">
-            <div
-              className={`mx-auto w-full px-9 pt-6 pb-40 transition-[max-width] ${contentWidthClass}`}
-              data-selectable=""
-            >
-              <CodingTimeline items={session.items} isRunning={session.status === "running"} />
-            </div>
-          </div>
-
-          {/* 底部渐隐遮罩 + 真实 Composer 输入框 + 模型/模式工具条 */}
-          <footer className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
-            <div className={`w-full px-9 pb-3 transition-[max-width] ${contentWidthClass}`}>
-              <div className="h-8 bg-linear-to-t from-background to-transparent" />
-              <div className="pointer-events-auto bg-background">
-                <Composer
-                  variant="coding"
-                  value={draft}
-                  onChange={(next) => setDraft(next)}
-                  onSend={() => {
-                    if (!draft.trim()) return;
-                    setSending(true);
-                    window.setTimeout(() => {
-                      setSending(false);
-                      setDraft("");
-                    }, 600);
-                  }}
-                  onStop={() => setSending(false)}
-                  generating={sending}
-                  placeholder="输入指令或 @ 引用文件、/ 触发斜杠命令…"
-                />
-                <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-accent hover:text-foreground">
-                      <Sparkles className="size-3" />
-                      Antigravity
-                    </span>
-                    <span className="rounded-md px-1.5 py-0.5 hover:bg-accent hover:text-foreground">
-                      Gemini 4 Neon · High
-                    </span>
-                    <span className="rounded-md px-1.5 py-0.5 hover:bg-accent hover:text-foreground">
-                      Agent
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 font-mono">
-                    <span className="inline-block size-2.5 rounded-full border-2 border-muted-foreground/40 border-t-foreground" />
-                    <span>24%</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </footer>
-        </section>
-      </div>
-    );
+  const handleQuickArchive = (info: AgentSessionInfo) => {
+    setActiveSessions((prev) => prev.filter((item) => item.sessionId !== info.sessionId));
+    setArchivedSessions((prev) => [
+      {
+        presetId: info.presetId ?? "agy",
+        sessionId: info.sessionId,
+        cwd: info.cwd,
+        title: info.title ?? undefined,
+        updatedAt: info.updatedAt ?? undefined,
+        archivedAt: new Date().toISOString(),
+      },
+      ...prev.filter((item) => item.sessionId !== info.sessionId),
+    ]);
   };
+
+  const handleQuickUnarchive = (info: AgentSessionInfo) => {
+    setArchivedSessions((prev) => prev.filter((item) => item.sessionId !== info.sessionId));
+    setActiveSessions((prev) => [
+      info,
+      ...prev.filter((item) => item.sessionId !== info.sessionId),
+    ]);
+  };
+
+  const handleTogglePinSession = (sessionId: string, presetId: AgentPresetId = "agy") => {
+    setSessionMeta((prev) => {
+      const current = prev[sessionId];
+      const nextPinned = !current?.pinned;
+      return {
+        ...prev,
+        [sessionId]: {
+          ...current,
+          presetId: current?.presetId ?? presetId,
+          sessionId,
+          pinned: nextPinned,
+          pinnedAt: nextPinned ? new Date().toISOString() : undefined,
+        },
+      };
+    });
+  };
+
+  const handleStartDrag = (payload: ChatDragPayload, event: DragEvent<HTMLElement>) => {
+    event.dataTransfer.setData(CHAT_DRAG_MIME, JSON.stringify(payload));
+    event.dataTransfer.effectAllowed = "move";
+    setDraggingPayload(payload);
+  };
+
+  const handleDropOnPane = (targetPaneId: string, zone: DropZone) => {
+    const payload = draggingPayload;
+    setDraggingPayload(null);
+    if (!payload) return;
+
+    setWorkspace((prev) => {
+      if (payload.kind === "pane") {
+        return movePane(prev, payload.paneId, targetPaneId, zone, nextId("split"));
+      }
+      if (payload.kind === "sidebar-session") {
+        const sessionContent = payload.session;
+        if (zone === "center") {
+          return openSessionInPane(prev, targetPaneId, sessionContent).state;
+        }
+        return splitPane(
+          prev,
+          targetPaneId,
+          zone,
+          { id: nextId("pane"), content: { kind: "session", ...sessionContent } },
+          nextId("split"),
+        );
+      }
+      const draftContent = {
+        key: nextId("draft"),
+        project: payload.project,
+        presetId: "agy" as const,
+      };
+      if (zone === "center") {
+        return openDraftInPane(prev, targetPaneId, draftContent);
+      }
+      return splitPane(
+        prev,
+        targetPaneId,
+        zone,
+        { id: nextId("pane"), content: { kind: "draft", ...draftContent } },
+        nextId("split"),
+      );
+    });
+  };
+
+  const getPaneMeta = (pane: ChatPane): PaneMeta => {
+    if (pane.content.kind === "draft") {
+      return {
+        title: "新对话",
+        projectLabel: pane.content.project ? projectDisplayName(pane.content.project) : undefined,
+        projectPath: pane.content.project ?? undefined,
+      };
+    }
+    if (pane.content.kind === "empty") {
+      return { title: "空白窗格" };
+    }
+    const info = findSessionInfo(pane.content.sessionId);
+    const projectPath = pane.content.project ?? pane.content.cwd;
+    const isRunning = Boolean(sidebarSessionSummaries[pane.content.sessionId]?.isRunning);
+    return {
+      title: info?.title ?? pane.content.sessionId,
+      projectLabel: projectDisplayName(projectPath),
+      projectPath,
+      indicator: pendingApprovalSessionIds.has(pane.content.sessionId)
+        ? "approval"
+        : isRunning
+          ? "running"
+          : undefined,
+    };
+  };
+
+  const handleRespondPermission = async (requestId: string, _outcome: RequestPermissionOutcome) => {
+    setResolvedPermissionIds((prev) => new Set(prev).add(requestId));
+  };
+
+  const handleSendInPane = (pane: ChatPane, text: string) => {
+    if (pane.content.kind !== "session") {
+      const newSessionId = nextId("sess");
+      const cwd =
+        pane.content.kind === "draft" && pane.content.project
+          ? pane.content.project
+          : "/Users/hugo/Developer/sololab";
+      const presetId: AgentPresetId = pane.content.kind === "draft" ? pane.content.presetId : "agy";
+      const newInfo: AgentSessionInfo = {
+        sessionId: newSessionId,
+        cwd,
+        title: text.slice(0, 28),
+        updatedAt: new Date().toISOString(),
+        presetId,
+      };
+      setActiveSessions((prev) => [newInfo, ...prev]);
+      setSessionStates((prev) => ({
+        ...prev,
+        [newSessionId]: {
+          turns: [
+            {
+              id: nextId("turn"),
+              status: "completed",
+              startedAtMs: Date.now() - 1200,
+              completedAtMs: Date.now(),
+              items: [
+                { type: "userMessage", id: nextId("u"), blocks: [{ type: "text", text }] },
+                {
+                  type: "agentMessage",
+                  id: nextId("m"),
+                  text: `已收到你在 UI Lab 里的消息：「${text}」。这里直接渲染的是真实的 \`CodingTimeline\` 与 \`Markdown\` 组件。`,
+                  blocks: [],
+                },
+              ],
+            },
+          ],
+          configOptions: [],
+          modes: null,
+          tier: null,
+          availableCommands: [],
+          usage: { used: 12_400, size: 200_000 },
+          usageHistory: [{ turnId: "hist-new", used: 12_400, size: 200_000 }],
+          nextSeq: 10,
+          hydrated: true,
+        },
+      }));
+      setWorkspace(
+        (prev) =>
+          openSessionInPane(prev, pane.id, {
+            sessionId: newSessionId,
+            cwd,
+            project: cwd,
+            presetId,
+          }).state,
+      );
+      return;
+    }
+
+    const sessionId = pane.content.sessionId;
+    setSessionStates((prev) => {
+      const current = prev[sessionId];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [sessionId]: {
+          ...current,
+          turns: [
+            ...current.turns,
+            {
+              id: nextId("turn"),
+              status: "completed",
+              startedAtMs: Date.now() - 800,
+              completedAtMs: Date.now(),
+              items: [
+                { type: "userMessage", id: nextId("u"), blocks: [{ type: "text", text }] },
+                {
+                  type: "agentMessage",
+                  id: nextId("m"),
+                  text: `收到追问：「${text}」。这是 UI Lab 本地模拟的回复，用来验证多轮滚动与右侧 \`CodingTurnNav\` 轮次圆点导航。`,
+                  blocks: [],
+                },
+              ],
+            },
+          ],
+        },
+      };
+    });
+  };
+
+  const focusedMeta = focusedPane ? getPaneMeta(focusedPane) : null;
+  const singlePaneHeader = focusedMeta ? (
+    <header className="flex h-10 shrink-0 items-center justify-between gap-2 px-3.5 select-none">
+      <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
+        {focusedMeta.projectLabel && (
+          <>
+            <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="shrink-0 font-medium text-muted-foreground">
+              {focusedMeta.projectLabel}
+            </span>
+            <span className="text-muted-foreground/50">/</span>
+          </>
+        )}
+        <span className="truncate font-medium text-foreground">{focusedMeta.title}</span>
+      </div>
+
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        onClick={toggleSplitPreview}
+        title="左右分屏"
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <Columns2 className="size-3.5" />
+      </Button>
+    </header>
+  ) : null;
 
   const shellContent = (
     <div
@@ -210,7 +523,6 @@ export function AppShellPrototype() {
         className="flex h-11 shrink-0 items-center justify-between gap-2 px-2.5 select-none"
       >
         <div className="flex items-center gap-1.5">
-          {/* 模拟 macOS 红绿灯窗口控制区 */}
           {showTrafficLights && (
             <div className="mr-3 flex items-center gap-2 pl-1.5" aria-hidden="true">
               <span className="size-3 rounded-full bg-[#ff5f57] ring-1 ring-black/10" />
@@ -232,7 +544,7 @@ export function AppShellPrototype() {
             <Button
               size="icon-sm"
               variant="ghost"
-              onClick={() => setActiveModule("coding")}
+              onClick={() => openNewDraft("/Users/hugo/Developer/sololab")}
               title="新对话"
             >
               <SquarePen className="size-4" />
@@ -240,7 +552,6 @@ export function AppShellPrototype() {
           )}
         </div>
 
-        {/* 右侧：仅保留右栏开关 */}
         <div className="flex items-center gap-0.5">
           <Button
             size="icon-sm"
@@ -256,141 +567,174 @@ export function AppShellPrototype() {
       {/* 2. 主体三栏 ResizablePanelGroup */}
       <div className="min-h-0 flex-1 overflow-hidden">
         <ResizablePanelGroup orientation="horizontal">
-          {/* 左栏：导航入口 + 项目会话列表 + 底部设置/截屏 */}
+          {/* 左栏：顶部导航 + 真实 CodingSidebarList + 底部 SidebarFooterBar */}
           {sidebarOpen && (
             <>
-              <ResizablePanel defaultSize="256px" minSize="210px" maxSize="380px">
-                <aside data-surface="sidebar" className="isolate flex h-full min-h-0 flex-col px-2">
-                  {/* 顶部 3 个主模块入口（新对话 / 笔记 / 画布） */}
-                  <header className="space-y-0.5 pb-2">
-                    <button
+              <ResizablePanel defaultSize="256px" minSize="220px" maxSize="420px">
+                <aside data-surface="sidebar" className="isolate flex h-full min-h-0 flex-col">
+                  <header className="shrink-0 space-y-0.5 px-2 pb-2">
+                    <Button
                       type="button"
-                      data-active={activeModule === "coding" ? "true" : undefined}
-                      onClick={() => setActiveModule("coding")}
-                      className={`flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-sm transition-colors ${
-                        activeModule === "coding"
-                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                          : "hover:bg-sidebar-accent/70"
-                      }`}
+                      variant="ghost"
+                      data-active={
+                        activeModule === "coding" && focusedPane?.content.kind === "draft"
+                          ? "true"
+                          : undefined
+                      }
+                      onClick={() => openNewDraft("/Users/hugo/Developer/sololab")}
+                      className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
                     >
-                      <SquarePen className="size-4 shrink-0" />
+                      <SquarePen />
                       <span>新对话</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
                       data-active={activeModule === "notes" ? "true" : undefined}
                       onClick={() => setActiveModule("notes")}
-                      className={`flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-sm transition-colors ${
-                        activeModule === "notes"
-                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                          : "hover:bg-sidebar-accent/70"
-                      }`}
+                      className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
                     >
-                      <NotebookPen className="size-4 shrink-0" />
+                      <NotebookPen />
                       <span>笔记</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
                       data-active={activeModule === "canvas" ? "true" : undefined}
                       onClick={() => setActiveModule("canvas")}
-                      className={`flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-sm transition-colors ${
-                        activeModule === "canvas"
-                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                          : "hover:bg-sidebar-accent/70"
-                      }`}
+                      className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
                     >
-                      <PenTool className="size-4 shrink-0" />
+                      <PenTool />
                       <span>画布</span>
-                    </button>
+                    </Button>
                   </header>
 
-                  {/* 项目与会话列表 */}
-                  <div className="min-h-0 flex-1 overflow-y-auto pt-1">
-                    <div className="mb-1 flex items-center justify-between px-2 text-xs text-muted-foreground">
-                      <span>项目与对话</span>
-                      <div className="flex items-center gap-0.5">
-                        <Button size="icon-xs" variant="ghost" title="添加项目">
-                          <FolderPlus className="size-3.5" />
-                        </Button>
-                        <Button size="icon-xs" variant="ghost" title="筛选与排序">
-                          <SlidersHorizontal className="size-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      {MOCK_PROJECTS.map((project) => {
-                        const collapsed = Boolean(collapsedProjects[project.id]);
-                        const projectSessions = MOCK_SESSIONS.filter(
-                          (item) => item.projectId === project.id,
-                        );
-                        return (
-                          <div key={project.id}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCollapsedProjects((prev) => ({
-                                  ...prev,
-                                  [project.id]: !prev[project.id],
-                                }))
-                              }
-                              className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
-                            >
-                              {collapsed ? (
-                                <ChevronRight className="size-3.5 shrink-0" />
-                              ) : (
-                                <ChevronDown className="size-3.5 shrink-0" />
-                              )}
-                              <Folder className="size-3.5 shrink-0" />
-                              <span className="truncate">{project.name}</span>
-                            </button>
-
-                            {!collapsed && (
-                              <div className="mt-0.5 space-y-0.5 pl-2">
-                                {projectSessions.map((session) => {
-                                  const selected =
-                                    activeModule === "coding" && session.id === activeSessionId;
-                                  return (
-                                    <button
-                                      key={session.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setActiveModule("coding");
-                                        setActiveSessionId(session.id);
-                                      }}
-                                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
-                                        selected
-                                          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                                          : "hover:bg-sidebar-accent/60"
-                                      }`}
-                                    >
-                                      <span className="flex min-w-0 items-center gap-1.5">
-                                        {session.status === "running" && (
-                                          <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-progress" />
-                                        )}
-                                        {session.status === "unread" && (
-                                          <span className="size-1.5 shrink-0 rounded-full bg-foreground/60" />
-                                        )}
-                                        <span className="truncate">{session.title}</span>
-                                      </span>
-                                      <span className="shrink-0 text-[11px] text-muted-foreground/70">
-                                        {session.updatedAt}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                  {/* 真实 CodingSidebarList（含视图/筛选/排序菜单、右键操作、归档、置顶、拖拽分屏） */}
+                  <div className="min-h-0 flex-1 overflow-y-auto px-2">
+                    <CodingSidebarList
+                      viewModel={viewModel}
+                      prefs={sidebarPrefs}
+                      onChangePrefs={setSidebarPrefs}
+                      availableAgents={MOCK_AVAILABLE_AGENTS}
+                      agentLabels={MOCK_AGENT_LABELS}
+                      unreadCount={unreadSessionIds.size}
+                      expandedGroups={expandedGroups}
+                      onToggleGroup={(groupId) =>
+                        setExpandedGroups((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(groupId)) next.delete(groupId);
+                          else next.add(groupId);
+                          return next;
+                        })
+                      }
+                      loadingProjects={false}
+                      loadingSessions={false}
+                      sessionsError={false}
+                      onRetrySessions={() => {}}
+                      disabled={false}
+                      activeSessionId={activeModule === "coding" ? activeSessionId : undefined}
+                      openInSplitIds={isSplit ? openInSplitIds : undefined}
+                      resolveSessionTitle={(item) => item.info.title || item.info.sessionId}
+                      onPickProject={() => {}}
+                      onOpenSession={openSession}
+                      onNewChatInProject={(projectPath) => openNewDraft(projectPath)}
+                      onNewChatDragStart={(projectPath, event) =>
+                        handleStartDrag(
+                          {
+                            kind: "sidebar-new-chat",
+                            project: projectPath,
+                            title: projectPath ? projectDisplayName(projectPath) : "新对话",
+                          },
+                          event,
+                        )
+                      }
+                      onNewChatDragEnd={() => setDraggingPayload(null)}
+                      onDragSessionStart={(item, event) =>
+                        handleStartDrag(
+                          {
+                            kind: "sidebar-session",
+                            session: {
+                              sessionId: item.info.sessionId,
+                              cwd: item.info.cwd,
+                              project: item.projectPath,
+                              presetId: item.presetId,
+                            },
+                            info: item.info,
+                            title: item.info.title || item.info.sessionId,
+                          },
+                          event,
+                        )
+                      }
+                      onDragSessionEnd={() => setDraggingPayload(null)}
+                      onQuickArchive={handleQuickArchive}
+                      onQuickUnarchive={handleQuickUnarchive}
+                      onReorderProject={(fromPath, toPath, position) =>
+                        setManualProjectOrder((prev) =>
+                          reorderList(prev, fromPath, toPath, position),
+                        )
+                      }
+                      onReorderSession={(fromId, toId, position) =>
+                        setSidebarPrefs((prev) => ({
+                          ...prev,
+                          manualSessionOrder: reorderList(
+                            prev.manualSessionOrder.length > 0
+                              ? prev.manualSessionOrder
+                              : activeSessions.map((s) => s.sessionId),
+                            fromId,
+                            toId,
+                            position,
+                          ),
+                        }))
+                      }
+                      projectActions={(path): RowAction[] => {
+                        const pinned = pinnedProjects.includes(path);
+                        return [
+                          {
+                            key: pinned ? "unpin-project" : "pin-project",
+                            label: pinned ? "取消置顶项目" : "置顶项目",
+                            icon: pinned ? PinOff : Pin,
+                            onSelect: () =>
+                              setPinnedProjects((prev) =>
+                                pinned ? prev.filter((item) => item !== path) : [path, ...prev],
+                              ),
+                          },
+                        ];
+                      }}
+                      sessionActions={(item): RowAction[] => [
+                        {
+                          key: item.pinned ? "unpin-session" : "pin-session",
+                          label: item.pinned ? "取消置顶" : "置顶会话",
+                          icon: item.pinned ? PinOff : Pin,
+                          onSelect: () =>
+                            handleTogglePinSession(item.info.sessionId, item.presetId),
+                        },
+                        item.archived
+                          ? {
+                              key: "unarchive-session",
+                              label: "取消归档",
+                              icon: ArchiveRestore,
+                              onSelect: () => handleQuickUnarchive(item.info),
+                            }
+                          : {
+                              key: "archive-session",
+                              label: "归档会话",
+                              icon: Archive,
+                              onSelect: () => handleQuickArchive(item.info),
+                            },
+                      ]}
+                      onMarkAllRead={() => setUnreadSessionIds(new Set())}
+                      onRefresh={() => {}}
+                    />
                   </div>
 
                   {/* 底部 SidebarFooterBar（h-11 = 44px） */}
-                  <div className="flex h-11 shrink-0 items-center justify-between border-t border-sidebar-border/60 px-1">
-                    <Button size="sm" variant="ghost" className="gap-1.5 text-xs">
-                      <Settings className="size-3.5" />
+                  <div className="flex h-11 shrink-0 items-center justify-between px-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 gap-2 px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    >
+                      <Settings className="size-4 text-text-tertiary" />
                       <span>设置</span>
                       <span className="size-1.5 rounded-full bg-green-500" />
                     </Button>
@@ -404,7 +748,7 @@ export function AppShellPrototype() {
             </>
           )}
 
-          {/* 中栏：主内容浮卡（带 6px 外围窄边 pb-1.5 + pl-1.5/pr-1.5） */}
+          {/* 中栏：真实 CodingSplitView（单屏与多屏各自独立圆角浮卡） */}
           <ResizablePanel minSize="320px">
             <div
               className={`flex h-full min-h-0 flex-col pb-1.5 ${sidebarOpen ? "" : "pl-1.5"} ${
@@ -412,19 +756,82 @@ export function AppShellPrototype() {
               }`}
             >
               {activeModule === "coding" ? (
-                splitMode ? (
-                  <ResizablePanelGroup orientation="horizontal">
-                    <ResizablePanel minSize="260px">
-                      {renderChatPane(activeSession, true)}
-                    </ResizablePanel>
-                    <ResizableHandle variant="gap" />
-                    <ResizablePanel minSize="260px">
-                      {renderChatPane(secondarySession, true)}
-                    </ResizablePanel>
-                  </ResizablePanelGroup>
-                ) : (
-                  renderChatPane(activeSession, false)
-                )
+                <div
+                  className={
+                    isSplit
+                      ? "flex min-h-0 flex-1 overflow-hidden bg-transparent"
+                      : "flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-background"
+                  }
+                >
+                  <CodingSplitView
+                    workspace={workspace}
+                    singlePaneHeader={singlePaneHeader}
+                    draggingPayload={draggingPayload}
+                    canSplitDrag={canSplitDrag}
+                    getPaneMeta={getPaneMeta}
+                    onFocusPane={(paneId) => setWorkspace((prev) => setFocusedPane(prev, paneId))}
+                    onClosePane={(paneId) => setWorkspace((prev) => closePane(prev, paneId))}
+                    onSplitNewDraft={(paneId, position) =>
+                      setWorkspace((prev) =>
+                        splitPane(
+                          prev,
+                          paneId,
+                          position,
+                          {
+                            id: nextId("pane"),
+                            content: {
+                              kind: "draft",
+                              key: nextId("draft"),
+                              project: "/Users/hugo/Developer/sololab",
+                              presetId: "agy",
+                            },
+                          },
+                          nextId("split"),
+                        ),
+                      )
+                    }
+                    onBranchResize={(splitId, sizes) =>
+                      setWorkspace((prev) => updateBranchSizes(prev, splitId, sizes))
+                    }
+                    onStartPaneDrag={(pane, event) =>
+                      handleStartDrag(
+                        { kind: "pane", paneId: pane.id, title: getPaneMeta(pane).title },
+                        event,
+                      )
+                    }
+                    onEndDrag={() => setDraggingPayload(null)}
+                    onDropOnPane={handleDropOnPane}
+                    renderPane={(pane) => {
+                      const sessionId =
+                        pane.content.kind === "session" ? pane.content.sessionId : undefined;
+                      const rawApprovals = sessionId
+                        ? (MOCK_SESSION_APPROVALS[sessionId] ?? [])
+                        : [];
+                      const visibleApprovals = rawApprovals.filter(
+                        (item) => !resolvedPermissionIds.has(item.requestId),
+                      );
+                      return (
+                        <CodingPaneView
+                          pane={pane}
+                          sessionState={sessionId ? sessionStates[sessionId] : undefined}
+                          approvals={visibleApprovals}
+                          onRespondPermission={handleRespondPermission}
+                          onSendMessage={(text) => handleSendInPane(pane, text)}
+                          onChangeDraftProject={(project) =>
+                            setWorkspace((prev) =>
+                              updatePaneDraft(prev, pane.id, (draft) => ({ ...draft, project })),
+                            )
+                          }
+                          onChangeDraftAgent={(presetId) =>
+                            setWorkspace((prev) =>
+                              updatePaneDraft(prev, pane.id, (draft) => ({ ...draft, presetId })),
+                            )
+                          }
+                        />
+                      );
+                    }}
+                  />
+                </div>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-border bg-background p-8 text-center">
                   <div className="text-sm font-medium text-foreground">
@@ -433,75 +840,53 @@ export function AppShellPrototype() {
                       : "Excalidraw 画布主视图（占位）"}
                   </div>
                   <p className="max-w-md text-xs text-muted-foreground">
-                    当前项目：{activeProject?.name} ·
-                    这个占位用于检查切换主模块时外框留白、圆角与顶栏过渡。
+                    这个占位用来核对切换主模块时外框留白、圆角与顶栏过渡。
                   </p>
                   <Button size="xs" variant="outline" onClick={() => setActiveModule("coding")}>
-                    返回 Coding 对话
+                    返回 Coding 工作台
                   </Button>
                 </div>
               )}
             </div>
           </ResizablePanel>
 
-          {/* 右栏：可收起的圆角浮卡 + 多标签页顶栏 */}
+          {/* 右栏：圆角浮卡 + 真实 CodingPanelHeader / 标签栏 / 启动页 / Diff / 文件树 */}
           {rightOpen && (
             <>
               <ResizableHandle variant="gap" />
-              <ResizablePanel defaultSize="360px" minSize="240px" maxSize="65%">
-                <div className="flex h-full min-h-0 pb-1.5 pr-1.5">
+              <ResizablePanel defaultSize="380px" minSize="260px" maxSize="65%">
+                <div className="flex h-full min-h-0 pr-1.5 pb-1.5">
                   <div className="flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-background">
-                    <header className="flex h-10 shrink-0 items-center justify-between gap-1 border-b border-border/60 px-2">
-                      <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-                        {rightTabs.map((toolId) => {
-                          const meta = RIGHT_TOOL_META[toolId];
-                          const Icon = meta.icon;
-                          const active = toolId === activeRightTool;
-                          return (
-                            <div
-                              key={toolId}
-                              className={`group flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors ${
-                                active
-                                  ? "bg-accent font-medium text-foreground"
-                                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setActiveRightTool(toolId)}
-                                className="flex cursor-pointer items-center gap-1.5"
-                              >
-                                <Icon className="size-3.5" />
-                                <span>{meta.label}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleCloseRightTab(toolId)}
-                                className="cursor-pointer rounded p-0.5 opacity-60 hover:bg-background/70 hover:opacity-100"
-                                title={`关闭 ${meta.label}`}
-                              >
-                                <X className="size-3" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          onClick={() => {
-                            const next = RIGHT_TOOL_ORDER.find((id) => !rightTabs.includes(id));
-                            if (next) handleOpenRightTool(next);
-                          }}
-                          title="新建工具标签"
-                        >
-                          <Plus className="size-3.5" />
-                        </Button>
-                      </div>
-                    </header>
-
-                    <div className="min-h-0 flex-1 overflow-hidden">
-                      <RightPanelPreview activeTool={activeRightTool} />
-                    </div>
+                    <RightPanelView
+                      tabs={rightTabs}
+                      activeTabId={activeRightTabId}
+                      onSelectTab={setActiveRightTabId}
+                      onCloseTab={(id) => {
+                        setRightTabs((prev) => {
+                          const next = prev.filter((item) => item.id !== id);
+                          if (next.length === 0) {
+                            setRightOpen(false);
+                            const fallback: RightTab = { id: nextId("tab"), kind: "blank" };
+                            setActiveRightTabId(fallback.id);
+                            return [fallback];
+                          }
+                          if (activeRightTabId === id) {
+                            setActiveRightTabId(next[next.length - 1]?.id ?? next[0]?.id ?? "");
+                          }
+                          return next;
+                        });
+                      }}
+                      onAddBlankTab={() => {
+                        const tab: RightTab = { id: nextId("tab"), kind: "blank" };
+                        setRightTabs((prev) => [...prev, tab]);
+                        setActiveRightTabId(tab.id);
+                      }}
+                      onReplaceTabKind={(id, kind: Exclude<RightToolId, "blank">) => {
+                        setRightTabs((prev) =>
+                          prev.map((tab) => (tab.id === id ? { ...tab, kind } : tab)),
+                        );
+                      }}
+                    />
                   </div>
                 </div>
               </ResizablePanel>
@@ -514,7 +899,7 @@ export function AppShellPrototype() {
 
   return (
     <div className="ui-lab-shell-stage flex h-full min-h-0 flex-col">
-      {/* 原型局部微调条 */}
+      {/* 原型局部控制条 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/50 px-4 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
@@ -548,10 +933,10 @@ export function AppShellPrototype() {
           </Button>
           <Button
             size="xs"
-            variant={splitMode ? "secondary" : "outline"}
-            onClick={() => setSplitMode((prev) => !prev)}
+            variant={isSplit ? "secondary" : "outline"}
+            onClick={toggleSplitPreview}
           >
-            中栏：{splitMode ? "双分屏" : "单屏"}
+            中栏：{isSplit ? `分屏 (${paneCount})` : "单屏"}
           </Button>
           <Button
             size="xs"
@@ -570,7 +955,7 @@ export function AppShellPrototype() {
       {/* 预览舞台 */}
       {frameMode === "macos-window" ? (
         <div className="ui-lab-wallpaper-frame flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-          <div className="h-full max-h-[820px] w-full max-w-[1360px] overflow-hidden rounded-2xl border border-black/15 shadow-2xl dark:border-white/15">
+          <div className="h-full max-h-[840px] w-full max-w-[1400px] overflow-hidden rounded-2xl border border-black/15 shadow-2xl dark:border-white/15">
             {shellContent}
           </div>
         </div>
