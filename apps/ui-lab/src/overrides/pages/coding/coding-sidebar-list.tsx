@@ -119,7 +119,7 @@ export function CodingSidebarList({
   const canReorderProjects = !disabled && (prefs.groupBy === "project" || prefs.groupBy === "repo");
   const canReorderSessions = !disabled && prefs.sortBy === "manual";
 
-  // 除「已归档」与「按状态分组」外，把置顶会话统一提到「项目」分组上方的独立置顶分区，避免藏在折叠项目里或重复高亮。
+  // 除「已归档」与「按状态分组」外，把置顶会话与置顶项目文件夹统一提到「项目」分组上方的独立置顶分区。
   const extractPinnedSection = !prefs.archivedOnly && prefs.groupBy !== "status";
   const pinnedSessions: SidebarSessionItem[] = [];
   const pinnedSessionKeys = new Set<string>();
@@ -140,7 +140,7 @@ export function CodingSidebarList({
     });
   }
 
-  const displayGroups =
+  const dedupedGroups =
     pinnedSessionKeys.size === 0
       ? viewModel.groups
       : viewModel.groups
@@ -152,92 +152,314 @@ export function CodingSidebarList({
           }))
           .filter((group) => group.kind === "project" || group.sessions.length > 0);
 
+  const pinnedGroups = extractPinnedSection
+    ? dedupedGroups.filter((group) => group.kind === "project" && group.pinned)
+    : [];
+  const regularGroups = extractPinnedSection
+    ? dedupedGroups.filter((group) => !(group.kind === "project" && group.pinned))
+    : dedupedGroups;
+
+  const renderGroupItem = (group: SidebarGroup, hidePinIcon = false) => {
+    const isFlat = group.kind === "flat";
+    const isExpanded = isFlat || expandedGroups.has(group.id);
+    const isShowingAll = isFlat || expandedMoreGroups.has(group.id);
+    const visibleLimit = DEFAULT_VISIBLE_SESSIONS;
+    let visibleSessions = isShowingAll ? group.sessions : group.sessions.slice(0, visibleLimit);
+    let hiddenCount = Math.max(0, group.sessions.length - visibleSessions.length);
+    if (!isShowingAll && activeSessionId) {
+      const activeIndex = group.sessions.findIndex(
+        (item) => item.info.sessionId === activeSessionId,
+      );
+      if (activeIndex >= visibleLimit) {
+        visibleSessions = group.sessions;
+        hiddenCount = 0;
+      }
+    }
+
+    const pActions =
+      group.kind === "project" && group.projectPath ? projectActions(group.projectPath) : [];
+    const projectPath = group.projectPath;
+    const dropIndicator =
+      projectPath && projectDropTarget?.path === projectPath
+        ? projectDropTarget.position
+        : undefined;
+
+    return (
+      <li
+        key={group.id}
+        className="min-w-0"
+        onDragOver={(event) => {
+          if (
+            !canReorderProjects ||
+            group.kind !== "project" ||
+            !projectPath ||
+            !event.dataTransfer.types.includes(PROJECT_DRAG_MIME)
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const rect = event.currentTarget.getBoundingClientRect();
+          const position = event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+          setProjectDropTarget({ path: projectPath, position });
+        }}
+        onDragLeave={() => {
+          if (projectDropTarget?.path === projectPath) {
+            setProjectDropTarget(null);
+          }
+        }}
+        onDrop={(event) => {
+          if (!projectPath || !event.dataTransfer.types.includes(PROJECT_DRAG_MIME)) {
+            return;
+          }
+          event.preventDefault();
+          const fromPath = event.dataTransfer.getData(PROJECT_DRAG_MIME);
+          const position = projectDropTarget?.position ?? "before";
+          setProjectDropTarget(null);
+          if (fromPath && fromPath !== projectPath) {
+            onReorderProject(fromPath, projectPath, position);
+          }
+        }}
+      >
+        {!isFlat && (
+          <GroupHeaderRow
+            group={group}
+            expanded={isExpanded}
+            hidePinIcon={hidePinIcon}
+            disabled={disabled}
+            actions={pActions}
+            canDrag={Boolean(canReorderProjects && group.kind === "project" && projectPath)}
+            dropPosition={dropIndicator}
+            onToggle={() => onToggleGroup(group.id, projectPath)}
+            onNewChat={
+              group.kind === "project" && projectPath
+                ? () => onNewChatInProject(projectPath)
+                : group.kind === "projectless"
+                  ? () => onNewChatInProject(null)
+                  : undefined
+            }
+            onNewChatDragStart={
+              group.kind === "project" && projectPath && onNewChatDragStart
+                ? (event) => onNewChatDragStart(projectPath, event)
+                : group.kind === "projectless" && onNewChatDragStart
+                  ? (event) => onNewChatDragStart(null, event)
+                  : undefined
+            }
+            onNewChatDragEnd={onNewChatDragEnd}
+            onDragStart={(event) => {
+              if (!canReorderProjects || group.kind !== "project" || !projectPath) return;
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(PROJECT_DRAG_MIME, projectPath);
+            }}
+            onDragEnd={() => setProjectDropTarget(null)}
+          />
+        )}
+
+        {isExpanded && (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            {group.sessions.length === 0 ? (
+              <p className="px-2.5 py-1 pl-8 text-xs text-muted-foreground">
+                {t("coding.sidebar.emptyProject")}
+              </p>
+            ) : (
+              <ul
+                aria-label={t("coding.sidebar.groupSessionsAria", { label: group.label })}
+                className="flex min-w-0 flex-col gap-0.5"
+              >
+                {visibleSessions.map((item) => {
+                  const sActions = sessionActions(item);
+                  const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
+                  const sDrop =
+                    sessionDropTarget?.sessionId === item.info.sessionId
+                      ? sessionDropTarget.position
+                      : undefined;
+                  return (
+                    <SidebarSessionRow
+                      key={`${item.archived ? "arch" : "act"}:${item.presetId ?? ""}:${item.info.sessionId}`}
+                      item={item}
+                      title={resolveSessionTitle(item)}
+                      subtitle={subtitle}
+                      prefs={prefs}
+                      active={activeSessionId === item.info.sessionId}
+                      openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
+                      indent={!isFlat}
+                      disabled={disabled}
+                      dropPosition={sDrop}
+                      actions={sActions}
+                      onOpen={() => onOpenSession(item)}
+                      onQuickArchive={() => onQuickArchive(item.info)}
+                      onQuickUnarchive={() => onQuickUnarchive(item.info)}
+                      onDragStart={(event) => {
+                        if (canReorderSessions) {
+                          event.dataTransfer.setData(SESSION_ORDER_DRAG_MIME, item.info.sessionId);
+                        }
+                        onDragSessionStart?.(item, event);
+                      }}
+                      onDragEnd={() => {
+                        setSessionDropTarget(null);
+                        onDragSessionEnd?.();
+                      }}
+                      onDragOver={(event) => {
+                        if (
+                          !canReorderSessions ||
+                          !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
+                        ) {
+                          return;
+                        }
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const position =
+                          event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+                        setSessionDropTarget({ sessionId: item.info.sessionId, position });
+                      }}
+                      onDragLeave={() => {
+                        if (sessionDropTarget?.sessionId === item.info.sessionId) {
+                          setSessionDropTarget(null);
+                        }
+                      }}
+                      onDrop={(event) => {
+                        if (
+                          !canReorderSessions ||
+                          !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
+                        ) {
+                          return;
+                        }
+                        event.preventDefault();
+                        const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
+                        const position = sessionDropTarget?.position ?? "before";
+                        setSessionDropTarget(null);
+                        onDragSessionEnd?.();
+                        if (fromId && fromId !== item.info.sessionId) {
+                          onReorderSession(fromId, item.info.sessionId, position);
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => toggleShowMore(group.id)}
+                className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              >
+                {t("coding.sidebar.showMore", { count: hiddenCount })}
+              </button>
+            )}
+            {isShowingAll && !isFlat && group.sessions.length > DEFAULT_VISIBLE_SESSIONS && (
+              <button
+                type="button"
+                onClick={() => toggleShowMore(group.id)}
+                className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              >
+                {t("coding.sidebar.collapse")}
+              </button>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  };
+
   return (
     <section aria-label={viewModel.headerTitle} className="flex min-w-0 flex-col gap-1">
-      {pinnedSessions.length > 0 && (
-        <div className="mb-2 flex min-w-0 flex-col gap-0.5">
+      {(pinnedSessions.length > 0 || pinnedGroups.length > 0) && (
+        <div className="mb-2 flex min-w-0 flex-col gap-1">
           <div className="flex items-center justify-between gap-2 px-2.5 py-1">
             <h2 className="truncate text-[11.5px] font-medium text-text-tertiary">
               {t("coding.sidebar.status.pinned")}
             </h2>
           </div>
-          <ul
-            aria-label={t("coding.sidebar.status.pinned")}
-            className="flex min-w-0 flex-col gap-0.5"
-          >
-            {pinnedSessions.map((item) => {
-              const sActions = sessionActions(item);
-              const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
-              const sDrop =
-                sessionDropTarget?.sessionId === item.info.sessionId
-                  ? sessionDropTarget.position
-                  : undefined;
-              return (
-                <SidebarSessionRow
-                  key={`pinned:${item.presetId ?? ""}:${item.info.sessionId}`}
-                  item={item}
-                  title={resolveSessionTitle(item)}
-                  subtitle={subtitle}
-                  prefs={prefs}
-                  active={activeSessionId === item.info.sessionId}
-                  openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
-                  indent={false}
-                  hidePinIcon
-                  disabled={disabled}
-                  dropPosition={sDrop}
-                  actions={sActions}
-                  onOpen={() => onOpenSession(item)}
-                  onQuickArchive={() => onQuickArchive(item.info)}
-                  onQuickUnarchive={() => onQuickUnarchive(item.info)}
-                  onDragStart={(event) => {
-                    if (canReorderSessions) {
-                      event.dataTransfer.setData(SESSION_ORDER_DRAG_MIME, item.info.sessionId);
-                    }
-                    onDragSessionStart?.(item, event);
-                  }}
-                  onDragEnd={() => {
-                    setSessionDropTarget(null);
-                    onDragSessionEnd?.();
-                  }}
-                  onDragOver={(event) => {
-                    if (
-                      !canReorderSessions ||
-                      !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                    ) {
-                      return;
-                    }
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    const position =
-                      event.clientY - rect.top < rect.height / 2 ? "before" : "after";
-                    setSessionDropTarget({ sessionId: item.info.sessionId, position });
-                  }}
-                  onDragLeave={() => {
-                    if (sessionDropTarget?.sessionId === item.info.sessionId) {
+          {pinnedSessions.length > 0 && (
+            <ul
+              aria-label={t("coding.sidebar.status.pinned")}
+              className="flex min-w-0 flex-col gap-0.5"
+            >
+              {pinnedSessions.map((item) => {
+                const sActions = sessionActions(item);
+                const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
+                const sDrop =
+                  sessionDropTarget?.sessionId === item.info.sessionId
+                    ? sessionDropTarget.position
+                    : undefined;
+                return (
+                  <SidebarSessionRow
+                    key={`pinned:${item.presetId ?? ""}:${item.info.sessionId}`}
+                    item={item}
+                    title={resolveSessionTitle(item)}
+                    subtitle={subtitle}
+                    prefs={prefs}
+                    active={activeSessionId === item.info.sessionId}
+                    openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
+                    indent={false}
+                    hidePinIcon
+                    disabled={disabled}
+                    dropPosition={sDrop}
+                    actions={sActions}
+                    onOpen={() => onOpenSession(item)}
+                    onQuickArchive={() => onQuickArchive(item.info)}
+                    onQuickUnarchive={() => onQuickUnarchive(item.info)}
+                    onDragStart={(event) => {
+                      if (canReorderSessions) {
+                        event.dataTransfer.setData(SESSION_ORDER_DRAG_MIME, item.info.sessionId);
+                      }
+                      onDragSessionStart?.(item, event);
+                    }}
+                    onDragEnd={() => {
                       setSessionDropTarget(null);
-                    }
-                  }}
-                  onDrop={(event) => {
-                    if (
-                      !canReorderSessions ||
-                      !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                    ) {
-                      return;
-                    }
-                    event.preventDefault();
-                    const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
-                    const position = sessionDropTarget?.position ?? "before";
-                    setSessionDropTarget(null);
-                    onDragSessionEnd?.();
-                    if (fromId && fromId !== item.info.sessionId) {
-                      onReorderSession(fromId, item.info.sessionId, position);
-                    }
-                  }}
-                />
-              );
-            })}
-          </ul>
+                      onDragSessionEnd?.();
+                    }}
+                    onDragOver={(event) => {
+                      if (
+                        !canReorderSessions ||
+                        !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      const position =
+                        event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+                      setSessionDropTarget({ sessionId: item.info.sessionId, position });
+                    }}
+                    onDragLeave={() => {
+                      if (sessionDropTarget?.sessionId === item.info.sessionId) {
+                        setSessionDropTarget(null);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      if (
+                        !canReorderSessions ||
+                        !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
+                      const position = sessionDropTarget?.position ?? "before";
+                      setSessionDropTarget(null);
+                      onDragSessionEnd?.();
+                      if (fromId && fromId !== item.info.sessionId) {
+                        onReorderSession(fromId, item.info.sessionId, position);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </ul>
+          )}
+          {pinnedGroups.length > 0 && (
+            <ul
+              aria-label={t("coding.sidebar.status.pinned")}
+              className="flex min-w-0 flex-col gap-1"
+            >
+              {pinnedGroups.map((group) => renderGroupItem(group, true))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -308,220 +530,9 @@ export function CodingSidebarList({
         </p>
       )}
 
-      {displayGroups.length > 0 && (
+      {regularGroups.length > 0 && (
         <ul aria-label={t("coding.sidebar.groupsAria")} className="flex min-w-0 flex-col gap-1">
-          {displayGroups.map((group) => {
-            const isFlat = group.kind === "flat";
-            const isExpanded = isFlat || expandedGroups.has(group.id);
-            const isShowingAll = isFlat || expandedMoreGroups.has(group.id);
-            const visibleLimit = DEFAULT_VISIBLE_SESSIONS;
-            let visibleSessions = isShowingAll
-              ? group.sessions
-              : group.sessions.slice(0, visibleLimit);
-            let hiddenCount = Math.max(0, group.sessions.length - visibleSessions.length);
-            if (!isShowingAll && activeSessionId) {
-              const activeIndex = group.sessions.findIndex(
-                (item) => item.info.sessionId === activeSessionId,
-              );
-              if (activeIndex >= visibleLimit) {
-                visibleSessions = group.sessions;
-                hiddenCount = 0;
-              }
-            }
-
-            const pActions =
-              group.kind === "project" && group.projectPath
-                ? projectActions(group.projectPath)
-                : [];
-            const projectPath = group.projectPath;
-            const dropIndicator =
-              projectPath && projectDropTarget?.path === projectPath
-                ? projectDropTarget.position
-                : undefined;
-
-            return (
-              <li
-                key={group.id}
-                className="min-w-0"
-                onDragOver={(event) => {
-                  if (
-                    !canReorderProjects ||
-                    group.kind !== "project" ||
-                    !projectPath ||
-                    !event.dataTransfer.types.includes(PROJECT_DRAG_MIME)
-                  ) {
-                    return;
-                  }
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const position = event.clientY - rect.top < rect.height / 2 ? "before" : "after";
-                  setProjectDropTarget({ path: projectPath, position });
-                }}
-                onDragLeave={() => {
-                  if (projectDropTarget?.path === projectPath) {
-                    setProjectDropTarget(null);
-                  }
-                }}
-                onDrop={(event) => {
-                  if (!projectPath || !event.dataTransfer.types.includes(PROJECT_DRAG_MIME)) {
-                    return;
-                  }
-                  event.preventDefault();
-                  const fromPath = event.dataTransfer.getData(PROJECT_DRAG_MIME);
-                  const position = projectDropTarget?.position ?? "before";
-                  setProjectDropTarget(null);
-                  if (fromPath && fromPath !== projectPath) {
-                    onReorderProject(fromPath, projectPath, position);
-                  }
-                }}
-              >
-                {!isFlat && (
-                  <GroupHeaderRow
-                    group={group}
-                    expanded={isExpanded}
-                    disabled={disabled}
-                    actions={pActions}
-                    canDrag={Boolean(canReorderProjects && group.kind === "project" && projectPath)}
-                    dropPosition={dropIndicator}
-                    onToggle={() => onToggleGroup(group.id, projectPath)}
-                    onNewChat={
-                      group.kind === "project" && projectPath
-                        ? () => onNewChatInProject(projectPath)
-                        : group.kind === "projectless"
-                          ? () => onNewChatInProject(null)
-                          : undefined
-                    }
-                    onNewChatDragStart={
-                      group.kind === "project" && projectPath && onNewChatDragStart
-                        ? (event) => onNewChatDragStart(projectPath, event)
-                        : group.kind === "projectless" && onNewChatDragStart
-                          ? (event) => onNewChatDragStart(null, event)
-                          : undefined
-                    }
-                    onNewChatDragEnd={onNewChatDragEnd}
-                    onDragStart={(event) => {
-                      if (!canReorderProjects || group.kind !== "project" || !projectPath) return;
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData(PROJECT_DRAG_MIME, projectPath);
-                    }}
-                    onDragEnd={() => setProjectDropTarget(null)}
-                  />
-                )}
-
-                {isExpanded && (
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    {group.sessions.length === 0 ? (
-                      <p className="px-2.5 py-1 pl-8 text-xs text-muted-foreground">
-                        {t("coding.sidebar.emptyProject")}
-                      </p>
-                    ) : (
-                      <ul
-                        aria-label={t("coding.sidebar.groupSessionsAria", { label: group.label })}
-                        className="flex min-w-0 flex-col gap-0.5"
-                      >
-                        {visibleSessions.map((item) => {
-                          const sActions = sessionActions(item);
-                          const subtitle = buildSessionSubtitle(item, prefs, agentLabels);
-                          const sDrop =
-                            sessionDropTarget?.sessionId === item.info.sessionId
-                              ? sessionDropTarget.position
-                              : undefined;
-                          return (
-                            <SidebarSessionRow
-                              key={`${item.archived ? "arch" : "act"}:${item.presetId ?? ""}:${item.info.sessionId}`}
-                              item={item}
-                              title={resolveSessionTitle(item)}
-                              subtitle={subtitle}
-                              prefs={prefs}
-                              active={activeSessionId === item.info.sessionId}
-                              openInSplit={Boolean(openInSplitIds?.has(item.info.sessionId))}
-                              indent={!isFlat}
-                              disabled={disabled}
-                              dropPosition={sDrop}
-                              actions={sActions}
-                              onOpen={() => onOpenSession(item)}
-                              onQuickArchive={() => onQuickArchive(item.info)}
-                              onQuickUnarchive={() => onQuickUnarchive(item.info)}
-                              onDragStart={(event) => {
-                                if (canReorderSessions) {
-                                  event.dataTransfer.setData(
-                                    SESSION_ORDER_DRAG_MIME,
-                                    item.info.sessionId,
-                                  );
-                                }
-                                onDragSessionStart?.(item, event);
-                              }}
-                              onDragEnd={() => {
-                                setSessionDropTarget(null);
-                                onDragSessionEnd?.();
-                              }}
-                              onDragOver={(event) => {
-                                if (
-                                  !canReorderSessions ||
-                                  !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                                ) {
-                                  return;
-                                }
-                                event.preventDefault();
-                                event.dataTransfer.dropEffect = "move";
-                                const rect = event.currentTarget.getBoundingClientRect();
-                                const position =
-                                  event.clientY - rect.top < rect.height / 2 ? "before" : "after";
-                                setSessionDropTarget({ sessionId: item.info.sessionId, position });
-                              }}
-                              onDragLeave={() => {
-                                if (sessionDropTarget?.sessionId === item.info.sessionId) {
-                                  setSessionDropTarget(null);
-                                }
-                              }}
-                              onDrop={(event) => {
-                                if (
-                                  !canReorderSessions ||
-                                  !event.dataTransfer.types.includes(SESSION_ORDER_DRAG_MIME)
-                                ) {
-                                  return;
-                                }
-                                event.preventDefault();
-                                const fromId = event.dataTransfer.getData(SESSION_ORDER_DRAG_MIME);
-                                const position = sessionDropTarget?.position ?? "before";
-                                setSessionDropTarget(null);
-                                onDragSessionEnd?.();
-                                if (fromId && fromId !== item.info.sessionId) {
-                                  onReorderSession(fromId, item.info.sessionId, position);
-                                }
-                              }}
-                            />
-                          );
-                        })}
-                      </ul>
-                    )}
-
-                    {hiddenCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => toggleShowMore(group.id)}
-                        className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                      >
-                        {t("coding.sidebar.showMore", { count: hiddenCount })}
-                      </button>
-                    )}
-                    {isShowingAll &&
-                      !isFlat &&
-                      group.sessions.length > DEFAULT_VISIBLE_SESSIONS && (
-                        <button
-                          type="button"
-                          onClick={() => toggleShowMore(group.id)}
-                          className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                        >
-                          {t("coding.sidebar.collapse")}
-                        </button>
-                      )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          {regularGroups.map((group) => renderGroupItem(group))}
         </ul>
       )}
     </section>
@@ -580,6 +591,7 @@ function GroupLeadingIcon({ group, expanded }: { group: SidebarGroup; expanded: 
 function GroupHeaderRow({
   group,
   expanded,
+  hidePinIcon = false,
   disabled,
   actions,
   canDrag,
@@ -593,6 +605,7 @@ function GroupHeaderRow({
 }: {
   group: SidebarGroup;
   expanded: boolean;
+  hidePinIcon?: boolean;
   disabled: boolean;
   actions: RowAction[];
   canDrag: boolean;
@@ -628,7 +641,7 @@ function GroupHeaderRow({
       >
         <GroupLeadingIcon group={group} expanded={expanded} />
         <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
-        {group.pinned && (
+        {group.pinned && !hidePinIcon && (
           <Pin
             aria-label={t("coding.sidebar.pinnedAria")}
             className="size-3 shrink-0 text-text-tertiary"
