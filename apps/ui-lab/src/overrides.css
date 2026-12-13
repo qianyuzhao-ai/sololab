@@ -118,3 +118,60 @@ html[data-menu-style="system"] [data-menu-kind="row-action"] [role="separator"] 
 html.dark[data-menu-style="system"] [data-menu-kind="row-action"] [role="separator"] {
   background-color: rgba(255, 255, 255, 0.11);
 }
+
+/* --------------------------------------------------------------------------
+ * 思考等级滑块：星光闪烁与 Max 流星划过动效
+ * -------------------------------------------------------------------------- */
+@keyframes sololab-star-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.72);
+  }
+  50% {
+    opacity: 0.98;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes sololab-shooting-star {
+  0% {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  58% {
+    opacity: 0.85;
+  }
+  74%,
+  100% {
+    opacity: 0;
+    transform: translateX(220px);
+  }
+}
+
+.sololab-star-twinkle {
+  animation-name: sololab-star-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.sololab-shooting-star {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.95) 100%);
+  box-shadow: 2px 0 6px rgba(255, 255, 255, 0.75);
+  animation-name: sololab-shooting-star;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sololab-star-twinkle,
+  .sololab-shooting-star {
+    animation: none;
+  }
+  .sololab-shooting-star {
+    display: none;
+  }
+}

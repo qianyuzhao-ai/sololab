@@ -96,9 +96,11 @@ const CONFIG_OPTIONS: SessionConfigOption[] = [
     type: "select",
     currentValue: "high",
     options: [
+      { value: "off", name: "Off" },
       { value: "low", name: "Low" },
       { value: "medium", name: "Medium" },
       { value: "high", name: "High" },
+      { value: "max", name: "Max" },
     ],
   },
 ];
