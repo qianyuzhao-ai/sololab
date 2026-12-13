@@ -11,7 +11,7 @@ import {
   MessageSquare,
   Pin,
   PinOff,
-  Plus,
+  SquarePen,
   X,
 } from "lucide-react";
 import { type DragEvent, useState } from "react";
@@ -672,7 +672,7 @@ function GroupHeaderRow({
               onDragEnd={onNewChatDragEnd}
               onClick={onNewChat}
             >
-              <Plus />
+              <SquarePen />
             </Button>
           )}
         </div>
