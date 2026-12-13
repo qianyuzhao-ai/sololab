@@ -364,10 +364,10 @@ export function SettingsLayout() {
 
             {/* 右侧独立圆角浮卡 */}
             <main className="my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground">
-              {/* 无底边下划线顶栏，与 macOS 红绿灯垂直齐平 */}
+              {/* 无底边下划线顶栏，留出舒适的顶部呼吸留白 */}
               <header
                 data-drag-region
-                className="flex h-9 shrink-0 items-center justify-between gap-3 px-6 pb-1.5 select-none"
+                className="flex h-12 shrink-0 items-center justify-between gap-3 px-6 pt-1 select-none"
               >
                 <div className="flex min-w-0 items-center gap-1.5 text-xs">
                   <span className="text-muted-foreground">{t("settings.layout.title")}</span>
