@@ -259,7 +259,7 @@ export function CodingSidebarList({
         {isExpanded && (
           <div className="flex min-w-0 flex-col gap-0.5">
             {group.sessions.length === 0 ? (
-              <p className="px-2.5 py-1 pl-8 text-xs text-muted-foreground">
+              <p className="py-1 pr-2.5 pl-[37px] text-xs text-muted-foreground">
                 {t("coding.sidebar.emptyProject")}
               </p>
             ) : (
@@ -345,7 +345,7 @@ export function CodingSidebarList({
               <button
                 type="button"
                 onClick={() => toggleShowMore(group.id)}
-                className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                className="w-full rounded-lg py-1 pr-2.5 pl-[37px] text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               >
                 {t("coding.sidebar.showMore", { count: hiddenCount })}
               </button>
@@ -354,7 +354,7 @@ export function CodingSidebarList({
               <button
                 type="button"
                 onClick={() => toggleShowMore(group.id)}
-                className="w-full rounded-lg px-2.5 py-1 pl-8 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                className="w-full rounded-lg py-1 pr-2.5 pl-[37px] text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               >
                 {t("coding.sidebar.collapse")}
               </button>
@@ -731,13 +731,39 @@ function SidebarSessionRow({
 }) {
   const { t } = useT();
   const indicator = item.indicator;
+  const indicatorDot =
+    indicator === "approval" ? (
+      <span
+        role="img"
+        aria-label={t("coding.sidebar.indicator.approval")}
+        title={t("coding.sidebar.indicator.approval")}
+        className="size-1.5 shrink-0 rounded-full bg-status-warning"
+      />
+    ) : indicator === "running" ? (
+      <span
+        role="img"
+        aria-label={t("coding.sidebar.indicator.running")}
+        title={t("coding.sidebar.indicator.running")}
+        className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-progress"
+      />
+    ) : indicator === "unread" ? (
+      <span
+        role="img"
+        aria-label={t("coding.sidebar.indicator.unreadAria")}
+        title={t("coding.sidebar.indicator.unreadTitle")}
+        className="size-1.5 shrink-0 rounded-full bg-status-success"
+      />
+    ) : null;
+  const pinGlyph =
+    item.pinned && !hidePinIcon ? (
+      <Pin
+        aria-label={t("coding.sidebar.pinnedChatAria")}
+        className="size-3 shrink-0 text-text-tertiary"
+      />
+    ) : null;
+
   return (
-    <li
-      className={indent ? "min-w-0 pl-4" : "min-w-0"}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
+    <li className="min-w-0" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <RowContextMenu actions={actions} disabled={disabled}>
         <div
           className={`group/thread flex min-w-0 items-center rounded-lg transition-colors ${
@@ -756,7 +782,7 @@ function SidebarSessionRow({
         >
           <Button
             variant="ghost"
-            className={`min-w-0 flex-1 justify-start gap-2 px-2.5 text-[13px] hover:bg-transparent! ${
+            className={`min-w-0 flex-1 justify-start ${indent ? "gap-2.5" : "gap-2"} px-2.5 text-[13px] hover:bg-transparent! ${
               active ? "font-medium text-sidebar-accent-foreground" : "font-normal"
             } ${subtitle ? "h-auto py-1.5" : "h-8"}`}
             disabled={disabled}
@@ -767,34 +793,16 @@ function SidebarSessionRow({
             title={title}
             onClick={onOpen}
           >
-            {indicator === "approval" ? (
-              <span
-                role="img"
-                aria-label={t("coding.sidebar.indicator.approval")}
-                title={t("coding.sidebar.indicator.approval")}
-                className="size-1.5 shrink-0 rounded-full bg-status-warning"
-              />
-            ) : indicator === "running" ? (
-              <span
-                role="img"
-                aria-label={t("coding.sidebar.indicator.running")}
-                title={t("coding.sidebar.indicator.running")}
-                className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-progress"
-              />
-            ) : indicator === "unread" ? (
-              <span
-                role="img"
-                aria-label={t("coding.sidebar.indicator.unreadAria")}
-                title={t("coding.sidebar.indicator.unreadTitle")}
-                className="size-1.5 shrink-0 rounded-full bg-status-success"
-              />
-            ) : null}
-
-            {item.pinned && !hidePinIcon && (
-              <Pin
-                aria-label={t("coding.sidebar.pinnedChatAria")}
-                className="size-3 shrink-0 text-text-tertiary"
-              />
+            {/* 子聊天行保持与文件夹行同宽；左侧预留与文件夹图标等宽（16px）的状态槽位，保证文字与文件夹名称逐像素对齐 */}
+            {indent ? (
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                {indicatorDot ?? pinGlyph}
+              </span>
+            ) : (
+              <>
+                {indicatorDot}
+                {pinGlyph}
+              </>
             )}
 
             <span className="flex min-w-0 flex-1 flex-col text-left">
