@@ -8,7 +8,7 @@
  * 在真 Electron 客户端落地时可替换为系统原生 Menu.popup()，在浏览器 UI Lab 中以此样式高保真预览。
  * -------------------------------------------------------------------------- */
 html[data-menu-style="system"] [data-menu-kind="row-action"] {
-  min-width: 12.5rem;
+  min-width: 11.5rem;
   padding: 5px;
   border-radius: 14px;
   background-color: rgba(245, 245, 247, 0.78);
@@ -33,7 +33,22 @@ html.dark[data-menu-style="system"] [data-menu-kind="row-action"] {
   color: rgba(246, 246, 248, 0.94);
 }
 
+html[data-menu-style="system"] [data-menu-kind="row-action"] [data-slot="dropdown-menu-label"],
+html[data-menu-style="system"] [data-menu-kind="row-action"] [data-slot="context-menu-label"] {
+  padding: 5px 10px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(20, 20, 22, 0.52);
+}
+
+html.dark[data-menu-style="system"] [data-menu-kind="row-action"] [data-slot="dropdown-menu-label"],
+html.dark[data-menu-style="system"] [data-menu-kind="row-action"] [data-slot="context-menu-label"] {
+  color: rgba(246, 246, 248, 0.52);
+}
+
 html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitem"],
+html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitemradio"],
+html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitemcheckbox"],
 html[data-menu-style="system"] [data-menu-kind="row-action"] [data-slot="context-menu-sub-trigger"],
 html[data-menu-style="system"]
   [data-menu-kind="row-action"]
@@ -49,7 +64,14 @@ html[data-menu-style="system"]
   transition: background-color 110ms ease;
 }
 
+html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitemradio"],
+html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitemcheckbox"] {
+  padding-right: 30px;
+}
+
 html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitem"] svg,
+html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitemradio"] svg,
+html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitemcheckbox"] svg,
 html[data-menu-style="system"]
   [data-menu-kind="row-action"]
   [data-slot="context-menu-sub-trigger"]
@@ -60,8 +82,7 @@ html[data-menu-style="system"]
   svg {
   width: 15px;
   height: 15px;
-  opacity: 0.85;
-  color: currentColor;
+  opacity: 0.88;
 }
 
 /* 跟随 macOS 原生菜单风格：危险项也保持中性统一文字色，不额外染红 */
@@ -74,6 +95,12 @@ html[data-menu-style="system"] [data-menu-kind="row-action"] [data-variant="dest
 }
 
 html[data-menu-style="system"] [data-menu-kind="row-action"] [role="menuitem"][data-highlighted],
+html[data-menu-style="system"]
+  [data-menu-kind="row-action"]
+  [role="menuitemradio"][data-highlighted],
+html[data-menu-style="system"]
+  [data-menu-kind="row-action"]
+  [role="menuitemcheckbox"][data-highlighted],
 html[data-menu-style="system"]
   [data-menu-kind="row-action"]
   [data-slot="context-menu-sub-trigger"][data-highlighted],
@@ -93,6 +120,12 @@ html[data-menu-style="system"]
 html.dark[data-menu-style="system"]
   [data-menu-kind="row-action"]
   [role="menuitem"][data-highlighted],
+html.dark[data-menu-style="system"]
+  [data-menu-kind="row-action"]
+  [role="menuitemradio"][data-highlighted],
+html.dark[data-menu-style="system"]
+  [data-menu-kind="row-action"]
+  [role="menuitemcheckbox"][data-highlighted],
 html.dark[data-menu-style="system"]
   [data-menu-kind="row-action"]
   [data-slot="context-menu-sub-trigger"][data-highlighted],
@@ -117,61 +150,4 @@ html[data-menu-style="system"] [data-menu-kind="row-action"] [role="separator"] 
 
 html.dark[data-menu-style="system"] [data-menu-kind="row-action"] [role="separator"] {
   background-color: rgba(255, 255, 255, 0.11);
-}
-
-/* --------------------------------------------------------------------------
- * 思考等级滑块：星光闪烁与 Max 流星划过动效
- * -------------------------------------------------------------------------- */
-@keyframes sololab-star-twinkle {
-  0%,
-  100% {
-    opacity: 0.25;
-    transform: scale(0.72);
-  }
-  50% {
-    opacity: 0.98;
-    transform: scale(1.15);
-  }
-}
-
-@keyframes sololab-shooting-star {
-  0% {
-    opacity: 0;
-    transform: translateX(-36px);
-  }
-  12% {
-    opacity: 0.95;
-  }
-  58% {
-    opacity: 0.85;
-  }
-  74%,
-  100% {
-    opacity: 0;
-    transform: translateX(220px);
-  }
-}
-
-.sololab-star-twinkle {
-  animation-name: sololab-star-twinkle;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-}
-
-.sololab-shooting-star {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.95) 100%);
-  box-shadow: 2px 0 6px rgba(255, 255, 255, 0.75);
-  animation-name: sololab-shooting-star;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  animation-iteration-count: infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sololab-star-twinkle,
-  .sololab-shooting-star {
-    animation: none;
-  }
-  .sololab-shooting-star {
-    display: none;
-  }
 }
