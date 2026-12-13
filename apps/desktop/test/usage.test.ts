@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { extractAgyPlanLabelFromMeta } from "../src/main/agent-center.ts";
 import { estimateTurnCost, listModelPrices } from "../src/main/usage-pricing.ts";
 import {
   formatCodexPlanLabel,
@@ -125,16 +126,21 @@ describe("UsageStore", () => {
     expect(week.byModel[0]?.modelId).toBe("Claude Opus 5.5");
   });
 
-  it("持久化并恢复菜单栏与订阅等级设置", () => {
+  it("持久化并恢复菜单栏开关与自动识别的 Antigravity 套餐标签", () => {
     const { dir, store } = makeStore();
-    expect(store.getSettings()).toEqual({ menuBarEnabled: true, subscriptionTier: "ultra" });
+    expect(store.getSettings()).toEqual({ menuBarEnabled: true });
+    expect(store.getAgyPlanLabel()).toBeUndefined();
 
-    const saved = store.saveSettings({ menuBarEnabled: false, subscriptionTier: "pro" });
-    expect(saved).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+    const saved = store.saveSettings({ menuBarEnabled: false });
+    expect(saved).toEqual({ menuBarEnabled: false });
+
+    store.setAgyPlanLabel("Ultra");
+    expect(store.getAgyPlanLabel()).toBe("Ultra");
 
     const reopened = new UsageStore(dir);
     stores.push(reopened);
-    expect(reopened.getSettings()).toEqual({ menuBarEnabled: false, subscriptionTier: "pro" });
+    expect(reopened.getSettings()).toEqual({ menuBarEnabled: false });
+    expect(reopened.getAgyPlanLabel()).toBe("Ultra");
   });
 
   it("支持按 presetId / modelId 筛选 summary 与 recentTurns，并返回全库 availablePresets / availableModels", () => {
@@ -613,5 +619,37 @@ describe("UsageQuotaService", () => {
     const updatedCodex = updated.providers?.find((p) => p.providerId === "codex");
     expect(updatedCodex?.groups[0]?.buckets[0]?.remainingFraction).toBeCloseTo(0.7, 4);
     expect(updatedCodex?.fetchedAt).toBe(now);
+  });
+
+  it("自动识别并更新 Antigravity 套餐标签（含冷启动缓存与运行时更新）", async () => {
+    expect(
+      extractAgyPlanLabelFromMeta({
+        antigravity: { tier: { id: "g1-ultra-tier", name: "Google AI Ultra" } },
+      }),
+    ).toBe("Ultra");
+    expect(
+      extractAgyPlanLabelFromMeta({
+        antigravity: { tier: { id: "g1-pro-tier", name: "Google AI Pro" } },
+      }),
+    ).toBe("Pro");
+    expect(
+      extractAgyPlanLabelFromMeta({
+        antigravity: { tier: { id: "standard-tier", name: "Google AI Individual" } },
+      }),
+    ).toBe("Individual");
+    expect(extractAgyPlanLabelFromMeta(undefined)).toBeUndefined();
+
+    const service = new UsageQuotaService({
+      initialAgyPlanLabel: "Ultra",
+      execQuota: async () => sampleJson,
+    });
+
+    await service.refresh();
+    expect(service.snapshot().planLabel).toBe("Ultra");
+    expect(service.snapshot().providers?.[0]?.planLabel).toBe("Ultra");
+
+    service.updateAgyPlanLabel("Pro");
+    expect(service.snapshot().planLabel).toBe("Pro");
+    expect(service.snapshot().providers?.[0]?.planLabel).toBe("Pro");
   });
 });

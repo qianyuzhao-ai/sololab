@@ -1,15 +1,11 @@
-import type { QuotaSnapshot, UsageSettings } from "@sololab/desktop/api";
+import type { QuotaSnapshot } from "@sololab/desktop/api";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { TrayUsagePanel } from "./tray-usage-page.tsx";
 
 const NOW_MS = Date.parse("2026-12-13T05:00:00.000Z");
 
-const defaultSettings: UsageSettings = {
-  menuBarEnabled: true,
-  subscriptionTier: "ultra",
-};
-
 const sampleQuota: QuotaSnapshot = {
+  planLabel: "Ultra",
   fetchedAt: NOW_MS - 30_000,
   syncing: false,
   groups: [
@@ -62,7 +58,6 @@ const meta: Meta<typeof TrayUsagePanel> = {
   },
   args: {
     quota: sampleQuota,
-    settings: defaultSettings,
     nowMs: NOW_MS,
     desktopEnabled: true,
     onOpenDetails: () => {},
@@ -107,6 +102,7 @@ export const WithCodex: Story = {
         {
           providerId: "agy",
           name: "Antigravity",
+          planLabel: "Ultra",
           groups: sampleQuota.groups,
           fetchedAt: sampleQuota.fetchedAt,
           syncing: false,

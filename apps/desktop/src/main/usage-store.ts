@@ -52,12 +52,10 @@ CREATE INDEX IF NOT EXISTS usage_turns_model ON usage_turns(model_id);
 
 const settingsSchema = z.object({
   menuBarEnabled: z.boolean().default(true),
-  subscriptionTier: z.enum(["ultra", "pro", "free", "none"]).default("ultra"),
 });
 
 export const DEFAULT_USAGE_SETTINGS: UsageSettings = {
   menuBarEnabled: true,
-  subscriptionTier: "ultra",
 };
 
 export type RecordTurnInput = {
@@ -160,19 +158,23 @@ function computeTokensPerSec(outputTokens: number, thoughtTokens: number, genDur
 
 export class UsageStore {
   readonly #settingsPath: string;
+  readonly #planCachePath: string;
   readonly #db: DatabaseSync;
   readonly #now: () => number;
   readonly #listeners = new Set<(event: UsageEvent) => void>();
   #settings: UsageSettings;
+  #agyPlanLabel: string | undefined;
 
   constructor(dir: string, options: { now?: () => number } = {}) {
     this.#settingsPath = join(dir, "usage-settings.json");
+    this.#planCachePath = join(dir, "usage-plan-cache.json");
     this.#now = options.now ?? (() => Date.now());
     mkdirSync(dir, { recursive: true });
     this.#db = new DatabaseSync(join(dir, "usage.db"));
     this.#db.exec("PRAGMA journal_mode = WAL;");
     this.#db.exec(SCHEMA);
     this.#settings = this.#loadSettings();
+    this.#agyPlanLabel = this.#loadAgyPlanLabel();
   }
 
   close(): void {
@@ -196,6 +198,25 @@ export class UsageStore {
     renameSync(tmp, this.#settingsPath);
     this.#emit({ kind: "settingsChanged", settings: { ...parsed } });
     return { ...parsed };
+  }
+
+  /** 读取上次从 Antigravity 会话自动识别并缓存的套餐标签（如 Ultra / Pro / Free）。 */
+  getAgyPlanLabel(): string | undefined {
+    return this.#agyPlanLabel;
+  }
+
+  /** 缓存最新自动识别到的 Antigravity 套餐标签，供下次冷启动菜单栏立即展示。 */
+  setAgyPlanLabel(label: string): void {
+    const trimmed = label.trim();
+    if (!trimmed || trimmed === this.#agyPlanLabel) return;
+    this.#agyPlanLabel = trimmed;
+    try {
+      const tmp = `${this.#planCachePath}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify({ agyPlanLabel: trimmed }, null, 2)}\n`, "utf8");
+      renameSync(tmp, this.#planCachePath);
+    } catch {
+      // 缓存写盘失败不影响内存生效。
+    }
   }
 
   recordTurn(input: RecordTurnInput): void {
@@ -590,6 +611,19 @@ export class UsageStore {
     } catch {
       return { ...DEFAULT_USAGE_SETTINGS };
     }
+  }
+
+  #loadAgyPlanLabel(): string | undefined {
+    try {
+      const raw = readFileSync(this.#planCachePath, "utf8");
+      const parsed = JSON.parse(raw) as { agyPlanLabel?: unknown };
+      if (typeof parsed.agyPlanLabel === "string" && parsed.agyPlanLabel.trim()) {
+        return parsed.agyPlanLabel.trim();
+      }
+    } catch {
+      // 尚未缓存或文件损坏时返回 undefined。
+    }
+    return undefined;
   }
 
   #emit(event: UsageEvent): void {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DesktopApi, QuotaSnapshot, UsageEvent, UsageSettings } from "@sololab/desktop/api";
+import type { DesktopApi, QuotaSnapshot, UsageEvent } from "@sololab/desktop/api";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,6 @@ const hoisted = vi.hoisted(() => {
   const listeners = new Set<(event: UsageEvent) => void>();
   const getQuota = vi.fn<() => Promise<QuotaSnapshot>>();
   const refreshQuota = vi.fn<() => Promise<QuotaSnapshot>>();
-  const settings = vi.fn<() => Promise<UsageSettings>>();
   const resizeTray = vi.fn<(height: number) => Promise<void>>();
   const openDetails = vi.fn<() => Promise<void>>();
   const startScreenshot = vi.fn<() => Promise<void>>();
@@ -18,7 +17,6 @@ const hoisted = vi.hoisted(() => {
     usage: {
       getQuota,
       refreshQuota,
-      settings,
       resizeTray,
       openDetails,
       onEvent: vi.fn((listener: (event: UsageEvent) => void) => {
@@ -35,7 +33,6 @@ const hoisted = vi.hoisted(() => {
     listeners,
     getQuota,
     refreshQuota,
-    settings,
     resizeTray,
     openDetails,
     startScreenshot,
@@ -87,11 +84,9 @@ describe("TrayUsagePage", () => {
     hoisted.listeners.clear();
     hoisted.getQuota.mockReset();
     hoisted.refreshQuota.mockReset();
-    hoisted.settings.mockReset();
     hoisted.resizeTray.mockReset();
     hoisted.openDetails.mockReset();
     hoisted.startScreenshot.mockReset();
-    hoisted.settings.mockResolvedValue({ menuBarEnabled: true, subscriptionTier: "ultra" });
     hoisted.resizeTray.mockResolvedValue(undefined);
 
     host = document.createElement("div");
@@ -211,6 +206,7 @@ describe("TrayUsagePage", () => {
         {
           providerId: "agy",
           name: "Antigravity",
+          planLabel: "Ultra",
           groups: [
             {
               name: "Gemini Models",

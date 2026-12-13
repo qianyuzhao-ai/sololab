@@ -1,12 +1,7 @@
 /**
  * 用量与配额界面的纯格式化与计算函数（菜单栏 Popover 与设置用量页共用）。
  */
-import type {
-  AppLocale,
-  QuotaProviderId,
-  QuotaWindow,
-  SubscriptionTier,
-} from "@sololab/desktop/api";
+import type { AppLocale, QuotaProviderId, QuotaWindow } from "@sololab/desktop/api";
 import { getLocale, tFor } from "./i18n/index.ts";
 
 const MINUTE_MS = 60 * 1000;
@@ -16,13 +11,6 @@ const WINDOW_DURATION_MS: Partial<Record<QuotaWindow, number>> = {
   "5h": 5 * HOUR_MS,
   weekly: 7 * DAY_MS,
 };
-
-export function tierLabel(tier: SubscriptionTier | undefined): string | null {
-  if (tier === "ultra") return "Ultra";
-  if (tier === "pro") return "Pro";
-  if (tier === "free") return "Free";
-  return null;
-}
 
 export function quotaGroupTitle(
   name: string,

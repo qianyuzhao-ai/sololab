@@ -265,6 +265,7 @@ const usageQuota = new UsageQuotaService({
     return snapshot.config.overrides?.codex?.command?.trim() || "codex";
   },
   readCodexRateLimits: () => agentCenter.readCodexRateLimits(),
+  initialAgyPlanLabel: usageStore.getAgyPlanLabel(),
 });
 const usageTray = new UsageTrayController({
   getUrl: () => new URL("tray/usage", rendererUrl ?? APP_URL).toString(),
@@ -310,6 +311,10 @@ const agentCenter = new AgentCenter({
   usageTracker,
   piExtensionDir: join(app.getPath("userData"), "pi-bridge"),
   onCodexRateLimitsUpdated: (payload) => usageQuota.updateCodexRateLimits(payload),
+  onAgyPlanLabelDetected: (label) => {
+    usageStore.setAgyPlanLabel(label);
+    usageQuota.updateAgyPlanLabel(label);
+  },
 });
 
 /** 中心的事件攒一帧再发给界面。 */

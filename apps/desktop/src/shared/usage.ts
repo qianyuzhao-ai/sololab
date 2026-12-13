@@ -2,8 +2,6 @@
  * 用量与配额监控的共享类型（主进程、预加载脚本与前端界面共用）。
  */
 
-export type SubscriptionTier = "ultra" | "pro" | "free" | "none";
-
 export type QuotaWindow = "5h" | "weekly" | "custom";
 
 export type QuotaProviderId = "agy" | "codex";
@@ -30,9 +28,7 @@ export type ProviderQuotaSnapshot = {
   providerId: QuotaProviderId;
   name: string;
   groups: QuotaGroup[];
-  /** 若官方 CLI 返回了枚举订阅等级则优先使用；否则由前端按设置项展示。 */
-  tier?: SubscriptionTier;
-  /** 服务端上报的可读套餐名（如 Codex 的 Free / Plus / Pro / Team）。 */
+  /** 服务端自动识别的可读套餐名（如 Antigravity 的 Ultra / Pro，Codex 的 Free / Plus / Pro）。 */
   planLabel?: string;
   /** 拉取时间戳（毫秒），未拉取过时为 0。 */
   fetchedAt: number;
@@ -46,8 +42,8 @@ export type ProviderQuotaSnapshot = {
 
 export type QuotaSnapshot = {
   groups: QuotaGroup[];
-  /** 若官方 CLI 返回了订阅等级则优先使用；否则由前端按设置项展示。 */
-  tier?: SubscriptionTier;
+  /** 主配额源自动识别的可读套餐名。 */
+  planLabel?: string;
   /** 拉取时间戳（毫秒），未拉取过时为 0。 */
   fetchedAt: number;
   /** 正在拉取中。 */
@@ -63,8 +59,6 @@ export type QuotaSnapshot = {
 export type UsageSettings = {
   /** 是否在 macOS 菜单栏常驻显示配额图标。 */
   menuBarEnabled: boolean;
-  /** 菜单栏顶部显示的订阅等级徽章。 */
-  subscriptionTier: SubscriptionTier;
 };
 
 export type UsageSettingsInput = Partial<UsageSettings>;

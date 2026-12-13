@@ -333,7 +333,6 @@ export type {
   QuotaProviderId,
   QuotaSnapshot,
   QuotaWindow,
-  SubscriptionTier,
   UsageDailyPoint,
   UsageEvent,
   UsageFilter,

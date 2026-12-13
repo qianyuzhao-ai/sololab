@@ -171,6 +171,8 @@ export type AgentCenterOptions = {
   piSessionsDir?: string;
   /** 可选：Codex 服务端推送实时配额变更通知时的回调。 */
   onCodexRateLimitsUpdated?: (payload: unknown) => void;
+  /** 可选：从 Antigravity 会话 `_meta.antigravity.tier` 自动识别出套餐标签时的回调。 */
+  onAgyPlanLabelDetected?: (planLabel: string) => void;
   /** 测试用：覆盖自动重启退避序列与稳定时长。 */
   restartDelaysMs?: number[];
   stableMs?: number;
@@ -294,6 +296,32 @@ export function extractInitialModes(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 从 Antigravity CLI（`agy acp`）的 `_meta.antigravity.tier` 提取简洁的套餐标签
+ * （例如 `Google AI Ultra` → `Ultra`、`g1-pro-tier` → `Pro`）。
+ */
+export function extractAgyPlanLabelFromMeta(meta: unknown): string | undefined {
+  if (!isRecord(meta)) return undefined;
+  const agy = meta.antigravity;
+  if (!isRecord(agy)) return undefined;
+  const tier = agy.tier;
+  if (!isRecord(tier)) return undefined;
+
+  const rawName = typeof tier.name === "string" ? tier.name.trim() : "";
+  const rawId = typeof tier.id === "string" ? tier.id.trim() : "";
+  const combined = `${rawName} ${rawId}`.toLowerCase();
+
+  if (/\bultra\b|ultra[-_]tier/.test(combined)) return "Ultra";
+  if (/\bpro\b|pro[-_]tier/.test(combined)) return "Pro";
+  if (/\bfree\b|free[-_]tier/.test(combined)) return "Free";
+
+  if (rawName) {
+    const shortened = rawName.replace(/^google\s+(?:one\s+)?ai\s+/i, "").trim();
+    return shortened || rawName;
+  }
+  return undefined;
 }
 
 const MEMORY_MCP_TOOL_NAME_RE = /^(?:mcp__?)?sololab_memory(?:__|[_:/.])(remember|recall|forget)$/i;
@@ -1118,6 +1146,7 @@ export class AgentCenter {
       this.#injectedSkillsBySession.set(response.sessionId, skillsPrompt);
     }
     this.#sessionOwners.set(response.sessionId, presetId);
+    this.#reportAgyPlanLabel(presetId, response._meta);
     this.#recordSessionModels(
       presetId,
       response.sessionId,
@@ -1149,6 +1178,7 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(params.sessionId, presetId);
+    this.#reportAgyPlanLabel(presetId, response._meta);
     this.#recordSessionModels(
       presetId,
       params.sessionId,
@@ -1181,6 +1211,7 @@ export class AgentCenter {
       }),
     );
     this.#sessionOwners.set(response.sessionId, presetId);
+    this.#reportAgyPlanLabel(presetId, response._meta);
     this.#recordSessionModels(
       presetId,
       response.sessionId,
@@ -1927,6 +1958,7 @@ export class AgentCenter {
 
     slot.initialized = initialized;
     slot.preset = launchPreset;
+    this.#reportAgyPlanLabel(slot.presetId, initialized._meta);
     slot.modelContextSizes.clear();
     if (isRecord(initialized._meta) && isRecord(initialized._meta.modelState)) {
       extractModelContextSizesFromRaw(
@@ -2194,6 +2226,14 @@ export class AgentCenter {
       pendingPermissions: this.pendingPermissions(),
       scratchCwd: this.#scratchCwd(),
     };
+  }
+
+  #reportAgyPlanLabel(presetId: AgentPresetId, meta: unknown): void {
+    if (presetId !== "agy" || !this.#options.onAgyPlanLabelDetected) return;
+    const label = extractAgyPlanLabelFromMeta(meta);
+    if (label) {
+      this.#options.onAgyPlanLabelDetected(label);
+    }
   }
 
   #setSlotState(slot: AgentSlot, state: AgentConnectionState, reason?: string): void {

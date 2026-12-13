@@ -10,7 +10,6 @@ import type {
   QuotaBucket,
   QuotaProviderId,
   QuotaSnapshot,
-  UsageSettings,
 } from "@sololab/desktop/api";
 import { RefreshCw, Scissors } from "lucide-react";
 import { type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -27,7 +26,6 @@ import {
   quotaWindowLabel,
   quotaWindowShortLabel,
   remainingTimeRatio,
-  tierLabel,
 } from "../../lib/usage-format.ts";
 
 function QuotaRow({
@@ -108,7 +106,6 @@ function QuotaRow({
 
 export type TrayUsagePanelProps = {
   quota: QuotaSnapshot | null;
-  settings: UsageSettings | null;
   nowMs: number;
   desktopEnabled: boolean;
   onOpenDetails: () => void;
@@ -137,7 +134,7 @@ function normalizeProviders(quota: QuotaSnapshot | null): ProviderQuotaSnapshot[
       providerId: "agy",
       name: "Antigravity",
       groups: quota.groups,
-      tier: quota.tier,
+      planLabel: quota.planLabel,
       fetchedAt: quota.fetchedAt,
       syncing: quota.syncing,
       error: quota.error,
@@ -148,23 +145,17 @@ function normalizeProviders(quota: QuotaSnapshot | null): ProviderQuotaSnapshot[
 
 function ProviderQuotaSection({
   provider,
-  settings,
   nowMs,
   desktopEnabled,
   loadingInitial,
 }: {
   provider: ProviderQuotaSnapshot;
-  settings: UsageSettings | null;
   nowMs: number;
   desktopEnabled: boolean;
   loadingInitial: boolean;
 }) {
   const { t } = useT();
-  const badge =
-    provider.planLabel ??
-    (provider.providerId === "agy"
-      ? tierLabel(provider.tier ?? settings?.subscriptionTier)
-      : tierLabel(provider.tier));
+  const badge = provider.planLabel?.trim() || null;
   const rows = provider.groups.flatMap((group) =>
     group.buckets.map((bucket) => ({
       key: `${group.name}:${bucket.id}`,
@@ -240,7 +231,6 @@ function ProviderQuotaSection({
 /** 菜单栏用量 Popover 的纯展示层，方便在 Storybook 和单测中复现各种状态。 */
 export function TrayUsagePanel({
   quota,
-  settings,
   nowMs,
   desktopEnabled,
   onOpenDetails,
@@ -264,7 +254,6 @@ export function TrayUsagePanel({
           <ProviderQuotaSection
             key={provider.providerId}
             provider={provider}
-            settings={settings}
             nowMs={nowMs}
             desktopEnabled={desktopEnabled}
             loadingInitial={loadingInitial}
@@ -318,23 +307,16 @@ export function TrayUsagePage() {
   const { t } = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
-  const [settings, setSettings] = useState<UsageSettings | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadInitial = useCallback(async () => {
     if (!isDesktop) return;
-    const [q, s] = await Promise.all([
-      desktop()
-        .usage.getQuota()
-        .catch(() => null),
-      desktop()
-        .usage.settings()
-        .catch(() => null),
-    ]);
+    const q = await desktop()
+      .usage.getQuota()
+      .catch(() => null);
     if (q) {
       setQuota((prev) => (!prev || q.fetchedAt > prev.fetchedAt ? q : prev));
     }
-    if (s) setSettings(s);
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -362,8 +344,6 @@ export function TrayUsagePage() {
       if (event.kind === "quotaUpdated") {
         setQuota(event.quota);
         if (!event.quota.syncing) setNowMs(Date.now());
-      } else if (event.kind === "settingsChanged") {
-        setSettings(event.settings);
       }
     });
     void loadInitial();
@@ -418,7 +398,6 @@ export function TrayUsagePage() {
     <TrayUsagePanel
       containerRef={containerRef}
       quota={quota}
-      settings={settings}
       nowMs={nowMs}
       desktopEnabled={isDesktop}
       onOpenDetails={() => void desktop().usage.openDetails()}

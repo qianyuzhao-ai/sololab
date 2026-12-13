@@ -392,6 +392,8 @@ export type UsageQuotaOptions = {
   getCodexCommand?: () => Promise<string>;
   /** 可选：返回当前需要展示配额的 Agent 列表（默认 `["agy"]`）。 */
   getEnabledProviders?: () => Promise<QuotaProviderId[]>;
+  /** 可选：上次从 Antigravity 会话自动识别并缓存的套餐标签（如 Ultra / Pro）。 */
+  initialAgyPlanLabel?: string;
   now?: () => number;
   pollIntervalMs?: number;
   staleMs?: number;
@@ -407,6 +409,7 @@ export class UsageQuotaService {
   readonly #listeners = new Set<(snapshot: QuotaSnapshot) => void>();
   readonly #providerSnapshots = new Map<QuotaProviderId, ProviderQuotaSnapshot>();
   #activeProviders: QuotaProviderId[] = ["agy"];
+  #agyPlanLabel: string | undefined;
   #inFlight: Promise<QuotaSnapshot> | undefined;
   #pollTimer: NodeJS.Timeout | undefined;
   #activeAbort: AbortController | undefined;
@@ -414,14 +417,20 @@ export class UsageQuotaService {
   constructor(options: UsageQuotaOptions = {}) {
     this.#options = options;
     this.#now = options.now ?? (() => Date.now());
-    this.#providerSnapshots.set("agy", makeEmptyProviderSnapshot("agy"));
+    this.#agyPlanLabel = options.initialAgyPlanLabel?.trim() || undefined;
+    this.#providerSnapshots.set("agy", {
+      ...makeEmptyProviderSnapshot("agy"),
+      ...(this.#agyPlanLabel ? { planLabel: this.#agyPlanLabel } : {}),
+    });
   }
 
   snapshot(): QuotaSnapshot {
     const providers = this.#activeProviders.map((id) => {
       const entry = this.#providerSnapshots.get(id) ?? makeEmptyProviderSnapshot(id);
+      const planLabel = id === "agy" ? (entry.planLabel ?? this.#agyPlanLabel) : entry.planLabel;
       return {
         ...entry,
+        ...(planLabel ? { planLabel } : {}),
         groups: cloneGroups(entry.groups),
       };
     });
@@ -435,7 +444,7 @@ export class UsageQuotaService {
 
     return {
       groups: cloneGroups(primary.groups),
-      ...(primary.tier ? { tier: primary.tier } : {}),
+      ...(primary.planLabel ? { planLabel: primary.planLabel } : {}),
       fetchedAt,
       syncing,
       ...(primary.error ? { error: primary.error } : {}),
@@ -468,6 +477,21 @@ export class UsageQuotaService {
     }
     this.#activeAbort?.abort();
     this.#activeAbort = undefined;
+  }
+
+  /** 接收从 Antigravity 会话自动识别出的套餐标签，立即同步给菜单栏。 */
+  updateAgyPlanLabel(planLabel: string): void {
+    const trimmed = planLabel.trim();
+    if (!trimmed || trimmed === this.#agyPlanLabel) return;
+    this.#agyPlanLabel = trimmed;
+    const existing = this.#providerSnapshots.get("agy");
+    if (existing) {
+      this.#providerSnapshots.set("agy", {
+        ...existing,
+        planLabel: trimmed,
+      });
+    }
+    this.#emit();
   }
 
   /** 接收运行中的 Codex App-Server 实时推送的 `account/rateLimits/updated`，即时更新菜单栏。 */
@@ -607,6 +631,7 @@ export class UsageQuotaService {
           providerId: "agy",
           name: PROVIDER_DISPLAY_NAMES.agy,
           groups,
+          ...(this.#agyPlanLabel ? { planLabel: this.#agyPlanLabel } : {}),
           fetchedAt: this.#now(),
           syncing: false,
         });
