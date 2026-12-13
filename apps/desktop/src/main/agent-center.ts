@@ -11,6 +11,7 @@
  * - 单个 Agent 进程意外退出时独立退避重启（最多连续 5 次，稳定运行 60 秒后计数清零），不影响其他 Agent；
  * - 检测到 ACP `auth_required`（-32000）错误时推送带 `presetId` 的 `authRequired` 事件，引导用户用官方 CLI 登录。
  */
+import { execFile } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, isAbsolute, resolve } from "node:path";
@@ -49,6 +50,7 @@ import type {
   AgentConfigSnapshot,
   AgentConnectResult,
   AgentDeleteSessionParams,
+  AgentDeleteSessionResult,
   AgentForkSessionParams,
   AgentInstanceStatus,
   AgentListSessionsParams,
@@ -62,6 +64,8 @@ import type {
   AgentProbeResult,
   AgentPromptInput,
   AgentPromptParams,
+  AgentPurgeDeletedFailure,
+  AgentPurgeDeletedSessionsResult,
   AgentSessionInfo,
   AgentSessionMeta,
   AgentSetConfigOptionParams,
@@ -70,6 +74,7 @@ import type {
   AgentUnarchiveSessionParams,
   AgentUpdateSessionMetaParams,
   ArchivedAgentSession,
+  DeletedAgentSession,
 } from "../shared/agent.ts";
 import { wrapInjectedMemoryBlock } from "../shared/memory.ts";
 import { wrapInjectedSkillsBlock } from "../shared/skills.ts";
@@ -84,6 +89,7 @@ import { mt } from "./i18n/index.ts";
 import { MEMORY_MCP_NAME } from "./memory-mcp.ts";
 import { NOTES_MCP_NAME } from "./notes-mcp.ts";
 import { clonePiModes, PiAcpBridge } from "./pi-acp-bridge.ts";
+import type { SessionPastedImagesStore } from "./session-pasted-images.ts";
 import type { ThreadOrigin, ThreadOrigins } from "./thread-origins.ts";
 import type { UsageTracker } from "./usage-tracker.ts";
 
@@ -95,6 +101,8 @@ const STABLE_MS = 60_000;
 const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
 /** 多 Agent 汇总拉取会话时，单个 Agent 最多翻页数，防止坏游标死循环。 */
 const MAX_LIST_PAGES_PER_AGENT = 20;
+/** 调用官方 CLI 子命令物理删除会话的超时时间。 */
+const CLI_DELETE_TIMEOUT_MS = 30_000;
 
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",
@@ -140,6 +148,13 @@ export type AgentCenterOptions = {
   origins: ThreadOrigins;
   /** 可选：本地会话归档与永久隐藏状态存储。 */
   sessionStates?: AgentSessionsStateStore;
+  /** 可选：聊天粘贴图片按会话关联索引，删除会话时自动回收无引用图片。 */
+  pastedImages?: SessionPastedImagesStore;
+  /** 测试用：覆盖 agy / grok 官方 CLI 删除子命令调用。 */
+  cliDeleteOverride?: (params: {
+    presetId: "agy" | "grok";
+    sessionId: string;
+  }) => Promise<{ deleted: boolean; reason?: string }>;
   /** 可选：读取当前本机 sololab_notes HTTP MCP 地址。 */
   getNotesMcpUrl?: () => Promise<string | undefined>;
   /** 可选：读取当前本机 sololab_memory HTTP MCP 地址。 */
@@ -890,6 +905,69 @@ export function extractInitialConfigOptions(
   return result;
 }
 
+/** 从 grok 启动参数中提取可能覆盖的 --leader-socket 参数，避免删错实例。 */
+function extractGrokLeaderSocketArgs(presetArgs: readonly string[]): string[] {
+  for (let i = 0; i < presetArgs.length; i += 1) {
+    const arg = presetArgs[i] ?? "";
+    if (arg === "--leader-socket" && presetArgs[i + 1]) {
+      return ["--leader-socket", presetArgs[i + 1] as string];
+    }
+    if (arg.startsWith("--leader-socket=")) {
+      return [arg];
+    }
+  }
+  return [];
+}
+
+/** 判断 CLI 删除输出是否明确表示该会话已不存在，避免把权限或网络错误误判为已删除。 */
+function isCliSessionNotFoundOutput(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("operation not permitted") ||
+    lower.includes("permission denied") ||
+    lower.includes("403") ||
+    lower.includes("401") ||
+    lower.includes("econnrefused") ||
+    lower.includes("enotfound") ||
+    lower.includes("failed to delete remote session")
+  ) {
+    return false;
+  }
+  return /\b(?:no matching conversations?|conversations? not found|session not found|no such session|does not exist|0 conversations? matched)\b/i.test(
+    text,
+  );
+}
+
+function runExecFile(
+  bin: string,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+): Promise<{ ok: boolean; stdout: string; stderr: string; message: string }> {
+  return new Promise((resolveRun) => {
+    execFile(
+      bin,
+      args,
+      {
+        env,
+        timeout: CLI_DELETE_TIMEOUT_MS,
+        maxBuffer: 2 * 1024 * 1024,
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolveRun({ ok: true, stdout, stderr, message: "" });
+          return;
+        }
+        resolveRun({
+          ok: false,
+          stdout,
+          stderr,
+          message: stderr.trim() || stdout.trim() || error.message,
+        });
+      },
+    );
+  });
+}
+
 async function resolvePromptBlocks(inputs: AgentPromptInput[]): Promise<ContentBlock[]> {
   const blocks: ContentBlock[] = [];
   for (const item of inputs) {
@@ -1289,22 +1367,143 @@ export class AgentCenter {
     await this.#options.sessionStates?.unarchive(presetId, params.sessionId);
   }
 
-  async deleteSession(params: AgentDeleteSessionParams): Promise<void> {
+  async deleteSession(params: AgentDeleteSessionParams): Promise<AgentDeleteSessionResult> {
     const presetId = await this.#resolveSessionPresetId(params.sessionId, params.presetId);
-    // 统一走标准 ACP：仅当该会话所属 Agent 声明支持 session/close 时尽力关闭，失败不阻断本地永久隐藏。
-    try {
-      const { client } = await this.#ensureClient(presetId);
-      const canClose = Boolean(
-        this.#slots.get(presetId)?.initialized?.agentCapabilities?.sessionCapabilities?.close,
-      );
-      if (canClose) {
-        await this.#runRpc(presetId, () => client.closeSession({ sessionId: params.sessionId }));
-      }
-    } catch {
-      // 忽略底层关闭失败（如 Agent 未运行、会话已不存在或不支持 close）
+    const physical = await this.#tryPhysicalDelete(presetId, params.sessionId);
+    if (physical.deleted) {
+      await this.#options.sessionStates?.purge(presetId, params.sessionId);
+    } else {
+      await this.#options.sessionStates?.markDeleted(presetId, params.sessionId);
     }
-    await this.#options.sessionStates?.markDeleted(presetId, params.sessionId);
     this.#cleanupSessionMemory(params.sessionId);
+    await this.#options.origins.delete(params.sessionId).catch(() => {});
+    await this.#options.pastedImages
+      ?.release(sessionStateKey(presetId, params.sessionId))
+      .catch(() => {});
+    return { mode: physical.deleted ? "deleted" : "hidden" };
+  }
+
+  async listDeletedSessions(): Promise<DeletedAgentSession[]> {
+    if (!this.#options.sessionStates) return [];
+    return this.#options.sessionStates.listDeleted();
+  }
+
+  /** 对仍停留在本地黑名单中的存量已删除会话逐条执行底层物理删除。 */
+  async purgeDeletedSessions(): Promise<AgentPurgeDeletedSessionsResult> {
+    if (!this.#options.sessionStates) {
+      return { total: 0, deletedCount: 0, remainingCount: 0, failed: [] };
+    }
+    const entries = await this.#options.sessionStates.listDeleted();
+    let deletedCount = 0;
+    const failed: AgentPurgeDeletedFailure[] = [];
+
+    for (const entry of entries) {
+      const physical = await this.#tryPhysicalDelete(entry.presetId, entry.sessionId);
+      if (physical.deleted) {
+        await this.#options.sessionStates.purge(entry.presetId, entry.sessionId);
+        this.#cleanupSessionMemory(entry.sessionId);
+        await this.#options.origins.delete(entry.sessionId).catch(() => {});
+        await this.#options.pastedImages
+          ?.release(sessionStateKey(entry.presetId, entry.sessionId))
+          .catch(() => {});
+        deletedCount += 1;
+      } else {
+        failed.push({
+          presetId: entry.presetId,
+          sessionId: entry.sessionId,
+          reason: physical.reason ?? "当前 Agent 暂不支持物理删除会话",
+        });
+      }
+    }
+
+    return {
+      total: entries.length,
+      deletedCount,
+      remainingCount: failed.length,
+      failed,
+    };
+  }
+
+  async #tryPhysicalDelete(
+    presetId: AgentPresetId,
+    sessionId: string,
+  ): Promise<{ deleted: boolean; reason?: string }> {
+    const trimmedId = sessionId.trim();
+    if (!trimmedId) return { deleted: false, reason: "会话 ID 不能为空" };
+
+    let acpFailureReason: string | undefined;
+    const hasCliFallback = presetId === "agy" || presetId === "grok";
+    const existingSlot = this.#slots.get(presetId);
+    const hasLiveClient = Boolean(existingSlot?.client && !existingSlot.client.closed);
+    // 对 agy / grok 若当前未连 ACP（且非测试桩），直接走 CLI 删除，避免空转拉起常驻进程。
+    const shouldTryAcp = !hasCliFallback || hasLiveClient || Boolean(this.#options.launchOverride);
+
+    if (shouldTryAcp) {
+      try {
+        const { client } = await this.#ensureClient(presetId);
+        const capabilities =
+          this.#slots.get(presetId)?.initialized?.agentCapabilities?.sessionCapabilities;
+        if (capabilities?.delete) {
+          await this.#runRpc(presetId, () => client.deleteSession({ sessionId: trimmedId }));
+          return { deleted: true };
+        }
+        if (capabilities?.close) {
+          await this.#runRpc(presetId, () => client.closeSession({ sessionId: trimmedId })).catch(
+            () => {},
+          );
+        }
+      } catch (error) {
+        acpFailureReason = error instanceof Error ? error.message : String(error);
+      }
+    }
+
+    if (hasCliFallback) {
+      return this.#deleteSessionViaCli(presetId, trimmedId);
+    }
+
+    return {
+      deleted: false,
+      reason: acpFailureReason ?? "当前 Agent 暂不支持物理删除会话",
+    };
+  }
+
+  async #deleteSessionViaCli(
+    presetId: "agy" | "grok",
+    sessionId: string,
+  ): Promise<{ deleted: boolean; reason?: string }> {
+    if (sessionId.startsWith("-")) {
+      return { deleted: false, reason: "无效的会话 ID" };
+    }
+    if (this.#options.cliDeleteOverride) {
+      return this.#options.cliDeleteOverride({ presetId, sessionId });
+    }
+    if (this.#options.launchOverride) {
+      return { deleted: false, reason: "当前 Agent 暂不支持物理删除会话" };
+    }
+    try {
+      const launch = await this.#options.config.resolveLaunch(presetId);
+      const cliArgs =
+        presetId === "agy"
+          ? ["conversations", "clean", "--yes", sessionId]
+          : [...extractGrokLeaderSocketArgs(launch.args), "sessions", "delete", sessionId];
+      const result = await runExecFile(launch.bin, cliArgs, launch.env);
+      if (result.ok) {
+        return { deleted: true };
+      }
+      const combined = `${result.stderr}\n${result.stdout}`.trim();
+      if (isCliSessionNotFoundOutput(combined)) {
+        return { deleted: true };
+      }
+      return {
+        deleted: false,
+        reason: result.message || `${presetId} CLI 删除会话失败`,
+      };
+    } catch (error) {
+      return {
+        deleted: false,
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   async listSessionMeta(): Promise<Record<string, AgentSessionMeta>> {
@@ -1332,27 +1531,37 @@ export class AgentCenter {
     });
   }
 
-  /** 批量删除指定项目下的全部活跃和已归档会话（仅清理工作台记录，不删除磁盘文件）。 */
+  /** 批量删除指定项目下的全部活跃和已归档会话（均走真删除流程，不删除项目代码文件）。 */
   async deleteProjectSessions(params: {
     canonicalProjectPath: string;
     canonicalize: (raw: string) => string;
     sessions?: Array<{ sessionId: string; presetId?: AgentPresetId }>;
   }): Promise<{ deletedActiveCount: number; deletedArchivedCount: number }> {
     let deletedActiveCount = 0;
+    let deletedArchivedCount = 0;
     const seen = new Set<string>();
     for (const item of params.sessions ?? []) {
       const sid = item.sessionId.trim();
-      if (!sid || seen.has(sid)) continue;
-      seen.add(sid);
+      if (!sid) continue;
+      const key = `${item.presetId ?? ""}:${sid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       await this.deleteSession({ sessionId: sid, presetId: item.presetId });
       deletedActiveCount += 1;
     }
-    const deletedArchivedCount = this.#options.sessionStates
-      ? await this.#options.sessionStates.deleteArchivedByCwd(
+    const archivedEntries = this.#options.sessionStates
+      ? await this.#options.sessionStates.listArchivedByCwd(
           params.canonicalProjectPath,
           params.canonicalize,
         )
-      : 0;
+      : [];
+    for (const entry of archivedEntries) {
+      const key = `${entry.presetId}:${entry.sessionId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await this.deleteSession({ sessionId: entry.sessionId, presetId: entry.presetId });
+      deletedArchivedCount += 1;
+    }
     return { deletedActiveCount, deletedArchivedCount };
   }
 
@@ -1381,6 +1590,16 @@ export class AgentCenter {
     }
     const { client, presetId } = await this.#ensureClient(targetPresetId);
     void this.#options.sessionStates?.recordPrompt(presetId, params.sessionId).catch(() => {});
+    const localImagePaths = params.prompt
+      .filter((item): item is Extract<AgentPromptInput, { type: "localImage" }> => {
+        return item.type === "localImage" && Boolean(item.path);
+      })
+      .map((item) => item.path);
+    if (localImagePaths.length > 0) {
+      void this.#options.pastedImages
+        ?.record(sessionStateKey(presetId, params.sessionId), localImagePaths)
+        .catch(() => {});
+    }
     const blocks = await resolvePromptBlocks(params.prompt);
     const memoryPrompt = this.#options.getMemoryPrompt?.().trim() ?? "";
     const needsMemoryBlock =
@@ -1578,6 +1797,28 @@ export class AgentCenter {
     const bridge = this.#slots.get("codex")?.bridge;
     if (!(bridge instanceof CodexAcpBridge) || !bridge.running) return undefined;
     return bridge.readRateLimits();
+  }
+
+  /** 若 Grok Build 的 ACP 长连接正在运行，直接复用该连接调 `_x.ai/billing` 查询套餐与配额。 */
+  async readGrokBilling(signal?: AbortSignal): Promise<unknown | undefined> {
+    const slot = this.#slots.get("grok");
+    if (!slot?.bridge.running || !slot.client || slot.client.closed || !slot.initialized) {
+      return undefined;
+    }
+    const timeoutSignal = AbortSignal.timeout(15_000);
+    const reqSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    try {
+      return await slot.client.request(
+        "_x.ai/billing",
+        {},
+        { cancellationSignal: reqSignal, stopWaitingOnCancel: true },
+      );
+    } catch (error) {
+      if (!signal?.aborted && timeoutSignal.aborted) {
+        throw new Error("Timed out reading Grok Build billing");
+      }
+      throw error;
+    }
   }
 
   /**

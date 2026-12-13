@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AgentEvent, isAuthRequiredError, serializeAgentError } from "@sololab/agent-protocol";
@@ -13,6 +13,7 @@ import {
 } from "../src/main/agent-center.ts";
 import { AgentConfigStore } from "../src/main/agent-config.ts";
 import { AgentSessionsStateStore } from "../src/main/agent-sessions-state.ts";
+import { SessionPastedImagesStore } from "../src/main/session-pasted-images.ts";
 import { ThreadOrigins } from "../src/main/thread-origins.ts";
 import { unwrapAgentOutcome } from "../src/shared/agent.ts";
 
@@ -953,5 +954,102 @@ describe("AgentEventBatcher", () => {
           e.notification.update.sessionId === `${sessionId}-child`,
       ),
     ).toBe(true);
+  });
+
+  it("支持标准 ACP session/delete 真删除：不写黑名单并回收 origins 与粘贴图片", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-true-delete-"));
+    const pastedDir = join(dir, "pasted-images");
+    const sessionStates = new AgentSessionsStateStore(join(dir, "agent-sessions.json"));
+    const origins = new ThreadOrigins(join(dir, "origins.json"));
+    const pastedImages = new SessionPastedImagesStore(pastedDir);
+
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins,
+      sessionStates,
+      pastedImages,
+      launchOverride: async () => ({
+        bin: process.execPath,
+        args: [fakeAcpServer],
+        env: { ...process.env, FAKE_ACP_SUPPORT_DELETE: "1" },
+      }),
+    });
+    centers.push(center);
+
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo" });
+    expect(await origins.get(sessionId)).toBe("user");
+
+    // 模拟在会话内发送过一张粘贴图片
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(pastedDir, { recursive: true });
+    const imgPath = join(pastedDir, "pasted-demo.png");
+    writeFileSync(imgPath, Buffer.from("fake-png-bytes"));
+    await center.prompt({
+      sessionId,
+      prompt: [
+        { type: "text", text: "看图" },
+        { type: "localImage", path: imgPath },
+      ],
+    });
+    expect(existsSync(imgPath)).toBe(true);
+
+    const res = await center.deleteSession({ sessionId });
+    expect(res).toEqual({ mode: "deleted" });
+    // 真删除不写黑名单
+    expect(await sessionStates.isDeleted("agy", sessionId)).toBe(false);
+    expect(await center.listDeletedSessions()).toEqual([]);
+    // 底层会话、origins 和粘贴图片一并清理
+    expect((await center.listSessions()).sessions.map((s) => s.sessionId)).not.toContain(sessionId);
+    expect(await origins.get(sessionId)).toBeUndefined();
+    expect(existsSync(imgPath)).toBe(false);
+  });
+
+  it("支持 agy/grok CLI 兜底真删除，并可一键清理存量黑名单记录", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sololab-agent-purge-deleted-"));
+    const sessionStates = new AgentSessionsStateStore(join(dir, "agent-sessions.json"));
+    const cliCalls: Array<{ presetId: string; sessionId: string }> = [];
+
+    const center = new AgentCenter({
+      config: new AgentConfigStore(join(dir, "agent-config.json")),
+      clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "0.0.0" },
+      origins: new ThreadOrigins(join(dir, "origins.json")),
+      sessionStates,
+      launchOverride: async () => ({ bin: process.execPath, args: [fakeAcpServer] }),
+      cliDeleteOverride: async ({ presetId, sessionId }) => {
+        cliCalls.push({ presetId, sessionId });
+        if (sessionId === "legacy-fail") {
+          return { deleted: false, reason: "模拟 CLI 失败" };
+        }
+        return { deleted: true };
+      },
+    });
+    centers.push(center);
+
+    // 1. 常规删除：ACP 无 delete 能力时自动走 agy CLI 真删除，不入黑名单
+    await center.connect();
+    const { sessionId } = await center.newSession({ cwd: "/repo" });
+    const res = await center.deleteSession({ sessionId });
+    expect(res).toEqual({ mode: "deleted" });
+    expect(cliCalls).toContainEqual({ presetId: "agy", sessionId });
+    expect(await sessionStates.isDeleted("agy", sessionId)).toBe(false);
+
+    // 2. 预置 3 条存量黑名单：2 条可 CLI 清理，1 条失败保留在黑名单中
+    await sessionStates.markDeleted("agy", "legacy-agy-1");
+    await sessionStates.markDeleted("grok", "legacy-grok-1");
+    await sessionStates.markDeleted("agy", "legacy-fail");
+    expect(await center.listDeletedSessions()).toHaveLength(3);
+
+    const purge = await center.purgeDeletedSessions();
+    expect(purge.total).toBe(3);
+    expect(purge.deletedCount).toBe(2);
+    expect(purge.remainingCount).toBe(1);
+    expect(purge.failed).toEqual([
+      { presetId: "agy", sessionId: "legacy-fail", reason: "模拟 CLI 失败" },
+    ]);
+
+    const remaining = await center.listDeletedSessions();
+    expect(remaining.map((item) => item.sessionId)).toEqual(["legacy-fail"]);
   });
 });

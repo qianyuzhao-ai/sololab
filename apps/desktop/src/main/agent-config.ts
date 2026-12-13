@@ -156,10 +156,15 @@ const PROBE_TIMEOUT_MS = 4000;
 export function defaultExtraBinDirs(home = homedir()): string[] {
   return [
     join(home, ".local", "bin"),
+    join(home, ".grok", "bin"),
     join(home, ".pi", "agent", "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     join(home, ".npm-global", "bin"),
+    join(home, ".volta", "bin"),
+    join(home, ".bun", "bin"),
+    join(home, "Library", "pnpm"),
+    join(home, "Library", "pnpm", "bin"),
     join(home, ".cargo", "bin"),
   ];
 }

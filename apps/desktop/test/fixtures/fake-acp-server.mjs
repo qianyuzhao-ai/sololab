@@ -63,7 +63,12 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
           agentCapabilities: {
             loadSession: true,
             promptCapabilities: { image: true, audio: false, embeddedContext: true },
-            sessionCapabilities: { list: {}, fork: {}, close: {} },
+            sessionCapabilities: {
+              list: {},
+              fork: {},
+              close: {},
+              ...(process.env.FAKE_ACP_SUPPORT_DELETE === "1" ? { delete: {} } : {}),
+            },
           },
           authMethods: [{ id: "oauth-personal", name: "Google OAuth", description: "个人登录" }],
           _meta: {
@@ -181,6 +186,12 @@ createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }).o
       }
 
       case "session/close": {
+        sessions.delete(params.sessionId);
+        reply(id, {});
+        return;
+      }
+
+      case "session/delete": {
         sessions.delete(params.sessionId);
         reply(id, {});
         return;

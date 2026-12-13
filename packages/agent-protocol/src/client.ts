@@ -23,6 +23,8 @@ import {
   CLIENT_METHODS,
   type CloseSessionRequest,
   type CloseSessionResponse,
+  type DeleteSessionRequest,
+  type DeleteSessionResponse,
   type ForkSessionRequest,
   type ForkSessionResponse,
   type InitializeRequest,
@@ -261,6 +263,13 @@ export class AcpClient {
     options?: SendRequestOptions,
   ): Promise<CloseSessionResponse> {
     return this.#call(AGENT_METHODS.session_close, params, options);
+  }
+
+  deleteSession(
+    params: DeleteSessionRequest,
+    options?: SendRequestOptions,
+  ): Promise<DeleteSessionResponse> {
+    return this.#call(AGENT_METHODS.session_delete, params, options);
   }
 
   prompt(params: PromptRequest, options?: SendRequestOptions): Promise<PromptResponse> {

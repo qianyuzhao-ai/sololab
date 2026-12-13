@@ -27,16 +27,35 @@ export class ThreadOrigins {
 
   /** 已经记过的不覆盖：发起方以第一次为准。 */
   record(threadId: string, origin: ThreadOrigin): Promise<void> {
-    this.#writes = this.#writes.then(async () => {
+    const run = this.#writes.then(async () => {
       const entries = await this.#load();
       if (entries[threadId]) return;
       entries[threadId] = { origin, createdAt: new Date().toISOString() };
-      await mkdir(dirname(this.#file), { recursive: true });
-      const temp = `${this.#file}.${process.pid}.tmp`;
-      await writeFile(temp, JSON.stringify(entries, null, 2));
-      await rename(temp, this.#file);
+      await this.#persist(entries);
     });
-    return this.#writes;
+    this.#writes = run.catch(() => {});
+    return run;
+  }
+
+  /** 删除指定会话的发起方记录。 */
+  delete(threadId: string): Promise<void> {
+    const trimmed = threadId.trim();
+    if (!trimmed) return Promise.resolve();
+    const run = this.#writes.then(async () => {
+      const entries = await this.#load();
+      if (!(trimmed in entries)) return;
+      delete entries[trimmed];
+      await this.#persist(entries);
+    });
+    this.#writes = run.catch(() => {});
+    return run;
+  }
+
+  async #persist(entries: Record<string, Entry>): Promise<void> {
+    await mkdir(dirname(this.#file), { recursive: true });
+    const temp = `${this.#file}.${process.pid}.tmp`;
+    await writeFile(temp, JSON.stringify(entries, null, 2));
+    await rename(temp, this.#file);
   }
 
   #load(): Promise<Record<string, Entry>> {

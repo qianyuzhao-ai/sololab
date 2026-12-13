@@ -94,3 +94,12 @@ export function writeUnreadSessionIds(ids: ReadonlySet<string>, storage?: Storag
     // 存储不可用时仅在内存中保持未读状态。
   }
 }
+
+/** 从持久化的未读集合中移除指定会话 ID（供删除会话时顺手清理残留）。 */
+export function removeUnreadSessionIdFromStorage(sessionId: string, storage?: Storage): void {
+  if (!sessionId) return;
+  const current = readUnreadSessionIds(storage);
+  if (!current.has(sessionId)) return;
+  current.delete(sessionId);
+  writeUnreadSessionIds(current, storage);
+}

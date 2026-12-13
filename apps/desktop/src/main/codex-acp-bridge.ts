@@ -701,6 +701,8 @@ export class CodexAcpBridge implements AgentProcessBridge {
         return this.#handleForkSession(isRecord(params) ? params : {});
       case AGENT_METHODS.session_close:
         return this.#handleCloseSession(isRecord(params) ? params : {});
+      case AGENT_METHODS.session_delete:
+        return this.#handleDeleteSession(isRecord(params) ? params : {});
       case AGENT_METHODS.session_set_config_option:
         return this.#handleSetConfigOption(isRecord(params) ? params : {});
       case AGENT_METHODS.session_set_mode:
@@ -817,6 +819,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
           fork: {},
           resume: {},
           close: {},
+          delete: {},
           systemPrompt: {},
         },
       },
@@ -1101,9 +1104,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
     };
   }
 
-  async #handleCloseSession(params: Record<string, unknown>) {
-    const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
-    if (!sessionId) return {};
+  async #cleanupLocalSession(sessionId: string, reason: string): Promise<void> {
     const session = this.#sessions.get(sessionId);
     this.#sessions.delete(sessionId);
 
@@ -1114,16 +1115,47 @@ export class CodexAcpBridge implements AgentProcessBridge {
       await proc.respondToServerRequest(pending.rpcId, { answers: {} }).catch(() => {});
     }
     if (session?.activeTurn) {
-      session.activeTurn.onBroken?.(new Error("会话已关闭"));
+      session.activeTurn.onBroken?.(new Error(reason));
       session.activeTurn = null;
     }
     if (session?.pendingCompact) {
-      session.pendingCompact.reject(new Error("会话已关闭"));
+      session.pendingCompact.reject(new Error(reason));
       session.pendingCompact = null;
     }
+  }
 
+  async #handleCloseSession(params: Record<string, unknown>) {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+    if (!sessionId) return {};
+    await this.#cleanupLocalSession(sessionId, "会话已关闭");
+
+    const proc = this.#proc;
     if (proc?.running) {
       await proc.request("thread/unsubscribe", { threadId: sessionId }).catch(() => {});
+    }
+    return {};
+  }
+
+  async #handleDeleteSession(params: Record<string, unknown>) {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+    if (!sessionId) {
+      throw new AcpBridgeRpcError(-32602, "缺少 sessionId");
+    }
+    const proc = this.#requireProc();
+    await this.#cleanupLocalSession(sessionId, "会话已删除");
+    await proc.request("thread/unsubscribe", { threadId: sessionId }).catch(() => {});
+    try {
+      await proc.request("thread/delete", { threadId: sessionId });
+    } catch (error) {
+      // 底层会话本身已不存在时视为删除完成；若是旧版 CLI 不支持该方法（-32601）则继续抛错让上层兜底。
+      if (
+        error instanceof CodexAppServerRpcError &&
+        error.code !== -32601 &&
+        /\b(?:not found|does not exist|no rollout)\b/i.test(error.message)
+      ) {
+        return {};
+      }
+      throw error;
     }
     return {};
   }
