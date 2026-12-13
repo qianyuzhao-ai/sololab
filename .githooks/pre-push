@@ -41,6 +41,9 @@ if [ "$has_non_delete" = "0" ]; then
 fi
 
 echo "正在运行推送前本地检查（pnpm check:pr）..."
+# Git 触发 hook 时会注入 GIT_DIR / GIT_WORK_TREE 等环境变量；
+# 清理后再跑单测，避免测试里的临时 git 仓库误写到当前真实仓库（尤其是 worktree 场景）。
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 if ! pnpm check:pr; then
   echo ""
   echo "✗ 推送前本地检查未通过，已阻止本次 push。"
