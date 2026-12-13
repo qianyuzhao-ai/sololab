@@ -32,6 +32,52 @@ import { type RowAction, RowContextMenu, RowMenuButton } from "./row-actions.tsx
 const DEFAULT_VISIBLE_SESSIONS = 6;
 const PROJECT_DRAG_MIME = "application/x-sololab-sidebar-project";
 const SESSION_ORDER_DRAG_MIME = "application/x-sololab-sidebar-session";
+const MIDDLE_TRUNCATE_TAIL_WEIGHT = 6;
+const WIDE_CHAR_RE = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u{20000}-\u{2FA1F}]/u;
+
+function charDisplayWeight(char: string): number {
+  return WIDE_CHAR_RE.test(char) ? 2 : 1;
+}
+
+/**
+ * 中间省略文本：空间充足时完整显示；超出宽度时在中间插入省略号，
+ * 结尾固定保留约 3 个汉字或 6 个半角字符（按显示宽度权重 6 计算）。
+ */
+function MiddleTruncate({ text, className }: { text: string; className?: string }) {
+  const normalized = text.replace(/\s+/g, " ");
+  const chars = Array.from(normalized);
+  let totalWeight = 0;
+  for (const ch of chars) totalWeight += charDisplayWeight(ch);
+
+  if (totalWeight <= MIDDLE_TRUNCATE_TAIL_WEIGHT + 2) {
+    return <span className={`block truncate ${className ?? ""}`}>{normalized}</span>;
+  }
+
+  let tailWeight = 0;
+  let splitIndex = chars.length;
+  for (let i = chars.length - 1; i >= 0; i -= 1) {
+    const ch = chars[i];
+    if (!ch) continue;
+    const w = charDisplayWeight(ch);
+    if (tailWeight + w > MIDDLE_TRUNCATE_TAIL_WEIGHT && tailWeight > 0) break;
+    tailWeight += w;
+    splitIndex = i;
+    if (tailWeight >= MIDDLE_TRUNCATE_TAIL_WEIGHT) break;
+  }
+
+  if (splitIndex <= 0) {
+    return <span className={`block truncate ${className ?? ""}`}>{normalized}</span>;
+  }
+
+  const head = chars.slice(0, splitIndex).join("");
+  const tail = chars.slice(splitIndex).join("");
+  return (
+    <span className={`flex min-w-0 items-baseline ${className ?? ""}`}>
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-pre">{head}</span>
+      <span className="shrink-0 whitespace-pre">{tail}</span>
+    </span>
+  );
+}
 
 export function CodingSidebarList({
   viewModel,
@@ -100,6 +146,7 @@ export function CodingSidebarList({
 }) {
   const { t } = useT();
   const locale = useLocale();
+  const pinnedTitle = locale === "en" ? "Pinned" : "置顶";
   const recentTitle = locale === "en" ? "Recent" : "最近";
   const [pinnedSectionOpen, setPinnedSectionOpen] = useState(true);
   const [projectsSectionOpen, setProjectsSectionOpen] = useState(true);
@@ -388,7 +435,7 @@ export function CodingSidebarList({
               onClick={() => setPinnedSectionOpen((open) => !open)}
               className="inline-flex min-w-0 items-center gap-1 rounded-md py-1 text-[13px] font-medium text-text-tertiary transition-colors hover:text-sidebar-accent-foreground"
             >
-              <span className="truncate">{t("coding.sidebar.status.pinned")}</span>
+              <span className="truncate">{pinnedTitle}</span>
               <ChevronDown
                 className={`size-3.5 shrink-0 transition-[opacity,transform] duration-150 ${
                   pinnedSectionOpen
@@ -399,20 +446,14 @@ export function CodingSidebarList({
             </button>
           </div>
           {pinnedSectionOpen && pinnedSessions.length > 0 && (
-            <ul
-              aria-label={t("coding.sidebar.status.pinned")}
-              className="flex min-w-0 flex-col gap-0.5"
-            >
+            <ul aria-label={pinnedTitle} className="flex min-w-0 flex-col gap-0.5">
               {pinnedSessions.map((item) =>
                 renderSessionRow(item, { keyPrefix: "pinned", indent: false, hidePinIcon: true }),
               )}
             </ul>
           )}
           {pinnedSectionOpen && pinnedGroups.length > 0 && (
-            <ul
-              aria-label={t("coding.sidebar.status.pinned")}
-              className="flex min-w-0 flex-col gap-1"
-            >
+            <ul aria-label={pinnedTitle} className="flex min-w-0 flex-col gap-1">
               {pinnedGroups.map((group) => renderGroupItem(group, true))}
             </ul>
           )}
@@ -714,7 +755,7 @@ function GroupHeaderRow({
         onClick={onToggle}
       >
         <GroupLeadingIcon group={group} expanded={expanded} />
-        <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
+        <MiddleTruncate text={group.label} className="flex-1 text-left" />
         {group.pinned && !hidePinIcon && (
           <Pin
             aria-label={t("coding.sidebar.pinnedAria")}
@@ -879,15 +920,12 @@ function SidebarSessionRow({
             )}
 
             <span className="flex min-w-0 flex-1 flex-col text-left">
-              <span
+              <MiddleTruncate
+                text={title}
                 className={
-                  indicator === "unread"
-                    ? "truncate font-medium text-sidebar-accent-foreground"
-                    : "truncate"
+                  indicator === "unread" ? "font-medium text-sidebar-accent-foreground" : undefined
                 }
-              >
-                {title}
-              </span>
+              />
               {subtitle && (
                 <span className="truncate text-[11px] leading-tight text-text-tertiary">
                   {subtitle}
