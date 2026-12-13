@@ -1,250 +1,236 @@
 ---
-name: SoloLab
+name: SoloLab v3.0
 colors:
   background: '#ffffff'
-  on-background: '#0a0a0a'
+  on-background: '#000000'
   surface: '#ffffff'
-  surface-dim: '#f5f5f5'
+  surface-dim: '#f3f3f3'
   surface-bright: '#ffffff'
   surface-container-lowest: '#ffffff'
-  surface-container-low: '#fafafa'
-  surface-container: '#f5f5f5'
-  surface-container-high: '#ececec'
+  surface-container-low: '#f9f9f9'
+  surface-container: '#f3f3f3'
+  surface-container-high: '#ebebeb'
   surface-container-highest: '#e5e5e5'
-  on-surface: '#0a0a0a'
-  on-surface-variant: '#737373'
-  inverse-surface: '#222222'
-  inverse-on-surface: '#f0efed'
-  outline: '#a1a1a1'
-  outline-variant: '#e5e5e5'
-  surface-tint: '#171717'
-  primary: '#171717'
-  on-primary: '#fafafa'
-  primary-container: '#2a2a2a'
-  on-primary-container: '#f0efed'
-  inverse-primary: '#e5e5e5'
-  secondary: '#f5f5f5'
-  on-secondary: '#171717'
-  secondary-container: '#f5f5f5'
-  on-secondary-container: '#171717'
-  tertiary: '#1447e6'
-  on-tertiary: '#fafafa'
-  tertiary-container: '#ddebf1'
-  on-tertiary-container: '#171717'
-  error: '#e7000b'
+  surface-variant: '#f3f3f3'
+  on-surface: '#000000'
+  on-surface-variant: '#646464'
+  inverse-surface: '#111111'
+  inverse-on-surface: '#ffffff'
+  outline: '#a6a6a6'
+  outline-variant: '#e8e8e8'
+  surface-tint: '#202020'
+  primary: '#202020'
+  on-primary: '#ffffff'
+  primary-container: '#191919'
+  on-primary-container: '#fcfcfc'
+  inverse-primary: '#fcfcfc'
+  secondary: '#f3f3f3'
+  on-secondary: '#000000'
+  secondary-container: '#f9f9f9'
+  on-secondary-container: '#646464'
+  tertiary: '#3e63dd'
+  on-tertiary: '#ffffff'
+  tertiary-container: '#e8eefb'
+  on-tertiary-container: '#3e63dd'
+  error: '#dc3e42'
   on-error: '#ffffff'
-  error-container: '#fbe4e4'
-  on-error-container: '#e7000b'
-  surface-variant: '#f5f5f5'
+  error-container: '#fbe8e8'
+  on-error-container: '#dc3e42'
 typography:
   display-title:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
     fontSize: 32px
     fontWeight: '700'
     lineHeight: 40px
     letterSpacing: -0.02em
   headline-lg:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
-    fontSize: 26px
-    fontWeight: '700'
-    lineHeight: 34px
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontSize: 24px
+    fontWeight: '600'
+    lineHeight: 32px
     letterSpacing: -0.015em
   headline-md:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
     fontSize: 21px
     fontWeight: '600'
     lineHeight: 28px
     letterSpacing: -0.01em
   headline-sm:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
-    fontSize: 18px
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontSize: 15px
     fontWeight: '600'
-    lineHeight: 25px
-    letterSpacing: -0.005em
+    lineHeight: 22px
+    letterSpacing: -0.01em
   body-editorial:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
     fontSize: 16px
     fontWeight: '400'
     lineHeight: 27px
     letterSpacing: '0'
   body-ui:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
     fontSize: 14px
     fontWeight: '400'
-    lineHeight: 20px
+    lineHeight: 24px
+    letterSpacing: '0'
+  nav-item:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontSize: 13px
+    fontWeight: '500'
+    lineHeight: 18px
     letterSpacing: '0'
   label-ui:
-    fontFamily: -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
     fontSize: 12px
     fontWeight: '500'
     lineHeight: 16px
     letterSpacing: '0'
+  eyebrow:
+    fontFamily: Inter, -apple-system, BlinkMacSystemFont, SF Pro Text, PingFang SC, sans-serif
+    fontSize: 11px
+    fontWeight: '600'
+    lineHeight: 14px
+    letterSpacing: 0.04em
   code-mono:
     fontFamily: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
-    fontSize: 14px
+    fontSize: 13px
     fontWeight: '400'
-    lineHeight: 23px
+    lineHeight: 22px
     letterSpacing: '0'
 rounded:
-  sm: 6px
-  md: 8px
-  DEFAULT: 10px
-  lg: 10px
-  xl: 14px
-  2xl: 18px
+  sm: 4px
+  md: 6px
+  DEFAULT: 8px
+  lg: 8px
+  xl: 12px
+  2xl: 16px
+  3xl: 24px
   full: 9999px
 spacing:
   unit: 4px
   xs: 4px
+  gutter: 6px
   sm: 8px
   md: 16px
   lg: 24px
   xl: 32px
-  gutter: 12px
   margin-mobile: 16px
   margin-desktop: 24px
 ---
 
-# Design System: SoloLab
-**Project ID:** `5705068619355393647`
+# Design System: SoloLab v3.0
+**Project ID:** `12370052794359734782`
 
 ## 1. Visual Theme & Atmosphere
 
-SoloLab is a calm, native-feeling macOS personal workbench uniting an AI coding cockpit, a Notion-inspired block note editor, and an infinite Excalidraw canvas under one quiet roof. Built on the shadcn/ui `radix-nova` foundation with Tailwind CSS v4, its visual philosophy is **monochrome restraint paired with tactile macOS craft**: almost the entire chrome lives in a disciplined achromatic scale so that code syntax highlighting, semantic diff markers, and user-authored notes carry the only color in the room.
+SoloLab v3.0 is a local-first macOS personal AI workbench designed around an **Oreo minimalist monochrome palette paired with native Apple floating cards**. Almost the entire interface lives in disciplined black, white, and neutral grays so that user content—AI coding streams, diffs, notes, and voice interactions—commands full attention. Decorative brand gradients and ornamental color blocks are strictly avoided; color is reserved exclusively for semantic states (progress, success, warning/approval, error/destructive, code diffs, and note callouts).
 
-The interface balances two distinct rhythms across its dual light/dark themes. In **Light Mode**, pure white canvases (`#ffffff`) sit inside a barely tinted alabaster window shell (`#fafafa`) with crisp hairline borders (`#e5e5e5`), creating a bright, paper-like studio. In **Dark Mode**, the app shifts into a custom low-glare charcoal hierarchy—deep graphite workspace (`#222222`), lifted slate-charcoal sidebars and cards (`#2a2a2a`), and warm parchment-white ink (`#f0efed`)—avoiding harsh pure black while preserving long-session reading comfort. On macOS Electron, native window vibrancy subtly bleeds through the top title bar and narrow left icon rail, framing an inner solid rounded-xl workspace panel that keeps dense content crisp and legible.
+Both Light and Dark modes preserve an unmistakable three-tier depth hierarchy through surface luminance, single `1px` translucent hairline borders, and pure diffused drop shadows (never stacked double borders). In **Light Mode**, pure white floating cards (`#ffffff`) rest inside a whisper-light alabaster base (`#f9f9f9`) with crisp `rgba(0,0,0,0.09)` borders. In **Dark Mode**, a calibrated three-step charcoal ladder separates the main floating card (`#111111`), the elevated window base and sidebar (`#191919`), and lifted overlays/cards (`#222222`)—ensuring clear structural layering even when shadows are subtle.
 
 ---
 
 ## 2. Color Palette & Roles
 
-SoloLab manages color strictly through semantic OKLCH CSS tokens toggled via `.dark` on `<html>`. Both light and dark themes share the same functional grammar.
-
 ### Primary Foundation
-- **Studio Pure White** (`#ffffff`) — Light mode primary canvas, editor background, cards, and popovers.
-- **Alabaster Shell** (`#fafafa`) — Light mode sidebar, left navigation rail, and subtle outer chrome (`--sidebar`).
-- **Whisper Neutral Surface** (`#f5f5f5`) — Light mode secondary fills, muted blocks, composer container, table headers, and hover washes (`--muted`, `--secondary`, `--accent`).
-- **Crisp Hairline Gray** (`#e5e5e5`) — Light mode structural borders, dividers, and input strokes (`--border`, `--input`).
-- **Deep Graphite Canvas** (`#222222`) — Dark mode primary workspace and note editor background (`oklch(0.252 0 0)`).
-- **Elevated Charcoal Chrome** (`#2a2a2a`) — Dark mode sidebars, cards, and popover surfaces (`oklch(0.285 0 0)`).
-- **Soft Slate Fill** (`#323232`) — Dark mode muted blocks, composer surface, and subtle hover states (`oklch(0.317 0 0)`).
-- **Translucent White Hairline** (`rgba(255, 255, 255, 0.11)` / `0.16`) — Dark mode borders and input strokes that let layered charcoal planes separate cleanly without heavy lines.
+- **Pure Canvas White / Deep Obsidian Card** (`#ffffff` light / `#111111` dark) — Primary floating card canvas and main reading surface (`--background`).
+- **Alabaster Base / Elevated Charcoal Shell** (`#f9f9f9` light / `#191919` dark) — Window shell, sidebar background, and pill input track (`--surface-elevated` / `--sidebar`).
+- **Floating Surface White / Lifted Slate** (`#ffffff` light / `#222222` dark) — Popovers, dropdown menus, dialogs, and raised cards (`--card` / `--popover` / `--surface`).
+- **Soft Neutral Fill / Charcoal Muted** (`#f3f3f3` light / `#222222` dark) — User message bubbles, segmented control tracks, code block surfaces, and secondary tags (`--secondary` / `--muted`).
+- **Subtle Hover Wash** (`rgba(0,0,0,0.05)` light / `rgba(255,255,255,0.06)` dark) — Sidebar rows, menu items, and list hover/active fills (`--accent`).
+- **Single Hairline Border** (`rgba(0,0,0,0.09)` light / `rgba(255,255,255,0.11)` dark) — Floating card edges, dividers, and overlay strokes (`--border`).
+- **Control Input Stroke** (`rgba(0,0,0,0.12)` light / `rgba(255,255,255,0.15)` dark) — Text inputs and select triggers (`--input`).
 
 ### Accent & Interactive
-- **Obsidian Ink Primary** (`#171717`) — Light mode primary action fills (solid buttons, active checkboxes) and dark mode text on primary buttons.
-- **Chalk White Primary** (`#e5e5e5`) — Dark mode primary action fill paired with `#171717` text for inverted monochrome emphasis.
-- **Focus Steel Ring** (`#a1a1a1` light / `#737373` dark) — Keyboard focus ring (`3px` at 50% opacity) ensuring clear accessibility without loud neon outlines.
-- **Cobalt Sidebar Accent** (`#1447e6`) — Dark mode `--sidebar-primary` accent reserved for strong sidebar highlights.
+- **Oreo Obsidian Primary / Crisp Chalk Primary** (`#202020` light / `#fcfcfc` dark) — Primary buttons, send/stop main actions, and active toggles (`--primary`).
+- **Inverse Primary Ink** (`#ffffff` light / `#000000` dark) — Text and icons placed on primary actions (`--primary-foreground`).
+- **Focus Ring** (`rgba(0,0,0,0.35)` light / `rgba(255,255,255,0.45)` dark) — Subtle keyboard focus halo (`--ring`).
 
 ### Typography & Text Hierarchy
-- **Carbon Ink** (`#0a0a0a`) — Light mode primary headings, body text, and active UI labels.
-- **Warm Parchment White** (`#f0efed`) — Dark mode primary foreground (`oklch(0.952 0.003 84.56)`), subtly warm-tinted to prevent halation on dark graphite.
-- **Muted Pewter** (`#737373` light / `#a9a9a9` dark) — Secondary descriptions, timestamps, placeholders, list bullets, and inactive icons.
-- **Subdued Sidebar Silver** (`#b6b6b6`) — Dark mode sidebar navigation text, stepping down visual weight so the main workspace remains the focal point until an item is active (`#f0efed`).
+- **Pure Ink / Pure White** (`#000000` light / `#ffffff` dark) — Headings, body copy, and active navigation labels (`--foreground`).
+- **Graphite Secondary / Silver Secondary** (`#646464` light / `#b4b4b4` dark) — Supporting descriptions, secondary buttons, and default sidebar navigation (`--muted-foreground`).
+- **Ash Tertiary** (`#838383` light / `#7b7b7b` dark) — Section eyebrows, timestamps, counters, and low-emphasis metadata (`--text-tertiary`).
+- **Muted Placeholder** (`#8d8d8d` light / `#6e6e6e` dark) — Input placeholder text (`--text-placeholder`).
 
-### Functional States
-- **Signal Crimson** (`#e7000b` light / `#ff6467` dark) — Destructive buttons (`bg-destructive text-white` or translucent tint), validation errors, deleted diff lines, and macOS-style modal close dots.
-- **Diff Addition Emerald** (`#16a34a` light / `#4ade80` dark) — Added lines in code diffs and update-ready indicator dots (`text-green-600 dark:text-green-400`).
-- **Caution Amber** (`#d97706` light / `#fbbf24` dark) — Modified states and warning callouts (`text-amber-600 dark:text-amber-400`).
-- **Editorial Callout Pastels (Light)** — Soft Notion-aligned tint washes for note callout cards: Gray `#ebeced`, Brown `#e9e5e3`, Red `#fbe4e4`, Orange `#f6e9d9`, Yellow `#fbf3db`, Green `#ddedea`, Blue `#ddebf1`, Purple `#eae4f2`, Pink `#f4dfeb` (automatically mapped to low-saturation dark OKLCH equivalents around `L=0.345–0.365` in dark mode).
+### Functional Status & Semantic Colors
+- **Progress Cobalt** (`#3e63dd`, subtle `rgba(62,99,221,0.12)`) — Active agent running dots, live progress indicators, and info badges (`--status-progress`).
+- **Success Teal** (`#12a594`, subtle `rgba(18,165,148,0.12)`) — Connected MCP servers, authorized status, and completed tasks (`--status-success`).
+- **Warning Amber-Orange** (`#ef5f00`, subtle `rgba(239,95,0,0.12)`) — Tool approval cards, pending OAuth authorization, and high context usage warnings (`--status-warning`).
+- **Error Crimson** (`#dc3e42`, subtle `rgba(220,62,66,0.12)`) — Destructive confirmations (solid red button with white text), delete actions, and error banners (`--status-error` / `--destructive`).
+- **Code Diffs** — Green (`#16a34a` / `#4ade80`) for additions, Red (`#dc2626` / `#f87171`) for deletions, Amber (`#d97706` / `#fbbf24`) for modifications.
+- **Note Callout Pastels** — 9 soft Notion-aligned light washes (Gray `#ebeced`, Brown `#e9e5e3`, Red `#fbe4e4`, Orange `#f6e9d9`, Yellow `#fbf3db`, Green `#ddedea`, Blue `#ddebf1`, Purple `#eae4f2`, Pink `#f4dfeb`) with low-saturation dark OKLCH counterparts (`L ≈ 0.27–0.29`).
 
 ---
 
 ## 3. Typography Rules
 
-### Hierarchy & Weights
-SoloLab relies on the native Apple/CJK system sans-serif stack (`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif`) for seamless macOS integration and crisp mixed Chinese/English rendering, paired with the system monospace stack (`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`) for code blocks, diffs, terminal output, and inline code pills.
+### Font Families & Character
+- **UI & Editorial Sans**: Native Apple/CJK system stack (`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif`), represented by **Inter** in Figma/Stitch specifications. Kerning (`"kern" 1`) and grayscale antialiasing are enabled so mixed Chinese/English copy stays crisp in dark mode.
+- **Code & Technical Mono**: System monospace (`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`) for code blocks, inline code pills, file paths, and numeric telemetry.
 
+### Fixed UI & Reading Hierarchy
 | Role | Size | Weight | Line Height | Tracking | Usage |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Page Title** | 32px (`2rem`) | 700 Bold | 1.25 | `-0.02em` | Note page main title |
-| **Heading 1** | 26px (`1.625rem`) | 700 Bold | 1.30 | `-0.015em` | Major document sections, settings modal title (`24px` semibold) |
-| **Heading 2** | 21px (`1.3125rem`) | 600 SemiBold | 1.35 | `-0.01em` | Subsection headers |
-| **Heading 3** | 18px (`1.125rem`) | 600 SemiBold | 1.40 | `-0.005em` | Card group headings, note H3 |
-| **Body Editorial** | 16px (`1rem`) | 400 Regular | 1.70–1.75 | `0` | BlockNote paragraphs and AI Markdown responses |
-| **Body UI** | 14px (`0.875rem`) | 400–500 | 1.45 | `0` | Buttons, inputs, sidebar items, card body |
-| **Code & Inline Pill** | 14px / `0.875em` | 400 Regular | 1.65 | `0` | Code blocks (tab-size 2) and translucent inline code chips |
-| **Caption / Meta** | 12px (`0.75rem`) | 400–500 | 1.35 | `0` | Group labels, keyboard shortcut badges, file captions |
-
-### Spacing Principles
-- **Breathing Editorial Rhythm**: Long-form Chinese/English reading (Notes and Coding Markdown) uses generous `1.7–1.75` line-height, kerning enabled (`font-feature-settings: "kern" 1`), and grayscale antialiasing (`-webkit-font-smoothing: antialiased`) so dark-mode CJK strokes stay crisp rather than bloated.
-- **Proportional Heading Cadence**: Document headings use generous top padding (`28px` for H1, `22px` for H2, `16px` for H3) and tight bottom padding (`4–6px`) to visually bind each heading to its following paragraph; the first heading in a document collapses its top margin to `4px`.
-- **Tabular Numerals**: Ordered lists and usage metrics apply `font-variant-numeric: tabular-nums` for vertical alignment.
+| **Notes Page Title** | `32px` | `700` Bold | `1.25` | `-0.02em` | BlockNote document title |
+| **Page Title** | `22px–24px` | `600` SemiBold | `1.3` | `-0.015em` | New chat empty state, Settings headers |
+| **Dialog Title** | `15px` | `600` SemiBold | `1.4` | `-0.01em` | Modal & alert dialog headings |
+| **Notes Body** | `16px` | `400` Regular | `1.70` | `0` | Relaxed long-form editorial notes (H1 `26px` → H2 `21px` → H3 `18px`) |
+| **Coding Stream** | `14px` default (`12px` compact / `16px` large) | `400` Regular | `1.75` (`1.5` input) | `0` | AI chat responses, bubbles, composer |
+| **Nav & Menus** | `13px` | `400–500` | `1.4` | `0` | Sidebar rows, menu items, breadcrumbs, dialog descriptions |
+| **Controls & Meta** | `12px` | `400–500` | `1.35` | `0` | Compact buttons, select triggers, composer meta bar |
+| **Eyebrow & Micro** | `11px` | `600` / `400` | `1.3` | `0.04em` | Uppercase group labels (`GENERAL`, `AI & AGENTS`), timestamps, badges |
+| **Code Block** | `13px` default (`11px` compact / `14px` large) | `400` Regular | `1.65` | `0` | Syntax-highlighted code and diffs |
 
 ---
 
 ## 4. Component Stylings
 
-### Buttons
-- **Shape**: Consistent `rounded-lg` (`10px` base radius, stepping down to `8px` on `sm`/`xs` sizes); icon-only send/stop controls inside composers use `rounded-full`.
-- **Sizing**: Compact desktop-native heights — `xs` (`24px`), `sm` (`28px`), `default` (`32px`, `px-2.5`, `gap-1.5`), `lg` (`36px`), with matching square icon variants (`size-6` to `size-9`).
-- **Variants**:
-  - *Primary*: Solid `#171717` (light) or `#e5e5e5` (dark) with inverted text, hovering to 80% opacity.
-  - *Outline*: `1px` border with transparent/subtle surface fill, hovering into `--muted`.
-  - *Secondary*: `--secondary` fill (`#f5f5f5` / `#323232`) with a subtle 5% foreground color-mix on hover.
-  - *Ghost*: Borderless until hover (`--muted` wash), used heavily in toolbars and the navigation rail.
-  - *Destructive*: Soft tinted crimson background (`10%` light / `20%` dark) with crimson text, or solid `bg-destructive text-white` for irreversible actions.
-- **Interaction**: Tactile `1px` downward press (`active:translate-y-px`), pointer cursor on enabled interactive controls, and `3px` soft focus ring.
+### Shapes & Concentric Radius (`--radius: 8px`)
+- **Micro (`4px` / `rounded-sm`)**: Inline code chips, tiny tags.
+- **Compact (`6px` / `rounded-md`)**: Small icon buttons, compact badges, inner nested pills.
+- **Standard Control (`8px` / `rounded-lg`)**: Buttons, inputs, select triggers, sidebar rows, menu items.
+- **Floating Containers (`12px` / `rounded-xl`)**: Workspace floating cards, dropdown menus, popovers, settings group cards. Inner corner tabs maintain ~`6px` inset padding for concentric corner harmony.
+- **Modals (`16px` / `rounded-2xl`)**: Dialogs, alert dialogs, window outer frame.
+- **Pills (`24px` / `rounded-3xl` & `9999px` / `rounded-full`)**: Prompt Composer pill shell, segmented pills, resize grabber pill (`3×32px`), circular send/stop controls, status dots.
 
-### Cards & Containers
-- **Corner Radius**: `rounded-xl` (`14px`) for cards, workspace frame, and dialogs—slightly softer than buttons (`10px`) to establish container-vs-control hierarchy.
-- **Borders & Elevation**: Flat, border-driven architecture instead of heavy drop shadows. Cards use a crisp `1px` ring (`ring-1 ring-foreground/10`) on `--card` surface; the main workspace frame uses `shadow-xs ring-1 ring-border`.
-- **Padding**: Driven by `--card-spacing` (`16px` default, `12px` compact `sm` variant), with footers separated by a `1px` top border and a `50%` muted fill.
+### Elevation & Borders (Pure Drop Shadow, Single Hairline Stroke)
+Never combine an outer `0 0 1px` shadow ring with a CSS border. Every elevated surface uses **one** `1px` `border-border/80` stroke plus a clean drop shadow:
+- **Default**: Subtle lift (`0 4px 16px rgba(0,0,0,0.04)` light / `0.28` dark) for standard cards.
+- **Active**: Dragged or active elements (`0 6px 12px rgba(0,0,0,0.06)` light / `0.36` dark).
+- **Floating**: Dropdowns, selects, popovers, and Context Ring popover (`0 6px 24px rgba(0,0,0,0.08)` light / `0 8px 28px rgba(0,0,0,0.5)` dark).
+- **Overlay**: Modal dialogs and image previews (`0 12px 48px rgba(0,0,0,0.12)` light / `0 16px 48px rgba(0,0,0,0.64)` dark).
 
-### Navigation
-- **Outer macOS Window Chrome**: A `43px` (`h-10.75`) draggable top title bar (leaving `80px` left padding on macOS for traffic lights) paired with a `43px` (`w-10.75`) vertical left icon rail.
-- **Module Rail**: Top-aligned module icons (Coding, Notes, Canvas) with bottom-aligned utilities (Screenshot, Settings + green update badge). Tooltips appear on the right with inline `<Kbd>` shortcut pills (`⌘1`, `⌘2`, `⌘3`, `⌘,`).
-- **Internal Sidebars**: Solid `--sidebar` surface (`224px` / `w-56` in Settings; resizable split panes in Coding/Notes) with muted uppercase/small group headers and active items highlighted via `--sidebar-accent`.
+### Core Primitives
+- **Buttons**: Compact desktop heights (`24px` xs, `28px` sm, `32px` default, `36px` lg), `8px` corners, subtle `1px` active press. Primary uses `#202020`/`#fcfcfc` inverted Oreo contrast; destructive confirmations use solid `#dc3e42` with white text; ghost/outline use translucent hover washes.
+- **Menus & Popovers**: `rounded-xl`, `4px` padding, `bg-popover`, `13px` items with `rounded-lg` highlights, `14px` icons at `stroke-width: 1.6`, inset dividers, and `#dc3e42` destructive rows. Optional native macOS Liquid Glass style (`backdrop-filter: blur(32px) saturate(190%)`, `14px` radius).
+- **Dialogs & AlertDialogs**: `rounded-2xl`, `20px` padding, `15px` SemiBold title, `13px` muted description, and a clean right-aligned action footer with **no** top divider line and **no** gray footer slab.
+- **Icons**: `lucide-react` throughout; `14px–16px` with `1.6px` stroke width in sidebars and menus for refined visual lightness.
 
-### Inputs & Forms
-- **Standard Input**: `32px` height (`h-8`), `rounded-lg` (`10px`), `1px` `--input` border, transparent fill in light mode (`bg-input/30` in dark mode), transitioning smoothly to a `3px` `--ring/50` halo on `focus-visible`.
-- **Validation**: Invalid states shift border and ring to `--destructive` (`20%` light / `40%` dark).
-- **Text Selection**: Disabled globally on macOS UI chrome (`user-select: none`) and explicitly enabled on inputs, contenteditable editors, and `[data-selectable]` content containers.
-
-### Domain-Specific Components
-- **AI Chat Composer (`Composer`)**: A signature rounded container (`rounded-xl` in Coding, `rounded-2xl` in default chat) with `--muted` fill and `1px` `--border`. Supports inline `@` / `/` atomic mention tokens, drag-and-drop file overlay (`bg-background/95`), real-time dimmed voice-transcription pending text, and circular send (`ArrowUp` / `CornerDownLeft`) or destructive stop (`Square`) action buttons.
-- **BlockNote Editorial Callouts & Code Blocks**: Callout blocks wrap multi-paragraph content inside `rounded-[12px]` cards (`16px 20px` padding) with hover-revealed top-right color pickers across 10 semantic tints. Code blocks sit in `1px` bordered `--muted` frames with `14px` monospace text, collapsible views, and Shiki dual-theme highlighting.
-- **Minimal Auto-Hiding Scrollbars & Scroll Fades**: Global `6px` pill scrollbars (10px track with 2px transparent inset) remain invisible until actively scrolling (`[data-scrolling="true"]`) or hovered. Coding message lists apply dual top-and-bottom CSS mask scroll fades so messages dissolve softly into the header and composer.
+### Domain-Specific AI Workbench Components
+- **3-Tier Pill Prompt Composer**: Fixed at the bottom of the card even in empty states. Upper lightweight context row (project/branch), middle `rounded-3xl` pill input (`+` attachment left, mic + primary action right), lower meta row (model/thinking/permission selector left, circular **Context Ring** token meter right).
+- **Distinct Dual Stop Controls**: When the agent is running while voice input is active, voice stop (inline red dot/waveform pill) and agent abort (high-contrast monochrome square button) are visually and spatially distinct.
+- **Collapsible Thinking & 3-State Execution Plan**: Thinking traces render with a thin vertical rule and muted secondary text; Execution Plan cards show live progress while running, collapse to a single summary bar on completion, and expand detailed tool traces on click.
+- **Interactive Questionnaire & Compact Summary**: Agent questions render as clean selectable option cards that collapse into a compact submitted summary card after confirmation.
 
 ---
 
 ## 5. Layout Principles
 
-### Grid & Structure
-- **Desktop-First App Shell**: Full-viewport `h-dvh` flex shell (`TitleBar` top + `Rail` left + single `rounded-xl` `data-workspace-frame` content panel inset by `6px` on the right and bottom).
-- **Resizable Multi-Pane Workbenches**: Coding and Notes use `react-resizable-panels` to split collapsible left navigation sidebars, central primary work areas, and optional right auxiliary panes (built-in browser, terminal, diff viewer, or notes panel).
-- **Modal Architecture**: Three strict 4px-grid dialog widths—Small Confirmation (`420px`), Medium Form (`520px`), and Large Split-Sidebar Settings (`1000px` wide × `700px` tall, capped at `calc(100dvh - 2rem)`).
-
-### Whitespace Strategy
-- **4px Base Grid**: All spacing, icon sizes, toolbar heights, and modal widths derive from Tailwind's `4px` base unit (`--spacing`).
-- **Chrome vs. Content Contrast**: Outer window chrome and toolbars stay tight and space-efficient (`4px–10px` gaps, `32px` controls) to maximize canvas area, while inner reading surfaces (Settings content `px-8 pt-8`, Note editor, Markdown chat stream) open up with comfortable breathing room.
-
-### Alignment & Visual Balance
-- **Left-Aligned Hierarchy**: Navigation, settings forms, document trees, and chat streams anchor cleanly to the left for fast scanning.
-- **Surface Separation Without Clutter**: Visual depth relies on subtle luminance steps (`#ffffff` vs `#fafafa` vs `#f5f5f5` in light; `#222222` vs `#2a2a2a` vs `#323232` in dark) and hairline `1px` borders rather than heavy shadows or saturated fills.
-
-### Responsive Behavior & Touch
-- **Container-Aware Narrow Panes**: Embedded side panels (such as Notes inside the Coding right drawer) use CSS container queries (`@container (max-width: 560px)`) to tighten horizontal padding while preserving a `48px` left gutter for block drag handles.
-- **Adaptive Modals**: The Settings modal collapses its `224px` left sidebar into a horizontal scrollable nav strip below the `sm` (`640px`) breakpoint.
-- **Reduced Motion & Contrast**: All mascot animations and launch transitions disable cleanly under `prefers-reduced-motion: reduce`; native macOS vibrancy falls back to solid `--sidebar` under `prefers-reduced-transparency: reduce`; scrollbars increase opacity under `prefers-contrast: more`.
+- **Always-Floating Card Skeleton**: Every primary view—single pane, up to 4-pane split view, right utility pane (Terminal/Git/Files/Browser/Notes/Canvas), and Settings—lives inside an independent `rounded-xl` floating card with a uniform `6px` outer margin (`p-1.5`).
+- **Unified `260px` Sidebar**: Single calm sidebar with secondary-gray default text and `1.6` stroke icons; only the active item rises to high-contrast primary ink. Supports drill-down views for Notes and Canvas.
+- **Header & Traffic-Light Alignment**: Sidebar header is `44px`; card inner header is `38px` (`6px` margin + `38px` = `44px`) with **no** bottom border line—content dissolves softly via top/bottom scroll-fade masks.
+- **Split-Pane Pill Grabbers**: Between adjacent floating cards only (never on the sidebar edge), a `10px` gutter holds a centered `3×32px` pill resize handle.
+- **Content Width & Controls**: Semantic reading widths (`Standard 720px`, `Wide 960px`, `Ultra-wide 1200px`, `Full`) and compact `<Select>` dropdowns for multi-option settings rather than wide button rows.
+- **Auto-Hiding Minimal Scrollbars & Accessibility**: `6px` pill scrollbars appear only during scroll/hover (or hide completely when configured), with full `prefers-reduced-motion` and `prefers-reduced-transparency` fallbacks.
 
 ---
 
 ## 6. Design System Notes for Stitch Generation
 
 ### Language to Use
-Describe SoloLab interfaces as **"a quiet, native macOS personal workbench with monochrome restraint, hairline borders, and subtle surface elevation."** Emphasize **"crisp neutral grays," "warm parchment-white text on deep graphite charcoal (dark mode)"** or **"pure studio white framed by an alabaster macOS window shell (light mode),"** **"compact 32px desktop controls,"** and **"generous editorial reading line-height for mixed CJK and English text."** Avoid decorative gradients, glossy neon accents, or heavy drop shadows.
+Describe interfaces as **"an Oreo minimalist monochrome Apple-native AI workbench with independent rounded-xl floating cards, single 1px translucent hairline borders, and pure diffused elevation shadows."** Emphasize **pure white (`#ffffff`) cards on alabaster (`#f9f9f9`) in Light Mode** or **three-tier charcoal (`#111111` card / `#191919` shell / `#222222` overlay) in Dark Mode**, **high-contrast monochrome `#202020` / `#fcfcfc` primary buttons**, **thin `1.6px` Lucide icons**, and **strictly functional semantic color accents (`#3e63dd` progress, `#12a594` success, `#ef5f00` approval, `#dc3e42` destructive)**. Avoid decorative gradients, purple/neon AI glows, double borders, and gray modal footer slabs.
 
-### Color References
-- **Light Mode**: Studio Pure White (`#ffffff`) main workspace, Alabaster Shell (`#fafafa`) sidebar/rail, Whisper Neutral (`#f5f5f5`) muted surfaces and composer, Crisp Hairline (`#e5e5e5`) borders, Obsidian Ink (`#171717`) primary buttons, Carbon Ink (`#0a0a0a`) primary text, Muted Pewter (`#737373`) secondary text, Signal Crimson (`#e7000b`) destructive actions.
-- **Dark Mode**: Deep Graphite (`#222222`) main workspace, Elevated Charcoal (`#2a2a2a`) sidebar and cards, Soft Slate (`#323232`) muted blocks and composer, translucent white hairline borders, Chalk White (`#e5e5e5`) primary buttons with `#171717` text, Warm Parchment White (`#f0efed`) primary text, Muted Silver (`#a9a9a9`) secondary text, Signal Crimson (`#ff6467`) errors.
-
-### Component Prompts
-1. **Desktop Coding Workbench Shell**: *"Design a macOS desktop AI coding workbench in dark mode with a narrow 43px left icon rail and subtle top title bar in Elevated Charcoal (`#2a2a2a`) framing a rounded-xl Deep Graphite (`#222222`) workspace with a crisp hairline border. Include a collapsible left session sidebar, a clean central Markdown conversation stream with Warm Parchment White (`#f0efed`) typography and translucent inline code pills, and a bottom rounded-xl Soft Slate (`#323232`) chat composer with inline `@mention` chips and a circular monochrome send button."*
-2. **Settings Modal with Split Sidebar**: *"Design a 1000px-wide macOS desktop preferences modal with a 224px left navigation sidebar in Alabaster Shell (`#fafafa`) featuring grouped navigation items ('Personal', 'Coding') and a pure white (`#ffffff`) scrollable right content pane. Use compact 32px controls, 10px rounded inputs and buttons, hairline `#e5e5e5` borders, and a macOS-style crimson close dot in the top-left corner."*
-3. **Editorial Block Note Canvas**: *"Design a calm, Notion-inspired local note editor canvas in Light Mode (`#ffffff`) with a 32px bold page title, relaxed 16px body copy, a soft pastel blue (`#ddebf1`) rounded callout card containing nested paragraphs, and a `1px` bordered Whisper Neutral (`#f5f5f5`) monospace code block with clean syntax highlighting."*
-
-### Incremental Iteration
-- **Start with the shell first**: Lock in the outer `TitleBar + Left Rail + Rounded-XL Workspace Frame` silhouette before detailing inner panes.
-- **Keep color strictly functional**: When iterating on screens, strip away any decorative blue/purple gradients and pull interactive states back to monochrome neutral washes (`#f5f5f5` / `#323232`), reserving green, amber, and red exclusively for diff lines, status dots, and destructive actions.
-- **Verify both themes**: After finalizing layout and density in one mode, test the alternate theme using the exact luminance steps (`#ffffff` → `#fafafa` → `#f5f5f5` vs `#222222` → `#2a2a2a` → `#323232`) to preserve visual hierarchy.
+### Adapting to Mobile / iOS Screens
+When applying SoloLab v3.0 to iOS AI Agent screens in this project:
+- Keep the exact **Oreo monochrome surface hierarchy** (`#ffffff` / `#f9f9f9` / `#f3f3f3` in Light; `#111111` / `#191919` / `#222222` in Dark) and identical semantic status dots (`#3e63dd`, `#12a594`, `#ef5f00`, `#dc3e42`).
+- Translate the **3-tier pill Prompt Composer** into a bottom-anchored floating `rounded-3xl` capsule with attachment (`+`), voice waveform, and high-contrast monochrome send/stop controls.
+- Keep headers borderless with subtle scroll fades, use `rounded-xl` (`12px`) cards and `rounded-2xl` (`16px`) sheets/dialogs, maintain `14px–16px` readable CJK/English body copy (`1.65–1.75` line-height), and reserve vivid color purely for live voice/agent state indicators and approvals.
