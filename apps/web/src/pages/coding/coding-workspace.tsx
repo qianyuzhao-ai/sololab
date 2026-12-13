@@ -20,23 +20,18 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
-  Columns2,
+  ChevronDown,
   Copy,
   Folder,
   FolderOpen,
   Gauge,
-  GitBranch,
-  Globe,
-  type LucideIcon,
   Mail,
   MailOpen,
   NotebookText,
-  PanelRight,
   Pencil,
   PenTool,
   Pin,
   PinOff,
-  Rows2,
   SquarePen,
   Terminal,
   Trash2,
@@ -55,6 +50,7 @@ import {
 } from "react";
 import type { Layout, LayoutChangedMeta, PanelImperativeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
+import { SidebarToggleIcon } from "../../components/sidebar-toggle-icons.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -183,6 +179,7 @@ import {
   movePane,
   openDraftInPane,
   openSessionInPane,
+  type SplitLayoutNode,
   type SplitPosition,
   type SplitWorkspaceState,
   setEmptyInPane,
@@ -199,13 +196,14 @@ import {
   pickProject as pickProjectFolder,
   showDesktopNotification,
 } from "../../lib/desktop.ts";
-import { type MessageKey, t, useT } from "../../lib/i18n/index.ts";
+import { t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { getPreferences, usePreferences } from "../../lib/preferences.ts";
-import { SidebarFooterBar, useShell, WindowTopBar } from "../app-shell.tsx";
+import { getPreferences, isImeKey, usePreferences } from "../../lib/preferences.ts";
+import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
+import { CodingPanelTrailingContext } from "./coding-panel-header.tsx";
 import {
   CodingRightPanel,
   type CodingRightPanelHandle,
@@ -219,29 +217,23 @@ import {
 } from "./coding-sidebar-dialogs.tsx";
 import { CodingSidebarList } from "./coding-sidebar-list.tsx";
 import { CHAT_DRAG_MIME, type ChatDragPayload, CodingSplitView } from "./coding-split-view.tsx";
-import type { RowAction } from "./row-actions.tsx";
+import { type RowAction, RowDropdownMenu } from "./row-actions.tsx";
 
 const SIDEBAR_WIDTH_KEY = "sololab.coding.sidebarWidth";
 const SIDEBAR_WIDTH = { default: 256, min: 220, max: 480 };
 const MAIN_MIN_WIDTH = "320px";
 
-type TopBarRightTool = {
-  kind: Exclude<RightTabKind, "blank">;
-  icon: LucideIcon;
-  titleKey?: MessageKey;
-  staticTitle?: string;
-  requiresProject?: boolean;
-};
+/** 找到分屏树最左上角的窗格 ID，用于左栏收起时承接红绿灯避让与左栏开关按钮。 */
+function findTopLeftPaneId(node: SplitLayoutNode): string {
+  if (node.type === "leaf") return node.paneId;
+  return findTopLeftPaneId(node.children[0]);
+}
 
-/** 顶栏右上角固定快捷功能按钮，顺序依次为浏览器、Git 面板、文件、终端、笔记、画布。 */
-const TOP_BAR_RIGHT_TOOLS: TopBarRightTool[] = [
-  { kind: "browser", icon: Globe, titleKey: "coding.browser.title" },
-  { kind: "git", icon: GitBranch, staticTitle: "Git" },
-  { kind: "files", icon: FolderOpen, titleKey: "coding.files.title", requiresProject: true },
-  { kind: "terminal", icon: Terminal, titleKey: "coding.terminal.title", requiresProject: true },
-  { kind: "notes", icon: NotebookText, titleKey: "coding.notesPanel.title" },
-  { kind: "canvas", icon: PenTool, titleKey: "coding.canvasPanel.title" },
-];
+/** 找到分屏树最右上角的窗格 ID，用于放置右侧栏开关按钮。 */
+function findTopRightPaneId(node: SplitLayoutNode): string {
+  if (node.type === "leaf") return node.paneId;
+  return findTopRightPaneId(node.direction === "horizontal" ? node.children[1] : node.children[0]);
+}
 
 function readSidebarWidth() {
   try {
@@ -329,7 +321,6 @@ export function CodingWorkspace({
 
   const [initialSidebarWidth] = useState(readSidebarWidth);
   const sidebarWidth = useRef(initialSidebarWidth);
-  const topBarSidebarSlotRef = useRef<HTMLDivElement>(null);
   const sidebarPanel = useRef<PanelImperativeHandle>(null);
   const rightPanel = useRef<PanelImperativeHandle>(null);
   const [initialSidebarOpen] = useState(sidebarOpen);
@@ -658,6 +649,14 @@ export function CodingWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<DeleteProjectTarget>();
   const [renameTarget, setRenameTarget] = useState<AgentSessionInfo>();
+  const [inlineRename, setInlineRename] = useState<{
+    info: AgentSessionInfo;
+    draft: string;
+    initial: string;
+  } | null>(null);
+  const inlineRenameInputRef = useRef<HTMLInputElement>(null);
+  const inlineRenameCommittedRef = useRef(false);
+  const preventTitleMenuCloseFocusRef = useRef(false);
   const [draggingPayload, setDraggingPayload] = useState<ChatDragPayload | null>(null);
   const clearDrag = useCallback(() => setDraggingPayload(null), []);
   useEffect(() => {
@@ -682,7 +681,7 @@ export function CodingWorkspace({
 
   // 右侧面板状态。
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
-  const [activeRightTabKind, setActiveRightTabKind] = useState<RightTabKind>("blank");
+  const [_activeRightTabKind, setActiveRightTabKind] = useState<RightTabKind>("blank");
   const rightPanelContent = useRef<CodingRightPanelHandle>(null);
   const rightPanelWidth = useRef(0);
 
@@ -1045,9 +1044,6 @@ export function CodingWorkspace({
 
   function syncSidebarWidth(width: number) {
     sidebarWidth.current = width;
-    if (topBarSidebarSlotRef.current) {
-      topBarSidebarSlotRef.current.style.width = `${width}px`;
-    }
   }
 
   const expandProject = useCallback((path: string) => {
@@ -2464,8 +2460,6 @@ export function CodingWorkspace({
   function sessionActions(item: SidebarSessionItem): RowAction[] {
     const { info, archived, projectPath, pinned } = item;
     const title = sessionDisplayTitle(info, sessions[info.sessionId], findSessionMeta(info));
-    const alreadyOpen = Boolean(findPaneBySessionId(workspace, info.sessionId));
-    const splitDisabled = archived || (!alreadyOpen && !canSplitMore);
     const isUnread = unreadSessionIds.has(info.sessionId);
     const projectPinned =
       Boolean(projectPath) &&
@@ -2478,7 +2472,15 @@ export function CodingWorkspace({
         key: "rename",
         label: t("coding.workspace.rename"),
         icon: Pencil,
-        onSelect: () => setRenameTarget(info),
+        onSelect: () => {
+          if (!isSplit && active?.sessionId === info.sessionId) {
+            preventTitleMenuCloseFocusRef.current = true;
+            inlineRenameCommittedRef.current = false;
+            setInlineRename({ info, draft: title, initial: title });
+          } else {
+            setRenameTarget(info);
+          }
+        },
       },
       {
         key: "pin-session",
@@ -2554,53 +2556,6 @@ export function CodingWorkspace({
           : []),
       ],
     });
-
-    if (!archived) {
-      actions.push({
-        key: "split",
-        label: t("coding.workspace.split"),
-        icon: Columns2,
-        disabled: splitDisabled,
-        children: [
-          {
-            key: "split-right",
-            label: t("coding.workspace.splitRight"),
-            icon: Columns2,
-            disabled: splitDisabled,
-            onSelect: () =>
-              void splitWithSession(
-                workspaceRef.current.focusedPaneId,
-                "right",
-                {
-                  sessionId: info.sessionId,
-                  cwd: info.cwd,
-                  project: projectPath,
-                  presetId: info.presetId,
-                },
-                info,
-              ),
-          },
-          {
-            key: "split-bottom",
-            label: t("coding.workspace.splitBottom"),
-            icon: Rows2,
-            disabled: splitDisabled,
-            onSelect: () =>
-              void splitWithSession(
-                workspaceRef.current.focusedPaneId,
-                "bottom",
-                {
-                  sessionId: info.sessionId,
-                  cwd: info.cwd,
-                  project: projectPath,
-                  presetId: info.presetId,
-                },
-                info,
-              ),
-          },
-        ],
-      });
-    }
 
     actions.push(
       {
@@ -3034,16 +2989,109 @@ export function CodingWorkspace({
   };
 
   const isSplit = countPanes(workspace.root) > 1;
+  const topLeftPaneId = findTopLeftPaneId(workspace.root);
+  const topRightPaneId = findTopRightPaneId(workspace.root);
   const cardHeaderHeightClass = "h-10";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
-  const topBarLeftExtra = !sidebarOpen ? (
+  const inlineRenameSessionId = inlineRename?.info.sessionId;
+  useEffect(() => {
+    if (!inlineRenameSessionId) return;
+    const focusInput = () => {
+      const input = inlineRenameInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    };
+    focusInput();
+    const raf = window.requestAnimationFrame(focusInput);
+    return () => window.cancelAnimationFrame(raf);
+  }, [inlineRenameSessionId]);
+
+  useEffect(() => {
+    if (!inlineRenameSessionId) return;
+    if (isSplit || active?.sessionId !== inlineRenameSessionId) {
+      setInlineRename(null);
+    }
+  }, [active?.sessionId, inlineRenameSessionId, isSplit]);
+
+  const commitInlineRename = () => {
+    if (inlineRenameCommittedRef.current || !inlineRename) return;
+    inlineRenameCommittedRef.current = true;
+    const { info, draft, initial } = inlineRename;
+    setInlineRename(null);
+    if (draft.trim() === initial.trim()) return;
+    void runAction(() => renameSession(info, draft), t("coding.workspace.renameSessionError"));
+  };
+
+  const cancelInlineRename = () => {
+    inlineRenameCommittedRef.current = true;
+    setInlineRename(null);
+  };
+
+  const activeSessionItem = useMemo((): SidebarSessionItem | undefined => {
+    if (!active) return undefined;
+    for (const group of sidebarViewModel.groups) {
+      const matched = group.sessions.find((item) => item.info.sessionId === active.sessionId);
+      if (matched) return matched;
+    }
+    const archivedEntry = archivedSessions.find((s) => s.sessionId === active.sessionId);
+    const meta = findSessionMeta({ sessionId: active.sessionId, presetId: active.presetId });
+    const info: AgentSessionInfo = activeInfo ?? {
+      sessionId: active.sessionId,
+      cwd: active.cwd,
+      title: archivedEntry?.title ?? null,
+      updatedAt: archivedEntry?.updatedAt ?? null,
+      presetId: active.presetId,
+    };
+    return {
+      info,
+      archived: Boolean(archivedEntry),
+      archivedAt: archivedEntry?.archivedAt,
+      projectPath: currentProject,
+      pinned: Boolean(meta?.pinned),
+      pinnedAtMs: meta?.pinnedAt ? Date.parse(meta.pinnedAt) || 0 : 0,
+      autoPinned: false,
+      effectiveUpdatedMs: info.updatedAt ? Date.parse(info.updatedAt) || 0 : 0,
+      effectivePromptMs: 0,
+      relativeTime: "",
+      presetId: active.presetId,
+    };
+  }, [active, activeInfo, archivedSessions, currentProject, findSessionMeta, sidebarViewModel]);
+
+  const activeSessionActions = activeSessionItem ? sessionActions(activeSessionItem) : [];
+
+  const leftSidebarToggleButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
+          className="text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+        >
+          <SidebarToggleIcon side="left" open={sidebarOpen} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {sidebarOpen ? t("shell.collapseSidebar") : t("shell.expandSidebar")}
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>[</Kbd>
+        </KbdGroup>
+      </TooltipContent>
+    </Tooltip>
+  );
+
+  const collapsedNewChatButton = (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
           size="icon-sm"
-          className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-label={t("coding.workspace.newChat")}
           disabled={busy}
           onClick={() => openDraft(null)}
@@ -3053,78 +3101,32 @@ export function CodingWorkspace({
       </TooltipTrigger>
       <TooltipContent>{t("coding.workspace.newChat")}</TooltipContent>
     </Tooltip>
-  ) : null;
+  );
 
-  const topBarRightActions = (
-    <>
-      {TOP_BAR_RIGHT_TOOLS.map((tool) => {
-        const Icon = tool.icon;
-        const label = tool.titleKey ? t(tool.titleKey) : (tool.staticTitle ?? "");
-        const disabledByProject = Boolean(tool.requiresProject && !currentProject);
-        const active = rightPanelVisible && activeRightTabKind === tool.kind;
-        return (
-          <Tooltip key={tool.kind}>
-            <TooltipTrigger asChild>
-              <span className="inline-flex">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={label}
-                  aria-pressed={active}
-                  disabled={disabledByProject}
-                  className={
-                    active
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                      : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }
-                  onClick={() => openRightFeature(tool.kind)}
-                >
-                  <Icon />
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {disabledByProject
-                ? `${label} · ${t("coding.rightPanel.launcher.requiresProject")}`
-                : label}
-            </TooltipContent>
-          </Tooltip>
-        );
-      })}
-      <span
-        aria-hidden="true"
-        className="mx-1 h-3.5 w-px shrink-0 rounded-full bg-sidebar-border"
-      />
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={
-              rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")
-            }
-            aria-pressed={rightPanelVisible}
-            className={
-              rightPanelVisible
-                ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            }
-            onClick={toggleRightPanel}
-          >
-            <PanelRight />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          {rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")}
-          <KbdGroup>
-            <Kbd>⌘</Kbd>
-            <Kbd>]</Kbd>
-          </KbdGroup>
-        </TooltipContent>
-      </Tooltip>
-    </>
+  const rightSidebarToggleButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={
+            rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")
+          }
+          className="text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={toggleRightPanel}
+        >
+          <SidebarToggleIcon side="right" open={rightPanelVisible} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {rightPanelVisible ? t("shell.collapseRightSidebar") : t("shell.expandRightSidebar")}
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>]</Kbd>
+        </KbdGroup>
+      </TooltipContent>
+    </Tooltip>
   );
 
   return (
@@ -3132,12 +3134,6 @@ export function CodingWorkspace({
       className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       onClickCapture={openLinksInBrowser}
     >
-      <WindowTopBar
-        sidebarWidth={sidebarWidth.current}
-        sidebarSlotRef={topBarSidebarSlotRef}
-        leftExtra={topBarLeftExtra}
-        rightActions={topBarRightActions}
-      />
       <ResizablePanelGroup
         orientation="horizontal"
         className="min-h-0 min-w-0 flex-1"
@@ -3154,7 +3150,18 @@ export function CodingWorkspace({
             data-surface="sidebar"
             className="isolate flex h-full min-h-0 flex-col"
           >
-            <header className="flex shrink-0 flex-col gap-0.5 px-2.5 pt-0.5 pb-2.5">
+            {/* 左栏顶部 44px 窗口拖拽区：左栏开关按钮固定在红绿灯右侧（x = 80px） */}
+            <div
+              data-drag-region
+              className={`flex h-11 shrink-0 items-center select-none ${
+                isDesktop ? "pl-20" : "pl-2.5"
+              }`}
+            >
+              <div className="flex shrink-0 items-center gap-1" data-no-drag>
+                {leftSidebarToggleButton}
+              </div>
+            </div>
+            <header className="flex shrink-0 flex-col gap-0.5 pt-0.5 pr-1 pb-2.5 pl-2.5">
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
@@ -3185,7 +3192,7 @@ export function CodingWorkspace({
                 </Link>
               </Button>
             </header>
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-2.5 pt-1 pb-2.5">
+            <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain pt-1 pr-1 pb-2.5 pl-2.5">
               <CodingSidebarList
                 viewModel={sidebarViewModel}
                 prefs={sidebarViewPrefs}
@@ -3298,11 +3305,11 @@ export function CodingWorkspace({
           className={`isolate flex min-w-0 bg-transparent text-foreground ${
             sidebarOpen
               ? rightPanelVisible
-                ? "pb-1.5"
-                : "pr-1.5 pb-1.5"
+                ? "py-1.5"
+                : "py-1.5 pr-1.5"
               : rightPanelVisible
-                ? "pb-1.5 pl-1.5"
-                : "px-1.5 pb-1.5"
+                ? "py-1.5 pl-1.5"
+                : "p-1.5"
           }`}
         >
           <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -3318,30 +3325,94 @@ export function CodingWorkspace({
                 compactHeader
                 singlePaneHeader={
                   <header
-                    className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 px-3.5 select-none`}
+                    data-drag-region
+                    className={`flex ${cardHeaderHeightClass} shrink-0 items-center gap-2 pr-2.5 select-none ${
+                      !sidebarOpen ? (isDesktop ? "pl-[73px]" : "pl-2.5") : "pl-3.5"
+                    }`}
                   >
-                    {activeTitle && (
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        {currentProject && (
-                          <>
-                            <Folder
+                    {!sidebarOpen && (
+                      <div className="flex shrink-0 items-center gap-1" data-no-drag>
+                        {leftSidebarToggleButton}
+                        {collapsedNewChatButton}
+                      </div>
+                    )}
+                    {inlineRename && inlineRename.info.sessionId === active?.sessionId ? (
+                      <input
+                        ref={inlineRenameInputRef}
+                        type="text"
+                        data-no-drag
+                        data-inline-rename-input="true"
+                        value={inlineRename.draft}
+                        aria-label={t("coding.workspace.rename")}
+                        placeholder={t("coding.workspace.rename")}
+                        onChange={(event) => {
+                          const nextValue = event.target.value;
+                          setInlineRename((prev) => (prev ? { ...prev, draft: nextValue } : prev));
+                        }}
+                        onKeyDown={(event) => {
+                          if (isImeKey(event.nativeEvent)) return;
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitInlineRename();
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelInlineRename();
+                          }
+                        }}
+                        onBlur={commitInlineRename}
+                        className="h-7 w-72 max-w-[min(420px,60vw)] min-w-0 rounded-md border border-ring/60 bg-background px-2 text-[13px] font-medium text-foreground ring-2 ring-ring/20 outline-none"
+                      />
+                    ) : (
+                      activeTitle &&
+                      (activeSessionActions.length > 0 ? (
+                        <RowDropdownMenu
+                          actions={activeSessionActions}
+                          align="start"
+                          onCloseAutoFocus={(event) => {
+                            if (preventTitleMenuCloseFocusRef.current) {
+                              preventTitleMenuCloseFocusRef.current = false;
+                              event.preventDefault();
+                            }
+                          }}
+                        >
+                          <button
+                            type="button"
+                            data-no-drag
+                            className="inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent aria-expanded:bg-accent"
+                          >
+                            <span className="truncate">{activeTitle}</span>
+                            <ChevronDown
                               aria-hidden="true"
                               className="size-3.5 shrink-0 text-text-tertiary"
                             />
-                            <span className="shrink-0 text-[13px] text-text-tertiary">
-                              {projectName(currentProject)}
-                            </span>
-                            <span aria-hidden="true" className="text-[13px] text-text-placeholder">
-                              /
-                            </span>
-                          </>
-                        )}
-                        <span className="truncate text-[13px] font-medium text-foreground">
+                          </button>
+                        </RowDropdownMenu>
+                      ) : (
+                        <span className="truncate px-1.5 text-[13px] font-medium text-foreground">
                           {activeTitle}
                         </span>
+                      ))
+                    )}
+                    {!rightPanelVisible && (
+                      <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
+                        {rightSidebarToggleButton}
                       </div>
                     )}
                   </header>
+                }
+                renderPaneHeaderLead={(pane) =>
+                  !sidebarOpen && pane.id === topLeftPaneId ? (
+                    <div
+                      className={`flex shrink-0 items-center gap-1 ${isDesktop ? "pl-15" : ""}`}
+                      data-no-drag
+                    >
+                      {leftSidebarToggleButton}
+                      {collapsedNewChatButton}
+                    </div>
+                  ) : null
+                }
+                renderPaneHeaderActions={(pane) =>
+                  !rightPanelVisible && pane.id === topRightPaneId ? rightSidebarToggleButton : null
                 }
                 draggingPayload={draggingPayload}
                 canSplitDrag={canSplitDrag}
@@ -3383,7 +3454,7 @@ export function CodingWorkspace({
           inert={!rightPanelVisible}
           className={
             rightPanelVisible
-              ? "mr-1.5 mb-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
+              ? "my-1.5 mr-1.5 overflow-hidden rounded-xl border border-border bg-background text-foreground"
               : "invisible"
           }
           collapsible
@@ -3396,20 +3467,22 @@ export function CodingWorkspace({
             rightPanelWidth.current = inPixels;
           }}
         >
-          <CodingRightPanel
-            panelRef={rightPanelContent}
-            open={rightPanelVisible}
-            currentProject={currentProject}
-            titlebar={null}
-            onActiveTabKindChange={setActiveRightTabKind}
-            onOpenInTerminal={(targetProject, dir) =>
-              openRightFeature("terminal", {
-                project: targetProject,
-                title: dir.split("/").filter(Boolean).at(-1) ?? t("coding.workspace.terminal"),
-                command: `cd ${shellQuote(dir)}`,
-              })
-            }
-          />
+          <CodingPanelTrailingContext value={rightSidebarToggleButton}>
+            <CodingRightPanel
+              panelRef={rightPanelContent}
+              open={rightPanelVisible}
+              currentProject={currentProject}
+              titlebar={null}
+              onActiveTabKindChange={setActiveRightTabKind}
+              onOpenInTerminal={(targetProject, dir) =>
+                openRightFeature("terminal", {
+                  project: targetProject,
+                  title: dir.split("/").filter(Boolean).at(-1) ?? t("coding.workspace.terminal"),
+                  command: `cd ${shellQuote(dir)}`,
+                })
+              }
+            />
+          </CodingPanelTrailingContext>
         </ResizablePanel>
       </ResizablePanelGroup>
 

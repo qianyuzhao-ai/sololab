@@ -5,6 +5,7 @@ import { desktop, isDesktop } from "./platform.ts";
 export const PREFERENCES_KEY = "sololab.preferences";
 export type CodingDefaultPermission = "agent" | "default" | "accept-edits" | "auto" | "plan";
 export type ScrollbarVisibility = "system" | "hidden";
+export type MenuStyle = "system" | "sololab";
 export type CodingFontSize = "compact" | "standard" | "large";
 export type CodingFontSizeOption = {
   value: CodingFontSize;
@@ -85,6 +86,8 @@ export type Preferences = {
   theme: "system" | "light" | "dark";
   locale: LocalePreference;
   scrollbarVisibility: ScrollbarVisibility;
+  /** 右键与操作菜单外观：跟随系统（Mac 原生风格）或 SoloLab 自定义风格。 */
+  menuStyle: MenuStyle;
   codingFollowUp: "steer" | "queue";
   codingRestoreLastSession: boolean;
   codingDefaultPermission: CodingDefaultPermission;
@@ -98,6 +101,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   locale: "system",
   scrollbarVisibility: "system",
+  menuStyle: "system",
   codingFollowUp: "queue",
   codingRestoreLastSession: true,
   codingDefaultPermission: "agent",
@@ -143,6 +147,7 @@ export function parsePreferences(raw: string | null): Preferences {
       theme: value?.theme === "light" || value?.theme === "dark" ? value.theme : "system",
       locale: isLocalePreference(value?.locale) ? value.locale : "system",
       scrollbarVisibility: value?.scrollbarVisibility === "hidden" ? "hidden" : "system",
+      menuStyle: value?.menuStyle === "sololab" ? "sololab" : "system",
       codingFollowUp: value?.codingFollowUp === "steer" ? "steer" : "queue",
       codingRestoreLastSession:
         typeof value?.codingRestoreLastSession === "boolean"
@@ -192,6 +197,7 @@ function apply() {
   );
   document.documentElement.lang = resolveAppLocale(current.locale, navigator.language);
   document.documentElement.dataset.scrollbar = current.scrollbarVisibility;
+  document.documentElement.dataset.menuStyle = current.menuStyle;
   const fontOption = getCodingFontSizeOption(current.codingFontSize);
   document.documentElement.style.setProperty("--coding-font-size", `${fontOption.px}px`);
   document.documentElement.style.setProperty("--coding-code-font-size", `${fontOption.codePx}px`);

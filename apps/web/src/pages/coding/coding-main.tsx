@@ -42,6 +42,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -66,7 +67,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover.tsx";
-import { Slider } from "../../components/ui/slider.tsx";
 import {
   collapseModelMenuEntries,
   findCurrentSelectOption,
@@ -164,68 +164,6 @@ function usageStroke(percent: number | undefined): string {
   if (percent >= 90) return "stroke-destructive";
   if (percent >= 80) return "stroke-amber-500";
   return "stroke-foreground";
-}
-
-type ThoughtLevelTheme = {
-  text: string;
-  range: string;
-};
-
-const THOUGHT_THEMES: Record<string, ThoughtLevelTheme> = {
-  none: {
-    text: "text-muted-foreground",
-    range: "[&_[data-slot=slider-range]]:bg-muted-foreground/30",
-  },
-  minimal: {
-    text: "text-lime-600 dark:text-lime-300",
-    range:
-      "[&_[data-slot=slider-range]]:bg-lime-400/75 dark:[&_[data-slot=slider-range]]:bg-lime-300/75",
-  },
-  low: {
-    text: "text-emerald-600 dark:text-emerald-400",
-    range:
-      "[&_[data-slot=slider-range]]:bg-emerald-400/75 dark:[&_[data-slot=slider-range]]:bg-emerald-400/75",
-  },
-  medium: {
-    text: "text-amber-600 dark:text-amber-300",
-    range:
-      "[&_[data-slot=slider-range]]:bg-amber-400/80 dark:[&_[data-slot=slider-range]]:bg-amber-400/75",
-  },
-  high: {
-    text: "text-orange-600 dark:text-orange-400",
-    range:
-      "[&_[data-slot=slider-range]]:bg-orange-400/85 dark:[&_[data-slot=slider-range]]:bg-orange-400/80",
-  },
-  xhigh: {
-    text: "text-rose-600 dark:text-rose-400",
-    range:
-      "[&_[data-slot=slider-range]]:bg-rose-500/80 dark:[&_[data-slot=slider-range]]:bg-rose-400/80",
-  },
-  max: {
-    text: "text-rose-600 dark:text-rose-400",
-    range:
-      "[&_[data-slot=slider-range]]:bg-rose-500/80 dark:[&_[data-slot=slider-range]]:bg-rose-400/80",
-  },
-  ultra: {
-    text: "text-fuchsia-600 dark:text-fuchsia-400",
-    range:
-      "[&_[data-slot=slider-range]]:bg-fuchsia-500/80 dark:[&_[data-slot=slider-range]]:bg-fuchsia-400/80",
-  },
-};
-
-function thoughtLevelTheme(
-  value: string | undefined,
-  index: number,
-  total: number,
-): ThoughtLevelTheme {
-  const known = value ? THOUGHT_THEMES[value.toLowerCase()] : undefined;
-  if (known) return known;
-  if (total <= 1) return THOUGHT_THEMES.medium as ThoughtLevelTheme;
-  const ratio = index / (total - 1);
-  if (ratio <= 0.25) return THOUGHT_THEMES.low as ThoughtLevelTheme;
-  if (ratio <= 0.55) return THOUGHT_THEMES.medium as ThoughtLevelTheme;
-  if (ratio <= 0.85) return THOUGHT_THEMES.high as ThoughtLevelTheme;
-  return THOUGHT_THEMES.xhigh as ThoughtLevelTheme;
 }
 
 type CodingMainProps = {
@@ -468,7 +406,6 @@ function CodingMainContent({
   const [openMenu, setOpenMenu] = useState<
     "project" | "branch" | "agent" | "model" | "mode" | null
   >(null);
-  const [slidingThoughtIndex, setSlidingThoughtIndex] = useState<number | null>(null);
   const isNewChat = !sessionId && canCreateDraft;
 
   useEffect(() => {
@@ -1434,23 +1371,16 @@ function CodingMainContent({
     () => (thoughtLevel ? sortThoughtLevelOptions(flattenSelectOptions(thoughtLevel.options)) : []),
     [thoughtLevel],
   );
-  const currentThoughtIndex = useMemo(() => {
-    if (!thoughtLevel || thoughtStops.length === 0) return 0;
-    const found = thoughtStops.findIndex((entry) => entry.value === thoughtLevel.currentValue);
-    return Math.max(found, 0);
-  }, [thoughtLevel, thoughtStops]);
-  const clampedSlidingIndex =
-    slidingThoughtIndex !== null && slidingThoughtIndex < thoughtStops.length
-      ? slidingThoughtIndex
-      : null;
-  const displayedThoughtIndex = clampedSlidingIndex ?? currentThoughtIndex;
-  const displayedThoughtOption = thoughtStops[displayedThoughtIndex] ?? currentThoughtOption;
-  const activeThoughtTheme = thoughtLevelTheme(
-    displayedThoughtOption?.value,
-    displayedThoughtIndex,
-    thoughtStops.length,
-  );
   const modeOptions = mode ? groupSelectOptions(mode.options) : [];
+
+  async function applyModelAndThought(modelValue: string, effortValue: string) {
+    if (model && model.currentValue !== modelValue) {
+      await applyConfigOption(model.id, modelValue);
+    }
+    if (thoughtLevel && thoughtLevel.currentValue !== effortValue) {
+      await applyConfigOption(thoughtLevel.id, effortValue);
+    }
+  }
   const turnNavItems = useMemo(() => extractTurnNavItems(turns), [turns]);
 
   function jumpToTurn(turnId: string) {
@@ -2078,7 +2008,12 @@ function CodingMainContent({
                         <AgentIcon presetId={selectedAgentId} />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent side="top" align="start" className="w-max min-w-40">
+                    <DropdownMenuContent
+                      side="top"
+                      align="start"
+                      data-menu-kind="row-action"
+                      className="w-max min-w-0"
+                    >
                       <DropdownMenuRadioGroup
                         value={selectedAgentId ?? ""}
                         onValueChange={(value) => {
@@ -2148,37 +2083,141 @@ function CodingMainContent({
                     <DropdownMenuContent
                       side="top"
                       align="start"
-                      className="max-h-96 w-max min-w-48 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
+                      data-menu-kind="row-action"
+                      className="max-h-96 w-max min-w-0 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto"
                     >
                       {model && (
-                        <DropdownMenuRadioGroup
-                          value={model.currentValue}
-                          onValueChange={(value) => void applyConfigOption(model.id, value)}
-                        >
+                        <>
+                          {!modelGroups.some((g) => Boolean(g.label)) && (
+                            <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                              {t("coding.main.model")}
+                            </DropdownMenuLabel>
+                          )}
                           {modelGroups.map((group, groupIndex) => (
                             <DropdownMenuGroup key={group.group ?? `group-${groupIndex}`}>
                               {group.label && (
-                                <DropdownMenuLabel className="text-xs text-muted-foreground">
+                                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
                                   {group.label}
                                 </DropdownMenuLabel>
                               )}
                               {collapseModelMenuEntries(group.options).map((item) => {
                                 if (item.kind === "option") {
                                   const entry = item.option;
+                                  const isSelected = model.currentValue === entry.value;
+                                  if (thoughtLevel && thoughtStops.length > 0) {
+                                    return (
+                                      <DropdownMenuSub key={entry.value}>
+                                        <DropdownMenuSubTrigger
+                                          title={entry.description ?? undefined}
+                                          onClick={() => {
+                                            if (!isSelected) {
+                                              void applyConfigOption(model.id, entry.value);
+                                            }
+                                            setOpenMenu(null);
+                                          }}
+                                          className={
+                                            isSelected
+                                              ? "group/model-sub [&>svg:last-child]:hidden data-[highlighted]:[&>svg:last-child]:block data-[state=open]:[&>svg:last-child]:block"
+                                              : undefined
+                                          }
+                                        >
+                                          <ModelIcon
+                                            modelId={entry.value}
+                                            modelName={entry.name}
+                                            presetId={selectedAgentId}
+                                          />
+                                          <span className="flex items-center gap-1.5 pr-2 whitespace-nowrap">
+                                            <span
+                                              className={
+                                                isSelected
+                                                  ? "font-medium text-foreground"
+                                                  : undefined
+                                              }
+                                            >
+                                              {entry.name}
+                                            </span>
+                                            {isSelected && currentThoughtOption && (
+                                              <span className="text-muted-foreground">
+                                                {formatThoughtLevelLabel(currentThoughtOption)}
+                                              </span>
+                                            )}
+                                          </span>
+                                          {isSelected && (
+                                            <Check className="ml-auto size-3.5 shrink-0 group-data-[highlighted]/model-sub:hidden group-data-[state=open]/model-sub:hidden" />
+                                          )}
+                                        </DropdownMenuSubTrigger>
+                                        <DropdownMenuPortal>
+                                          <DropdownMenuSubContent
+                                            data-menu-kind="row-action"
+                                            sideOffset={6}
+                                            alignOffset={-5}
+                                            className="z-51 w-max min-w-24 whitespace-nowrap"
+                                          >
+                                            <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                                              {t("coding.main.thoughtLevel")}
+                                            </DropdownMenuLabel>
+                                            {thoughtStops.map((stop) => {
+                                              const isEffortSelected =
+                                                isSelected &&
+                                                thoughtLevel.currentValue === stop.value;
+                                              return (
+                                                <DropdownMenuItem
+                                                  key={stop.value}
+                                                  disabled={updatingConfig}
+                                                  onSelect={() =>
+                                                    void applyModelAndThought(
+                                                      entry.value,
+                                                      stop.value,
+                                                    )
+                                                  }
+                                                  className="justify-between gap-4"
+                                                >
+                                                  <span
+                                                    className={
+                                                      isEffortSelected
+                                                        ? "font-medium text-foreground"
+                                                        : undefined
+                                                    }
+                                                  >
+                                                    {formatThoughtLevelLabel(stop)}
+                                                  </span>
+                                                  {isEffortSelected && (
+                                                    <Check className="size-3.5 shrink-0" />
+                                                  )}
+                                                </DropdownMenuItem>
+                                              );
+                                            })}
+                                          </DropdownMenuSubContent>
+                                        </DropdownMenuPortal>
+                                      </DropdownMenuSub>
+                                    );
+                                  }
                                   return (
-                                    <DropdownMenuRadioItem
+                                    <DropdownMenuItem
                                       key={entry.value}
-                                      value={entry.value}
                                       title={entry.description ?? undefined}
-                                      onSelect={(event) => event.preventDefault()}
+                                      onSelect={() => {
+                                        if (!isSelected) {
+                                          void applyConfigOption(model.id, entry.value);
+                                        }
+                                      }}
                                     >
                                       <ModelIcon
                                         modelId={entry.value}
                                         modelName={entry.name}
                                         presetId={selectedAgentId}
                                       />
-                                      <span className="whitespace-nowrap">{entry.name}</span>
-                                    </DropdownMenuRadioItem>
+                                      <span
+                                        className={
+                                          isSelected
+                                            ? "flex-1 whitespace-nowrap font-medium text-foreground"
+                                            : "flex-1 whitespace-nowrap"
+                                        }
+                                      >
+                                        {entry.name}
+                                      </span>
+                                      {isSelected && <Check className="ml-3 size-3.5 shrink-0" />}
+                                    </DropdownMenuItem>
                                   );
                                 }
                                 const activeChild = item.options.find(
@@ -2199,104 +2238,172 @@ function CodingMainContent({
                                         </span>
                                       )}
                                     </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="w-max min-w-44">
-                                      <DropdownMenuRadioGroup
-                                        value={model.currentValue}
-                                        onValueChange={(value) =>
-                                          void applyConfigOption(model.id, value)
-                                        }
+                                    <DropdownMenuPortal>
+                                      <DropdownMenuSubContent
+                                        data-menu-kind="row-action"
+                                        sideOffset={6}
+                                        alignOffset={-5}
+                                        className="z-51 w-max min-w-44 whitespace-nowrap"
                                       >
-                                        {item.options.map(({ option: child, variantLabel }) => (
-                                          <DropdownMenuRadioItem
-                                            key={child.value}
-                                            value={child.value}
-                                            title={child.description ?? undefined}
-                                            onSelect={(event) => event.preventDefault()}
-                                          >
-                                            <ModelIcon
-                                              modelId={variantLabel}
-                                              modelName={variantLabel}
-                                              presetId={selectedAgentId}
-                                            />
-                                            <span className="whitespace-nowrap">
-                                              {variantLabel}
-                                            </span>
-                                          </DropdownMenuRadioItem>
-                                        ))}
-                                      </DropdownMenuRadioGroup>
-                                    </DropdownMenuSubContent>
+                                        {item.options.map(({ option: child, variantLabel }) => {
+                                          const isChildSelected =
+                                            model.currentValue === child.value;
+                                          if (thoughtLevel && thoughtStops.length > 0) {
+                                            return (
+                                              <DropdownMenuSub key={child.value}>
+                                                <DropdownMenuSubTrigger
+                                                  title={child.description ?? undefined}
+                                                  onClick={() => {
+                                                    if (!isChildSelected) {
+                                                      void applyConfigOption(model.id, child.value);
+                                                    }
+                                                    setOpenMenu(null);
+                                                  }}
+                                                  className={
+                                                    isChildSelected
+                                                      ? "group/model-sub [&>svg:last-child]:hidden data-[highlighted]:[&>svg:last-child]:block data-[state=open]:[&>svg:last-child]:block"
+                                                      : undefined
+                                                  }
+                                                >
+                                                  <ModelIcon
+                                                    modelId={variantLabel}
+                                                    modelName={variantLabel}
+                                                    presetId={selectedAgentId}
+                                                  />
+                                                  <span className="flex items-center gap-1.5 pr-2 whitespace-nowrap">
+                                                    <span
+                                                      className={
+                                                        isChildSelected
+                                                          ? "font-medium text-foreground"
+                                                          : undefined
+                                                      }
+                                                    >
+                                                      {variantLabel}
+                                                    </span>
+                                                    {isChildSelected && currentThoughtOption && (
+                                                      <span className="text-muted-foreground">
+                                                        {formatThoughtLevelLabel(
+                                                          currentThoughtOption,
+                                                        )}
+                                                      </span>
+                                                    )}
+                                                  </span>
+                                                  {isChildSelected && (
+                                                    <Check className="ml-auto size-3.5 shrink-0 group-data-[highlighted]/model-sub:hidden group-data-[state=open]/model-sub:hidden" />
+                                                  )}
+                                                </DropdownMenuSubTrigger>
+                                                <DropdownMenuPortal>
+                                                  <DropdownMenuSubContent
+                                                    data-menu-kind="row-action"
+                                                    sideOffset={6}
+                                                    alignOffset={-5}
+                                                    className="z-51 w-max min-w-24 whitespace-nowrap"
+                                                  >
+                                                    <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                                                      {t("coding.main.thoughtLevel")}
+                                                    </DropdownMenuLabel>
+                                                    {thoughtStops.map((stop) => {
+                                                      const isEffortSelected =
+                                                        isChildSelected &&
+                                                        thoughtLevel.currentValue === stop.value;
+                                                      return (
+                                                        <DropdownMenuItem
+                                                          key={stop.value}
+                                                          disabled={updatingConfig}
+                                                          onSelect={() =>
+                                                            void applyModelAndThought(
+                                                              child.value,
+                                                              stop.value,
+                                                            )
+                                                          }
+                                                          className="justify-between gap-4"
+                                                        >
+                                                          <span
+                                                            className={
+                                                              isEffortSelected
+                                                                ? "font-medium text-foreground"
+                                                                : undefined
+                                                            }
+                                                          >
+                                                            {formatThoughtLevelLabel(stop)}
+                                                          </span>
+                                                          {isEffortSelected && (
+                                                            <Check className="size-3.5 shrink-0" />
+                                                          )}
+                                                        </DropdownMenuItem>
+                                                      );
+                                                    })}
+                                                  </DropdownMenuSubContent>
+                                                </DropdownMenuPortal>
+                                              </DropdownMenuSub>
+                                            );
+                                          }
+                                          return (
+                                            <DropdownMenuItem
+                                              key={child.value}
+                                              title={child.description ?? undefined}
+                                              onSelect={() => {
+                                                if (!isChildSelected) {
+                                                  void applyConfigOption(model.id, child.value);
+                                                }
+                                              }}
+                                            >
+                                              <ModelIcon
+                                                modelId={variantLabel}
+                                                modelName={variantLabel}
+                                                presetId={selectedAgentId}
+                                              />
+                                              <span className="flex-1 whitespace-nowrap">
+                                                {variantLabel}
+                                              </span>
+                                              {isChildSelected && (
+                                                <Check className="ml-3 size-3.5 shrink-0" />
+                                              )}
+                                            </DropdownMenuItem>
+                                          );
+                                        })}
+                                      </DropdownMenuSubContent>
+                                    </DropdownMenuPortal>
                                   </DropdownMenuSub>
                                 );
                               })}
                               {groupIndex < modelGroups.length - 1 && <DropdownMenuSeparator />}
                             </DropdownMenuGroup>
                           ))}
-                        </DropdownMenuRadioGroup>
+                        </>
                       )}
-                      {model && (thoughtLevel || extras.length > 0) && <DropdownMenuSeparator />}
-                      {thoughtLevel && thoughtStops.length > 0 && (
-                        <div className="flex flex-col gap-2.5 px-2.5 py-2">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-muted-foreground">
-                              {t("coding.main.thoughtLevel")}
-                            </span>
-                            {displayedThoughtOption && (
-                              <span
-                                className={`font-medium transition-colors duration-200 ${activeThoughtTheme.text}`}
-                              >
-                                {formatThoughtLevelLabel(displayedThoughtOption)}
-                              </span>
-                            )}
-                          </div>
-                          {thoughtStops.length > 1 && (
-                            <div className="relative flex items-center">
-                              <Slider
-                                aria-label={t("coding.main.thoughtLevel")}
-                                min={0}
-                                max={thoughtStops.length - 1}
-                                step={1}
+                      {!model && thoughtLevel && thoughtStops.length > 0 && (
+                        <>
+                          <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                            {t("coding.main.thoughtLevel")}
+                          </DropdownMenuLabel>
+                          {thoughtStops.map((stop) => {
+                            const isEffortSelected = thoughtLevel.currentValue === stop.value;
+                            return (
+                              <DropdownMenuItem
+                                key={stop.value}
                                 disabled={updatingConfig}
-                                value={[displayedThoughtIndex]}
-                                className={`cursor-pointer [&_[data-slot=slider-range]]:transition-colors [&_[data-slot=slider-range]]:duration-200 [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-6 [&_[data-slot=slider-thumb]]:border-border [&_[data-slot=slider-thumb]]:bg-background [&_[data-slot=slider-thumb]]:shadow-sm [&_[data-slot=slider-thumb]]:transition-[transform,box-shadow] [&_[data-slot=slider-thumb]]:duration-150 active:[&_[data-slot=slider-thumb]]:scale-105 dark:[&_[data-slot=slider-thumb]]:bg-foreground [&_[data-slot=slider-track]]:h-6 [&_[data-slot=slider-track]]:rounded-full [&_[data-slot=slider-track]]:bg-muted ${activeThoughtTheme.range}`}
-                                onPointerDown={(event) => event.stopPropagation()}
-                                onKeyDown={(event) => {
-                                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                                    event.stopPropagation();
+                                onSelect={() => {
+                                  if (!isEffortSelected) {
+                                    void applyConfigOption(thoughtLevel.id, stop.value);
                                   }
                                 }}
-                                onValueChange={(values) => {
-                                  const nextIndex = values[0];
-                                  if (nextIndex !== undefined) setSlidingThoughtIndex(nextIndex);
-                                }}
-                                onValueCommit={(values) => {
-                                  const nextIndex = values[0];
-                                  setSlidingThoughtIndex(null);
-                                  const target =
-                                    nextIndex !== undefined ? thoughtStops[nextIndex] : undefined;
-                                  if (target && target.value !== thoughtLevel.currentValue) {
-                                    void applyConfigOption(thoughtLevel.id, target.value);
-                                  }
-                                }}
-                              />
-                              <div
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-y-0 right-3 left-3 flex items-center justify-between"
+                                className="justify-between gap-6"
                               >
-                                {thoughtStops.map((entry, index) => (
-                                  <span
-                                    key={entry.value}
-                                    className={`size-1 rounded-full transition-colors duration-200 ${
-                                      index < displayedThoughtIndex
-                                        ? "bg-background/70 dark:bg-foreground/65"
-                                        : "bg-muted-foreground/45"
-                                    }`}
-                                  />
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
+                                <span
+                                  className={
+                                    isEffortSelected ? "font-medium text-foreground" : undefined
+                                  }
+                                >
+                                  {formatThoughtLevelLabel(stop)}
+                                </span>
+                                {isEffortSelected && <Check className="size-3.5 shrink-0" />}
+                              </DropdownMenuItem>
+                            );
+                          })}
+                        </>
                       )}
+                      {(model || thoughtLevel) && extras.length > 0 && <DropdownMenuSeparator />}
                       {extras.map((option) =>
                         option.type === "boolean" ? (
                           <DropdownMenuCheckboxItem
@@ -2317,24 +2424,33 @@ function CodingMainContent({
                                 {findCurrentSelectOption(option)?.name ?? option.currentValue}
                               </span>
                             </DropdownMenuSubTrigger>
-                            <DropdownMenuSubContent>
-                              <DropdownMenuRadioGroup
-                                value={option.currentValue}
-                                onValueChange={(value) => void applyConfigOption(option.id, value)}
+                            <DropdownMenuPortal>
+                              <DropdownMenuSubContent
+                                data-menu-kind="row-action"
+                                sideOffset={6}
+                                alignOffset={-5}
+                                className="z-51 w-max min-w-44 whitespace-nowrap"
                               >
-                                {groupSelectOptions(option.options).flatMap((group) =>
-                                  group.options.map((entry) => (
-                                    <DropdownMenuRadioItem
-                                      key={entry.value}
-                                      value={entry.value}
-                                      title={entry.description ?? undefined}
-                                    >
-                                      {entry.name}
-                                    </DropdownMenuRadioItem>
-                                  )),
-                                )}
-                              </DropdownMenuRadioGroup>
-                            </DropdownMenuSubContent>
+                                <DropdownMenuRadioGroup
+                                  value={option.currentValue}
+                                  onValueChange={(value) =>
+                                    void applyConfigOption(option.id, value)
+                                  }
+                                >
+                                  {groupSelectOptions(option.options).flatMap((group) =>
+                                    group.options.map((entry) => (
+                                      <DropdownMenuRadioItem
+                                        key={entry.value}
+                                        value={entry.value}
+                                        title={entry.description ?? undefined}
+                                      >
+                                        {entry.name}
+                                      </DropdownMenuRadioItem>
+                                    )),
+                                  )}
+                                </DropdownMenuRadioGroup>
+                              </DropdownMenuSubContent>
+                            </DropdownMenuPortal>
                           </DropdownMenuSub>
                         ),
                       )}
@@ -2365,6 +2481,7 @@ function CodingMainContent({
                     <DropdownMenuContent
                       side="top"
                       align="start"
+                      data-menu-kind="row-action"
                       className="w-72 min-w-0 max-w-(--radix-dropdown-menu-content-available-width) p-1.5"
                     >
                       <DropdownMenuLabel className="px-2 text-muted-foreground">

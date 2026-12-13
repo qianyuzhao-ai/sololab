@@ -10,8 +10,7 @@ import { useAppUpdater } from "../../lib/use-app-updater.ts";
 import { SettingRow, SettingsGroup } from "./settings-group.tsx";
 
 export function AboutPage() {
-  const { t, locale } = useT();
-  const isEn = locale === "en";
+  const { t } = useT();
   const { state: updater, checkForUpdates, quitAndInstall } = useAppUpdater();
   const [installing, setInstalling] = useState(false);
   const [copiedVersion, setCopiedVersion] = useState(false);
@@ -44,7 +43,7 @@ export function AboutPage() {
       .writeText(`v${version}`)
       .then(() => {
         setCopiedVersion(true);
-        toast.success(isEn ? "Version copied" : "已复制版本号");
+        toast.success(t("settings.about.version.copied"));
         window.setTimeout(() => setCopiedVersion(false), 1600);
       })
       .catch(() => {});
@@ -52,33 +51,28 @@ export function AboutPage() {
 
   let statusDescription: string;
   if (installing) {
-    statusDescription = isEn ? "Restarting to install the update..." : "正在重启并安装新版本…";
+    statusDescription = t("settings.about.update.restarting");
   } else if (ready) {
-    statusDescription = isEn
-      ? `Version v${updater.availableVersion ?? ""} is ready to install.`
-      : `新版本 v${updater.availableVersion ?? ""} 已下载完成，重启即可更新。`;
+    statusDescription = t("settings.about.update.ready", {
+      version: updater.availableVersion ?? "",
+    });
   } else if (updater.phase === "checking" || updater.phase === "available") {
-    statusDescription = isEn ? "Checking for available updates..." : "正在检查是否有新版本…";
+    statusDescription = t("settings.about.update.checking");
   } else if (updater.phase === "downloading") {
-    statusDescription = isEn
-      ? `Downloading v${updater.availableVersion ?? ""} (${Math.round(updater.progress ?? 0)}%)`
-      : `正在下载 v${updater.availableVersion ?? ""}（${Math.round(updater.progress ?? 0)}%）`;
+    statusDescription = t("settings.about.update.downloading", {
+      version: updater.availableVersion ?? "",
+      progress: Math.round(updater.progress ?? 0),
+    });
   } else if (updater.phase === "not-available") {
-    statusDescription = isEn ? "You're already on the latest version." : "当前已是最新版本。";
+    statusDescription = t("settings.about.update.upToDate");
   } else if (updater.phase === "error") {
     statusDescription = updater.message
-      ? isEn
-        ? `Update check failed: ${updater.message}`
-        : `检查更新失败：${updater.message}`
-      : isEn
-        ? "Could not check for updates."
-        : "检查更新失败，请稍后重试。";
+      ? t("settings.about.update.error", { message: updater.message })
+      : t("settings.about.update.errorFallback");
   } else if (disabled) {
     statusDescription = t("updater.desktopOnly");
   } else {
-    statusDescription = isEn
-      ? "Check for new releases and install updates automatically."
-      : "检查新版本并在桌面端自动下载更新。";
+    statusDescription = t("settings.about.update.idle");
   }
 
   let buttonLabel: string;
@@ -105,14 +99,8 @@ export function AboutPage() {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-xl font-semibold tracking-tight">
-          {isEn ? "About SoloLab" : "关于 SoloLab"}
-        </h1>
-        <p className="m-0 text-[13px] text-muted-foreground">
-          {isEn
-            ? "Version info, software updates, and local workbench details."
-            : "版本信息、软件更新与本地工作台说明。"}
-        </p>
+        <h1 className="m-0 text-xl font-semibold tracking-tight">{t("settings.about.title")}</h1>
+        <p className="m-0 text-[13px] text-muted-foreground">{t("settings.about.subtitle")}</p>
       </header>
 
       <Card className="gap-0 overflow-hidden rounded-xl border border-border/75 bg-surface-elevated/60 py-0 shadow-none ring-0">
@@ -130,17 +118,15 @@ export function AboutPage() {
               </span>
             </div>
             <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-              {isEn
-                ? "Local-first personal workbench — Coding, Notes, Canvas & Memory, all stored on your own Mac."
-                : "纯本地个人工作台：Coding、笔记、画布与跨项目记忆，数据完全归自己。"}
+              {t("settings.about.tagline")}
             </p>
           </div>
         </CardContent>
       </Card>
 
-      <SettingsGroup title={isEn ? "Software Update" : "软件更新"}>
+      <SettingsGroup title={t("settings.about.group.update")}>
         <SettingRow
-          title={isEn ? "Application Update" : "检查更新"}
+          title={t("settings.about.update.title")}
           description={
             <span className="flex flex-col gap-2">
               <span className={updater.phase === "error" ? "text-destructive" : undefined}>
@@ -171,14 +157,10 @@ export function AboutPage() {
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title={isEn ? "Application Info" : "应用信息"}>
+      <SettingsGroup title={t("settings.about.group.info")}>
         <SettingRow
-          title={isEn ? "Current Version" : "当前版本"}
-          description={
-            isEn
-              ? "Include this version number when reporting issues."
-              : "反馈问题时可复制附带当前版本号。"
-          }
+          title={t("settings.about.version.title")}
+          description={t("settings.about.version.description")}
         >
           <Button
             type="button"
@@ -197,27 +179,17 @@ export function AboutPage() {
         </SettingRow>
 
         <SettingRow
-          title={isEn ? "Runtime Environment" : "运行环境"}
-          description={
-            isEn
-              ? "SoloLab runs locally on your machine with SQLite storage."
-              : "所有会话、笔记、画布与记忆数据均保存在本机。"
-          }
+          title={t("settings.about.runtime.title")}
+          description={t("settings.about.runtime.description")}
         >
           <span className="text-xs font-medium text-muted-foreground">
-            {isDesktop
-              ? isEn
-                ? "macOS Desktop"
-                : "macOS 桌面端"
-              : isEn
-                ? "Browser Preview"
-                : "浏览器预览"}
+            {isDesktop ? t("settings.about.runtime.desktop") : t("settings.about.runtime.browser")}
           </span>
         </SettingRow>
 
         <SettingRow
-          title={isEn ? "License" : "开源协议"}
-          description={isEn ? "Open-source software licensed under MIT." : "遵循 MIT 协议开源。"}
+          title={t("settings.about.license.title")}
+          description={t("settings.about.license.description")}
         >
           <span className="font-mono text-xs text-muted-foreground">MIT</span>
         </SettingRow>
