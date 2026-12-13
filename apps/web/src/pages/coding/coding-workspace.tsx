@@ -16,7 +16,7 @@ import {
   stripInjectedSkillsText,
 } from "@sololab/desktop/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArchiveRestore,
@@ -3169,16 +3169,20 @@ export function CodingWorkspace({
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
-                onClick={() => openRightFeature("notes")}
+                asChild
               >
-                <NotebookText /> {t("shell.nav.notes")}
+                <Link to="/notes">
+                  <NotebookText /> {t("shell.nav.notes")}
+                </Link>
               </Button>
               <Button
                 variant="ghost"
                 className="h-8 w-full justify-start gap-2.5 rounded-lg px-2.5 text-[13px] font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:text-text-tertiary"
-                onClick={() => openRightFeature("canvas")}
+                asChild
               >
-                <PenTool /> {t("shell.nav.canvas")}
+                <Link to="/canvas">
+                  <PenTool /> {t("shell.nav.canvas")}
+                </Link>
               </Button>
             </header>
             <div className="flex min-h-0 flex-1 flex-col overflow-auto overscroll-y-contain px-2.5 pt-1 pb-2.5">
