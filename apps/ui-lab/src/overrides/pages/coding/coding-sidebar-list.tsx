@@ -10,6 +10,7 @@ import {
   GitBranch,
   MessageSquare,
   Pin,
+  PinOff,
   Plus,
   X,
 } from "lucide-react";
@@ -814,9 +815,9 @@ function SidebarSessionRow({
             </span>
           </Button>
 
-          {/* 右侧：平时显示装饰/相对时间，hover 或菜单打开时切换为一键归档/恢复 + ⋮ 菜单 */}
+          {/* 右侧：平时显示装饰/相对时间，hover 时只显示置顶/取消置顶与归档/恢复，其余操作由右键菜单触发 */}
           <div className="flex shrink-0 items-center pr-2">
-            <div className="flex items-center gap-1.5 group-hover/thread:hidden group-has-[:focus-visible]/thread:hidden group-has-[[data-state=open]]/thread:hidden">
+            <div className="flex items-center gap-1.5 group-hover/thread:hidden group-has-[:focus-visible]/thread:hidden">
               {prefs.decorations.agentBadge && item.presetId && (
                 <AgentIcon presetId={item.presetId} className="size-3 opacity-75" />
               )}
@@ -833,7 +834,27 @@ function SidebarSessionRow({
               )}
             </div>
 
-            <div className="hidden items-center group-hover/thread:flex group-has-[:focus-visible]/thread:flex group-has-[[data-state=open]]/thread:flex">
+            <div className="hidden items-center group-hover/thread:flex group-has-[:focus-visible]/thread:flex">
+              {(() => {
+                const pinAction = actions.find((action) => action.key === "pin-session");
+                if (!pinAction?.onSelect) return null;
+                return (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-text-tertiary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    aria-label={pinAction.label}
+                    title={pinAction.label}
+                    disabled={disabled || pinAction.disabled}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      pinAction.onSelect?.();
+                    }}
+                  >
+                    {item.pinned ? <PinOff /> : <Pin />}
+                  </Button>
+                );
+              })()}
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -857,14 +878,6 @@ function SidebarSessionRow({
               >
                 {item.archived ? <ArchiveRestore /> : <Archive />}
               </Button>
-              {actions.length > 0 && (
-                <RowMenuButton
-                  actions={actions}
-                  label={t("coding.sidebar.sessionActionsAria", { title })}
-                  disabled={disabled}
-                  icon={EllipsisVertical}
-                />
-              )}
             </div>
           </div>
         </div>
