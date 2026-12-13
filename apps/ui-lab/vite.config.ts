@@ -63,38 +63,46 @@ function shadowOverridesPlugin(): Plugin {
 
       const cleanImporter = importer ? splitIdAndQuery(importer).cleanId : undefined;
 
-      // 1. 当覆写文件内部发起相对路径导入时：优先找 overrides/ 同级，没有就回退到 apps/web/src 对应目录
-      if (
-        cleanImporter &&
-        isInsideDir(cleanImporter, overridesDir) &&
-        (source.startsWith("./") || source.startsWith("../"))
-      ) {
-        if (overridesEnabled) {
-          const inOverrides = await this.resolve(source, cleanImporter, {
+      // 1. 当覆写文件内部发起导入时：
+      // - 相对路径优先找 overrides/ 同级，没有就回退到 apps/web/src 对应目录；
+      // - 裸包名（如 sonner、react-resizable-panels 等仅装在 apps/web 的依赖）找不到时回退到 apps/web/src 视角解析
+      if (cleanImporter && isInsideDir(cleanImporter, overridesDir)) {
+        if (source.startsWith("./") || source.startsWith("../")) {
+          if (overridesEnabled) {
+            const inOverrides = await this.resolve(source, cleanImporter, {
+              ...options,
+              skipSelf: true,
+            });
+            if (inOverrides && existsSync(splitIdAndQuery(inOverrides.id).cleanId)) {
+              return inOverrides;
+            }
+          }
+          const relImporter = relative(overridesDir, cleanImporter);
+          const mappedWebImporter = join(webSrcDir, relImporter);
+          const inWeb = await this.resolve(source, mappedWebImporter, {
             ...options,
             skipSelf: true,
           });
-          if (inOverrides && existsSync(splitIdAndQuery(inOverrides.id).cleanId)) {
-            return inOverrides;
+          if (!inWeb) return null;
+          if (!overridesEnabled) return inWeb;
+
+          const { cleanId, query } = splitIdAndQuery(inWeb.id);
+          if (isInsideDir(cleanId, webSrcDir)) {
+            const candidate = join(overridesDir, relative(webSrcDir, cleanId));
+            if (existsSync(candidate) && statSync(candidate).isFile()) {
+              return `${candidate}${query}`;
+            }
           }
+          return inWeb;
         }
-        const relImporter = relative(overridesDir, cleanImporter);
-        const mappedWebImporter = join(webSrcDir, relImporter);
-        const inWeb = await this.resolve(source, mappedWebImporter, {
+
+        const direct = await this.resolve(source, cleanImporter, {
           ...options,
           skipSelf: true,
         });
-        if (!inWeb) return null;
-        if (!overridesEnabled) return inWeb;
-
-        const { cleanId, query } = splitIdAndQuery(inWeb.id);
-        if (isInsideDir(cleanId, webSrcDir)) {
-          const candidate = join(overridesDir, relative(webSrcDir, cleanId));
-          if (existsSync(candidate) && statSync(candidate).isFile()) {
-            return `${candidate}${query}`;
-          }
-        }
-        return inWeb;
+        if (direct) return direct;
+        const mappedWebImporter = join(webSrcDir, relative(overridesDir, cleanImporter));
+        return this.resolve(source, mappedWebImporter, { ...options, skipSelf: true });
       }
 
       if (!overridesEnabled) return null;
