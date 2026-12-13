@@ -27,8 +27,23 @@ export function quotaGroupTitle(name: string, locale: AppLocale = getLocale()): 
   return name;
 }
 
+/** 菜单栏紧凑行用的短分组名，避免单行排版被长标题挤占。 */
+export function quotaGroupShortTitle(name: string, locale: AppLocale = getLocale()): string {
+  const lower = name.toLowerCase();
+  if (lower.includes("gemini")) return "Gemini";
+  if (lower.includes("claude") || lower.includes("gpt") || lower.includes("3p")) {
+    return tFor(locale, "usage.group.thirdPartyShort");
+  }
+  return name;
+}
+
 export function quotaWindowLabel(window: QuotaWindow, locale: AppLocale = getLocale()): string {
   return tFor(locale, window === "5h" ? "usage.window.5h" : "usage.window.weekly");
+}
+
+/** 菜单栏紧凑行用的短周期标记（5h / 7d）。 */
+export function quotaWindowShortLabel(window: QuotaWindow): string {
+  return window === "5h" ? "5h" : "7d";
 }
 
 export function formatRemainingPercent(fraction: number): number {
@@ -81,6 +96,36 @@ export function formatResetCountdown(
       : tFor(locale, "usage.reset.hours", { hours });
   }
   return tFor(locale, "usage.reset.minutes", { minutes });
+}
+
+/**
+ * 菜单栏紧凑单行用的短倒计时（如 `57m`、`9h 8m`、`2d 14h`）。
+ * 本周期未使用时返回空串，让进度条右侧保持干净，完整说明放在悬停提示里。
+ */
+export function formatResetCountdownCompact(
+  resetTime: string | null,
+  nowMs: number,
+  locale: AppLocale = getLocale(),
+): string {
+  if (!resetTime) return "";
+  const resetMs = Date.parse(resetTime);
+  if (!Number.isFinite(resetMs)) return "";
+  const diffMs = resetMs - nowMs;
+  if (diffMs < -60_000) return tFor(locale, "usage.reset.staleShort");
+  if (diffMs <= 60_000) return "<1m";
+
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
 }
 
 export function formatTokens(count: number): string {
