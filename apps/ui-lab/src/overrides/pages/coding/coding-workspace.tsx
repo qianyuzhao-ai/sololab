@@ -21,7 +21,6 @@ import {
   Archive,
   ArchiveRestore,
   ChevronDown,
-  Columns2,
   Copy,
   Folder,
   FolderOpen,
@@ -33,7 +32,6 @@ import {
   PenTool,
   Pin,
   PinOff,
-  Rows2,
   SquarePen,
   Terminal,
   Trash2,
@@ -2462,8 +2460,6 @@ export function CodingWorkspace({
   function sessionActions(item: SidebarSessionItem): RowAction[] {
     const { info, archived, projectPath, pinned } = item;
     const title = sessionDisplayTitle(info, sessions[info.sessionId], findSessionMeta(info));
-    const alreadyOpen = Boolean(findPaneBySessionId(workspace, info.sessionId));
-    const splitDisabled = archived || (!alreadyOpen && !canSplitMore);
     const isUnread = unreadSessionIds.has(info.sessionId);
     const projectPinned =
       Boolean(projectPath) &&
@@ -2560,53 +2556,6 @@ export function CodingWorkspace({
           : []),
       ],
     });
-
-    if (!archived) {
-      actions.push({
-        key: "split",
-        label: t("coding.workspace.split"),
-        icon: Columns2,
-        disabled: splitDisabled,
-        children: [
-          {
-            key: "split-right",
-            label: t("coding.workspace.splitRight"),
-            icon: Columns2,
-            disabled: splitDisabled,
-            onSelect: () =>
-              void splitWithSession(
-                workspaceRef.current.focusedPaneId,
-                "right",
-                {
-                  sessionId: info.sessionId,
-                  cwd: info.cwd,
-                  project: projectPath,
-                  presetId: info.presetId,
-                },
-                info,
-              ),
-          },
-          {
-            key: "split-bottom",
-            label: t("coding.workspace.splitBottom"),
-            icon: Rows2,
-            disabled: splitDisabled,
-            onSelect: () =>
-              void splitWithSession(
-                workspaceRef.current.focusedPaneId,
-                "bottom",
-                {
-                  sessionId: info.sessionId,
-                  cwd: info.cwd,
-                  project: projectPath,
-                  presetId: info.presetId,
-                },
-                info,
-              ),
-          },
-        ],
-      });
-    }
 
     actions.push(
       {
