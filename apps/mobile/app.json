@@ -17,12 +17,14 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "expo-notifications",
       [
         "expo-camera",
         {
           "cameraPermission": "用于扫描 Mac 端 SoloLab 设置页生成的配对二维码。"
         }
-      ]
+      ],
+      "./plugins/with-sololab-live-activity.js"
     ],
     "experiments": {
       "typedRoutes": false

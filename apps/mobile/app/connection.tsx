@@ -22,8 +22,20 @@ export default function ConnectionSheetScreen() {
   const { state, controller } = useRemote();
   const router = useRouter();
   const [pinging, setPinging] = useState(false);
+  const [refreshingPush, setRefreshingPush] = useState(false);
   const [urlDraft, setUrlDraft] = useState(state.credentials?.baseUrl ?? "");
   const [updatingUrl, setUpdatingUrl] = useState(false);
+
+  async function handleRefreshPush() {
+    if (refreshingPush) return;
+    setRefreshingPush(true);
+    try {
+      await controller.refreshPushCapabilities();
+      void Haptics.selectionAsync().catch(() => {});
+    } finally {
+      setRefreshingPush(false);
+    }
+  }
 
   async function handlePing() {
     setPinging(true);
@@ -127,6 +139,76 @@ export default function ConnectionSheetScreen() {
             </Pressable>
           ) : null}
         </View>
+      </IosSection>
+
+      <IosSection
+        header="通知与灵动岛"
+        footer={
+          state.pushCapability.statusMessage ??
+          "锁屏状态下长按审批通知可直接点击「允许一次 / 始终允许 / 拒绝」，无需解锁打开 App。"
+        }
+      >
+        <IosRow
+          title="APNs 锁屏推送"
+          subtitle={
+            state.pushCapability.runtimeMode === "expo-go"
+              ? "Expo Go 预览环境（需原生构建开启）"
+              : state.pushCapability.apnsDeviceToken
+                ? `已注册（${state.pushCapability.apnsEnvironment === "sandbox" ? "Sandbox 开发环境" : "Production 正式环境"}）`
+                : state.pushCapability.permissionStatus === "denied"
+                  ? "未开启系统通知权限"
+                  : "未获取设备推送令牌"
+          }
+          leading={
+            <IosSymbol
+              name="bell.badge.fill"
+              size={18}
+              tintColor={
+                state.pushCapability.apnsDeviceToken
+                  ? iosColors.green
+                  : state.pushCapability.runtimeMode === "expo-go"
+                    ? iosColors.secondaryLabel
+                    : iosColors.orange
+              }
+              fallbackText="🔔"
+            />
+          }
+          trailing={
+            refreshingPush ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <Text style={styles.pingText}>刷新</Text>
+            )
+          }
+          onPress={() => void handleRefreshPush()}
+        />
+        <IosRow
+          title="灵动岛与实时活动"
+          subtitle={
+            state.pushCapability.runtimeMode === "expo-go"
+              ? "Expo Go 预览环境（需原生构建开启）"
+              : state.pushCapability.liveActivityEnabled
+                ? state.pushCapability.liveActivityPushToStartToken
+                  ? "已就绪（支持远程唤醒与实时进度）"
+                  : "本地实时活动已就绪"
+                : state.pushCapability.liveActivityAvailable
+                  ? "系统设置中未开启实时活动"
+                  : "当前环境不支持 ActivityKit"
+          }
+          leading={
+            <IosSymbol
+              name="sparkles"
+              size={18}
+              tintColor={
+                state.pushCapability.liveActivityEnabled
+                  ? iosColors.green
+                  : iosColors.secondaryLabel
+              }
+              fallbackText="✨"
+            />
+          }
+          isLast
+        />
       </IosSection>
 
       {state.agents.length > 0 ? (

@@ -35,6 +35,20 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 import {
+  buildLiveActivityStateFromSnapshot,
+  endLocalLiveActivity,
+  getActiveLiveActivityTokens,
+  startOrUpdateLocalLiveActivity,
+  subscribeLiveActivityPushToStartToken,
+  subscribeSessionLiveActivityToken,
+} from "./live-activity.ts";
+import {
+  collectMobilePushCapabilities,
+  configureForegroundNotificationHandler,
+  createInitialPushCapabilityState,
+  type MobilePushCapabilityState,
+} from "./push-notifications.ts";
+import {
   clearPairedCredentials,
   loadPairedCredentials,
   type PairedHostCredentials,
@@ -59,6 +73,7 @@ export type RemoteStoreState = {
   sessions: RemoteSessionSummary[];
   pendingPermissions: PendingPermission[];
   sessionSnapshots: Record<string, RemoteSessionSnapshot>;
+  pushCapability: MobilePushCapabilityState;
 };
 
 type ReactNativeWebSocketCtor = {
@@ -89,6 +104,7 @@ function createInitialState(): RemoteStoreState {
     sessions: [],
     pendingPermissions: [],
     sessionSnapshots: {},
+    pushCapability: createInitialPushCapabilityState(),
   };
 }
 
@@ -101,6 +117,9 @@ class RemoteConnectionController {
   #reconnectAttempts = 0;
   #refreshDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #activeSessionSubscriptions = new Map<string, number>();
+  readonly #locallyActiveLiveActivities = new Set<string>();
+  #lastUploadedDevicePushSignature = "";
+  readonly #uploadedSessionActivityTokens = new Map<string, string>();
   #bootstrappedOnce = false;
 
   getSnapshot = (): RemoteStoreState => this.#state;
@@ -113,6 +132,25 @@ class RemoteConnectionController {
   async init(): Promise<void> {
     if (this.#bootstrappedOnce) return;
     this.#bootstrappedOnce = true;
+
+    configureForegroundNotificationHandler((sessionId) => this.isViewingSession(sessionId));
+
+    subscribeLiveActivityPushToStartToken((token) => {
+      this.#setState({
+        ...this.#state,
+        pushCapability: {
+          ...this.#state.pushCapability,
+          liveActivityPushToStartToken: token,
+        },
+      });
+      void this.#syncDevicePushTokensIfNeeded();
+    });
+
+    subscribeSessionLiveActivityToken(({ sessionId, token }) => {
+      void this.registerSessionLiveActivityToken(sessionId, token);
+    });
+
+    void this.refreshPushCapabilities();
 
     const saved = await loadPairedCredentials();
     if (!saved) {
@@ -130,11 +168,62 @@ class RemoteConnectionController {
   }
 
   onAppForeground(): void {
+    void this.refreshPushCapabilities();
     if (!this.#state.credentials) return;
     void this.refreshBootstrap();
     if (!this.#ws || this.#ws.readyState !== WebSocket.OPEN) {
       this.#reconnectAttempts = 0;
       this.#connectWebSocket();
+    } else {
+      void this.#syncDevicePushTokensIfNeeded();
+      this.#syncExistingLiveActivityTokens();
+    }
+  }
+
+  isViewingSession(sessionId: string): boolean {
+    return (this.#activeSessionSubscriptions.get(sessionId) ?? 0) > 0;
+  }
+
+  markPermissionQuickResolved(requestId: string): void {
+    const target = this.#state.pendingPermissions.find((p) => p.requestId === requestId);
+    this.#setState({
+      ...this.#state,
+      pendingPermissions: this.#state.pendingPermissions.filter((p) => p.requestId !== requestId),
+    });
+    if (target) {
+      void this.#syncLocalLiveActivityForSession(target.sessionId);
+    }
+  }
+
+  async refreshPushCapabilities(): Promise<void> {
+    const nextCap = await collectMobilePushCapabilities();
+    this.#setState({
+      ...this.#state,
+      pushCapability: nextCap,
+    });
+    void this.#syncDevicePushTokensIfNeeded();
+    this.#syncExistingLiveActivityTokens();
+  }
+
+  async registerSessionLiveActivityToken(sessionId: string, token: string | null): Promise<void> {
+    if (!this.#state.credentials) return;
+    const prev = this.#uploadedSessionActivityTokens.get(sessionId);
+    const cacheVal = token ?? "__null__";
+    if (prev === cacheVal) return;
+    try {
+      await this.#authedFetch(
+        `/api/v1/sessions/${encodeURIComponent(sessionId)}/live-activity-token`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            activityPushToken: token,
+            apnsEnvironment: this.#state.pushCapability.apnsEnvironment,
+          }),
+        },
+      );
+      this.#uploadedSessionActivityTokens.set(sessionId, cacheVal);
+    } catch {
+      // 网络暂不可达时等下次重连再同步。
     }
   }
 
@@ -188,8 +277,11 @@ class RemoteConnectionController {
     await savePairedCredentials(credentials);
     this.#closeWebSocket();
     this.#reconnectAttempts = 0;
+    this.#lastUploadedDevicePushSignature = "";
+    this.#uploadedSessionActivityTokens.clear();
     this.#setState({
       ...createInitialState(),
+      pushCapability: this.#state.pushCapability,
       phase: "connecting",
       credentials,
       hostName: credentials.hostName,
@@ -245,9 +337,16 @@ class RemoteConnectionController {
   async unpair(): Promise<void> {
     this.#closeWebSocket();
     this.#activeSessionSubscriptions.clear();
+    this.#lastUploadedDevicePushSignature = "";
+    this.#uploadedSessionActivityTokens.clear();
+    for (const sessionId of this.#locallyActiveLiveActivities) {
+      void endLocalLiveActivity(sessionId);
+    }
+    this.#locallyActiveLiveActivities.clear();
     await clearPairedCredentials();
     this.#setState({
       ...createInitialState(),
+      pushCapability: this.#state.pushCapability,
       phase: "unpaired",
     });
   }
@@ -327,6 +426,7 @@ class RemoteConnectionController {
       sessionId: params.sessionId,
       afterSeq: opened.snapshot.seq,
     });
+    void this.#syncLocalLiveActivityForSession(params.sessionId);
     return opened.snapshot;
   }
 
@@ -373,6 +473,7 @@ class RemoteConnectionController {
           [params.sessionId]: { ...optimistic, seq: existing.seq },
         },
       });
+      void this.#syncLocalLiveActivityForSession(params.sessionId);
     }
 
     const res = await this.#authedFetch<RemotePromptResponse>(
@@ -453,6 +554,7 @@ class RemoteConnectionController {
   }
 
   async respondPermission(requestId: string, outcome: RequestPermissionOutcome): Promise<void> {
+    const target = this.#state.pendingPermissions.find((p) => p.requestId === requestId);
     await this.#authedFetch(`/api/v1/permissions/${encodeURIComponent(requestId)}/respond`, {
       method: "POST",
       body: JSON.stringify({ outcome }),
@@ -461,6 +563,9 @@ class RemoteConnectionController {
       ...this.#state,
       pendingPermissions: this.#state.pendingPermissions.filter((p) => p.requestId !== requestId),
     });
+    if (target) {
+      void this.#syncLocalLiveActivityForSession(target.sessionId);
+    }
   }
 
   async #authedFetch<T = unknown>(path: string, init: RequestInit): Promise<T | undefined> {
@@ -612,6 +717,8 @@ class RemoteConnectionController {
           agents: frame.agents,
           pendingPermissions: frame.pendingPermissions,
         });
+        void this.#syncDevicePushTokensIfNeeded();
+        this.#syncExistingLiveActivityTokens();
         return;
 
       case "pong":
@@ -629,6 +736,7 @@ class RemoteConnectionController {
             [frame.sessionId]: frame.snapshot,
           },
         });
+        void this.#syncLocalLiveActivityForSession(frame.sessionId);
         return;
 
       case "session.events": {
@@ -646,6 +754,7 @@ class RemoteConnectionController {
             [frame.sessionId]: updated,
           },
         });
+        void this.#syncLocalLiveActivityForSession(frame.sessionId);
         return;
       }
 
@@ -661,6 +770,7 @@ class RemoteConnectionController {
           pendingPermissions: nextList,
         });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        void this.#syncLocalLiveActivityForSession(frame.permission.sessionId);
         return;
       }
 
@@ -671,6 +781,7 @@ class RemoteConnectionController {
             (item) => item.requestId !== frame.requestId,
           ),
         });
+        void this.#syncLocalLiveActivityForSession(frame.sessionId);
         return;
 
       case "agents.changed":
@@ -686,6 +797,80 @@ class RemoteConnectionController {
           void this.refreshBootstrap();
         }, 250);
         return;
+    }
+  }
+
+  async #syncDevicePushTokensIfNeeded(): Promise<void> {
+    const creds = this.#state.credentials;
+    if (!creds) return;
+    const cap = this.#state.pushCapability;
+    if (!cap.apnsDeviceToken && !cap.liveActivityPushToStartToken) return;
+
+    const signature = [
+      creds.baseUrl,
+      creds.deviceId,
+      cap.apnsEnvironment,
+      cap.apnsDeviceToken ?? "",
+      cap.liveActivityPushToStartToken ?? "",
+    ].join("|");
+    if (signature === this.#lastUploadedDevicePushSignature) return;
+
+    try {
+      await this.#authedFetch("/api/v1/devices/current/push-token", {
+        method: "PUT",
+        body: JSON.stringify({
+          apnsEnvironment: cap.apnsEnvironment,
+          ...(cap.apnsDeviceToken ? { apnsDeviceToken: cap.apnsDeviceToken } : {}),
+          ...(cap.liveActivityPushToStartToken
+            ? { liveActivityPushToStartToken: cap.liveActivityPushToStartToken }
+            : {}),
+        }),
+      });
+      this.#lastUploadedDevicePushSignature = signature;
+    } catch {
+      // 待下次恢复在线时自动补报。
+    }
+  }
+
+  #syncExistingLiveActivityTokens(): void {
+    if (!this.#state.credentials) return;
+    const activeTokens = getActiveLiveActivityTokens();
+    for (const entry of activeTokens) {
+      this.#locallyActiveLiveActivities.add(entry.sessionId);
+      void this.registerSessionLiveActivityToken(entry.sessionId, entry.token);
+    }
+  }
+
+  async #syncLocalLiveActivityForSession(sessionId: string): Promise<void> {
+    if (!this.#state.pushCapability.liveActivityEnabled) return;
+    const snapshot = this.#state.sessionSnapshots[sessionId];
+    if (!snapshot) return;
+
+    const pendingPerm = this.#state.pendingPermissions.find((p) => p.sessionId === sessionId);
+    const pendingTitle = pendingPerm
+      ? pendingPerm.toolCall.title || pendingPerm.toolCall.name || "执行工具操作"
+      : undefined;
+    const contentState = buildLiveActivityStateFromSnapshot(snapshot, pendingTitle);
+
+    if (snapshot.isRunning || pendingPerm) {
+      const cwdParts = (snapshot.cwd ?? "").split("/").filter(Boolean);
+      const projectName = cwdParts[cwdParts.length - 1] || "SoloLab";
+      this.#locallyActiveLiveActivities.add(sessionId);
+      await startOrUpdateLocalLiveActivity(
+        {
+          sessionId,
+          hostName: this.#state.hostName || "Mac",
+          projectName,
+        },
+        contentState,
+      );
+      return;
+    }
+
+    if (this.#locallyActiveLiveActivities.has(sessionId)) {
+      this.#locallyActiveLiveActivities.delete(sessionId);
+      await endLocalLiveActivity(sessionId, contentState);
+      void this.registerSessionLiveActivityToken(sessionId, null);
     }
   }
 

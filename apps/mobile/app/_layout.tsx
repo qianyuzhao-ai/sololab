@@ -5,25 +5,67 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
+import {
+  attachNotificationResponseListeners,
+  type NotificationSessionRoute,
+} from "../src/lib/push-notifications.ts";
 import { RemoteProvider, useRemote } from "../src/lib/remote-client.tsx";
 import { iosColors } from "../src/theme/ios-colors.ts";
 
 function NavigationGate() {
-  const { state } = useRemote();
+  const { state, controller } = useRemote();
   const segments = useSegments();
   const router = useRouter();
+  const pendingNotificationRouteRef = useRef<NotificationSessionRoute | null>(null);
+
+  const openNotificationRoute = useCallback(
+    (route: NotificationSessionRoute) => {
+      const qs = new URLSearchParams();
+      if (route.cwd) qs.set("cwd", route.cwd);
+      if (route.presetId) qs.set("presetId", route.presetId);
+      const query = qs.toString();
+      const target = `/session/${encodeURIComponent(route.sessionId)}${query ? `?${query}` : ""}`;
+      router.push(target);
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    const detach = attachNotificationResponseListeners({
+      onPermissionQuickResolved: (requestId) => {
+        controller.markPermissionQuickResolved(requestId);
+      },
+      onNavigateToSession: (route) => {
+        if (state.phase === "loading") {
+          pendingNotificationRouteRef.current = route;
+          return;
+        }
+        if (state.phase === "unpaired") return;
+        openNotificationRoute(route);
+      },
+    });
+    return detach;
+  }, [controller, openNotificationRoute, state.phase]);
 
   useEffect(() => {
     if (state.phase === "loading") return;
     const inPairRoute = segments[0] === "pair";
     if (state.phase === "unpaired" && !inPairRoute) {
+      pendingNotificationRouteRef.current = null;
       router.replace("/pair");
-    } else if (state.phase !== "unpaired" && inPairRoute) {
+      return;
+    }
+    if (state.phase !== "unpaired" && inPairRoute) {
       router.replace("/");
     }
-  }, [router, segments, state.phase]);
+    if (state.phase !== "unpaired" && pendingNotificationRouteRef.current) {
+      const route = pendingNotificationRouteRef.current;
+      pendingNotificationRouteRef.current = null;
+      openNotificationRoute(route);
+    }
+  }, [openNotificationRoute, router, segments, state.phase]);
 
   if (state.phase === "loading") {
     return (
