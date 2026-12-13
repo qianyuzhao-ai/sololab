@@ -38,6 +38,7 @@ afterEach(async () => {
 
 function createCodexClient(options?: {
   onPermission?: Parameters<AcpClient["onPermissionRequest"]>[0];
+  modelCatalogTtlMs?: number;
 }) {
   const notifications: SessionNotification[] = [];
   const messageListeners = new Set<(line: string) => void>();
@@ -51,6 +52,9 @@ function createCodexClient(options?: {
       for (const listener of closeListeners) listener(reason);
     },
     clientInfo: { name: "sololab-test", title: "SoloLab Test", version: "3.1.1" },
+    ...(options?.modelCatalogTtlMs !== undefined
+      ? { modelCatalogTtlMs: options.modelCatalogTtlMs }
+      : {}),
   });
 
   const client = AcpClient.fromLineTransport({
@@ -627,6 +631,58 @@ describe("CodexAcpBridge 协议桥接与集成", () => {
 
     // 6. 关闭会话
     await client.closeSession({ sessionId: forked.sessionId });
+  });
+
+  it("收到全局 account/updated 后自动重拉 model/list，收敛活跃会话与新建会话的模型选项", async () => {
+    const { bridge, client, notifications } = createCodexClient({ modelCatalogTtlMs: 0 });
+    await bridge.start(async () => ({
+      bin: process.execPath,
+      args: [fakeCodexBin],
+    }));
+    await client.initialize({
+      clientInfo: { name: "sololab-test", version: "3.1.1" },
+      clientCapabilities: {},
+    });
+
+    const session = await client.newSession({ cwd: "/repo/demo", mcpServers: [] });
+    await client.setConfigOption({
+      sessionId: session.sessionId,
+      configId: "model",
+      value: "gpt-5.5",
+    });
+
+    notifications.length = 0;
+    await client.prompt({
+      sessionId: session.sessionId,
+      prompt: [{ type: "text", text: "switch-free-plan" }],
+    });
+
+    // 等异步 account/updated 触发的 model/list 刷新并推送 config_option_update
+    await new Promise((r) => setTimeout(r, 80));
+
+    const cfgUpdate = notifications
+      .filter((n) => n.update.sessionUpdate === "config_option_update")
+      .at(-1);
+    expect(cfgUpdate).toBeDefined();
+    if (cfgUpdate?.update.sessionUpdate === "config_option_update") {
+      const modelOpt = cfgUpdate.update.configOptions.find((o) => o.id === "model");
+      expect(modelOpt?.type).toBe("select");
+      if (modelOpt?.type === "select") {
+        expect(modelOpt.currentValue).toBe("gpt-6-luna");
+        expect(modelOpt.options.map((o) => ("value" in o ? o.value : ""))).toEqual(["gpt-6-luna"]);
+      }
+    }
+
+    // 新建会话也自动拿到最新 1 个免费套餐模型
+    const fresh = await client.newSession({ cwd: "/repo/demo", mcpServers: [] });
+    const freshModelOpt = fresh.configOptions?.find((o) => o.id === "model");
+    expect(freshModelOpt?.type).toBe("select");
+    if (freshModelOpt?.type === "select") {
+      expect(freshModelOpt.currentValue).toBe("gpt-6-luna");
+      expect(freshModelOpt.options.map((o) => ("value" in o ? o.value : ""))).toEqual([
+        "gpt-6-luna",
+      ]);
+    }
   });
 
   it("端到端接入 AgentCenter：自动启用 CodexAcpBridge、草稿模式、用量统计与清理旧 codex-acp 覆写", async () => {

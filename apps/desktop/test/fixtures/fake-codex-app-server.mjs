@@ -24,6 +24,7 @@ const send = (payload) => {
 let nextThreadSeq = 1;
 let nextTurnSeq = 1;
 let nextServerReqId = 1000;
+let freeTierOnly = false;
 
 const threads = new Map();
 const activeTurns = new Map();
@@ -122,11 +123,24 @@ function handleRequest(id, method, params = {}) {
     }
 
     case "model/list": {
-      send({
-        jsonrpc: "2.0",
-        id,
-        result: {
-          data: [
+      const data = freeTierOnly
+        ? [
+            {
+              id: "gpt-6-luna",
+              model: "gpt-6-luna",
+              displayName: "GPT-6-Luna",
+              description: "免费套餐主力模型",
+              hidden: false,
+              isDefault: true,
+              defaultReasoningEffort: "medium",
+              supportedReasoningEfforts: [
+                { reasoningEffort: "low", description: "Low" },
+                { reasoningEffort: "medium", description: "Medium" },
+                { reasoningEffort: "high", description: "High" },
+              ],
+            },
+          ]
+        : [
             {
               id: "gpt-6.2-sol",
               model: "gpt-6.2-sol",
@@ -169,7 +183,12 @@ function handleRequest(id, method, params = {}) {
               defaultReasoningEffort: "low",
               supportedReasoningEfforts: [],
             },
-          ],
+          ];
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          data,
           nextCursor: null,
         },
       });
@@ -454,6 +473,21 @@ async function runTurnScenario(threadId, thread, turnId, text, params) {
     method: "turn/started",
     params: { threadId, turn: { id: turnId, items: [], status: "inProgress", error: null } },
   });
+
+  if (text.includes("switch-free-plan")) {
+    freeTierOnly = true;
+    send({
+      jsonrpc: "2.0",
+      method: "account/updated",
+      params: { authMode: "chatgpt", planType: "free" },
+    });
+    send({
+      jsonrpc: "2.0",
+      method: "turn/completed",
+      params: { threadId, turn: { id: turnId, items: [], status: "completed", error: null } },
+    });
+    return;
+  }
 
   if (text.includes("auth-error")) {
     send({

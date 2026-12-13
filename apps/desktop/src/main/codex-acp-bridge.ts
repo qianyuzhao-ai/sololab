@@ -55,6 +55,7 @@ import {
 import { mt } from "./i18n/index.ts";
 
 const VERSION_TIMEOUT_MS = 3_000;
+const DEFAULT_MODEL_CATALOG_TTL_MS = 5_000;
 const AUTH_ERROR_RE =
   /unauthorized|not logged in|not authenticated|login required|authentication|invalid api key|missing.*api.?key|\b401\b|sign in/i;
 
@@ -116,6 +117,8 @@ export type CodexAcpBridgeOptions = {
   onMessage: (line: string) => void;
   onClose: (reason: string) => void;
   clientInfo?: { name: string; title?: string; version: string };
+  /** 可选：覆盖模型目录刷新的最小时间间隔（毫秒），测试用。 */
+  modelCatalogTtlMs?: number;
 };
 
 type CodexModelCatalogEntry = {
@@ -396,6 +399,11 @@ export class CodexAcpBridge implements AgentProcessBridge {
   #experimentalEnabled = true;
 
   #models: CodexModelCatalogEntry[] = [];
+  #modelsSignature = "";
+  #modelsFetchedAt = 0;
+  #refreshingModels: Promise<boolean> | undefined;
+  #configuredModel = "";
+  #configuredEffort: string | null = null;
   #defaultModel = "";
   #defaultEffort: string | null = null;
   #availableCommands: AvailableCommand[] = buildBuiltinCodexCommands();
@@ -564,6 +572,8 @@ export class CodexAcpBridge implements AgentProcessBridge {
       session.pendingCompact = null;
     }
     this.#sessions.clear();
+    this.#modelsFetchedAt = 0;
+    this.#refreshingModels = undefined;
   }
 
   #pushStderr(line: string): void {
@@ -725,33 +735,21 @@ export class CodexAcpBridge implements AgentProcessBridge {
     await proc.notify("initialized");
 
     const [modelsRes, configRes, cliVersion] = await Promise.all([
-      proc.request("model/list", { limit: 100 }).catch(() => ({ data: [] })),
+      proc.request("model/list", { limit: 100, includeHidden: false }).catch(() => ({ data: [] })),
       proc.request("config/read", { includeLayers: false }).catch(() => ({ config: {} })),
       this.#launch ? this.#readCliVersion(this.#launch) : Promise.resolve(null),
     ]);
 
-    const modelsData = isRecord(modelsRes) ? modelsRes.data : [];
-    this.#models = normalizeModelCatalog(modelsData);
-
     const cfg = isRecord(configRes) && isRecord(configRes.config) ? configRes.config : {};
-    const configuredModel =
+    this.#configuredModel =
       typeof cfg.model === "string" && cfg.model.trim() ? cfg.model.trim() : "";
-    const configuredEffort =
+    this.#configuredEffort =
       typeof cfg.model_reasoning_effort === "string" && cfg.model_reasoning_effort.trim()
         ? cfg.model_reasoning_effort.trim()
         : null;
 
-    const matchedConfigured = configuredModel
-      ? this.#models.find((m) => m.model === configuredModel || m.id === configuredModel)
-      : undefined;
-    const defaultEntry =
-      matchedConfigured ?? this.#models.find((m) => m.isDefault) ?? this.#models[0];
-
-    this.#defaultModel = defaultEntry?.model ?? configuredModel;
-    this.#defaultEffort = this.#resolveValidEffort(
-      this.#defaultModel,
-      configuredEffort ?? defaultEntry?.defaultReasoningEffort ?? null,
-    );
+    const modelsData = isRecord(modelsRes) ? modelsRes.data : [];
+    this.#applyModelCatalog(modelsData, { broadcast: false });
     this.#availableCommands = buildBuiltinCodexCommands();
 
     const availableModelsMeta = this.#models.map((entry) => {
@@ -885,6 +883,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
 
   async #handleNewSession(params: Record<string, unknown>) {
     const proc = this.#requireProc();
+    await this.#refreshModelCatalog({ broadcast: true });
     const cwd = typeof params.cwd === "string" && params.cwd.trim() ? params.cwd.trim() : homedir();
     const additionalDirectories = normalizeAdditionalDirectories(params.additionalDirectories);
     const mcp = convertAcpMcpServersToCodexConfig(params.mcpServers);
@@ -931,6 +930,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
     if (!sessionId) {
       throw new AcpBridgeRpcError(-32602, "缺少 sessionId");
     }
+    await this.#refreshModelCatalog({ broadcast: true });
 
     const requestedCwd =
       typeof params.cwd === "string" && params.cwd.trim() ? params.cwd.trim() : undefined;
@@ -1049,6 +1049,7 @@ export class CodexAcpBridge implements AgentProcessBridge {
     if (!sourceSessionId) {
       throw new AcpBridgeRpcError(-32602, "缺少源会话 sessionId");
     }
+    await this.#refreshModelCatalog({ broadcast: true });
 
     const existing = this.#sessions.get(sourceSessionId);
     const cwd =
@@ -1572,8 +1573,104 @@ export class CodexAcpBridge implements AgentProcessBridge {
     return configOptions;
   }
 
+  #applyModelCatalog(rawModelsData: unknown, options: { broadcast: boolean }): boolean {
+    const nextModels = normalizeModelCatalog(rawModelsData);
+    if (nextModels.length === 0 && this.#models.length > 0) {
+      return false;
+    }
+
+    const nextSignature = JSON.stringify(
+      nextModels.map((m) => [
+        m.model,
+        m.displayName,
+        m.isDefault,
+        m.defaultReasoningEffort,
+        m.supportedReasoningEfforts,
+      ]),
+    );
+    const changed = nextSignature !== this.#modelsSignature;
+    this.#models = nextModels;
+    this.#modelsSignature = nextSignature;
+    this.#modelsFetchedAt = Date.now();
+
+    const matchedConfigured = this.#configuredModel
+      ? this.#models.find(
+          (m) => m.model === this.#configuredModel || m.id === this.#configuredModel,
+        )
+      : undefined;
+    const defaultEntry =
+      matchedConfigured ?? this.#models.find((m) => m.isDefault) ?? this.#models[0];
+
+    this.#defaultModel = defaultEntry?.model ?? this.#configuredModel;
+    this.#defaultEffort = this.#resolveValidEffort(
+      this.#defaultModel,
+      this.#configuredEffort ?? defaultEntry?.defaultReasoningEffort ?? null,
+    );
+
+    if (changed && options.broadcast && this.#models.length > 0) {
+      for (const session of this.#sessions.values()) {
+        const stillAvailable = this.#models.some((m) => m.model === session.model);
+        if (!stillAvailable && this.#defaultModel) {
+          session.model = this.#defaultModel;
+          session.effort = this.#resolveValidEffort(session.model, session.effort);
+          if (!session.activeTurn) {
+            void this.#syncThreadSettings(session);
+          }
+        } else {
+          session.effort = this.#resolveValidEffort(session.model, session.effort);
+        }
+        this.#emitSessionUpdate(session.threadId, {
+          sessionUpdate: "config_option_update",
+          configOptions: this.#buildConfigOptions(session),
+        });
+      }
+    }
+
+    return changed;
+  }
+
+  async #refreshModelCatalog(
+    options: { force?: boolean; broadcast?: boolean } = {},
+  ): Promise<boolean> {
+    const proc = this.#proc;
+    if (!proc?.running) return false;
+
+    const ttlMs = this.#events.modelCatalogTtlMs ?? DEFAULT_MODEL_CATALOG_TTL_MS;
+    const isFresh =
+      !options.force && this.#models.length > 0 && Date.now() - this.#modelsFetchedAt < ttlMs;
+    if (isFresh) return false;
+
+    if (this.#refreshingModels) {
+      return this.#refreshingModels;
+    }
+
+    const broadcast = options.broadcast ?? true;
+    const run = proc
+      .request("model/list", { limit: 100, includeHidden: false })
+      .then((res) => {
+        const data = isRecord(res) ? res.data : [];
+        return this.#applyModelCatalog(data, { broadcast });
+      })
+      .catch(() => false)
+      .finally(() => {
+        if (this.#refreshingModels === run) {
+          this.#refreshingModels = undefined;
+        }
+      });
+
+    this.#refreshingModels = run;
+    return run;
+  }
+
   #handleNotification(notification: CodexAppServerNotification): void {
     const { method, params } = notification;
+
+    // 账号/登录状态变化属于无 threadId 的全局通知，立即强制刷新模型目录并同步给活跃会话。
+    if (method === "account/updated" || method === "account/login/completed") {
+      void this.#refreshModelCatalog({ force: true, broadcast: true });
+      return;
+    }
+
     if (!isRecord(params)) return;
     const threadId = typeof params.threadId === "string" ? params.threadId : "";
     if (!threadId) return;
