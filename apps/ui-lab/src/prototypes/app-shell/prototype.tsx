@@ -7,8 +7,6 @@ import {
   FolderPlus,
   GitBranch,
   NotebookPen,
-  PanelLeft,
-  PanelRight,
   PenTool,
   Plus,
   Settings,
@@ -29,6 +27,7 @@ import { codingContentWidthClass, usePreferences } from "@/lib/preferences.ts";
 import { CodingTimeline } from "@/pages/coding/coding-timeline.tsx";
 import { MOCK_PROJECTS, MOCK_SESSIONS, type MockSession, type RightToolId } from "./mock-data.ts";
 import { RIGHT_TOOL_META, RIGHT_TOOL_ORDER, RightPanelPreview } from "./right-panel-preview.tsx";
+import { SidebarLeftIcon, SidebarRightIcon } from "./shell-icons.tsx";
 import "./shell.css";
 
 type FrameMode = "fill" | "macos-window";
@@ -226,7 +225,7 @@ export function AppShellPrototype() {
             onClick={() => setSidebarOpen((prev) => !prev)}
             title={sidebarOpen ? "收起左侧栏" : "展开左侧栏"}
           >
-            <PanelLeft className="size-4" />
+            <SidebarLeftIcon className="size-4" />
           </Button>
 
           {!sidebarOpen && (
@@ -246,11 +245,10 @@ export function AppShellPrototype() {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-pressed={rightOpen}
             onClick={() => setRightOpen((prev) => !prev)}
             title={rightOpen ? "收起右侧工具栏" : "展开右侧工具栏"}
           >
-            <PanelRight className="size-4" />
+            <SidebarRightIcon className="size-4" />
           </Button>
         </div>
       </div>
