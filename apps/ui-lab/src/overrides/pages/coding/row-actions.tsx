@@ -122,6 +122,15 @@ function renderDropdownAction(action: RowAction): ReactNode {
   );
 }
 
+function keepInlineRenameFocus(event: Event) {
+  if (
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.dataset.inlineRenameInput === "true"
+  ) {
+    event.preventDefault();
+  }
+}
+
 /** 右键这一行时弹出同样的操作。children 必须是能接 ref 的单个元素。 */
 export function RowContextMenu({
   actions,
@@ -137,7 +146,10 @@ export function RowContextMenu({
       <ContextMenuTrigger asChild disabled={disabled || !actions.length}>
         {children}
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-max min-w-44 whitespace-nowrap">
+      <ContextMenuContent
+        onCloseAutoFocus={keepInlineRenameFocus}
+        className="w-max min-w-44 whitespace-nowrap"
+      >
         {actions.map(renderContextAction)}
       </ContextMenuContent>
     </ContextMenu>
@@ -174,7 +186,11 @@ export function RowMenuButton({
           <TriggerIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-max min-w-44 whitespace-nowrap">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={keepInlineRenameFocus}
+        className="w-max min-w-44 whitespace-nowrap"
+      >
         {actions.map(renderDropdownAction)}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -186,11 +202,13 @@ export function RowDropdownMenu({
   actions,
   align = "start",
   disabled = false,
+  onCloseAutoFocus,
   children,
 }: {
   actions: RowAction[];
   align?: "start" | "center" | "end";
   disabled?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
   return (
@@ -198,7 +216,14 @@ export function RowDropdownMenu({
       <DropdownMenuTrigger asChild disabled={disabled || !actions.length}>
         {children}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-max min-w-44 whitespace-nowrap">
+      <DropdownMenuContent
+        align={align}
+        onCloseAutoFocus={(event) => {
+          keepInlineRenameFocus(event);
+          onCloseAutoFocus?.(event);
+        }}
+        className="w-max min-w-44 whitespace-nowrap"
+      >
         {actions.map(renderDropdownAction)}
       </DropdownMenuContent>
     </DropdownMenu>

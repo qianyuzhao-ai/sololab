@@ -201,7 +201,7 @@ import {
 import { t, useT } from "../../lib/i18n/index.ts";
 import { isCodingWorkspaceInitialLoadReady } from "../../lib/launch-splash.ts";
 import { desktop, isDesktop } from "../../lib/platform.ts";
-import { getPreferences, usePreferences } from "../../lib/preferences.ts";
+import { getPreferences, isImeKey, usePreferences } from "../../lib/preferences.ts";
 import { SidebarFooterBar, useShell } from "../app-shell.tsx";
 import { useAgentApprovals } from "./coding-approval.tsx";
 import { CodingMain } from "./coding-main.tsx";
@@ -651,6 +651,14 @@ export function CodingWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<AgentSessionInfo>();
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<DeleteProjectTarget>();
   const [renameTarget, setRenameTarget] = useState<AgentSessionInfo>();
+  const [inlineRename, setInlineRename] = useState<{
+    info: AgentSessionInfo;
+    draft: string;
+    initial: string;
+  } | null>(null);
+  const inlineRenameInputRef = useRef<HTMLInputElement>(null);
+  const inlineRenameCommittedRef = useRef(false);
+  const preventTitleMenuCloseFocusRef = useRef(false);
   const [draggingPayload, setDraggingPayload] = useState<ChatDragPayload | null>(null);
   const clearDrag = useCallback(() => setDraggingPayload(null), []);
   useEffect(() => {
@@ -2468,7 +2476,15 @@ export function CodingWorkspace({
         key: "rename",
         label: t("coding.workspace.rename"),
         icon: Pencil,
-        onSelect: () => setRenameTarget(info),
+        onSelect: () => {
+          if (!isSplit && active?.sessionId === info.sessionId) {
+            preventTitleMenuCloseFocusRef.current = true;
+            inlineRenameCommittedRef.current = false;
+            setInlineRename({ info, draft: title, initial: title });
+          } else {
+            setRenameTarget(info);
+          }
+        },
       },
       {
         key: "pin-session",
@@ -3029,6 +3045,41 @@ export function CodingWorkspace({
   const cardHeaderHeightClass = "h-10";
   const singleCardSurfaceClass = "rounded-xl border border-border";
 
+  const inlineRenameSessionId = inlineRename?.info.sessionId;
+  useEffect(() => {
+    if (!inlineRenameSessionId) return;
+    const focusInput = () => {
+      const input = inlineRenameInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    };
+    focusInput();
+    const raf = window.requestAnimationFrame(focusInput);
+    return () => window.cancelAnimationFrame(raf);
+  }, [inlineRenameSessionId]);
+
+  useEffect(() => {
+    if (!inlineRenameSessionId) return;
+    if (isSplit || active?.sessionId !== inlineRenameSessionId) {
+      setInlineRename(null);
+    }
+  }, [active?.sessionId, inlineRenameSessionId, isSplit]);
+
+  const commitInlineRename = () => {
+    if (inlineRenameCommittedRef.current || !inlineRename) return;
+    inlineRenameCommittedRef.current = true;
+    const { info, draft, initial } = inlineRename;
+    setInlineRename(null);
+    if (draft.trim() === initial.trim()) return;
+    void runAction(() => renameSession(info, draft), t("coding.workspace.renameSessionError"));
+  };
+
+  const cancelInlineRename = () => {
+    inlineRenameCommittedRef.current = true;
+    setInlineRename(null);
+  };
+
   const activeSessionItem = useMemo((): SidebarSessionItem | undefined => {
     if (!active) return undefined;
     for (const group of sidebarViewModel.groups) {
@@ -3336,9 +3387,45 @@ export function CodingWorkspace({
                         {collapsedNewChatButton}
                       </div>
                     )}
-                    {activeTitle &&
+                    {inlineRename && inlineRename.info.sessionId === active?.sessionId ? (
+                      <input
+                        ref={inlineRenameInputRef}
+                        type="text"
+                        data-no-drag
+                        data-inline-rename-input="true"
+                        value={inlineRename.draft}
+                        aria-label={t("coding.workspace.rename")}
+                        placeholder={t("coding.workspace.rename")}
+                        onChange={(event) => {
+                          const nextValue = event.target.value;
+                          setInlineRename((prev) => (prev ? { ...prev, draft: nextValue } : prev));
+                        }}
+                        onKeyDown={(event) => {
+                          if (isImeKey(event.nativeEvent)) return;
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitInlineRename();
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelInlineRename();
+                          }
+                        }}
+                        onBlur={commitInlineRename}
+                        className="h-7 w-72 max-w-[min(420px,60vw)] min-w-0 rounded-md border border-ring/60 bg-background px-2 text-[13px] font-medium text-foreground ring-2 ring-ring/20 outline-none"
+                      />
+                    ) : (
+                      activeTitle &&
                       (activeSessionActions.length > 0 ? (
-                        <RowDropdownMenu actions={activeSessionActions} align="start">
+                        <RowDropdownMenu
+                          actions={activeSessionActions}
+                          align="start"
+                          onCloseAutoFocus={(event) => {
+                            if (preventTitleMenuCloseFocusRef.current) {
+                              preventTitleMenuCloseFocusRef.current = false;
+                              event.preventDefault();
+                            }
+                          }}
+                        >
                           <button
                             type="button"
                             data-no-drag
@@ -3355,7 +3442,8 @@ export function CodingWorkspace({
                         <span className="truncate px-1.5 text-[13px] font-medium text-foreground">
                           {activeTitle}
                         </span>
-                      ))}
+                      ))
+                    )}
                     {!rightPanelVisible && (
                       <div className="ml-auto flex shrink-0 items-center gap-0.5" data-no-drag>
                         {rightSidebarToggleButton}
