@@ -37,6 +37,10 @@ describe("AgentConfigStore & PATH 解析", () => {
     expect(grok?.command).toBe("grok");
     expect(grok?.args).toEqual(["agent", "stdio"]);
     expect(grok?.loginCommand).toBe("grok login");
+    const codex = snapshot.presets.find((p) => p.id === "codex");
+    expect(codex?.command).toBe("codex");
+    expect(codex?.args).toEqual([]);
+    expect(codex?.loginCommand).toBe("codex login");
     const piPreset = snapshot.presets.find((p) => p.id === "pi");
     expect(piPreset?.command).toBe("pi");
     expect(piPreset?.args).toEqual([]);
