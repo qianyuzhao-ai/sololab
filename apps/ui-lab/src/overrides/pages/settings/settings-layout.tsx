@@ -383,10 +383,10 @@ export function SettingsLayout() {
                 )}
               </header>
 
-              {/* 独立滚动内容区 */}
+              {/* 独立滚动内容区（左对齐，与上方路径栏齐平，避免宽屏下居中拉远与左侧导航的鼠标距离） */}
               <div
                 ref={scrollRef}
-                className="flex min-h-0 min-w-0 flex-1 justify-center overflow-y-auto overscroll-contain px-6 pt-3 pb-10 sm:px-8"
+                className="flex min-h-0 min-w-0 flex-1 justify-start overflow-y-auto overscroll-contain px-6 pt-3 pb-10"
               >
                 <div className={`w-full ${contentMaxWidthClass}`}>
                   <Outlet />
